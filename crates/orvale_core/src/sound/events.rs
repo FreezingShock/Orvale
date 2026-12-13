@@ -77,6 +77,18 @@ pub enum Event {
     LuckyFind,
 }
 
+/// The sound of crafting `recipe`: fletching for arrows, the slot click for everything else.
+pub fn craft_event(recipe: &crate::gameplay::recipe::Recipe) -> Event {
+    match recipe.makes {
+        crate::gameplay::recipe::Makes::Items { key, .. }
+            if crate::bow::arrow_def(key).is_some() =>
+        {
+            Event::Fletch
+        }
+        _ => Event::SlotClick,
+    }
+}
+
 /// The sound an event makes.
 pub fn sound_for(event: Event) -> Sound {
     Sound::Ui(match event {
@@ -126,4 +138,25 @@ pub fn sound_for(event: Event) -> Sound {
         Event::Fletch => Ui::Fletch,
         Event::LuckyFind => Ui::LuckyFind,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gameplay::recipe::{all, Makes};
+
+    #[test]
+    fn crafting_arrows_fletches_and_other_crafts_click() {
+        let recipes = all();
+        let arrow = recipes
+            .iter()
+            .find(|r| matches!(r.makes, Makes::Items { key, .. } if crate::bow::arrow_def(key).is_some()))
+            .expect("an arrow recipe");
+        assert_eq!(craft_event(arrow), Event::Fletch);
+        let other = recipes
+            .iter()
+            .find(|r| matches!(r.makes, Makes::Gear(_)))
+            .expect("a gear recipe");
+        assert_eq!(craft_event(other), Event::SlotClick);
+    }
 }

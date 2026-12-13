@@ -30,7 +30,7 @@ use voices::Touch;
 
 pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround, WeatherScene};
 pub use creatures::Creature;
-pub use events::{sound_for, Event};
+pub use events::{craft_event, sound_for, Event};
 pub use steps::{Cue, Footsteps, Gait};
 pub use synth::RATE;
 pub use ui::Ui;

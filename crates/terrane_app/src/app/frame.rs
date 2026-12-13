@@ -471,6 +471,18 @@ impl App {
                             cell[2] as f32 + 0.5,
                         );
                         self.character.sprout(at, 10);
+                        // The meal scatters, and the plant answers with a small green pop. Field borrows only:
+                        // `gpu` holds `self` here.
+                        if self.capture.is_none() {
+                            for e in [
+                                orvale_core::sound::Event::BoneMeal,
+                                orvale_core::sound::Event::Sprout,
+                            ] {
+                                let sound = orvale_core::sound::sound_for(e);
+                                let gain = self.settings.gain_for(sound.category());
+                                self.audio.play(sound, gain);
+                            }
+                        }
                     }
                 }
                 Ok(Msg::Broke(block, cell)) => {
@@ -3144,10 +3156,14 @@ impl App {
         let knock = self.creatures.get(id).map_or(flat, |c| {
             feel::knock(on, flat, c.kind, hit.amount, c.kind.def().health)
         });
+        let spear = self.held_class() == orvale_core::combat_moves::Class::Spear;
         if let Some(s) = self.creatures.hit(id, hit.amount, feet, hit.crit, knock) {
             self.character
                 .attack
                 .hit_stop(feel::melee_stop(on, s.crit, s.killed));
+            if spear {
+                self.creature_sound(orvale_core::sound::Creature::SpearHit, s.at);
+            }
             self.on_struck(s);
         }
     }

@@ -18,3 +18,11 @@
 ## Next
 - Owners wire: banner designer (paint, clear), spear (jab, hit), bone meal use (BoneMeal, then Sprout on growth),
   enchanting book bind, fletching, LUCKY FIND toast.
+
+## Wiring (same PR; owners' threads were finished)
+- Spear: `attack_press` plays SpearJab (own_sound) when a spear move starts; a melee hit with a spear plays SpearHit
+  at the creature (frame.rs creature melee).
+- Bone meal / fertilizer: on the world's Used reply, BoneMeal then Sprout (field borrows: `gpu` holds `self` there).
+- Enchanting table: Book mode plays BookBind instead of EnchantApply.
+- Crafting: `sound::craft_event(recipe)` gives Fletch for any arrow recipe (`bow::arrow_def`), SlotClick otherwise;
+  used by the Pack grid and the Workbench page. terrane_app 386 and orvale_core 1012 tests pass.
