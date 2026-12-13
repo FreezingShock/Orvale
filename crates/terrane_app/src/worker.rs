@@ -180,6 +180,8 @@ pub(crate) enum Msg {
     Broke(BlockId, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
     Placed(BlockId, [i32; 3], Option<usize>),
+    /// A sign was put down: the block as it stands (its state is the way it faces) and its cell, for its writing box.
+    SignPlaced(BlockId, [i32; 3]),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
     /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
@@ -752,6 +754,10 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Placed(block, cell, slot));
+                        if orvale_core::signs::is_sign(block) {
+                            let at = world.get_block(cell[0], cell[1], cell[2]);
+                            let _ = tx.send(Msg::SignPlaced(at, cell));
+                        }
                     }
                 }
                 Cmd::Use {

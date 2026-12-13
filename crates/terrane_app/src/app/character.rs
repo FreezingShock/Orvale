@@ -1127,6 +1127,10 @@ impl App {
             self.swings.draw(&mut frame, now);
         }
         self.crowd_overlay = self.creature_overlay();
+        if let Some((id, cell)) = self.sign_to_open.take() {
+            self.open_sign_editor(id, cell);
+        }
+        self.sign_draws = self.sign_overlay();
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
         if !self.capture_clean() {
             self.hud_draw(&mut frame);

@@ -62,6 +62,31 @@ impl Sign {
     }
 }
 
+impl Sign {
+    /// The four corners of the writing field, as fractions of the cell: top left, top right, bottom right, bottom
+    /// left, as a player in front of the board sees them. The field is the lighter area of the board (12 by 6 voxels),
+    /// a hair off the face so text drawn on it does not fight the board. Same turn as `voxels`.
+    pub fn text_face(self) -> [[f32; 3]; 4] {
+        let (z0, y0) = if self.wall { (0.0, 4.0) } else { (7.0, 7.0) };
+        let (zf, top, bottom) = (z0 + 2.0 + 0.05, y0 + 7.0, y0 + 1.0);
+        let g = G as f32;
+        [(2.0, top), (14.0, top), (14.0, bottom), (2.0, bottom)].map(|(x, y)| {
+            let (x, z) = match self.facing() {
+                Dir::South => (x, zf),
+                Dir::North => (g - x, g - zf),
+                Dir::East => (zf, g - x),
+                Dir::West => (g - zf, x),
+            };
+            [x / g, y / g, z / g]
+        })
+    }
+}
+
+/// The colour of the board's writing field for `wood`, to pick an ink that reads on it.
+pub fn field_colour(wood: usize) -> [u8; 3] {
+    crate::doors::palette(wood).1
+}
+
 /// The state a sign takes on a face: a side face holds a wall sign on that wall; the top of a block holds a standing
 /// sign whose writing faces the player. The underside holds nothing (`None`).
 pub fn place_from_aim(normal: [i32; 3], look: [f32; 3]) -> Option<Sign> {
@@ -275,5 +300,40 @@ mod tests {
         let s = place_from_aim([0, 1, 0], [0.0, -0.5, -1.0]).unwrap();
         assert_eq!((s.wall, s.facing()), (false, Dir::South));
         assert!(place_from_aim([0, -1, 0], [0.0, 0.0, 1.0]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod face_tests {
+    use super::*;
+
+    #[test]
+    fn the_writing_face_looks_the_way_the_sign_faces_and_sits_inside_its_cell() {
+        for i in 0..8 {
+            let s = Sign::from_index(i);
+            let [tl, tr, br, bl] = s.text_face();
+            let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            let (right, down) = (sub(tr, tl), sub(bl, tl));
+            // down x right points out of the board (the way the writing faces, seen from the front).
+            let n = [
+                right[1] * down[2] - right[2] * down[1],
+                right[2] * down[0] - right[0] * down[2],
+                right[0] * down[1] - right[1] * down[0],
+            ];
+            let step = s.facing().step();
+            let out = [step[0] as f32, 0.0, step[1] as f32];
+            let dot = -(n[0] * out[0] + n[1] * out[1] + n[2] * out[2]);
+            assert!(dot > 0.0, "state {i}: the writing faces the wrong way");
+            assert!(
+                tl[1] > bl[1] && tr[1] == tl[1] && br[1] == bl[1],
+                "state {i}: upright"
+            );
+            for p in [tl, tr, br, bl] {
+                assert!(
+                    p.iter().all(|&c| (0.0..=1.0).contains(&c)),
+                    "state {i}: outside the cell"
+                );
+            }
+        }
     }
 }

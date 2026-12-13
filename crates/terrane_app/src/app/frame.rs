@@ -347,6 +347,8 @@ impl App {
                     );
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
+                // A sign put down opens its box, so it can be written on at once (its id carries the way it faces).
+                Ok(Msg::SignPlaced(id, cell)) => self.sign_to_open = Some((id, cell)),
                 Ok(Msg::Placed(block, _cell, slot)) => {
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
@@ -501,6 +503,12 @@ impl App {
                                 now,
                                 self.capture.is_none(),
                             );
+                        }
+                    }
+                    if orvale_core::signs::is_sign(block) {
+                        self.sign_texts.remove(&cell);
+                        if self.sign_edit.as_ref().is_some_and(|e| e.cell == cell) {
+                            self.sign_edit = None;
                         }
                     }
                     // A broken chest or furnace spills what it held.
