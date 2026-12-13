@@ -16,7 +16,7 @@ Output: `target\pc-out\look-pass\<sha7>\` (PNGs, `report.md`, `input\<script>\re
 | Feature | Where it shows |
 | --- | --- |
 | Foxes (both coats), enemy level nameplates, wild herd, hostiles | presets `mob_fox`, `mob_levels`, `mob_wild`, `mob_hostiles` (+ night) |
-| Leather armour, spears | `dwarf_armour_leather_front/side`, `hand_hold_iron_spear`, `hand_hold_hunters_spear`, `hand_hold_leather_chestplate` |
+| Leather armour, spears | `dwarf_armour_leather_front` and `_side`, `hand_hold_iron_spear`, `hand_hold_hunters_spear`, `hand_hold_leather_chestplate` |
 | Bone block, bone meal | `hand_hold_bone_block`, `hand_hold_bone_meal`, `block_gallery_*` (needs `TERRANE_BLOCK_GALLERY=1`, set by the runner) |
 | Bluebell, dye | `hand_hold_bluebell`, `hand_hold_blue_dye` |
 | Mode switcher | presets `mode_switcher`, `mode_toast`, script `mode_switcher.input` |
