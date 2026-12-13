@@ -587,7 +587,7 @@ pub const BEDS: [(&str, [&str; 8]); 16] = [
 /// The stairs: 20 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
-pub const STAIR_BASES: [&str; 21] = [
+pub const STAIR_BASES: [&str; 25] = [
     "plank",
     "birch_plank",
     "dark_plank",
@@ -609,9 +609,13 @@ pub const STAIR_BASES: [&str; 21] = [
     "calcite",
     "path",
     "gravel",
+    "polished_andesite",
+    "polished_granite",
+    "polished_diorite",
+    "stone_brick",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 168] = [
+const STAIR_NAMES: [&str; 200] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",
@@ -780,6 +784,38 @@ const STAIR_NAMES: [&str; 168] = [
     "gravel_stair_east_top",
     "gravel_stair_west",
     "gravel_stair_west_top",
+    "polished_andesite_stair_south",
+    "polished_andesite_stair_south_top",
+    "polished_andesite_stair_north",
+    "polished_andesite_stair_north_top",
+    "polished_andesite_stair_east",
+    "polished_andesite_stair_east_top",
+    "polished_andesite_stair_west",
+    "polished_andesite_stair_west_top",
+    "polished_granite_stair_south",
+    "polished_granite_stair_south_top",
+    "polished_granite_stair_north",
+    "polished_granite_stair_north_top",
+    "polished_granite_stair_east",
+    "polished_granite_stair_east_top",
+    "polished_granite_stair_west",
+    "polished_granite_stair_west_top",
+    "polished_diorite_stair_south",
+    "polished_diorite_stair_south_top",
+    "polished_diorite_stair_north",
+    "polished_diorite_stair_north_top",
+    "polished_diorite_stair_east",
+    "polished_diorite_stair_east_top",
+    "polished_diorite_stair_west",
+    "polished_diorite_stair_west_top",
+    "stone_brick_stair_south",
+    "stone_brick_stair_south_top",
+    "stone_brick_stair_north",
+    "stone_brick_stair_north_top",
+    "stone_brick_stair_east",
+    "stone_brick_stair_east_top",
+    "stone_brick_stair_west",
+    "stone_brick_stair_west_top",
 ];
 /// How many states a material's stairs have.
 pub const STAIR_STATES: usize = 8;
@@ -883,7 +919,10 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + STATE_DEFS.len() // the container states
     + NATURE_DEFS.len() // the new leaves, ground carpets and moss
     + TRAPDOORS.len() * 16 // the trapdoors
-    + SIGNS.len() * 8; // the signs, last of all
+    + SIGNS.len() * 8 // the signs
+    + POLISH_DEFS.len() // polished stones and stone bricks
+    + POLISH_SLABS.len() * 2
+    + WALLS.len(); // the stone walls, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -928,6 +967,13 @@ const fn base_def(name: &str) -> BlockDef {
     while i < TERRAIN2_DEFS.len() {
         if same_name(TERRAIN2_DEFS[i].name, name) {
             return TERRAIN2_DEFS[i];
+        }
+        i += 1;
+    }
+    let mut i = 0;
+    while i < POLISH_DEFS.len() {
+        if same_name(POLISH_DEFS[i].name, name) {
+            return POLISH_DEFS[i];
         }
         i += 1;
     }
@@ -1130,7 +1176,92 @@ const fn build() -> [BlockDef; TOTAL] {
         }
         w += 1;
     }
+    let mut p = 0;
+    while p < POLISH_DEFS.len() {
+        out[at] = POLISH_DEFS[p];
+        at += 1;
+        p += 1;
+    }
+    let mut ps = 0;
+    while ps < POLISH_SLABS.len() {
+        out[at] = BlockDef {
+            name: POLISH_SLABS[ps].1,
+            shape: Shape::Slab { top: false },
+            ..POLISH_DEFS[ps]
+        };
+        out[at + 1] = BlockDef {
+            name: POLISH_SLABS[ps].2,
+            shape: Shape::Slab { top: true },
+            ..POLISH_DEFS[ps]
+        };
+        at += 2;
+        ps += 1;
+    }
+    let mut w = 0;
+    while w < WALLS.len() {
+        out[at] = wall_def(w);
+        at += 1;
+        w += 1;
+    }
     out
+}
+
+/// The dressed stones (Nate, 13 Dec 2026): the three polished rocks and stone bricks. They come before the walls, so no
+/// id above moves; each can be a wall's material.
+pub const POLISH_DEFS: [BlockDef; 4] = [
+    BlockDef::cube("polished_andesite", [132, 130, 136], 2.0, Material::Stone),
+    BlockDef::cube("polished_granite", [186, 158, 152], 2.0, Material::Stone),
+    BlockDef::cube("polished_diorite", [208, 205, 210], 2.0, Material::Stone),
+    BlockDef::cube("stone_brick", [134, 136, 146], 2.0, Material::Stone),
+];
+
+/// The slabs of the dressed stones, after them: a real slab each (`carpentry` reads this list with `SLABS`).
+pub const POLISH_SLABS: [(&str, &str, &str); 4] = [
+    (
+        "polished_andesite",
+        "polished_andesite_slab",
+        "polished_andesite_slab_top",
+    ),
+    (
+        "polished_granite",
+        "polished_granite_slab",
+        "polished_granite_slab_top",
+    ),
+    (
+        "polished_diorite",
+        "polished_diorite_slab",
+        "polished_diorite_slab_top",
+    ),
+    ("stone_brick", "stone_brick_slab", "stone_brick_slab_top"),
+];
+
+/// The stone walls, last of all: the block each is cut from (it gives the colour, the art and the hardness) and the
+/// wall's name. Like a fence, a wall is one block id; the post and arms it draws follow its neighbours (`carpentry`).
+pub const WALLS: [(&str, &str); 15] = [
+    ("cobble", "cobble_wall"),
+    ("mossy_cobble", "mossy_cobble_wall"),
+    ("stone", "stone_wall"),
+    ("dark_stone", "dark_stone_wall"),
+    ("granite", "granite_wall"),
+    ("andesite", "andesite_wall"),
+    ("slate", "slate_wall"),
+    ("diorite", "diorite_wall"),
+    ("calcite", "calcite_wall"),
+    ("sandstone", "sandstone_wall"),
+    ("brick", "brick_wall"),
+    ("stone_brick", "stone_brick_wall"),
+    ("polished_andesite", "polished_andesite_wall"),
+    ("polished_granite", "polished_granite_wall"),
+    ("polished_diorite", "polished_diorite_wall"),
+];
+
+const fn wall_def(w: usize) -> BlockDef {
+    BlockDef {
+        name: WALLS[w].1,
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(WALLS[w].0)
+    }
 }
 
 /// The nature blocks, last of all: the leaves of the red maple and the cherry (leaf blocks the game marks as leaves for
@@ -1429,14 +1560,20 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         // The nature blocks (new leaves, ground carpets, moss) are last of all; the rest are counted from before them.
-        let end = DEFS.len() - NATURE_DEFS.len() - TRAPDOORS.len() * 16 - SIGNS.len() * 8;
+        let end = DEFS.len()
+            - NATURE_DEFS.len()
+            - TRAPDOORS.len() * 16
+            - SIGNS.len() * 8
+            - POLISH_DEFS.len()
+            - POLISH_SLABS.len() * 2
+            - WALLS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
-        assert_eq!(DEFS[DEFS.len() - 1].name, SIGNS[SIGNS.len() - 1].1[7]);
+        assert_eq!(DEFS[DEFS.len() - 1].name, WALLS[WALLS.len() - 1].1);
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
@@ -1473,7 +1610,7 @@ mod tests {
             "slate_slab_top"
         );
         assert_eq!(DEFS[end - st - t2 - 1].name, "glass_pane");
-        assert_eq!(DEFS[end - st - t2 - 2].name, "gravel_stair_west_top");
+        assert_eq!(DEFS[end - st - t2 - 2].name, "stone_brick_stair_west_top");
         assert_eq!(DEFS[end - st - 1].name, "calcite_slab_top");
         assert_eq!(DEFS[end - beds - 1].name, "enchanting_table");
         assert_eq!(DEFS[end - beds].name, "white_wool");

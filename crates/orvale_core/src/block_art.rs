@@ -49,11 +49,16 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         .iter()
         .chain(blocks::TERRAIN_SLABS.iter())
         .chain(blocks::TERRAIN2_SLABS.iter())
+        .chain(blocks::POLISH_SLABS.iter())
         .find(|s| s.1 == name || s.2 == name)
     {
         return art_for(base, color);
     }
-    if let Some(&(plank, _)) = blocks::FENCES.iter().find(|f| f.1 == name) {
+    if let Some(&(plank, _)) = blocks::FENCES
+        .iter()
+        .chain(blocks::WALLS.iter())
+        .find(|f| f.1 == name)
+    {
         return art_for(plank, color);
     }
     // A stair wears its material's art, as its slab and fence do: the name starts with the base's name.
@@ -87,6 +92,19 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "slate" => Art::same(P::Layers, [96, 102, 118], [118, 126, 146], [70, 72, 92]),
         // Diorite: salt-and-pepper speckle, light and dark grains. Calcite: pale, with faint veins.
         "diorite" => Art::same(P::Grain, [196, 192, 198], [60, 58, 70], [236, 234, 240]),
+        // Dressed stone: the polished rocks are smooth with only a faint vein; stone brick is grey courses in dark mortar.
+        "polished_andesite" => {
+            Art::same(P::Veined, [132, 130, 136], [118, 116, 124], [150, 150, 156]).seed(21)
+        }
+        "polished_granite" => {
+            Art::same(P::Veined, [186, 158, 152], [164, 134, 130], [208, 182, 174]).seed(22)
+        }
+        "polished_diorite" => {
+            Art::same(P::Veined, [208, 205, 210], [186, 182, 192], [228, 226, 230]).seed(23)
+        }
+        "stone_brick" => {
+            Art::same(P::Brick, [136, 138, 148], [90, 92, 106], [118, 120, 132]).seed(17)
+        }
         "calcite" => Art::same(P::Veined, [226, 220, 206], [206, 198, 184], [196, 186, 174]),
         // Tilled dirt: the same soil, turned. Dry is lighter and drier; wet is darker, the same grain.
         "tilled_dirt" => Art::same(P::Soil, [122, 92, 66], [94, 70, 50], [146, 112, 82]).seed(5),
@@ -375,6 +393,10 @@ pub const GALLERY: &[&str] = &[
     "slate",
     "diorite",
     "calcite",
+    "polished_andesite",
+    "polished_granite",
+    "polished_diorite",
+    "stone_brick",
 ];
 
 /// Where the gallery stands: its north-west corner, high over open ground so nothing hides it.
@@ -425,6 +447,7 @@ pub fn terrain_lab_cells() -> Vec<([i32; 3], BlockId)> {
     for (i, &(base, bottom, top)) in blocks::TERRAIN_SLABS
         .iter()
         .chain(blocks::TERRAIN2_SLABS.iter())
+        .chain(blocks::POLISH_SLABS.iter())
         .enumerate()
     {
         let x = 1 + i as i32 * 3;
