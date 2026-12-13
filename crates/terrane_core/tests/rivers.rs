@@ -1,13 +1,7 @@
 //! Rivers and lakes above the sea: each holds its own flat water level, the water stays inside its banks, a river
-//! steps down in short falls of at most `WATER_STEP` blocks, and the falls are flowing water.
+//! steps down in falls of at most `MAX_FALL` blocks, and the falls are flowing water.
 use std::sync::Arc;
-use terrane_core::{
-    block,
-    gen::Generator,
-    plan::WorldPlan,
-    terrain::{Surface, WATER_STEP},
-    ChunkPos, CS,
-};
+use terrane_core::{block, gen::Generator, plan::WorldPlan, terrain::Surface, ChunkPos, CS};
 
 const SEEDS: [u64; 3] = [7, 2026, 1];
 
@@ -29,6 +23,9 @@ fn surfaces(g: &Generator, x0: i32, z0: i32, n: i32) -> Vec<Surface> {
 fn wet(s: &Surface) -> bool {
     (s.h.floor() as i32) < s.water
 }
+
+/// The tallest step from a river's water to the column beside it.
+const MAX_FALL: f32 = 8.0;
 
 #[test]
 fn water_stays_in_its_banks_and_steps_down_in_short_falls() {
@@ -53,8 +50,10 @@ fn water_stays_in_its_banks_and_steps_down_in_short_falls() {
                         continue;
                     }
                     let drop = c.water - beside;
+                    // A steep stretch comes down in falls of up to `FALL_STEP` (rounded to whole water steps), the
+                    // tallest `gen::add_falls` draws as flowing water (8).
                     assert!(
-                        drop as f32 <= WATER_STEP,
+                        drop as f32 <= MAX_FALL,
                         "seed {seed}: water at ({}, {}) stands {drop} blocks over the column beside it",
                         i - 320,
                         k - 320

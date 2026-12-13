@@ -1,0 +1,71 @@
+# Signs with four lines of text, in the real spawn world: place an oak sign (its box opens), type, keep it, look at the
+# board, edit it again, and check the box does not leak keys to the game (the Pack key types a letter instead).
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Same paved ground as door_swing: the cell west of the spawn plaza, feet at (-6.6, 55, 0.5).
+# Bugs this catches: a box that opens but does not take the keys (Pack or chat opens while typing), a line that grows past
+# 15 letters, writing lost on Esc, writing that does not reach the board, a box that leaves the mouse free after it closes.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+# R cycles the view: behind (the start), front, first person. Two taps reach first person, so the camera is the eye.
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+give oak_sign 4
+wait 10
+expect count oak_sign 4
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 3000
+key tap Digit1
+wait 5
+# 1. Placing a sign opens the box.
+click right
+wait_ms 1500
+expect sign open
+shot sign_1_box_empty
+# 2. Typing goes in the box, not the game: M (map), E and T would open things if the keys leaked.
+sign type Welcome to
+sign enter
+sign type CAIRN HOLLOW
+sign enter
+sign type Est. 1 Dec
+sign enter
+sign type 0123456789ABCDEFGHIJ
+wait 5
+expect sign open
+expect pack closed
+expect chat closed
+expect map closed
+expect sign_line 3 0123456789ABCDE
+shot sign_2_typed
+# 3. Enter on the last line keeps the writing and closes the box.
+sign enter
+wait_ms 500
+expect sign closed
+# 4. From a step back the words are on the board.
+stand -6.6 55 2.2 -1.5708 -0.33
+wait_ms 4000
+expect aimed oak_sign
+expect sign_line 0 Welcome to
+expect sign_line 1 CAIRN HOLLOW
+shot sign_3_board
+# 5. Close in, the words fill the board.
+stand -6.6 55 1.3 -1.5708 -0.62
+wait_ms 4000
+shot sign_4_close
+# 6. A right-click opens it again (back to the pose that aims at the board), on the first empty line; Esc keeps what is there.
+stand -6.6 55 2.2 -1.5708 -0.33
+wait_ms 4000
+click right
+wait_ms 800
+expect sign open
+sign back
+sign esc
+wait_ms 500
+expect sign closed
+expect sign_line 3 0123456789ABCD
+log sign_done
+quit

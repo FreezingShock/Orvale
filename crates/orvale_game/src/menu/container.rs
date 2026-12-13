@@ -117,7 +117,7 @@ fn chest(
     let _ = hud;
     let slot = MAX_SLOT
         .min((room.width() - 8.0 * GAP) / 9.0)
-        .min((room.height() - 28.0 - 2.0 * GAP) / 3.0)
+        .min((room.height() - 2.0 * GAP) / 3.0)
         .max(30.0);
     let w = 9.0 * slot + 8.0 * GAP;
     let x0 = room.center().x - w / 2.0;

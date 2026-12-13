@@ -129,6 +129,12 @@ pub(crate) enum Cmd {
     /// Where the feet are, sent each frame. The world answers with `Msg::Feet` when the real blocks under and at the
     /// feet change: the body's collision bits only know solid, water and air, and footsteps need the block itself.
     Feet([f32; 3]),
+    /// Make the block at `cell` its busy or idle state (`Kind::busy_block`: keeps a chest's facing), only if it is a container block now (a container going busy or
+    /// idle: a furnace lighting, a chest's lid lifting). Not an edit the player made: nothing drops and nothing is used.
+    SetBlock {
+        cell: [i32; 3],
+        busy: bool,
+    },
     /// Look around the eye for the ambience (open sky, water, foliage; `sound::scan`). Sent about twice a second;
     /// answered with `Msg::Surround`.
     Listen([f32; 3]),
@@ -156,7 +162,7 @@ pub(crate) enum Msg {
     Pending(f32),
     /// The ground plants of a finest-level chunk (an empty list clears it). Sent after its `Solid` and before its
     /// `Mesh`.
-    Props(ChunkPos, Vec<terrane_core::fine::Prop>, Vec<Option<u8>>),
+    Props(ChunkPos, Vec<terrane_core::fine::Prop>, Vec<u16>),
     /// The solid and water bits of a finest-level chunk, for the player's collision. Sent before its `Mesh`.
     Solid(ChunkPos, Box<crate::player::Bits>),
     Synced(u64),
@@ -164,6 +170,8 @@ pub(crate) enum Msg {
     Target(Option<Aimed>),
     /// The block under the feet and the block the feet stand in (air, a plant, water). Sent only when either changes.
     Feet(BlockId, BlockId),
+    /// Whether the body stands against a cactus (`orvale_core::cactus::touching`). Sent only when it changes.
+    Cactus(bool),
     /// What a `Cmd::Listen` found around the eye.
     Surround(orvale_core::sound::Surround),
     /// What the debug overlay shows of the world (see `WorldStats`), sent about four times a second.
@@ -174,12 +182,16 @@ pub(crate) enum Msg {
     Broke(BlockId, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
     Placed(BlockId, [i32; 3], Option<usize>),
+    /// A sign was put down: the block as it stands (its state is the way it faces) and its cell, for its writing box.
+    SignPlaced(BlockId, [i32; 3]),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
     /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
     Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
     Swung(Vec<terrane_core::swing::Swing>),
+    /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
+    Flap(bool, [i32; 3]),
     /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
     /// a one-block ledge is 1). The app plays a splash there.
     Splash([i32; 3], u8),
@@ -334,12 +346,15 @@ fn worker(
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
     // The table lab (TERRANE_TABLE_LAB): a row of enchanting tables and one to walk up to (`enchant_table::lab_cells`).
     let table_lab = std::env::var_os("TERRANE_TABLE_LAB").is_some();
+    // The container lab (TERRANE_CONTAINER_LAB): furnaces out and lit and a row of chests (`container_lab`).
+    let container_lab = std::env::var_os("TERRANE_CONTAINER_LAB").is_some();
     let store = if gallery
         || lab
         || carpentry
         || door_lab
         || bed_lab
         || table_lab
+        || container_lab
         || logs
         || farm
         || terrain
@@ -423,6 +438,9 @@ fn worker(
         for ([x, y, z], id) in orvale_core::blocks::blend_lab_cells() {
             world.set_block(x, y, z, id);
         }
+        for ([x, y, z], id) in orvale_core::blocks::blend_audit_cells() {
+            world.set_block(x, y, z, id);
+        }
     }
     if terrain {
         for ([x, y, z], id) in orvale_core::block_art::terrain_lab_cells() {
@@ -440,8 +458,14 @@ fn worker(
         }
     }
     if carpentry {
-        let cells = if std::env::var("TERRANE_CARPENTRY_LAB").is_ok_and(|v| v == "stress") {
+        let mode = std::env::var("TERRANE_CARPENTRY_LAB").unwrap_or_default();
+        let cells = if mode == "stress" {
             orvale_core::carpentry::stress_cells()
+        } else if mode == "woods" {
+            orvale_core::carpentry::wood_showcase_cells(&[
+                ("maple_log", "maple_plank", "maple_leaf"),
+                ("cherry_log", "cherry_plank", "cherry_leaf"),
+            ])
         } else {
             orvale_core::carpentry::lab_cells()
         };
@@ -461,6 +485,11 @@ fn worker(
     }
     if table_lab {
         for ([x, y, z], id) in orvale_core::enchant_table::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if container_lab {
+        for ([x, y, z], id) in orvale_core::container_lab::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -533,7 +562,8 @@ fn worker(
     let mut aim_moved = false; // the aim or the world changed, so the target must be found again
     let mut feet: Option<[f32; 3]> = None; // where the feet are, from the last `Cmd::Feet`
     let mut feet_blocks: Option<(BlockId, BlockId)> = None; // the blocks last reported for them
-                                                            // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
+    let mut cactus_touch = false; // whether the body was last reported against a cactus
+                                  // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
     let mut last_pending: Option<f32> = None; // the last `Msg::Pending` sent
                                               // Cells held back from the mesh while a swing plays, and when each shows again (just before the swing ends, so the
@@ -707,6 +737,17 @@ fn worker(
                         }
                     }
                 }
+                Cmd::SetBlock { cell, busy } => {
+                    let here = world.get_block(cell[0], cell[1], cell[2]);
+                    if let Some(to) =
+                        orvale_core::containers::Kind::busy_block(here, busy).filter(|&t| t != here)
+                    {
+                        world.set_block(cell[0], cell[1], cell[2], to);
+                        remesh(&mut sent, cell);
+                        dirty = true;
+                        aim_moved = true;
+                    }
+                }
                 Cmd::Place {
                     eye,
                     dir,
@@ -719,6 +760,10 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Placed(block, cell, slot));
+                        if orvale_core::signs::is_sign(block) {
+                            let at = world.get_block(cell[0], cell[1], cell[2]);
+                            let _ = tx.send(Msg::SignPlaced(at, cell));
+                        }
                     }
                 }
                 Cmd::Use {
@@ -759,6 +804,12 @@ fn worker(
                                 let _ = tx.send(Msg::Swung(swings));
                             }
                         }
+                        if kind == UseKind::Door {
+                            let id = world.get_block(cell[0], cell[1], cell[2]);
+                            if let Some((_, t)) = orvale_core::trapdoors::trapdoor_of(id) {
+                                let _ = tx.send(Msg::Flap(t.open, cell));
+                            }
+                        }
                         let _ = tx.send(Msg::Used(kind, cell, slot));
                     }
                 }
@@ -794,6 +845,13 @@ fn worker(
                     return;
                 }
             }
+            let touch = orvale_core::cactus::touching(f, &mut |x, y, z| world.get_block(x, y, z));
+            if touch != cactus_touch {
+                cactus_touch = touch;
+                if tx.send(Msg::Cactus(touch)).is_err() {
+                    return;
+                }
+            }
         }
         if aim_moved {
             aim_moved = false;
@@ -802,7 +860,8 @@ fn worker(
                     block: cell,
                     id,
                     name: aim_name(id),
-                    swings: orvale_core::doors::is_door(id),
+                    swings: orvale_core::doors::is_door(id)
+                        || orvale_core::trapdoors::is_trapdoor(id),
                     rests: orvale_core::beds::is_bed(id),
                     other: if orvale_core::doors::is_door(id) {
                         orvale_core::door_edits::partner_of(&mut world, cell)
@@ -1362,6 +1421,12 @@ fn break_block(
     }
     let [x, y, z] = hit.block;
     let was = world.get_block(x, y, z);
+    // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
+    if let Some((left, drop)) = orvale_core::carpets::peel(was) {
+        world.set_block(x, y, z, left);
+        remesh(sent, hit.block);
+        return Some((drop, hit.block));
+    }
     // A door or a bed takes its other half with it, and drops once.
     let other = if orvale_core::doors::is_door(was) {
         orvale_core::door_edits::partner_of(world, hit.block)
@@ -1420,6 +1485,12 @@ fn place_block(
     reach: f32,
 ) -> Option<[i32; 3]> {
     let hit = edit_hit(world, eye, dir, reach)?;
+    // A carpet (petals, leaf litter) placed on a carpet of its kind adds a layer to that cell instead.
+    if let Some(thicker) = orvale_core::carpets::thicken(hit.id, block) {
+        world.set_block(hit.block[0], hit.block[1], hit.block[2], thicker);
+        remesh(sent, hit.block);
+        return Some(hit.block);
+    }
     let cell = hit.cell_in_front()?;
     // A door is two cells tall: its bottom half goes in front of the face, and a hinge side and facing come from the aim.
     if orvale_core::doors::is_door(block) {
@@ -1433,6 +1504,42 @@ fn place_block(
             dir,
             at,
         );
+    }
+    // A cactus needs open air on all four sides: no block and no other cactus beside it.
+    if orvale_core::cactus::is_cactus(block) {
+        if cell[1] < 1
+            || overlaps_player(cell, eye)
+            || !may_place(world, cell, block)
+            || !orvale_core::cactus::may_stand(cell, &mut |x, y, z| world.get_block(x, y, z))
+        {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // A sign goes on a wall or on the ground, its writing toward the player.
+    if let Some((wood, _)) = orvale_core::signs::sign_of(block) {
+        let s = orvale_core::signs::place_from_aim(hit.normal, dir)?;
+        let placed = orvale_core::signs::sign_id(wood, s.index());
+        if cell[1] < 1 || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // A trapdoor takes the half and hinge side the aim asks for.
+    if let Some((wood, _)) = orvale_core::trapdoors::trapdoor_of(block) {
+        let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
+        let t = orvale_core::trapdoors::place_from_aim(hit.normal, at_y, dir);
+        let placed = orvale_core::trapdoors::trapdoor_id(wood, t.index());
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
     }
     // A bed is two cells long: its foot goes in front of the face, its head one cell further the way the player looks.
     if orvale_core::beds::is_bed(block) {
@@ -1471,8 +1578,14 @@ fn place_block(
         remesh(sent, cell);
         return Some(cell);
     }
-    // The enchanting table stands in any open cell, like the anvil.
-    if orvale_core::models::is_table(block) {
+    // The enchanting table and the chest stand in any open cell, like the anvil.
+    if orvale_core::models::is_table(block) || orvale_core::models::is_chest(block) {
+        // A chest turns its clasp toward the player.
+        let block = if orvale_core::models::is_chest(block) {
+            orvale_core::models::chest_for_look(dir)
+        } else {
+            block
+        };
         if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
             return None;
         }
@@ -1600,6 +1713,13 @@ fn use_on(
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
+                // A trapdoor swings by swapping to its other state, at once.
+                Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {
+                    let to = orvale_core::trapdoors::toggled(h.id)?;
+                    world.set_block(h.block[0], h.block[1], h.block[2], to);
+                    remesh(sent, h.block);
+                    return Some(h.block);
+                }
                 Some(h) if orvale_core::doors::is_door(h.id) => h.block,
                 // The gap between an open double door's leaves is a hit area of its own.
                 other => orvale_core::door_edits::seam_hit(

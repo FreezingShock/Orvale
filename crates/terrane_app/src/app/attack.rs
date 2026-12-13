@@ -69,6 +69,11 @@ impl Attack {
     }
 
     /// The held stance's button was let go: the guard lowers. Nothing else is touched.
+    /// True while a guard is raised.
+    pub(crate) fn guarding(&self) -> bool {
+        self.guarding
+    }
+
     pub(crate) fn release_guard(&mut self) {
         if self.guarding {
             self.guarding = false;

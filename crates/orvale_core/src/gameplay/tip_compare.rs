@@ -151,7 +151,11 @@ mod tests {
     use crate::gameplay::data;
 
     fn gear(key: &str) -> Gear {
-        Gear::new(data::item(key).unwrap_or_else(|| panic!("no item {key}")).key)
+        Gear::new(
+            data::item(key)
+                .unwrap_or_else(|| panic!("no item {key}"))
+                .key,
+        )
     }
 
     #[test]

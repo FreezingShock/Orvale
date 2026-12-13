@@ -40,6 +40,9 @@ fn strips(seed: u64, r: i32) {
             ] {
                 if let (Some(wa), Some(wb)) = (wet(a), wet(b)) {
                     if wa == wb && h >= wa {
+                        if std::env::var_os("HYDRO_LIST").is_some() {
+                            println!("strip {} {} h {h} water {wa}", i as i32 - r, j as i32 - r);
+                        }
                         if wa > SEA {
                             above += 1;
                         } else {
@@ -54,8 +57,106 @@ fn strips(seed: u64, r: i32) {
     println!("seed {seed} r {r}: one-wide dry strips at sea level {sea}, above it {above}");
 }
 
+/// Drainage network facts over (2r)^2 nodes round the origin: how many nodes carry a river, how many of those reach the
+/// sea, how many pits hold the end of a river, and the spread of upstream counts.
+fn stats(seed: u64, r: i32) {
+    use terrane_core::rivernet::{node_info, STREAM_ACC};
+    let (mut land, mut river, mut to_sea, mut pits_end, mut great) = (0, 0, 0, 0, 0);
+    let mut hist = [0usize; 8];
+    for j in -r..r {
+        for i in -r..r {
+            let (_, _, h, kind, _, acc, _, end) = node_info(seed, i, j);
+            if h <= SEA as f32 {
+                continue;
+            }
+            land += 1;
+            let b = match acc {
+                0..=3 => 0,
+                4..=11 => 1,
+                12..=29 => 2,
+                30..=59 => 3,
+                60..=109 => 4,
+                110..=219 => 5,
+                _ => 6,
+            };
+            hist[b] += 1;
+            if acc >= STREAM_ACC {
+                river += 1;
+                if end == 0 {
+                    to_sea += 1;
+                }
+                if kind == 1 {
+                    pits_end += 1;
+                }
+                if acc >= terrane_core::rivernet::GREAT_ACC {
+                    great += 1;
+                }
+            }
+        }
+    }
+    println!(
+        "seed {seed}: land nodes {land}, river nodes {river} ({:.0}% reach the sea), great {great}, pits ending a river {pits_end}",
+        100.0 * to_sea as f32 / river.max(1) as f32
+    );
+    println!(
+        "  acc 1-3 {} | 4-11 {} | 12-29 {} | 30-59 {} | 60-109 {} | 110-219 {} | 220 {}",
+        hist[0], hist[1], hist[2], hist[3], hist[4], hist[5], hist[6]
+    );
+}
+
 fn main() -> std::io::Result<()> {
     let a: Vec<String> = std::env::args().collect();
+    if a.get(1).map(String::as_str) == Some("stats") {
+        let seed = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(7);
+        let r: i32 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(64);
+        stats(seed, r);
+        return Ok(());
+    }
+    if a.get(1).map(String::as_str) == Some("probe") {
+        let seed = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(7);
+        let x: i32 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let z: i32 = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let r: i32 = a.get(5).and_then(|s| s.parse().ok()).unwrap_or(4);
+        let world = World::new(seed, 16 << 20, None);
+        let t = Terrain {
+            plan: world.plan.clone(),
+        };
+        for dz in -r..=r {
+            let mut line = String::new();
+            for dx in -r..=r {
+                let s = t.surface((x + dx) as f32, (z + dz) as f32);
+                let h = s.h.floor() as i32;
+                if h < s.water {
+                    line += &format!(" ~{:>3}/{:<3}", s.water, h);
+                } else {
+                    line += &format!("  {:>3}    ", h);
+                }
+            }
+            println!("{line}");
+        }
+        for dx in -r..=r {
+            let q = terrane_core::landform::river(seed, (x + dx) as f32, z as f32);
+            let s = t.surface((x + dx) as f32, z as f32);
+            println!(
+                "  dx {dx:>3}: h {:>6.2} w {:>3}  G ch {:.2} past {:>5.1} lvl {:>5.1} | S ch {:.2} past {:>5.1} lvl {:>5.1} | floor {:>6.1}",
+                s.h, s.water, q.0[0].channel, q.0[0].past.min(999.0), q.0[0].level, q.0[1].channel, q.0[1].past.min(999.0), q.0[1].level, q.1.min(999.0)
+            );
+        }
+        let rv = terrane_core::landform::river(seed, x as f32, z as f32);
+        println!("great {:?}\nstream {:?}\nfloor {}", rv.0[0], rv.0[1], rv.1);
+        println!(
+            "lake {:?}",
+            terrane_core::landform::lake(seed, x as f32, z as f32, &|x, z, roll| {
+                terrane_core::terrain::lake_allowed(seed, x, z, roll)
+            })
+        );
+        let (wx, wz) = (x as f32, z as f32);
+        println!(
+            "rivernet raw (unwarped) {:?}",
+            terrane_core::rivernet::nearest(seed, wx, wz)
+        );
+        return Ok(());
+    }
     if a.get(1).map(String::as_str) == Some("strips") {
         let seed = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(7);
         let r = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(400);
@@ -124,7 +225,7 @@ fn main() -> std::io::Result<()> {
                 // Hill shade from the slope toward the north-west light.
                 let l = hs[k.saturating_sub(1)] - hs[k];
                 let u = hs[k.saturating_sub(N)] - hs[k];
-                let shade = (1.0 + 0.10 * (l + u) as f32 / step as f32).clamp(0.45, 1.5);
+                let shade = (1.0 + 0.22 * (l + u) as f32 / step as f32).clamp(0.4, 1.6);
                 let alt = ((hs[k] - SEA) as f32 / 120.0).clamp(0.0, 1.0);
                 let c = rgb0[k];
                 [

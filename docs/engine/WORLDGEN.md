@@ -60,17 +60,39 @@ Nathan's screenshots showed water that did not read as natural: a pillar of wate
 crossing at right angles, parallel river pairs, strips of water on terrace edges, pond fields and a white rim round
 every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes and the why.
 
-- `rivernet.rs`: nodes on a jittered 32-block grid carry `coarse_height`. Each drains to its steepest lower neighbour;
-  a shallow pit spills over its lowest rim neighbour whose downhill path reaches the sea or a lower pit (so the graph
-  never loops). `acc` counts the nodes draining through a node, capped at 220. From 14 a node carries a stream to the
-  node below; from 110 it is a great river. Width, depth and valley grow with `acc`.
+- `rivernet.rs` (graded drainage, 12 Dec 2026, `memory/decisions/2026/2026-12-12-graded-valleys.md`): nodes on a
+  jittered 32-block grid carry `coarse_height`. Each drains to its steepest lower neighbour. A pit spills by a
+  priority flood (`spill`, up to 8 nodes and 320 visits) to the first node whose path reaches the sea, so 94 to 100% of
+  river nodes reach the sea; the pit either fills to a lake (`LAKE_CHANCE`, or when the fill is deep) or is breached up
+  to 6 blocks. `acc` counts the nodes draining through a node (pits that jump in included), capped at 220. From 4 a
+  node carves a dry gully, from 12 it carries a stream, from 110 it is a great river.
+- Levels are graded from the sea up: the bed rises 0.32/sqrt(acc) per block (0.015 to 0.2), at least 2.5 under the
+  node's ground, at most `Site::cap` under it (4 in lowlands, about 22 in mountains, up to 60 in dry high country).
+  The river below always stays lower, so water never runs uphill. A steep wet stretch steps down in pools with falls of
+  up to 6 (`seg_level`, `FALL_STEP`).
+- Water never stands over a lower valley's floor (13 Dec 2026, `memory/decisions/2026/2026-12-13-river-floor-cap.md`):
+  `landform::river_under` caps a channel's level and lip at the valley floor under the column minus `BANK`. Where
+  another river's valley has cut the land under a stream, the stream comes down to that floor in small steps along
+  the valley side instead of standing in a tall column held up by stone banks. `TERRANE_RIVER_CAP=off` restores the old
+  levels. Falls only come from real height differences; no stream is raised on purpose.
+  Where the cap pulls the water down, the channel narrows to a 1-block-half creek (`CASCADE_HALF`), so a river
+  coming down a valley side is a narrow cascade, not a full-width staircase of 2-block terraces.
+- River shapes (13 Dec 2026, `memory/decisions/2026/2026-12-13-river-shapes.md`, toggle `TERRANE_RIVER_SHAPES=off`):
+  wet segments on flat lowland meander (one S-bend per segment, up to 20% of its length sideways, `rivernet::meander`);
+  a great river whose last segment reaches the sea over a flat coast (land one node up under sea + 8) splits into a
+  delta of two distributaries turning off 26-46 degrees at 40% along; on wet lowland (marsh) 45% of segments braid
+  round an island (a side channel bowing off and rejoining, both sides on a great river). Side channels are
+  `Features::extra`, half as wide, and take the other river class so `sample` sees both. No meanders or braids where
+  the river is within 2 of the sea's level (they left flush bars at the coast). About 9-13 deltas per 3.2 km square.
+- Valleys: every segment, wet or dry, has a floor at its bed plus a bank, flat across a plain that widens in the
+  lowlands, then rising `Site::wall` per block (0.6 to 2.7, steepest in dry country). `sample` returns the lowest floor
+  and `landform::carve_valley` cuts the land down to it with a rounded rim (`VALLEY_ROUND`), never taking dry land under
+  the sea. Round a mountain spawn plaza the valleys fade out over 160 blocks, and in the mountains the old channel
+  shoulder keeps only a 4-block bank (both for the coarse-level seams). `TERRANE_VALLEYS=off` skips the carve.
 - A segment is a Hermite curve through the main stem's nodes plus a small seeded bend, so rivers turn smoothly and
   tributaries join at a node, at an angle. `landform::river` adds a 9-block warp for meanders.
-- Levels: `level_for(h)` = sea + max(0, 0.6 x (h - sea) - 3) at a node, but never under the level of the node below
-  (`level`), so water never runs uphill. Along a segment the level is interpolated; `RiverCut.level` carries it.
-- Lakes: a closed pit draining 24 or more nodes, or a hollow a river spills out of draining 90 or more, holds a lake
-  at its node's level. The shore is lobed by a warp. Low ground round a lake rises to a rim 1.5 over the water before
-  the basin sinks, and a river inside a lake comes down to the lake's level.
+- Lakes: filled hollows only, sized by the flood's visits (10 to 64 blocks), with a lobed shore, a rim and a bed 6 to 18
+  deep. None within 170 blocks of the origin (the plaza).
 - Water stands only in a channel (`channel > 0`) or a lake. Everywhere else `Surface.water` is the sea's, so a dip
   beside a river stays dry. Just outside a channel a levee lifts the ground to a block over the river's water.
 - `Surface.water_near` is the water top of a channel or lake within a few blocks. Level 1 reads it to find narrow

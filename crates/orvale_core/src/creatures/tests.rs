@@ -309,7 +309,7 @@ fn aim_finds_the_nearest_sheep_on_the_ray() {
         .unwrap();
     let (id, t) = c.aim([0.0, 0.6, 0.0], [1.0, 0.0, 0.0], 20.0).unwrap();
     assert_eq!(id, a);
-    assert!((t - (5.0 - Kind::Sheep.def().half)).abs() < 1e-4);
+    assert!((t - (5.0 - Kind::Sheep.def().hit_half)).abs() < 1e-4);
     assert!(c.aim([0.0, 0.6, 0.0], [-1.0, 0.0, 0.0], 20.0).is_none());
     let near = c.around([0.0, 0.6, 0.0], [1.0, 0.0], 6.0, 0.5);
     assert_eq!(near, vec![a]);
@@ -322,8 +322,51 @@ fn the_cap_holds_however_many_herds_are_in_range() {
     for i in 0..40 {
         let p = [OUT[0] + i as f32 * 30.0, 61.0, OUT[2]];
         run(&mut c, &mut w, &senses(p), 0.6);
-        assert!(c.len() <= SHEEP_CAP);
+        for kind in [Kind::Sheep, Kind::Hare, Kind::Deer] {
+            let n = c.iter().filter(|x| x.kind == kind).count();
+            assert!(n <= cap_of(kind), "{n} {kind:?}");
+        }
     }
+}
+
+#[test]
+fn hares_and_deer_live_where_the_ground_suits_them() {
+    use terrane_core::terrain::Biome;
+    let mut seen = std::collections::HashSet::new();
+    for cx in 0..80 {
+        let slot = spawn::Slot {
+            cell: (cx, 0),
+            at: [0, 0],
+            size: 3,
+            salt: spawn::mix(cx as u64 * 31 + 5),
+        };
+        // No deer in the open meadow.
+        assert_ne!(species(&slot, Biome::Meadow), Kind::Deer);
+        seen.insert((Biome::PineForest as u8, species(&slot, Biome::PineForest)));
+        seen.insert((Biome::Steppe as u8, species(&slot, Biome::Steppe)));
+    }
+    assert!(seen.contains(&(Biome::PineForest as u8, Kind::Deer)));
+    assert!(seen.contains(&(Biome::Steppe as u8, Kind::Hare)));
+}
+
+#[test]
+fn a_hare_bolts_before_it_is_touched_and_a_deer_drops_its_haul() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let hare = c
+        .summon(Kind::Hare, [OUT[0] + 4.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let s = Senses {
+        spawning: false,
+        ..senses(OUT)
+    };
+    run(&mut c, &mut w, &s, 1.0);
+    assert!(c.get(hare).unwrap().level_dist(OUT) > 6.0);
+    let deer = c
+        .summon(Kind::Deer, [OUT[0] + 2.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    let st = c.hit(deer, 999.0, OUT, false, 0.0).unwrap();
+    assert!(st.killed && st.meat >= 1 && st.hide >= 1);
 }
 
 #[test]
@@ -833,4 +876,80 @@ fn the_nocked_axis_follows_the_string() {
         "a deeper draw pulls the arrow back along x"
     );
     assert!((h0[0] - t0[0]).abs() > 0.1, "the arrow has length");
+}
+
+#[test]
+fn a_players_arrow_rides_in_a_creature_then_drops_and_can_be_picked_up() {
+    let mut w = Flat::meadow();
+    let mut c = Creatures::new(7);
+    let id = c
+        .summon(Kind::Sheep, [410.0, 61.0, 400.5], Fleece::Cream)
+        .unwrap();
+    let mut a = players_arrow(2, [400.5, 62.0, 400.5], [1.0, 0.0, 0.0]);
+    let mut body = c.get(id).unwrap().body.bounds();
+    for _ in 0..60 {
+        if let arrow::Flight::HitCreature(i) = a.step(&mut w, None, &[(id, body)]) {
+            a.stick_in(i, body, 0.0);
+            break;
+        }
+    }
+    assert!(a.on.is_some() && a.stuck, "it stays in the body");
+    let before = a.pos;
+    // The creature walks two blocks: the arrow goes with it.
+    body[0] += 2.0;
+    body[3] += 2.0;
+    assert_eq!(a.step(&mut w, None, &[(id, body)]), arrow::Flight::Riding);
+    assert!((a.pos[0] - before[0] - 2.0).abs() < 1e-4);
+    // The creature is gone: the arrow drops, falls, and lands stuck in the ground.
+    assert_eq!(a.step(&mut w, None, &[]), arrow::Flight::Dropped);
+    let mut landed = false;
+    for _ in 0..200 {
+        if a.step(&mut w, None, &[(id, body)]) == arrow::Flight::Stuck {
+            landed = true;
+            break;
+        }
+    }
+    assert!(landed, "it reaches the ground and hits nothing on the way");
+    assert!(a.pos[1] < 61.0 && a.on.is_none());
+}
+
+#[test]
+fn an_arrow_in_a_creature_turns_with_it() {
+    let mut w = Flat::meadow();
+    let body = [409.7, 61.0, 400.2, 410.3, 62.8, 400.8];
+    let mut a = players_arrow(2, [409.0, 62.0, 400.5], [1.0, 0.0, 0.0]);
+    a.stick_in(1, body, 0.0);
+    let before = a.pos;
+    assert_eq!(a.step(&mut w, None, &[(1, body)]), arrow::Flight::Riding);
+    a.turn_with(std::f32::consts::PI);
+    // Half a turn: it sticks out of the other side, pointing back.
+    let mid = 410.0;
+    assert!(((a.pos[0] - mid) + (before[0] - mid)).abs() < 1e-3);
+    assert!(a.dir()[0] < -0.9);
+}
+
+#[test]
+fn every_hitbox_is_a_plain_box_bigger_than_the_body() {
+    for kind in Kind::ALL {
+        let d = kind.def();
+        assert!(
+            d.hit_half >= d.half + 0.1,
+            "{kind:?} is hard to hit sideways"
+        );
+        assert!(
+            d.hit_height >= d.height + 0.1,
+            "{kind:?} is hard to hit high"
+        );
+        assert!(d.hit_half >= 0.4, "{kind:?} hit box under 0.8 wide");
+    }
+    // A shot that passes beside a zombie's body still finds the box.
+    let mut c = Creatures::new(7);
+    let id = c
+        .summon(Kind::Zombie, [10.0, 61.0, 0.0], Fleece::Cream)
+        .unwrap();
+    let past = c.aim([0.0, 62.0, 0.42], [1.0, 0.0, 0.0], 20.0);
+    assert_eq!(past.map(|h| h.0), Some(id));
+    // And a hare is a smaller body than before but still a fair target.
+    let h = Kind::Hare.def();
+    assert!(h.height <= 0.4 && h.hit_height >= 0.7);
 }

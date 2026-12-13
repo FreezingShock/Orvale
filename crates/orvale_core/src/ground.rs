@@ -143,6 +143,15 @@ impl PlantContent for GroundPlants {
         if let Some(door) = crate::doors::prop(block, x, y, z, near(0, -1, 0)) {
             return Some(door);
         }
+        if let Some(cactus) = crate::cactus::prop(block, x, y, z, near(0, 1, 0)) {
+            return Some(cactus);
+        }
+        if let Some(sign) = crate::signs::prop(block, x, y, z) {
+            return Some(sign);
+        }
+        if let Some(trap) = crate::trapdoors::prop(block, x, y, z) {
+            return Some(trap);
+        }
         if let Some(bed) = crate::beds::prop(block, x, y, z) {
             return Some(bed);
         }
@@ -188,12 +197,20 @@ pub fn mark_prop_blocks() {
             terrane_core::block::mark_prop_block(id as BlockId);
         }
     }
+    // Every leaf block of the game's own table is drawn as foliage (the legacy ids are leaves in the engine already).
+    for (id, def) in DEFS.iter().enumerate() {
+        if def.material == terrane_core::registry::Material::Leaf {
+            terrane_core::block::mark_leaf_block(id as BlockId);
+        }
+    }
     // The models (the lantern's states) are prop blocks too, with a box to aim at and light to give.
     crate::models::register();
     // Each tree species grows from its own log.
     crate::carpentry::register_woods();
     // The logs that lie along x or z (`logs`).
     crate::logs::register();
+    // The desert grows cacti from the cactus block.
+    crate::cactus::register();
 }
 
 #[cfg(test)]

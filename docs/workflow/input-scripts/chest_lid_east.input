@@ -1,0 +1,75 @@
+# Chest lid, placed from the west looking east (the clasp turns to face the player): the lid swings up when the panel opens and eased shut when it closes. Frames are filmed with
+# TERRANE_TABLE_STEP=0.03 (each frame moves the lid 0.03 s whatever the machine's pace) into lid_open_NN and lid_close_NN.
+# Based on the chest menu script: place a chest on the spawn paving, right-click it to open its menu, put materials in with shift-click,
+# take one out with a click. The furnace has its own script, `containers_furnace.input` (a scripted run that opens one
+# block menu after another loses its pointer after the second open, so each menu gets its own run).
+# Run: ORVALE_CONFIG_DIR=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Delete saves/ first (an earlier run's blocks stay in it). Headless runs never write a save, so contents do not persist.
+# Bugs this catches: a chest or furnace that places but does not open, a shift-click that does not move the stack, a
+# stack that is lost between the bag and the block, a furnace that does not smelt or show its bars.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+give chest 1
+give cobble 30
+give orvale:oak_log 20
+give orvale:iron_bars 8
+give orvale:coal 6
+wait 10
+expect count cobble 30
+# Place the chest ahead and face it.
+stand -9.2 55 0.5 0 -0.55
+wait_ms 3000
+key tap Digit1
+wait 5
+click right
+wait_ms 2000
+stand -9.2 55 0.5 0 -0.55
+wait_ms 2500
+expect aimed chest
+shot lid_shut
+# Open: the lid lifts. The pack opens over the world, so the first frames show the swing and the last the chest open.
+click right
+shot lid_open_00
+wait 2
+shot lid_open_01
+wait 2
+shot lid_open_02
+wait 2
+shot lid_open_03
+wait 2
+shot lid_open_04
+wait 2
+shot lid_open_05
+wait 2
+shot lid_open_06
+wait 2
+shot lid_open_07
+wait_ms 1500
+expect pack open
+# Close: the lid eases shut, the whole chest comes back under it.
+key tap Escape
+shot lid_close_00
+wait 2
+shot lid_close_01
+wait 2
+shot lid_close_02
+wait 2
+shot lid_close_03
+wait 2
+shot lid_close_04
+wait 2
+shot lid_close_05
+wait 2
+shot lid_close_06
+wait 2
+shot lid_close_07
+wait_ms 2500
+shot lid_shut_again
+expect pack closed
+log done
+quit

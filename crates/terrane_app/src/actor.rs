@@ -121,7 +121,7 @@ impl Model {
         let centre = Vec3::new(0.0, 7.0, 0.5);
         let root = Mat4::from_translation(feet + Vec3::Y * pose.lift)
             * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2 - pose.facing)
-            * Mat4::from_scale(Vec3::new(wide, sq, wide) * self.scale)
+            * Mat4::from_scale(Vec3::new(wide, sq, wide) * self.scale * pose.size.max(0.01))
             * Mat4::from_rotation_x(pose.lean)
             * Mat4::from_rotation_z(-pose.bank)
             * Mat4::from_translation(centre)

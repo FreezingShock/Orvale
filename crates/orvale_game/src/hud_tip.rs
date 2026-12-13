@@ -189,12 +189,10 @@ fn draw_tip(
         });
     // The panel grows to hold the header row (the name, and the rarity and kind pills beside each other) and any
     // set row that runs wider than the standard width, so nothing spills past the plate's right edge.
-    let width = cached_tip_width(ctx, &p, stack, c)
-        + if cmp.is_some() {
-            crate::hud_tip_compare::DELTA_W
-        } else {
-            0.0
-        };
+    let delta_w = cmp
+        .as_ref()
+        .map_or(0.0, |k| crate::hud_tip_compare::column_w(&p, k));
+    let width = cached_tip_width(ctx, &p, stack, c) + delta_w;
     let vs_h = if cmp.is_some() { TIP_LINE_H } else { 0.0 };
     let rows = c.stat_lines.len() + lost.len();
 
@@ -267,11 +265,6 @@ fn draw_tip(
         y += 8.0;
     }
     // The stats section: one row per stat, its pixel icon, its name in its colour, a dotted leader, and the amount.
-    let delta_w = if cmp.is_some() {
-        crate::hud_tip_compare::DELTA_W
-    } else {
-        0.0
-    };
     for (i, (stat, value)) in c.stat_lines.iter().enumerate() {
         let info = stat.info();
         let parts: Vec<_> = c
@@ -300,7 +293,7 @@ fn draw_tip(
         if let Some(d) = cmp.as_ref().and_then(|k| k.delta(*stat)) {
             crate::hud_tip_compare::paint_delta(
                 &rp,
-                x + stat_w,
+                x + stat_w - delta_w,
                 y,
                 d,
                 (anim.t - 0.35 - i as f32 * 0.05).max(0.0),
@@ -326,7 +319,13 @@ fn draw_tip(
             &[("+0".to_string(), colour([0x6B, 0x6F, 0x93]))],
             x + stat_w - delta_w,
         );
-        crate::hud_tip_compare::paint_delta(&rp, x + stat_w, y, d, (anim.t - 0.35).max(0.0));
+        crate::hud_tip_compare::paint_delta(
+            &rp,
+            x + stat_w - delta_w,
+            y,
+            d,
+            (anim.t - 0.35).max(0.0),
+        );
         y += STAT_ROW_H;
     }
     enchants.paint(&p, x, y, stat_w, rar);

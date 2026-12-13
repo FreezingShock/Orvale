@@ -7,6 +7,11 @@
 //! biome colour and its seasons: a grass slab is the grass of its biome. A slab holds nothing up and needs nothing
 //! under it. The bottom slab is the item (what the bag holds, what a break drops).
 //!
+//! **Walls** are the stone twin of the fences: one block id per stone (`blocks::WALLS`), drawn the same way (a post and
+//! an arm toward each neighbour that joins it) and joining fences, walls and whole solid cubes. A wall is a thicker,
+//! lower stone post and arm; it collides like a fence. Every table here is indexed by "joiner": the fences first, then
+//! the walls.
+//!
 //! **Fences** are one block id per wood. What a fence looks like depends on what stands beside it, so it is drawn as
 //! a post plus a rail prop toward each neighbour that joins it: a fence or a whole solid cube to the east, west, south
 //! or north, and a fence on a diagonal (a rail running corner to corner) when neither cell between the two is a
@@ -16,7 +21,16 @@
 //!
 //! The engine's part is generic (`terrane_core::block` slabs and colliders, `terrane_core::model` states): nothing
 //! there names a block.
-use crate::blocks::{self, FENCES, SLABS};
+use crate::blocks::{self, FENCES, POLISH_SLABS, SLABS, TERRAIN2_SLABS, TERRAIN_SLABS, WALLS};
+
+/// Every slab the engine knows: the carpentry set, the two terrain sets', then the dressed stones'.
+fn all_slabs() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
+    SLABS
+        .iter()
+        .chain(TERRAIN_SLABS.iter())
+        .chain(TERRAIN2_SLABS.iter())
+        .chain(POLISH_SLABS.iter())
+}
 use crate::models::GRID;
 use terrane_core::block::BlockId;
 use terrane_core::{
@@ -51,8 +65,41 @@ macro_rules! fence_sprites {
     };
 }
 
-/// The sprite names of each fence's pieces, in `blocks::FENCES` order.
-pub const FENCE_SPRITES: [[&str; PIECES]; 8] = [
+macro_rules! wall_sprites {
+    ($w:literal) => {
+        [
+            concat!("wall_", $w, "_post"),
+            concat!("wall_", $w, "_rail_e"),
+            concat!("wall_", $w, "_rail_w"),
+            concat!("wall_", $w, "_rail_s"),
+            concat!("wall_", $w, "_rail_n"),
+            concat!("wall_", $w, "_diag_ne"),
+            concat!("wall_", $w, "_diag_se"),
+            concat!("wall_", $w, "_diag_sw"),
+            concat!("wall_", $w, "_diag_nw"),
+        ]
+    };
+}
+
+/// How many things join like a fence: the fences, then the walls. Index `i` of every table below is a joiner.
+pub const JOINERS: usize = FENCES.len() + WALLS.len();
+
+/// The (made of, name) of joiner `i`: a fence of `FENCES`, then a wall of `WALLS`.
+fn joiner(i: usize) -> (&'static str, &'static str) {
+    if i < FENCES.len() {
+        FENCES[i]
+    } else {
+        WALLS[i - FENCES.len()]
+    }
+}
+
+/// Whether joiner `i` is a wall (stone) and not a fence (wood).
+pub fn is_wall_index(i: usize) -> bool {
+    i >= FENCES.len()
+}
+
+/// The sprite names of each joiner's pieces, in `blocks::FENCES` then `blocks::WALLS` order.
+pub const FENCE_SPRITES: [[&str; PIECES]; JOINERS] = [
     fence_sprites!("plank"),
     fence_sprites!("birch_plank"),
     fence_sprites!("dark_plank"),
@@ -61,6 +108,22 @@ pub const FENCE_SPRITES: [[&str; PIECES]; 8] = [
     fence_sprites!("acacia_plank"),
     fence_sprites!("willow_plank"),
     fence_sprites!("palm_plank"),
+    fence_sprites!("cherry_plank"),
+    wall_sprites!("cobble"),
+    wall_sprites!("mossy_cobble"),
+    wall_sprites!("stone"),
+    wall_sprites!("dark_stone"),
+    wall_sprites!("granite"),
+    wall_sprites!("andesite"),
+    wall_sprites!("slate"),
+    wall_sprites!("diorite"),
+    wall_sprites!("calcite"),
+    wall_sprites!("sandstone"),
+    wall_sprites!("brick"),
+    wall_sprites!("stone_brick"),
+    wall_sprites!("polished_andesite"),
+    wall_sprites!("polished_granite"),
+    wall_sprites!("polished_diorite"),
 ];
 
 /// Which log each tree species grows, as text for the gencache key: the generated trees depend on it, and it is not in
@@ -103,7 +166,7 @@ const FENCE_COLLIDE: [f32; 6] = [0.2, 0.0, 0.2, 0.8, 1.5, 0.8];
 struct Tables {
     fence: Vec<u8>,
     joinable: Vec<bool>,
-    props: [[Option<u32>; PIECES]; FENCES.len()],
+    props: [[Option<u32>; PIECES]; JOINERS],
 }
 
 const NO_FENCE: u8 = 255;
@@ -117,7 +180,7 @@ fn tables() -> Option<&'static Tables> {
         let mut t = Tables {
             fence: vec![NO_FENCE; terrane_core::block::ID_SPACE],
             joinable: vec![false; terrane_core::block::ID_SPACE],
-            props: [[None; PIECES]; FENCES.len()],
+            props: [[None; PIECES]; JOINERS],
         };
         for id in 0..=BlockId::MAX {
             t.fence[id as usize] = fence_index_by_name(id).map_or(NO_FENCE, |i| i as u8);
@@ -136,10 +199,10 @@ fn tables() -> Option<&'static Tables> {
 
 fn fence_index_by_name(id: BlockId) -> Option<usize> {
     let name = blocks::def(id)?.name;
-    FENCES.iter().position(|&(_, f)| f == name)
+    (0..JOINERS).find(|&i| joiner(i).1 == name)
 }
 
-/// Which fence a block id is: its index in `blocks::FENCES`.
+/// Which joiner (a fence or a wall) a block id is: its index in `blocks::FENCES` then `blocks::WALLS`.
 #[inline]
 pub fn fence_index(id: BlockId) -> Option<usize> {
     match tables() {
@@ -150,14 +213,14 @@ pub fn fence_index(id: BlockId) -> Option<usize> {
     }
 }
 
-/// Whether a block is a fence.
+/// Whether a block is a fence or a wall (anything that stands as a post with arms).
 pub fn is_fence(id: BlockId) -> bool {
     fence_index(id).is_some()
 }
 
 /// The block id of fence number `i` of `FENCES`.
 pub fn fence_id(i: usize) -> BlockId {
-    blocks::REGISTRY.id_of(FENCES[i].1).expect("fence block")
+    blocks::REGISTRY.id_of(joiner(i).1).expect("fence block")
 }
 
 /// A whole solid cube a fence joins: stone, wood, earth. Not water, plants, leaves, glass, slabs, fences or other
@@ -183,7 +246,7 @@ fn is_joinable_by_name(id: BlockId) -> bool {
 /// The slab (base id, half) a block id is, from the table (the engine's mark must agree: a test checks).
 pub fn slab_of(id: BlockId) -> Option<(BlockId, SlabHalf)> {
     let name = blocks::def(id)?.name;
-    SLABS.iter().find_map(|&(base, bottom, top)| {
+    all_slabs().find_map(|&(base, bottom, top)| {
         let half = if name == bottom {
             SlabHalf::Bottom
         } else if name == top {
@@ -198,8 +261,7 @@ pub fn slab_of(id: BlockId) -> Option<(BlockId, SlabHalf)> {
 /// The slab of a base block in a half, if the block has slabs.
 pub fn slab_id(base: BlockId, half: SlabHalf) -> Option<BlockId> {
     let name = blocks::def(base)?.name;
-    SLABS
-        .iter()
+    all_slabs()
         .find(|s| s.0 == name)
         .and_then(|&(_, bottom, top)| {
             blocks::REGISTRY.id_of(match half {
@@ -215,7 +277,7 @@ pub fn art_block(id: BlockId) -> BlockId {
         return base;
     }
     if let Some(i) = fence_index(id) {
-        return blocks::REGISTRY.id_of(FENCES[i].0).unwrap_or(id);
+        return blocks::REGISTRY.id_of(joiner(i).0).unwrap_or(id);
     }
     id
 }
@@ -224,7 +286,7 @@ pub fn art_block(id: BlockId) -> BlockId {
 /// marks every slab for the engine (`mark_slab_block`).
 pub fn groups() -> Vec<Vec<StateDef>> {
     let mut out = Vec::new();
-    for &(base, bottom, top) in SLABS.iter() {
+    for &(base, bottom, top) in all_slabs() {
         let id = |n: &str| blocks::REGISTRY.id_of(n).expect("slab block");
         let (base_id, b, t) = (id(base), id(bottom), id(top));
         mark_slab_block(b, base_id, SlabHalf::Bottom);
@@ -244,7 +306,7 @@ pub fn groups() -> Vec<Vec<StateDef>> {
             state(t, Attach::Ceiling, [0.0, 0.5, 0.0, 1.0, 1.0, 1.0]),
         ]);
     }
-    for i in 0..FENCES.len() {
+    for i in 0..JOINERS {
         out.push(vec![StateDef {
             id: fence_id(i),
             attach: Attach::Floor,
@@ -316,7 +378,7 @@ pub fn rail_props(
 
 /// The wood palette of a fence: the plank's base, its grain and its seam colour.
 fn palette(i: usize) -> [Rgb; 3] {
-    let plank = blocks::REGISTRY.id_of(FENCES[i].0).expect("plank block");
+    let plank = blocks::REGISTRY.id_of(joiner(i).0).expect("plank block");
     let a = crate::block_art::art(plank);
     [a.base, a.accent2, a.accent]
 }
@@ -452,6 +514,9 @@ fn diagonal(pal: [Rgb; 3], sx: i32, sz: i32) -> Vec<Voxel> {
 /// The voxels of piece `piece` of fence `i`.
 pub fn piece_voxels(i: usize, piece: usize) -> Vec<Voxel> {
     let pal = palette(i);
+    if is_wall_index(i) {
+        return wall_piece(pal, piece);
+    }
     match piece {
         POST => post(pal),
         // The rails are listed east, west, south, north; `rail` takes east 0, south 1, west 2, north 3.
@@ -475,6 +540,100 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
         }
     }
     out
+}
+
+/// The wall's post: six voxels square and the full height of the cell, courses of stone every four voxels, a lighter
+/// cap. The foot is in the seam colour so it reads as standing on the ground.
+fn wall_post(pal: [Rgb; 3]) -> Vec<Voxel> {
+    let [base, grain, seam] = pal;
+    let mut v = Vec::new();
+    for y in 0..G {
+        for x in 5..=10 {
+            for z in 5..=10 {
+                let edge = x == 5 || x == 10 || z == 5 || z == 10;
+                let c = if y == G - 1 {
+                    mix(base, [255, 236, 200], 0.28)
+                } else if y == 0 || y % 4 == 3 {
+                    seam
+                } else if edge && (x + z + y / 4) % 2 == 0 {
+                    grain
+                } else {
+                    base
+                };
+                vox(&mut v, x, y, z, c);
+            }
+        }
+    }
+    v
+}
+
+/// The height of a wall's arms in voxels: a little under the post.
+const WALL_ARM: i32 = 14;
+
+/// The colour of a wall voxel `k` along its length from the post at row `y`: courses of stone, offset every other course.
+fn wall_colour(pal: [Rgb; 3], k: i32, y: i32) -> Rgb {
+    let [base, grain, seam] = pal;
+    if y == WALL_ARM - 1 {
+        mix(base, [255, 236, 200], 0.22)
+    } else if y == 0 || y % 4 == 3 || (k + (y / 4) * 2) % 5 == 4 {
+        seam
+    } else if (k + y / 4) % 2 == 0 {
+        grain
+    } else {
+        base
+    }
+}
+
+/// The wall's arm east of the post, turned about the cell for the other sides: four voxels wide.
+fn wall_arm(pal: [Rgb; 3], quarter: u8) -> Vec<Voxel> {
+    let mut v = Vec::new();
+    for y in 0..WALL_ARM {
+        for x in 11..G {
+            for z in 6..=9 {
+                let (tx, tz) = turn(x, z, quarter);
+                vox(&mut v, tx, y, tz, wall_colour(pal, x - 11, y));
+            }
+        }
+    }
+    v
+}
+
+/// The wall's corner arm toward (`sx`, `sz`): a staircase of two-voxel squares, so two walls meeting on a diagonal
+/// touch across the cell's corner.
+fn wall_diagonal(pal: [Rgb; 3], sx: i32, sz: i32) -> Vec<Voxel> {
+    let mut v: Vec<Voxel> = Vec::new();
+    let at = |s: i32, k: i32| if s > 0 { 11 + k } else { 4 - k };
+    for y in 0..WALL_ARM {
+        for k in 0..=4 {
+            for (a, b) in [(k, k), (k + 1, k), (k, k + 1)] {
+                for (ox, oz) in [(0, 0), (-sx, 0), (0, -sz), (-sx, -sz)] {
+                    let (x, z) = (at(sx, a.min(4)) + ox, at(sz, b.min(4)) + oz);
+                    if !v
+                        .iter()
+                        .any(|p| (p.x as i32, p.y as i32, p.z as i32) == (x, y, z))
+                    {
+                        vox(&mut v, x, y, z, wall_colour(pal, k, y));
+                    }
+                }
+            }
+        }
+    }
+    v
+}
+
+/// The voxels of piece `piece` of a wall (the same piece order as a fence's).
+fn wall_piece(pal: [Rgb; 3], piece: usize) -> Vec<Voxel> {
+    match piece {
+        POST => wall_post(pal),
+        1 => wall_arm(pal, 0),
+        2 => wall_arm(pal, 2),
+        3 => wall_arm(pal, 1),
+        4 => wall_arm(pal, 3),
+        p => {
+            let [dx, dz] = DIAGS[p - 5].0;
+            wall_diagonal(pal, dx, dz)
+        }
+    }
 }
 
 /// The fence as an item shows it: the post with a rail east and a rail west, one model.
@@ -577,10 +736,88 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         out.push((at(-9 + i as i32, 1, 7), slab(n, false)));
         out.push((at(-9 + i as i32, 1, 8), slab(n, false)));
     }
+    // Walls: a cobble run turning a corner, a polished diorite run against a stone brick block, a staircase of polished
+    // granite walls that touch only at their corners, and a lone andesite wall.
+    let wall = |n: &str| id(&format!("{n}_wall"));
+    for x in -7..=-2 {
+        out.push((at(x, 1, 5), wall("cobble")));
+    }
+    for z in 3..=4 {
+        out.push((at(-2, 1, z), wall("cobble")));
+    }
+    for x in 6..=9 {
+        out.push((at(x, 1, 6), wall("polished_diorite")));
+    }
+    out.push((at(10, 1, 6), id("stone_brick")));
+    out.push((at(10, 2, 6), id("stone_brick")));
+    for k in 0..4 {
+        out.push((at(0 + k, 1, 3 + k), wall("polished_granite")));
+    }
+    out.push((at(5, 1, 3), wall("polished_andesite")));
     // A stair: slab, block, slab.
     out.push((at(5, 1, 7), slab("plank", false)));
     out.push((at(6, 1, 7), id("plank")));
     out.push((at(6, 2, 7), slab("plank", false)));
+    out
+}
+
+/// Where the wood showcase stands (`TERRANE_CARPENTRY_LAB=woods`): away from the carpentry and door labs.
+pub const SHOWCASE_BASE: [i32; 3] = [1024, 180, 1180];
+
+/// The wood showcase: for each named wood, a row on a grass platform with its upright log, a log lying down, planks,
+/// a bottom and a top slab, stairs (a straight pair and a corner), a fence run, a door and two blocks of its leaves.
+pub fn wood_showcase_cells(woods: &[(&str, &str, &str)]) -> Vec<([i32; 3], BlockId)> {
+    let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
+    let [bx, by, bz] = SHOWCASE_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out: Vec<([i32; 3], BlockId)> = Vec::new();
+    let rows = woods.len() as i32;
+    for x in -2..=20 {
+        for z in -2..=rows * 5 + 4 {
+            out.push((at(x, 0, z), id("grass")));
+        }
+    }
+    for (r, &(log, plank, leaf)) in woods.iter().enumerate() {
+        let z = r as i32 * 5 + 1;
+        out.push((at(0, 1, z), id(log)));
+        out.push((at(0, 2, z), id(log)));
+        out.push((at(1, 1, z), id(&format!("{log}_x"))));
+        out.push((at(2, 1, z), id(&format!("{log}_x"))));
+        out.push((at(4, 1, z), id(plank)));
+        out.push((at(4, 2, z), id(plank)));
+        out.push((at(5, 1, z), id(plank)));
+        out.push((at(6, 1, z), id(&format!("{plank}_slab"))));
+        out.push((at(7, 1, z), id(&format!("{plank}_slab_top"))));
+        out.push((at(9, 1, z), id(&format!("{plank}_stair_west"))));
+        out.push((at(10, 1, z), id(&format!("{plank}_stair_west"))));
+        out.push((at(10, 1, z + 1), id(&format!("{plank}_stair_north"))));
+        for x in 12..=15 {
+            out.push((at(x, 1, z), id(&format!("{plank}_fence"))));
+        }
+        out.push((at(15, 1, z + 1), id(&format!("{plank}_fence"))));
+        let w = blocks::DOORS
+            .iter()
+            .position(|d| d.0 == plank)
+            .expect("door wood");
+        let d = crate::doors::door_id(w, 0);
+        out.push((at(17, 1, z), d));
+        out.push((at(17, 2, z), d));
+        out.push((at(19, 1, z), id(leaf)));
+        out.push((at(19, 2, z), id(leaf)));
+        out.push((at(19, 1, z + 1), id(leaf)));
+    }
+    // The ground row: each carpet kind in its four stages, then a moss block with a moss carpet beside it.
+    let z = rows * 5 + 2;
+    for (k, stages) in crate::carpets::KINDS.iter().enumerate() {
+        for (s, name) in stages.iter().enumerate() {
+            out.push((at(k as i32 * 5 + s as i32, 1, z), id(name)));
+        }
+    }
+    out.push((at(11, 1, z), id("moss_block")));
+    out.push((at(12, 1, z), id("moss_block")));
+    out.push((at(12, 2, z), id("moss_carpet")));
+    out.push((at(14, 1, z), id("moss_carpet")));
+    out.push((at(15, 1, z), id("moss_carpet")));
     out
 }
 
@@ -651,6 +888,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             [-1.0, 4.2, 15.0],
             [-1.0, 1.0, 10.0],
         ),
+        look("carpentry_lab_walls", [-1.0, 3.2, 9.0], [-1.0, 1.3, 4.0]),
+        look("carpentry_lab_walls_east", [4.0, 3.0, 9.5], [7.5, 1.3, 5.0]),
         look("carpentry_lab_path", [-11.0, 3.0, 5.0], [-5.0, 1.0, 7.5]),
         look("carpentry_lab_step", [3.5, 2.8, 10.0], [5.5, 1.5, 7.0]),
     ]
@@ -763,7 +1002,7 @@ mod tests {
             // Either half names the same group: a break drops the bottom slab.
             assert_eq!(terrane_core::model::base(id(top)), id(bottom));
         }
-        for &(_, fence) in FENCES.iter() {
+        for &(_, fence) in FENCES.iter().chain(WALLS.iter()) {
             let f = id(fence);
             assert!(terrane_core::block::is_prop_block(f), "{fence}");
             let c = terrane_core::block::collider(f).expect(fence);
@@ -811,7 +1050,7 @@ mod tests {
     #[test]
     fn fence_pieces_fit_the_cell_and_differ() {
         let all = sprites();
-        assert_eq!(all.len(), FENCES.len() * PIECES);
+        assert_eq!(all.len(), JOINERS * PIECES);
         let mut seen: Vec<&Vec<Voxel>> = Vec::new();
         for (name, v) in &all {
             assert!(!v.is_empty(), "{name}");
@@ -845,5 +1084,59 @@ mod tests {
         let sw = piece_voxels(0, 7);
         assert!(ne.iter().any(|v| v.x == 15 && v.z == 0));
         assert!(sw.iter().any(|v| v.x == 0 && v.z == 15));
+    }
+
+    #[test]
+    fn a_wall_joins_walls_fences_and_stone_and_is_one_item_per_stone() {
+        let w = fence_id(FENCES.len());
+        assert!(is_fence(w) && is_wall_index(fence_index(w).unwrap()));
+        assert!(!is_wall_index(fence_index(fence_id(0)).unwrap()));
+        let stone = id("stone");
+        assert_eq!(connections(&row(&[(1, 0, w), (0, -1, stone)])), 0b1001);
+        assert_eq!(connections(&row(&[(-1, 0, fence_id(0))])), 0b0010);
+        assert_eq!(art_block(id("cobble_wall")), id("cobble"));
+        for &(base, name) in WALLS.iter() {
+            assert!(blocks::REGISTRY.id_of(base).is_some(), "{base}");
+            assert!(is_fence(id(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn wall_arms_are_lower_than_the_post_and_reach_the_cell_edge() {
+        let i = FENCES.len();
+        let top = |p: usize| piece_voxels(i, p).iter().map(|v| v.y).max().unwrap();
+        assert_eq!(top(0), 15);
+        assert!(top(1) < 15);
+        assert!(piece_voxels(i, 1).iter().any(|v| v.x == 15));
+        assert!(piece_voxels(i, 5).iter().any(|v| v.x == 15 && v.z == 0));
+        assert!(piece_voxels(i, 7).iter().any(|v| v.x == 0 && v.z == 15));
+    }
+
+    #[test]
+    fn every_slab_block_is_an_engine_slab_with_its_base() {
+        crate::models::register();
+        let mut n = 0;
+        for d in blocks::DEFS.iter() {
+            if !matches!(d.shape, terrane_core::registry::Shape::Slab { .. }) {
+                continue;
+            }
+            n += 1;
+            let info = terrane_core::block::slab_info(id(d.name))
+                .unwrap_or_else(|| panic!("{} has no slab_info", d.name));
+            assert_eq!(
+                slab_of(id(d.name)).map(|s| s.0),
+                Some(info.base),
+                "{}",
+                d.name
+            );
+        }
+        assert!(n >= 70, "only {n} slab blocks found");
+        for name in blocks::DEFS
+            .iter()
+            .map(|d| d.name)
+            .filter(|n| n.ends_with("_slab"))
+        {
+            assert!(terrane_core::block::slab_info(id(name)).is_some(), "{name}");
+        }
     }
 }

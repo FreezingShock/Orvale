@@ -83,6 +83,8 @@ pub fn source(key: &str) -> Option<&'static str> {
         "willow_plank" => "Crafted from a willow log",
         "palm_log" => "Chop palm trees",
         "palm_plank" => "Crafted from a palm log",
+        "cherry_log" => "Chop cherry trees",
+        "cherry_plank" => "Crafted from a cherry log",
         "dark_plank" => "Break a village building",
         "grass" | "forest_grass" | "pine_grass" => "Dig grass",
         "dirt" | "peat" | "packed_earth" => "Dig earth",
@@ -106,6 +108,11 @@ pub fn source(key: &str) -> Option<&'static str> {
         "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
         "pebble" => "Pick up pebbles",
         "orvale:wool" => "Shear a sheep, or hunt one",
+        "orvale:hide" => "Hunt deer and hares",
+        "orvale:antler" => "Hunt deer (the stags of pine woods and highlands)",
+        "orvale:raw_venison" => "Hunt deer",
+        "orvale:raw_rabbit" => "Hunt hares",
+        "orvale:cooked_venison" | "orvale:cooked_rabbit" => "Cook the raw meat in a furnace",
         "orvale:sapling" => "Leaves (one break in four)",
         "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
             "Pick it in the meadows"

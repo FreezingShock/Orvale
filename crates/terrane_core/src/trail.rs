@@ -13,6 +13,11 @@ pub const CLEAR: f32 = 3.0;
 /// Within this many blocks of a trail's centre line the ground is exactly the trail's profile, and only there can a
 /// column be path. Past it the ground blends back to the terrain, so a path tile never stands on a blend.
 pub const PULL_FULL: f32 = 3.0;
+/// The most a trail may raise or lower the carved ground to meet its profile (blocks). Past it the carved ground is a
+/// river bed, gully or valley the trail cannot level, so the trail is not on that column.
+pub const MAX_RAISE: f32 = 2.6;
+/// Over this many more blocks of gap the trail's pull fades out, so the ground eases back to its natural shape.
+pub const RAISE_FADE: f32 = 2.0;
 /// Within this many blocks of the centre line a column is always path, and only there do half-block rises become
 /// slabs and stairs: a narrow stepped strip down the middle of the path, not the whole width. The path's outer
 /// columns keep to whole blocks (their floor), a block lower than a slab beside them at most.
