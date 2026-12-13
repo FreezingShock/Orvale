@@ -1070,6 +1070,13 @@ fn worker(
                 .copied()
                 .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)) || card_flip(p))
                 .collect();
+            if stream_log && !changed.is_empty() {
+                let walls = changed
+                    .iter()
+                    .filter(|p| masks.get(*p) != Some(&lod::open_faces(&wanted, **p)))
+                    .count();
+                eprintln!("stream remesh: {} walls, {} cards", walls, changed.len() - walls);
+            }
             for p in changed {
                 sent.remove(&p);
             }
