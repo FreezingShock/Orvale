@@ -1484,6 +1484,8 @@ impl App {
         let mut input = self.input.body(fwd, right, self.player.flying());
         input.speed = self.character.speed * self.cheat_speed;
         input.crisp_stop = self.settings.crisp_stop;
+        input.snappy = self.settings.snappy_feel;
+        self.player.snappy = self.settings.snappy_feel;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
         self.player.head_bob = self.settings.head_bob;

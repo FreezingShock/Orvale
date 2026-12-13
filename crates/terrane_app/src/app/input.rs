@@ -86,6 +86,7 @@ impl Input {
             boost: self.held(KeyCode::Tab),
             speed: 1.0,
             crisp_stop: true,
+            snappy: true,
         }
     }
 }
