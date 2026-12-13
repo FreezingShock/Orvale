@@ -19,6 +19,7 @@ pub mod pack;
 pub(crate) mod preview;
 pub mod readout;
 pub mod stack;
+pub mod xp;
 
 use crate::actor::Frame;
 use crate::menu::look;
@@ -271,6 +272,8 @@ pub struct Hud {
     /// Enchant bursts the Hud asks for this frame: the shimmer colour and whether it was a surge. The app drains them
     /// each frame and throws them round the player (`orvale_core::enchant_fx`).
     pub enchant_bursts: Vec<([u8; 3], bool)>,
+    /// XP orbs in the world and the XP bar's motion (`hud::xp`).
+    pub xp: xp::XpHud,
     /// Pickup pops the Hud asks for this frame: where, the item's colour and the step in the pickup chain. The app
     /// drains them and throws them (`orvale_core::pickup_fx`).
     pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
@@ -1796,6 +1799,16 @@ pub fn show(
                 flash: 0.0,
             },
             &hotbar_look(),
+        );
+        let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
+        xp::show(
+            ctx,
+            hud,
+            profile.xp.level(),
+            profile.xp.fill(),
+            hotbar_rect(screen),
+            &hotbar_look(),
+            dt,
         );
     }
     if std::env::var_os("TERRANE_DAMAGE_LAB").is_some() {
