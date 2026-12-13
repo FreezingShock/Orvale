@@ -905,6 +905,8 @@ fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u
 /// Bit of a water quad's position word (`Mesh::water`) that marks poured water: water the player's bucket made, a flowing
 /// cell or a source with flowing water beside it. It is drawn as a body of its own (see `pour_water`).
 pub const POURED_BIT: u32 = 60;
+/// Set on a water side face whose neighbour along the face is air: the outer edge of a fall's sheet.
+pub const EDGE_BIT: u32 = 61;
 
 /// `TERRANE_WATER_POUR=off` (or `TERRANE_WATER_FIELD=off`) keeps the old look for water from a bucket (corners ramped to
 /// the generated water around).
@@ -1170,7 +1172,19 @@ fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>, Ve
                     if !open {
                         continue;
                     }
-                    out.push(pack(x, y, z, 1, 1, face, block) | dq << 48);
+                    // A side face with air beside it along the face is the outer edge of a sheet (a fall seen side-on).
+                    let d = face / 2;
+                    let edge = d != 1 && {
+                        let a = 2 - d;
+                        let mut l = [x + 1, yp, z + 1];
+                        let mut r = l;
+                        l[a] -= 1;
+                        r[a] += 1;
+                        p[pidx(l[0], l[1], l[2])] == 0 || p[pidx(r[0], r[1], r[2])] == 0
+                    };
+                    out.push(
+                        pack(x, y, z, 1, 1, face, block) | dq << 48 | (edge as u64) << EDGE_BIT,
+                    );
                     corners.push(packed);
                     depths.push(at_corner);
                     ramps.push(ramp);
