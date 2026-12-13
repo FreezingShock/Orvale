@@ -143,6 +143,14 @@ const BIOMES: [Biome; 11] = [
     Biome::Steppe,
 ];
 
+/// `=off` toggles that change generated columns (`generator_version`).
+const WORLD_TOGGLES: [&str; 4] = [
+    "TERRANE_MOUNTAIN_KNOLLS",
+    "TERRANE_RIVER_CAP",
+    "TERRANE_RIVER_SHAPES",
+    "TERRANE_VALLEYS",
+];
+
 /// 64-bit FNV-1a over the format number and every listed source. Changing any listed file changes it.
 pub fn generator_version() -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -155,6 +163,11 @@ pub fn generator_version() -> u64 {
     feed(&FORMAT.to_le_bytes());
     // The fine-water toggle changes the columns (`Generator::exact_near_sea`), so its state is part of the key.
     feed(&[std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1") as u8]);
+    // Look toggles that change the ground are part of the key too, so an A/B launch never shows the other side's
+    // cached columns (13 Dec 2026: TERRANE_MOUNTAIN_KNOLLS=off looked identical because the cache was reused).
+    for key in WORLD_TOGGLES {
+        feed(&[std::env::var(key).is_ok_and(|v| v == "off") as u8]);
+    }
     for (name, text) in SOURCES {
         feed(name.as_bytes());
         feed(&[0]);

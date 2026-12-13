@@ -88,6 +88,13 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   round an island (a side channel bowing off and rejoining, both sides on a great river). Side channels are
   `Features::extra`, half as wide, and take the other river class so `sample` sees both. No meanders or braids where
   the river is within 2 of the sea's level (they left flush bars at the coast). About 9-13 deltas per 3.2 km square.
+- Mountain knolls (13 Dec 2026, `memory/decisions/2026/2026-12-13-mountain-knolls.md`, toggle
+  `TERRANE_MOUNTAIN_KNOLLS=off`): after the valleys are carved, `mountain_knoll` adds +-10 blocks of 2-octave fbm
+  (about 14-block features) on high mountain ground, so wide valley sides and slopes break into knolls and hollows
+  instead of long even terrace rings (the "curved terraced bowl" at seed 7 near 1420,-1224 is a valley side carved
+  smooth by `rivernet::sample`). None within 4 blocks of a channel (`KNOLL_CLEAR`, full by 16), on trails, round the
+  spawn plaza (`SPAWN_VALLEY_FADE`) or under sea + 12. It does not touch `base_parts`, so trail routing and river
+  levels are unchanged.
 - Valley depth is capped (13 Dec 2026, `memory/decisions/2026/2026-12-13-valley-depth-cap.md`): Nate saw 80-105
   block walls and smooth bowls. Two causes. `sea_cap` pulled every river within 12 drainage steps of the sea down to
   sea + 0.6 per step, whatever the land, so on a high coast beds sat ~100 under the land; it now never goes deeper
