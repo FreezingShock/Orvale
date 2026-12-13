@@ -273,8 +273,8 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let occ = mix(vec3<f32>(1.0), mix(AO_SHADE, vec3<f32>(1.0), in.ao), g.env.z);
     let sun_occ = mix(vec3<f32>(1.0), occ, 0.5);
     var ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * occ;
-    // TERRANE_LEAF_WARM=1 (bit 1 of g.env.w): leaves take a warmer sky light at dusk and night, so pink and red canopies
-    // keep their hue under the blue-purple ambient. Foliage only; off by default.
+    // TERRANE_LEAF_WARM (bit 1 of g.env.w, on unless set to 0 or off): leaves take a warmer sky light at dusk and night, so pink and red canopies
+    // keep their hue under the blue-purple ambient. Foliage only.
     let warm_on = f32((u32(g.env.w + 0.5) >> 1u) & 1u);
     let warm_k = warm_on * leaf * max(low_light() * 0.8, night_amount() * 0.6);
     ambient = ambient * mix(vec3<f32>(1.0), vec3<f32>(1.30, 0.92, 0.92), warm_k);

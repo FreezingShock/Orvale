@@ -578,10 +578,10 @@ impl App {
         static LEAF_RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let leaf_ramp =
             *LEAF_RAMP.get_or_init(|| std::env::var("TERRANE_LEAF_RAMP").as_deref() == Ok("1"));
-        // Bit 1 of w: TERRANE_LEAF_WARM=1, a warmer dusk and night sky light on foliage (shader.wgsl). Off by default.
+        // Bit 1 of w: a warmer dusk and night sky light on foliage (shader.wgsl). On by default; TERRANE_LEAF_WARM=0 or off turns it off.
         static LEAF_WARM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let leaf_warm =
-            *LEAF_WARM.get_or_init(|| std::env::var("TERRANE_LEAF_WARM").as_deref() == Ok("1"));
+            *LEAF_WARM.get_or_init(|| !matches!(std::env::var("TERRANE_LEAF_WARM").as_deref(), Ok("0" | "off")));
         let env = [
             lantern,
             night,

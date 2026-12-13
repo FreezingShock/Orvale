@@ -23,3 +23,4 @@
 - Leaf-only warm sky light at dusk and night (`shader.wgsl`, bit 1 of `g.env.w`, set in `app/frame.rs`). Sheets for cherry, maple and
   an oak forest (seed 7, (100,76,-300) yaw 1.5708) at sunset and night, off vs on: `/mnt/project-files/biome-daynight/warm_off.png`, `warm_on.png`.
 - Finding: at sunset cherry goes from lilac to clear pink and maples brighten; oak turns slightly olive; the night effect is subtle. Lavapipe only.
+- Nate (13 Dec): the warm leaf light is ON by default ("i love the coloring"). `TERRANE_LEAF_WARM=0` or `off` disables it.
