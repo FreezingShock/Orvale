@@ -88,6 +88,13 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   round an island (a side channel bowing off and rejoining, both sides on a great river). Side channels are
   `Features::extra`, half as wide, and take the other river class so `sample` sees both. No meanders or braids where
   the river is within 2 of the sea's level (they left flush bars at the coast). About 9-13 deltas per 3.2 km square.
+- Inland fill (13 Dec 2026, toggle `TERRANE_INLAND_FILL=off`, Nate chose it): any ground under 47 used to be sea, so
+  low country had round sea-level pools that rivers ran through or ended in. `inland_fill` lifts ground under the sea
+  to SEA + 0.5 where no open sea lies beyond it: `open_sea_at` casts 12 rays from each 8-block grid point and wants
+  sea at 24, 64 and 128 blocks along one of them; the four corners round a column blend. Fine height and
+  `coarse_height` fill dips up to 6 deep (`DIP_MAX`, fading over the last 4); `drain_height` fills up to 40
+  (`DRAIN_DIP_MAX`), so the drainage network runs on through a deeper pool to the real sea and the pool becomes a lake
+  on the river.
 - Spring heads (13 Dec 2026, toggle `TERRANE_SPRING_TAPER=off`): the first wet segment below a dry gully
   (`Seg::spring`) starts as a trickle: over its first 60% the water's half-width grows from 0.45 (`SPRING_HALF`) and
   the channel's sloping edge (`Near::taper`, 2.5 blocks past the half-width elsewhere) from a fifth of its usual
