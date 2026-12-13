@@ -239,7 +239,10 @@ impl WaterFx {
                     let l = |a: f32, b: f32| (a + (b - a) * d) as u8;
                     let tint = [l(92.0, 248.0), l(100.0, 250.0), l(138.0, 252.0)];
                     // Lifted a little so the puffs sit on the pool, not half under it.
-                    let lift = Place::yaw([f[0], f[1] + 0.2, f[2]], hash(self.pool.spin, i as u32, 9) * 6.283);
+                    let lift = Place::yaw(
+                        [f[0], f[1] + 0.2, f[2]],
+                        hash(self.pool.spin, i as u32, 9) * 6.283,
+                    );
                     FOAM.emit_count(&mut self.pool, &lift, n, Some(tint));
                 }
                 let n = self.take(45.0 * k, dt);

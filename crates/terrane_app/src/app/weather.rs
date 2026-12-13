@@ -88,7 +88,13 @@ fn pcg(v: u32) -> u32 {
     (w >> 22) ^ w
 }
 fn corner(x: f32, y: f32) -> f32 {
-    let bits = |v: f32| if v.to_bits() == 0x8000_0000 { 0 } else { v.to_bits() };
+    let bits = |v: f32| {
+        if v.to_bits() == 0x8000_0000 {
+            0
+        } else {
+            v.to_bits()
+        }
+    };
     let h = pcg(bits(x) ^ pcg(bits(y).wrapping_add(0x9e37_79b9)));
     (h >> 8) as f32 / 16_777_216.0
 }
@@ -313,7 +319,11 @@ impl Weather {
         if !puddles_on() {
             self.puddle = 0.0;
         } else if snap && (self.held_puddle || self.frozen) {
-            self.puddle = if self.held_puddle { 1.0 } else { (self.rain * 1.4).min(1.0) };
+            self.puddle = if self.held_puddle {
+                1.0
+            } else {
+                (self.rain * 1.4).min(1.0)
+            };
         } else if self.rain > 0.2 && self.wet > 0.8 {
             self.puddle = (self.puddle + dt * self.rain / PUDDLE_FILL_SECS).min(1.0);
         } else if self.rain < 0.05 {
@@ -447,7 +457,11 @@ impl Weather {
             // `wx2`: the last bolt's azimuth and shape seed (0 none), fog bank thickness, puddle level.
             [
                 self.bolt_az,
-                if self.flash > 0.12 { self.bolt_seed } else { 0.0 },
+                if self.flash > 0.12 {
+                    self.bolt_seed
+                } else {
+                    0.0
+                },
                 self.fog,
                 self.puddle,
             ],
@@ -697,13 +711,22 @@ mod tests {
     fn puddles_spread_with_the_level_and_vanish_when_dry() {
         let count = |lvl: f32| {
             (0..4000)
-                .filter(|i| puddle_at(lvl, (i % 80) as f32 * 0.7 - 20.0, (i / 80) as f32 * 0.7 + 3.0))
+                .filter(|i| {
+                    puddle_at(
+                        lvl,
+                        (i % 80) as f32 * 0.7 - 20.0,
+                        (i / 80) as f32 * 0.7 + 3.0,
+                    )
+                })
                 .count()
         };
         assert_eq!(count(0.0), 0);
         let (small, full) = (count(0.3), count(1.0));
         assert!(small > 0 && full > small * 2, "small {small}, full {full}");
-        assert!(full < 2600, "puddles must not cover everything: {full} of 4000");
+        assert!(
+            full < 2600,
+            "puddles must not cover everything: {full} of 4000"
+        );
     }
 
     #[test]

@@ -293,6 +293,16 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
         + albedo * lamp * mix(1.0, 0.45, leaf) + albedo * bounce) * dusk
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
+    // Backlit foliage (LOOK_LEAF_GLOW): looking toward the sun, leaves let warm light through, as a canopy does at
+    // golden hour. Only leaves the sun reaches glow (the shadow map at this point, toward the light), so the crown's
+    // shaded heart stays dark and the lit rim shines.
+    if (leaf > 0.5 && g.sky_sun.y > -0.02 && look_on(LOOK_LEAF_GLOW)) {
+        let back = max(dot(normalize(in.world - g.cam.xyz), g.sky_sun.xyz), 0.0);
+        let t = back * back * back * back * (1.0 - overcast() * 0.8);
+        if (t > 0.02) {
+            lit += albedo * light_color() * vec3<f32>(1.05, 1.0, 0.78) * (t * 0.75 * shadow(in.world, g.sun.xyz));
+        }
+    }
     lit = lamp_shoulder(lit, lamp.r);
     lit += wet_sheen(n, open, leaf, in.world, pud_raw);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }

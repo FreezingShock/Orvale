@@ -759,6 +759,7 @@ impl App {
             wx2: wx[2],
             rain_grid: self.rain.origin(),
             rain_top: self.rain.packed(),
+            look: [crate::look::flags() as f32, sky.moon_light, 0.0, 0.0],
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
@@ -1559,7 +1560,8 @@ impl App {
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
         self.player.head_bob = self.settings.head_bob;
-        self.player.feel_on = self.capture.is_none() || std::env::var_os("TERRANE_CAM_FEEL").is_some();
+        self.player.feel_on =
+            self.capture.is_none() || std::env::var_os("TERRANE_CAM_FEEL").is_some();
         self.player.shake_on = self.settings.screen_shake;
         self.player.fov_effects = self.settings.fov_effects;
         self.player.bob_amount = self.settings.bob_amount;

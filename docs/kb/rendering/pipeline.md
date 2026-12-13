@@ -41,6 +41,10 @@ per-frame uniforms (camera, sun, fog, light), records the passes, and presents. 
    (`fs_shafts`, a world-space march through the shadow map). See `docs/engine/WATER.md`.
 5. **Figures and particles**, falling snow, then flat screen shapes (sprint bar, crosshair).
 6. **Hand** (label `hand`): the first-person arm with depth cleared, so it never clips into a wall. Same globals and shadow.
+6b. **Post** (`post.rs`, labels `post bright/down/up/final`): copies the frame, builds a 5-level bloom chain and draws the
+   graded frame back (S curve, split tone, night rod shift, vignette, blue-purple floor). `TERRANE_POST=0` skips it.
+   God rays v2 (`godrays.rs`, `fs_ray_mask` then `fs_ray_blur` then `fs_ray_comp`) run in step 4. The lighting look bits
+   live in `look.rs` and reach every shader as `Globals.look` (x = bits, y = moon light).
 7. **Screen** (label `screen`) and **preview** (label `preview`): HUD shapes and the Pack's figure.
 8. **Glass menus**: the under layer is drawn first, then a liquid-glass blur of the finished frame (`terrane_ui::glass`),
    then the glass panels.

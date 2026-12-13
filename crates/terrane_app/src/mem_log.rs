@@ -229,7 +229,13 @@ impl MemLog {
     }
 
     /// Call once per drawn frame. Writes a line at most every `EVERY`.
-    pub(crate) fn tick(&mut self, now: Instant, pool: &Pool, world: &WorldStats, device: &wgpu::Device) {
+    pub(crate) fn tick(
+        &mut self,
+        now: Instant,
+        pool: &Pool,
+        world: &WorldStats,
+        device: &wgpu::Device,
+    ) {
         if self.last.is_some_and(|t| now.duration_since(t) < EVERY) {
             return;
         }
@@ -244,7 +250,8 @@ impl MemLog {
         // outside the chunk pool shows up: water, glass, shadow maps, scene copies. `gpu_top` is the five largest
         // allocation names with their summed sizes in MiB.
         if let Some(report) = device.generate_allocator_report() {
-            let mut by_name: std::collections::HashMap<&str, u64> = std::collections::HashMap::new();
+            let mut by_name: std::collections::HashMap<&str, u64> =
+                std::collections::HashMap::new();
             for a in &report.allocations {
                 *by_name.entry(a.name.as_str()).or_default() += a.size;
             }

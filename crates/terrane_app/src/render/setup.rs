@@ -531,8 +531,14 @@ impl Gpu {
             crate::godrays::cover_for(
                 &std::env::var("TERRANE_GODRAYS_COVER").unwrap_or_else(|_| "1".into()),
             ),
+            crate::godrays::v2_for(std::env::var("TERRANE_GODRAYS_V2").ok().as_deref()),
         );
         godrays.set_depth(&device, &depth, config.width, config.height);
+        // Bloom and the colour grade (post.rs): needs the frame to be copyable, like the glass menus.
+        let mut post = crate::post::Pass::new(&device, config.format, &layout, can_copy);
+        if let Some(p) = post.as_mut() {
+            p.resize(&device, config.width, config.height);
+        }
         water.resize(&device, &depth, config.width, config.height);
         let sky_half =
             crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default())
@@ -562,6 +568,7 @@ impl Gpu {
             config,
             depth,
             godrays,
+            post,
             sky_half,
             world_pipeline,
             leaf_pipeline,

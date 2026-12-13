@@ -213,7 +213,8 @@ impl App {
                     .clamp(0.0, 1.0);
                 self.trample_under_feet(0.03 + 0.03 * run);
             }
-            if matches!(cue.sound, orvale_core::sound::Sound::Step { .. }) && self.feet_in_puddle() {
+            if matches!(cue.sound, orvale_core::sound::Sound::Step { .. }) && self.feet_in_puddle()
+            {
                 self.puddle_splash(speed);
             }
             self.play_cue(*cue);
@@ -246,7 +247,11 @@ impl App {
             self.character.particles.add(
                 terrane_core::particles::Particle::new(
                     at,
-                    [ang.cos() * out, 0.5 + 0.12 * speed.min(8.0), ang.sin() * out],
+                    [
+                        ang.cos() * out,
+                        0.5 + 0.12 * speed.min(8.0),
+                        ang.sin() * out,
+                    ],
                     0.38,
                     0.04,
                     [196, 214, 236],

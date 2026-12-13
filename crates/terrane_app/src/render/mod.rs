@@ -82,6 +82,8 @@ pub(crate) struct Globals {
     pub(crate) rain_grid: [f32; 4],
     /// Each column's rain top, two 16-bit heights to a `u32`. See `rain_grid::RainGrid::packed`.
     pub(crate) rain_top: [[u32; 4]; crate::rain_grid::WORDS],
+    /// The lighting look: x the switch bits (`look.rs`), y the moon's light (0 to 1, phase and height), z/w unused.
+    pub(crate) look: [f32; 4],
 }
 
 /// The shared atmosphere (globals, sky, light, fog) goes in front of every world shader: WGSL has no include.
@@ -349,6 +351,8 @@ pub(crate) struct Gpu {
     pub(crate) water: water::Renderer,
     /// Screen-space god rays, added over the frame after the water (godrays.rs).
     pub(crate) godrays: crate::godrays::Pass,
+    /// Bloom and the colour grade, after the hand and before the HUD (`post.rs`). None when switched off.
+    pub(crate) post: Option<crate::post::Pass>,
     /// Half-resolution sky (sky_half.rs), when `TERRANE_SKY_HALF` is on. `None` keeps the full-resolution sky pass.
     pub(crate) sky_half: Option<crate::sky_half::Pass>,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
@@ -574,6 +578,9 @@ impl Gpu {
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
         self.godrays.set_depth(&self.device, &self.depth, w, h);
+        if let Some(p) = self.post.as_mut() {
+            p.resize(&self.device, w, h);
+        }
         self.water.resize(&self.device, &self.depth, w, h);
         if let Some(sky) = self.sky_half.as_mut() {
             sky.set_target(&self.device, &self.depth, w, h);

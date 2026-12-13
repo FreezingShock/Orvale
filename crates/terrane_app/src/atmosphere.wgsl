@@ -50,6 +50,8 @@ struct Globals {
     // Each column's rain top: the top of its highest solid, leaf or water cell. 16 bits each, two to a u32: bit 14
     // leaves, bit 15 water, 0 open sky.
     rain_top: array<vec4<u32>, 288>,
+    // The lighting look (look.rs): x the switch bits, y the moon's light (0 to 1: phase times height).
+    look: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -142,6 +144,34 @@ fn sky_open(p: vec3<f32>) -> f32 {
     return select(0.0, 1.0, p.y >= f32(h & 0x3fffu) - 0.01);
 }
 
+// ---------------------------------------------------------------- look switches
+// The lighting overhaul's parts, one bit each in g.look.x (look.rs). Off, each part gives back the old look exactly.
+const LOOK_NIGHT: u32 = 1u;
+const LOOK_GOLDEN: u32 = 2u;
+const LOOK_LEAF_GLOW: u32 = 4u;
+const LOOK_HAZE: u32 = 8u;
+const LOOK_SHOULDER: u32 = 16u;
+fn look_on(bit: u32) -> bool { return (u32(g.look.x + 0.5) & bit) != 0u; }
+fn look_f(bit: u32) -> f32 { return select(0.0, 1.0, look_on(bit)); }
+// The moon's light, 0 to 1 (phase times height, app/sky.rs `moon_light`). A full moon high up lights the night; a
+// new moon leaves it dark navy.
+fn moon_glow() -> f32 { return g.look.y; }
+
+// Soft highlight shoulder (LOOK_SHOULDER): above KNEE the brightest channel eases toward 1 and the others follow in
+// proportion, so a strong low sun or a lantern pool keeps its hue instead of clipping to flat yellow-white. Below the
+// knee nothing changes. The last step of every lit world surface (`sky_fog`).
+const SHOULDER_KNEE = 0.82;
+fn shoulder(c: vec3<f32>) -> vec3<f32> {
+    let m = max(c.r, max(c.g, c.b));
+    if (m <= SHOULDER_KNEE || !look_on(LOOK_SHOULDER)) { return c; }
+    let room = 1.0 - SHOULDER_KNEE;
+    let eased = SHOULDER_KNEE + room * (1.0 - exp(-(m - SHOULDER_KNEE) / room));
+    // Very bright light also loses a little colour, as film and eyes do, so it reads as light and not as paint.
+    let k = c * (eased / m);
+    let over = clamp((m - 1.0) * 0.5, 0.0, 0.35);
+    return mix(k, vec3<f32>(max(k.r, max(k.g, k.b))), over * 0.4);
+}
+
 // ---------------------------------------------------------------- light
 // How light the sky is: 0 deep night, 1 full day.
 fn daylight() -> f32 { return smoothstep(-0.10, 0.22, g.sky_sun.y); }
@@ -169,12 +199,21 @@ const MIST_BASE = 47.0;
 // the sunset palette instead of washing pale stone to white. Summer is a little brighter, winter dimmer.
 fn light_color() -> vec3<f32> {
     let s = g.sky_sun.y;
-    var sun = mix(vec3<f32>(1.00, 0.62, 0.36), vec3<f32>(0.80, 0.66, 0.50), smoothstep(0.04, 0.70, s))
-        * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w);
+    let gold = look_f(LOOK_GOLDEN);
+    let season_k = 1.0 + 0.06 * g.season.y - 0.06 * g.season.w;
+    // LOOK_GOLDEN: the low sun is stronger and deeper orange (the shoulder keeps it from clipping), the high sun a
+    // touch brighter, and in winter the sun runs a little cooler and paler.
+    let low_c = mix(vec3<f32>(1.00, 0.62, 0.36), vec3<f32>(1.40, 0.72, 0.34), gold);
+    let high_c = mix(vec3<f32>(0.80, 0.66, 0.50), vec3<f32>(0.86, 0.73, 0.57), gold);
+    var sun = mix(low_c, high_c, smoothstep(0.04, 0.70, s)) * season_k;
     // Morning and evening: a warmer gold sun, whatever its height. The clock decides, so it still reads as
     // morning at 8:30 when the sun is not yet low.
-    sun = mix(sun, vec3<f32>(1.00, 0.74, 0.46) * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w), low_light() * 0.5);
-    let moon = vec3<f32>(0.42, 0.46, 0.78) * 0.45 * moon_bright();
+    let gold_c = mix(vec3<f32>(1.00, 0.74, 0.46), vec3<f32>(1.32, 0.82, 0.44), gold);
+    sun = mix(sun, gold_c * season_k, low_light() * mix(0.5, 0.65, gold));
+    sun = sun * mix(vec3<f32>(1.0), vec3<f32>(0.93, 0.97, 1.06), g.season.w * gold);
+    // LOOK_NIGHT: moonlight is a cooler, clearer blue that casts readable shadows at full moon (its strength in
+    // g.sun.w already follows the phase).
+    let moon = mix(vec3<f32>(0.42, 0.46, 0.78) * 0.45, vec3<f32>(0.34, 0.42, 0.80) * 0.50, look_f(LOOK_NIGHT)) * moon_bright();
     // Under cloud the sun cools toward a soft lavender (its strength already dims in g.sun.w, frame.rs).
     let lc = mix(moon, sun, smoothstep(-0.04, 0.06, s));
     return mix(lc, vec3<f32>(dot(lc, vec3<f32>(0.33))) * vec3<f32>(0.92, 0.92, 1.08), overcast() * 0.5) * g.sun.w;
@@ -184,15 +223,24 @@ fn ambient_sky() -> vec3<f32> {
     let day = daylight();
     let golden = 1.0 - smoothstep(0.05, 0.45, g.sky_sun.y);
     var a = mix(vec3<f32>(0.46, 0.45, 0.64), vec3<f32>(0.56, 0.50, 0.64), golden);
-    // In the morning and evening the sky light is a gold mauve, still well clear of black.
-    a = mix(a, vec3<f32>(0.62, 0.50, 0.58), low_light() * 0.3);
-    a = mix(SHADE * 1.15, a, day);
+    // In the morning and evening the sky light is a gold mauve, still well clear of black. LOOK_GOLDEN cools it
+    // to a lavender, so the warm sun on lit faces stands against cool shade, as in a real low-sun evening.
+    let gold = look_f(LOOK_GOLDEN);
+    a = mix(a, mix(vec3<f32>(0.62, 0.50, 0.58), vec3<f32>(0.55, 0.48, 0.64), gold), low_light() * mix(0.3, 0.34, gold));
+    a = mix(night_sky_ambient(), a, day);
     // Overcast: the sky light goes a little dimmer and cooler, never grey; lightning lights everything for a blink.
     a = mix(a, vec3<f32>(0.44, 0.45, 0.60) * mix(0.55, 1.0, day), overcast() * 0.45);
     return a * g.tint.xyz + vec3<f32>(0.55, 0.56, 0.80) * g.wx.z * 0.7;
 }
 fn ambient_ground() -> vec3<f32> {
-    return mix(SHADE * 0.95, vec3<f32>(0.42, 0.38, 0.50), daylight());
+    let night = mix(SHADE * 0.95, NIGHT_AMBIENT * 0.75 * (0.80 + 0.45 * moon_glow()), look_f(LOOK_NIGHT));
+    return mix(night, vec3<f32>(0.42, 0.38, 0.50), daylight());
+}
+// Night sky light. LOOK_NIGHT: a deep navy that a full moon lifts, so the night reads as night and the lanterns carry
+// the warmth (the old night ambient was nearly dusk-bright). Blue-purple, never black.
+const NIGHT_AMBIENT = vec3<f32>(0.21, 0.23, 0.42);
+fn night_sky_ambient() -> vec3<f32> {
+    return mix(SHADE * 1.15, NIGHT_AMBIENT * (0.80 + 0.45 * moon_glow()), look_f(LOOK_NIGHT));
 }
 
 // ---------------------------------------------------------------- seasons
@@ -257,6 +305,8 @@ fn sky_color(d: vec3<f32>) -> vec3<f32> {
     // Night: a blue-purple floor, a little brighter near the horizon (airglow).
     var night = mix(vec3<f32>(0.13, 0.15, 0.30), NIGHT_FLOOR * 0.85, pow(t, 0.6));
     night += vec3<f32>(0.06, 0.04, 0.10) * (1.0 - t);
+    // LOOK_NIGHT: a darker navy night, lifted a little by the moon, so lanterns and stars stand out.
+    night = night * mix(1.0, 0.76 + 0.16 * moon_glow(), look_f(LOOK_NIGHT));
     // Twilight: deep indigo with a last ember line on the sun's side.
     let tw = smoothstep(-0.30, -0.05, el) * (1.0 - day);
     let twc = mix(vec3<f32>(0.30, 0.24, 0.46), vec3<f32>(0.16, 0.16, 0.36), t) + vec3<f32>(0.55, 0.28, 0.30) * pow(side, 3.0) * (1.0 - t) * 1.2;
@@ -284,13 +334,26 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     // It is the sky colour, so it reads as haze. Higher ground and near ground stay clear, so the far view keeps its colour.
     let low = 1.0 - smoothstep(MIST_BASE + 4.0, MIST_BASE + 14.0, world.y);
     let mist = morning_light() * 0.14 * low * smoothstep(50.0, 160.0, dist);
-    var fogged = mix(lit, sky_color(normalize(dir)), 1.0 - (1.0 - fog) * (1.0 - mist));
+    var amount = 1.0 - (1.0 - fog) * (1.0 - mist);
+    var fogc = sky_color(normalize(dir));
+    if (look_on(LOOK_HAZE)) {
+        // Aerial depth (LOOK_HAZE): a little more haze over distance, warm and light-filled toward the sun, cooler and
+        // bluer away from it. Still the sky's own colour family, so far hills keep reading as silhouettes.
+        let day = daylight() * (1.0 - overcast() * 0.7);
+        let sunward = max(dot(v / dist, g.sky_sun.xyz), 0.0);
+        let glow = pow(sunward, 6.0) * (0.07 + 0.18 * low_light()) + pow(sunward, 32.0) * 0.12;
+        fogc = fogc + light_color() * glow * day;
+        fogc = mix(fogc, fogc * vec3<f32>(0.90, 0.96, 1.08), (1.0 - sunward) * 0.35 * day);
+        let extra = 1.0 - exp(-pow(dist * FOG_DENSITY * 0.30 * g.tint.w, 1.6));
+        amount = 1.0 - (1.0 - amount) * (1.0 - extra * (0.6 + 0.4 * day));
+    }
+    var fogged = mix(lit, fogc, amount);
     // Morning fog banks (weather.rs `fog`): a few steps along the ray through low, patchy cloud-of-mist.
     if (g.wx2.z > 0.001) {
         let b = fog_bank(g.cam.xyz, world, v / dist, dist);
         fogged = mix(fogged, b.rgb, b.a);
     }
-    return fogged;
+    return shoulder(fogged);
 }
 
 // ---------------------------------------------------------------- night sky
@@ -535,7 +598,8 @@ fn cloud_tones(lit: f32, day: f32) -> vec3<f32> {
     var cc = mix(sc, lc, lit);
     // Rain clouds: heavier, blue-purple bellies (never grey-black), lit from inside by lightning.
     cc = mix(cc, mix(vec3<f32>(0.36, 0.36, 0.52), vec3<f32>(0.66, 0.66, 0.78), lit), (g.weather.x * 0.6 + g.wx.w * 0.3) * (1.0 - lit * 0.3));
-    let night_c = vec3<f32>(0.20, 0.21, 0.38) + vec3<f32>(0.14, 0.14, 0.20) * lit;
+    let night_c = (vec3<f32>(0.20, 0.21, 0.38) + vec3<f32>(0.14, 0.14, 0.20) * lit)
+        * mix(1.0, 0.62 + 0.25 * moon_glow(), look_f(LOOK_NIGHT));
     return mix(night_c, cc, day) + vec3<f32>(0.6, 0.6, 0.85) * g.wx.z * 0.8;
 }
 // Density of one slab at point p (sky units: the low slab starts 1.0 above the eye).

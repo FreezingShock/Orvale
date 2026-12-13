@@ -313,6 +313,7 @@ impl Gpu {
                 g.view_proj,
                 [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
                 g.sky_time[2],
+                self.timer.as_ref().filter(|t| t.armed()),
             );
         }
         self.water
@@ -354,6 +355,16 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             self.actors.draw_hand(&mut pass);
+        }
+        // Bloom and the colour grade over the finished world and hand, before any HUD shape (post.rs).
+        if let Some(post) = &self.post {
+            post.run(
+                &mut encoder,
+                &frame.texture,
+                &view,
+                &self.bind,
+                self.timer.as_ref().filter(|t| t.armed()),
+            );
         }
         // The flat screen shapes (the sprint bar, the crosshair, the item title's plate): after the hand, so the HUD
         // draws over it. Same attachments, with the depth kept.

@@ -1455,11 +1455,18 @@ mod tests {
     fn every_preset_name_loads() {
         let src = include_str!("capture.rs");
         let start = src.find("fn presets(").expect("presets()");
-        let end = src[start..].find("unknown preset").expect("end of presets()") + start;
+        let end = src[start..]
+            .find("unknown preset")
+            .expect("end of presets()")
+            + start;
         let mut names: Vec<String> = Vec::new();
         for line in src[start..end].lines() {
             let quoted = |part: &str| -> Vec<String> {
-                part.split('"').skip(1).step_by(2).map(str::to_string).collect()
+                part.split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .map(str::to_string)
+                    .collect()
             };
             if let Some(rest) = line.strip_prefix("        if base == ") {
                 let head = rest.split('{').next().unwrap_or(rest);
@@ -1470,7 +1477,11 @@ mod tests {
                 }
             }
         }
-        assert!(names.len() > 100, "found only {} preset names, the scan is broken", names.len());
+        assert!(
+            names.len() > 100,
+            "found only {} preset names, the scan is broken",
+            names.len()
+        );
         let mut failed = Vec::new();
         for name in &names {
             if let Err(e) = presets(name, 70.0) {
