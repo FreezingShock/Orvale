@@ -885,7 +885,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
             | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty"
             | "hud_health_full" | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse"
-            | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" | "hud_xp" => (
+            | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" | "hud_xp"
+            | "hud_info_side" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
@@ -894,8 +895,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
             // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
-            "mob_hostiles" | "mob_fight" | "mob_poses" | "mob_damage_numbers" | "mob_bow"
-            | "mob_bow_side" | "mob_bow_stuck" | "mob_skeleton_draw" => (
+            "mob_hostiles" | "mob_fight" | "mob_poses" | "mob_wild" | "mob_damage_numbers"
+            | "mob_bow" | "mob_bow_side" | "mob_bow_stuck" | "mob_bow_stuck_close" | "mob_skeleton_draw" => (
                 Vec3::new(0.0, ground + 2.2, -16.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.06,
@@ -1055,6 +1056,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Raised and pulled back past the hedge, looking down over the south-east wheat rows (seed 7).
             "village_fields" => (Vec3::new(36.0, ground + 14.0, 34.0), -2.37, -0.70),
             // Raised and pulled back past the orchard's east side, looking down into the apple rows (seed 7).
+            // The biome village (run with a seed argument to pick the spawn biome): the timber cottage's door and wood
+            // from the plaza side, its room (bed, crafting table, furnace, chest), the smithy's front (anvil, furnace),
+            // and the chapel's aisle to the enchanting table.
+            "village_door" => (
+                Vec3::new(-14.0, ground + 3.2, 11.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
+            "village_inside" => (Vec3::new(-14.4, ground + 2.5, 18.7), 1.75, -0.55),
+            "village_smithy" => (
+                Vec3::new(8.5, ground + 3.0, -13.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            "village_loft" => (Vec3::new(-20.3, ground + 2.6, -9.5), 1.85, 0.05),
+            "village_chapel" => (Vec3::new(21.5, ground + 2.6, -13.5), 0.0, -0.2),
             "village_orchard" => (Vec3::new(34.0, ground + 14.0, -40.0), 2.44, -0.62),
             "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),
             // Straight up at the galaxy and aurora at night: checks the sky noise for seams and stripes.

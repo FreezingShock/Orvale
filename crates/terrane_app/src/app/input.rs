@@ -606,6 +606,10 @@ impl App {
             });
             return;
         }
+        // An XP bottle shatters a few blocks ahead and lets its orbs out.
+        if self.bottle_use() {
+            return;
+        }
         // A bow is drawn while the button is held, and looses on release.
         if self.bow_press() {
             return;

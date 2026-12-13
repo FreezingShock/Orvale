@@ -72,6 +72,11 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Gems,
     },
     MaterialDef {
+        key: "orvale:xp_bottle",
+        name: "Experience Bottle",
+        family: Family::Gems,
+    },
+    MaterialDef {
         key: "orvale:coal",
         name: "Coal",
         family: Family::Mineral,
@@ -158,6 +163,36 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:wool",
         name: "Wool",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:hide",
+        name: "Hide",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:antler",
+        name: "Antler",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_venison",
+        name: "Raw Venison",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_venison",
+        name: "Cooked Venison",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_rabbit",
+        name: "Raw Rabbit",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_rabbit",
+        name: "Cooked Rabbit",
         family: Family::Wool,
     },
     MaterialDef {

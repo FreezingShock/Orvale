@@ -571,7 +571,7 @@ const BOW_DRAW_KEYS: [Key; 4] = [
         Ease::Out,
         Beat {
             arm: joint(1.45, 0.0, 0.0),
-            elbow: -0.9,
+            elbow: -1.6,
             off: joint(1.2, 0.0, -0.4),
             torso: joint(0.0, 0.0, 0.08),
             lean: -0.03,
@@ -586,7 +586,7 @@ const BOW_DRAW_KEYS: [Key; 4] = [
         Ease::Out,
         Beat {
             arm: joint(1.55, 0.0, 0.0),
-            elbow: -0.9,
+            elbow: -1.6,
             off: joint(1.2, 0.0, -0.4),
             torso: joint(0.0, 0.0, 0.08),
             wrist: 0.2,

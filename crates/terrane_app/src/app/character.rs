@@ -2534,6 +2534,9 @@ impl App {
 
     /// Once per frame: gather every press input, press through the shared clock, start the effects, save.
     pub(super) fn button_frame(&mut self) {
+        if !layout::ENABLED {
+            return;
+        }
         self.line_world();
         let now = self.press_clock();
         let o = self.buttons.origin();
@@ -2769,6 +2772,9 @@ impl App {
     pub(super) fn draw_buttons(&self, frame: &mut Frame) {
         use crate::actor::{Bx, Layer};
         use glam::{Mat4, Quat};
+        if !layout::ENABLED {
+            return;
+        }
         let o = self.buttons.origin();
         let eye = self.camera_eye();
         if eye.distance(o + Vec3::new(26.0, 2.0, 3.0)) > LINE_DRAW {

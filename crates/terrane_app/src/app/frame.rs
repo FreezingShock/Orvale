@@ -124,6 +124,7 @@ impl App {
             &mut self.furnace_carry,
             dt,
         );
+        self.furnace_xp();
         self.containers_frame(dt);
         self.update_player(dt);
         {
@@ -698,7 +699,13 @@ impl App {
                         .unwrap_or(0)
                         & 15
                 });
-                o[3] = (fast | (diag << 1)) as f32;
+                // Bit 5: TERRANE_WATER_UNITE=off keeps the separate underwater colours (atmosphere.wgsl `water_unite`).
+                static UNITE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                let old =
+                    u32::from(*UNITE.get_or_init(|| {
+                        std::env::var("TERRANE_WATER_UNITE").as_deref() == Ok("off")
+                    }));
+                o[3] = (fast | (diag << 1) | (old << 5)) as f32;
                 o
             },
             wind: packed.wind,
@@ -1095,6 +1102,13 @@ impl App {
                     if p.name == "hud_xp" {
                         self.profile.xp.total = orvale_core::gameplay::xp::total_for(12) + 17;
                         self.hud.xp.demo = true;
+                        self.profile.inventory.set_slot(
+                            8,
+                            Some(orvale_core::gameplay::inventory::Stack::Material {
+                                key: "orvale:xp_bottle",
+                                count: 16,
+                            }),
+                        );
                         self.hud.xp_toast(12);
                     }
                     if p.name == "hud_tip_chest" {
@@ -2443,6 +2457,8 @@ impl App {
                         Kind::Sheep => orvale_core::creatures::look::fleece_rgb(fleece),
                         Kind::Zombie => [0x56, 0x64, 0x8C],
                         Kind::Skeleton => [0xE8, 0xE0, 0xCE],
+                        Kind::Hare => [0xA8, 0x84, 0x60],
+                        Kind::Deer => [0x9C, 0x70, 0x52],
                     };
                     self.character.break_burst(Vec3::from(at), rgb);
                 }
@@ -2463,12 +2479,16 @@ impl App {
                 Event::Call { kind, at } => {
                     use orvale_core::creatures::Kind;
                     use orvale_core::sound::Creature as C;
+                    // Hares stay quiet; deer share the sheep's calls until they get their own voice.
                     let c = match kind {
-                        Kind::Sheep => C::SheepCall,
-                        Kind::Zombie => C::ZombieGroan,
-                        Kind::Skeleton => C::SkeletonRattle,
+                        Kind::Sheep | Kind::Deer => Some(C::SheepCall),
+                        Kind::Zombie => Some(C::ZombieGroan),
+                        Kind::Skeleton => Some(C::SkeletonRattle),
+                        Kind::Hare => None,
                     };
-                    self.creature_sound(c, at);
+                    if let Some(c) = c {
+                        self.creature_sound(c, at);
+                    }
                 }
                 Event::Nock { at } => {
                     orvale_core::creatures::fx::nock_glint(&mut self.character.particles, at);
@@ -2638,6 +2658,26 @@ impl App {
             let _ = full;
             return;
         }
+        if base == "mob_bow_stuck_close" {
+            // Proof that arrows stay in a body: one zombie close up, side-on, with three arrows in it (the same
+            // `stick_in` a hit uses), their shafts and fletching standing out of its side.
+            let feet = floor_of(&self.collision, eye + fwd * 3.2);
+            if let Some(id) = self
+                .creatures
+                .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
+            {
+                self.creatures
+                    .pose_hostile_for_capture(id, facing(std::f32::consts::FRAC_PI_2), false, 0.0, 0.0);
+                for (d, lift, side) in [
+                    (right + fwd * 0.3, 0.7_f32, 0.15_f32),
+                    (right - Vec3::Y * 0.2, 0.5, -0.12),
+                    (right + fwd * 0.5 - Vec3::Y * 0.35, 0.85, 0.0),
+                ] {
+                    self.creatures.arrow_in_creature_for_capture(id, d.normalize().to_array(), lift, side);
+                }
+            }
+            return;
+        }
         if base == "mob_bow_stuck" {
             // Arrows that struck: three in a zombie's body (they ride with it until it dies), one in a skeleton, and two
             // fallen ones standing in the ground to be picked up.
@@ -2760,17 +2800,32 @@ impl App {
             }
             return;
         }
-        if name == "mob_poses" {
+        if name == "mob_poses" || name == "mob_wild" {
             // The motion poses side by side: a sheep at a run, a zombie and a skeleton flinching, the bow kick, and both
             // hostiles halfway through their fall. (kind, across, hurt, shot, fleeing, dying)
-            let scene: &[(Kind, f32, f32, f32, bool, f32)] = &[
-                (Kind::Sheep, -5.0, 0.6, 0.0, true, 0.0),
-                (Kind::Zombie, -3.0, 1.0, 0.0, false, 0.0),
-                (Kind::Skeleton, -1.0, 0.0, 1.0, false, 0.0),
-                (Kind::Zombie, 1.2, 0.0, 0.0, false, 0.6),
-                (Kind::Skeleton, 3.6, 0.0, 0.0, false, 0.6),
-                (Kind::Sheep, 5.4, 0.0, 0.0, false, 0.6),
+            // `mob_wild`: hares and deer standing, bounding, hurt and fallen, with a sheep for scale.
+            let wild: &[(Kind, f32, f32, f32, bool, f32)] = &[
+                (Kind::Hare, -5.0, 0.0, 0.0, false, 0.0),
+                (Kind::Hare, -3.6, 0.0, 0.0, true, 0.0),
+                (Kind::Hare, -2.2, 0.7, 0.0, false, 0.0),
+                (Kind::Hare, -0.8, 0.0, 0.0, false, 0.6),
+                (Kind::Sheep, 0.6, 0.0, 0.0, false, 0.0),
+                (Kind::Deer, 2.6, 0.0, 0.0, false, 0.0),
+                (Kind::Deer, 5.0, 0.0, 0.0, true, 0.0),
+                (Kind::Deer, 7.4, 0.0, 0.0, false, 0.6),
             ];
+            let scene: &[(Kind, f32, f32, f32, bool, f32)] = if name == "mob_wild" {
+                wild
+            } else {
+                &[
+                    (Kind::Sheep, -5.0, 0.6, 0.0, true, 0.0),
+                    (Kind::Zombie, -3.0, 1.0, 0.0, false, 0.0),
+                    (Kind::Skeleton, -1.0, 0.0, 1.0, false, 0.0),
+                    (Kind::Zombie, 1.2, 0.0, 0.0, false, 0.6),
+                    (Kind::Skeleton, 3.6, 0.0, 0.0, false, 0.6),
+                    (Kind::Sheep, 5.4, 0.0, 0.0, false, 0.6),
+                ]
+            };
             for &(kind, across, hurt, shot, fleeing, dying) in scene {
                 let feet = floor_of(&self.collision, eye + fwd * 7.0 + right * across);
                 if let Some(id) = self.creatures.summon(kind, feet.to_array(), Fleece::Cream) {
@@ -2956,6 +3011,80 @@ impl App {
         self.hud.edge_add = add;
     }
 
+    /// Uses up one XP bottle from the selected hotbar key, if that is what it holds: it breaks where the aim meets the
+    /// ground (at most 4 blocks out) in a puff of glass, and 6 to 12 XP of orbs spill out. True when one was used.
+    pub(super) fn bottle_use(&mut self) -> bool {
+        use orvale_core::gameplay::inventory::Stack;
+        const KEY: &str = "orvale:xp_bottle";
+        let held = self
+            .profile
+            .hotbar
+            .selected_stack(&self.profile.inventory)
+            .is_some_and(|s| matches!(s, Stack::Material { key, .. } if *key == KEY));
+        if !held || !self.mode.mode().can_interact() {
+            return false;
+        }
+        if std::mem::replace(&mut self.input.door_held, true) {
+            return true;
+        }
+        if !self.mode.mode().stocks_blocks()
+            && self.profile.inventory.take_material(KEY, 1).is_err()
+        {
+            return false;
+        }
+        self.character.hand.strike();
+        self.player.act_strike = true;
+        let (eye, dir) = self.aim();
+        let (eye, dir) = (Vec3::from_array(eye), Vec3::from_array(dir));
+        let reach = self.aimed.map_or(4.0, |a| {
+            let c = Vec3::new(
+                a.block[0] as f32 + 0.5,
+                a.block[1] as f32 + 1.0,
+                a.block[2] as f32 + 0.5,
+            );
+            (c - eye).length().min(4.0)
+        });
+        let spot = floor_of(&self.collision, eye + dir * reach);
+        let now = self.started.elapsed().as_secs_f32();
+        let amount = 6 + (now.to_bits() % 7) as u64;
+        let values = orvale_core::gameplay::xp::split(amount, 6);
+        self.hud
+            .spawn_orbs(spot + Vec3::Y * 0.4, spot.y, &values, now);
+        self.character
+            .break_burst(spot + Vec3::Y * 0.3, [0xC8, 0xFF, 0xD8]);
+        self.hud.cues.push(orvale_core::sound::Event::XpOrb);
+        true
+    }
+
+    /// The open furnace gives up the XP its finished items hold once its output slot is emptied: the orbs pop out
+    /// of the furnace and drift to the player.
+    fn furnace_xp(&mut self) {
+        use orvale_core::containers::Process;
+        let Some(pos) = self.hud.container_at else {
+            return;
+        };
+        let Some(c) = self.hud.containers.get_mut(&pos) else {
+            return;
+        };
+        let Some(Process::Smelt { output, .. }) = c.layout().process else {
+            return;
+        };
+        let held = c.smelting.map_or(0, |s| s.xp);
+        if held == 0 || c.slots[output].is_some() {
+            return;
+        }
+        if let Some(s) = c.smelting.as_mut() {
+            s.xp = 0;
+        }
+        let at = Vec3::new(
+            pos[0] as f32 + 0.5,
+            pos[1] as f32 + 1.1,
+            pos[2] as f32 + 0.5,
+        );
+        let now = self.started.elapsed().as_secs_f32();
+        self.drop_xp(at, pos[1] as f32 + 1.0, u64::from(held), now);
+    }
+
     /// Drops `amount` player XP as orbs at `at`, to settle at height `floor` (`gameplay::xp::split`).
     pub(super) fn drop_xp(&mut self, at: Vec3, floor: f32, amount: u64, now: f32) {
         let values = orvale_core::gameplay::xp::split(amount, 8);
@@ -3000,8 +3129,8 @@ impl App {
         use orvale_core::creatures::Kind;
         use orvale_core::sound::Creature as C;
         let sound = match (s.kind, s.killed) {
-            (Kind::Sheep, false) => C::SheepHurt,
-            (Kind::Sheep, true) => C::SheepDeath,
+            (Kind::Sheep | Kind::Hare | Kind::Deer, false) => C::SheepHurt,
+            (Kind::Sheep | Kind::Hare | Kind::Deer, true) => C::SheepDeath,
             (Kind::Zombie, false) => C::ZombieHurt,
             (Kind::Zombie, true) => C::ZombieDeath,
             (Kind::Skeleton, false) => C::SkeletonHurt,
@@ -3025,9 +3154,24 @@ impl App {
         if s.wool > 0 {
             self.drop_wool(s.at, s.wool);
         }
+        let meat = if s.kind == Kind::Deer {
+            "orvale:raw_venison"
+        } else {
+            "orvale:raw_rabbit"
+        };
+        for (key, n) in [
+            ("orvale:hide", s.hide),
+            ("orvale:antler", s.antler),
+            (meat, s.meat),
+        ] {
+            if n > 0 {
+                self.drop_item(s.at, key, n);
+            }
+        }
         {
             let health = match s.kind {
-                Kind::Sheep => 8,
+                Kind::Sheep | Kind::Hare => 8,
+                Kind::Deer => 12,
                 Kind::Zombie | Kind::Skeleton => 20,
             };
             let amount =
@@ -3037,6 +3181,19 @@ impl App {
             let at = Vec3::from_array(s.at);
             let now = self.started.elapsed().as_secs_f32();
             self.drop_xp(at, at.y - 0.6, amount, now);
+            // A hostile now and then drops an XP bottle (about one kill in twelve).
+            let roll = (at.x.to_bits() ^ at.z.to_bits().rotate_left(11) ^ now.to_bits())
+                .wrapping_mul(2_654_435_761);
+            if s.kind != Kind::Sheep && roll % 12 == 0 {
+                self.hud.spawn(
+                    orvale_core::gameplay::inventory::Stack::Material {
+                        key: "orvale:xp_bottle",
+                        count: 1,
+                    },
+                    floor_of(&self.collision, at),
+                    now,
+                );
+            }
         }
         let combat = orvale_core::buttons::Skill::Combat.index();
         let lv = |xp: u64| {
@@ -3132,9 +3289,13 @@ impl App {
 
     /// Puts `n` wool on the ground at `at` and counts it for the Wool Collection, as a block's drop is counted.
     fn drop_wool(&mut self, at: [f32; 3], n: u32) {
+        self.drop_item(at, "orvale:wool", n);
+    }
+
+    /// Puts `n` of the material `key` on the ground at `at` and counts it for its Collection, if it has one.
+    fn drop_item(&mut self, at: [f32; 3], key: &'static str, n: u32) {
         use orvale_core::gameplay::inventory::Stack;
         let now = self.started.elapsed().as_secs_f32();
-        let key = "orvale:wool";
         self.hud.spawn(
             Stack::Material { key, count: n },
             floor_of(&self.collision, Vec3::from(at)),
@@ -3271,6 +3432,14 @@ impl App {
             .filter_map(|s| {
                 let (alpha, fill) = s.bar?;
                 Some(crate::crowd::Bar {
+                    id: s.id,
+                    max: s.max,
+                    hostile: matches!(
+                        s.look.kind,
+                        orvale_core::creatures::Kind::Zombie
+                            | orvale_core::creatures::Kind::Skeleton
+                    ),
+                    icon: Some(orvale_core::stats::Stat::Health.icon()),
                     at: Vec3::from(s.feet) + Vec3::Y * (s.height + 0.3),
                     fill,
                     alpha,

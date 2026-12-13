@@ -26,6 +26,8 @@ pub struct Smelting {
     pub burn_total: u32,
     /// Ticks of smelting done on the current item.
     pub progress: u32,
+    /// Player XP from finished items, held until the player takes from the output (`gameplay::xp::Source::Smelt`).
+    pub xp: u32,
 }
 
 /// How many ticks a fuel key burns for, or `None` if it does not burn.
@@ -90,6 +92,9 @@ pub fn tick(c: &mut Container) {
                     state.progress = 0;
                     take_one(&mut c.slots[input]);
                     add_one(&mut c.slots[output], smelt.output);
+                    state.xp = state.xp.saturating_add(crate::gameplay::xp::amount(
+                        crate::gameplay::xp::Source::Smelt,
+                    ) as u32);
                 }
             }
             None => state.progress = 0,

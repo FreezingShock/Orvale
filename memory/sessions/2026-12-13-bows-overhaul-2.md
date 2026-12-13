@@ -22,3 +22,14 @@
   arrow in its left hand (`humanoid::SKELETON_FIST`, `hud::model::draw_held_fist`, no dwarf fist). `skeleton_string` removed.
 - Verified: tests pass; `mob_skeleton_draw` captured and zoomed (/mnt/project-files/bows-overhaul/skeleton_player_bow_zoom.png).
 - Not verified: GPU; the bow's tilt in the skeleton's hand follows the player's third-person grip and may want its own.
+
+## Part 4
+- Arrows stuck in a creature turn with its facing (`Arrow::ride`, `turn_with`); test added.
+- Third-person draw: bow arm straighter (BOW_DRAW elbow -0.9 -> -1.6), so the bow is held out at the fist; the string
+  sits near the chest because the dwarf arm is short (the bow's D shape is correct: tips and string toward the archer).
+- Verified: tests; capture `combat_bow_k3_side`. Not verified: GPU.
+
+## Part 5 (PC GPU check: pale staircase at full draw in first person)
+- The string is now thin boxes along its true line (a third of a voxel), not whole grid voxels; the nocked arrow's
+  voxels are 0.45 (fletching 0.6) of a voxel across the shaft. Preset `mob_bow_stuck_close` proves arrows stay in a body.
+- Verified: tests; captures s100/s60 and the close stuck scene. Not verified: GPU.

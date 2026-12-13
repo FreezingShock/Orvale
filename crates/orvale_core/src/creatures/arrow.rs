@@ -62,6 +62,9 @@ pub struct Arrow {
     /// Seconds after the shot before it is drawn in the world: just off the bow, the hand still draws it sliding off
     /// the string (`HANDOFF`), so there is one arrow on screen, never two and never a gap.
     pub hide: f32,
+    /// Stuck in a creature: its facing when the arrow went in, and the arrow's velocity then, so the arrow turns with
+    /// the body (`turn_with`).
+    pub ride: Option<(f32, [f32; 3])>,
     /// Where it left the bow and how fast, for the first moments of a loosed arrow: it is drawn starting out along the
     /// nocked arrow's own line and easing onto its true flight over `MERGE_TIME` (the bow in the hand does not point
     /// exactly at the crosshair, so a straight jump to the flight line would read as the arrow teleporting).
@@ -194,6 +197,7 @@ impl Arrow {
             on: None,
             spent: false,
             hide: 0.0,
+            ride: None,
             from: at,
             speed0: SPEED,
         })
@@ -218,6 +222,7 @@ impl Arrow {
             on: None,
             spent: false,
             hide: 0.0,
+            ride: None,
             from: at,
             speed0: (shot.vel[0] * shot.vel[0]
                 + shot.vel[1] * shot.vel[1]
@@ -226,8 +231,27 @@ impl Arrow {
         }
     }
 
-    /// It struck the creature `id` whose body box is `b`: its head stays in and it rides along with it.
-    pub(super) fn stick_in(&mut self, id: u32, b: [f32; 6]) {
+    /// Riding in a creature now facing `yaw`: its place about the body's anchor and its direction turn by however far
+    /// the body has turned since the arrow went in. Call after `step` returned `Riding`.
+    pub(super) fn turn_with(&mut self, yaw: f32) {
+        let (Some((_, off)), Some((yaw0, vel0))) = (self.on, self.ride) else {
+            return;
+        };
+        let (s, c) = (yaw - yaw0).sin_cos();
+        let rot = |v: [f32; 3]| [v[0] * c - v[2] * s, v[1], v[0] * s + v[2] * c];
+        let a = [
+            self.pos[0] - off[0],
+            self.pos[1] - off[1],
+            self.pos[2] - off[2],
+        ];
+        let o = rot(off);
+        self.pos = [a[0] + o[0], a[1] + o[1], a[2] + o[2]];
+        self.vel = rot(vel0);
+    }
+
+    /// It struck the creature `id` (facing `yaw`) whose body box is `b`: its head stays in and it rides along with it.
+    pub(super) fn stick_in(&mut self, id: u32, b: [f32; 6], yaw: f32) {
+        self.ride = Some((yaw, self.vel));
         let d = self.dir();
         self.pos = [
             self.pos[0] - d[0] * BACK,
@@ -247,6 +271,7 @@ impl Arrow {
     /// Its creature died or went: it falls loose from where it was, tumbling a little, and sticks where it lands.
     pub(super) fn drop_loose(&mut self) {
         self.on = None;
+        self.ride = None;
         self.stuck = false;
         self.age = 0.0;
         let d = self.dir();
