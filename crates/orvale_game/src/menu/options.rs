@@ -580,6 +580,16 @@ const DEFS: &[Def] = &[
             widgets::toggle(ui, "Turn with you (facing up)", &mut s.minimap_rotate, None);
         },
     },
+    Def {
+        tab: Tab::Interface,
+        group: "Minimap",
+        label: "Info sidebar",
+        words: "sidebar info quest weather dusk session xp companion",
+        tip: "A panel under the minimap: time to dusk, weather, your quest, XP gained this session and your companion.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Info sidebar", &mut s.info_side, None);
+        },
+    },
 ];
 
 fn volume(ui: &mut Ui, label: &str, value: &mut u8) {

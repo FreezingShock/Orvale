@@ -598,6 +598,19 @@ impl App {
             label_size: 15.0,
         };
         let sky = &mut self.sky;
+        // What the info sidebar reads from the sky and the weather (see `Game::info_side_ui`).
+        let side_feed = {
+            let (sun_up, turn_minutes) = sky.sun_turn();
+            crate::game::SkyFeed {
+                season: sky.time.season(&sky.cal),
+                sun_up,
+                turn_minutes,
+                rain: self.weather.rain(),
+                snow: self.weather.snow(),
+                overcast: self.weather.overcast(),
+            }
+        };
+        let mut side_top = 0.0_f32;
         let bind_text = |action| {
             self.input
                 .map
@@ -664,6 +677,7 @@ impl App {
         let mut map_out = crate::map::draw::FullOut::default();
         // The minimap: with the HUD, but not under the Pack or the fullscreen map.
         let mini_on = hud_on && self.settings.minimap && title_on;
+        let side_on = hud_on && self.settings.info_side && title_on;
         let mini_frame = crate::map::draw::Frame::from_index(self.settings.minimap_shape);
         let (mini_size, mini_span, mini_rotate) = (
             f32::from(self.settings.minimap_size),
@@ -710,7 +724,8 @@ impl App {
                         ui_shown,
                     ),
                 );
-                crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
+                side_top =
+                    crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers).bottom();
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
             } else {
                 map.hide(0);
@@ -719,6 +734,15 @@ impl App {
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
+            if side_on && !map.full.open {
+                // Without the minimap the sidebar starts where the minimap would have.
+                let top = if side_top > 0.0 {
+                    side_top + 14.0
+                } else {
+                    ctx.content_rect().top() + 16.0
+                };
+                game.info_side_ui(ctx, profile, &side_feed, top, now);
+            }
             game.block_info_ui(ctx, now);
             game.tier_card_ui(ctx, now, &hub_key);
             // The fullscreen map covers the screen, so the corner readouts and the date wait under it.

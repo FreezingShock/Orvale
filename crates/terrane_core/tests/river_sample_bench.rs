@@ -18,7 +18,11 @@ fn river_sample_bench() {
                 let r = river_under(seed, x, z, cap);
                 sum = sum.rotate_left(5) ^ r.1.to_bits() as u64;
                 for c in r.0 {
-                    sum = sum.rotate_left(5) ^ (c.depth.to_bits() as u64) ^ ((c.valley.to_bits() as u64) << 7) ^ ((c.past.to_bits() as u64) << 13) ^ ((c.channel.to_bits() as u64) << 21);
+                    sum = sum.rotate_left(5)
+                        ^ (c.depth.to_bits() as u64)
+                        ^ ((c.valley.to_bits() as u64) << 7)
+                        ^ ((c.past.to_bits() as u64) << 13)
+                        ^ ((c.channel.to_bits() as u64) << 21);
                 }
             }
         }
