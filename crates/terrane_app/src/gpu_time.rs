@@ -40,7 +40,11 @@ pub const ACTORS: u32 = 4;
 pub const HAND: u32 = 5;
 /// The flat screen shapes.
 pub const SCREEN: u32 = 6;
-const PASSES: usize = 7;
+/// The god rays (godrays.rs): from the first of its passes to the last.
+pub const GODRAYS: u32 = 7;
+/// Bloom and the colour grade (post.rs): from the first of its passes to the last.
+pub const POST: u32 = 8;
+const PASSES: usize = 9;
 /// Timestamps written inside the main pass: after the opaque terrain, after the leaves, after props and solid figures.
 pub const SPLIT_TERRAIN: u32 = 2 * PASSES as u32;
 pub const SPLIT_LEAVES: u32 = SPLIT_TERRAIN + 1;
@@ -63,9 +67,11 @@ const NAMES: [&str; OUT] = [
     "particles",
     "hand",
     "screen",
+    "godrays",
+    "post",
 ];
 /// Named figures, then the whole-frame span after them.
-const OUT: usize = 11;
+const OUT: usize = 13;
 /// Staging buffers in flight. At 600 fps the readback takes several frames, and three slots left about
 /// two frames in three untimed on the PC. Eight covers that without a stall.
 const RING: usize = 8;
@@ -283,6 +289,25 @@ impl GpuTimer {
         }
     }
 
+    /// The start timestamp of `pass`, for the first of several render passes timed as one (`end` closes it).
+    pub fn begin(&self, pass: u32) -> wgpu::RenderPassTimestampWrites<'_> {
+        self.mark(pass);
+        wgpu::RenderPassTimestampWrites {
+            query_set: &self.set,
+            beginning_of_pass_write_index: Some(2 * pass),
+            end_of_pass_write_index: None,
+        }
+    }
+
+    /// The end timestamp of `pass`, for the last of several render passes timed as one.
+    pub fn end(&self, pass: u32) -> wgpu::RenderPassTimestampWrites<'_> {
+        wgpu::RenderPassTimestampWrites {
+            query_set: &self.set,
+            beginning_of_pass_write_index: None,
+            end_of_pass_write_index: Some(2 * pass + 1),
+        }
+    }
+
     /// Writes an in-pass timestamp (`SPLIT_*`) into the main render pass, when the timer is armed and the device has
     /// TIMESTAMP_QUERY_INSIDE_PASSES.
     pub fn stamp(&self, pass: &mut wgpu::RenderPass<'_>, split: u32) {
@@ -446,6 +471,8 @@ fn pass_ms(ran: u32, t: &[u64], period_ns: f64) -> [f64; OUT + 1] {
         WATER => 7,
         ACTORS => 8,
         HAND => 9,
+        GODRAYS => 11,
+        POST => 12,
         _ => 10,
     };
     for p in 0..PASSES {

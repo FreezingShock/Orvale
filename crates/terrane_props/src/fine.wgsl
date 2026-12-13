@@ -225,6 +225,14 @@ fn fs_prop(in: VOut) -> @location(0) vec4<f32> {
     let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z)) * occ;
     let sun = light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * prop_shadow(in.center) * mix(vec3<f32>(1.0), occ, 0.5);
     var lit = albedo * (ambient + sun + prop_lamps(in.center));
+    // Backlit grass and plants (the seasonal ones) glow warm looking toward the sun (LOOK_LEAF_GLOW, atmosphere.wgsl).
+    if (in.seasonal > 0.5 && g.sky_sun.y > -0.02 && look_on(LOOK_LEAF_GLOW)) {
+        let back = max(dot(normalize(in.world - g.cam.xyz), g.sky_sun.xyz), 0.0);
+        let t = back * back * back * back * (1.0 - overcast() * 0.8);
+        if (t > 0.02) {
+            lit += albedo * light_color() * vec3<f32>(1.05, 1.0, 0.78) * (t * 0.6 * prop_shadow(in.center));
+        }
+    }
     // A prop standing under the sea (the seabed's rocks and seagrass) takes a little of the water's colour, as it
     // did when the seabed had its own pass. Plants stand on land, above the sea, and are not touched.
     if (in.center.y < SEA_F + 0.5) { lit = mix(lit, SEA_WATER, 0.12); }

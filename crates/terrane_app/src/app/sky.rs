@@ -120,6 +120,8 @@ pub(crate) struct SkyUniforms {
     /// Direction the shadows and direct light come from (normalised) and that light's strength.
     pub(crate) light: Vec3,
     pub(crate) light_strength: f32,
+    /// The moon's own light, 0 to 1: its phase (new 0.3, full 1) times how high it stands. Night ambient follows it.
+    pub(crate) moon_light: f32,
     pub(crate) sky_sun: [f32; 4],
     pub(crate) sky_time: [f32; 4],
     pub(crate) season: [f32; 4],
@@ -206,6 +208,7 @@ impl Sky {
         SkyUniforms {
             light,
             light_strength: strength,
+            moon_light: smooth(0.0, 0.25, moon.y) * moon_bright,
             sky_sun: [sun.x, sun.y, sun.z, quality.min(2) as f32],
             sky_time: [self.time.hour() as f32, days, self.clock, seed_off],
             season: self.time.season_weights(&self.cal),
@@ -390,6 +393,21 @@ impl App {
             self.wind.rattle(p, [74, 140, 52], 1.0);
         }
         self.sky.panel = base == "time_panel";
+        // `+face_sun` turns the camera toward the sun at the shot's hour (for god rays and backlit leaves at any time),
+        // with the sun a little above the middle of the picture; `+face_sun=<radians>` sets that lift.
+        for part in name.split('+').skip(1) {
+            let lift = match part.strip_prefix("face_sun") {
+                Some("") => Some(0.12),
+                Some(v) => v.strip_prefix('=').and_then(|v| v.parse::<f32>().ok()),
+                None => None,
+            };
+            if let Some(lift) = lift {
+                let sun = Vec3::from_array(self.sky.time.sun_dir(&self.sky.cal));
+                self.player.yaw = sun.z.atan2(sun.x);
+                self.player.pitch = sun.y.clamp(-1.0, 1.0).asin() - lift;
+                self.player.look = self.player.forward();
+            }
+        }
     }
 
     /// Lines for the chat after a time or season change.
@@ -920,8 +938,8 @@ mod tests {
         // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
         // then the lantern
         // occupancy: 256 vec4<u32> (4096), the grid corner (16), then the wind (16) and the touch bodies and shake
-        // (5 vec4, 80); the weather's three vec4 (48) and the rain grid's 288 vec4<u32> (4608).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 9616);
+        // (5 vec4, 80); the weather's three vec4 (48), the rain grid's 288 vec4<u32> (4608) and the look (16).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 9632);
     }
 
     #[test]
