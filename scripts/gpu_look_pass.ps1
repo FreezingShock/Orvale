@@ -37,6 +37,7 @@ $presets = @(
     'hand_hold_bone_block', 'hand_hold_bone_meal', 'hand_hold_bluebell', 'hand_hold_blue_dye',
     'mode_switcher', 'mode_toast', 'hud_tip_armour', 'hud_xp', 'hud_full',
     'hud_icons_armour', 'hud_icons_books',
+    'hand_hold_sugarcane', 'hand_hold_paper', 'shore_band', 'waterline',
     'mob_fox+night', 'mob_levels+night'
 )
 # Every launch reads a private settings folder, never the PC's real one. APPDATA alone is not enough: the game's
@@ -61,6 +62,8 @@ function Run-Capture($list, $tag, $extraEnv) {
     try {
         $p = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $out "$tag.out.txt") -RedirectStandardError (Join-Path $out "$tag.err.txt")
+        # Read the handle while the process runs: Start-Process -PassThru gives an empty ExitCode otherwise.
+        $null = $p.Handle
         if (-not (Wait-Run $p)) { return "$tag TIMED OUT" }
         $code = $p.ExitCode
     } finally {
@@ -70,7 +73,8 @@ function Run-Capture($list, $tag, $extraEnv) {
     Copy-Item (Join-Path $capDir '*.png') $out -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $capDir '*.png') -ErrorAction SilentlyContinue
     $failed = @(Select-String -Path (Join-Path $out "$tag.err.txt") -Pattern 'capture failed' -SimpleMatch -ErrorAction SilentlyContinue).Count
-    if ($code -ne 0 -or $failed -gt 0) { return "$tag FAILED (exit $code, $failed failed shots, see $tag.err.txt)" }
+    # An empty exit code is not a failure by itself (the pictures and the failed-shot count say more).
+    if (($null -ne $code -and $code -ne 0) -or $failed -gt 0) { return "$tag FAILED (exit $code, $failed failed shots, see $tag.err.txt)" }
     return "$tag ok"
 }
 $notes = @()
@@ -79,7 +83,7 @@ $notes += Run-Capture $presets 'presets' @{}
 $notes += Run-Capture @('block_gallery_wide', 'block_gallery') 'gallery' @{ TERRANE_BLOCK_GALLERY = '1' }
 
 # Input scripts, each in its own empty folder with isolated settings (same rules as gpu_check.ps1).
-$scripts = @('look_pass_talismans', 'look_pass_tooltips', 'mode_switcher', 'collections_milestones', 'station_blocks', 'enchant_table_walk', 'menu_fit_enchanting_table', 'hearthbook_profile_gear_art')
+$scripts = @('look_pass_talismans', 'look_pass_tooltips', 'mode_switcher', 'collections_milestones', 'station_blocks', 'banner_menu', 'enchant_table_walk', 'menu_fit_enchanting_table', 'hearthbook_profile_gear_art')
 $rows = @()
 foreach ($name in $scripts) {
     $file = Join-Path $Repo "docs\workflow\input-scripts\$name.input"
@@ -91,6 +95,7 @@ foreach ($name in $scripts) {
     foreach ($m in $extra) { Set-Item -Path ("Env:" + $m.Matches[0].Groups[1].Value) -Value $m.Matches[0].Groups[2].Value.Trim() }
     try {
         $p = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $work -WindowStyle Hidden -PassThru
+        $null = $p.Handle
         $done = Wait-Run $p
     } finally {
         Remove-Item Env:TERRANE_INPUT, Env:TERRANE_INPUT_OUT -ErrorAction SilentlyContinue
