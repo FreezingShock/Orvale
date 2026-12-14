@@ -191,7 +191,7 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::ChopPower,
         name: "Sweep",
         group: Group::Foraging,
-        text: "Logs broken at once from a tree. You start at 1; axes add more.",
+        text: "Logs broken per chop. Each whole point is a log; a fraction is the chance of one more (1.5 = 1 log, 50% chance of a 2nd).",
         keep: "Wiki Sweep. Was Chop Power. Total 1 = one log; extra logs come from axes (`sweep_of_tier`).",
     },
     Info {
@@ -753,21 +753,11 @@ pub fn sweep_of_tier(tier: u8) -> f32 {
 }
 
 /// How many logs one chop breaks for a Sweep total: the whole part, plus one more with the fraction as its chance.
-/// `roll` is a number in [0, 1) (the caller hashes the cell, so a replay gives the same trees).
+/// `roll` is a number in [0, 1) (a fresh random number each chop).
 pub fn logs_broken(sweep: f32, roll: f32) -> u32 {
     let s = sweep.max(1.0);
     let whole = s.floor();
     (whole + if roll < s - whole { 1.0 } else { 0.0 }) as u32
-}
-
-/// Sources other than an axe's own line state Sweep in the old Chop Power amounts (talismans +5, enchants +12, and so
-/// on), which would break whole forests. They count a tenth.
-fn sweep_scale(stat: Stat, source: Source) -> f32 {
-    if stat == Stat::ChopPower && source != Source::Item && source != Source::Base {
-        0.1
-    } else {
-        1.0
-    }
 }
 
 /// The stat a press tool trains on: its action's line.
@@ -1328,12 +1318,12 @@ pub fn totals(profile: &Profile) -> Totals {
         .chain(bestiary_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
-            values[i] += part.value * sweep_scale(part.stat, part.source);
+            values[i] += part.value;
         }
     }
     for (stat, value, _) in crate::gameplay::enchant::profile_stats(profile) {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
-            values[i] += value * sweep_scale(stat, Source::Enchant);
+            values[i] += value;
         }
     }
     for (stat, value) in collection_stats(profile)
@@ -1341,7 +1331,7 @@ pub fn totals(profile: &Profile) -> Totals {
         .chain(profile.cheat_stats.iter().copied())
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
-            values[i] += value * sweep_scale(stat, Source::Collections);
+            values[i] += value;
         }
     }
     // Set bonuses: each set counts the armour pieces worn from it, and a row applies once enough are worn.
@@ -1404,15 +1394,15 @@ mod tests {
             totals(&p).get(Stat::Health),
             totals(&p).get(Stat::ChopPower),
         );
-        p.collections.record("orvale:oak_log", 400);
+        p.collections.record("orvale:oak_log", 1000);
         let t = totals(&p);
-        // Four milestones: +5 Health once, and Chop Power +1 and +2.
-        assert_eq!(t.get(Stat::Health), h + 5.0);
-        assert!((t.get(Stat::ChopPower) - (c + 0.3)).abs() < 1e-5);
+        // Every milestone: +5 Health each, and the last one Sweep +1.
+        assert!(t.get(Stat::Health) > h);
+        assert_eq!(t.get(Stat::ChopPower), c + 1.0);
         let line = breakdown(&p, Stat::ChopPower)
             .into_iter()
             .find(|(s, _)| *s == Source::Collections);
-        assert_eq!(line, Some((Source::Collections, 3.0)));
+        assert_eq!(line, Some((Source::Collections, 1.0)));
     }
 
     #[test]

@@ -27,11 +27,6 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
-        key: "orvale:sapling",
-        name: "Sapling",
-        family: Family::Oak,
-    },
-    MaterialDef {
         key: "orvale:stick",
         name: "Stick",
         family: Family::Oak,
@@ -895,6 +890,61 @@ pub const ITEMS: &[ItemDef] = &[
         ],
     ),
     breaker(
+        "orvale:sunbrass_axe",
+        "Sunbrass Axe",
+        Tool::Axe,
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:azure_axe",
+        "Azure Axe",
+        Tool::Axe,
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:glow_steel_axe",
+        "Glow Steel Axe",
+        Tool::Axe,
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:rime_axe",
+        "Rime Axe",
+        Tool::Axe,
+        7,
+        &[
+            ("orvale:rime_diamond_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:verdant_axe",
+        "Verdant Axe",
+        Tool::Axe,
+        8,
+        &[
+            ("orvale:verdant_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
         "orvale:wood_shovel",
         "Wood Shovel",
         Tool::Shovel,
@@ -917,6 +967,61 @@ pub const ITEMS: &[ItemDef] = &[
             ("orvale:oak_log", 1),
             ("orvale:sap", 1),
             ("orvale:iron_bars", 2),
+        ],
+    ),
+    breaker(
+        "orvale:sunbrass_shovel",
+        "Sunbrass Shovel",
+        Tool::Shovel,
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:azure_shovel",
+        "Azure Shovel",
+        Tool::Shovel,
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:glow_steel_shovel",
+        "Glow Steel Shovel",
+        Tool::Shovel,
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:rime_shovel",
+        "Rime Shovel",
+        Tool::Shovel,
+        7,
+        &[
+            ("orvale:rime_diamond_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:verdant_shovel",
+        "Verdant Shovel",
+        Tool::Shovel,
+        8,
+        &[
+            ("orvale:verdant_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
         ],
     ),
     breaker(
@@ -1010,7 +1115,7 @@ pub const ITEMS: &[ItemDef] = &[
         effects: &[Effect::EveryNthPress {
             action: Action::Chop,
             n: 10,
-            drop: "orvale:sapling",
+            drop: "oak_sapling",
         }],
     },
     // Ore chain armour sets, tiers 2 to 8 (docs/plans/ore-progression.md). Each piece carries no stats of its own:
@@ -3029,7 +3134,7 @@ pub const PREFIXES: &[Prefix] = &[
             categories: &[Category::Chopping],
             bonuses: &[Bonus {
                 stat: Stat::ChopPower,
-                by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 15.0],
+                by_rarity: [0.0, 0.2, 0.4, 0.6, 0.9, 1.2, 1.5],
             }],
         },
         tier1: 0.0,
@@ -3062,7 +3167,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::ChopPower,
-                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                    by_rarity: [0.0, 0.3, 0.6, 0.9, 1.4, 1.8, 2.4],
                 },
                 Bonus {
                     stat: Stat::ForagingFortune,
@@ -3084,7 +3189,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::ChopPower,
-                    by_rarity: [0.0, 8.0, 16.0, 24.0, 36.0, 48.0, 64.0],
+                    by_rarity: [0.0, 0.8, 1.6, 2.4, 3.6, 4.8, 6.4],
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
@@ -3128,7 +3233,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::ChopPower,
-                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.5, 6.0, 8.0],
                 },
                 Bonus {
                     stat: Stat::ForagingFortune,
@@ -4804,7 +4909,11 @@ mod tests {
                         assert!(stat_index(stat).is_some(), "unknown stat {stat}")
                     }
                     Effect::EveryNthPress { drop, .. } => {
-                        assert!(material(drop).is_some(), "unknown drop {drop}")
+                        assert!(
+                            material(drop).is_some()
+                                || crate::blocks::REGISTRY.id_of(drop).is_some(),
+                            "unknown drop {drop}"
+                        )
                     }
                     _ => {}
                 }
@@ -4856,6 +4965,30 @@ mod tests {
             assert_eq!(hoes.len(), 1, "tier {tier}");
             assert!(hoes[0].key.ends_with("_hoe"), "{}", hoes[0].key);
             assert!(hoes[0].power == 0.0, "a break tool has no press power");
+        }
+    }
+}
+
+#[cfg(test)]
+mod axe_tier_tests {
+    use super::*;
+
+    #[test]
+    fn every_tier_has_an_axe_with_more_sweep_than_the_last() {
+        let mut last = 0.0;
+        for t in 1..=8u8 {
+            let axe = ITEMS
+                .iter()
+                .find(|d| d.layer == Layer::Break(Tool::Axe) && d.tier == t)
+                .unwrap_or_else(|| panic!("no axe of tier {t}"));
+            let sweep = crate::stats::sweep_of_tier(t);
+            assert!(
+                sweep > last,
+                "{} sweeps no more than tier {}",
+                axe.name,
+                t - 1
+            );
+            last = sweep;
         }
     }
 }

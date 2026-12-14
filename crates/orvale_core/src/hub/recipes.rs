@@ -138,7 +138,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:redspark_dust" => "Break redspark ore, or dark stone (Deepdelve floor)",
         "orvale:enchanted_book" => "Bind enchantments into a Book at the Enchanting Table",
         k if crate::fishing::source_text(k).is_some() => crate::fishing::source_text(k)?,
-        "orvale:sapling" => "Leaves (one break in four)",
+        "oak_sapling" => "Leaves (one break in four)",
         "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
             "Pick it in the meadows"
         }

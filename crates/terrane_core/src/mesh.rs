@@ -984,11 +984,11 @@ fn poured_cell(p: &[BlockId], px: usize, yp: usize, pz: usize) -> bool {
         ]
         .iter()
         .any(|&(dx, dy, dz)| {
-            spilling(
-                (px as i32 + dx) as usize,
-                (yp as i32 + dy) as usize,
-                (pz as i32 + dz) as usize,
-            )
+            // A neighbour outside the padded chunk says nothing. (Before this check, a cell on the pad's edge wrapped to
+            // a huge index: a panic in debug, and in release a read of some other cell.)
+            let (x, y, z) = (px as i32 + dx, yp as i32 + dy, pz as i32 + dz);
+            let inside = |v: i32| (0..P as i32).contains(&v);
+            inside(x) && inside(y) && inside(z) && spilling(x as usize, y as usize, z as usize)
         })
 }
 

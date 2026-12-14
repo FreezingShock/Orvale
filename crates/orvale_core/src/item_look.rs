@@ -631,6 +631,17 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some((k, _)) = crate::saplings::kind_of(id) {
+        // A sapling in the hand or an icon is the young tree, upright like a plant, whichever stage the block is.
+        return Look {
+            pieces: voxel_pieces(
+                &crate::saplings::voxels(k, crate::saplings::YOUNG),
+                crate::models::GRID,
+            ),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if crate::sugarcane::is_cane(id) {
         // A sugarcane item is the bladed cane, held upright like a plant.
         return Look {
@@ -896,23 +907,6 @@ fn material_look(key: &str) -> Option<Look> {
             forge::drop_of([SAP_DEEP, SAP, SAP_LIGHT, [0xFF, 0xF0, 0xC0]]),
             SAP,
         ),
-        "orvale:sapling" => {
-            // A stem with three leaf clusters.
-            let mut pieces = vec![boxed([0.0, -0.2, 0.0], [0.08, 0.6, 0.08], STEM)];
-            for &(c, s, rgb) in &[
-                ([0.0, 0.18, 0.0], [0.3, 0.2, 0.3], LEAF),
-                ([-0.15, 0.0, 0.05], [0.22, 0.14, 0.2], LEAF),
-                ([0.14, -0.05, -0.04], [0.2, 0.14, 0.22], LEAF),
-                ([0.0, 0.3, 0.0], [0.14, 0.1, 0.14], LEAF_LIGHT),
-            ] {
-                pieces.push(boxed(c, s, rgb));
-            }
-            Look {
-                pieces,
-                form: Form::Plant,
-                glow: LEAF,
-            }
-        }
         "orvale:honeycomb" => small(forge::honeycomb(), HONEY),
         "orvale:pearl" => small(
             forge::ball(
@@ -1585,7 +1579,7 @@ mod tests {
             "orvale:fertilizer",
             "orvale:sap",
             "orvale:gem_dust",
-            "orvale:sapling",
+            "oak_sapling",
             "orvale:honeycomb",
             "orvale:pearl",
             "orvale:wool",

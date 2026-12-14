@@ -395,7 +395,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         max: 5,
         kind: Kind::Normal,
         group: None,
-        effect: Effect::Stats(&[(Stat::ChopPower, 12.0)]),
+        effect: Effect::Stats(&[(Stat::ChopPower, 0.05)]),
         unlock: 1,
         xp: 10,
         blurb: "Trunks fall in fewer strokes.",

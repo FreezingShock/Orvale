@@ -201,12 +201,19 @@ pub const LEAF_SAPLING_ONE_IN: u32 = 10;
 
 /// The sapling a broken leaf at `cell` gives, or `None`. Chosen from the cell, so the same leaf always answers the same.
 pub fn leaf_sapling(cell: [i32; 3]) -> Option<&'static str> {
+    leaf_sapling_of(None, cell)
+}
+
+/// `leaf_sapling` for a known leaf block: the sapling of the tree that wears it (`saplings::item_for_leaf`), else an oak's.
+pub fn leaf_sapling_of(block: Option<BlockId>, cell: [i32; 3]) -> Option<&'static str> {
     let h = cell[0].wrapping_mul(73_856_093)
         ^ cell[1].wrapping_mul(19_349_663)
         ^ cell[2].wrapping_mul(83_492_791);
-    (h as u32)
-        .is_multiple_of(LEAF_SAPLING_ONE_IN)
-        .then_some("orvale:sapling")
+    (h as u32).is_multiple_of(LEAF_SAPLING_ONE_IN).then(|| {
+        block
+            .and_then(|b| crate::saplings::item_for_leaf(b, cell))
+            .unwrap_or("oak_sapling")
+    })
 }
 
 /// The material a broken block drops, or `None` for no drop. `cell` is the block's world cell: leaves drop a
@@ -227,13 +234,17 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     if let Some((crop, _)) = crate::farming::crop_of(block) {
         return Some(crop.item());
     }
+    // A sapling, sprout or young, gives its sprout back.
+    if let Some((k, _)) = crate::saplings::kind_of(block) {
+        return Some(crate::saplings::item(k));
+    }
     // Tilled dirt, dry or wet, drops the dirt it was turned from.
     if crate::farming::is_tilled(block) {
         return Some("dirt");
     }
     let def = blocks::def(block)?;
     if def.material == Material::Leaf {
-        return leaf_sapling(cell);
+        return leaf_sapling_of(Some(block), cell);
     }
     // A busy container (a lit furnace, a chest with its lid up) drops the plain block.
     let name = match def.name {
@@ -330,10 +341,12 @@ mod tests {
                 assert_eq!(drop, Some(*key), "{} gives its bars or coal", def.name);
             } else if def.material == Material::Leaf {
                 assert!(
-                    matches!(drop, None | Some("orvale:sapling")),
+                    drop.is_none_or(|d| d.ends_with("_sapling")),
                     "{} gives a sapling or nothing, not {drop:?}",
                     def.name
                 );
+            } else if let Some((k, _)) = crate::saplings::kind_of(id) {
+                assert_eq!(drop, Some(crate::saplings::item(k)));
             } else if crate::cherry_bush::is_bush(id) {
                 assert_eq!(
                     drop,

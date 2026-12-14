@@ -430,6 +430,8 @@ pub fn register() {
     groups.extend(cane.iter().map(|g| g.as_slice()));
     let bush = crate::cherry_bush::groups();
     groups.extend(bush.iter().map(|g| g.as_slice()));
+    let saplings = crate::saplings::groups();
+    groups.extend(saplings.iter().map(|g| g.as_slice()));
     let snow = crate::snow_layers::groups();
     groups.extend(snow.iter().map(|g| g.as_slice()));
     model::register(&groups);

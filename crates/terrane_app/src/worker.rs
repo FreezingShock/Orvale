@@ -380,6 +380,8 @@ fn worker(
     // The snow lab (TERRANE_SNOW_LAB): the seven snow layers and the snow block in a row, and layers on a leaf block, beside a
     // slab and on stacks (`orvale_core::snow_layers::lab_cells`).
     let snow_lab = std::env::var_os("TERRANE_SNOW_LAB").is_some();
+    // The sapling lab (TERRANE_SAPLING_LAB): every sapling stage in rows, and each kind grown (`saplings::lab_cells`).
+    let sapling_lab = std::env::var_os("TERRANE_SAPLING_LAB").is_some();
     // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
     let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
@@ -398,6 +400,7 @@ fn worker(
         || door_lab
         || bed_lab
         || snow_lab
+        || sapling_lab
         || table_lab
         || container_lab
         || logs
@@ -537,6 +540,11 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
+    if sapling_lab {
+        for ([x, y, z], id) in orvale_core::saplings::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
     if table_lab {
         for ([x, y, z], id) in orvale_core::enchant_table::lab_cells() {
             world.set_block(x, y, z, id);
@@ -602,6 +610,7 @@ fn worker(
         now_tick(clock) / orvale_core::crops::SCAN_TICKS * orvale_core::crops::SCAN_TICKS;
     let mut bushes_to = now_tick(clock) / orvale_core::cherry_bush::SCAN_TICKS
         * orvale_core::cherry_bush::SCAN_TICKS;
+    let mut saplings_to = bushes_to;
     let mut fertilized: u64 = 0;
     // Tilled cells that are waiting to turn wet or dry, each at the time it does (see `schedule_wetness`).
     let mut wet_jobs: WetJobs = HashMap::new();
@@ -819,6 +828,13 @@ fn worker(
             let from = bushes_to;
             bushes_to = bush_at;
             if grow_bushes(&mut world, &mut sent, cam, from, bush_at) {
+                dirty = true;
+            }
+        }
+        if bush_at > saplings_to {
+            let from = saplings_to;
+            saplings_to = bush_at;
+            if grow_saplings(&mut world, &mut sent, cam, from, bush_at) {
                 dirty = true;
             }
         }
@@ -1865,11 +1881,19 @@ const SWEEP_BEAT_MS: u64 = 70;
 /// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
 /// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
 fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
-    // A cheap hash of the cell stands in for a roll, so the same chop gives the same count.
-    let h = (cell[0] as u32).wrapping_mul(73856093)
+    // A fresh roll every chop (the clock's nanoseconds, mixed with the cell), so 1.5 varies from chop to chop.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| {
+            d.subsec_nanos() ^ (d.as_secs() as u32).wrapping_mul(2654435761)
+        });
+    let mut h = nanos
+        ^ (cell[0] as u32).wrapping_mul(73856093)
         ^ (cell[1] as u32).wrapping_mul(19349663)
         ^ (cell[2] as u32).wrapping_mul(83492791);
-    let roll = (h >> 8 & 0xffff) as f32 / 65536.0;
+    h = (h ^ (h >> 16)).wrapping_mul(0x45d9f3b);
+    h ^= h >> 16;
+    let roll = (h & 0xffff) as f32 / 65536.0;
     let extra = orvale_core::stats::logs_broken(sweep, roll).saturating_sub(1) as usize;
     let mut out = Vec::new();
     if extra == 0 {
@@ -1998,6 +2022,11 @@ fn place_block_in(
         return Some(hit.block);
     }
     let cell = hit.cell_in_front()?;
+    // A tree's leaf item puts down its own block or its shade, 50/50 by the cell (`leaf_types`).
+    let block = orvale_core::blocks::def(block)
+        .and_then(|d| orvale_core::leaf_types::placed_shade(d.name, cell))
+        .and_then(|k| orvale_core::blocks::REGISTRY.id_of(k))
+        .unwrap_or(block);
     // A double-tall plant (tall fern, double tall grass) is two blocks high: the cell above must be free.
     if orvale_core::blocks::def(block)
         .is_some_and(|d| orvale_core::blocks::DOUBLE_BLOCKS.contains(&d.name))
@@ -2055,6 +2084,21 @@ fn place_block_in(
                 cell[1] - 1,
                 cell[2],
             ))
+        {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
+        remesh(sent, cell);
+        return Some(cell);
+    }
+    // A sapling goes on grass, dirt or a forest floor (sand for a palm).
+    if let Some((k, _)) = orvale_core::saplings::kind_of(block) {
+        if cell[1] < 1
+            || !may_place(world, cell, block)
+            || !orvale_core::saplings::may_stand_on(
+                k,
+                world.get_block(cell[0], cell[1] - 1, cell[2]),
+            )
         {
             return None;
         }
@@ -2381,6 +2425,14 @@ fn feed_bush(
     bone_meal: bool,
 ) -> Option<[i32; 3]> {
     let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
+    if let Some((k, stage)) = orvale_core::saplings::kind_of(hit.id) {
+        let (new, moved) =
+            orvale_core::saplings::feed(stage, hit.block, uses.tick, uses.nonce, bone_meal);
+        if moved > 0 {
+            set_sapling_stage(world, sent, hit.block, k, new);
+        }
+        return Some(hit.block);
+    }
     let stage = orvale_core::cherry_bush::stage_of(hit.id)?;
     if stage >= orvale_core::cherry_bush::RIPE {
         return None;
@@ -2393,6 +2445,84 @@ fn feed_bush(
         remesh(sent, hit.block);
     }
     Some(hit.block)
+}
+
+/// Puts the sapling of kind `k` at `cell` at `stage`; at `TREE` it becomes the tree, when there is room (when there is
+/// none it stays a young sapling and waits). Returns whether the world changed.
+fn set_sapling_stage(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cell: [i32; 3],
+    k: usize,
+    stage: u8,
+) -> bool {
+    use orvale_core::saplings as sp;
+    if stage < sp::TREE {
+        world.set_block(cell[0], cell[1], cell[2], sp::stage_id(k, stage));
+        remesh(sent, cell);
+        return true;
+    }
+    let Some(blocks) = sp::plan_tree(k, cell, &mut |x, y, z| world.get_block(x, y, z)) else {
+        // No room: a sprout still reaches the young stage.
+        if world.get_block(cell[0], cell[1], cell[2]) != sp::stage_id(k, sp::YOUNG) {
+            world.set_block(cell[0], cell[1], cell[2], sp::stage_id(k, sp::YOUNG));
+            remesh(sent, cell);
+            return true;
+        }
+        return false;
+    };
+    for ([x, y, z], id) in blocks {
+        world.remove_plant(x, y, z);
+        world.set_block(x, y, z, id);
+        remesh(sent, [x, y, z]);
+    }
+    true
+}
+
+/// One growth check of the saplings in the loaded full-detail chunks near `cam`, from `from` (exclusive) to `to`.
+/// Returns whether any changed.
+fn grow_saplings(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cam: [i32; 3],
+    from: u64,
+    to: u64,
+) -> bool {
+    use orvale_core::saplings as sp;
+    let cs = terrane_core::CS as i32;
+    let mut found: Vec<([i32; 3], usize, u8)> = Vec::new();
+    let (ccx, ccz) = (cam[0].div_euclid(cs), cam[2].div_euclid(cs));
+    for p in world.loaded_positions() {
+        if p.lod != 0 || (p.x - ccx).abs() > sp::GROW_REACH || (p.z - ccz).abs() > sp::GROW_REACH {
+            continue;
+        }
+        let chunk = world.chunk(p);
+        if !chunk.palette.iter().any(|&b| sp::is_sapling(b)) {
+            continue;
+        }
+        for ly in 0..cs {
+            for lz in 0..cs {
+                for lx in 0..cs {
+                    let b = chunk.get(terrane_core::chunk::idx(
+                        lx as usize,
+                        ly as usize,
+                        lz as usize,
+                    ));
+                    if let Some((k, s)) = sp::kind_of(b) {
+                        found.push(([p.x * cs + lx, p.y * cs + ly, p.z * cs + lz], k, s));
+                    }
+                }
+            }
+        }
+    }
+    let mut changed = false;
+    for (cell, k, stage) in found {
+        let next = sp::grow(stage, cell, from, to);
+        if next != stage && set_sapling_stage(world, sent, cell, k, next) {
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Where a use happens in time and in order: the tick it is at, and a count of uses so far, so two fertilizer uses in

@@ -614,12 +614,12 @@ mod tests {
         for n in 1..=20 {
             let report = p.press(Action::Chop, 0.0, false, &mut rng);
             if n % 10 == 0 {
-                assert_eq!(report.drops, vec!["orvale:sapling"], "press {n}");
+                assert_eq!(report.drops, vec!["oak_sapling"], "press {n}");
             } else {
                 assert!(report.drops.is_empty(), "press {n}");
             }
         }
-        assert_eq!(p.inventory.count("orvale:sapling"), 2);
+        assert_eq!(p.inventory.count("oak_sapling"), 2);
     }
 
     #[test]

@@ -61,6 +61,7 @@ pub fn family_key(key: &str) -> String {
         "anvil_z" => return "anvil".to_string(),
         "furnace_lit" => return "furnace".to_string(),
         "wet_tilled_dirt" => return "tilled_dirt".to_string(),
+        n if n.ends_with("_sapling_grown") => return n.trim_end_matches("_grown").to_string(),
         "cherry_bush_young" | "cherry_bush_fruit" | "cherry_bush_ripe" => {
             return "cherry_bush".to_string()
         }
@@ -73,6 +74,10 @@ pub fn family_key(key: &str) -> String {
                 return head.to_string();
             }
         }
+    }
+    // Every shade and spare block of a tree's leaves is that tree's one leaf item (`leaf_types`).
+    if let Some(item) = crate::leaf_types::item_of(key) {
+        return item.to_string();
     }
     key.to_string()
 }

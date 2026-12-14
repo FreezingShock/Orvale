@@ -201,6 +201,9 @@ impl PlantContent for GroundPlants {
         if let Some(bush) = crate::cherry_bush::prop(block, x, y, z) {
             return Some(bush);
         }
+        if let Some(sap) = crate::saplings::prop(block, x, y, z) {
+            return Some(sap);
+        }
         if let Some(sign) = crate::signs::prop(block, x, y, z) {
             return Some(sign);
         }

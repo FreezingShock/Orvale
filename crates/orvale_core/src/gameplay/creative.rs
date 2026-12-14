@@ -71,6 +71,13 @@ pub fn is_item_state(id: BlockId) -> bool {
     if crate::cherry_bush::is_bush(id) {
         return false;
     }
+    // A young sapling is the sprout's other stage: the bag holds the sprout.
+    if matches!(
+        crate::saplings::kind_of(id),
+        Some((_, crate::saplings::YOUNG))
+    ) {
+        return false;
+    }
     // A log lying along an axis is the upright log's other state: the bag holds the upright one.
     if terrane_core::block::axis_info(id).is_some() {
         return false;
@@ -211,11 +218,22 @@ pub fn items() -> Vec<Listing> {
             Kind::Block if crate::ids::is_retired(entry.name) => None,
             // A log lying along an axis is the upright log's other state, not an item.
             Kind::Block if is_axis_name(entry.name) => None,
+            // A leaf's other shades and spare blocks are the tree's one leaf item (`leaf_types`).
+            Kind::Block
+                if crate::leaf_types::item_of(entry.name).is_some_and(|i| i != entry.name) =>
+            {
+                None
+            }
             Kind::Block => item_block(entry.name)
                 .filter(|&id| is_item_state(id))
                 .map(|_| Listing {
                     id: entry.id(),
-                    name: title(&crate::variants::family_key(entry.name)),
+                    name: {
+                        let family = crate::variants::family_key(entry.name);
+                        crate::leaf_types::name_of(&family)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| title(&family))
+                    },
                     category: block_category(entry.name),
                     sub: 0,
                 }),
@@ -365,6 +383,11 @@ mod tests {
                 // Retired blocks are kept for saves, not offered (see `ids::RETIRED_BLOCKS`).
                 Kind::Block if crate::ids::is_retired(entry.name) => false,
                 Kind::Block if is_axis_name(entry.name) => false,
+                Kind::Block
+                    if crate::leaf_types::item_of(entry.name).is_some_and(|i| i != entry.name) =>
+                {
+                    false
+                }
                 Kind::Block => item_block(entry.name).is_some_and(is_item_state),
                 Kind::Material | Kind::Gear => true,
                 _ => false,

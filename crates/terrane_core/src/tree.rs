@@ -89,7 +89,46 @@ pub fn leaf_id(b: B) -> BlockId {
     }
 }
 
+/// The own leaf blocks of a species, `[base, shade]` as the world stores them, when the game gave it some
+/// (`set_species_leaves`); 0 means "none". Such a species grows `B::Leaf` for its base and `B::LeafOliveLight` for its
+/// shade (`Species::leaves`), and `Species::leaf_id` turns those two into the game's blocks.
+static SPECIES_LEAVES: [[std::sync::atomic::AtomicU16; 2]; 11] = [const {
+    [
+        std::sync::atomic::AtomicU16::new(0),
+        std::sync::atomic::AtomicU16::new(0),
+    ]
+}; 11];
+
+/// Gives a species its own two leaf blocks (base, shade). Called once at start, before any chunk is generated.
+pub fn set_species_leaves(species: Species, base: BlockId, shade: BlockId) {
+    if let Some(i) = SPECIES.iter().position(|&s| s == species) {
+        SPECIES_LEAVES[i][0].store(base, std::sync::atomic::Ordering::Relaxed);
+        SPECIES_LEAVES[i][1].store(shade, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 impl Species {
+    /// The block id a tree block of this species lands in the world as: its own leaf blocks for the two stand-ins
+    /// (`B::Leaf` base, anything else the shade) when the game gave it some, else `leaf_id(b)`.
+    pub fn leaf_id(self, b: B) -> BlockId {
+        if let Some(i) = SPECIES.iter().position(|&s| s == self) {
+            let base = SPECIES_LEAVES[i][0].load(std::sync::atomic::Ordering::Relaxed);
+            if base != 0 && matches!(b, B::Leaf | B::LeafOliveLight) {
+                if b == B::Leaf {
+                    return base;
+                }
+                return SPECIES_LEAVES[i][1].load(std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        leaf_id(b)
+    }
+    /// Whether the game gave this species its own leaf blocks.
+    pub fn has_own_leaves(self) -> bool {
+        SPECIES
+            .iter()
+            .position(|&s| s == self)
+            .is_some_and(|i| SPECIES_LEAVES[i][0].load(std::sync::atomic::Ordering::Relaxed) != 0)
+    }
     /// The wood block id of the trunk and branches as the world stores it: the game's own block for this species
     /// when it set one, else `wood()`.
     pub fn wood_id(self) -> BlockId {
@@ -133,6 +172,9 @@ impl Species {
             }
             (Species::Bush | Species::Sapling, Biome::Cherry) => [B::GoldLeaf, B::LeafMeadow],
             (Species::Palm, _) => [B::Palm, B::Palm],
+            // Birch, acacia and willow have leaves of their own. `Leaf` and `LeafOliveLight` stand in for the base and
+            // the shade; `Species::leaf_id` swaps in the game's blocks (and they fall back to these two when it set none).
+            (Species::Birch | Species::Acacia | Species::Willow, _) => [B::Leaf, B::LeafOliveLight],
             (_, Biome::Forest) => [B::LeafForest, B::LeafForestLight],
             // Autumn leaves are the one blended leaf: they take the autumn grass colour, shade and all.
             (_, Biome::Autumn) => [B::LeafOlive, B::LeafOlive],
@@ -248,6 +290,9 @@ pub struct Tree {
     pub snowy: bool,
     /// Seed of this tree's own random sequence.
     pub seed: u64,
+    /// For a bush or sapling standing where a full tree was swapped out: the species whose leaves it wears, so a
+    /// small birch has birch leaves. `None` takes the leaves of the tree's own species.
+    pub leaf_of: Option<Species>,
 }
 
 /// A deterministic sequence of rolls for one tree. Each roll is in 0..1.
@@ -301,13 +346,20 @@ fn wood_axis(cells: &[(i32, i32, i32)], (x, y, z): (i32, i32, i32)) -> Axis {
     }
 }
 
+impl Tree {
+    /// The species whose leaf blocks this tree wears.
+    pub fn leaf_species(&self) -> Species {
+        self.leaf_of.unwrap_or(self.species)
+    }
+}
+
 /// `grow`, with each wood cell's way of lying too (`block::Axis`). Leaves are `Axis::Y`. The same cells, in the same
 /// order, as `grow`: only the extra argument is new.
 pub fn grow_axes(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B, Axis)) {
     let mut r = Rolls::new(tree);
     let mut wood: Vec<(i32, i32, i32)> = Vec::new();
     let mut leaves: Vec<(i32, i32, i32, B)> = Vec::new();
-    let [lead, accent] = tree.species.leaves(tree.biome);
+    let [lead, accent] = tree.leaf_species().leaves(tree.biome);
     let (tx, tz, base) = (tree.x, tree.z, tree.base);
     // Pick a leaf block for one voxel: about a third of the time, the accent.
     let mut leaf_at = |r: &mut Rolls| if r.f() < 0.33 { accent } else { lead };
@@ -829,6 +881,7 @@ mod axis_tests {
     #[test]
     fn grow_axes_places_the_same_cells_as_grow() {
         let t = Tree {
+            leaf_of: None,
             species: Species::Oak,
             x: 40,
             base: 60,
@@ -861,6 +914,7 @@ mod axis_share_tests {
                 Species::Maple,
             ] {
                 let t = Tree {
+                    leaf_of: None,
                     species,
                     x: 0,
                     base: 60,

@@ -347,16 +347,16 @@ pub fn sword(tier: u8) -> Vec<Piece> {
     extrude(SWORD[(t - 1) as usize], swatch(t))
 }
 
-/// An axe of a tier, its blade to the left so that on an icon's diagonal it points up. Wood, stone and iron have their own heads; the alloys use the iron head in their metal.
+/// An axe of a tier, its blade to the left so that on an icon's diagonal it points up. Every tier has its own head.
 pub fn axe(tier: u8) -> Vec<Piece> {
     let t = tier.clamp(1, 8);
-    extrude(AXE[(t.min(3) - 1) as usize], swatch(t))
+    extrude(AXE[(t - 1) as usize], swatch(t))
 }
 
 /// A shovel of a tier, as `axe`.
 pub fn shovel(tier: u8) -> Vec<Piece> {
     let t = tier.clamp(1, 8);
-    extrude(SHOVEL[(t.min(3) - 1) as usize], swatch(t))
+    extrude(SHOVEL[(t - 1) as usize], swatch(t))
 }
 
 /// A hoe of a tier, 1 to 8: a flat blade swept out from the top of the handle, hooked at the cutting end, so the head points the same way on an icon as the axe. Each tier has its own blade shape echoing its pickaxe and sword: plain wood, stone and iron, then a rounded ember blade (Sunbrass), a forked blade with cyan tips (Azure), a narrow lime-veined blade (Glow Steel), a scalloped ice blade (Rime) and a leafed blade (Verdant).
@@ -1177,7 +1177,7 @@ const SWORD: [&[&str; 16]; 8] = [
 ];
 
 /// Axe patterns by tier, upright, row 0 at the top.
-const AXE: [&[&str; 16]; 3] = [
+const AXE: [&[&str; 16]; 8] = [
     &[
         "..SS...HH.......",
         ".SMMM..HH.......",
@@ -1232,10 +1232,100 @@ const AXE: [&[&str; 16]; 3] = [
         ".......HH.......",
         "......AAAA......",
     ],
+    &[
+        "..SSS...HH......",
+        "SMMMMM.HH.......",
+        "SMMGMMMHH.......",
+        "SMMGMMMHHAW.....",
+        "SMMGMMWHHW......",
+        "SMMGMMWHHW......",
+        "SMMGMMMHHAW.....",
+        "SMMGMMMHH.......",
+        "SMMMMM.HH.......",
+        "..SSS...HH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "SS.....HH.......",
+        "SMS.SSSHH.......",
+        "SMMMMMMHH.......",
+        "SMMGMMAHHAA.....",
+        "SMMMMMWHHW......",
+        "SMMMMMWHHW......",
+        "SMMGMMAHHAA.....",
+        "SMMMMMMHH.......",
+        "SMS.SSSHH.......",
+        "SS.....HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "......SSHH......",
+        ".....SGMSHH.....",
+        "....SGMMMHH.....",
+        "...SMGMMMHH.....",
+        "..SMMGMMWHHW....",
+        "..SMMGMMWHHW....",
+        "...SMGMMMHH.....",
+        "....SGMMMHH.....",
+        ".....SGMSHH.....",
+        "......SSHH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "....S.SHH.......",
+        "...SMSMHH.......",
+        "..SMMGMHH.......",
+        ".SMMGMWHHW......",
+        "SMMMGMWHHW......",
+        "SMMMGMWHHW......",
+        ".SMMGMWHHW......",
+        "..SMMGMHH.......",
+        "...SMSMHH.......",
+        "....S.SHH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "...SS...HH......",
+        "..SMMSS.HH......",
+        ".SMMGMMSHH......",
+        "SMMGGMMMHHAA....",
+        "SMGGMMMEHEWA....",
+        "SMGGMMMEHEWA....",
+        "SMMGGMMMHHAA....",
+        ".SMMGMMSHH......",
+        "..SMMSS.HH......",
+        "...SS...HH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......EEEE......",
+    ],
 ];
 
 /// Shovel patterns by tier, upright, row 0 at the top.
-const SHOVEL: [&[&str; 16]; 3] = [
+const SHOVEL: [&[&str; 16]; 8] = [
     &[
         ".......SS.......",
         "......SMMS......",
@@ -1282,6 +1372,96 @@ const SHOVEL: [&[&str; 16]; 3] = [
         ".....MMMMMM.....",
         "......MMMM......",
         "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        ".......SS.......",
+        "......SMMS......",
+        ".....SMGGMS.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        ".....MMMMMM.....",
+        "......MMMM......",
+        "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        "......S..S......",
+        ".....SMSSMS.....",
+        ".....SMMMMS.....",
+        ".....MMAAMM.....",
+        ".....MMGGMM.....",
+        ".....MMMMMM.....",
+        ".....SMMMMS.....",
+        "......SMMS......",
+        "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        ".......SS.......",
+        "......SGGS......",
+        ".....SMGGMS.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        "......MGGM......",
+        "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        "......S..S......",
+        ".....SS..SS.....",
+        ".....SMMMMS.....",
+        ".....MMMMMM.....",
+        ".....MMMMMM.....",
+        ".....SMMMMS.....",
+        "......SMMS......",
+        ".......MM.......",
+        "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        ".......SS.......",
+        "......SMMS......",
+        ".....SMMMMS.....",
+        ".....MMEEMM.....",
+        ".....MGEEGM.....",
+        ".....MMEEMM.....",
+        ".....MMGGMM.....",
+        "......MGGM......",
+        "......EEEE......",
         ".......HH.......",
         ".......HH.......",
         ".......HH.......",

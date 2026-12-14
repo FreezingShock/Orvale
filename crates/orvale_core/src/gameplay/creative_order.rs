@@ -177,9 +177,9 @@ fn block_place(name: &str) -> (u16, u8, String) {
     if let Some((fam, piece)) = wood_family(name) {
         return (rank(&WOODS, &fam), piece, String::new());
     }
-    // Leaves follow the woods, then the rest of the table.
-    if name.contains("leaf") {
-        return (100, 0, name.to_string());
+    // A tree's leaves sit after its other wood pieces (`leaf_types`).
+    if let Some(f) = crate::leaf_types::family_of(name) {
+        return (rank(&WOODS, f.wood), 9, f.item.to_string());
     }
     let (stem, colour) = split_colour(name);
     let (base, piece) = if let Some(s) = stem.strip_suffix("_stair_south") {

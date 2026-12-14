@@ -38,7 +38,7 @@ impl Kind {
     /// The sprite that stands for the kind on the page (names in `hub::sprites`).
     pub fn sprite(self, season: u32) -> &'static str {
         match self {
-            Kind::Festival => ["orvale:sapling", "comb", "log", "pearl"][season as usize % 4],
+            Kind::Festival => ["oak_sapling", "comb", "log", "pearl"][season as usize % 4],
             Kind::Market => "storage",
             Kind::FullMoon => "lantern",
             Kind::NewSeason => "level",
