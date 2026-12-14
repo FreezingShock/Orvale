@@ -17,7 +17,7 @@ wait 10
 key tap KeyE
 wait 8
 expect pack open
-expect count acacia_door 0
+expect count trunk 0
 mouse move 416 197
 wait 4
 mouse move 416 197
@@ -25,7 +25,7 @@ wait 3
 mouse down left
 mouse up left
 wait 6
-expect count acacia_door 0
+expect count trunk 0
 mouse move 808 584
 wait 4
 mouse move 808 584
@@ -33,26 +33,26 @@ wait 3
 mouse down left
 mouse up left
 wait 8
-expect count acacia_door 99
+expect count trunk 99
 mouse move 416 197
 wait 4
 drag 416 197 752 584 20
 wait 8
-expect count acacia_door 198
+expect count trunk 198
 shot creative_before_trash
 # Dragging slot 8 onto the grid centre throws that stack away: one stack is left.
 mouse move 808 584
 wait 4
 drag 808 584 640 253 20
 wait 12
-expect count acacia_door 99
+expect count trunk 99
 shot creative_after_trash
 # Refill slot 8 by drag, then Shift-click it: the slot is cleared at once.
 mouse move 416 197
 wait 4
 drag 416 197 808 584 20
 wait 8
-expect count acacia_door 198
+expect count trunk 198
 key down ShiftLeft
 wait 4
 mouse move 808 584
@@ -64,7 +64,7 @@ mouse up left
 wait 8
 key up ShiftLeft
 wait 6
-expect count acacia_door 99
+expect count trunk 99
 shot creative_after_shift_clear
 key tap Escape
 wait 8
