@@ -4394,7 +4394,11 @@ impl App {
             orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::Fish),
             now,
         );
-        let skill = orvale_core::buttons::Skill::Fishing;
+        self.award_skill_xp(orvale_core::buttons::Skill::Fishing, xp);
+    }
+
+    /// Skill XP with the skill's Wisdom and XP Gain applied; a level up plays its sound and flash.
+    pub(super) fn award_skill_xp(&mut self, skill: orvale_core::buttons::Skill, xp: u64) {
         let idx = skill.index();
         let lv = |xp: u64| {
             orvale_core::buttons::level_for(xp.saturating_sub(orvale_core::buttons::BASE[idx].xp))
