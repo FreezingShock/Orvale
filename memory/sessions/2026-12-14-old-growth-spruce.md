@@ -10,10 +10,10 @@
 ## Verified (and how)
 - `cargo test --release -p terrane_core -p orvale_core` pass, plus a species-mix test.
 - `bench` seed 7 before/after: level 0-4 ms per chunk within noise (about +-10%). The view at spawn holds no old growth, so this does not time the new biome's own trees.
-- Headless captures built and ran, but I never framed an old-growth patch (camera aiming was unreliable), so the look is NOT seen.
+- Captures (`/mnt/project-files/old-growth/`): presets `old_growth` and `old_growth_ground` (seed 7, x -176, z 360; yaw 0 faces +x, so +z is yaw 1.5708). The giants read as tall dark spruces; the ground shot is dim and sits inside leaves, so the floor props are still not clearly seen.
 
 ## Not verified
-- How it looks, other seasons, real GPU, Mac, load with old growth in view, tree LOD at 31 blocks tall.
+- Close-up look of the floor, other seasons, real GPU, Mac, load time with old growth in view (the bench tool has no pose; the NOIMAGE capture run printed no timings here).
 
 ## Next
 - A capture preset aimed at an old-growth patch (seed 7 around -176, 360), then look pass and tuning of density and ground colour.
