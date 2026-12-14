@@ -249,7 +249,7 @@ pub fn mob(p: &Profile, kind: Kind) -> PageView {
     let e = entry(kind);
     let kills = bs.kills(kind);
     let tier = bs.tier(kind);
-    let slots = (1..=MAX_TIER)
+    let mut slots: Vec<Slot> = (1..=MAX_TIER)
         .map(|t| {
             let need = kills_for(t).unwrap_or(0);
             let done = kills >= need;
@@ -270,6 +270,10 @@ pub fn mob(p: &Profile, kind: Kind) -> PageView {
             s
         })
         .collect();
+    // This creature's Magic Find: yours plus its Bestiary bonus, counted only from Tier I.
+    let player = crate::stats::totals(p).get(Stat::MagicFind);
+    let mf = b::kill_magic_find(bs, kind, player);
+    slots.extend(drop_slots(kind, mf));
     PageView {
         chips: vec![
             ("Kills", count(kills)),
@@ -278,6 +282,65 @@ pub fn mob(p: &Profile, kind: Kind) -> PageView {
         slots,
         note: None,
     }
+}
+
+/// One slot per drop, most common first, edged and tagged in its drop-rarity colour. `mf` is the Magic Find this
+/// creature counts (None below Tier I).
+fn drop_slots(kind: Kind, mf: Option<f32>) -> Vec<Slot> {
+    use crate::creatures::drops::{chance_rarity, listed};
+    listed(kind)
+        .into_iter()
+        .map(|r| {
+            let rar = chance_rarity(r.chance);
+            let amount = if r.min == r.max {
+                format!("{}", r.max)
+            } else {
+                format!("{} to {}", r.min, r.max)
+            };
+            let mut s = Slot::new(
+                "bestiary",
+                crate::hub::viewer::name_of(r.item),
+                format!("{} drop", rar.name()),
+                format!("Dropped by {}s.", kind.name()),
+            )
+            .line("Chance", pct(r.chance))
+            .line("Amount", amount);
+            if r.when.min_level > crate::creatures::level::MIN {
+                s = s.line("From", format!("Lv. {}", r.when.min_level));
+            }
+            s = match mf {
+                Some(m) => s
+                    .line(format!("{} Magic Find", kind.name()), format!("{}", m.round() as i64))
+                    .line("Extra copy", pct(b::extra_copy_chance(r.chance, m))),
+                None => s.line("Magic Find", "Needs Tier I"),
+            };
+            s.status = Some(rar.colour());
+            s.stack = Some(crate::hub::viewer::stack_of(r.item));
+            s
+        })
+        .collect()
+}
+
+/// A chance as a percent: whole numbers, one decimal under 10%.
+fn pct(c: f32) -> String {
+    let p = c * 100.0;
+    if p >= 10.0 || (p - p.round()).abs() < 0.05 {
+        format!("{}%", p.round() as i64)
+    } else {
+        format!("{p:.1}%")
+    }
+}
+
+/// Magic Find per creature, for the Magic Find attribute card: the creature's name and the total it counts (yours plus
+/// its Bestiary bonus), for each creature at Tier I or higher.
+pub fn magic_find_rows(p: &Profile) -> Vec<(String, f32)> {
+    let player = crate::stats::totals(p).get(Stat::MagicFind);
+    ENTRIES
+        .iter()
+        .filter_map(|e| {
+            b::kill_magic_find(&p.bestiary, e.kind, player).map(|m| (e.kind.name().to_string(), m))
+        })
+        .collect()
 }
 
 /// The Bestiary Milestones page: every milestone, each with its tiers needed and its rewards.

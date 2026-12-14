@@ -320,6 +320,12 @@ pub fn kill_magic_find(b: &Bestiary, kind: Kind, player: f32) -> Option<f32> {
     (b.tier(kind) >= 1).then(|| player.max(0.0) + b.magic_find(kind) as f32)
 }
 
+/// The chance of a Magic Find extra copy of a drop whose own chance is `drop_chance`, at `magic_find` (the one place the
+/// Bestiary's drop list reads the rule, so the list follows any change to it).
+pub fn extra_copy_chance(drop_chance: f32, magic_find: f32) -> f32 {
+    second_chance(second_base(drop_chance), magic_find)
+}
+
 /// A hit of `amount` dealt with `strength`, as if `bonus` more Strength were added (a tier's Strength against its
 /// creature). Damage scales by `1 + Strength / 100` (`creatures::damage::melee`), so this rescales the same way.
 pub fn strengthen(amount: f32, strength: f32, bonus: f32) -> f32 {

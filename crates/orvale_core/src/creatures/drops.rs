@@ -156,6 +156,26 @@ pub fn table(kind: Kind) -> &'static [Rule] {
     }
 }
 
+/// The rarity band a drop's chance puts it in, for the Bestiary's drop list: 50% and up Common, 20% Uncommon, 5% Rare,
+/// 1% Epic, rarer Legendary. (It is the drop's rarity, not the item's.)
+pub fn chance_rarity(chance: f32) -> crate::gameplay::rarity::Rarity {
+    use crate::gameplay::rarity::Rarity;
+    match chance {
+        c if c >= 0.5 => Rarity::Common,
+        c if c >= 0.2 => Rarity::Uncommon,
+        c if c >= 0.05 => Rarity::Rare,
+        c if c >= 0.01 => Rarity::Epic,
+        _ => Rarity::Legendary,
+    }
+}
+
+/// A kind's drop rows for display, most common first (rarity band, then chance high to low).
+pub fn listed(kind: Kind) -> Vec<Rule> {
+    let mut v: Vec<Rule> = table(kind).to_vec();
+    v.sort_by(|a, b| b.chance.total_cmp(&a.chance));
+    v
+}
+
 /// Most different items one kill can drop.
 pub const LOOT_CAP: usize = 8;
 
