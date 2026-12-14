@@ -250,6 +250,7 @@ fn rules(biome: Biome) -> Option<Rules> {
             ],
             flowers: 0.06,
             flower_mix: &[("foxglove", 50), ("aster", 50)],
+            tall: 0.30,
         },
         // Soft short grass, drifts of fallen blossom, and pink and white flowers between the trees.
         Biome::Cherry => Rules {
@@ -272,6 +273,7 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("lavender", 15),
                 ("heather", 15),
             ],
+            tall: 0.15,
         },
         Biome::PineForest => Rules {
             density: 0.8,
