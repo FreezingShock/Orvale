@@ -978,6 +978,7 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + BANNERS.len() * 8 // the banners
     + SNOW_LAYERS.len() // the snow layers
     + BUSH_DEFS.len() // the cherry bush stages
+    + SAPLING_DEFS.len() // the saplings
     + LEAF_DEFS.len(); // the birch, acacia and willow leaves, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
@@ -1317,6 +1318,12 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         cb += 1;
     }
+    let mut sp = 0;
+    while sp < SAPLING_DEFS.len() {
+        out[at] = SAPLING_DEFS[sp];
+        at += 1;
+        sp += 1;
+    }
     let mut lf = 0;
     while lf < LEAF_DEFS.len() {
         out[at] = LEAF_DEFS[lf];
@@ -1325,6 +1332,38 @@ const fn build() -> [BlockDef; TOTAL] {
     }
     out
 }
+
+/// The saplings (14 Dec 2026), last of all: a sprout and a young sapling for each tree kind (`saplings`). The sprout
+/// is the item.
+pub const SAPLING_NAMES: [&str; 18] = [
+    "oak_sapling",
+    "oak_sapling_grown",
+    "birch_sapling",
+    "birch_sapling_grown",
+    "spruce_sapling",
+    "spruce_sapling_grown",
+    "giant_spruce_sapling",
+    "giant_spruce_sapling_grown",
+    "maple_sapling",
+    "maple_sapling_grown",
+    "cherry_sapling",
+    "cherry_sapling_grown",
+    "acacia_sapling",
+    "acacia_sapling_grown",
+    "willow_sapling",
+    "willow_sapling_grown",
+    "palm_sapling",
+    "palm_sapling_grown",
+];
+pub const SAPLING_DEFS: [BlockDef; 18] = {
+    let mut out = [bush_def("x"); 18];
+    let mut i = 0;
+    while i < 18 {
+        out[i] = bush_def(SAPLING_NAMES[i]);
+        i += 1;
+    }
+    out
+};
 
 /// The leaves of the birch, the acacia and the willow (14 Dec 2026), last of all: each has its own base and a lighter
 /// shade, as the oak has. Every leaf item places one of its two at random (`leaf_types`).
@@ -1827,14 +1866,19 @@ mod tests {
             - BANNERS.len() * 8
             - SNOW_LAYERS.len()
             - BUSH_DEFS.len()
+            - SAPLING_DEFS.len()
             - LEAF_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
-        let tail = LEAF_DEFS.len();
+        let tail = SAPLING_DEFS.len() + LEAF_DEFS.len();
         assert_eq!(
             DEFS[DEFS.len() - 1 - BUSH_DEFS.len() - tail].name,
             SNOW_LAYERS[6]
         );
         assert_eq!(DEFS[DEFS.len() - 1 - tail].name, BUSH_DEFS[3].name);
+        assert_eq!(
+            DEFS[DEFS.len() - 1 - LEAF_DEFS.len()].name,
+            SAPLING_DEFS[17].name
+        );
         assert_eq!(DEFS[DEFS.len() - 1].name, LEAF_DEFS[5].name);
         assert_eq!(
             DEFS[DEFS.len() - 8 - BUSH_DEFS.len() - tail].name,
@@ -1844,7 +1888,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + LEAF_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

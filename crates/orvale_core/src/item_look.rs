@@ -634,6 +634,17 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some((k, _)) = crate::saplings::kind_of(id) {
+        // A sapling in the hand or an icon is the young tree, upright like a plant, whichever stage the block is.
+        return Look {
+            pieces: voxel_pieces(
+                &crate::saplings::voxels(k, crate::saplings::YOUNG),
+                crate::models::GRID,
+            ),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if crate::sugarcane::is_cane(id) {
         // A sugarcane item is the bladed cane, held upright like a plant.
         return Look {

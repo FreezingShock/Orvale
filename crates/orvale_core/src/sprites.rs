@@ -1833,6 +1833,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The saplings: a sprout and a young tree for each kind.
+    .chain(
+        crate::saplings::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
@@ -2007,7 +2018,21 @@ mod tests {
         let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
-            279 + 16 + 9 + 9 + 135 + 2 + 2 + 4 + 1 + 16 + 1 + beds + trapdoors + signs + banners
+            279 + 16
+                + 9
+                + 9
+                + 135
+                + 2
+                + 2
+                + 4
+                + 18
+                + 1
+                + 16
+                + 1
+                + beds
+                + trapdoors
+                + signs
+                + banners
         );
     }
 
