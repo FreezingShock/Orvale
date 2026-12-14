@@ -471,7 +471,7 @@ pub fn fresh_profile() -> Profile {
 pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drops: bool) {
     let _ = profile.inventory.add_material("orvale:oak_log", 64);
     let _ = profile.inventory.add_material("orvale:sap", 9);
-    let _ = profile.inventory.add_material("orvale:sapling", 4);
+    let _ = profile.inventory.add_material("oak_sapling", 4);
     let _ = profile.inventory.add_material("orvale:gem_dust", 2);
     let mut axe = Gear::new("orvale:oak_axe");
     axe.prefix = Some("orvale:swift");
@@ -505,7 +505,7 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     for (k, (key, count)) in [
         ("orvale:oak_log", 40),
         ("orvale:gem_dust", 12),
-        ("orvale:sapling", 20),
+        ("oak_sapling", 20),
     ]
     .into_iter()
     .enumerate()
@@ -2824,7 +2824,7 @@ pub fn rarity_demo(profile: &mut Profile) {
     use orvale_core::gameplay::data;
     const RARE_ITEMS: [&str; 7] = [
         "orvale:oak_log",           // Common
-        "orvale:sapling",           // Uncommon
+        "oak_sapling",              // Uncommon
         "orvale:pearl",             // Rare
         "orvale:diamond",           // Epic
         "orvale:verdant_ingot",     // Legendary
@@ -3811,7 +3811,7 @@ mod tests {
             "grass",
             "poppy",
             "orvale:gem_dust",
-            "orvale:sapling",
+            "oak_sapling",
         ];
         let mut hud = Hud::default();
         for i in 0..DROP_CAP {

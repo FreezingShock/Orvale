@@ -391,7 +391,7 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
     },
     SkillItem {
         skill: "foraging",
-        key: "orvale:sapling",
+        key: "oak_sapling",
         name: "Sapling",
         source: "Leaves, now and then.",
         ladder: &[

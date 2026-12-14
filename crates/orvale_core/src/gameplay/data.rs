@@ -27,11 +27,6 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
-        key: "orvale:sapling",
-        name: "Sapling",
-        family: Family::Oak,
-    },
-    MaterialDef {
         key: "orvale:stick",
         name: "Stick",
         family: Family::Oak,
@@ -1105,7 +1100,7 @@ pub const ITEMS: &[ItemDef] = &[
         effects: &[Effect::EveryNthPress {
             action: Action::Chop,
             n: 10,
-            drop: "orvale:sapling",
+            drop: "oak_sapling",
         }],
     },
     // Ore chain armour sets, tiers 2 to 8 (docs/plans/ore-progression.md). Each piece carries no stats of its own:
@@ -4856,7 +4851,11 @@ mod tests {
                         assert!(stat_index(stat).is_some(), "unknown stat {stat}")
                     }
                     Effect::EveryNthPress { drop, .. } => {
-                        assert!(material(drop).is_some(), "unknown drop {drop}")
+                        assert!(
+                            material(drop).is_some()
+                                || crate::blocks::REGISTRY.id_of(drop).is_some(),
+                            "unknown drop {drop}"
+                        )
                     }
                     _ => {}
                 }
@@ -4925,7 +4924,12 @@ mod axe_tier_tests {
                 .find(|d| d.layer == Layer::Break(Tool::Axe) && d.tier == t)
                 .unwrap_or_else(|| panic!("no axe of tier {t}"));
             let sweep = crate::stats::sweep_of_tier(t);
-            assert!(sweep > last, "{} sweeps no more than tier {}", axe.name, t - 1);
+            assert!(
+                sweep > last,
+                "{} sweeps no more than tier {}",
+                axe.name,
+                t - 1
+            );
             last = sweep;
         }
     }

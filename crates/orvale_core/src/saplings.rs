@@ -305,17 +305,17 @@ const PALS: [Pal; 9] = [
     },
     // Spruce: dark needle green.
     Pal {
-        lit: [62, 128, 98],
-        mid: [40, 96, 86],
-        shade: [34, 64, 84],
+        lit: [96, 170, 108],
+        mid: [58, 130, 94],
+        shade: [46, 90, 100],
         stem: [92, 66, 62],
         stem_shade: [64, 48, 66],
     },
     // Giant spruce: cooler, bluer needles.
     Pal {
-        lit: [78, 144, 132],
-        mid: [48, 106, 112],
-        shade: [38, 72, 104],
+        lit: [104, 176, 150],
+        mid: [62, 136, 128],
+        shade: [48, 94, 118],
         stem: [80, 58, 62],
         stem_shade: [58, 44, 66],
     },
@@ -432,6 +432,58 @@ impl Grid {
                 };
                 self.set(x, y, z, rgb);
             }
+        }
+    }
+    /// The last pass, so no crown is a smooth ball: leaf voxels speckle with lit and shade, and leaflets poke out of
+    /// the surface at random angles, some with a second voxel drooping off. The foot flares into roots.
+    fn finish(&mut self, p: &Pal, salt: u64) {
+        let snap = self.v.clone();
+        let leaf = |c: Option<Rgb>| c.is_some_and(|c| c == p.lit || c == p.mid || c == p.shade);
+        let at = |x: i32, y: i32, z: i32| ((y * G + z) * G + x) as usize;
+        for y in 0..G {
+            for z in 0..G {
+                for x in 0..G {
+                    if !leaf(snap[at(x, y, z)]) {
+                        continue;
+                    }
+                    let h = hash([x, y, z], 1, salt ^ 0x77) % 100;
+                    if h < 14 {
+                        self.set(x, y, z, if h < 7 { p.lit } else { p.shade });
+                    }
+                    for (i, (dx, dy, dz)) in
+                        [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, 1, 0)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        let (nx, ny, nz) = (x + dx, y + dy, z + dz);
+                        if !(0..G).contains(&nx) || !(0..G).contains(&ny) || !(0..G).contains(&nz) {
+                            continue;
+                        }
+                        if snap[at(nx, ny, nz)].is_some() {
+                            continue;
+                        }
+                        let r = hash([x, y, z], i as u64 + 2, salt ^ 0x99) % 100;
+                        if r < 16 {
+                            let rgb = if dy > 0 {
+                                p.lit
+                            } else if dx + dz > 0 {
+                                p.mid
+                            } else {
+                                p.shade
+                            };
+                            self.set(nx, ny, nz, rgb);
+                            if r < 5 && ny > 0 && snap[at(nx, ny - 1, nz)].is_none() {
+                                self.set(nx, ny - 1, nz, p.mid);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if self.has(7, 0, 7) {
+            self.set(6, 0, 7, p.stem_shade);
+            self.set(7, 0, 6, p.stem_shade);
+            self.set(8, 0, 8, p.stem_shade);
         }
     }
     /// A stem cell, two voxels wide when `fat`.
@@ -686,6 +738,7 @@ pub fn voxels(k: usize, s: u8) -> Vec<Voxel> {
         }
         _ => {}
     }
+    g.finish(p, salt);
     let mut out = Vec::new();
     for (i, c) in g.v.iter().enumerate() {
         if let Some(rgb) = *c {
@@ -770,6 +823,67 @@ pub fn groups() -> Vec<Vec<StateDef>> {
             }]
         })
         .collect()
+}
+
+/// Where the sapling lab stands (`TERRANE_SAPLING_LAB=1`).
+pub const LAB_BASE: [i32; 3] = [1024, 180, 1400];
+
+/// The lab: a grass floor with a row of sprouts and a row of young saplings of every kind, and behind them each kind
+/// grown into its tree.
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
+    let grass = blocks::REGISTRY.id_of("grass").expect("grass");
+    let mut out = Vec::new();
+    for x in 0..130 {
+        for z in 0..44 {
+            out.push(([x, 0, z], grass));
+        }
+    }
+    for k in 0..KINDS.len() {
+        let x = 4 + k as i32 * 2 + 0;
+        out.push(([x, 1, 1], stage_id(k, SPROUT)));
+        out.push(([x, 1, 3], stage_id(k, YOUNG)));
+    }
+    for k in 0..KINDS.len() {
+        let cell = [
+            LAB_BASE[0] + 8 + k as i32 * 14,
+            LAB_BASE[1] + 1,
+            LAB_BASE[2] + 22,
+        ];
+        let mut get = |_x: i32, y: i32, _z: i32| {
+            if y <= LAB_BASE[1] {
+                1
+            } else {
+                terrane_core::block::AIR
+            }
+        };
+        if let Some(t) = plan_tree(k, cell, &mut get) {
+            out.extend(
+                t.into_iter().map(|([x, y, z], id)| {
+                    ([x - LAB_BASE[0], y - LAB_BASE[1], z - LAB_BASE[2]], id)
+                }),
+            );
+        }
+    }
+    out.into_iter()
+        .map(|([x, y, z], b)| ([LAB_BASE[0] + x, LAB_BASE[1] + y, LAB_BASE[2] + z], b))
+        .collect()
+}
+
+/// The lab's views: name, eye, yaw, pitch.
+pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("saplings_rows", [13.0, 2.6, -2.5], [13.0, 1.3, 2.0]),
+        look("saplings_oak_close", [5.2, 1.8, -0.2], [4.6, 1.3, 1.0]),
+        look("saplings_young_close", [9.0, 1.9, 0.6], [9.0, 1.4, 3.0]),
+        look("saplings_side", [20.0, 1.6, 3.0], [12.0, 1.3, 3.0]),
+        look("saplings_trees", [72.0, 12.0, -14.0], [72.0, 9.0, 22.0]),
+    ]
 }
 
 #[cfg(test)]
