@@ -4634,7 +4634,7 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         &[("peat", 1)],
     ),
     // Bone: ground to meal (a fertilizer that also coaxes flowers), and pressed into blocks that grind back.
-    // TODO(bone): the bone -> 3 bone meal recipe lands once orvale:bone is on main (bestiary PR).
+    makes("orvale:bone_meal", "Bone Meal", 3, &[("orvale:bone", 1)]),
     makes("bone_block", "Bone Block", 1, &[("orvale:bone_meal", 9)]),
     alt(
         "bone_meal_from_block",
