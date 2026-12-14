@@ -298,9 +298,22 @@ fn grass_double() -> Vec<Voxel> {
 /// the longest reaching low and wide, each with leaflets down both sides, in the plain fern's three greens. A frond
 /// climbs to its height H as it reaches out `d = R t^1.3` (t from 0 to 1), a steady lean that bows over toward the tip.
 fn fern_double() -> Vec<Voxel> {
-    let (dark, mid, light) = (LEAF_D, LEAF, LEAF_L);
-    let mut c = Canvas::with_grid(TALL_SIDE as i32);
-    c.column(4, 4, 0, 2, dark);
+    let cols = [LEAF_D, LEAF, LEAF_L];
+    let ranks = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
+    fern_fronds(Canvas::with_grid(TALL_SIDE as i32), cols, &ranks, 19)
+}
+
+/// The tall fern's shape at any height: fronds spring from one crown at the foot and arch outward, with leaflets down
+/// both sides. `ranks` are (height, reach, fronds) from the outer low rank to the middle one: the outer rank takes
+/// the eight directions, the second the four diagonals, the third the four straight ones. A frond climbs to its height
+/// as it reaches out `d = R t^1.3` (t from 0 to 1), a steady lean that bows over toward the tip.
+fn fern_fronds(
+    mut c: Canvas,
+    [dark, mid, light]: [Rgb; 3],
+    ranks: &[(f32, f32, usize)],
+    top: i32,
+) -> Vec<Voxel> {
+    c.column(4, 4, 0, 2.min(top), dark);
     c.column(5, 5, 0, 1, dark);
     let dirs: [(i32, i32); 8] = [
         (1, 0),
@@ -312,13 +325,9 @@ fn fern_double() -> Vec<Voxel> {
         (1, -1),
         (-1, 1),
     ];
-    // (height, reach, which of the eight directions) for each rank of fronds, from the outer low ones to the centre.
-    let ranks: [(f32, f32, usize); 3] = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
     for (rank, &(h, reach, count)) in ranks.iter().enumerate() {
         for (n, &(dx, dz)) in dirs.iter().take(count).enumerate() {
-            // The middle rank takes the diagonals, so its fronds sit between the outer straight ones.
             let (dx, dz) = if rank == 1 { dirs[4 + n] } else { (dx, dz) };
-            let _ = n;
             let diag = dx != 0 && dz != 0;
             let r = if diag { reach * 0.72 } else { reach };
             let steps = (h * 2.0) as i32;
@@ -333,14 +342,14 @@ fn fern_double() -> Vec<Voxel> {
                 } else {
                     mix(mid, light, (t - 0.3) / 0.7)
                 };
-                c.set(x.clamp(0, 9), y.clamp(0, 19), z.clamp(0, 9), col);
+                c.set(x.clamp(0, 9), y.clamp(0, top), z.clamp(0, 9), col);
                 // Leaflets either side of the rib, on the upper two thirds of the outer and middle fronds.
                 if rank < 2 && (0.3..0.95).contains(&t) && k % 2 == 0 {
                     let (px, pz) = if diag { (dx, -dz) } else { (-dz, dx) };
                     for sgn in [-1, 1] {
                         c.set(
                             (x + px * sgn).clamp(0, 9),
-                            (y - 1).clamp(0, 19),
+                            (y - 1).clamp(0, top),
                             (z + pz * sgn).clamp(0, 9),
                             mid,
                         );
@@ -520,49 +529,9 @@ fn wheat_growing(stage: u8) -> Vec<Voxel> {
 }
 
 fn fern_with(dark: Rgb, mid: Rgb, light: Rgb) -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    c.column(4, 4, 0, 2, dark);
-    let dirs: [(i32, i32); 8] = [
-        (1, 0),
-        (-1, 0),
-        (0, 1),
-        (0, -1),
-        (1, 1),
-        (-1, -1),
-        (1, -1),
-        (-1, 1),
-    ];
-    for (n, &(dx, dz)) in dirs.iter().enumerate() {
-        let len = if dx != 0 && dz != 0 { 3 } else { 4 };
-        for i in 1..=len {
-            // arch: up for two cells, then down
-            let y = (2 + i.min(2) - (i - 2).max(0)).clamp(0, 9);
-            let (x, z) = (4 + dx * i, 4 + dz * i);
-            let col = mix(mid, light, i as f32 / len as f32);
-            c.set(x, y, z, col);
-            // leaflets either side of the rib
-            if (2..=3).contains(&i) && (n % 2 == 0 || i == 3) {
-                let (px, pz) = (-dz, dx);
-                if dx != 0 && dz != 0 {
-                    continue;
-                }
-                c.set(
-                    (x + px).clamp(0, 9),
-                    (y - 1).max(0),
-                    (z + pz).clamp(0, 9),
-                    mid,
-                );
-                c.set(
-                    (x - px).clamp(0, 9),
-                    (y - 1).max(0),
-                    (z - pz).clamp(0, 9),
-                    mid,
-                );
-            }
-        }
-    }
-    c.set(4, 3, 4, light);
-    c.done()
+    // The tall fern's shape, one block high: the same three ranks of arching fronds, squeezed into ten cells.
+    let ranks = [(5.0, 4.5, 8), (7.0, 3.6, 4), (9.0, 2.0, 4)];
+    fern_fronds(Canvas::new(), [dark, mid, light], &ranks, 9)
 }
 
 fn fern() -> Vec<Voxel> {
