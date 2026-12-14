@@ -107,3 +107,28 @@ offline render, not the game window.
 - Far carpets (levels 3+) show no species shape.
 - Willows only form in the lowlands near water; there is no water-edge placement pass.
 - Palms: the shore sand is narrow, so palms stand at the edge; a wider beach would need a different shore rule.
+
+## Maple Spruce and Cherry Blossom (13 Dec 2026)
+
+Maple Spruce Forest replaces Autumn Woods (Nate, 13 Dec 2026). `Biome::Autumn` stays in the enum for cached data and
+saves but is never picked: its old patches and a new belt on the warm edge of the pine forest (temperature 0.37-0.46
+with a slow warp, salt `MAPLE_BELT`) are Maple Spruce. Because temperature drops with height, the belt runs along
+mountain flanks: forest, then maple spruce, then pine, then snow.
+
+| Species | Shape | Leaves | Where |
+|---|---|---|---|
+| Maple (tall) | Clear trunk 7-10, three stacked lobes narrowing upward | `maple_leaf` (red all year) | Maple Spruce, ~60% |
+| Spruce (tall) | Trunk 13-19 | pine leaves | Maple Spruce, 22% low down to 42% high up (~30%) |
+| Giant spruce | 22-29 tall, 2x2 trunk to a third, root flares, drooping tiers | pine leaves | Maple Spruce, 10% |
+| Cherry | Crooked trunk 3-5, 2-4 arching limbs, flat leaf pads | `cherry_leaf` (pink all year) | Cherry Blossom |
+
+Cherry Blossom Forest (`cherry_here` in terrain.rs): mild and middling-wet ground (temperature 0.42-0.58, moisture
+0.37-0.54), at least 6 above the sea, not steep, inside a patch noise (salt `CHERRY_PATCH`, `CHERRY_PATCH_AT` 0.545).
+About 3% of land on seeds 7, 2026 and 1 (2.7-3.2%, `biomemap`). Grass is pale green [138, 194, 104].
+
+The engine draws the red and pink leaves with its spare `AutumnLeaf` and `GoldLeaf` blocks; the game maps them to
+its own blocks with `tree::set_leaf_id` (used at every level, so far canopies keep their colour). `MAX_HEIGHT` is 32.
+Ground: Cherry gets petal drifts (`cherry_petals`, 1-2 layers), Maple Spruce gets fern, bracken and leaf litter.
+
+`biomemap <seed> <dir> [step] [px] [cx] [cz]` writes a biome map and prints land shares; `biomemap at <seed> x z ...`
+prints biome, ground and tree density of points (for camera spots).

@@ -1735,9 +1735,9 @@ fn segment_distance(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> (f3
 /// doorway. Stone and plaster walls (`THEMES`) stay; floors, frames and furniture take the wood.
 fn wood_for(biome: Biome) -> usize {
     match biome {
-        Biome::Forest => 1,
+        Biome::Forest | Biome::Cherry => 1,
         Biome::PineForest | Biome::Snow | Biome::Highland => 3,
-        Biome::Autumn => 4,
+        Biome::Autumn | Biome::MapleSpruce => 4,
         Biome::Steppe => 5,
         Biome::Marsh => 6,
         Biome::Desert | Biome::Beach => 7,

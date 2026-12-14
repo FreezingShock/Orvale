@@ -82,6 +82,8 @@ pub fn biome_key(b: terrane_core::terrain::Biome) -> &'static str {
         Highland => "Highland",
         Marsh => "Marsh",
         Steppe => "Steppe",
+        MapleSpruce => "Maple Spruce Forest",
+        Cherry => "Cherry Blossom Forest",
     }
 }
 
@@ -100,6 +102,8 @@ pub fn find_keys(kind: Find) -> Vec<String> {
             "Highland",
             "Marsh",
             "Steppe",
+            "Maple Spruce Forest",
+            "Cherry Blossom Forest",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -119,7 +123,7 @@ pub fn find_keys(kind: Find) -> Vec<String> {
 /// How many first finds of a kind exist, and the XP each gives.
 fn finds_task(p: &Profile, kind: Find, name: &'static str, what: &str) -> Task {
     let total = match kind {
-        Find::Biome => 11,
+        Find::Biome => 13,
         Find::Catch => crate::fishing::FISH.len(),
         Find::Slay => crate::creatures::Kind::ALL.len(),
         Find::Craft => recipe::list().len(),
