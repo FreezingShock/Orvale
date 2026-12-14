@@ -14,3 +14,9 @@
 
 ## Next
 - Nate (or a Mac session) to say what "unload" looks like: whole ground missing, plants or leaves vanishing, or a flicker. Then run with `TERRANE_CHUNK_LOG` and `TERRANE_STREAM_LOG=1` on the Mac while farming.
+
+## Second pass: long real-game session (same day)
+- Why the first scripted run stalled on the title: settings must be at `<cfg>/orvale/settings.txt` (not `<cfg>/settings.txt`), and the title needs a 12 s wait before PLAY (bed_sleep.input says so).
+- Made `docs/workflow/input-scripts/chunk_unload_hunt.input` + `tools/chunk_unload_hunt.sh`: about 11 minutes of real play on lavapipe: 3 walk legs, 3 farm cycles (hoe, seeds, 8 fertilizer, harvest), 60 s idle, chest/door clicks, 6 place/break rounds, midnight, 90 s idle, 30 s sprint. After each part: `expect holes 0`, `expect replays 0`, a shot.
+- Verified: both runs finished: 18/18 holes 0 and 17/17 replays 0 PASS, 0 "stream: hole opened" lines, in `TERRANE_STREAM_LOG`. Frames (/mnt/project-files/chunk-unload-hunt/) show no missing ground. The camera ended up in third person, so frames show the figure more than ground.
+- Not verified: the Mac, a real GPU, bed sleep (item name `red_bed` unconfirmed), door and chest opening (clicks sent, no state expect).
