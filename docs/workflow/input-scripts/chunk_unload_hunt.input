@@ -10,6 +10,7 @@ wait 10
 key tap KeyR
 wait_ms 1500
 wait_settled 90000
+nobody
 chat open
 chat type /give iron_hoe 1
 chat send
@@ -28,11 +29,10 @@ look 0 -380
 wait_ms 800
 shot hunt_00_start
 expect holes 0
-key down KeyW
-wait_ms 20000
-key up KeyW
-look 400 0
-wait_ms 6000
+say /tp 60 75 60
+wait_settled 30000
+stand -19 56 4 1.5 -0.2
+wait_ms 8000
 log walk0
 look 0 2000
 wait 3
@@ -41,11 +41,10 @@ wait_ms 800
 shot hunt_01_walk0
 expect holes 0
 expect replays 0
-key down KeyW
-wait_ms 20000
-key up KeyW
-look 400 0
-wait_ms 6000
+say /tp 60 75 60
+wait_settled 30000
+stand -19 56 4 1.5 -0.2
+wait_ms 8000
 log walk1
 look 0 2000
 wait 3
@@ -54,11 +53,10 @@ wait_ms 800
 shot hunt_02_walk1
 expect holes 0
 expect replays 0
-key down KeyW
-wait_ms 20000
-key up KeyW
-look 400 0
-wait_ms 6000
+say /tp 60 75 60
+wait_settled 30000
+stand -19 56 4 1.5 -0.2
+wait_ms 8000
 log walk2
 look 0 2000
 wait 3
@@ -79,14 +77,13 @@ wait_ms 800
 shot hunt_04_farm_arrive
 expect holes 0
 expect replays 0
+stand -19 56 4 0 -1.2
+wait_ms 2500
 key tap Digit1
 wait 10
 click right
 wait_ms 1500
-look 30 0
-wait 5
-click right
-wait_ms 1000
+expect aimed tilled_dirt
 key tap Digit2
 wait 10
 click right
@@ -109,6 +106,7 @@ click right
 wait_ms 700
 click right
 wait_ms 700
+expect count orvale:wheat_seeds 15
 log crop0
 look 0 2000
 wait 3
@@ -117,13 +115,10 @@ wait_ms 800
 shot hunt_05_crop0
 expect holes 0
 expect replays 0
-key tap Digit1
-wait 10
-key down KeyW
+stand -19 56 4 0 -1.2
 wait_ms 2500
-key up KeyW
-look 150 0
-wait_ms 3000
+click left
+wait_ms 1500
 click left
 wait_ms 1500
 log harvest0
@@ -134,14 +129,13 @@ wait_ms 800
 shot hunt_06_harvest0
 expect holes 0
 expect replays 0
+stand -19 56 4 0 -1.2
+wait_ms 2500
 key tap Digit1
 wait 10
 click right
 wait_ms 1500
-look 30 0
-wait 5
-click right
-wait_ms 1000
+expect aimed tilled_dirt
 key tap Digit2
 wait 10
 click right
@@ -172,13 +166,10 @@ wait_ms 800
 shot hunt_07_crop1
 expect holes 0
 expect replays 0
-key tap Digit1
-wait 10
-key down KeyW
+stand -19 56 4 0 -1.2
 wait_ms 2500
-key up KeyW
-look 150 0
-wait_ms 3000
+click left
+wait_ms 1500
 click left
 wait_ms 1500
 log harvest1
@@ -189,14 +180,13 @@ wait_ms 800
 shot hunt_08_harvest1
 expect holes 0
 expect replays 0
+stand -19 56 4 0 -1.2
+wait_ms 2500
 key tap Digit1
 wait 10
 click right
 wait_ms 1500
-look 30 0
-wait 5
-click right
-wait_ms 1000
+expect aimed tilled_dirt
 key tap Digit2
 wait 10
 click right
@@ -227,13 +217,10 @@ wait_ms 800
 shot hunt_09_crop2
 expect holes 0
 expect replays 0
-key tap Digit1
-wait 10
-key down KeyW
+stand -19 56 4 0 -1.2
 wait_ms 2500
-key up KeyW
-look 150 0
-wait_ms 3000
+click left
+wait_ms 1500
 click left
 wait_ms 1500
 log harvest2

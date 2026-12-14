@@ -20,3 +20,7 @@
 - Made `docs/workflow/input-scripts/chunk_unload_hunt.input` + `tools/chunk_unload_hunt.sh`: about 11 minutes of real play on lavapipe: 3 walk legs, 3 farm cycles (hoe, seeds, 8 fertilizer, harvest), 60 s idle, chest/door clicks, 6 place/break rounds, midnight, 90 s idle, 30 s sprint. After each part: `expect holes 0`, `expect replays 0`, a shot.
 - Verified: both runs finished: 18/18 holes 0 and 17/17 replays 0 PASS, 0 "stream: hole opened" lines, in `TERRANE_STREAM_LOG`. Frames (/mnt/project-files/chunk-unload-hunt/) show no missing ground. The camera ended up in third person, so frames show the figure more than ground.
 - Not verified: the Mac, a real GPU, bed sleep (item name `red_bed` unconfirmed), door and chest opening (clicks sent, no state expect).
+
+## Third pass: script fixed to really farm (PC feedback)
+- PC run showed the first script barely farmed (walls, a villager at the farm cell). Now: `nobody`, `stand` before every tool use, teleport legs (`/tp 60 75 60`) instead of key walks, and checks `expect aimed tilled_dirt` and `expect count orvale:wheat_seeds 15`.
+- Cloud rerun: 45 PASS, 0 FAIL; the cell is tilled, a seed is spent, the wheat grows, harvest aims at tilled dirt. 0 holes, 0 replays. One `/tp` fall took the hp to 0 once (respawned), the leg height is now 75.
