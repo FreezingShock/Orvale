@@ -16,6 +16,8 @@
 - Art v2 after Nate's references ("more 3D, less chunky"): two tiers of slim arching fronds with drooping leaflets,
   round 3-voxel cherries with corners cut and a stalk; 4 on the fruiting stage, 10 doubled.
 
+- Taller (Nate): fronds rise to the top of the block, cherries hang higher; aim box full height.
+
 ## Verified (and how)
 - `cargo test --release` terrane_core (365) and orvale_core: pass. Clippy terrane_core clean of new warnings.
 - `cherry_harvest.input` on lavapipe, seed 7 patch at (-457, 78, 583): bush aimed, pick gives 2 cherries to the bag, the
@@ -26,6 +28,9 @@
 ## Not verified
 - Real GPU look, colours next to the spruce-thread ferns, and how often patches feel right in play.
 - Growth live over minutes (unit tested, not watched).
+
+- Scripted runs DID write ./saves/seed_7 (scripted-input.md says no save is written): a rerun saw the bush already
+  picked. Not fixed here.
 
 ## Next
 - Nate's references when they come: art pass. Spruce-refresh thread may move `shrubs::set_biome` or add Maple Spruce.

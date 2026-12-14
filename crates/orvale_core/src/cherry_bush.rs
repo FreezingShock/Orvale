@@ -143,8 +143,8 @@ fn hole(x: i32, y: i32, z: i32, salt: u64) -> u64 {
 
 /// The voxels of stage `s` on the 16 grid (after Nate's references, 14 Dec: a low, spread tuft of slim leafy fronds
 /// with chunky cube cherries sitting on top). Fronds radiate from the foot, rise and arch over, each with leaflets off
-/// alternate sides. Young: five short fronds. Grown: nine long ones. Cherries are 3-voxel cubes with a bright corner
-/// and a plum underside: four on the fruiting stage, nine when doubled.
+/// alternate sides. Young: seven short fronds. Grown: twelve long ones. Cherries are round 3-voxel balls with a bright
+/// fleck and a plum underside: four on the fruiting stage, nine when doubled.
 pub fn voxels(s: u8) -> Vec<Voxel> {
     let mut grid = vec![None::<Rgb>; (G * G * G) as usize];
     let at = |x: i32, y: i32, z: i32| ((y * G + z) * G + x) as usize;
@@ -154,11 +154,11 @@ pub fn voxels(s: u8) -> Vec<Voxel> {
         }
     };
     let (outer, len, lift) = if s == 0 {
-        (5, 4.5_f32, 3.0_f32)
+        (5, 4.5_f32, 4.5_f32)
     } else {
-        (9, 7.2, 5.0)
+        (8, 7.2, 8.0)
     };
-    let inner = if s == 0 { 2 } else { 5 };
+    let inner = if s == 0 { 2 } else { 4 };
     let (cx, cz) = (7.5_f32, 7.5_f32);
     // Two tiers, so the tuft has depth from every side: a low outer ring that sprawls, and shorter inner fronds that
     // stand steeper and higher between them.
@@ -166,7 +166,7 @@ pub fn voxels(s: u8) -> Vec<Voxel> {
     for f in 0..fronds {
         let tier_in = f >= outer;
         let (len, lift) = if tier_in {
-            (len * 0.6, lift * 1.45)
+            (len * 0.6, lift * 1.4)
         } else {
             (len, lift)
         };
@@ -202,10 +202,10 @@ pub fn voxels(s: u8) -> Vec<Voxel> {
             set(&mut grid, x, y, z, rgb);
             // Leaflets off alternate sides, a voxel out, along the outer two thirds.
             // Each leaflet droops a voxel at its outer end, so a frond reads as a ridge, not a flat strip.
-            if t > 0.3 && k % 2 == 0 {
+            if t > 0.3 && k % 2 == 0 && (!tier_in || k % 4 == 0) {
                 let side = if (k / 2) % 2 == 0 { 1.0 } else { -1.0 };
                 for (w, dy) in [(1.0, 0), (2.0, -1)] {
-                    if w > 1.0 && t > 0.8 {
+                    if w > 1.0 && (t > 0.65 || tier_in || k % 4 != 0) {
                         continue;
                     }
                     let (px, pz) = (
@@ -229,18 +229,17 @@ pub fn voxels(s: u8) -> Vec<Voxel> {
         set(&mut grid, 8, y, 8, STEM_SHADE);
     }
     if s >= 2 {
-        // Cherries hang in among the fronds: on the fruiting stage four round the middle, doubled ten spread wider.
+        // Cherries hang in among the fronds: on the fruiting stage four round the middle, doubled nine spread wider.
         let spots: &[(i32, i32, i32)] = &[
-            (4, 4, 9),
-            (9, 5, 4),
-            (10, 4, 10),
-            (5, 5, 4),
-            (7, 7, 7),
-            (2, 2, 6),
-            (12, 2, 7),
-            (7, 2, 12),
-            (8, 3, 1),
-            (11, 6, 7),
+            (4, 7, 9),
+            (9, 8, 4),
+            (10, 7, 10),
+            (5, 8, 4),
+            (7, 10, 7),
+            (2, 4, 6),
+            (12, 4, 7),
+            (7, 4, 12),
+            (8, 5, 1),
         ];
         let n = if s == 2 { 4 } else { spots.len() };
         for &(x, y, z) in &spots[..n] {
@@ -263,7 +262,7 @@ pub fn voxels(s: u8) -> Vec<Voxel> {
 }
 
 /// One round cherry, its low corner at (`x`, `y`, `z`): a 3-voxel ball with its eight corners cut off, a bright
-/// fleck where the light lands, a dark red body, a plum underside, and a slim green stalk.
+/// fleck where the light lands, a dark red body, a plum underside, and a green stalk nub.
 fn put_cherry(
     grid: &mut [Option<Rgb>],
     x: i32,
@@ -295,7 +294,6 @@ fn put_cherry(
         }
     }
     set(x + 1, y + 3, z + 1, STALK);
-    set(x + 1, y + 4, z + 1, STALK);
 }
 
 /// The cherry item: two cherries on stalks that meet at a leaf, on the 16 grid.
@@ -386,18 +384,11 @@ pub fn bounds(s: u8) -> [f32; 6] {
             0.0,
             4.0 / 16.0,
             12.0 / 16.0,
-            8.0 / 16.0,
+            10.0 / 16.0,
             12.0 / 16.0,
         ]
     } else {
-        [
-            1.0 / 16.0,
-            0.0,
-            1.0 / 16.0,
-            15.0 / 16.0,
-            13.0 / 16.0,
-            15.0 / 16.0,
-        ]
+        [1.0 / 16.0, 0.0, 1.0 / 16.0, 15.0 / 16.0, 1.0, 15.0 / 16.0]
     }
 }
 
