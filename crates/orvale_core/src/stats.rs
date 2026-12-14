@@ -254,7 +254,7 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::MagicFind,
         name: "Magic Find",
         group: Group::Misc,
-        text: "Chance of a second copy of each drop from a creature at Bestiary Tier I or higher.",
+        text: "Extra copies of every drop from a creature at Bestiary Tier I or higher: 100 is one more set, 150 is one more and a half chance of another.",
         keep: "Second copy at base x (1 + MF / 100), base 10% or the drop's own chance (gameplay::bestiary).",
     },
     Info {

@@ -772,7 +772,18 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
     } else {
         parts.len() as f32 * tooltip::ROW_H
     };
-    let h = PAD + 30.0 + 8.0 + desc_h + 10.0 + 4.0 + parts_h + PAD;
+    // Magic Find also lists what it comes to against each creature at Tier I or higher.
+    let per_mob = if stat == stats::Stat::MagicFind {
+        orvale_core::hub::bestiary::magic_find_rows(profile)
+    } else {
+        Vec::new()
+    };
+    let mob_h = if per_mob.is_empty() {
+        0.0
+    } else {
+        12.0 + 6.0 + (per_mob.len() as f32 + 1.0) * tooltip::ROW_H
+    };
+    let h = PAD + 30.0 + 8.0 + desc_h + 10.0 + 4.0 + parts_h + mob_h + PAD;
     let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(at);
     let origin = tooltip::follow_pos(
         ctx,
@@ -859,5 +870,27 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
             right,
         );
         y += tooltip::ROW_H;
+    }
+
+    if !per_mob.is_empty() {
+        y += 12.0;
+        tooltip::rule(&p, left, y, inner_w, plate::col(theme::RULE, 1.0));
+        y += 6.0;
+        plate::text(
+            &p,
+            Pos2::new(left, y + tooltip::ROW_H / 2.0),
+            Align2::LEFT_CENTER,
+            "PER CREATURE (YOURS + BESTIARY)",
+            display_font(10.0),
+            tint,
+            1.0,
+        );
+        y += tooltip::ROW_H;
+        for (name, mf) in per_mob {
+            let c = plate::col(tint, 1.0);
+            let amount = vec![(stats::amount_text(stat, mf), c)];
+            tooltip::stat_row(&p, left, y, stat.icon(), left + 26.0, &name, c, &amount, right);
+            y += tooltip::ROW_H;
+        }
     }
 }

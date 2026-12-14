@@ -32,13 +32,16 @@ Sheep white, Hare yellow, Deer gold, Fox red.
 
 ## Magic Find
 
-Magic Find is the second-copy roll and nothing else: it does not raise rare-drop chances.
+Magic Find is Fortune-style (Nate, 14 Dec; it replaced the 13 Dec second-copy roll). It adds extra copies and does not
+raise drop chances.
 
 - It applies only to a creature at **Tier I or higher**. The value is the player's Magic Find plus that creature's
   Bestiary Magic Find.
-- Each dropped item rolls once: `chance = base x (1 + MF / 100)`, capped at 100%. The base is **10%**, or the drop's own
-  chance when that is rarer (a 2% Ember has a 2% base). A win drops the same count again
-  (`creatures::drops::lucky`).
+- Every item that drops gets `MF / 100` extra sets of itself: the whole part is guaranteed, the fraction is the chance
+  of one more set. 150 MF is one extra set plus a 50% chance of another. No base floor, no cap
+  (`bestiary::extra_sets`, `creatures::drops::lucky`). SkyBlock's 0.27.3 rework works the same way.
+- Each creature's page lists its drops by rarity band (50% Common, 20% Uncommon, 5% Rare, 1% Epic, less Legendary), and
+  the Magic Find attribute card lists the total per creature.
 - A win shows a **LUCKY FIND!** toast (pink, `notice::Kind::LuckyFind`), not a chat line.
 - Fishing pearl luck moved off Magic Find onto the new **Treasure Chance** stat (Fishing group, glyph E025, gold).
   The fishing modifiers that gave Magic Find (Driftline, Stillwater, Leviathan) now give Treasure Chance.
