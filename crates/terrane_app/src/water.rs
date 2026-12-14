@@ -484,8 +484,13 @@ impl Renderer {
             label: Some("water"),
             source: wgpu::ShaderSource::Wgsl({
                 let src: String = crate::with_atmosphere!("water.wgsl").into();
-                if std::env::var("TERRANE_WATER_SHALLOW_NET").as_deref() == Ok("off") {
+                let src = if std::env::var("TERRANE_WATER_SHALLOW_NET").as_deref() == Ok("off") {
                     src.replace("const SHALLOW_NET: f32 = 1.0;", "const SHALLOW_NET: f32 = 0.0;")
+                } else {
+                    src
+                };
+                if std::env::var("TERRANE_WATER_SHALLOW_TINT").as_deref() == Ok("off") {
+                    src.replace("const SHALLOW_TINT: f32 = 2.5;", "const SHALLOW_TINT: f32 = 0.0;")
                 } else {
                     src
                 }

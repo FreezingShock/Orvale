@@ -518,7 +518,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
             }
         }
         // The light from the bed travels down and back up: the water takes red first, then green.
-        var trans = exp(-WATER_ABSORB * (thick + deep));
+        // Very shallow clear water never shows less than SHALLOW_TINT blocks of water body, so a thin sheet over a
+        // pale bank reads as water, not a grey-white pane (Nate's pick, 14 Dec). TERRANE_WATER_SHALLOW_TINT=off: 0.
+        var trans = exp(-WATER_ABSORB * max(thick + deep, SHALLOW_TINT));
         var deep_b = deep;
         if (placed) {
             // Poured water is a body of its own, however thin its sheet: it never shows less than about three blocks and a
@@ -726,6 +728,8 @@ const SHAFT_REACH = 40.0;
 const SEA_F = 47.0;
 // Fade of the caustic net in very shallow water: 1 on, 0 off (water.rs swaps it for TERRANE_WATER_SHALLOW_NET=off).
 const SHALLOW_NET: f32 = 1.0;
+// Least water body (blocks of light path) a top shows over its bed; water.rs swaps it to 0 for TERRANE_WATER_SHALLOW_TINT=off.
+const SHALLOW_TINT: f32 = 2.5;
 
 @vertex
 fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
