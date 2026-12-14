@@ -880,6 +880,61 @@ pub const ITEMS: &[ItemDef] = &[
         ],
     ),
     breaker(
+        "orvale:sunbrass_axe",
+        "Sunbrass Axe",
+        Tool::Axe,
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:azure_axe",
+        "Azure Axe",
+        Tool::Axe,
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:glow_steel_axe",
+        "Glow Steel Axe",
+        Tool::Axe,
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:rime_axe",
+        "Rime Axe",
+        Tool::Axe,
+        7,
+        &[
+            ("orvale:rime_diamond_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:verdant_axe",
+        "Verdant Axe",
+        Tool::Axe,
+        8,
+        &[
+            ("orvale:verdant_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
         "orvale:wood_shovel",
         "Wood Shovel",
         Tool::Shovel,
@@ -4798,6 +4853,25 @@ mod tests {
             assert_eq!(hoes.len(), 1, "tier {tier}");
             assert!(hoes[0].key.ends_with("_hoe"), "{}", hoes[0].key);
             assert!(hoes[0].power == 0.0, "a break tool has no press power");
+        }
+    }
+}
+
+#[cfg(test)]
+mod axe_tier_tests {
+    use super::*;
+
+    #[test]
+    fn every_tier_has_an_axe_with_more_sweep_than_the_last() {
+        let mut last = 0.0;
+        for t in 1..=8u8 {
+            let axe = ITEMS
+                .iter()
+                .find(|d| d.layer == Layer::Break(Tool::Axe) && d.tier == t)
+                .unwrap_or_else(|| panic!("no axe of tier {t}"));
+            let sweep = crate::stats::sweep_of_tier(t);
+            assert!(sweep > last, "{} sweeps no more than tier {}", axe.name, t - 1);
+            last = sweep;
         }
     }
 }
