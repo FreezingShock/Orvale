@@ -20,6 +20,7 @@ pub mod calendar;
 pub mod carpentry;
 pub mod carpets;
 pub mod catalog;
+pub mod cheats;
 pub mod cherry_bush;
 pub mod snow_layers;
 pub mod sugarcane;

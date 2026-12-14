@@ -4,8 +4,10 @@
 //!
 //! Commands in the table are the ones the game can carry out today. `/give` is not listed: items come
 //! with the inventory.
+use crate::cheats::{self, Op};
 use crate::gameplay::inventory;
 use crate::mode::GameMode;
+use crate::stats::Stat;
 use std::sync::OnceLock;
 use terrane_core::command::{parse, Arg, ArgSpec, Choice, Error, Parsed, Spec, Value};
 use terrane_core::coord::Coord;
@@ -208,6 +210,100 @@ const XP_ARGS: &[ArgSpec] = &[ArgSpec {
     kind: Arg::Whole,
     optional: false,
 }];
+const OPS: &[Choice] = &[
+    Choice {
+        value: "give",
+        blurb: "Add to what it is now (negative takes away)",
+    },
+    Choice {
+        value: "set",
+        blurb: "Make it exactly this",
+    },
+    Choice {
+        value: "clear",
+        blurb: "Reset it (attribute: no stat = all)",
+    },
+    Choice {
+        value: "xp",
+        blurb: "Add raw XP points",
+    },
+    Choice {
+        value: "list",
+        blurb: "Show the cheat attributes",
+    },
+];
+fn stat_choices() -> &'static [Choice] {
+    static LIST: OnceLock<Vec<Choice>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        crate::stats::REGISTRY
+            .iter()
+            .map(|i| Choice {
+                value: Box::leak(cheats::stat_key(i.stat).into_boxed_str()),
+                blurb: i.name,
+            })
+            .collect()
+    })
+    .as_slice()
+}
+fn skill_choices() -> &'static [Choice] {
+    static LIST: OnceLock<Vec<Choice>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        cheats::SKILLS
+            .iter()
+            .map(|k| Choice {
+                value: k,
+                blurb: "A skill",
+            })
+            .collect()
+    })
+    .as_slice()
+}
+const ATTRIBUTE_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "action",
+        kind: Arg::Choice(OPS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "stat",
+        kind: Arg::Built(stat_choices),
+        optional: true,
+    },
+    ArgSpec {
+        name: "amount",
+        kind: Arg::Number,
+        optional: true,
+    },
+];
+const SKILL_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "action",
+        kind: Arg::Choice(OPS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "skill",
+        kind: Arg::Built(skill_choices),
+        optional: false,
+    },
+    ArgSpec {
+        name: "amount",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
+const LEVEL_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "action",
+        kind: Arg::Choice(OPS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "amount",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
 const SEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "seed",
     kind: Arg::Whole,
@@ -366,6 +462,21 @@ pub const SPECS: &[Spec] = &[
         args: ENCHANT_ARGS,
     },
     Spec {
+        name: "attribute",
+        summary: "Cheat any attribute: give, set, clear (one or all), list. Feeds the real totals, not saved",
+        args: ATTRIBUTE_ARGS,
+    },
+    Spec {
+        name: "skill",
+        summary: "Cheat a skill: give levels, set a level, clear, xp adds raw XP",
+        args: SKILL_ARGS,
+    },
+    Spec {
+        name: "level",
+        summary: "Cheat your XP level: give, set, clear, xp adds raw XP",
+        args: LEVEL_ARGS,
+    },
+    Spec {
         name: "xp",
         summary: "Set your XP level (the bar right of the hotbar)",
         args: XP_ARGS,
@@ -465,6 +576,24 @@ pub enum Action {
         level: Option<u8>,
     },
     ClearEnchants,
+    /// `/attribute`: `stat` None means all (clear) and is ignored by list (`op` Xp stands for list).
+    Attribute {
+        op: Op,
+        stat: Option<Stat>,
+        amount: f64,
+    },
+    AttributeList,
+    /// `/skill`: `skill` is a key from `cheats::SKILLS`.
+    Skill {
+        op: Op,
+        skill: String,
+        amount: u64,
+    },
+    /// `/level`.
+    Level {
+        op: Op,
+        amount: u64,
+    },
     /// Set the player's XP to the start of this level.
     XpLevel(u32),
     /// Put `count` creatures of the kind named `kind` down in front of the player, at `level` if given (hostiles
@@ -503,6 +632,10 @@ impl Action {
                 | Action::Enchant { .. }
                 | Action::ClearEnchants
                 | Action::XpLevel(_)
+                | Action::Attribute { .. }
+                | Action::AttributeList
+                | Action::Skill { .. }
+                | Action::Level { .. }
                 | Action::Speed(Some(_))
         )
     }
@@ -547,6 +680,44 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             item: item.to_string(),
             count: give_count(*n)?,
             prefix: Some(prefix.to_string()),
+        },
+        ("attribute", [Value::Choice("list")]) => Action::AttributeList,
+        ("attribute", [Value::Choice("clear")]) => Action::Attribute {
+            op: Op::Clear,
+            stat: None,
+            amount: 0.0,
+        },
+        ("attribute", [Value::Choice(op), Value::Choice(stat)]) if *op == "clear" => {
+            Action::Attribute {
+                op: Op::Clear,
+                stat: Some(cheat_stat(stat)?),
+                amount: 0.0,
+            }
+        }
+        ("attribute", [Value::Choice(op), Value::Choice(stat), Value::Number(n)]) => {
+            Action::Attribute {
+                op: cheat_op(op, "attribute")?,
+                stat: Some(cheat_stat(stat)?),
+                amount: *n,
+            }
+        }
+        ("skill", [Value::Choice(op), Value::Choice(k)]) if *op == "clear" => Action::Skill {
+            op: Op::Clear,
+            skill: k.to_string(),
+            amount: 0,
+        },
+        ("skill", [Value::Choice(op), Value::Choice(k), Value::Whole(n)]) => Action::Skill {
+            op: cheat_op(op, "skill")?,
+            skill: k.to_string(),
+            amount: *n,
+        },
+        ("level", [Value::Choice("clear")]) => Action::Level {
+            op: Op::Clear,
+            amount: 0,
+        },
+        ("level", [Value::Choice(op), Value::Whole(n)]) => Action::Level {
+            op: cheat_op(op, "level")?,
+            amount: *n,
         },
         ("enchant", [Value::Choice("clear")]) => Action::ClearEnchants,
         ("xp", [Value::Whole(n)]) if (0..=1000).contains(n) => Action::XpLevel(*n as u32),
@@ -633,6 +804,28 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             })
         }
     })
+}
+
+fn cheat_stat(key: &str) -> Result<Stat, Error> {
+    cheats::stat_from_key(key).ok_or_else(|| Error::Unknown {
+        name: key.to_string(),
+        closest: None,
+    })
+}
+
+/// The operation word, checked against what the command takes ("list" is not one; `xp` is not an attribute's).
+fn cheat_op(word: &str, command: &str) -> Result<Op, Error> {
+    match (word, command) {
+        ("give", _) => Ok(Op::Give),
+        ("set", _) => Ok(Op::Set),
+        ("clear", _) => Ok(Op::Clear),
+        ("xp", "skill" | "level") => Ok(Op::Xp),
+        _ => Err(Error::Bad {
+            arg: "action",
+            text: word.to_string(),
+            want: "give, set or clear (skill and level also take xp)".to_string(),
+        }),
+    }
 }
 
 fn give_count(n: u64) -> Result<u32, Error> {
@@ -961,6 +1154,35 @@ mod tests {
         ] {
             assert!(parse_line(line).is_ok(), "{line}");
         }
+    }
+
+    #[test]
+    fn attribute_skill_and_level_parse() {
+        assert_eq!(
+            parse_line("/attribute give strength -5"),
+            Ok(Action::Attribute {
+                op: Op::Give,
+                stat: Some(Stat::Strength),
+                amount: -5.0
+            })
+        );
+        assert!(matches!(
+            parse_line("/attribute clear"),
+            Ok(Action::Attribute {
+                op: Op::Clear,
+                stat: None,
+                ..
+            })
+        ));
+        assert_eq!(parse_line("/attribute list"), Ok(Action::AttributeList));
+        assert!(parse_line("/attribute give strength 5")
+            .unwrap()
+            .needs_cheats());
+        assert!(parse_line("/attribute xp strength 5").is_err());
+        assert!(parse_line("/skill set mining 10").is_ok());
+        assert!(parse_line("/skill xp enchanting 500").is_ok());
+        assert!(parse_line("/level give 3").is_ok());
+        assert!(parse_line("/level clear").is_ok());
     }
 
     #[test]
