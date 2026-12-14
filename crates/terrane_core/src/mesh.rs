@@ -919,6 +919,13 @@ pub fn pour_look() -> bool {
 /// Whether the water cell at padded (px, yp, pz) is poured: flowing water, or a source with flowing water beside it.
 /// Generated water is all sources and never has a flowing neighbour (coarse levels do not call this).
 fn poured_cell(p: &[BlockId], px: usize, yp: usize, pz: usize) -> bool {
+    // A source counts a flowing neighbour only if that flow is not standing on water. A flow on water is part of a
+    // falling column (a generated fall's lip and drop, `gen::add_falls`, or a bucket's water spilling over a step):
+    // counting it marked the river row behind every generated lip as poured, and the river met that row in a seam
+    // with a crack and stray dashes (Nate, seed 904 -540 50 290, 14 Dec). The falling cells keep their own look.
+    let spilling = |x: usize, y: usize, z: usize| {
+        crate::block::is_flow(p[pidx(x, y, z)]) && (y == 0 || !is_water(p[pidx(x, y - 1, z)]))
+    };
     let b = p[pidx(px, yp, pz)];
     if crate::block::is_flow(b) {
         return true;
@@ -934,12 +941,10 @@ fn poured_cell(p: &[BlockId], px: usize, yp: usize, pz: usize) -> bool {
         ]
         .iter()
         .any(|&(dx, dy, dz)| {
-            crate::block::is_flow(
-                p[pidx(
-                    (px as i32 + dx) as usize,
-                    (yp as i32 + dy) as usize,
-                    (pz as i32 + dz) as usize,
-                )],
+            spilling(
+                (px as i32 + dx) as usize,
+                (yp as i32 + dy) as usize,
+                (pz as i32 + dz) as usize,
             )
         })
 }
