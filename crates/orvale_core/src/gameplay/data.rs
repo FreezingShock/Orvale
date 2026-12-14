@@ -960,6 +960,61 @@ pub const ITEMS: &[ItemDef] = &[
         ],
     ),
     breaker(
+        "orvale:sunbrass_shovel",
+        "Sunbrass Shovel",
+        Tool::Shovel,
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:azure_shovel",
+        "Azure Shovel",
+        Tool::Shovel,
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:glow_steel_shovel",
+        "Glow Steel Shovel",
+        Tool::Shovel,
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:rime_shovel",
+        "Rime Shovel",
+        Tool::Shovel,
+        7,
+        &[
+            ("orvale:rime_diamond_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:verdant_shovel",
+        "Verdant Shovel",
+        Tool::Shovel,
+        8,
+        &[
+            ("orvale:verdant_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
         "orvale:wood_hoe",
         "Wood Hoe",
         Tool::Hoe,
