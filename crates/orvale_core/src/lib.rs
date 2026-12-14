@@ -96,6 +96,7 @@ pub mod tier_card;
 pub mod trapdoors;
 pub use orvale_shell::update;
 pub use orvale_shell::updates;
+pub mod leaf_types;
 pub mod variants;
 pub use orvale_shell::version;
 pub mod village;

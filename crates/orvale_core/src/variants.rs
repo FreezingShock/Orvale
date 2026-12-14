@@ -74,6 +74,10 @@ pub fn family_key(key: &str) -> String {
             }
         }
     }
+    // Every shade and spare block of a tree's leaves is that tree's one leaf item (`leaf_types`).
+    if let Some(item) = crate::leaf_types::item_of(key) {
+        return item.to_string();
+    }
     key.to_string()
 }
 

@@ -441,6 +441,24 @@ pub fn is_leaf(b: BlockId) -> bool {
         }
 }
 
+static SEASONAL_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+
+/// Marks a game block whose colour follows the seasons, as the grass and the oak leaves do.
+pub fn mark_seasonal_block(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        SEASONAL_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether the game marked the block as following the seasons (`mark_seasonal_block`).
+#[inline]
+pub fn is_seasonal_marked(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    SEASONAL_BLOCKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+}
+
 static LEAF_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
     [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
 

@@ -158,6 +158,34 @@ pub fn register_woods() {
         Species::GiantSpruce,
         blocks::REGISTRY.id_of("spruce_log").expect("spruce log"),
     );
+    // The birch, the acacia and the willow grow leaves of their own (`blocks::LEAF_DEFS`).
+    for (species, base, shade) in [
+        (Species::Birch, "birch_leaf", "birch_leaf_light"),
+        (Species::Acacia, "acacia_leaf", "acacia_leaf_light"),
+        (Species::Willow, "willow_leaf", "willow_leaf_light"),
+    ] {
+        let (base, shade) = (
+            blocks::REGISTRY.id_of(base).expect("leaf block"),
+            blocks::REGISTRY.id_of(shade).expect("leaf shade block"),
+        );
+        terrane_core::tree::set_species_leaves(species, base, shade);
+        // Birch leaves followed the seasons while they were oak leaves, and keep doing so; the acacia and the willow
+        // keep one colour all year.
+        if species == Species::Birch {
+            terrane_core::block::mark_seasonal_block(base);
+            terrane_core::block::mark_seasonal_block(shade);
+        }
+    }
+    // Every shade and spare block of a tree's leaves breaks as the tree's one leaf item (`leaf_types`).
+    for f in &crate::leaf_types::FAMILIES {
+        let item = blocks::REGISTRY.id_of(f.item).expect("leaf item block");
+        for key in f.same_as.iter().copied().chain([f.shade]) {
+            let id = blocks::REGISTRY.id_of(key).expect("leaf block");
+            if id != item {
+                terrane_core::model::mark_drop_base(id, item);
+            }
+        }
+    }
     // The maple-spruce maples and the cherry trees grow the game's own red and pink leaves. The engine draws them with
     // its two spare leaf blocks, which keep their old colours for saves (`legacy_ids_keep_their_colours`).
     use terrane_core::block::Block;

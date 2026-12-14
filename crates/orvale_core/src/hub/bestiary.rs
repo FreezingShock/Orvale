@@ -310,7 +310,10 @@ fn drop_slots(kind: Kind, mf: Option<f32>) -> Vec<Slot> {
             }
             s = match mf {
                 Some(m) => s
-                    .line(format!("{} Magic Find", kind.name()), format!("{}", m.round() as i64))
+                    .line(
+                        format!("{} Magic Find", kind.name()),
+                        format!("{}", m.round() as i64),
+                    )
                     .line("Bonus copies", bonus_text(m)),
                 None => s.line("Magic Find", "Needs Tier I"),
             };
@@ -464,7 +467,10 @@ mod tests {
     fn a_mob_page_has_ten_tiers_coloured_by_status() {
         let v = mob(&profile(), Kind::Zombie);
         // Ten tiers, then one slot per Zombie drop.
-        assert_eq!(v.slots.len(), 10 + crate::creatures::drops::table(Kind::Zombie).len());
+        assert_eq!(
+            v.slots.len(),
+            10 + crate::creatures::drops::table(Kind::Zombie).len()
+        );
         assert_eq!(v.slots[3].status, Some(Chat::Green.rgb()));
         assert_eq!(v.slots[4].status, Some(Chat::Yellow.rgb()));
         assert_eq!(v.slots[5].status, Some(Chat::Red.rgb()));

@@ -977,7 +977,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + BONE_DEFS.len() // the bone block
     + BANNERS.len() * 8 // the banners
     + SNOW_LAYERS.len() // the snow layers
-    + BUSH_DEFS.len(); // the cherry bush stages, last of all
+    + BUSH_DEFS.len() // the cherry bush stages
+    + LEAF_DEFS.len(); // the birch, acacia and willow leaves, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1316,8 +1317,25 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         cb += 1;
     }
+    let mut lf = 0;
+    while lf < LEAF_DEFS.len() {
+        out[at] = LEAF_DEFS[lf];
+        at += 1;
+        lf += 1;
+    }
     out
 }
+
+/// The leaves of the birch, the acacia and the willow (14 Dec 2026), last of all: each has its own base and a lighter
+/// shade, as the oak has. Every leaf item places one of its two at random (`leaf_types`).
+pub const LEAF_DEFS: [BlockDef; 6] = [
+    BlockDef::cube("birch_leaf", [146, 184, 68], 0.6, Material::Leaf),
+    BlockDef::cube("birch_leaf_light", [172, 206, 90], 0.6, Material::Leaf),
+    BlockDef::cube("acacia_leaf", [112, 146, 58], 0.6, Material::Leaf),
+    BlockDef::cube("acacia_leaf_light", [136, 168, 74], 0.6, Material::Leaf),
+    BlockDef::cube("willow_leaf", [104, 160, 98], 0.6, Material::Leaf),
+    BlockDef::cube("willow_leaf_light", [128, 184, 118], 0.6, Material::Leaf),
+];
 
 /// The cherry bush (14 Dec 2026), last of all: four stages, young to double cherries (`cherry_bush`). Models of fine
 /// voxels, walked through, broken by hand at once.
@@ -1808,19 +1826,25 @@ mod tests {
             - BONE_DEFS.len()
             - BANNERS.len() * 8
             - SNOW_LAYERS.len()
-            - BUSH_DEFS.len();
+            - BUSH_DEFS.len()
+            - LEAF_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
-        assert_eq!(DEFS[DEFS.len() - 1 - BUSH_DEFS.len()].name, SNOW_LAYERS[6]);
-        assert_eq!(DEFS[DEFS.len() - 1].name, BUSH_DEFS[3].name);
+        let tail = LEAF_DEFS.len();
         assert_eq!(
-            DEFS[DEFS.len() - 8 - BUSH_DEFS.len()].name,
+            DEFS[DEFS.len() - 1 - BUSH_DEFS.len() - tail].name,
+            SNOW_LAYERS[6]
+        );
+        assert_eq!(DEFS[DEFS.len() - 1 - tail].name, BUSH_DEFS[3].name);
+        assert_eq!(DEFS[DEFS.len() - 1].name, LEAF_DEFS[5].name);
+        assert_eq!(
+            DEFS[DEFS.len() - 8 - BUSH_DEFS.len() - tail].name,
             BANNERS[15].1[7]
         );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + LEAF_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

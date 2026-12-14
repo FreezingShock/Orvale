@@ -810,18 +810,19 @@ fn season_mode(block: usize) -> u8 {
 
 fn follows_seasons(block: usize) -> bool {
     use terrane_core::block::Block as B;
-    [
-        B::Grass,
-        B::ForestGrass,
-        B::ForestLight,
-        B::PineGrass,
-        B::PineLight,
-        B::Leaf,
-        B::LightLeaf,
-        B::LeafMeadow,
-        B::LeafForest,
-        B::LeafForestLight,
-    ]
-    .iter()
-    .any(|&b| b as usize == block)
+    terrane_core::block::is_seasonal_marked(block as terrane_core::block::BlockId)
+        || [
+            B::Grass,
+            B::ForestGrass,
+            B::ForestLight,
+            B::PineGrass,
+            B::PineLight,
+            B::Leaf,
+            B::LightLeaf,
+            B::LeafMeadow,
+            B::LeafForest,
+            B::LeafForestLight,
+        ]
+        .iter()
+        .any(|&b| b as usize == block)
 }

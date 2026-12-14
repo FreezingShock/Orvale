@@ -778,7 +778,7 @@ impl Generator {
                 if c.biome == Biome::Beach && !self.cell_is_dry(x, z, cell) {
                     continue;
                 }
-                let leaf = tree::choose(
+                let far_species = tree::choose(
                     c.biome,
                     c.height,
                     rand(
@@ -786,12 +786,12 @@ impl Generator {
                         ox + i as i32 * cell,
                         oz + k as i32 * cell,
                     ),
-                )
-                .far_leaf(c.biome);
+                );
+                let leaf = far_species.far_leaf(c.biome);
                 for j in 0..CS {
                     let y = oy + j as i32 * cell;
                     if y > c.height && y <= c.height + tall * cell {
-                        d[idx(i, j, k)] = tree::leaf_id(leaf);
+                        d[idx(i, j, k)] = far_species.leaf_id(leaf);
                     }
                 }
             }
@@ -886,6 +886,8 @@ impl Generator {
         let mut over = vec![B::Air; CS3];
         // The species wood id of each coarse cell that holds wood (0 elsewhere): the cell keeps its own tree's log colour.
         let mut over_wood = vec![0 as BlockId; CS3];
+        // The own leaf block of the species whose leaf holds the coarse cell, when it has one (0 otherwise).
+        let mut over_leaf = vec![0 as BlockId; CS3];
         // Leaf blocks that fall in each coarse cell, so a cell the canopy only grazes can be left empty (see below).
         let mut leaf_hits = vec![0u16; CS3];
         for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
@@ -965,7 +967,7 @@ impl Generator {
                             d[a] = if tree::is_wood(b) {
                                 tree.species.wood_id_along(axis)
                             } else {
-                                tree::leaf_id(b)
+                                tree.species.leaf_id(b)
                             };
                         }
                     } else if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
@@ -974,6 +976,11 @@ impl Generator {
                         over[a] = b;
                         over_wood[a] = if tree::is_wood(b) {
                             tree.species.wood_id()
+                        } else {
+                            0
+                        };
+                        over_leaf[a] = if !tree::is_wood(b) && tree.species.has_own_leaves() {
+                            tree.species.leaf_id(b)
                         } else {
                             0
                         };
@@ -1008,6 +1015,7 @@ impl Generator {
                         }
                         let mut leaves = 0;
                         let mut lead = B::Air;
+                        let mut lead_at = a;
                         for (di, dj, dk) in [
                             (-1, 0, 0),
                             (1, 0, 0),
@@ -1026,6 +1034,7 @@ impl Generator {
                                     leaves += 1;
                                     if lead == B::Air {
                                         lead = n;
+                                        lead_at = idx(ni as usize, nj as usize, nk as usize);
                                     }
                                 }
                             }
@@ -1035,6 +1044,7 @@ impl Generator {
                         let need = if snap[a] == B::Birch { 2 } else { 3 };
                         if leaves >= need {
                             over[a] = lead;
+                            over_leaf[a] = over_leaf[lead_at];
                         }
                     }
                 }
@@ -1046,6 +1056,8 @@ impl Generator {
                 if d[a] == 0 {
                     d[a] = if tree::is_wood(b) && over_wood[a] != 0 {
                         over_wood[a]
+                    } else if over_leaf[a] != 0 && b != B::Air {
+                        over_leaf[a]
                     } else {
                         tree::leaf_id(b)
                     };
