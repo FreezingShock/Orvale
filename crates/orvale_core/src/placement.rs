@@ -248,6 +248,11 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("litter_drift_2", 6),
                 ("mushroom_red", 4),
                 ("mushroom_brown", 4),
+                // The forest floor under the maples and spruce.
+                ("moss_mat", 7),
+                ("log_fallen", 3),
+                ("stump", 2),
+                ("mossy_boulder", 2),
             ],
             flowers: 0.06,
             flower_mix: &[("foxglove", 50), ("aster", 50)],
@@ -288,6 +293,11 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("grass_tall", 20),
                 ("mushroom_red", 5),
                 ("mushroom_brown", 9),
+                // The forest floor: moss, fallen logs, stumps and mossy boulders between the ferns.
+                ("moss_mat", 8),
+                ("log_fallen", 3),
+                ("stump", 2),
+                ("mossy_boulder", 3),
             ],
             flowers: 0.0,
             flower_mix: &[],
@@ -717,6 +727,13 @@ mod tests {
                 > 0,
             "{m:?}"
         );
+        // The spruce woods have a forest floor: moss, fallen logs, stumps and mossy boulders all turn up.
+        for b in [Biome::PineForest, Biome::MapleSpruce] {
+            let m = counts(b);
+            for name in ["moss_mat", "log_fallen", "stump", "mossy_boulder"] {
+                assert!(m.get(name).copied().unwrap_or(0) > 0, "{b:?} {name} {m:?}");
+            }
+        }
         // Nowhere that is meant to stay low or bare grows them.
         for b in [Biome::Desert, Biome::Snow, Biome::Beach] {
             let m = counts(b);
