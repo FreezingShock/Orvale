@@ -534,10 +534,7 @@ impl App {
         }
         let (eye, dir) = self.aim();
         let expect = self.aimed.map(|a| a.block);
-        let held = orvale_core::breaking::held(
-            self.profile.hotbar.selected_stack(&self.profile.inventory),
-        );
-        let sweep = orvale_core::breaking::sweep(&orvale_core::stats::totals(&self.profile), held);
+        let sweep = self.sweep_now();
         let _ = self.to_world.send(Cmd::Break {
             eye,
             dir,

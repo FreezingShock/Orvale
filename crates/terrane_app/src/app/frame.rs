@@ -1600,6 +1600,14 @@ impl App {
         }
     }
 
+    /// The Sweep of a break now: the stat total plus the held axe's line.
+    pub(super) fn sweep_now(&self) -> f32 {
+        let held = orvale_core::breaking::held(
+            self.profile.hotbar.selected_stack(&self.profile.inventory),
+        );
+        orvale_core::breaking::sweep(&orvale_core::stats::totals(&self.profile), held)
+    }
+
     /// A hit on a tree rattles its leaves and sheds a few (`wind.rs`). A hit on a leaf rattles round that leaf; a hit
     /// on a trunk rattles the canopy a few blocks above it. Once per crack stage, like the tap, so a held button
     /// shakes the tree in beats rather than every frame.
