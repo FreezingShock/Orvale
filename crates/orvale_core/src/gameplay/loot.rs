@@ -188,8 +188,21 @@ pub fn seeds_for_block(
     ))
 }
 
+/// A leaf gives a sapling one time in this many (Nate, 14 Dec), whether it is broken by hand or falls with its tree.
+pub const LEAF_SAPLING_ONE_IN: u32 = 10;
+
+/// The sapling a broken leaf at `cell` gives, or `None`. Chosen from the cell, so the same leaf always answers the same.
+pub fn leaf_sapling(cell: [i32; 3]) -> Option<&'static str> {
+    let h = cell[0].wrapping_mul(73_856_093)
+        ^ cell[1].wrapping_mul(19_349_663)
+        ^ cell[2].wrapping_mul(83_492_791);
+    (h as u32)
+        .is_multiple_of(LEAF_SAPLING_ONE_IN)
+        .then_some("orvale:sapling")
+}
+
 /// The material a broken block drops, or `None` for no drop. `cell` is the block's world cell: leaves drop a
-/// sapling in one of four cells, chosen from the cell so the same block always gives the same answer.
+/// sapling in one of ten cells, chosen from the cell so the same block always gives the same answer.
 pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
     if block == Block::Trunk as BlockId {
         return Some("orvale:oak_log");
@@ -211,10 +224,7 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     }
     let def = blocks::def(block)?;
     if def.material == Material::Leaf {
-        let h = cell[0].wrapping_mul(73_856_093)
-            ^ cell[1].wrapping_mul(19_349_663)
-            ^ cell[2].wrapping_mul(83_492_791);
-        return (h as u32).is_multiple_of(4).then_some("orvale:sapling");
+        return leaf_sapling(cell);
     }
     // A busy container (a lit furnace, a chest with its lid up) drops the plain block.
     let name = match def.name {
@@ -347,7 +357,7 @@ mod tests {
         }
     }
 
-    /// The only blocks that may give nothing when broken are liquids and leaves (a sapling one time in four). Every
+    /// The only blocks that may give nothing when broken are liquids and leaves (a sapling one time in ten). Every
     /// other block in the table, doors, beds, stairs, lanterns and wool included, drops an item.
     #[test]
     fn only_liquids_and_leaves_ever_give_nothing() {
@@ -456,5 +466,17 @@ mod tests {
     fn leaves_are_deterministic_per_cell() {
         let a = material_for_block(Block::Leaf as BlockId, [10, 20, 30]);
         assert_eq!(a, material_for_block(Block::Leaf as BlockId, [10, 20, 30]));
+    }
+
+    #[test]
+    fn a_leaf_gives_a_sapling_about_one_time_in_ten_and_never_twice() {
+        let n = (0..40)
+            .flat_map(|x| (0..20).flat_map(move |y| (0..25).map(move |z| [x, y + 40, z - 9])))
+            .filter(|&c| leaf_sapling(c).is_some())
+            .count();
+        assert!((1700..2300).contains(&n), "{n} saplings in 20000 leaves");
+        for x in 0..500 {
+            assert_eq!(bonus_drop(Block::Leaf as BlockId, [x, 7, 2], 0.0), None);
+        }
     }
 }

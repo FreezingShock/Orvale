@@ -889,7 +889,17 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
         for (name, mf) in per_mob {
             let c = plate::col(tint, 1.0);
             let amount = vec![(stats::amount_text(stat, mf), c)];
-            tooltip::stat_row(&p, left, y, stat.icon(), left + 26.0, &name, c, &amount, right);
+            tooltip::stat_row(
+                &p,
+                left,
+                y,
+                stat.icon(),
+                left + 26.0,
+                &name,
+                c,
+                &amount,
+                right,
+            );
             y += tooltip::ROW_H;
         }
     }

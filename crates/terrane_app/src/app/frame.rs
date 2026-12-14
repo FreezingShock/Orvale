@@ -636,6 +636,28 @@ impl App {
                         }
                     }
                 }
+                Ok(Msg::LeafFell(block, cell)) => {
+                    // A leaf let go of by its felled tree: the break burst, a sapling one time in ten, and a rustle on
+                    // some of them (a crown is hundreds of leaves).
+                    let now = self.started.elapsed().as_secs_f32();
+                    let collision = &self.collision;
+                    self.hud.broke_n(block, cell, 1, 0.0, now, |x, y, z| {
+                        collision.solid_at(x, y, z)
+                    });
+                    let centre = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.5,
+                        cell[2] as f32 + 0.5,
+                    );
+                    self.character
+                        .break_burst(centre, orvale_core::blocks::color(block));
+                    let h = (cell[0].wrapping_mul(31) ^ cell[2].wrapping_mul(17) ^ cell[1]) as u32;
+                    if self.capture.is_none() && h % 6 == 0 {
+                        if let Some(sound) = orvale_core::sound::broke(block) {
+                            self.audio.play(sound, self.settings.world_gain());
+                        }
+                    }
+                }
                 Err(_) => break,
             }
         }

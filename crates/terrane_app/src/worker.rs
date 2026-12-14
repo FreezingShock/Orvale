@@ -190,6 +190,8 @@ pub(crate) enum Msg {
     Target(Option<Aimed>),
     /// The block under the feet and the block the feet stand in (air, a plant, water). Sent only when either changes.
     Feet(BlockId, BlockId),
+    /// A leaf came away because its tree has no log left (`orphan_leaves`): breaks as a burst, may drop a sapling.
+    LeafFell(BlockId, [i32; 3]),
     /// Whether the body stands against a cactus (`orvale_core::cactus::touching`). Sent only when it changes.
     Cactus(bool),
     /// What a `Cmd::Listen` found around the eye.
@@ -649,6 +651,9 @@ fn worker(
     let mut held: Vec<(Instant, [i32; 3])> = Vec::new();
     // Sweep: logs still to come down, each with its due time and the drop it gives.
     let mut sweep_q: Vec<(Instant, [i32; 3], BlockId)> = Vec::new();
+    // Logs that just came down, to check whether their tree is gone, and the leaves still to fall with it.
+    let mut felled: Vec<[i32; 3]> = Vec::new();
+    let mut leaf_q: Vec<(Instant, [i32; 3])> = Vec::new();
     loop {
         let first = if queue.is_empty()
             && !dirty
@@ -657,6 +662,7 @@ fn worker(
             && wet_jobs.is_empty()
             && held.is_empty()
             && sweep_q.is_empty()
+            && leaf_q.is_empty()
         {
             // Between two waves of flowing water, wake for the next one.
             let wait = if fluid.pending() > 0 {
@@ -675,7 +681,10 @@ fn worker(
             // Wetness is animated: a tile due in a few tens of milliseconds must not wait for the 100 ms receive.
             if queue.is_empty()
                 && inflight.is_none()
-                && (!wet_jobs.is_empty() || !held.is_empty() || !sweep_q.is_empty())
+                && (!wet_jobs.is_empty()
+                    || !held.is_empty()
+                    || !sweep_q.is_empty()
+                    || !leaf_q.is_empty())
             {
                 std::thread::sleep(Duration::from_millis(4));
             }
@@ -753,6 +762,41 @@ fn worker(
                 dirty = true;
                 aim_moved = true;
                 let _ = tx.send(Msg::Broke(block, at));
+                felled.push(at);
+            }
+        }
+        // Once the swept logs are down, a tree with no log left lets go of its leaves (each a beat after the last,
+        // outward from the last log).
+        if sweep_q.is_empty() && !felled.is_empty() {
+            let now = Instant::now();
+            for from in std::mem::take(&mut felled) {
+                for (at, dist) in orphan_leaves(&mut world, from) {
+                    let h = (at[0] as u32).wrapping_mul(2654435761)
+                        ^ (at[2] as u32).wrapping_mul(40503);
+                    let ms = LEAF_BEAT_MS * dist as u64 + (h >> 7) as u64 % 30;
+                    leaf_q.push((now + Duration::from_millis(ms), at));
+                }
+            }
+        }
+        // Leaves whose beat has come fall now.
+        if !leaf_q.is_empty() {
+            let now = Instant::now();
+            let due: Vec<_> = leaf_q
+                .iter()
+                .filter(|(at, _)| *at <= now)
+                .copied()
+                .collect();
+            leaf_q.retain(|(at, _)| *at > now);
+            for (_, at) in due {
+                let was = world.get_block(at[0], at[1], at[2]);
+                if !terrane_core::block::is_leaf(terrane_core::block::unvariant(was)) {
+                    continue;
+                }
+                world.set_block(at[0], at[1], at[2], AIR);
+                remesh(&mut sent, at);
+                dirty = true;
+                aim_moved = true;
+                let _ = tx.send(Msg::LeafFell(was, at));
             }
         }
         // Tilled cells whose wetness is due now turn over, one at a time (see `schedule_wetness`).
@@ -872,6 +916,9 @@ fn worker(
                         // Sweep: the logs touching a broken log come down with it, up to the player's Sweep.
                         let log = terrane_core::block::is_tree(block)
                             && !terrane_core::block::is_leaf(block);
+                        if log {
+                            felled.push(cell);
+                        }
                         let now = Instant::now();
                         for (i, at) in sweep_logs(&mut world, cell, if log { sweep } else { 1.0 })
                             .into_iter()
@@ -1710,6 +1757,105 @@ fn break_block(
     // A model block (a lantern in any state) breaks as its base item, whichever state it was in. A log lying along an
     // axis breaks as the upright log it is a copy of.
     Some((model::base(terrane_core::block::unvariant(was)), hit.block))
+}
+
+/// Milliseconds per block of distance from the last log to a falling leaf.
+const LEAF_BEAT_MS: u64 = 35;
+
+/// The leaves left holding on to nothing after the log at `from` came down: `(cell, blocks from `from`)`, or nothing
+/// while a log still touches `from` (the tree is not gone) or when the search runs past its bounds. A leaf is held when
+/// a log lies within 6 leaves of it (any of the 26 neighbours counts as a step), so a neighbouring tree keeps the
+/// leaves it holds. A leaf the player placed (an edited cell) is never touched and holds nothing. One search per felled
+/// tree, bounded by `MAX_LEAVES`; nothing runs per frame.
+fn orphan_leaves(world: &mut World, from: [i32; 3]) -> Vec<([i32; 3], i32)> {
+    const MAX_LEAVES: usize = 4000;
+    const HOLD: u8 = 6;
+    let is_log = |b: BlockId| {
+        let b = terrane_core::block::unvariant(b);
+        terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
+    };
+    let is_leaf = |b: BlockId| terrane_core::block::is_leaf(terrane_core::block::unvariant(b));
+    let near = |c: [i32; 3]| {
+        (-1..=1).flat_map(move |dx| {
+            (-1..=1).flat_map(move |dy| {
+                (-1..=1).filter_map(move |dz| {
+                    (dx | dy | dz != 0).then_some([c[0] + dx, c[1] + dy, c[2] + dz])
+                })
+            })
+        })
+    };
+    if near(from).any(|n| is_log(world.get_block(n[0], n[1], n[2]))) {
+        return Vec::new();
+    }
+    // The leaves around the last log, then every natural leaf joined to them.
+    let mut comp: HashSet<[i32; 3]> = HashSet::new();
+    let mut order: Vec<[i32; 3]> = Vec::new();
+    for dx in -7..=7 {
+        for dy in -7..=8 {
+            for dz in -7..=7 {
+                let c = [from[0] + dx, from[1] + dy, from[2] + dz];
+                if is_leaf(world.get_block(c[0], c[1], c[2]))
+                    && !world.is_edited(c[0], c[1], c[2])
+                    && comp.insert(c)
+                {
+                    order.push(c);
+                }
+            }
+        }
+    }
+    let mut i = 0;
+    while i < order.len() {
+        let c = order[i];
+        i += 1;
+        for n in near(c) {
+            if !comp.contains(&n)
+                && is_leaf(world.get_block(n[0], n[1], n[2]))
+                && !world.is_edited(n[0], n[1], n[2])
+            {
+                if comp.len() >= MAX_LEAVES {
+                    return Vec::new();
+                }
+                comp.insert(n);
+                order.push(n);
+            }
+        }
+    }
+    // Leaves with a log beside them hold at distance 1; each step through leaves adds one.
+    let mut held: std::collections::HashMap<[i32; 3], u8> = std::collections::HashMap::new();
+    let mut frontier: Vec<[i32; 3]> = Vec::new();
+    for &c in &order {
+        if near(c).any(|n| is_log(world.get_block(n[0], n[1], n[2]))) {
+            held.insert(c, 1);
+            frontier.push(c);
+        }
+    }
+    while !frontier.is_empty() {
+        let mut next = Vec::new();
+        for c in frontier {
+            let d = held[&c];
+            if d >= HOLD {
+                continue;
+            }
+            for n in near(c) {
+                if comp.contains(&n) && !held.contains_key(&n) {
+                    held.insert(n, d + 1);
+                    next.push(n);
+                }
+            }
+        }
+        frontier = next;
+    }
+    order
+        .into_iter()
+        .filter(|c| !held.contains_key(c))
+        .map(|c| {
+            let d = (c[0] - from[0])
+                .abs()
+                .max((c[1] - from[1]).abs())
+                .max((c[2] - from[2]).abs());
+            (c, d)
+        })
+        .collect()
 }
 
 /// Milliseconds between one swept log and the next.
@@ -4142,4 +4288,71 @@ mod hydration_tests {
 fn banner_partner(world: &mut World, cell: [i32; 3]) -> Option<[i32; 3]> {
     let w = std::cell::RefCell::new(world);
     orvale_core::banners::other_half(cell, &|p| w.borrow_mut().get_block(p[0], p[1], p[2]))
+}
+
+#[cfg(test)]
+mod leaf_fall_tests {
+    use super::*;
+
+    fn is_log(b: BlockId) -> bool {
+        let b = terrane_core::block::unvariant(b);
+        terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
+    }
+
+    /// Finds a generated tree, fells every log within reach of it, and checks the leaves let go, while a leaf the
+    /// player placed stays and nothing falls while a log still touches the last one.
+    #[test]
+    fn a_tree_with_no_log_left_lets_go_of_its_leaves() {
+        let mut world = World::new(5, 1 << 28, None);
+        let mut start = None;
+        'find: for x in (-160..160).step_by(2) {
+            for z in (-160..160).step_by(2) {
+                for y in (40..130).rev() {
+                    if is_log(world.get_block(x, y, z)) {
+                        start = Some([x, y, z]);
+                        break 'find;
+                    }
+                }
+            }
+        }
+        let s = start.expect("seed 5 grows a tree near the origin");
+        let mut logs = Vec::new();
+        for dx in -12..=12 {
+            for dy in -30..=30 {
+                for dz in -12..=12 {
+                    let c = [s[0] + dx, s[1] + dy, s[2] + dz];
+                    if is_log(world.get_block(c[0], c[1], c[2])) {
+                        logs.push(c);
+                    }
+                }
+            }
+        }
+        let (last, rest) = logs.split_last().unwrap();
+        for c in rest {
+            world.set_block(c[0], c[1], c[2], AIR);
+        }
+        world.set_block(last[0], last[1], last[2], AIR);
+        let fell = orphan_leaves(&mut world, *last);
+        assert!(!fell.is_empty(), "a crown with no log under it lets go");
+        for (c, _) in &fell {
+            assert!(terrane_core::block::is_leaf(
+                world.get_block(c[0], c[1], c[2])
+            ));
+            assert!(!world.is_edited(c[0], c[1], c[2]), "never a placed leaf");
+        }
+    }
+
+    #[test]
+    fn a_leaf_the_player_placed_stays() {
+        let mut world = World::new(5, 1 << 28, None);
+        for y in 240..=262 {
+            for x in -2..=2 {
+                for z in -2..=2 {
+                    world.set_block(x, y, z, AIR);
+                }
+            }
+        }
+        world.set_block(0, 250, 0, terrane_core::block::Block::Leaf as BlockId);
+        assert!(orphan_leaves(&mut world, [0, 249, 0]).is_empty());
+    }
 }
