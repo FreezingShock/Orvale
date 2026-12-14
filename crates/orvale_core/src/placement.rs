@@ -471,7 +471,15 @@ fn sparse(name: &'static str) -> &'static str {
 /// `TERRANE_TALL_PLANTS=off` keeps every plant one block high, to compare the GPU cost of the double-tall ones.
 fn doubled(name: &'static str) -> &'static str {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("TERRANE_TALL_PLANTS").as_deref() != Ok("off")) {
+    let on = *ON.get_or_init(|| {
+        let on = std::env::var("TERRANE_TALL_PLANTS").as_deref() != Ok("off");
+        // One line, so a run's log shows which way the switch was read (a harness that drops the variable is seen).
+        if !on {
+            eprintln!("TERRANE_TALL_PLANTS=off: no double-tall plants");
+        }
+        on
+    });
+    if !on {
         return name;
     }
     match name {
