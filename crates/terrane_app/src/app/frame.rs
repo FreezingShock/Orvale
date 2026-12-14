@@ -519,7 +519,20 @@ impl App {
                     let mods = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
                     // The skill's own XP for the break (Wisdom and XP Gain raise it).
                     if let Some(skill) = orvale_core::gameplay::loot::fortune_skill(block) {
-                        self.award_skill_xp(skill, 2);
+                        // Field borrows only: `gpu` holds `self` here, so no `&mut self` method.
+                        let idx = skill.index();
+                        let lv = |xp: u64| {
+                            orvale_core::buttons::level_for(
+                                xp.saturating_sub(orvale_core::buttons::BASE[idx].xp),
+                            )
+                        };
+                        let before = lv(self.profile.buttons.skill_xp[idx]);
+                        let xp = orvale_core::stats::xp_with_wisdom(&self.profile, skill, 2);
+                        self.profile.buttons.skill_xp[idx] =
+                            self.profile.buttons.skill_xp[idx].saturating_add(xp);
+                        if lv(self.profile.buttons.skill_xp[idx]) > before {
+                            self.hud.cues.push(orvale_core::sound::Event::LevelUp);
+                        }
                     }
                     let fortune = orvale_core::gameplay::loot::fortune_skill(block).map(|skill| {
                         use orvale_core::stats::Stat;
