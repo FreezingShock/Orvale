@@ -888,6 +888,12 @@ fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u
         for (ax, az) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             // The columns around grid corner (xp - 1 + dx + 1, zp - 1 + dz + 1) in padded cells.
             let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);
+            // A falling column (flow standing on water: a generated fall's lip) draws its own top (`pour_water`),
+            // which meets this one at its level (`pour_corner`). Ramping down to it opened dark wedges at the lip.
+            let here = p[pidx(px, yp, pz)];
+            if crate::block::is_flow(here) && yp > 0 && is_water(p[pidx(px, yp - 1, pz)]) {
+                continue;
+            }
             if let Some(h) = column_surface(p, px, yp, pz) {
                 low = low.min(h);
             }
@@ -970,6 +976,7 @@ fn pour_corner(
 ) -> (f32, [f32; 2]) {
     let mut hs = [f32::NAN; 4];
     let (mut sum, mut weight, mut full) = (0.0f32, 0.0f32, false);
+    let mut gen_top: Option<f32> = None;
     for (i, h) in hs.iter_mut().enumerate() {
         let (px, pz) = (xp + dx - 1 + (i & 1), zp + dz - 1 + (i >> 1));
         let b = p[pidx(px, yp, pz)];
@@ -978,6 +985,12 @@ fn pour_corner(
                 full = true;
                 *h = 1.0;
                 continue;
+            }
+            // Generated water beside a fall's poured cells keeps its own level at the shared corner, so the river and
+            // the fall's top meet with no crack or wedge (seed 904 -540 50 290, 14 Dec).
+            if b == WATER && !poured_cell(p, px, yp, pz) {
+                let s = crate::block::water_surface(b);
+                gen_top = Some(gen_top.map_or(s, |g: f32| g.max(s)));
             }
             *h = poured_height(b);
             let w = if crate::block::is_flow(b) { 1.0 } else { 10.0 };
@@ -989,6 +1002,8 @@ fn pour_corner(
     }
     let height = if full || weight == 0.0 {
         1.0
+    } else if let Some(g) = gen_top {
+        g
     } else {
         sum / weight
     };
