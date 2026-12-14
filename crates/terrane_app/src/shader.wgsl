@@ -1277,6 +1277,12 @@ fn surface(in: VOut, face: u32, low: bool) -> Surf {
     var buv = vec2<f32>(bf.x, bf.z);
     if (axis == 0u) { uv = vec2<f32>(q.z, q.y); buv = vec2<f32>(bf.z, bf.y); }
     if (axis == 2u) { uv = vec2<f32>(q.x, q.y); buv = vec2<f32>(bf.x, bf.y); }
+    // A lying bale's sides run their strands and twines along its length: swap the face's axes where the face's
+    // second axis is not the bale's (logs keep their look).
+    if (grain != 0u && kind == P_BALE) {
+        let along = select(0u, 2u, grain == 2u);
+        if (axis != along && !(axis == 1u && along == 2u)) { uv = uv.yx; buv = buv.yx; }
+    }
     let t = vec2<i32>(floor(uv));
     var lt = clamp(t - vec2<i32>(buv) * 16, vec2<i32>(0), vec2<i32>(15));
     // A bottom slab shows the lower half of its block's side; the turf fringe belongs at the slab's top edge, so it
