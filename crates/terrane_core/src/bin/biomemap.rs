@@ -28,9 +28,7 @@ fn main() -> std::io::Result<()> {
     // `biomemap at <seed> x z [x z ...]`: print the biome and ground height of each point, for placing a camera.
     if a.get(1).map(String::as_str) == Some("at") {
         let seed: u64 = a[2].parse().unwrap_or(7);
-        let terrain = Terrain {
-            plan: std::sync::Arc::new(WorldPlan::new(seed)),
-        };
+        let terrain = Terrain::new(std::sync::Arc::new(WorldPlan::new(seed)));
         for p in a[3..].chunks(2) {
             let (x, z) = (p[0].parse().unwrap_or(0), p[1].parse().unwrap_or(0));
             let c = terrain.column(x, z, 0);
@@ -48,9 +46,7 @@ fn main() -> std::io::Result<()> {
     let cx: i32 = a.get(5).and_then(|s| s.parse().ok()).unwrap_or(0);
     let cz: i32 = a.get(6).and_then(|s| s.parse().ok()).unwrap_or(0);
     std::fs::create_dir_all(&out)?;
-    let terrain = Terrain {
-        plan: std::sync::Arc::new(WorldPlan::new(seed)),
-    };
+    let terrain = Terrain::new(std::sync::Arc::new(WorldPlan::new(seed)));
     let mut px = vec![0u8; n * n * 3];
     let mut hs = vec![0i32; n * n];
     let mut count = [0usize; 13];
