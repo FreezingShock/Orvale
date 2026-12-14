@@ -78,12 +78,32 @@ pub fn remember_in(saves: &Path, seed: u64) -> std::io::Result<()> {
 
 /// `launch_in` for the game's own saves folder, `saves/` next to the working directory.
 pub fn launch() -> u64 {
-    launch_in(Path::new(SAVES))
+    launch_in(saves_dir())
+}
+
+/// Where worlds are saved. Normally `saves` next to the game. A capture or scripted-input run
+/// (`TERRANE_CAPTURE`, `TERRANE_INPUT`) gets its own empty folder under the system temp dir instead, made fresh at
+/// start, so a test run never reads the player's worlds and never writes into them (14 Dec 2026: a script left a
+/// picked bush in `saves/seed_7` and the next run started from it).
+pub fn saves_dir() -> &'static Path {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let test_run = std::env::var_os("TERRANE_CAPTURE").is_some()
+            || std::env::var_os("TERRANE_INPUT").is_some();
+        if !test_run {
+            return std::path::PathBuf::from(SAVES);
+        }
+        let dir = std::env::temp_dir()
+            .join(format!("terrane_run_{}", std::process::id()))
+            .join(SAVES);
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    })
 }
 
 /// `remember_in` for the game's own saves folder. A failed write is printed, never fatal.
 pub fn remember(seed: u64) {
-    if let Err(e) = remember_in(Path::new(SAVES), seed) {
+    if let Err(e) = remember_in(saves_dir(), seed) {
         eprintln!("could not remember the world seed: {e}");
     }
 }
