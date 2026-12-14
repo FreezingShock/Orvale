@@ -28,6 +28,22 @@ const WIND_SECS: f32 = 8.0;
 /// Real seconds for open ground to soak through in full rain, and to dry under a clear sky.
 const SOAK_SECS: f32 = 45.0;
 const DRY_SECS: f32 = 200.0;
+/// Toggles for snow on the ground. `TERRANE_SNOW_LAYERS=off`: weather lays no snow layer blocks and the shader's flat
+/// settled cover is used alone, as before. `TERRANE_SNOW_SHADER=on` keeps that flat cover on top of the layers too.
+pub(crate) fn snow_layers_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| std::env::var("TERRANE_SNOW_LAYERS").as_deref() != Ok("off"))
+}
+pub(crate) fn snow_shader_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| {
+        !snow_layers_on() || std::env::var("TERRANE_SNOW_SHADER").as_deref() == Ok("on")
+    })
+}
+/// Seconds between snow bursts (`Weather::snow_bursts`), and how many a capture lays at once.
+const SNOW_BURST_SECS: f32 = 0.6;
+const SNOW_CAPTURE_BURSTS: u32 = 600;
+
 /// Real seconds for snow to settle fully, and to melt once it is no longer winter-cold.
 const SETTLE_SECS: f32 = 120.0;
 const MELT_SECS: f32 = 240.0;
@@ -170,6 +186,13 @@ pub(crate) struct Weather {
     gust_clock: f32,
     rng: u64,
     primed: bool,
+    /// Whether the season is cold enough for snow to lie (the model's `cold` past one half), as of the last step.
+    cold: bool,
+    /// Seconds to the next snow burst, and a count that makes each burst's dice differ.
+    snow_wait: f32,
+    snow_nonce: u64,
+    /// A capture's snow has been laid.
+    snow_laid: bool,
 }
 
 impl Weather {
@@ -207,7 +230,16 @@ impl Weather {
             gust_clock: 0.0,
             rng: 0x9e37_79b9_7f4a_7c15,
             primed: false,
+            cold: false,
+            snow_wait: 0.0,
+            snow_nonce: 0,
+            snow_laid: false,
         }
+    }
+
+    /// What each biome lets fall, for the world thread's snow bursts.
+    pub(crate) fn local_fn(&self) -> fn(Biome) -> Local {
+        self.local
     }
 
     pub(crate) fn set_biome(&mut self, b: Biome) {
@@ -267,6 +299,7 @@ impl Weather {
             }
         }
         let (s, place) = self.target(cal, seed, t);
+        self.cold = s.cold > 0.5;
         let (rain_t, snow_t) = weather::form(&s, place);
         let snap = self.frozen || !self.primed;
         self.primed = true;
@@ -438,6 +471,36 @@ impl Weather {
     pub(crate) fn snow(&self) -> f32 {
         self.snow
     }
+
+    /// The snow bursts due this frame, as `(how hard it snows, whether it is cold enough to lie, burst count)`, or
+    /// `None` when nothing is due. A burst is a few random tries in one chunk near the player (`Cmd::Snowfall`): it
+    /// lays layers while it snows and thaws them in a warm spell. A capture lays its whole fall at once, once.
+    pub(crate) fn snow_bursts(&mut self, dt: f32) -> Option<(f32, bool, u32)> {
+        if !weather_on() || !snow_layers_on() {
+            return None;
+        }
+        if self.frozen {
+            if self.snow < 0.3 || self.snow_laid {
+                return None;
+            }
+            self.snow_laid = true;
+            return Some((self.snow, self.cold, SNOW_CAPTURE_BURSTS));
+        }
+        self.snow_wait -= dt;
+        if self.snow_wait > 0.0 {
+            return None;
+        }
+        // Heavier snow comes more often.
+        self.snow_wait = SNOW_BURST_SECS / (0.4 + self.snow.min(1.0));
+        let laying = self.snow > 0.05;
+        (laying || !self.cold).then_some((self.snow, self.cold, 1))
+    }
+
+    /// A number that differs for each burst, to seed its dice.
+    pub(crate) fn snow_seed(&mut self) -> u64 {
+        self.snow_nonce = self.snow_nonce.wrapping_add(1);
+        self.snow_nonce.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ self.rng
+    }
     pub(crate) fn overcast(&self) -> f32 {
         self.overcast
     }
@@ -463,7 +526,17 @@ impl Weather {
         }
         [
             [self.rain, self.snow, self.overcast, self.wet],
-            [self.rainbow, self.snow_cover, self.flash, self.storm],
+            // The flat settled cover is the old look; the snow layer blocks replace it (`snow_shader_on`).
+            [
+                self.rainbow,
+                if snow_shader_on() {
+                    self.snow_cover
+                } else {
+                    0.0
+                },
+                self.flash,
+                self.storm,
+            ],
             // `wx2`: the last bolt's azimuth and shape seed (0 none), fog bank thickness, puddle level.
             [
                 self.bolt_az,

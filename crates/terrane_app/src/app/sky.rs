@@ -290,6 +290,20 @@ impl App {
             self.wind.set_strength(strength);
         }
         self.weather_fx(dt);
+        // Snow weather lays and thaws layer blocks near the player, a burst at a time.
+        if let Some((snow, cold, n)) = self.weather.snow_bursts(dt) {
+            let eye = self.player.pos;
+            for _ in 0..n {
+                let seed = self.weather.snow_seed();
+                let _ = self.to_world.send(crate::worker::Cmd::Snowfall {
+                    eye: [eye.x, eye.y, eye.z],
+                    snow,
+                    cold,
+                    local: self.weather.local_fn(),
+                    seed,
+                });
+            }
+        }
     }
 
     /// Capture presets for the sky. Each sets the clock before its shot; `+h=<hour>` and `+d=<day of year>`

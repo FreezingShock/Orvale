@@ -218,6 +218,8 @@ pub fn mark_prop_blocks() {
     crate::cactus::register();
     // Shores grow sugarcane from the sugarcane block.
     crate::sugarcane::register();
+    // The snow layers are cut blocks of snow.
+    crate::snow_layers::register();
 }
 
 #[cfg(test)]

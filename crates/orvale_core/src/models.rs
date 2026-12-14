@@ -428,6 +428,8 @@ pub fn register() {
     groups.extend(cactus.iter().map(|g| g.as_slice()));
     let cane = crate::sugarcane::groups();
     groups.extend(cane.iter().map(|g| g.as_slice()));
+    let snow = crate::snow_layers::groups();
+    groups.extend(snow.iter().map(|g| g.as_slice()));
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);

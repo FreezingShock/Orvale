@@ -974,7 +974,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + FLOWER_DEFS.len() // the flowers that are their own block
     + CARPET_DEFS.len() // the wool carpets
     + BONE_DEFS.len() // the bone block
-    + BANNERS.len() * 8; // the banners, last of all
+    + BANNERS.len() * 8 // the banners
+    + SNOW_LAYERS.len(); // the snow layers, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1295,7 +1296,34 @@ const fn build() -> [BlockDef; TOTAL] {
         }
         c += 1;
     }
+    let mut l = 0;
+    while l < SNOW_LAYERS.len() {
+        out[at] = snow_layer_def(l);
+        at += 1;
+        l += 1;
+    }
     out
+}
+
+/// The snow layers (14 Dec 2026), last of all: one to seven eighths of a snow block, in thickness order. Each is cut
+/// from the snow block (`terrane_core::block::mark_span_block`, `snow_layers`), so it wears the snow's art; eight make
+/// the snow block itself. The first is the item.
+pub const SNOW_LAYERS: [&str; 7] = [
+    "snow_layer",
+    "snow_layer_two",
+    "snow_layer_three",
+    "snow_layer_four",
+    "snow_layer_five",
+    "snow_layer_six",
+    "snow_layer_seven",
+];
+
+const fn snow_layer_def(i: usize) -> BlockDef {
+    BlockDef {
+        name: SNOW_LAYERS[i],
+        hardness: Some(0.15),
+        ..base_def("snow")
+    }
 }
 
 /// The bone block, last of all (14 Dec 2026): nine bone meal pressed together. Ridged strands up its sides and rings
@@ -1731,14 +1759,16 @@ mod tests {
             - FLOWER_DEFS.len()
             - CARPET_DEFS.len()
             - BONE_DEFS.len()
-            - BANNERS.len() * 8;
+            - BANNERS.len() * 8
+            - SNOW_LAYERS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
-        assert_eq!(DEFS[DEFS.len() - 1].name, BANNERS[15].1[7]);
+        assert_eq!(DEFS[DEFS.len() - 1].name, SNOW_LAYERS[6]);
+        assert_eq!(DEFS[DEFS.len() - 8].name, BANNERS[15].1[7]);
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
@@ -2257,7 +2287,10 @@ pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             -0.28,
         ));
     }
-    let (mx, mz) = (bx as f32 + BLEND_MOSAIC_AT[0] as f32, bz as f32 + BLEND_MOSAIC_AT[1] as f32);
+    let (mx, mz) = (
+        bx as f32 + BLEND_MOSAIC_AT[0] as f32,
+        bz as f32 + BLEND_MOSAIC_AT[1] as f32,
+    );
     out.push((
         "audit_mosaic_top",
         [mx + 10.0, by as f32 + 14.0, mz + 8.0],

@@ -53,6 +53,10 @@ pub fn family_key(key: &str) -> String {
             return head.to_string();
         }
     }
+    // A snow layer two to seven eighths deep.
+    if key.starts_with("snow_layer_") {
+        return "snow_layer".to_string();
+    }
     match key {
         "anvil_z" => return "anvil".to_string(),
         "furnace_lit" => return "furnace".to_string(),

@@ -279,6 +279,10 @@ pub fn art_block(id: BlockId) -> BlockId {
     if let Some(i) = fence_index(id) {
         return blocks::REGISTRY.id_of(joiner(i).0).unwrap_or(id);
     }
+    // A snow layer is cut from the snow block.
+    if crate::snow_layers::is_layer(id) {
+        return blocks::REGISTRY.id_of("snow").unwrap_or(id);
+    }
     id
 }
 
