@@ -887,6 +887,12 @@ fn ramp_deep() -> bool {
 
 /// is at or over the cell's top.
 fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u32 {
+    water_ramp_with(p, xp, yp, zp, own_top, ramp_deep())
+}
+
+/// `water_ramp`, with `deep` letting corners beside a generated fall slope into its pool. The fall-foot search reads
+/// the deep word: a step is still a fall (spray, mist) though its surface no longer slopes (PC, seed 904, 14 Dec).
+fn water_ramp_with(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32, deep: bool) -> u32 {
     let mut word = 0u32;
     for c in 0..4usize {
         let (dx, dz) = (c & 1, c >> 1);
@@ -914,7 +920,7 @@ fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u
                 // A surface under this cell's bottom is a fall's pool, not a lower reach: the step is a fall with its
                 // own sheet, and sloping down to it bent the surface into a wedge over the drop at a bank corner
                 // (Nate, seed 904 -540 50 286, 14 Dec). TERRANE_RAMP_DEEP=on keeps the old slope.
-                if h < yp as f32 - 0.01 && fall_here && !ramp_deep() {
+                if h < yp as f32 - 0.01 && fall_here && !deep {
                     continue;
                 }
                 low = low.min(h);
@@ -1148,7 +1154,7 @@ fn water_falls(p: &[BlockId]) -> Vec<u32> {
                 if !lower_beside {
                     continue;
                 }
-                let ramp = water_ramp(p, px, yp, pz, crate::block::water_surface(b));
+                let ramp = water_ramp_with(p, px, yp, pz, crate::block::water_surface(b), true);
                 if (0..4).any(|c| (ramp >> (8 * c)) & 255 < 16) {
                     out.push(x as u32 | ((y - 2) as u32) << 6 | (z as u32) << 12 | 2 << 18);
                 }
