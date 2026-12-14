@@ -25,8 +25,13 @@ pub static PLANTS: GroundPlants = GroundPlants;
 /// place has one. A sprite with no entry is drawn but cannot be broken.
 pub fn plant_block(sprite: &str) -> Option<BlockId> {
     let name = match sprite {
-        "grass_tall" | "grass_tall_sparse" | "grass_double" | "fern" | "fern_double"
-        | "fern_maple" | "fern_maple_double" | "bracken" | "reeds" => "tall_grass",
+        "grass_tall" | "grass_tall_sparse" | "reeds" => "tall_grass",
+        "grass_double" => "double_tall_grass",
+        "fern" => "fern",
+        "fern_maple" => "maple_fern",
+        "bracken" => "bracken",
+        "fern_double" => "tall_fern",
+        "fern_maple_double" => "tall_maple_fern",
         "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
             "grass_tuft"
         }
@@ -210,7 +215,11 @@ impl PlantContent for GroundPlants {
             // A model block (a lantern state) is its own sprite, whole: no jitter, no tint.
             sprites().get(model, None, 1)?
         } else {
-            sprites().get(crate::item_look::plant_sprite(block)?, None, 1)?
+            let name = crate::item_look::plant_sprite(block)?;
+            // A placed fern or double grass takes the ground's colour like the wild ones do.
+            let tint = matches!(name, "fern" | "fern_double" | "grass_double")
+                .then(|| placement::plant_tint(c));
+            sprites().get(name, tint, 1)?
         };
         let mut place = if crate::models::sprite_of(block).is_some() {
             terrane_core::fine::Place::IDENTITY

@@ -1734,6 +1734,13 @@ fn place_block_in(
         return Some(hit.block);
     }
     let cell = hit.cell_in_front()?;
+    // A double-tall plant (tall fern, double tall grass) is two blocks high: the cell above must be free.
+    if orvale_core::blocks::def(block)
+        .is_some_and(|d| orvale_core::blocks::DOUBLE_BLOCKS.contains(&d.name))
+        && world.get_block(cell[0], cell[1] + 1, cell[2]) != AIR
+    {
+        return None;
+    }
     // A door is two cells tall: its bottom half goes in front of the face, and a hinge side and facing come from the aim.
     if orvale_core::doors::is_door(block) {
         let at = [0, 1, 2].map(|a| eye[a] + dir[a] * hit.distance);
