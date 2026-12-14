@@ -278,7 +278,7 @@ pub(crate) fn start_world(
     let backlog = Arc::new(AtomicUsize::new(0));
     let world_backlog = backlog.clone();
     let (link, map_thread) = crate::map::start(
-        Some(std::path::PathBuf::from(format!("saves/seed_{seed}/map"))),
+        Some(crate::seed::saves_dir().join(format!("seed_{seed}/map"))),
         crate::map::Palette {
             color: orvale_core::blocks::color,
             water: Block::Water as BlockId,
@@ -404,7 +404,11 @@ fn worker(
     {
         None
     } else {
-        RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
+        RegionStore::open_with(
+            crate::seed::saves_dir().join(format!("seed_{seed}")),
+            orvale_core::ids::BLOCK_IDS,
+        )
+        .ok()
     };
     let budget = memory::budget();
     if budget.low_memory {
@@ -1755,6 +1759,13 @@ fn place_block_in(
         return Some(hit.block);
     }
     let cell = hit.cell_in_front()?;
+    // A double-tall plant (tall fern, double tall grass) is two blocks high: the cell above must be free.
+    if orvale_core::blocks::def(block)
+        .is_some_and(|d| orvale_core::blocks::DOUBLE_BLOCKS.contains(&d.name))
+        && world.get_block(cell[0], cell[1] + 1, cell[2]) != AIR
+    {
+        return None;
+    }
     // A door is two cells tall: its bottom half goes in front of the face, and a hinge side and facing come from the aim.
     if orvale_core::doors::is_door(block) {
         let at = [0, 1, 2].map(|a| eye[a] + dir[a] * hit.distance);

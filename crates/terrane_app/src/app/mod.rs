@@ -435,9 +435,10 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         light: Default::default(),
         rain: Default::default(),
         weather: {
-            let _ = crate::mesher::NEVER_SNOW.set(|b| orvale_core::seasons::weather_local(b).never_snow);
+            let _ = crate::mesher::NEVER_SNOW
+                .set(|b| orvale_core::seasons::weather_local(b).never_snow);
             weather::Weather::new(
-            orvale_core::seasons::climate(),
+                orvale_core::seasons::climate(),
                 orvale_core::seasons::weather_local,
             )
         },
@@ -518,7 +519,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         profile: crate::hud::fresh_profile(),
         pet: Default::default(),
         tables: Default::default(),
-        save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
+        save: orvale_core::save::Saver::new(crate::seed::saves_dir()),
         container_saver: Default::default(),
         furnace_carry: 0.0,
         hearth_next: 0.0,
@@ -1342,10 +1343,7 @@ impl App {
         self.sign_edit = None;
         self.sign_saver.open(false);
         self.banner_saver.open(false);
-        self.waypoints = orvale_core::save::waypoints::read(
-            std::path::Path::new(orvale_core::save::SAVES),
-            seed,
-        );
+        self.waypoints = orvale_core::save::waypoints::read(crate::seed::saves_dir(), seed);
         self.refresh_builtin_waypoints();
         // The door lab's banners come painted, so a capture shows the glyphs.
         if std::env::var_os("TERRANE_DOOR_LAB").is_some() {
@@ -1357,19 +1355,12 @@ impl App {
             self.save.open(false);
             return;
         }
-        self.home =
-            orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
-        self.bed_spawn = orvale_core::save::bed_spawn::read(
-            std::path::Path::new(orvale_core::save::SAVES),
-            seed,
-        );
+        self.home = orvale_core::save::home::read(crate::seed::saves_dir(), seed);
+        self.bed_spawn = orvale_core::save::bed_spawn::read(crate::seed::saves_dir(), seed);
         self.refresh_builtin_waypoints();
-        let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
+        let start = orvale_core::save::start(crate::seed::saves_dir(), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
-        let folder = orvale_core::save::store::world_dir(
-            std::path::Path::new(orvale_core::save::SAVES),
-            seed,
-        );
+        let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed);
         match orvale_core::containers::store::read(&folder) {
             Ok(found) => {
                 self.hud.containers = found;
@@ -1550,20 +1541,14 @@ impl App {
 
     /// Writes the chests and furnaces when their contents changed since the last write.
     fn save_banners(&mut self) {
-        let folder = orvale_core::save::store::world_dir(
-            std::path::Path::new(orvale_core::save::SAVES),
-            self.seed,
-        );
+        let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), self.seed);
         if let Err(e) = self.banner_saver.save(&folder, &self.hud.banner_designs) {
             eprintln!("banners not saved: {e}");
         }
     }
 
     fn save_containers(&mut self) {
-        let folder = orvale_core::save::store::world_dir(
-            std::path::Path::new(orvale_core::save::SAVES),
-            self.seed,
-        );
+        let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), self.seed);
         if let Err(e) = self.container_saver.save(&folder, &self.hud.containers) {
             eprintln!("containers not saved: {e}");
         }

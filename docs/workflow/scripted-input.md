@@ -11,7 +11,7 @@ key. Scripted input (`TERRANE_INPUT`) replays timed input inside the app and che
   call), so a run cannot reach the desktop it runs on.
 - Shots and the report go to a folder, `captures/input` by default, or `TERRANE_INPUT_OUT`.
 - A script that uses `/gamemode` needs `cheats = true` in the settings file. On Linux that file is `$XDG_CONFIG_HOME/orvale/settings.txt`, so point `XDG_CONFIG_HOME` at a temp folder with that line rather than editing your own settings.
-- No save is read or written, and a run never writes the player's `settings.txt`, even when a step rebinds a key
+- No save is read or written (a run saves into its own temp folder, `seed::saves_dir`, never `saves/`), and a run never writes the player's `settings.txt`, even when a step rebinds a key
   (7 Dec: a rebind check saved an unbound Walk forward into a real settings file). A run starts a sample player on seed 7, like a capture.
 - It does not run with `TERRANE_CAPTURE` at the same time: the app exits with status 2 if both are set.
 

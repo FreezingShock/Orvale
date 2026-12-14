@@ -972,6 +972,7 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + CACTUS_DEFS.len() // the cactus
     + CANE_DEFS.len() // the sugarcane
     + FLOWER_DEFS.len() // the flowers that are their own block
+    + FERN_DEFS.len() // the ferns and the double-tall plants
     + CARPET_DEFS.len() // the wool carpets
     + BONE_DEFS.len() // the bone block
     + BANNERS.len() * 8 // the banners
@@ -1275,6 +1276,12 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         f += 1;
     }
+    let mut fe = 0;
+    while fe < FERN_DEFS.len() {
+        out[at] = FERN_DEFS[fe];
+        at += 1;
+        fe += 1;
+    }
     let mut k = 0;
     while k < CARPET_DEFS.len() {
         out[at] = CARPET_DEFS[k];
@@ -1377,6 +1384,21 @@ pub const FLOWER_DEFS: [BlockDef; 12] = [
     plant("yarrow", [232, 217, 168]),
     plant("bluebell", [120, 168, 224]),
 ];
+
+/// The ferns and the double-tall plants, each its own block so a picked one is what it looks like (the hover name and
+/// the creative menu read the block's name). Drawn with the sprite named in `item_look::plant_sprite`. The three
+/// tall ones are two blocks high: their prop reaches into the cell above (`DOUBLE_BLOCKS`).
+pub const FERN_DEFS: [BlockDef; 6] = [
+    plant("fern", [100, 140, 64]),
+    plant("maple_fern", [155, 100, 62]),
+    plant("bracken", [201, 106, 48]),
+    plant("tall_fern", [100, 140, 64]),
+    plant("tall_maple_fern", [155, 100, 62]),
+    plant("double_tall_grass", [84, 150, 64]),
+];
+
+/// The plant blocks whose prop stands two blocks high, so the cell above must stay free.
+pub const DOUBLE_BLOCKS: [&str; 3] = ["tall_fern", "tall_maple_fern", "double_tall_grass"];
 
 /// The wool carpets, last of all: a walk-through plant drawn as a flat woven mat in the wool's colour
 /// (`dyes::carpet_sprite`). The sixteen colours of `WOOL_DEFS`, in its order.
@@ -1781,6 +1803,7 @@ mod tests {
             - CACTUS_DEFS.len()
             - CANE_DEFS.len()
             - FLOWER_DEFS.len()
+            - FERN_DEFS.len()
             - CARPET_DEFS.len()
             - BONE_DEFS.len()
             - BANNERS.len() * 8
@@ -1797,7 +1820,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
