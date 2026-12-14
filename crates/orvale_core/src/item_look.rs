@@ -155,6 +155,12 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "clover" => "clover",
         "yarrow" => "yarrow",
         "bluebell" => "bluebell",
+        "fern" => "fern",
+        "maple_fern" => "fern_maple",
+        "bracken" => "bracken",
+        "tall_fern" => "fern_double",
+        "tall_maple_fern" => "fern_maple_double",
+        "double_tall_grass" => "grass_double",
         "wheat" => "wheat",
         "cherry_petals" => "petal_drift_1",
         "cherry_petals_2" => "petal_drift_2",
@@ -198,7 +204,8 @@ fn sprite_pieces(name: &str) -> Vec<Piece> {
     let Some(s) = sprite_table().iter().find(|s| s.name == name) else {
         return Vec::new();
     };
-    voxel_pieces(&s.voxels, s.grid)
+    // A double-tall plant stands two blocks high: its icon shrinks to fit one block, on a grid of its box's side.
+    voxel_pieces(&s.voxels, sprites::side_of(s.name, s.grid))
 }
 
 /// Voxels on a grid as boxes, centred on the origin, the grid filling one block.

@@ -138,6 +138,9 @@ pub fn source(key: &str) -> Option<&'static str> {
         "daisy_white" | "daisy_pink" | "aster" | "poppy_orange" | "heather" | "marigold"
         | "sunflower" | "lavender" | "foxglove" | "clover" | "yarrow" => "Pick it in the meadows",
         "bluebell" => "Pick it in forests and marshes",
+        "fern" | "tall_fern" | "bracken" => "Pick it in forests and pine woods",
+        "maple_fern" | "tall_maple_fern" => "Pick it in Maple Spruce woods",
+        "double_tall_grass" => "Pick it in the meadows",
         "mushroom" => "Pick it in forests",
         "cactus" => "Break a cactus in the desert",
         "sugarcane" => "Break the cane on beaches and riverbanks",
