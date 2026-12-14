@@ -107,6 +107,10 @@ pub fn mining_mods(profile: &Profile) -> MiningMods {
             }
         }
     }
+    // Gear, talismans, companions and enchants add Mining Speed and Breaking Power as stats (percent points).
+    let t = crate::stats::totals(profile);
+    m.mining_speed += t.get(crate::stats::Stat::MiningSpeed) / 100.0;
+    m.breaking_power += t.get(crate::stats::Stat::BreakingPower) / 100.0;
     m
 }
 

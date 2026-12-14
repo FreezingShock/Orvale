@@ -655,7 +655,10 @@ impl App {
         if digging && !self.character.attack.playing() && !self.sword_held() {
             self.attack_press();
         }
-        let events = self.character.attack.update(dt, combat::INPUT_CAP);
+        // Attack Speed (percent) quickens every stroke.
+        let attack_rate =
+            1.0 + orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::AttackSpeed).max(0.0) / 100.0;
+        let events = self.character.attack.update(dt * attack_rate, combat::INPUT_CAP);
         // A stroke's hit window opening is when it lands on a creature. An ability lands its own hits.
         if events.hit_open && self.character.ability.is_none() {
             self.creature_strike();

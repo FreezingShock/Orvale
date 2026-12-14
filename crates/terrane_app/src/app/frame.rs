@@ -1657,7 +1657,10 @@ impl App {
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
-        input.speed = self.character.speed * self.cheat_speed;
+        input.speed = self.character.speed
+            * self.cheat_speed
+            * (orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Speed) / 100.0)
+                .max(0.1);
         input.crisp_stop = self.settings.crisp_stop;
         input.snappy = self.settings.snappy_feel;
         self.player.snappy = self.settings.snappy_feel;
