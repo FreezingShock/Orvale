@@ -724,7 +724,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             let left = cal.season_days - day;
             let (clock, ampm) = crate::seasons::clock(t.hour());
             let mut s: Vec<Slot> = [
-                ("orvale:sapling", "Bloom regrows faster.", "Blossom Fair"),
+                ("oak_sapling", "Bloom regrows faster.", "Blossom Fair"),
                 ("comb", "Long days, calm seas.", "Tide Regatta"),
                 ("log", "The village season.", "Harvest Festival"),
                 ("pearl", "Frost on the ridges.", "Lantern Night"),
@@ -994,7 +994,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
 fn item_sprite(key: &str) -> &'static str {
     match key {
         "plank" => "log",
-        "orvale:stick" => "orvale:sapling",
+        "orvale:stick" => "oak_sapling",
         "glass" => "dust",
         "brick" => "clay",
         "lantern" => "charm",

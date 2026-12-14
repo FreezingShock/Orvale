@@ -1502,7 +1502,7 @@ mod tests {
             "orvale:gem_dust",
             "orvale:oak_log",
             "orvale:sap",
-            "orvale:sapling",
+            "oak_sapling",
             "orvale:stick",
             "orvale:ember",
             "orvale:pearl",
