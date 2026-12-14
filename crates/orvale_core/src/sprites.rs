@@ -1896,6 +1896,16 @@ pub fn world_sway() -> Vec<f32> {
     out
 }
 
+/// Whether each prop in `world_library` is costly enough to drop to half detail sooner (the ferns and the double-tall
+/// plants, a few thousand vertices each; see `terrane_props::PropTraits::heavy`), by prop id.
+pub fn world_heavy() -> Vec<bool> {
+    let heavy =
+        |n: &str| DOUBLE_TALL.contains(&n) || matches!(n, "fern" | "fern_maple" | "bracken");
+    let mut out: Vec<bool> = world_entries().iter().map(|e| heavy(e.name)).collect();
+    out.extend(std::iter::repeat_n(false, crate::sea_props::forms().len()));
+    out
+}
+
 /// Whether each prop in `world_library` takes the season's colours (the biome-tinted grasses and ferns, like the
 /// ground they grow on), by prop id.
 pub fn world_seasonal() -> Vec<bool> {

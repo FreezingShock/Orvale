@@ -17,7 +17,7 @@ pub mod plan;
 
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
-use terrane_core::fine::{mesh_index, Library, Lod, Packed, Place, Prop};
+use terrane_core::fine::{distance_to_box, mesh_index, Library, Lod, Packed, Place, Prop};
 use wgpu::util::DeviceExt;
 
 pub use plan::{Cost, Plan};
@@ -61,6 +61,22 @@ pub struct PropTraits {
     pub sway: f32,
     /// It takes the season's colours, like the ground it grows on.
     pub seasonal: bool,
+    /// A costly prop (many vertices): it drops to its half-detail mesh once its chunk is further than `HEAVY_NEAR`
+    /// blocks, ahead of the chunk's own near/far band. Every instance still draws, only the mesh is thinner.
+    pub heavy: bool,
+}
+
+/// Distance in blocks, to a chunk's box, past which a `heavy` prop draws its half-detail mesh. A chunk the camera
+/// is inside has distance 0, so this is a floor, not an exact radius: plants within it are always at full detail.
+/// `TERRANE_HEAVY_LOD=<blocks>` moves it; 0 draws every heavy prop at half detail, a large value turns the step off.
+fn heavy_near() -> f32 {
+    static V: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        std::env::var("TERRANE_HEAVY_LOD")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(12.0)
+    })
 }
 
 impl PropTraits {
@@ -87,6 +103,8 @@ pub struct PropLayer {
     pending: HashMap<[i32; 3], ([f32; 3], [f32; 3], Vec<Prop>, HashMap<[i32; 3], u16>)>,
     /// Wind sway per library prop id. Empty means every prop is stiff.
     traits: Vec<f32>,
+    /// `PropTraits::heavy` per library prop id.
+    heavy: Vec<bool>,
     globals_bytes: usize,
 }
 
@@ -228,6 +246,7 @@ impl PropLayer {
             chunks: HashMap::new(),
             pending: HashMap::new(),
             traits: Vec::new(),
+            heavy: Vec::new(),
             globals_bytes,
         }
     }
@@ -272,6 +291,7 @@ impl PropLayer {
     /// uploaded keep the old values.
     pub fn set_traits(&mut self, traits: &[PropTraits]) {
         self.traits = traits.iter().map(|t| t.packed()).collect();
+        self.heavy = traits.iter().map(|t| t.heavy).collect();
     }
 
     /// Queues a chunk's props to be uploaded by `pump`, so a burst of chunks does not stall one frame.
@@ -349,8 +369,14 @@ impl PropLayer {
                 (0, &planned.runs)
             };
             pass.set_vertex_buffer(1, chunk.origins.slice(offset..));
+            // Heavy props thin out sooner than the rest of the chunk (see `PropTraits::heavy`).
+            let thin = !far
+                && !self.heavy.is_empty()
+                && distance_to_box(cam, planned.min, planned.max) > heavy_near();
             for run in runs {
-                let s = spans[mesh_index(run.prop, far)];
+                let half =
+                    far || (thin && self.heavy.get(run.prop as usize).copied().unwrap_or(false));
+                let s = spans[mesh_index(run.prop, half)];
                 if s.index_count == 0 {
                     continue;
                 }
