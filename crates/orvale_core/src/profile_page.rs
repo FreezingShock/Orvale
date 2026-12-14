@@ -36,7 +36,7 @@ const MINING: &[Attribute] = &[
     line("Ore Luck", 0.2, true),
 ];
 const FORAGING: &[Attribute] = &[
-    line("Chop Power", 0.05, true),
+    line("Sweep", 0.05, false),
     line("Wood Yield", 0.05, false),
     line("Sapling Luck", 0.05, true),
 ];

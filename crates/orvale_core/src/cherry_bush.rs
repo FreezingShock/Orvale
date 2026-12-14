@@ -483,7 +483,10 @@ mod tests {
             }
         }
         assert!((850..1150).contains(&bone), "bone meal grew {bone} of 3000");
-        assert!((1850..2150).contains(&one) && one + two == 3000, "fertilizer {one} one, {two} two");
+        assert!(
+            (1850..2150).contains(&one) && one + two == 3000,
+            "fertilizer {one} one, {two} two"
+        );
         assert!((0..50).all(|n| feed(RIPE - 1, [1, 1, 1], 7, n, false).0 == RIPE));
         assert_eq!(feed(RIPE, [1, 1, 1], 7, 0, false), (RIPE, 0));
     }

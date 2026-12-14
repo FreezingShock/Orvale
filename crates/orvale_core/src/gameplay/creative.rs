@@ -119,8 +119,14 @@ pub fn is_axis_name(name: &str) -> bool {
     // Growth stages of the wheat and wet farmland are states of one crop and one soil, not items.
     if matches!(
         name,
-        "wheat_sprout" | "wheat_seedling" | "wheat_shoot" | "wheat_stalk" | "wheat_joint"
-            | "wheat_boot" | "wheat_flower" | "wet_tilled_dirt"
+        "wheat_sprout"
+            | "wheat_seedling"
+            | "wheat_shoot"
+            | "wheat_stalk"
+            | "wheat_joint"
+            | "wheat_boot"
+            | "wheat_flower"
+            | "wet_tilled_dirt"
     ) {
         return true;
     }
@@ -576,16 +582,26 @@ mod order_tests {
             .collect()
     }
     fn pos(v: &[String], n: &str) -> usize {
-        v.iter().position(|x| x == n).unwrap_or_else(|| panic!("{n} missing"))
+        v.iter()
+            .position(|x| x == n)
+            .unwrap_or_else(|| panic!("{n} missing"))
     }
 
     #[test]
     fn food_is_food_and_special_is_gone() {
         let food = names(Category::Food);
-        for n in ["wheat", "raw_cod", "cooked_cod", "raw_venison", "wheat_seeds"] {
+        for n in [
+            "wheat",
+            "raw_cod",
+            "cooked_cod",
+            "raw_venison",
+            "wheat_seeds",
+        ] {
             assert!(food.contains(&n.to_string()), "{n}");
         }
-        assert!(!names(Category::Materials).iter().any(|n| n.starts_with("raw_")));
+        assert!(!names(Category::Materials)
+            .iter()
+            .any(|n| n.starts_with("raw_")));
         assert!(names(Category::Materials).contains(&"ember".to_string()));
         assert!(pos(&food, "raw_cod") + 1 == pos(&food, "cooked_cod"));
     }
@@ -599,7 +615,10 @@ mod order_tests {
         assert!(pos(&tools, "pink_tipped_arrow") == bow + 17);
         let decor = names(Category::Decor);
         assert!(pos(&decor, "white_bed") < pos(&decor, "pink_bed"));
-        assert!(pos(&decor, "pink_bed") < pos(&decor, "white_banner") || pos(&decor, "pink_carpet") < pos(&decor, "white_bed"));
+        assert!(
+            pos(&decor, "pink_bed") < pos(&decor, "white_banner")
+                || pos(&decor, "pink_carpet") < pos(&decor, "white_bed")
+        );
     }
 
     #[test]
@@ -612,6 +631,8 @@ mod order_tests {
         let a = names(Category::Armor);
         assert_eq!(a.len(), 36);
         assert_eq!(pos(&a, "slate_boots"), pos(&a, "slate_helmet") + 3);
-        assert!(!names(Category::Equipment).iter().any(|n| n.ends_with("_helmet")));
+        assert!(!names(Category::Equipment)
+            .iter()
+            .any(|n| n.ends_with("_helmet")));
     }
 }

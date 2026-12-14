@@ -70,7 +70,7 @@ fn buff(key: &'static str, amount: u32) -> Buff {
         "ore_luck" => ("Ore Luck", "treasure_chance", None),
         "health" => ("Health", "spark", Some(Stat::Health)),
         "intelligence" => ("Intelligence", "spark", Some(Stat::Intelligence)),
-        "chop_power" => ("Chop Power", "spark", Some(Stat::ChopPower)),
+        "chop_power" => ("Sweep", "spark", Some(Stat::ChopPower)),
         "wood_yield" => ("Wood Yield", "spark", Some(Stat::ForagingFortune)),
         "sapling_luck" => ("Sapling Luck", "spark", Some(Stat::ForagingFortune)),
         "crop_yield" => ("Crop Yield", "spark", Some(Stat::FarmingFortune)),

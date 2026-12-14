@@ -534,7 +534,16 @@ impl App {
         }
         let (eye, dir) = self.aim();
         let expect = self.aimed.map(|a| a.block);
-        let _ = self.to_world.send(Cmd::Break { eye, dir, expect });
+        let held = orvale_core::breaking::held(
+            self.profile.hotbar.selected_stack(&self.profile.inventory),
+        );
+        let sweep = orvale_core::breaking::sweep(&orvale_core::stats::totals(&self.profile), held);
+        let _ = self.to_world.send(Cmd::Break {
+            eye,
+            dir,
+            expect,
+            sweep,
+        });
     }
 
     /// Creative pick-block (middle click by default): the aimed block goes into the hand, as Minecraft does it. Only

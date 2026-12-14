@@ -103,6 +103,8 @@ pub(crate) enum Cmd {
         eye: [f32; 3],
         dir: [f32; 3],
         expect: Option<[i32; 3]>,
+        /// The player's Sweep: a broken log takes up to this many connected logs of its tree with it.
+        sweep: f32,
     },
     /// Place a block on the face the eye's ray meets. `block` is the block id to put down. `slot` is the bag slot
     /// to take one unit from once the block is down (survival); `None` builds without using up a stack.
@@ -824,7 +826,12 @@ fn worker(
                         aim_moved = true;
                     }
                 }
-                Cmd::Break { eye, dir, expect } => {
+                Cmd::Break {
+                    eye,
+                    dir,
+                    expect,
+                    sweep,
+                } => {
                     if let Some((block, cell)) =
                         break_block(&mut world, &mut sent, eye, dir, expect, reach)
                     {
@@ -833,6 +840,15 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Broke(block, cell));
+                        // Sweep: the logs touching a broken log come down with it, up to the player's Sweep.
+                        let log = terrane_core::block::is_tree(block)
+                            && !terrane_core::block::is_leaf(block);
+                        for at in
+                            sweep_logs(&mut world, &mut sent, cell, if log { sweep } else { 1.0 })
+                        {
+                            fluid.touch(at);
+                            let _ = tx.send(Msg::Broke(block, at));
+                        }
                         // What leaned on the broken block falls with it, and drops like a break of its own.
                         for (fell, at) in drop_unsupported(&mut world, &mut sent, cell) {
                             fluid.touch(at);
@@ -1662,6 +1678,56 @@ fn break_block(
     // A model block (a lantern in any state) breaks as its base item, whichever state it was in. A log lying along an
     // axis breaks as the upright log it is a copy of.
     Some((model::base(terrane_core::block::unvariant(was)), hit.block))
+}
+
+/// Sweep: after a log at `cell` broke, breaks more connected logs (the nearest first, any of the 26 neighbours so a
+/// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
+/// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
+fn sweep_logs(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cell: [i32; 3],
+    sweep: f32,
+) -> Vec<[i32; 3]> {
+    // A cheap hash of the cell stands in for a roll, so the same chop gives the same count.
+    let h = (cell[0] as u32).wrapping_mul(73856093)
+        ^ (cell[1] as u32).wrapping_mul(19349663)
+        ^ (cell[2] as u32).wrapping_mul(83492791);
+    let roll = (h >> 8 & 0xffff) as f32 / 65536.0;
+    let extra = orvale_core::stats::logs_broken(sweep, roll).saturating_sub(1) as usize;
+    let mut out = Vec::new();
+    if extra == 0 {
+        return out;
+    }
+    let is_log = |b: BlockId| {
+        let b = terrane_core::block::unvariant(b);
+        terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
+    };
+    // The block just broken is air now, so a log is what its neighbours were. Breadth first, at most 64 cells seen.
+    let mut seen = vec![cell];
+    let mut next = 0;
+    while next < seen.len() && out.len() < extra && seen.len() < 64 {
+        let at = seen[next];
+        next += 1;
+        for dy in [0, 1, -1] {
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let n = [at[0] + dx, at[1] + dy, at[2] + dz];
+                    if seen.contains(&n) || out.len() >= extra {
+                        continue;
+                    }
+                    seen.push(n);
+                    let was = world.get_block(n[0], n[1], n[2]);
+                    if is_log(was) {
+                        world.set_block(n[0], n[1], n[2], AIR);
+                        remesh(sent, n);
+                        out.push(n);
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The model blocks (lanterns) that leaned on the block just broken at `cell`: each is removed, and returned as its

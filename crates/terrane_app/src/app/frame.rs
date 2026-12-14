@@ -1454,6 +1454,7 @@ impl App {
                             eye,
                             dir,
                             expect: None,
+                            sweep: 1.0,
                         });
                     }
                     "edit_place_grass" if mode.can_place() => {

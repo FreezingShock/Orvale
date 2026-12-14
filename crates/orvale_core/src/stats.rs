@@ -183,10 +183,10 @@ pub const REGISTRY: &[Info] = &[
     },
     Info {
         stat: Stat::ChopPower,
-        name: "Chop Power",
+        name: "Sweep",
         group: Group::Foraging,
-        text: "How hard each chop hits a tree.",
-        keep: "Stands in for wiki Sweep (logs per tree). Axes carry it.",
+        text: "Logs broken at once from a tree. You start at 1; axes add more.",
+        keep: "Wiki Sweep. Was Chop Power. Total 1 = one log; extra logs come from axes (`sweep_of_tier`).",
     },
     Info {
         stat: Stat::ForagingFortune,
@@ -363,6 +363,7 @@ impl Stat {
         match self {
             Stat::Intelligence => 100.0,
             Stat::Respiration => 30.0,
+            Stat::ChopPower => 1.0,
             _ => self.body().map_or(0.0, Attribute::base),
         }
     }
@@ -693,7 +694,7 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
             let scale = 5.0 * f32::from(def.tier.max(1));
             match class {
                 Tool::Pick => vec![(Stat::MiningSpeed, scale), (Stat::BreakingPower, scale)],
-                Tool::Axe => vec![(Stat::ChopPower, scale)],
+                Tool::Axe => vec![(Stat::ChopPower, sweep_of_tier(def.tier))],
                 Tool::Shovel => vec![(Stat::MiningSpeed, scale)],
                 Tool::Hoe => vec![(Stat::FarmingFortune, scale)],
                 Tool::Hand => Vec::new(),
@@ -713,6 +714,35 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
         Layer::Companion => crate::gameplay::companion::of(def.key).map_or(Vec::new(), |c| {
             c.stats.iter().map(|&(s, a, _)| (s, a)).collect()
         }),
+    }
+}
+
+/// The Sweep an axe of this tier adds: +1 at the low tiers, then 1.5 and 2 and more. A whole player total of 1 breaks
+/// one log; the fraction of a total is the chance of one more log (`logs_broken`).
+pub fn sweep_of_tier(tier: u8) -> f32 {
+    match tier {
+        0..=2 => 1.0,
+        3 => 1.5,
+        4..=5 => 2.0,
+        _ => 2.5,
+    }
+}
+
+/// How many logs one chop breaks for a Sweep total: the whole part, plus one more with the fraction as its chance.
+/// `roll` is a number in [0, 1) (the caller hashes the cell, so a replay gives the same trees).
+pub fn logs_broken(sweep: f32, roll: f32) -> u32 {
+    let s = sweep.max(1.0);
+    let whole = s.floor();
+    (whole + if roll < s - whole { 1.0 } else { 0.0 }) as u32
+}
+
+/// Sources other than an axe's own line state Sweep in the old Chop Power amounts (talismans +5, enchants +12, and so
+/// on), which would break whole forests. They count a tenth.
+fn sweep_scale(stat: Stat, source: Source) -> f32 {
+    if stat == Stat::ChopPower && source != Source::Item && source != Source::Base {
+        0.1
+    } else {
+        1.0
     }
 }
 
@@ -1274,17 +1304,17 @@ pub fn totals(profile: &Profile) -> Totals {
         .chain(bestiary_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
-            values[i] += part.value;
+            values[i] += part.value * sweep_scale(part.stat, part.source);
         }
     }
     for (stat, value, _) in crate::gameplay::enchant::profile_stats(profile) {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
-            values[i] += value;
+            values[i] += value * sweep_scale(stat, Source::Enchant);
         }
     }
     for (stat, value) in collection_stats(profile) {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
-            values[i] += value;
+            values[i] += value * sweep_scale(stat, Source::Collections);
         }
     }
     // Set bonuses: each set counts the armour pieces worn from it, and a row applies once enough are worn.
@@ -1351,11 +1381,20 @@ mod tests {
         let t = totals(&p);
         // Four milestones: +5 Health once, and Chop Power +1 and +2.
         assert_eq!(t.get(Stat::Health), h + 5.0);
-        assert_eq!(t.get(Stat::ChopPower), c + 3.0);
+        assert!((t.get(Stat::ChopPower) - (c + 0.3)).abs() < 1e-5);
         let line = breakdown(&p, Stat::ChopPower)
             .into_iter()
             .find(|(s, _)| *s == Source::Collections);
         assert_eq!(line, Some((Source::Collections, 3.0)));
+    }
+
+    #[test]
+    fn a_new_player_breaks_one_log_and_sweep_rounds_by_chance() {
+        assert_eq!(totals(&Profile::default()).get(Stat::ChopPower), 1.0);
+        assert_eq!(logs_broken(1.0, 0.99), 1);
+        assert_eq!(logs_broken(2.5, 0.4), 3);
+        assert_eq!(logs_broken(2.5, 0.6), 2);
+        assert!(sweep_of_tier(1) >= 1.0 && sweep_of_tier(3) > sweep_of_tier(2));
     }
 
     #[test]
