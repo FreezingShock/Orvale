@@ -872,11 +872,14 @@ fn worker(
                         // Sweep: the logs touching a broken log come down with it, up to the player's Sweep.
                         let log = terrane_core::block::is_tree(block)
                             && !terrane_core::block::is_leaf(block);
-                        for at in
-                            sweep_logs(&mut world, &mut sent, cell, if log { sweep } else { 1.0 })
+                        let now = Instant::now();
+                        for (i, at) in sweep_logs(&mut world, cell, if log { sweep } else { 1.0 })
+                            .into_iter()
+                            .enumerate()
                         {
-                            fluid.touch(at);
-                            let _ = tx.send(Msg::Broke(block, at));
+                            // Outward from the hit log, nearest first, a beat apart.
+                            let due = now + Duration::from_millis(SWEEP_BEAT_MS * (i as u64 + 1));
+                            sweep_q.push((due, at, block));
                         }
                         // What leaned on the broken block falls with it, and drops like a break of its own.
                         for (fell, at) in drop_unsupported(&mut world, &mut sent, cell) {
