@@ -147,7 +147,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "sugarcane" => "Break the cane on beaches and riverbanks",
         "orvale:paper" => "Craft it from sugarcane",
         "orvale:leather" => "Cook a hide in a furnace",
-        "wheat" => "Harvest ripe wheat",
+        "orvale:wheat" => "Harvest ripe wheat",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
         k if crafted(k) => "Crafted at the grid",

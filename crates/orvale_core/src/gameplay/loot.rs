@@ -162,11 +162,12 @@ pub fn seeds_for_block(block: BlockId, cell: [i32; 3]) -> Option<(&'static str, 
         let n = crate::cherry_bush::pick(stage, cell, 0);
         return (n > 0).then_some((crate::cherry_bush::CHERRY, n as BlockId));
     }
-    if block != Block::Wheat as BlockId {
-        return None;
+    if block == Block::Wheat as BlockId {
+        let (_, seeds) = crate::crops::harvest(crate::crops::RIPE, cell);
+        return Some((crate::farming::SEEDS, seeds as BlockId));
     }
-    let (_, seeds) = crate::crops::harvest(crate::crops::RIPE, cell);
-    Some((crate::farming::SEEDS, seeds as BlockId))
+    // A crop still growing gives one seed back and no wheat: the harvest waits for the ripe stage.
+    crate::farming::crop_stage(block).map(|_| (crate::farming::SEEDS, 1))
 }
 
 /// The material a broken block drops, or `None` for no drop. `cell` is the block's world cell: leaves drop a
@@ -181,6 +182,13 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     // A cherry bush gives a cherry (a young bush planted again); its fruit comes on top (`seeds_for_block`).
     if crate::cherry_bush::is_bush(block) {
         return Some(crate::cherry_bush::CHERRY);
+    }
+    // Ripe wheat gives the wheat item (its seeds come on top, `seeds_for_block`); a growing stage gives no wheat.
+    if block == Block::Wheat as BlockId {
+        return Some("orvale:wheat");
+    }
+    if crate::farming::crop_stage(block).is_some() {
+        return None;
     }
     // Tilled dirt, dry or wet, drops the dirt it was turned from.
     if crate::farming::is_tilled(block) {
@@ -231,6 +239,21 @@ mod tests {
     }
 
     #[test]
+    fn a_growing_crop_gives_only_a_seed_and_a_ripe_one_wheat_and_seeds() {
+        let cell = [3, 4, 5];
+        for stage in 0..crate::crops::RIPE {
+            let id = crate::farming::crop_id(stage).expect("stage block");
+            assert_eq!(material_for_block(id, cell), None);
+            assert_eq!(seeds_for_block(id, cell), Some((crate::farming::SEEDS, 1)));
+        }
+        assert_eq!(
+            material_for_block(Block::Wheat as BlockId, cell),
+            Some("orvale:wheat")
+        );
+        assert_eq!(fortune_drops(150.0, cell) >= 1, true);
+    }
+
+    #[test]
     fn a_path_drops_a_path_and_never_wheat() {
         assert_eq!(
             material_for_block(Block::Path as BlockId, [1, 2, 3]),
@@ -267,6 +290,9 @@ mod tests {
                     "{} gives a cherry",
                     def.name
                 );
+            } else if let Some(stage) = crate::farming::crop_stage(id) {
+                let want = (stage == crate::crops::RIPE).then_some("orvale:wheat");
+                assert_eq!(drop, want, "{} gives wheat only when ripe", def.name);
             } else if crate::farming::is_tilled(id) {
                 assert_eq!(
                     drop,
@@ -301,6 +327,10 @@ mod tests {
         for id in 1..blocks::DEFS.len() as BlockId {
             let def = blocks::def(id).expect("the table has this id");
             if def.material == Material::Water || def.material == Material::Leaf {
+                continue;
+            }
+            // A crop still growing gives seeds, not a material (`seeds_for_block`).
+            if crate::farming::crop_stage(id).is_some_and(|s| s < crate::crops::RIPE) {
                 continue;
             }
             for x in 0..8 {

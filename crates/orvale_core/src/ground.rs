@@ -52,7 +52,7 @@ pub fn plant_block(sprite: &str) -> Option<BlockId> {
         "stump" | "log_fallen" => "bush",
         "moss_mat" => "moss_carpet",
         "pumpkin" => "bush",
-        "wheat" => "wheat",
+        "wheat" => "wheat_crop",
         "rose" => "rose",
         _ => return None,
     };

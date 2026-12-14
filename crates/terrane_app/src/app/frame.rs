@@ -2645,7 +2645,7 @@ impl App {
         let frozen = self.game.menu_open() || self.capture.is_some() || self.title_showing();
         let senses = Senses {
             player: self.player.body.feet,
-            lure: self.held_material() == Some("wheat"),
+            lure: self.held_material() == Some("orvale:wheat"),
             spawning: self.capture.is_none()
                 && !self.title_showing()
                 && self.mode.mode().can_interact(),

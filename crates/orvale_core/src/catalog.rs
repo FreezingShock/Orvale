@@ -79,9 +79,9 @@ pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
     ),
     (
         "wheat",
-        Kind::Block,
+        Kind::Material,
         Kind::Prop,
-        "the wheat block is the plant the ground draws with the wheat prop (ground.rs)",
+        "the wheat item is a sheaf cut from the wheat prop the field and the steppe grow (the crop block is wheat_crop)",
     ),
     (
         "rose",
@@ -344,7 +344,7 @@ mod tests {
         );
         assert_eq!(
             describe("wheat").as_deref(),
-            Some("orvale:wheat (block), orvale:wheat (prop)")
+            Some("orvale:wheat (material), orvale:wheat (prop)")
         );
         assert_eq!(describe("nothing_here"), None);
     }

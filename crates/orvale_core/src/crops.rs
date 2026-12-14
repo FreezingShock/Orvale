@@ -47,14 +47,14 @@ pub const STAGE_BLOCKS: [&str; 7] = [
 pub fn stage_block(stage: u8) -> Option<&'static str> {
     match stage {
         s if s < RIPE => STAGE_BLOCKS.get(usize::from(s)).copied(),
-        s if s == RIPE => Some("wheat"),
+        s if s == RIPE => Some("wheat_crop"),
         _ => None,
     }
 }
 
 /// The stage a block name stands for, or `None` when it is not a crop block.
 pub fn stage_of_block(name: &str) -> Option<u8> {
-    if name == "wheat" {
+    if name == "wheat_crop" {
         return Some(RIPE);
     }
     STAGE_BLOCKS

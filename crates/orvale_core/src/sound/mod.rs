@@ -914,7 +914,7 @@ mod tests {
         assert_eq!(matter_of(id("thatch")), Some(Matter::Leaf));
         assert_eq!(matter_of(id("glass_pane")), Some(Matter::Glass));
         assert_eq!(matter_of(AIR), None);
-        assert!(brushes(id("tall_grass")) && brushes(id("wheat")) && !brushes(id("pebble")));
+        assert!(brushes(id("tall_grass")) && brushes(id("wheat_crop")) && !brushes(id("pebble")));
         assert!(is_water(id("flowing_water_2")) && !is_water(AIR));
     }
 
