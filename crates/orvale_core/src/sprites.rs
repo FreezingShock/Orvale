@@ -1793,6 +1793,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The cherry bush: one model per stage.
+    .chain(
+        crate::cherry_bush::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
@@ -1947,14 +1958,14 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), all.len());
         // 275 before the beds (the chest adds eight), then 16 colours x 8 shapes of bed (`beds::sprites`). The cherry
-        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9; the 15 stone walls 135 (9 pieces each); the 2 cactus and 2 sugarcane sprites; the bluebell and the 16 carpet mats.
+        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9; the 15 stone walls 135 (9 pieces each); the 2 cactus and 2 sugarcane sprites; the 4 cherry bush stages; the bluebell and the 16 carpet mats.
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
         let trapdoors = crate::blocks::TRAPDOORS.len() * 16; // 16 states a wood (`trapdoors::sprites`)
         let signs = crate::blocks::SIGNS.len() * 8;
         let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
-            277 + 16 + 9 + 9 + 135 + 2 + 2 + 1 + 16 + beds + trapdoors + signs + banners
+            277 + 16 + 9 + 9 + 135 + 2 + 2 + 4 + 1 + 16 + beds + trapdoors + signs + banners
         );
     }
 

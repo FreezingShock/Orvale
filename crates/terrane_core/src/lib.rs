@@ -46,6 +46,7 @@ pub mod registry;
 pub mod rivernet;
 pub mod salt;
 pub mod seabed;
+pub mod shrubs;
 pub mod sky;
 pub mod spring;
 pub mod swing;

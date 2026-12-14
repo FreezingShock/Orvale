@@ -123,6 +123,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:flint" => "Break gravel (about one in four)",
         "orvale:bone_meal" => "Grind bones into meal",
         "orvale:raw_venison" => "Hunt deer",
+        "orvale:cherry" => "Pick cherry bushes in spruce forests",
         "orvale:raw_rabbit" => "Hunt hares",
         "orvale:cooked_venison" | "orvale:cooked_rabbit" => "Cook the raw meat in a furnace",
         "orvale:fishing_rod" => "Craft it from sticks, wool and an iron bar",

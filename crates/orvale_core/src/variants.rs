@@ -61,6 +61,9 @@ pub fn family_key(key: &str) -> String {
         "anvil_z" => return "anvil".to_string(),
         "furnace_lit" => return "furnace".to_string(),
         "wet_tilled_dirt" => return "tilled_dirt".to_string(),
+        "cherry_bush_young" | "cherry_bush_fruit" | "cherry_bush_ripe" => {
+            return "cherry_bush".to_string()
+        }
         _ => {}
     }
     // A log lying along x or z: its upright log, when there is one.

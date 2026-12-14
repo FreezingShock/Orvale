@@ -23,6 +23,8 @@ pub fn item_block(key: &str) -> Option<BlockId> {
 fn placed_as(key: &str) -> Option<BlockId> {
     match key {
         "orvale:oak_log" => blocks::REGISTRY.id_of("trunk"),
+        // A cherry planted is a young cherry bush.
+        crate::cherry_bush::CHERRY => blocks::REGISTRY.id_of(crate::cherry_bush::STAGES[0]),
         _ => None,
     }
 }

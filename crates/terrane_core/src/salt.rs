@@ -166,3 +166,10 @@ pub const REEDS_CELL_X: u64 = 0xC4B1;
 pub const REEDS_CELL_Z: u64 = 0xC4B2;
 pub const REEDS_ROLL: u64 = 0xC4B3;
 pub const REEDS_SHAPE: u64 = 0xC4B4;
+// --- shrubs (14 Dec 2026): scattered patches of fruiting shrubs on a forest floor (`shrubs.rs`) ---
+pub const SHRUB_PATCH: u64 = 0xC4C0;
+pub const SHRUB_PATCH_X: u64 = 0xC4C1;
+pub const SHRUB_PATCH_Z: u64 = 0xC4C2;
+pub const SHRUB_COUNT: u64 = 0xC4C3;
+pub const SHRUB_SPOT: u64 = 0xC4C4;
+pub const SHRUB_STAGE: u64 = 0xC4C5;

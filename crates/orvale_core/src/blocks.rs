@@ -975,7 +975,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + CARPET_DEFS.len() // the wool carpets
     + BONE_DEFS.len() // the bone block
     + BANNERS.len() * 8 // the banners
-    + SNOW_LAYERS.len(); // the snow layers, last of all
+    + SNOW_LAYERS.len() // the snow layers
+    + BUSH_DEFS.len(); // the cherry bush stages, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1302,7 +1303,30 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         l += 1;
     }
+    let mut cb = 0;
+    while cb < BUSH_DEFS.len() {
+        out[at] = BUSH_DEFS[cb];
+        at += 1;
+        cb += 1;
+    }
     out
+}
+
+/// The cherry bush (14 Dec 2026), last of all: four stages, young to double cherries (`cherry_bush`). Models of fine
+/// voxels, walked through, broken by hand at once.
+pub const BUSH_DEFS: [BlockDef; 4] = [
+    bush_def("cherry_bush_young"),
+    bush_def("cherry_bush"),
+    bush_def("cherry_bush_fruit"),
+    bush_def("cherry_bush_ripe"),
+];
+
+const fn bush_def(name: &'static str) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(name, [70, 128, 80], 0.2, Material::Plant)
+    }
 }
 
 /// The snow layers (14 Dec 2026), last of all: one to seven eighths of a snow block, in thickness order. Each is cut
@@ -1760,15 +1784,20 @@ mod tests {
             - CARPET_DEFS.len()
             - BONE_DEFS.len()
             - BANNERS.len() * 8
-            - SNOW_LAYERS.len();
+            - SNOW_LAYERS.len()
+            - BUSH_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
-        assert_eq!(DEFS[DEFS.len() - 1].name, SNOW_LAYERS[6]);
-        assert_eq!(DEFS[DEFS.len() - 8].name, BANNERS[15].1[7]);
+        assert_eq!(DEFS[DEFS.len() - 1 - BUSH_DEFS.len()].name, SNOW_LAYERS[6]);
+        assert_eq!(DEFS[DEFS.len() - 1].name, BUSH_DEFS[3].name);
+        assert_eq!(
+            DEFS[DEFS.len() - 8 - BUSH_DEFS.len()].name,
+            BANNERS[15].1[7]
+        );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
@@ -2287,7 +2316,10 @@ pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             -0.28,
         ));
     }
-    let (mx, mz) = (bx as f32 + BLEND_MOSAIC_AT[0] as f32, bz as f32 + BLEND_MOSAIC_AT[1] as f32);
+    let (mx, mz) = (
+        bx as f32 + BLEND_MOSAIC_AT[0] as f32,
+        bz as f32 + BLEND_MOSAIC_AT[1] as f32,
+    );
     out.push((
         "audit_mosaic_top",
         [mx + 10.0, by as f32 + 14.0, mz + 8.0],
