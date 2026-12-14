@@ -99,7 +99,9 @@ fn tab_blurb(tab: Option<Category>) -> &'static str {
         Some(Category::Decor) => "Flowers, plants and fittings.",
         Some(Category::Tools) => "Swords, bows, arrows, digging tools and buckets.",
         Some(Category::Armor) => "Helmets, chestplates, leggings and boots.",
-        Some(Category::Equipment) => "Necklaces, cloaks, belts, gloves, talismans, companions and books.",
+        Some(Category::Equipment) => {
+            "Necklaces, cloaks, belts, gloves, talismans, companions and books."
+        }
         Some(Category::Food) => "Crops, meat and fish.",
         Some(Category::Materials) => "Ingots, gems, dyes and drops for crafting.",
     }
