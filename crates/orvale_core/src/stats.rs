@@ -731,15 +731,13 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
     }
 }
 
-/// The Sweep an axe of this tier adds: +1 at the low tiers, then 1.5 and 2 and more. A whole player total of 1 breaks
-/// one log; the fraction of a total is the chance of one more log (`logs_broken`).
+/// The Sweep an axe of this tier adds. Each tier gives more than the one before it, by 1, 1, 1.5, 1.5, 2, 2...:
+/// wood +1, stone +2, iron +3.5, then 5, 7, 9 (and +2 more for every tier past that).
 pub fn sweep_of_tier(tier: u8) -> f32 {
-    match tier {
-        0..=2 => 1.0,
-        3 => 1.5,
-        4..=5 => 2.0,
-        _ => 2.5,
-    }
+    const STEP: [f32; 6] = [1.0, 1.0, 1.5, 1.5, 2.0, 2.0];
+    (0..usize::from(tier))
+        .map(|i| STEP.get(i).copied().unwrap_or(2.0))
+        .sum()
 }
 
 /// How many logs one chop breaks for a Sweep total: the whole part, plus one more with the fraction as its chance.
@@ -1408,7 +1406,10 @@ mod tests {
         assert_eq!(logs_broken(1.0, 0.99), 1);
         assert_eq!(logs_broken(2.5, 0.4), 3);
         assert_eq!(logs_broken(2.5, 0.6), 2);
-        assert!(sweep_of_tier(1) >= 1.0 && sweep_of_tier(3) > sweep_of_tier(2));
+        assert_eq!(sweep_of_tier(1), 1.0);
+        assert_eq!(sweep_of_tier(2), 2.0);
+        assert_eq!(sweep_of_tier(3), 3.5);
+        assert!(sweep_of_tier(6) > sweep_of_tier(5));
     }
 
     #[test]

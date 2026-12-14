@@ -647,6 +647,8 @@ fn worker(
                                               // Cells held back from the mesh while a swing plays, and when each shows again (just before the swing ends, so the
                                               // fresh mesh is there as it rests).
     let mut held: Vec<(Instant, [i32; 3])> = Vec::new();
+    // Sweep: logs still to come down, each with its due time and the drop it gives.
+    let mut sweep_q: Vec<(Instant, [i32; 3], BlockId)> = Vec::new();
     loop {
         let first = if queue.is_empty()
             && !dirty
@@ -654,6 +656,7 @@ fn worker(
             && fluid.in_wave() == 0
             && wet_jobs.is_empty()
             && held.is_empty()
+            && sweep_q.is_empty()
         {
             // Between two waves of flowing water, wake for the next one.
             let wait = if fluid.pending() > 0 {
@@ -670,7 +673,9 @@ fn worker(
             }
         } else {
             // Wetness is animated: a tile due in a few tens of milliseconds must not wait for the 100 ms receive.
-            if queue.is_empty() && inflight.is_none() && (!wet_jobs.is_empty() || !held.is_empty())
+            if queue.is_empty()
+                && inflight.is_none()
+                && (!wet_jobs.is_empty() || !held.is_empty() || !sweep_q.is_empty())
             {
                 std::thread::sleep(Duration::from_millis(4));
             }
@@ -724,6 +729,30 @@ fn worker(
                 held.retain(|(at, _)| *at > now);
                 orvale_core::door_edits::release(&mut |c| remesh(&mut sent, c), &due);
                 dirty = true;
+            }
+        }
+        // Swept logs whose beat has come fall now: each is broken as a log of its own (a drop, a sound, debris).
+        if !sweep_q.is_empty() {
+            let now = Instant::now();
+            let due: Vec<_> = sweep_q
+                .iter()
+                .filter(|(at, _, _)| *at <= now)
+                .copied()
+                .collect();
+            sweep_q.retain(|(at, _, _)| *at > now);
+            for (_, at, block) in due {
+                let was = world.get_block(at[0], at[1], at[2]);
+                let log = terrane_core::block::is_tree(terrane_core::block::unvariant(was))
+                    && !terrane_core::block::is_leaf(was);
+                if !log {
+                    continue;
+                }
+                world.set_block(at[0], at[1], at[2], AIR);
+                remesh(&mut sent, at);
+                fluid.touch(at);
+                dirty = true;
+                aim_moved = true;
+                let _ = tx.send(Msg::Broke(block, at));
             }
         }
         // Tilled cells whose wetness is due now turn over, one at a time (see `schedule_wetness`).
@@ -1680,15 +1709,13 @@ fn break_block(
     Some((model::base(terrane_core::block::unvariant(was)), hit.block))
 }
 
-/// Sweep: after a log at `cell` broke, breaks more connected logs (the nearest first, any of the 26 neighbours so a
+/// Milliseconds between one swept log and the next.
+const SWEEP_BEAT_MS: u64 = 70;
+
+/// Sweep: after a log at `cell` broke, picks more connected logs (they come down one by one, `sweep_q`) (the nearest first, any of the 26 neighbours so a
 /// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
 /// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
-fn sweep_logs(
-    world: &mut World,
-    sent: &mut HashSet<ChunkPos>,
-    cell: [i32; 3],
-    sweep: f32,
-) -> Vec<[i32; 3]> {
+fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
     // A cheap hash of the cell stands in for a roll, so the same chop gives the same count.
     let h = (cell[0] as u32).wrapping_mul(73856093)
         ^ (cell[1] as u32).wrapping_mul(19349663)
@@ -1703,24 +1730,21 @@ fn sweep_logs(
         let b = terrane_core::block::unvariant(b);
         terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
     };
-    // The block just broken is air now, so a log is what its neighbours were. Breadth first, at most 64 cells seen.
+    // Breadth first through the logs only (the hit cell is air now), so the first ones out are the nearest.
     let mut seen = vec![cell];
     let mut next = 0;
-    while next < seen.len() && out.len() < extra && seen.len() < 64 {
+    while next < seen.len() && out.len() < extra && seen.len() < 256 {
         let at = seen[next];
         next += 1;
         for dy in [0, 1, -1] {
             for dx in -1..=1 {
                 for dz in -1..=1 {
                     let n = [at[0] + dx, at[1] + dy, at[2] + dz];
-                    if seen.contains(&n) || out.len() >= extra {
+                    if out.len() >= extra || seen.contains(&n) {
                         continue;
                     }
-                    seen.push(n);
-                    let was = world.get_block(n[0], n[1], n[2]);
-                    if is_log(was) {
-                        world.set_block(n[0], n[1], n[2], AIR);
-                        remesh(sent, n);
+                    if is_log(world.get_block(n[0], n[1], n[2])) {
+                        seen.push(n);
                         out.push(n);
                     }
                 }
