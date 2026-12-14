@@ -783,7 +783,10 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
     } else {
         12.0 + 6.0 + (per_mob.len() as f32 + 1.0) * tooltip::ROW_H
     };
-    let h = PAD + 30.0 + 8.0 + desc_h + 10.0 + 4.0 + parts_h + mob_h + PAD;
+    // The attribute's maximum is its own row under the description, only for the stats that have one.
+    let cap_text = stats::cap(stat).map(|m| stats::plain_text(stat, m));
+    let extra = if cap_text.is_some() { tooltip::ROW_H } else { 0.0 };
+    let h = PAD + 30.0 + 8.0 + desc_h + 10.0 + 4.0 + parts_h + mob_h + extra + PAD;
     let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(at);
     let origin = tooltip::follow_pos(
         ctx,
@@ -829,6 +832,11 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
 
     // Where the total comes from: each source a stat row in its colour, or a note when nothing feeds it yet.
     let mut y = rect.top() + PAD + 38.0 + desc_h + 10.0;
+    if let Some(c) = cap_text.as_ref() {
+        let col = plate::col(tint, 1.0);
+        tooltip::stat_row(&p, left, y - 4.0, stat.icon(), left + 26.0, "Maximum", plate::col(theme::MUTED, 1.0), &[(c.clone(), col)], right);
+        y += tooltip::ROW_H;
+    }
     tooltip::rule(&p, left, y, inner_w, plate::col(theme::RULE, 1.0));
     y += 4.0;
     if parts.is_empty() {
