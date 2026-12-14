@@ -26,6 +26,7 @@ const PLAZA_FILLED_CHUNKS: usize = 8;
 const PREFETCH_READY_MSGS: usize = 64;
 const PREFETCH_MAX_WAIT: Duration = Duration::from_millis(2500);
 mod frame;
+mod gateway;
 mod hand;
 mod input;
 mod notify;
@@ -234,6 +235,8 @@ struct App {
     last_hit: Option<([i32; 3], u8)>,
     /// The G quick switcher.
     switcher: switcher::Switcher,
+    /// The gateway wheel and the standing gateway (`gateway.rs`).
+    gateway: gateway::GatewayState,
     /// Dropped items and the Pack's open state (see `hud`).
     hud: crate::hud::Hud,
     /// The player's health and its timers (`orvale_core::health`).
@@ -507,6 +510,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         crack_preview: None,
         last_hit: None,
         switcher: switcher::Switcher::default(),
+        gateway: gateway::GatewayState::default(),
         hud: Default::default(),
         vitals: Default::default(),
         creatures: orvale_core::creatures::Creatures::new(0),

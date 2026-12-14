@@ -19,7 +19,7 @@ impl App {
     }
 
     /// `notify_at` with a chosen tone (a level-up in its title's colour).
-    fn notify_tone(
+    pub(super) fn notify_tone(
         &mut self,
         kind: Kind,
         tone: terrane_core::toast::Tone,
