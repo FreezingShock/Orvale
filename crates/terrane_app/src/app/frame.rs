@@ -508,6 +508,15 @@ impl App {
                     if self.bed_spawn.is_some_and(|b| b.holds(cell)) {
                         self.save_news.push(Msg::Broke(block, cell));
                     }
+                    // Every break rolls fresh: the crop-drop and Fortune rolls read a cell salted with this number.
+                    let nonce = (self.started.elapsed().as_nanos() as u32)
+                        ^ self
+                            .hud
+                            .break_nonce
+                            .rotate_left(7)
+                            .wrapping_add(0x9E37_79B9);
+                    self.hud.break_nonce = nonce;
+                    let rolled = orvale_core::gameplay::loot::salted(cell, nonce);
                     let count = super::character::skill_drop_count(
                         &mut self.buttons,
                         &self.profile.buttons,
@@ -530,14 +539,16 @@ impl App {
                     });
                     let count = count
                         + fortune.map_or(0, |f| {
-                            orvale_core::gameplay::loot::fortune_extra(block, cell, f)
+                            orvale_core::gameplay::loot::fortune_extra(block, rolled, f)
                         });
                     // Collections count what the break gives, the same drops the world spawns.
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
                     {
-                        let n = orvale_core::gameplay::loot::main_drop_count(block, cell, count);
-                        tiers.push((key, self.profile.collections.record(key, n)));
+                        let n = orvale_core::gameplay::loot::main_drop_count(block, rolled, count);
+                        if n > 0 {
+                            tiers.push((key, self.profile.collections.record(key, n)));
+                        }
                     }
                     if let Some(key) =
                         orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
@@ -546,7 +557,7 @@ impl App {
                     }
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
                     if let Some((key, n)) =
-                        orvale_core::gameplay::loot::seeds_for_block(block, cell, count)
+                        orvale_core::gameplay::loot::seeds_for_block(block, rolled, count)
                     {
                         tiers.push((key, self.profile.collections.record(key, u32::from(n))));
                     }

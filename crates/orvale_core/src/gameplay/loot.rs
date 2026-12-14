@@ -154,6 +154,16 @@ pub fn fortune_extra(block: BlockId, cell: [i32; 3], fortune: f32) -> u32 {
     fortune_drops(fortune, cell).saturating_sub(1)
 }
 
+/// The cell a break's random rolls read: the broken cell mixed with a number fresh to that break, so the same plant
+/// rolls differently every time (Nate, 14 Dec 2026: drop rolls are fresh per break, like Sweep).
+pub fn salted(cell: [i32; 3], nonce: u32) -> [i32; 3] {
+    [
+        cell[0].wrapping_add(nonce as i32),
+        cell[1],
+        cell[2].wrapping_add((nonce >> 16) as i32),
+    ]
+}
+
 /// The wheat and seeds one set of a broken crop gives, by its growth stage (`crops::STAGE_DROPS`). `None` for any
 /// block that is not a crop.
 pub fn crop_drops(block: BlockId, cell: [i32; 3]) -> Option<(u8, u8)> {
@@ -215,8 +225,9 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
         return Some(crate::cherry_bush::CHERRY);
     }
     // Ripe wheat gives the wheat item (its seeds come on top, `seeds_for_block`); a growing stage gives no wheat.
-    if let Some((wheat, _)) = crop_drops(block, cell) {
-        return (wheat > 0).then_some("orvale:wheat");
+    // A crop names wheat; how many come (maybe none at an early stage) is `main_drop_count`'s roll.
+    if crate::farming::crop_stage(block).is_some() {
+        return Some("orvale:wheat");
     }
     // Tilled dirt, dry or wet, drops the dirt it was turned from.
     if crate::farming::is_tilled(block) {
@@ -270,7 +281,8 @@ mod tests {
             let id = crate::farming::crop_id(stage).expect("stage block");
             let (wheat, seeds) = crop_drops(id, cell).unwrap();
             assert!(seeds >= 1, "stage {stage} gives seeds");
-            assert_eq!(material_for_block(id, cell).is_some(), wheat > 0);
+            assert_eq!(material_for_block(id, cell), Some("orvale:wheat"));
+            let _ = wheat;
         }
         assert_eq!(
             material_for_block(Block::Wheat as BlockId, cell),

@@ -307,6 +307,8 @@ pub struct Hud {
     /// What the book asked for in the last Pack frame (Options, Close). The app takes it once per frame.
     pub book_act: Option<crate::game::BookAct>,
     pub drops: Vec<Drop>,
+    /// Fresh per break: salts the crop-drop rolls so the same plant gives different drops each time.
+    pub break_nonce: u32,
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
     /// Where the Pack's head-look points, from -1 to 1 on each axis, or `None` when the pointer is off the window.
@@ -966,12 +968,15 @@ impl Hud {
             };
             floor_from(x, start, z, &solid)
         };
-        if let Some(key) = loot::material_for_block(block, cell) {
+        let rolled = loot::salted(cell, self.break_nonce);
+        let n = if loot::crop_drops(block, cell).is_some() {
+            loot::main_drop_count(block, rolled, count)
+        } else {
+            count.max(1)
+        };
+        if let Some(key) = loot::material_for_block(block, cell).filter(|_| n > 0) {
             self.spawn_from(
-                Stack::Material {
-                    key,
-                    count: loot::main_drop_count(block, cell, count).max(1),
-                },
+                Stack::Material { key, count: n },
                 ground,
                 (ground + off).with_y(floor_at(off)),
                 now,
@@ -986,7 +991,7 @@ impl Hud {
             );
         }
         // Ripe wheat's seeds scatter the other way from its wheat.
-        if let Some((key, n)) = loot::seeds_for_block(block, cell, count) {
+        if let Some((key, n)) = loot::seeds_for_block(block, rolled, count) {
             self.spawn_from(
                 Stack::Material {
                     key,
