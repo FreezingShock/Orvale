@@ -321,7 +321,7 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     };
     vec![
         look("farm_lab_rows", [6.5, 3.5, -3.0], [-3.5, 0.0, 0.0]),
-        look("farm_lab_channel", [2.5, 1.8, -3.5], [-3.5, 0.0, 0.0]),
+        look("farm_lab_channel", [0.5, 1.8, -0.5], [-3.5, 0.0, 0.0]),
         // The stage row at z = 3, seen from its front edge so all eight crops fit the frame.
         look("farm_lab_stages", [-2.0, 3.2, -4.5], [-2.0, 1.0, 3.0]),
         // Close views of the stage row, four crops each: stages 0 to 3, then 4 to 7 (ripe).
