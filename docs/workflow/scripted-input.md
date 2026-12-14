@@ -82,6 +82,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect count_min <item> <n>` | The bag holds at least n of the item (for results that depend on game time, like smelting). |
 | `expect pack\|chat\|menu\|map open\|closed` | The state of that panel (`map` is the fullscreen world map). |
 | `expect kills <creature> <n>` | At least n kills of that creature (`zombie`, `sheep`) are on record in the Bestiary. |
+| `expect bag talismans\|companions <n>` | The Talismans bag or the Companions pen holds exactly n pieces, with no book page open. |
 | `expect pouch <n>` | The pouch on the open Hearthbook page (Talismans bag or Companions pen) holds exactly n pieces. |
 | `expect side <item\|none>` | The companion at your side (picked in the Companions pen) is `<item>`. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
@@ -133,6 +134,7 @@ before, and each checks what it can:
 | `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
 | `sword_abilities.input` | Sword abilities: Wildstep dashes, Arclight Cleave casts, Frostfall is refused for low mana | Five checks: moved at least 4 blocks, then mana after each cast in its band (Survival, mana starts full). Shots abil_*. |
 | `talisman_pouch.input` | Talismans pouch: shift-click a talisman in from the hotbar, drag one in, shift-click one out | Eight checks on the pouch count and the hotbar cells. Shots of the flight, the carry over the pouch and the sorted landing. |
+| `quick_equip.input` | Right-click equip: talisman into the bag, swap within a family, refusal of a lower rank, a companion to your side | Eight checks on the bag counts and the hand. Shots of each toast. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots
 of a run on Linux, so they hold for that size. For another `TERRANE_CAPTURE_SIZE`-style size, or after a

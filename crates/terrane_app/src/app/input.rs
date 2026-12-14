@@ -611,6 +611,12 @@ impl App {
                 }
             }
         }
+        // A talisman or companion in hand goes into its bag (not over a door or a bed, which keep their click).
+        if !self.aimed.is_some_and(|a| a.swings || a.rests) && self.quick_equip() {
+            self.character.hand.strike();
+            self.player.act_strike = true;
+            return;
+        }
         if !self.mode.mode().can_place() {
             return;
         }

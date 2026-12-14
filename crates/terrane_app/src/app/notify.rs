@@ -34,6 +34,79 @@ impl App {
         }
     }
 
+    /// Right-click with a talisman or companion in the selected hotbar slot: it goes into its bag, and a toast says
+    /// so with what it adds, or why it did not (`orvale_core::gameplay::quick_equip`). True when the click was
+    /// used, equipped or refused; false when the hand holds something else.
+    pub(super) fn quick_equip(&mut self) -> bool {
+        use orvale_core::gameplay::quick_equip::{quick_equip, Refusal};
+        let slot = self.profile.hotbar.selected();
+        let keep_hand = !self.mode.mode().stocks_blocks();
+        let Some(answer) = quick_equip(&mut self.profile, slot, keep_hand) else {
+            return false;
+        };
+        let now = self.wave_clock();
+        match answer {
+            Ok(done) => {
+                self.hud.cues.push(orvale_core::sound::Event::Equip);
+                // A swap says where the old piece went in the chat, so the toast stays short.
+                let detail = done.replaced.map(|old| {
+                    format!("{} replaced {old}, which is back in your hand.", done.name)
+                });
+                let text = done.name.to_string();
+                let chips = done
+                    .deltas
+                    .iter()
+                    .take(4)
+                    .map(|&(stat, diff)| terrane_core::toast::Chip {
+                        icon: orvale_core::stats::ICONS
+                            .iter()
+                            .find(|(s, _)| *s == stat)
+                            .map(|(_, code)| code.to_string())
+                            .unwrap_or_default(),
+                        icon_rgb: orvale_core::stats::colour(stat),
+                        text: orvale_core::stats::amount_text(stat, diff),
+                        text_rgb: if diff >= 0.0 {
+                            orvale_core::chat_palette::Chat::Green.rgb()
+                        } else {
+                            orvale_core::chat_palette::Chat::Red.rgb()
+                        },
+                    })
+                    .collect();
+                self.toasts.push_chips(
+                    Kind::Equipped.tag(),
+                    &text,
+                    Kind::Equipped.tone(),
+                    detail.is_some(),
+                    chips,
+                    now,
+                );
+                if let Some(detail) = detail {
+                    self.chat.log.push(ChatKind::System, &detail, now);
+                }
+            }
+            Err(no) => {
+                let text = match no {
+                    Refusal::Full {
+                        is_companion: false,
+                    } => "The Talismans bag is full".to_string(),
+                    Refusal::Full { is_companion: true } => {
+                        "The Companions pen is full".to_string()
+                    }
+                    Refusal::Duplicate { name } => format!("{name} is already equipped"),
+                    Refusal::Outranked { name, by } => format!("{by} outranks {name}"),
+                };
+                self.toasts.push(
+                    Kind::EquipRefused.tag(),
+                    &text,
+                    Kind::EquipRefused.tone(),
+                    false,
+                    now,
+                );
+            }
+        }
+        true
+    }
+
     /// Notes a first visit to a biome in the player's first-time finds.
     pub(super) fn note_first_biome(&mut self, biome: terrane_core::terrain::Biome) {
         self.profile.hearth.record(
