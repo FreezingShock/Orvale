@@ -220,8 +220,8 @@ fn tones(crop: Crop, stage: u8) -> Tones {
             _ => Tones {
                 foot: [0x5E, 0x86, 0x4C],
                 stalk: [0x94, 0xAC, 0x5C],
-                leaf: [0xA0, 0xA4, 0x5A],
-                leaf_l: [0xD8, 0xC2, 0x76],
+                leaf: [0xA8, 0x92, 0x58],
+                leaf_l: [0xC8, 0xB2, 0x70],
                 ear_d: [0xB0, 0x8E, 0x46],
                 ear: [0xD8, 0xBA, 0x68],
                 ear_l: [0xF0, 0xDA, 0x94],
@@ -270,7 +270,7 @@ fn shape(crop: Crop, stage: u8) -> Shape {
         (Crop::Barley, 5) => sh(14, 15, 4, 16, true),
         (Crop::Barley, 6) => sh(16, 17, 5, 16, true),
         // Ripe barley has no lower rank: its nodding heads hang down into the gaps instead.
-        (Crop::Barley, _) => sh(23, 24, 5, 16, false),
+        (Crop::Barley, _) => sh(23, 24, 7, 16, false),
     }
 }
 
@@ -369,34 +369,59 @@ fn barley_head(
         }
         return;
     }
-    // The neck: one cell up, then one over.
+    // The neck arches over: up one, out one, then out again a cell lower, so the stem curves into the head instead
+    // of snapping sideways.
     m.set(x, top, z, t.stalk);
     m.set(x + d.0, top + 1, z + d.1, t.stalk);
-    // The head hangs from the neck in straight runs of two, each a cell further out, so it falls away from the
-    // stem on a slant and each run merges into a few faces. It is two cells wide: the amber core and a darker row of kernels beside it, a lit kernel
-    // poking out on the far side near the top (the bumpy look of a barley ear).
+    m.set(x + d.0 * 2, top + 1, z + d.1 * 2, t.stalk);
+    // The head hangs from the neck, falling away from the stem on a slant (a cell further out every three). It is a
+    // plump, knobbly ear: the amber core, a shaded row of kernels on one side and lit kernels alternating on the
+    // other, so it reads as rows of grain rather than a stick.
     for k in 0..len {
-        let out = 1 + k / 2;
+        let out = 2 + k / 3;
         let (cx, cy, cz) = (x + d.0 * out, top - k, z + d.1 * out);
         m.set(cx, cy, cz, t.ear);
         if k < len - 1 {
             m.set(cx + f.0, cy, cz + f.1, t.ear_d);
         }
-        if k == 1 {
+        if k % 2 == 1 {
             m.set(cx - f.0, cy, cz - f.1, t.ear_l);
         }
+        // The ear is thickest in the middle: a kernel bulges out on the far side.
+        if k == len / 2 {
+            m.set(cx + d.0, cy, cz + d.1, t.ear_d);
+        }
     }
-    // Long whiskers sweep up and out from the upper and the lower half of the head, the barley's beard.
-    for a in 1..=2 {
-        m.add(x + d.0 * (1 + a), top - 1 + a, z + d.1 * (1 + a), t.awn);
-        m.add(x + d.0 * (2 + a), top - 3 + a, z + d.1 * (2 + a), t.awn);
+    // The beard: long awns trailing down past the tip and sweeping out from the upper half, three cells each.
+    let tip_out = 2 + (len - 1) / 3;
+    for a in 1..=3 {
+        m.add(
+            x + d.0 * tip_out,
+            top - len + 1 - a,
+            z + d.1 * tip_out,
+            t.awn,
+        );
+        m.add(x + d.0 * (2 + a), top - 1 - a / 2, z + d.1 * (2 + a), t.awn);
+        m.add(
+            x + d.0 * (2 + a) + f.0,
+            top - 3 - a / 2,
+            z + d.1 * (2 + a) + f.1,
+            t.awn,
+        );
     }
 }
 
-/// The way a barley head nods at lattice spot (x, z), turned inward if it would leave the block, so no head is cut.
+/// A dry, withered leaf on a ripe stem: it springs out one cell, then hangs down, the way barley's old leaves droop.
+fn dry_leaf(m: &mut Model, x: i32, z: i32, y: i32, d: (i32, i32), t: Tones) {
+    m.add(x + d.0, y, z + d.1, t.leaf_l);
+    m.add(x + d.0 * 2, y, z + d.1 * 2, t.leaf);
+    m.add(x + d.0 * 2, y - 1, z + d.1 * 2, t.leaf);
+    m.add(x + d.0 * 3, y - 2, z + d.1 * 3, t.leaf);
+}
+
 fn nod(x: i32, z: i32, h: u32) -> (i32, i32) {
     let mut d = DIRS[(h % 4) as usize];
-    let reach = 5;
+    let reach = 6;
     if !(0..GRID as i32).contains(&(x + d.0 * reach))
         || !(0..GRID as i32).contains(&(z + d.1 * reach))
     {
@@ -445,8 +470,13 @@ pub fn model(crop: Crop, stage: u8, v: u8) -> Vec<Voxel> {
                 stalk(&mut m, x, z, top, t);
                 // One leaf on every other stalk: enough to read as a leafy stand, few faces.
                 // Ripe barley's leaves have withered off the stem: its heads carry the look.
-                if n % 2 == 0 && !(crop == Crop::Barley && stage == crate::crops::RIPE) {
+                let ripe_barley = crop == Crop::Barley && stage == crate::crops::RIPE;
+                if n % 2 == 0 && !ripe_barley {
                     leaf(&mut m, x, z, top / 3, d, 3, t);
+                }
+                // Ripe barley keeps a few dry, hanging leaves low on the stem.
+                if ripe_barley && n % 3 == 0 {
+                    dry_leaf(&mut m, x, z, top / 3 + (h % 3) as i32, d, t);
                 }
                 if sh.ear == 0 {
                     m.set(x, top, z, t.leaf_l);
@@ -671,7 +701,7 @@ mod tests {
         );
         for (name, v) in all() {
             let full = terrane_core::fine::mesh_greedy_box(&v, SIDE, GRID).len();
-            assert!(full < 6000, "{name} full {full}");
+            assert!(full < 8000, "{name} full {full}");
         }
     }
 }
