@@ -59,33 +59,33 @@ mouse down left
 mouse up left
 wait 10
 expect creative tab 4
-mouse move 609 142
+mouse move 569 142
 wait 4
-mouse move 609 142
+mouse move 569 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 5
-mouse move 649 142
+mouse move 569 142
 wait 4
-mouse move 649 142
+mouse move 569 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 6
-mouse move 689 142
+mouse move 569 142
 wait 4
-mouse move 689 142
+mouse move 569 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 7
-mouse move 729 142
+mouse move 609 142
 wait 4
-mouse move 729 142
+mouse move 609 142
 wait 3
 mouse down left
 mouse up left

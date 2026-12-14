@@ -23,13 +23,27 @@ wait_ms 6000
 key tap KeyE
 wait 8
 shot eggs_0_menu
-mouse move 649 142
+mouse move 569 142
 wait 4
-mouse move 649 142
+mouse move 569 142
 wait 3
 mouse down left
 mouse up left
-wait 10
+wait 12
+mouse move 569 142
+wait 4
+mouse move 569 142
+wait 3
+mouse down left
+mouse up left
+wait 12
+mouse move 569 142
+wait 4
+mouse move 569 142
+wait 3
+mouse down left
+mouse up left
+wait 12
 mouse move 640 300
 wait 6
 shot eggs_1_tab

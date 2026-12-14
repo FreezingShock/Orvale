@@ -24,9 +24,9 @@ mouse down left
 mouse up left
 wait 10
 shot creative_armour_tab
-mouse move 689 142
+mouse move 609 142
 wait 4
-mouse move 689 142
+mouse move 609 142
 wait 3
 mouse down left
 mouse up left

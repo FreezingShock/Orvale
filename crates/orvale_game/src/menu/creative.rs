@@ -27,6 +27,9 @@ const PAD: f32 = 12.0;
 const TAB: f32 = 36.0;
 const TAB_GAP: f32 = 4.0;
 const SEARCH_GAP: f32 = 10.0;
+/// The tab row shows this many tabs at a time: All and the last tab are pinned, the rest slide through the middle.
+const SLOTS: usize = 6;
+const MID_SLOTS: usize = SLOTS - 2;
 /// The search text's inset from the box's left edge, for the typed text and the hint alike.
 const SEARCH_INSET: f32 = 16.0;
 /// The gap between the tab row and the grid.
@@ -241,18 +244,122 @@ fn pointer(ctx: &Context) -> Option<egui::Pos2> {
 /// switches the grid with a short turn.
 fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, live: bool) {
     let ctx = ui.ctx().clone();
-    let rects: Vec<Rect> = (0..TABS.len())
+    let n = TABS.len();
+    let last = n - 1;
+    let pitch = TAB + TAB_GAP;
+    let left = o.x + PAD;
+    let top = o.y + PAD;
+    // The window: tab 0 (All) and the last tab stay put; the tabs between slide through the middle slots, one step
+    // at a time, so the tab that comes in expands in at one end while the one it pushes out shrinks away at the other.
+    let mid = n - 2;
+    let max_off = mid.saturating_sub(MID_SLOTS);
+    let sel = hud.creative_tab.min(last);
+    let state_id = Id::unique("creative_tab_window");
+    let (mut off, mut seen) = ctx
+        .data(|d| d.get_temp::<(usize, usize)>(state_id))
+        .unwrap_or((0, usize::MAX));
+    let strip = Rect::from_min_size(pos2(left, top), vec2(SLOTS as f32 * pitch - TAB_GAP, TAB));
+    if live {
+        // The wheel over the tab row steps the window.
+        let over = pointer(&ctx).is_some_and(|at| strip.contains(at));
+        let wheel = if over {
+            ctx.input(|i| i.smooth_scroll_delta.y)
+        } else {
+            0.0
+        };
+        if wheel > 0.5 {
+            off = off.saturating_sub(1);
+        } else if wheel < -0.5 {
+            off = (off + 1).min(max_off);
+        }
+    }
+    // A new selection (a click, a key, a script) brings itself into the window, and one more tab beyond it on the
+    // side it came from, so a walk along the row keeps revealing the next tab.
+    if seen != sel {
+        if (1..last).contains(&sel) {
+            let m = sel - 1;
+            if m < off {
+                off = m;
+            } else if m + 1 > off + MID_SLOTS {
+                off = m + 1 - MID_SLOTS;
+            }
+            if m == off && off > 0 {
+                off -= 1;
+            } else if m + 1 == off + MID_SLOTS && off < max_off {
+                off += 1;
+            }
+        }
+        seen = sel;
+    }
+    off = off.min(max_off);
+    ctx.data_mut(|d| d.insert_temp(state_id, (off, seen)));
+    let off_f = ctx.animate_value_with_time(Id::unique("creative_tab_off"), off as f32, motion::BASE);
+    // Each tab's slot (a float while it slides) and how visible it is.
+    let slot_of = |i: usize| -> f32 {
+        if i == 0 {
+            0.0
+        } else if i == last {
+            (SLOTS - 1) as f32
+        } else {
+            i as f32 - off_f
+        }
+    };
+    let fade_of = |i: usize| -> f32 {
+        if i == 0 || i == last {
+            return 1.0;
+        }
+        let s = slot_of(i);
+        let hi = MID_SLOTS as f32;
+        if s < 1.0 {
+            s.clamp(0.0, 1.0)
+        } else if s > hi {
+            (hi + 1.0 - s).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    };
+    let rects: Vec<Rect> = (0..n)
         .map(|i| {
-            let x = o.x + PAD + i as f32 * (TAB + TAB_GAP);
-            Rect::from_min_size(pos2(x, o.y + PAD), vec2(TAB, TAB))
+            // A tab shrinks toward the edge it leaves by, so it reads as folding away, not just fading.
+            let s = slot_of(i);
+            let f = fade_of(i);
+            let w = TAB * (0.35 + 0.65 * f);
+            let x = left + s * pitch + if s < 1.0 { TAB - w } else { 0.0 };
+            Rect::from_min_size(pos2(x, top), vec2(w, TAB))
         })
         .collect();
-    let clicked_tab = if live { tab_click(&ctx, &rects) } else { None };
+    let hit_rects: Vec<Rect> = (0..n)
+        .map(|i| {
+            if fade_of(i) < 0.5 {
+                Rect::NOTHING
+            } else {
+                rects[i]
+            }
+        })
+        .collect();
+    let clicked_tab = if live { tab_click(&ctx, &hit_rects) } else { None };
+    // The middle tabs are clipped to the middle slots so they slide under the pinned two, never over them.
+    let mid_clip = Rect::from_min_max(
+        pos2(left + pitch - TAB_GAP * 0.5, top - 4.0),
+        pos2(left + (MID_SLOTS as f32 + 1.0) * pitch - TAB_GAP * 0.5, top + TAB + 12.0),
+    );
     for (i, tab) in TABS.iter().enumerate() {
-        let (q, rise) = beat_painter(p, cas, i);
+        let f = fade_of(i);
+        if f <= 0.01 {
+            continue;
+        }
+        let (mut q, rise) = beat_painter(p, cas, i.min(SLOTS - 1));
+        if i != 0 && i != last {
+            q = q.with_clip_rect(q.clip_rect().intersect(mid_clip));
+        }
+        q.multiply_opacity(f);
         let r = rects[i];
-        let sense = if live { Sense::click() } else { Sense::hover() };
-        let resp = ui.interact(r, Id::unique(("creative_tab", i)), sense);
+        let sense = if live && f >= 0.5 {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let resp = ui.interact(hit_rects[i], Id::unique(("creative_tab", i)), sense);
         if live && (resp.clicked() || clicked_tab == Some(i)) && hud.creative_tab != i {
             switch_tab(hud, i);
         }
@@ -268,8 +375,10 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
                 theme::STROKE
             },
         );
-        draw_tab_icon(&q, face.center(), *tab, ICON_PX);
-        if resp.hovered() && live {
+        if f > 0.6 {
+            draw_tab_icon(&q, face.center(), *tab, ICON_PX * f);
+        }
+        if resp.hovered() && live && f >= 0.99 {
             // The shared label tip at the pointer, in the tab's own colour, as the item tooltips are drawn.
             let count = creative::shown(*tab, "").len();
             let blurb = format!("&7{}", tab_blurb(*tab));
@@ -290,15 +399,33 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
             }
         }
     }
-    // The gold bar under the selected tab eases to each new tab.
-    let target = rects[hud.creative_tab.min(TABS.len() - 1)].center().x;
+    // A small notch at an end of the window says there are more tabs that way.
+    let (qn, _) = beat_painter(p, cas, 0);
+    let notch = |x: f32, dir: f32| {
+        let c = pos2(x, top + TAB * 0.5);
+        qn.add(egui::Shape::convex_polygon(
+            vec![
+                c + vec2(-2.0 * dir, -4.0),
+                c + vec2(2.0 * dir, 0.0),
+                c + vec2(-2.0 * dir, 4.0),
+            ],
+            colour(theme::GLOW),
+            egui::Stroke::NONE,
+        ));
+    };
+    if off_f > 0.05 {
+        notch(left + pitch - TAB_GAP * 0.5 + 1.0, -1.0);
+    }
+    if off_f < max_off as f32 - 0.05 {
+        notch(left + (MID_SLOTS as f32 + 1.0) * pitch - TAB_GAP * 0.5 - 1.0, 1.0);
+    }
+    // The gold bar under the selected tab eases to each new tab, riding the slide; it hides while that tab is out.
+    let target = rects[sel].center().x;
     let x = ctx.animate_value_with_time(Id::unique("creative_tab_bar"), target, motion::BASE);
-    let (q, rise) = beat_painter(p, cas, hud.creative_tab.min(TABS.len() - 1));
-    q.rect_filled(
-        Rect::from_center_size(pos2(x, o.y + PAD + TAB + 5.0) + rise, vec2(TAB - 12.0, 3.0)),
-        0.0,
-        colour(theme::GLOW),
-    );
+    let (mut q, rise) = beat_painter(p, cas, sel.min(SLOTS - 1));
+    q.multiply_opacity(fade_of(sel));
+    let bar = Rect::from_center_size(pos2(x, o.y + PAD + TAB + 5.0) + rise, vec2(TAB - 12.0, 3.0));
+    q.rect_filled(bar, 0.0, colour(theme::GLOW));
 }
 
 /// The tab a click lands on this frame, if any. egui's own click needs its press and release to pair up on one
@@ -341,7 +468,7 @@ fn switch_tab(hud: &mut Hud, tab: usize) {
 /// The search box beside the tabs, as tall as a tab, with the count of what it shows at its right. Letters go to it
 /// while the face is open (the input path lets them through).
 fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, live: bool) {
-    let left = o.x + PAD + TABS.len() as f32 * (TAB + TAB_GAP) - TAB_GAP + SEARCH_GAP;
+    let left = o.x + PAD + SLOTS as f32 * (TAB + TAB_GAP) - TAB_GAP + SEARCH_GAP;
     let r = Rect::from_min_max(
         pos2(left, o.y + PAD),
         pos2(o.x + PAD + GRID_W, o.y + PAD + TAB),
