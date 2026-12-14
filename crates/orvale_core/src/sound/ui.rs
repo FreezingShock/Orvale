@@ -1,7 +1,7 @@
 //! The interface's sounds: menus, the Pack, the hotbar, slots, items, chat, commands and levels. Each is a short, soft
 //! mix of taps, rustles and small bells, in the Orvale mood: warm, low-passed, never harsh. Nothing here plays a sound
 //! on its own; `events` says which event makes which of these.
-use super::synth::Part::{self, Band, Crackle, Ping, Pulses, Thump};
+use super::synth::Part::{self, Band, Crackle, Ping, Pulses, Thump, Warble};
 
 /// One interface sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,11 +96,23 @@ pub enum Ui {
     Fletch,
     /// A LUCKY FIND toast: a bright sparkle and a quick rising run that lands on a ringing note.
     LuckyFind,
+    /// The Hemwheel opens: a soft rising breath of air.
+    WheelOpen,
+    /// The Keeper's hands rise: a low hum that swells.
+    ThinwayHum,
+    /// The traced sparks join into one ring: the hum climbs.
+    ThinwayRise,
+    /// The ring tears open: a soft pop, a bloom of bells and air.
+    ThinwaySnap,
+    /// A Thinway shuts: the hum falling away with a breath.
+    ThinwayClose,
+    /// Stepping through a Thinway: a rush of air and a ringing swell.
+    ThinwayEnter,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 46] = [
+    pub const ALL: [Ui; 52] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -147,6 +159,12 @@ impl Ui {
         Ui::BookBind,
         Ui::Fletch,
         Ui::LuckyFind,
+        Ui::WheelOpen,
+        Ui::ThinwayHum,
+        Ui::ThinwayRise,
+        Ui::ThinwaySnap,
+        Ui::ThinwayClose,
+        Ui::ThinwayEnter,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -203,6 +221,12 @@ impl Ui {
             Ui::BookBind => "ui_book_bind",
             Ui::Fletch => "ui_fletch",
             Ui::LuckyFind => "ui_lucky_find",
+            Ui::WheelOpen => "ui_wheel_open",
+            Ui::ThinwayHum => "ui_thinway_hum",
+            Ui::ThinwayRise => "ui_thinway_rise",
+            Ui::ThinwaySnap => "ui_thinway_snap",
+            Ui::ThinwayClose => "ui_thinway_close",
+            Ui::ThinwayEnter => "ui_thinway_enter",
         }
     }
 
@@ -393,6 +417,77 @@ impl Ui {
                 band(0.13, 3000.0, 1.5, 0.08, 0.008, 0.03),
                 thump(0.13, 240.0, 150.0, 0.06, 0.03),
             ],
+            // The Hemwheel: a short breath of air rising, and a faint wooden tick as it settles.
+            Ui::WheelOpen => vec![
+                band(0.0, 900.0, 0.7, 0.06, 0.06, 0.07),
+                band(0.03, 2200.0, 0.9, 0.025, 0.05, 0.05),
+                band(0.10, 2400.0, 4.0, 0.03, 0.0005, 0.01),
+            ],
+            // The hum: a low warble swelling under a soft air band.
+            Ui::ThinwayHum => vec![
+                Warble {
+                    at: 0.0,
+                    from: 98.0,
+                    to: 110.0,
+                    glide: 0.6,
+                    rate: 5.0,
+                    wobble: 0.02,
+                    gain: 0.10,
+                    rise: 0.35,
+                    decay: 0.18,
+                },
+                band(0.05, 500.0, 0.8, 0.04, 0.4, 0.15),
+            ],
+            // The ring joining: the hum climbs an octave as crackling sparks gather.
+            Ui::ThinwayRise => vec![
+                Warble {
+                    at: 0.0,
+                    from: 110.0,
+                    to: 220.0,
+                    glide: 0.4,
+                    rate: 7.0,
+                    wobble: 0.025,
+                    gain: 0.09,
+                    rise: 0.25,
+                    decay: 0.08,
+                },
+                crackle(0.0, 24, 3800.0, 10.0, 0.025, 0.004, 0.4),
+            ],
+            // The tear: a soft pop, a bloom of air, and two bells a fifth apart ringing out.
+            Ui::ThinwaySnap => mix(
+                [
+                    thump(0.0, 320.0, 140.0, 0.14, 0.04),
+                    band(0.0, 1800.0, 0.6, 0.08, 0.01, 0.25),
+                    crackle(0.0, 30, 4400.0, 12.0, 0.035, 0.008, 0.3),
+                ],
+                [
+                    bell(0.02, 523.25, 0.08, 0.5),
+                    bell(0.02, 783.99, 0.06, 0.45),
+                ],
+            ),
+            // Closing: the hum falling away under a breath.
+            Ui::ThinwayClose => vec![
+                Warble {
+                    at: 0.0,
+                    from: 196.0,
+                    to: 82.0,
+                    glide: 0.4,
+                    rate: 6.0,
+                    wobble: 0.02,
+                    gain: 0.07,
+                    rise: 0.02,
+                    decay: 0.12,
+                },
+                band(0.0, 700.0, 0.7, 0.05, 0.03, 0.12),
+            ],
+            // Through: a rush of air swelling, and a high bell over it.
+            Ui::ThinwayEnter => mix(
+                [
+                    band(0.0, 800.0, 0.6, 0.10, 0.2, 0.15),
+                    band(0.05, 2600.0, 0.8, 0.05, 0.18, 0.12),
+                ],
+                [bell(0.2, 1046.5, 0.07, 0.4)],
+            ),
             // A fizzle: a short soft hiss with a few dying sparks.
             Ui::Fizzle => vec![
                 band(0.0, 2500.0, 1.0, 0.05, 0.005, 0.05),

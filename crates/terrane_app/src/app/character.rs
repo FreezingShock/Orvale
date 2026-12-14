@@ -883,6 +883,18 @@ impl App {
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
         let kind = self.character.kind;
+        // Conjuring a Thinway: both arms come up and trace circles, and the held item tucks away meanwhile.
+        if let Some(arms) = self.gateway.arms() {
+            self.character.hand.build_conjure(
+                frame,
+                kind,
+                self.player.pos,
+                self.player.view_basis(),
+                tan,
+                arms,
+            );
+            return;
+        }
         // As in Minecraft: with an item held the view shows the item and no arm; the bare arm is only for an empty hand.
         if self
             .profile
@@ -1066,6 +1078,7 @@ impl App {
                         held.is_some(),
                         self.character.attack.weight(),
                     );
+                    let pose = conjuring_pose(&pose, self.gateway.arms(), self.player.yaw);
                     frame.figure(
                         self.character.model_worn(self.character.kind, worn),
                         &pose,
@@ -1139,6 +1152,21 @@ impl App {
                     );
                 }
                 frame.particles(&self.wind.leaves, self.player.pos);
+                frame.particles(&self.gateway.shape, self.player.pos);
+                frame.particles(&self.gateway.sparks, self.player.pos);
+                if let Some((g, _)) = &self.gateway.live {
+                    // The gateway's light on the air round it, and a bloom at the snap.
+                    let glow = 0.12 * g.aperture() + 0.8 * g.flash();
+                    if glow > 0.01 {
+                        frame.halo(
+                            Vec3::from_array(g.place.at),
+                            self.player.pos,
+                            terrane_core::gateway::RADIUS * (1.3 + 0.6 * g.flash()),
+                            g.tint.rim,
+                            glow.min(1.0),
+                        );
+                    }
+                }
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
                 if self.sleep.is_none() {
                     self.first_person_hand(&mut frame);
@@ -1308,6 +1336,33 @@ fn sleeping_pose(base: &Pose, f: &orvale_core::sleep::Figure) -> Pose {
     p.joints[HEAD].twist += f.head_roll;
     if f.asleep {
         p.joints[LIDS].raise = -1.0;
+    }
+    p
+}
+
+/// The figure seen from outside while it conjures a Thinway: both arms raised before it, the hands tracing circles
+/// (right clockwise, left counter-clockwise), eased in and out with the first-person arms (`Hand::build_conjure`).
+fn conjuring_pose(base: &Pose, arms: Option<terrane_core::gateway::Arms>, yaw: f32) -> Pose {
+    use terrane_core::anim::{ARM_L, ARM_R, FORE_L, FORE_R};
+    let Some(a) = arms else {
+        return *base;
+    };
+    let k = terrane_core::noise::smoothstep(0.0, 1.0, a.raise);
+    let mut p = *base;
+    // The body turns to face the gateway (the way the view looks), by the shortest way round.
+    let turn = (yaw - p.facing + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+        - std::f32::consts::PI;
+    p.facing += turn * k;
+    for (arm, fore, side) in [(ARM_R, FORE_R, 1.0_f32), (ARM_L, FORE_L, -1.0_f32)] {
+        let t = side * a.turn;
+        let swing = 1.75 + 0.3 * t.sin() * a.reach;
+        let spread = 0.2 + 0.3 * t.cos() * a.reach;
+        let j = &mut p.joints[arm];
+        j.swing += (swing - j.swing) * k;
+        j.spread += (spread - j.spread) * k;
+        j.twist *= 1.0 - k;
+        let f = &mut p.joints[fore];
+        f.swing += (0.35 - f.swing) * k;
     }
     p
 }
@@ -4469,4 +4524,157 @@ fn fishing_axes(dir: [f32; 3]) -> ([f32; 3], [f32; 3], [f32; 3]) {
         right[0] * dir[1] - right[1] * dir[0],
     ];
     (dir, right, up)
+}
+
+/// The wheel's slot radius in points. The same number picks and draws, so the pointer lands where the plates are.
+pub(super) const WHEEL_RADIUS: f32 = 190.0;
+
+impl App {
+    /// The Hemwheel and the Thinway each frame: the hold-to-open wheel, the conjuring, the sounds on its beats, the
+    /// walk-through (a wash in the Hold's colour and a toast, since the Holds are not built yet), and the cooldown.
+    /// The engine parts are `terrane_core::radial` and `terrane_core::gateway`; the slots are `orvale_core::thinway`.
+    pub(super) fn gateway_frame(&mut self, dt: f32) {
+        use super::gateway;
+        use orvale_core::sound::Event;
+        use orvale_core::thinway::HOLDS;
+        use terrane_core::gateway::Cue;
+        use terrane_core::radial::Event as Wheel;
+        if !gateway::enabled() {
+            return;
+        }
+        let dt = gateway::step_override().unwrap_or(dt);
+        let g = &mut self.gateway;
+        g.cooldown = (g.cooldown - dt).max(0.0);
+        let blocked = self.game.menu_open()
+            || self.hud.pack_open
+            || self.chat.open
+            || self.sleep.is_some()
+            || !self.mode.mode().can_interact();
+        if blocked && g.wheel.open {
+            g.wheel.cancel();
+        }
+        let down = !blocked && self.input.map.held(Action::Gateway, &self.input.keys);
+        let event = g.wheel.step(dt, down, HOLDS.len(), WHEEL_RADIUS);
+        let target = if g.wheel.open { 1.0 } else { 0.0 };
+        g.shown += (target - g.shown) * (1.0 - (-16.0 * dt).exp());
+        let mut sounds: Vec<Event> = Vec::new();
+        let mut chosen = None;
+        match event {
+            Some(Wheel::Opened) => sounds.push(Event::WheelOpen),
+            Some(Wheel::Hover(Some(_))) => sounds.push(Event::ButtonHover),
+            Some(Wheel::Chosen(Some(i))) => chosen = Some(i),
+            _ => {}
+        }
+        // The standing gateway: step it, build its shape, and see whether the player stepped through.
+        let feet = self.player.body.feet;
+        let mut entered = None;
+        if let Some((gate, slot)) = g.live.as_mut() {
+            let mut cues = Vec::new();
+            gate.step(dt, &mut g.sparks, |c| cues.push(c));
+            gate.shape(&mut g.shape);
+            if gate.contains([feet[0], feet[1] + 0.9, feet[2]]) {
+                gate.close();
+                entered = Some(*slot);
+            }
+            for c in cues {
+                match c {
+                    Cue::Begin => sounds.push(Event::ThinwayHum),
+                    Cue::Join => sounds.push(Event::ThinwayRise),
+                    Cue::Snap => sounds.push(Event::ThinwaySnap),
+                    Cue::Closing => sounds.push(Event::ThinwayClose),
+                    Cue::Gone => {}
+                }
+            }
+            if gate.gone() {
+                g.live = None;
+                g.shape.clear();
+            }
+        } else {
+            g.sparks.step(dt);
+            g.shape.clear();
+        }
+        if let Some((t, _)) = g.wash.as_mut() {
+            *t += dt;
+            if *t > gateway::WASH_IN + gateway::WASH_OUT {
+                g.wash = None;
+            }
+        }
+        if let Some(i) = entered {
+            let hold = &HOLDS[i];
+            g.wash = Some((
+                0.0,
+                terrane_core::color::mix_rgb(hold.rim, [255, 250, 235], 0.35),
+            ));
+            sounds.push(Event::ThinwayEnter);
+            let text = orvale_core::thinway::arrival_toast(hold);
+            let now = self.wave_clock();
+            self.notify_tone(
+                orvale_core::notice::Kind::Thinway,
+                terrane_core::toast::Tone::Tinted(hold.rim),
+                &text,
+                None,
+                now,
+            );
+        }
+        for s in sounds {
+            self.play_event(s);
+        }
+        if let Some(i) = chosen {
+            self.gateway_conjure(i);
+        }
+    }
+
+    /// A slot was chosen on the Hemwheel: conjure its Thinway 2.5 blocks ahead, or fizzle if it is shut or the
+    /// wheel is cooling down (creative never waits).
+    fn gateway_conjure(&mut self, i: usize) {
+        use orvale_core::thinway::{COOLDOWN, HOLDS};
+        use terrane_core::gateway::{Gateway, Tint, RADIUS};
+        let hold = &HOLDS[i];
+        let free = !self.mode.mode().stocks_blocks();
+        if hold.lock.is_some() || (!free && self.gateway.cooldown > 0.0) {
+            self.play_event(orvale_core::sound::Event::Fizzle);
+            return;
+        }
+        let f = self.player.forward();
+        let flat = Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::X);
+        let feet = Vec3::from_array(self.player.body.feet);
+        let centre = feet + flat * 2.5 + Vec3::Y * (RADIUS + 0.1);
+        let place = Place::facing(centre.to_array(), flat.to_array());
+        self.gateway.live = Some((
+            Gateway::new(
+                place,
+                Tint {
+                    rim: hold.rim,
+                    heart: hold.heart,
+                },
+            ),
+            i,
+        ));
+        if !free {
+            self.gateway.cooldown = COOLDOWN;
+        }
+    }
+
+    /// Hurt while the hands are still conjuring: the conjuring breaks off.
+    pub(super) fn gateway_hurt(&mut self) {
+        if let Some((g, _)) = self.gateway.live.as_mut() {
+            if g.t < terrane_core::gateway::SNAP {
+                g.close();
+            }
+        }
+    }
+
+    /// The Hemwheel's slots as the wheel draws them.
+    pub(super) fn gateway_slots() -> Vec<crate::radial_wheel::Slot<'static>> {
+        orvale_core::thinway::HOLDS
+            .iter()
+            .map(|h| crate::radial_wheel::Slot {
+                name: h.name,
+                note: orvale_core::thinway::note(h),
+                rgb: h.rim,
+                glyph: &orvale_core::glyphs::glyph(h.glyph)[..],
+                open: h.lock.is_none(),
+            })
+            .collect()
+    }
 }

@@ -48,6 +48,7 @@ pub mod player;
 pub mod pool;
 pub mod post;
 mod power;
+pub mod radial_wheel;
 pub mod rain_grid;
 pub mod ram;
 pub mod render;

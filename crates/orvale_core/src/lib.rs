@@ -93,6 +93,7 @@ pub mod sword_ability;
 pub mod talisman_forge;
 pub use orvale_shell::taskbar;
 pub use orvale_shell::theme;
+pub mod thinway;
 pub mod tier_card;
 pub mod trapdoors;
 pub use orvale_shell::update;
