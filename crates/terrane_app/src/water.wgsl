@@ -507,7 +507,11 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let deep = max(in.world.y - bed.y, 0.0);
         // Caustics: the net of light the waves focus onto the bed, where the sun reaches it (its own shadow).
         if (bed.w < SKY_DEPTH && sun_light > 0.0) {
-            let k = water_caustic(water_entry(bed.xyz, in.world.y), t) * CAUSTIC * exp(-CAUSTIC_FADE * deep)
+            // In very shallow water (under a block and a half over the bed) the net fades out: over a grass bank it
+            // read as a bright green-yellow web in one odd cell beside a fall (Nate, 14 Dec). Toggle
+            // TERRANE_WATER_SHALLOW_NET=off keeps it (SHALLOW_NET 0).
+            let shallow = mix(1.0, smoothstep(0.4, 1.5, deep), SHALLOW_NET);
+            let k = water_caustic(water_entry(bed.xyz, in.world.y), t) * CAUSTIC * exp(-CAUSTIC_FADE * deep) * shallow
                 * (1.0 - smoothstep(32.0, 90.0, surf_d)) * sun_light;
             if (k > 0.0) {
                 bed_col += (bed_col * 1.1 + light_color() * 0.10) * k * shadow(bed.xyz, vec3<f32>(0.0, 1.0, 0.0));
@@ -720,6 +724,8 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
 const SHAFT_STEPS = 10u;
 const SHAFT_REACH = 40.0;
 const SEA_F = 47.0;
+// Fade of the caustic net in very shallow water: 1 on, 0 off (water.rs swaps it for TERRANE_WATER_SHALLOW_NET=off).
+const SHALLOW_NET: f32 = 1.0;
 
 @vertex
 fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
