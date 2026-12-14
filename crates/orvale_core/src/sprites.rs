@@ -352,6 +352,69 @@ fn fern_double() -> Vec<Voxel> {
     c.flat()
 }
 
+/// MOCKUP (not in `all()`): a fern drawn the way a fern looks. Fronds spring from a low crown and arch over to droop
+/// toward the ground, each with leaflets stepping out on both sides, long in the middle and short at the tip, and
+/// the youngest fronds in the middle stand upright. `k` is the scale: 1 for a block high, 2 for two blocks.
+pub fn fern_true(k: i32) -> Vec<Voxel> {
+    let (dark, mid, light) = (LEAF_D, LEAF, LEAF_L);
+    let side = if k == 2 { TALL_SIDE as i32 } else { GRID as i32 };
+    let mut c = Canvas::with_grid(side);
+    let kf = k as f32;
+    // (angle in turns, reach, arch height, how upright): outer drooping fronds, then shorter upright ones.
+    let n_out = 6;
+    let mut fronds: Vec<(f32, f32, f32, bool)> = Vec::new();
+    for i in 0..n_out {
+        let jit = (hash(i as u32, 7) % 100) as f32 / 100.0;
+        let a = (i as f32 + jit * 0.5) / n_out as f32;
+        let reach = (3.6 + (hash(i as u32, 11) % 3) as f32 * 0.5) * (0.8 + 0.2 * kf);
+        fronds.push((a, reach, 6.5 * kf, false));
+    }
+    for i in 0..3 {
+        let a = (i as f32 + 0.5) / 3.0;
+        fronds.push((a, 1.8 * (0.8 + 0.2 * kf), 7.5 * kf, true));
+    }
+    c.column(4, 4, 0, 1, dark);
+    for (a, reach, peak, upright) in fronds {
+        let (dx, dz) = ((a * std::f32::consts::TAU).cos(), (a * std::f32::consts::TAU).sin());
+        let steps = (reach * 3.5 + peak) as i32;
+        for st in 0..=steps {
+            let t = st as f32 / steps as f32;
+            // Arch: up and out, then over and down. The upright ones barely lean.
+            let r = reach * t.powf(1.15);
+            let y = if upright {
+                peak * t.powf(0.8) * (1.0 - 0.15 * t)
+            } else {
+                1.0 + peak * (2.0 * t - t * t) * (1.0 - 0.4 * t)
+            };
+            let (x, z) = (4.5 + dx * r, 4.5 + dz * r);
+            let (xi, yi, zi) = (x.floor() as i32, y.floor() as i32, z.floor() as i32);
+            let col = mix(mid, light, t);
+            c.set(xi.clamp(0, 9), yi.clamp(0, side - 1), zi.clamp(0, 9), if t < 0.2 { mix(dark, mid, t / 0.2) } else { col });
+            // Leaflets, longest at mid-frond, tapering to the tip, angled slightly down and forward.
+            if t > 0.18 && t < 0.97 && st % 2 == 0 {
+                let len = ((std::f32::consts::PI * t).sin().powf(0.7) * 1.4 * kf).round().max(1.0) as i32;
+                for l in 1..=len {
+                    for sgn in [if (st / 2) % 2 == 0 { -1.0f32 } else { 1.0 }, 0.0] {
+                        if sgn == 0.0 {
+                            continue;
+                        }
+                        let lx = x + (-dz) * sgn * l as f32 + dx * 0.4 * l as f32;
+                        let lz = z + dx * sgn * l as f32 + dz * 0.4 * l as f32;
+                        let ly = y - 0.5 * l as f32 * 0.8;
+                        c.set(
+                            (lx.floor() as i32).clamp(0, 9),
+                            (ly.floor() as i32).clamp(0, side - 1),
+                            (lz.floor() as i32).clamp(0, 9),
+                            if l == len { light } else { mid },
+                        );
+                    }
+                }
+            }
+        }
+    }
+    c.flat()
+}
+
 fn grass_tall_sparse() -> Vec<Voxel> {
     tufts_n(11, 6, 9, [LEAF_D, LEAF, LEAF_L], 4)
 }
