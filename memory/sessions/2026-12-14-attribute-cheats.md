@@ -17,3 +17,7 @@
 
 ## Next
 - Check in game: `/attribute give reach 5`, open the profile page breakdown, `/skill set mining 20`.
+
+## Follow-up (same PR): icons and colours
+- Suggestion rows for `/attribute <op> <stat>` and `/skill <op> <skill>` show the stat's or skill's glyph and name in its colour (`cheats::row_accent`, `plate::Item::accent`). Confirmation lines colour the name via `&` tags; System chat lines now parse tags. No inline icon in the chat line itself (egui text cannot hold a pixel glyph; would need a reserved gap).
+- Not compiled here (ALSA) and not seen running; check the rows' icon spacing on a real run.

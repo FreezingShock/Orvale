@@ -174,12 +174,30 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
             Color32::WHITE,
         );
         let text_w = (max_w - tag.size().x - TAG_GAP).max(120.0);
-        let text = painter.layout(
-            line.text.clone(),
-            body_font(BODY_SIZE),
-            Color32::WHITE,
-            text_w,
-        );
+        let text = if line.kind == Kind::System {
+            // The game's own lines may carry colour tags (`&c`), as the tooltips do.
+            let mut job = egui::text::LayoutJob::default();
+            job.wrap.max_width = text_w;
+            for run in orvale_core::chat_palette::parse(&line.text) {
+                job.append(
+                    &run.text,
+                    0.0,
+                    egui::text::TextFormat {
+                        font_id: body_font(BODY_SIZE),
+                        color: col(run.colour.map_or(theme::CREAM, |k| k.rgb()), a),
+                        ..Default::default()
+                    },
+                );
+            }
+            painter.layout_job(job)
+        } else {
+            painter.layout(
+                line.text.clone(),
+                body_font(BODY_SIZE),
+                Color32::WHITE,
+                text_w,
+            )
+        };
         // The plate is centred on the cap band of the message, not on the line box, so the padding above and
         // below the letters is the same. Descenders hang into the bottom padding.
         let cap = CAP_RATIO * BODY_SIZE;
@@ -215,7 +233,11 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
         let baseline_y = text_pos.y + first;
         let tag_pos = Pos2::new(plate_rect.left() + 10.0, baseline_y - baseline(&tag));
         painter.galley_with_override_text_color(tag_pos, tag, col(tag_color(line.kind), a));
-        painter.galley_with_override_text_color(text_pos, text, col(theme::CREAM, a));
+        if line.kind == Kind::System {
+            painter.galley(text_pos, text, Color32::WHITE);
+        } else {
+            painter.galley_with_override_text_color(text_pos, text, col(theme::CREAM, a));
+        }
         y = plate_rect.top() - 4.0;
     }
 
@@ -342,6 +364,7 @@ fn draw_suggestions(
         .map(|s| Item {
             label: &s.label,
             hint: &s.hint,
+            accent: orvale_core::cheats::row_accent(&s.label),
         })
         .collect();
 

@@ -42,6 +42,39 @@ pub const SKILLS: &[&str] = &[
     "enchanting",
 ];
 
+/// The chat colour a skill is shown in (the same hues the profile uses; Enchanting is purple).
+pub fn skill_chat(key: &str) -> crate::chat_palette::Chat {
+    use crate::chat_palette::Chat;
+    match key {
+        "combat" => Chat::Red,
+        "mining" => Chat::Gold,
+        "foraging" => Chat::DarkGreen,
+        "farming" => Chat::Yellow,
+        "fishing" => Chat::Aqua,
+        "enchanting" => Chat::LightPurple,
+        _ => Chat::White,
+    }
+}
+
+/// The inline icon and colour for the last word of a suggestion row such as `/attribute give strength` or
+/// `/skill set mining`: the stat's or skill's glyph and its colour. None for any other row.
+pub fn row_accent(label: &str) -> Option<(&'static crate::glyphs::Glyph, crate::theme::Rgb)> {
+    let mut words = label.split_whitespace();
+    let command = words.next()?;
+    let last = label.split_whitespace().last()?;
+    match command {
+        "/attribute" => {
+            let stat = stat_from_key(last)?;
+            Some((stat.icon(), stats::colour(stat)))
+        }
+        "/skill" if SKILLS.contains(&last) => Some((
+            crate::glyphs::skill_glyph(&format!("skill_{last}"))?,
+            skill_chat(last).rgb(),
+        )),
+        _ => None,
+    }
+}
+
 /// The amount a cheat added to `stat` so far.
 pub fn cheat_amount(profile: &Profile, stat: Stat) -> f32 {
     profile
@@ -50,6 +83,11 @@ pub fn cheat_amount(profile: &Profile, stat: Stat) -> f32 {
         .filter(|(s, _)| *s == stat)
         .map(|(_, v)| v)
         .sum()
+}
+
+/// A stat's name in its own chat colour, back to white-grey after.
+fn tagged(stat: Stat) -> String {
+    format!("&{}{}&r", stats::chat(stat).code(), stat.name())
 }
 
 fn set_cheat(profile: &mut Profile, stat: Stat, value: f32) {
@@ -70,18 +108,18 @@ pub fn attribute(profile: &mut Profile, op: Op, stat: Option<Stat>, amount: f64)
         }
         (Op::Clear, Some(s)) => {
             set_cheat(profile, s, 0.0);
-            format!("Cleared the cheat {}.", s.name())
+            format!("Cleared the cheat {}.", tagged(s))
         }
         (Op::Set, Some(s)) => {
             set_cheat(profile, s, amount);
-            format!("Cheat {} set to {}.", s.name(), stats::grouped(amount))
+            format!("Cheat {} set to {}.", tagged(s), stats::grouped(amount))
         }
         (_, Some(s)) => {
             let now = cheat_amount(profile, s) + amount;
             set_cheat(profile, s, now);
             format!(
                 "{} {} (cheat total {}).",
-                s.name(),
+                tagged(s),
                 stats::grouped(amount),
                 stats::grouped(now)
             )
@@ -102,7 +140,7 @@ pub fn attribute_list(profile: &Profile) -> Vec<String> {
         .map(|(s, v)| {
             format!(
                 "{}: {} from cheats, {} in all",
-                s.name(),
+                tagged(*s),
                 stats::grouped(*v),
                 stats::grouped(totals.get(*s))
             )
@@ -131,7 +169,8 @@ pub fn skill(profile: &mut Profile, op: Op, key: &str, n: u64) -> Result<String,
         Op::Xp => *xp_ref = xp_ref.saturating_add(n),
     }
     let level = buttons::shown_level(buttons::level_for(*xp_ref));
-    Ok(format!("{} is Lv {level} ({} XP).", key, *xp_ref))
+    let name = format!("&{}{}&r", skill_chat(key).code(), key);
+    Ok(format!("{name} is Lv {level} ({} XP).", *xp_ref))
 }
 
 /// `/level give|set|clear|xp [n]` on the player's XP level (the bar right of the hotbar).
@@ -162,6 +201,15 @@ mod tests {
         assert_eq!(stats::totals(&p).get(Stat::Strength), base + 3.0);
         attribute(&mut p, Op::Clear, None, 0.0);
         assert_eq!(stats::totals(&p).get(Stat::Strength), base);
+    }
+
+    #[test]
+    fn suggestion_rows_get_an_icon_and_colour() {
+        assert!(row_accent("/attribute give strength").is_some());
+        assert!(row_accent("/skill set mining").is_some());
+        assert!(row_accent("/skill set enchanting").is_some());
+        assert!(row_accent("/attribute give").is_none());
+        assert!(row_accent("/tp 1 2 3").is_none());
     }
 
     #[test]
