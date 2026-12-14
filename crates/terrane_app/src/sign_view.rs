@@ -145,10 +145,13 @@ pub struct DecalDraw {
     pub rows: &'static [&'static str],
     pub rgb: [u8; 3],
     pub alpha: f32,
+    /// How far the pixels stand out of the face, in blocks (`0` is not allowed; a glyph cube is one voxel).
+    pub depth: f32,
 }
 
-/// Puts a decal into the world as thin boxes (one per run of set pixels, front face only), so the depth buffer hides
-/// it behind whatever stands in front, as it hides the surface it is painted on. The face must be axis-aligned.
+/// Puts a decal into the world as raised cubes: one box per run of set pixels, `depth` deep out of the face. Each
+/// box has five visible faces (its back is against the surface and is not sent), so the depth buffer hides it behind
+/// whatever stands in front, as it hides the surface it stands on. The face must be axis-aligned.
 pub fn decal_boxes(frame: &mut crate::actor::Frame, d: &DecalDraw) {
     let rows = d.rows.len().max(1) as f32;
     let cols = d.rows.first().map_or(1, |r| r.len()).max(1) as f32;
@@ -181,7 +184,7 @@ pub fn decal_boxes(frame: &mut crate::actor::Frame, d: &DecalDraw) {
                 x += 1;
             }
             let a = at(start as f32, y as f32);
-            let b = at(x as f32, y as f32 + 1.0) + out * 0.004;
+            let b = at(x as f32, y as f32 + 1.0) + out * d.depth;
             boxes.push(crate::icon_bake::Bx {
                 min: a.min(b).to_array(),
                 max: a.max(b).to_array(),
@@ -190,7 +193,9 @@ pub fn decal_boxes(frame: &mut crate::actor::Frame, d: &DecalDraw) {
             });
         }
     }
-    let faces = vec![1u8 << face; boxes.len()];
+    // Every face but the one against the surface (its opposite, `face ^ 1`): the sides of a cube stand in view.
+    let mask = 0b11_1111u8 & !(1u8 << (face ^ 1));
+    let faces = vec![mask; boxes.len()];
     frame.boxes_faces(
         crate::actor::Layer::World,
         Mat4::IDENTITY,
