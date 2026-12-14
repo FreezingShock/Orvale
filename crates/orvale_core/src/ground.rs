@@ -25,7 +25,8 @@ pub static PLANTS: GroundPlants = GroundPlants;
 /// place has one. A sprite with no entry is drawn but cannot be broken.
 pub fn plant_block(sprite: &str) -> Option<BlockId> {
     let name = match sprite {
-        "grass_tall" | "grass_tall_sparse" | "fern" | "bracken" | "reeds" => "tall_grass",
+        "grass_tall" | "grass_tall_sparse" | "grass_double" | "fern" | "fern_double"
+        | "bracken" | "reeds" => "tall_grass",
         "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
             "grass_tuft"
         }
@@ -54,11 +55,16 @@ pub fn plant_at(world: &mut World, x: i32, y: i32, z: i32) -> Option<BlockId> {
     let cs = CS as i32;
     let cols = world.gen.columns(0, x.div_euclid(cs), z.div_euclid(cs));
     let c = &cols[(x.rem_euclid(cs) + z.rem_euclid(cs) * cs) as usize];
-    if y != c.height + 1 {
+    // A double-tall plant also stands in the cell above its own, so aiming at its upper half finds it too.
+    if y != c.height + 1 && y != c.height + 2 {
         return None;
     }
     let p = placement::place(world.plan.seed, &world.plan, x, z, c)?;
     sprites().get(p.name, p.tint, p.step)?;
+    if y == c.height + 2 && !crate::sprites::DOUBLE_TALL.contains(&p.name) {
+        return None;
+    }
+    let y = c.height + 1;
     let block = plant_block(p.name)?;
     if world.get_block(x, y, z) != AIR || world.get_block(x, y - 1, z) == AIR {
         return None;
@@ -67,6 +73,17 @@ pub fn plant_at(world: &mut World, x: i32, y: i32, z: i32) -> Option<BlockId> {
         return None;
     }
     Some(block)
+}
+
+/// The cell a plant found at `cell` grows from: the cell itself, or the one below when `cell` is the upper half of a
+/// double-tall plant (the plant is one prop anchored in the lower cell, so that is the cell edits address).
+fn plant_base(world: &mut World, cell: [i32; 3]) -> [i32; 3] {
+    let cs = CS as i32;
+    let cols = world
+        .gen
+        .columns(0, cell[0].div_euclid(cs), cell[2].div_euclid(cs));
+    let c = &cols[(cell[0].rem_euclid(cs) + cell[2].rem_euclid(cs) * cs) as usize];
+    [cell[0], c.height + 1, cell[2]]
 }
 
 /// The first plant the ray meets within `max` blocks, as its cell and registry id. The ray is sampled every 0.05
@@ -90,7 +107,9 @@ pub fn plant_along(
         if last != Some(cell) {
             last = Some(cell);
             if let Some(id) = plant_at(world, cell[0], cell[1], cell[2]) {
-                return Some((cell, id));
+                // The plant's own cell, which is the lower one for a double-tall plant hit in its upper half.
+                let base = plant_base(world, cell);
+                return Some((base, id));
             }
         }
         t += STEP;
