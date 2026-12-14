@@ -48,7 +48,6 @@ pub enum Stat {
     Regeneration,
     MagicFind,
     Respiration,
-    PressureResist,
     /// Percent of every hit turned aside after Defense (enchants: Sanctum). Capped at `enchant::WARD_CAP`.
     Ward,
     /// Percent of fall damage taken off before Defense (enchants: Cushion). Capped at `enchant::FALL_GUARD_CAP`.
@@ -98,6 +97,13 @@ pub const REGISTRY: &[Info] = &[
         keep: "Wiki Health (base 100). Gear adds to it.",
     },
     Info {
+        stat: Stat::Regeneration,
+        name: "Health Regen",
+        group: Group::Body,
+        text: "Health you regain each second after 5 seconds unhurt.",
+        keep: "Stands in for wiki Health Regen. Base 3 a second; gear and enchants add.",
+    },
+    Info {
         stat: Stat::Defense,
         name: "Defense",
         group: Group::Body,
@@ -135,7 +141,7 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::Reach,
         name: "Reach",
-        group: Group::Body,
+        group: Group::Combat,
         text: "How far you can break, place and use blocks, in blocks.",
         keep: "Orvale's own stat. Base is the Reach attribute; gear and prefixes add to it.",
     },
@@ -245,13 +251,6 @@ pub const REGISTRY: &[Info] = &[
         keep: "Mana pool, base 100. Stands in for wiki Intelligence.",
     },
     Info {
-        stat: Stat::Regeneration,
-        name: "Regeneration",
-        group: Group::Bonus,
-        text: "Health you regain each second.",
-        keep: "Stands in for wiki Health Regen. Set bonus on rime.",
-    },
-    Info {
         stat: Stat::MagicFind,
         name: "Magic Find",
         group: Group::Misc,
@@ -264,13 +263,6 @@ pub const REGISTRY: &[Info] = &[
         group: Group::Misc,
         text: "Longer breath underwater. 30 is the base.",
         keep: "Stands in for wiki Respiration (base 30). Display only for now.",
-    },
-    Info {
-        stat: Stat::PressureResist,
-        name: "Pressure Resist",
-        group: Group::Misc,
-        text: "Eases the pressure when diving.",
-        keep: "Stands in for wiki Pressure Resistance. Display only for now.",
     },
     Info {
         stat: Stat::WisdomCombat,
@@ -364,8 +356,30 @@ impl Stat {
             Stat::Intelligence => 100.0,
             Stat::Respiration => 30.0,
             Stat::ChopPower => 1.0,
+            Stat::Regeneration => 3.0,
+            Stat::MiningFortune | Stat::ForagingFortune | Stat::FarmingFortune => 100.0,
             _ => self.body().map_or(0.0, Attribute::base),
         }
+    }
+}
+
+/// The Wisdom stat that boosts one skill's incoming XP (each point is +1%).
+pub fn wisdom_stat(skill: Skill) -> Option<Stat> {
+    match skill {
+        Skill::Combat => Some(Stat::WisdomCombat),
+        Skill::Mining => Some(Stat::WisdomMining),
+        Skill::Foraging => Some(Stat::WisdomForaging),
+        Skill::Farming => Some(Stat::WisdomFarming),
+        Skill::Fishing => Some(Stat::WisdomFishing),
+        Skill::General => None,
+    }
+}
+
+/// XP after the skill's Wisdom: each point adds 1%.
+pub fn xp_with_wisdom(profile: &Profile, skill: Skill, base: u64) -> u64 {
+    match wisdom_stat(skill) {
+        Some(w) => crate::gameplay::enchant::xp_with_wisdom(base, totals(profile).get(w)),
+        None => base,
     }
 }
 
@@ -785,7 +799,6 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::Regeneration, "E011"),
     (Stat::MagicFind, "E01A"),
     (Stat::Respiration, "E01D"),
-    (Stat::PressureResist, "E01B"),
     (Stat::Ward, "E027"),
     (Stat::FallGuard, "E00E"),
     (Stat::WisdomCombat, "E031"),
@@ -807,21 +820,22 @@ pub fn colour(stat: Stat) -> Rgb {
 pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
     use crate::chat_palette::Chat::*;
     match stat {
-        Stat::Health | Stat::Strength => Red,
+        Stat::Health | Stat::Strength | Stat::Regeneration => Red,
         Stat::Defense => Green,
         Stat::Intelligence => Aqua,
         Stat::Speed => White,
         Stat::Reach => White,
         Stat::CritChance | Stat::CritDamage => Blue,
-        Stat::AttackSpeed | Stat::FarmingFortune => Yellow,
-        Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => Gold,
-        Stat::ChopPower | Stat::ForagingFortune => DarkGreen,
+        Stat::AttackSpeed => Yellow,
+        Stat::MiningSpeed | Stat::MiningFortune | Stat::FarmingFortune | Stat::ForagingFortune => {
+            Gold
+        }
+        Stat::ChopPower | Stat::BreakingPower => DarkGreen,
         Stat::FishingSpeed => Aqua,
         Stat::TreasureChance => Gold,
-        Stat::PerfectChance | Stat::PerfectYield | Stat::Regeneration => LightPurple,
+        Stat::PerfectChance | Stat::PerfectYield => LightPurple,
         Stat::MagicFind => LightPurple,
         Stat::Respiration => Blue,
-        Stat::PressureResist => Gray,
         Stat::Ward => White,
         Stat::FallGuard => Aqua,
         Stat::WisdomCombat
@@ -1400,7 +1414,7 @@ mod tests {
     #[test]
     fn reach_is_a_body_stat_with_the_attribute_base() {
         assert_eq!(Stat::Reach.base(), 7.5);
-        assert!(page_stats(Skill::General).contains(&Stat::Reach));
+        assert!(page_stats(Skill::Combat).contains(&Stat::Reach));
         assert_eq!(total_text(Stat::Reach, 7.5), "7.5 / 15.0");
     }
 

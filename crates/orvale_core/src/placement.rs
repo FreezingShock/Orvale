@@ -248,6 +248,11 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("litter_drift_2", 6),
                 ("mushroom_red", 4),
                 ("mushroom_brown", 4),
+                // The forest floor under the maples and spruce.
+                ("moss_mat", 7),
+                ("log_fallen", 3),
+                ("stump", 2),
+                ("mossy_boulder", 2),
             ],
             flowers: 0.06,
             flower_mix: &[("foxglove", 50), ("aster", 50)],
@@ -276,6 +281,30 @@ fn rules(biome: Biome) -> Option<Rules> {
             ],
             tall: 0.15,
         },
+        // Old growth: the ground is almost all forest floor. Ferns and moss everywhere, fallen logs, stumps and mossy
+        // boulders between the giants, and both mushrooms in the shade. Little open grass.
+        Biome::OldGrowth => Rules {
+            density: 1.0,
+            patch_lo: 0.40,
+            flower_lo: 0.55,
+            lush: 0.0,
+            fill: (0.35, 0.90),
+            mix: &[
+                ("fern", 34),
+                ("bracken", 6),
+                ("grass_short", 10),
+                ("grass_tall", 6),
+                ("mushroom_red", 8),
+                ("mushroom_brown", 12),
+                ("moss_mat", 16),
+                ("log_fallen", 6),
+                ("stump", 4),
+                ("mossy_boulder", 5),
+            ],
+            flowers: 0.0,
+            flower_mix: &[],
+            tall: 0.40,
+        },
         Biome::PineForest => Rules {
             density: 0.8,
             patch_lo: 0.5,
@@ -288,6 +317,11 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("grass_tall", 20),
                 ("mushroom_red", 5),
                 ("mushroom_brown", 9),
+                // The forest floor: moss, fallen logs, stumps and mossy boulders between the ferns.
+                ("moss_mat", 8),
+                ("log_fallen", 3),
+                ("stump", 2),
+                ("mossy_boulder", 3),
             ],
             flowers: 0.0,
             flower_mix: &[],
@@ -437,7 +471,15 @@ fn sparse(name: &'static str) -> &'static str {
 /// `TERRANE_TALL_PLANTS=off` keeps every plant one block high, to compare the GPU cost of the double-tall ones.
 fn doubled(name: &'static str) -> &'static str {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("TERRANE_TALL_PLANTS").as_deref() != Ok("off")) {
+    let on = *ON.get_or_init(|| {
+        let on = std::env::var("TERRANE_TALL_PLANTS").as_deref() != Ok("off");
+        // One line, so a run's log shows which way the switch was read (a harness that drops the variable is seen).
+        if !on {
+            eprintln!("TERRANE_TALL_PLANTS=off: no double-tall plants");
+        }
+        on
+    });
+    if !on {
         return name;
     }
     match name {
@@ -717,6 +759,13 @@ mod tests {
                 > 0,
             "{m:?}"
         );
+        // The spruce woods have a forest floor: moss, fallen logs, stumps and mossy boulders all turn up.
+        for b in [Biome::PineForest, Biome::MapleSpruce] {
+            let m = counts(b);
+            for name in ["moss_mat", "log_fallen", "stump", "mossy_boulder"] {
+                assert!(m.get(name).copied().unwrap_or(0) > 0, "{b:?} {name} {m:?}");
+            }
+        }
         // Nowhere that is meant to stay low or bare grows them.
         for b in [Biome::Desert, Biome::Snow, Biome::Beach] {
             let m = counts(b);

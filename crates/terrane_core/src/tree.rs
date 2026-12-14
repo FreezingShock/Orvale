@@ -120,6 +120,11 @@ impl Species {
     /// Spruce keeps its own dark needle color everywhere.
     pub fn leaves(self, biome: Biome) -> [B; 2] {
         match (self, biome) {
+            // The maple-spruce wood's ground is warmed toward red, so its spruces take the fixed dark needle green
+            // (`PineLeaf`, not blended with the ground) and stay green (Nate, 14 Dec).
+            (Species::Spruce | Species::GiantSpruce, Biome::MapleSpruce) => {
+                [B::PineLeaf, B::PineLeaf]
+            }
             (Species::Spruce | Species::GiantSpruce, _) => [B::LeafPine, B::LeafPineLight],
             (Species::Cherry, _) => [B::GoldLeaf, B::GoldLeaf],
             // The maple-spruce wood's maples are the one red leaf, whatever the season.
@@ -189,6 +194,14 @@ pub fn choose(biome: Biome, ground: i32, roll: f32) -> Species {
             }
         }
         Biome::Cherry => Species::Cherry,
+        // Old growth: mostly the 2x2 giants (3 in 4), spruces between them.
+        Biome::OldGrowth => {
+            if roll < 0.75 {
+                Species::GiantSpruce
+            } else {
+                Species::Spruce
+            }
+        }
         Biome::PineForest | Biome::Snow => Species::Spruce,
         Biome::Beach => Species::Palm,
         Biome::Autumn => {
@@ -416,7 +429,12 @@ pub fn grow_axes(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B, Axis)) {
         Species::GiantSpruce => {
             // Two blocks thick at the foot (a 2x2 trunk), thinning to one past a third of the height. Tiers of
             // drooping skirts step up to a spire; the lowest tiers start high, so there is room to walk under.
-            let th = r.range(22, 29);
+            // Old growth giants stand taller still: up to 31, the tallest trees in the world.
+            let th = if tree.biome == Biome::OldGrowth {
+                r.range(27, 31)
+            } else {
+                r.range(22, 29)
+            };
             let thick = th / 3;
             for y in 1..=th {
                 wood.push((0, y, 0));
@@ -866,5 +884,23 @@ mod axis_share_tests {
             lying > 0 && lying < total,
             "some wood lies sideways, most stands"
         );
+    }
+}
+
+#[cfg(test)]
+mod old_growth_tests {
+    use super::*;
+
+    #[test]
+    fn old_growth_is_mostly_giant_spruce() {
+        let mut giants = 0;
+        for i in 0..100 {
+            let sp = choose(Biome::OldGrowth, crate::SEA + 20, i as f32 / 100.0);
+            assert!(matches!(sp, Species::GiantSpruce | Species::Spruce));
+            if sp == Species::GiantSpruce {
+                giants += 1;
+            }
+        }
+        assert_eq!(giants, 75);
     }
 }

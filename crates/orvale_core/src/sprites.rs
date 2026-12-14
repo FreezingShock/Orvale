@@ -1292,6 +1292,37 @@ fn log_fallen() -> Vec<Voxel> {
     c.done()
 }
 
+/// A mossy boulder: a lumpy grey mound about eight voxels across, moss on its top and shaded side, a few lighter chips.
+fn mossy_boulder() -> Vec<Voxel> {
+    const MOSS_D: Rgb = [0x4E, 0x6E, 0x3A];
+    const MOSS: Rgb = [0x6A, 0x8C, 0x46];
+    let mut c = Canvas::new();
+    c.ellipsoid([4.5, 2.2, 4.5], [4.1, 3.0, 3.7], |x, y, z| {
+        let h = hash(x as u32 * 7, z as u32 + y as u32 * 13);
+        if y >= 4 {
+            if h.is_multiple_of(3) {
+                MOSS_D
+            } else {
+                MOSS
+            }
+        } else if y == 3 && h.is_multiple_of(2) {
+            MOSS_D
+        } else if h.is_multiple_of(5) {
+            STONE_L
+        } else {
+            STONE
+        }
+    });
+    c.ellipsoid([7.0, 1.0, 2.5], [2.0, 1.4, 1.8], |x, y, z| {
+        if y >= 2 && hash(x as u32, z as u32).is_multiple_of(2) {
+            MOSS
+        } else {
+            STONE
+        }
+    });
+    c.done()
+}
+
 fn rabbit() -> Vec<Voxel> {
     let mut c = Canvas::new();
     c.ellipsoid([3.5, 2.5, 4.5], [3.2, 2.5, 2.4], |_, y, _| {
@@ -1644,6 +1675,7 @@ pub fn all() -> Vec<Sprite> {
         s("pumpkin", Debris, pumpkin()),
         s("leaf_pile", Debris, leaf_pile()),
         s("pebbles", Debris, pebbles()),
+        s("mossy_boulder", Debris, mossy_boulder()),
         s("petal_drift_1", Debris, cherry_petals(1)),
         s("petal_drift_2", Debris, cherry_petals(2)),
         s("petal_drift_3", Debris, cherry_petals(3)),
@@ -1975,7 +2007,7 @@ mod tests {
         let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
-            279 + 16 + 9 + 9 + 135 + 2 + 2 + 4 + 1 + 16 + beds + trapdoors + signs + banners
+            279 + 16 + 9 + 9 + 135 + 2 + 2 + 4 + 1 + 16 + 1 + beds + trapdoors + signs + banners
         );
     }
 

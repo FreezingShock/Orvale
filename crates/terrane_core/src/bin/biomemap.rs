@@ -7,7 +7,7 @@ use terrane_core::{
     SEA,
 };
 
-const NAMES: [(Biome, &str, [u8; 3]); 13] = [
+const NAMES: [(Biome, &str, [u8; 3]); 14] = [
     (Biome::Ocean, "ocean", [52, 96, 150]),
     (Biome::Beach, "beach", [226, 206, 150]),
     (Biome::Meadow, "meadow", [120, 190, 80]),
@@ -21,6 +21,7 @@ const NAMES: [(Biome, &str, [u8; 3]); 13] = [
     (Biome::Steppe, "steppe", [176, 168, 90]),
     (Biome::MapleSpruce, "maple-spruce", [180, 44, 50]),
     (Biome::Cherry, "cherry", [244, 160, 200]),
+    (Biome::OldGrowth, "old-growth", [20, 70, 60]),
 ];
 
 fn main() -> std::io::Result<()> {
@@ -49,8 +50,8 @@ fn main() -> std::io::Result<()> {
     let terrain = Terrain::new(std::sync::Arc::new(WorldPlan::new(seed)));
     let mut px = vec![0u8; n * n * 3];
     let mut hs = vec![0i32; n * n];
-    let mut count = [0usize; 13];
-    let mut nearest = [(i64::MAX, 0, 0); 13];
+    let mut count = [0usize; 14];
+    let mut nearest = [(i64::MAX, 0, 0); 14];
     for j in 0..n {
         for i in 0..n {
             let (x, z) = (

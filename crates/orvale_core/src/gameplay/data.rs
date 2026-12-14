@@ -2843,12 +2843,12 @@ pub const PREFIXES: &[Prefix] = &[
         name: "Delver",
         weight: Grade::Rare.weight(),
         grade: Grade::Rare,
-        blurb: "Built for Deepdelve: shrugs off depth pressure.",
+        blurb: "Built for Deepdelve: tougher hide for the dark below.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Mining],
             bonuses: &[
                 Bonus {
-                    stat: Stat::PressureResist,
+                    stat: Stat::Defense,
                     by_rarity: [0.0, 4.0, 8.0, 12.0, 18.0, 24.0, 32.0],
                 },
                 Bonus {
@@ -3452,16 +3452,10 @@ pub const PREFIXES: &[Prefix] = &[
         blurb: "Longer under water and deeper down.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Armour],
-            bonuses: &[
-                Bonus {
-                    stat: Stat::Respiration,
-                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
-                },
-                Bonus {
-                    stat: Stat::PressureResist,
-                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
-                },
-            ],
+            bonuses: &[Bonus {
+                stat: Stat::Respiration,
+                by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+            }],
         },
         tier1: 0.0,
         tier3: 0.0,

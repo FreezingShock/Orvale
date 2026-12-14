@@ -331,13 +331,9 @@ fn draw_tip(
     enchants.paint(&p, x, y, stat_w, rar);
     y += enchants_h;
     for line in &c.lines {
-        p.text(
-            pos2(x, y),
-            Align2::LEFT_TOP,
-            line,
-            body(TIP_LINE_SIZE),
-            colour(theme::MUTED),
-        );
+        // Lines carry chat colour codes (`&7`, `&f`): draw them tagged, never as raw text.
+        let g = tagged_galley(&p, line, TIP_LINE_SIZE, f32::INFINITY, theme::MUTED);
+        p.galley(pos2(x, y), g, egui::Color32::WHITE);
         y += TIP_LINE_H;
     }
     // Reforge, perks, family, book, station and bedding sections, then the set's tiers.

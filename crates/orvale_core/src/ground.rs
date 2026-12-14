@@ -47,7 +47,10 @@ pub fn plant_block(sprite: &str) -> Option<BlockId> {
         "daisy_white" | "daisy_pink" | "aster" | "poppy_orange" | "heather" | "marigold"
         | "sunflower" | "lavender" | "foxglove" | "clover" | "yarrow" | "bluebell" => sprite,
         "mushroom_red" | "mushroom_brown" => "mushroom",
-        "pebbles" => "pebble",
+        "pebbles" | "mossy_boulder" => "pebble",
+        // The forest floor: a stump or a fallen log breaks like a bush (a walk-through prop), moss like its carpet.
+        "stump" | "log_fallen" => "bush",
+        "moss_mat" => "moss_carpet",
         "pumpkin" => "bush",
         "wheat" => "wheat",
         "rose" => "rose",

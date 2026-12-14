@@ -267,7 +267,7 @@ fn family_name(family: &str) -> String {
     out
 }
 
-/// A talisman's family section: the rank in pips, the one-line rule, and where it counts from.
+/// A talisman's family section: the rank in pips, and the one-line rule.
 pub fn talisman(t: &super::talisman::Talisman) -> Vec<Block> {
     let ranks = super::talisman::ALL
         .iter()
@@ -275,7 +275,6 @@ pub fn talisman(t: &super::talisman::Talisman) -> Vec<Block> {
         .count()
         .max(1) as u8;
     let name = family_name(&t.family);
-    let green = Chat::Green.rgb();
     let mut out = vec![title(format!("Family: {name}"), Chat::Blue.rgb())];
     if ranks > 1 {
         out.push(Block::Pips {
@@ -290,12 +289,6 @@ pub fn talisman(t: &super::talisman::Talisman) -> Vec<Block> {
     } else {
         "&7A duplicate counts once."
     }));
-    out.push(title("Counts from", Chat::DarkGray.rgb()));
-    out.push(Block::Chips(vec![
-        chip("Pouch", Some(GLYPH_CHECK), green),
-        chip("Pack", Some(GLYPH_CHECK), green),
-        chip("Hand", Some(GLYPH_CHECK), green),
-    ]));
     out
 }
 

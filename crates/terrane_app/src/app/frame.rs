@@ -514,10 +514,24 @@ impl App {
                         block,
                         cell,
                     );
-                    // Mining Fortune can add a copy of a Mining block's main drop.
+                    // Fortune (100 = one drop, 200 = two, 150 = a second half the time) adds copies of the main drop:
+                    // Mining Fortune for ores and stone, Foraging Fortune for logs, Farming Fortune for wheat.
                     let mods = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
+                    let fortune = orvale_core::gameplay::loot::fortune_skill(block).map(|skill| {
+                        use orvale_core::stats::Stat;
+                        let t = orvale_core::stats::totals(&self.profile);
+                        match skill {
+                            orvale_core::buttons::Skill::Mining => {
+                                t.get(Stat::MiningFortune) + mods.fortune * 100.0
+                            }
+                            orvale_core::buttons::Skill::Foraging => t.get(Stat::ForagingFortune),
+                            _ => t.get(Stat::FarmingFortune),
+                        }
+                    });
                     let count = count
-                        + orvale_core::gameplay::loot::fortune_extra(block, cell, mods.fortune);
+                        + fortune.map_or(0, |f| {
+                            orvale_core::gameplay::loot::fortune_extra(block, cell, f)
+                        });
                     // Collections count what the break gives, the same drops the world spawns.
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
@@ -3583,6 +3597,11 @@ impl App {
         let before = lv(self.profile.buttons.skill_xp[combat]);
         // A Bestiary tier adds its share of Combat XP from that creature.
         let xp = self.profile.bestiary.boosted_xp(s.kind, s.xp);
+        let xp = orvale_core::stats::xp_with_wisdom(
+            &self.profile,
+            orvale_core::buttons::Skill::Combat,
+            xp,
+        );
         self.profile.buttons.skill_xp[combat] =
             self.profile.buttons.skill_xp[combat].saturating_add(xp);
         if lv(self.profile.buttons.skill_xp[combat]) > before {

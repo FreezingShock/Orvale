@@ -4397,6 +4397,7 @@ impl App {
             orvale_core::buttons::level_for(xp.saturating_sub(orvale_core::buttons::BASE[idx].xp))
         };
         let before = lv(self.profile.buttons.skill_xp[idx]);
+        let xp = orvale_core::stats::xp_with_wisdom(&self.profile, skill, xp);
         self.profile.buttons.skill_xp[idx] = self.profile.buttons.skill_xp[idx].saturating_add(xp);
         if lv(self.profile.buttons.skill_xp[idx]) > before {
             self.play_event(orvale_core::sound::Event::LevelUp);
