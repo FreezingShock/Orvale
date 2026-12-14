@@ -41,7 +41,7 @@ pub(crate) fn snow_shader_on() -> bool {
     })
 }
 /// Seconds between snow bursts (`Weather::snow_bursts`), and how many a capture lays at once.
-const SNOW_BURST_SECS: f32 = 0.6;
+const SNOW_BURST_SECS: f32 = 2.4;
 const SNOW_CAPTURE_BURSTS: u32 = 600;
 
 /// Real seconds for snow to settle fully, and to melt once it is no longer winter-cold.

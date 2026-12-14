@@ -2121,8 +2121,8 @@ fn grow_crops(world: &mut World, sent: &mut HashSet<ChunkPos>, from: u64, to: u6
 const SNOW_REACH: i32 = 2;
 /// Tries per burst when it snows lightly and fully, and when snow thaws. Each burst is inside one chunk, so it costs
 /// one remesh however many tries land.
-const SNOW_TRIES: (u32, u32) = (24, 120);
-const THAW_TRIES: u32 = 90;
+const SNOW_TRIES: (u32, u32) = (96, 480);
+const THAW_TRIES: u32 = 360;
 
 /// One burst of snow weather (`Cmd::Snowfall`): picks one loaded chunk column near `eye`, then tries random columns in
 /// it. In a place that may snow, a snowing sky adds a layer on the first open top it finds (`snow_layers::lay`); where
