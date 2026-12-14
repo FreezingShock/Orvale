@@ -126,6 +126,24 @@ pub fn pick(stage: u8, pos: [i32; 3], nonce: u64) -> u32 {
     }
 }
 
+/// Bone meal or fertilizer on a bush (Nate, 14 Dec): bone meal moves it up one stage one time in three; fertilizer
+/// moves it up one stage two times in three and two stages otherwise. Never past `RIPE`. Returns the new stage and
+/// how far it moved (0 is a use that took the meal but did nothing). `nonce` tells two uses apart.
+pub fn feed(stage: u8, pos: [i32; 3], tick: u64, nonce: u64, bone_meal: bool) -> (u8, u8) {
+    if stage >= RIPE {
+        return (stage, 0);
+    }
+    let roll = hash(pos, tick ^ nonce, 0xC4) % 3;
+    let moved = match (bone_meal, roll) {
+        (true, 0) => 1,
+        (true, _) => 0,
+        (false, 0) => 2,
+        (false, _) => 1,
+    };
+    let new = (stage + moved).min(RIPE);
+    (new, new - stage)
+}
+
 /// Whether a bush may stand on `ground`: grass, pine grass, dirt and the forest floors (by name).
 pub fn may_stand_on(ground: BlockId) -> bool {
     blocks::def(ground).is_some_and(|d| {
@@ -447,6 +465,27 @@ mod tests {
         assert_eq!(s, RIPE);
         // Two bushes do not keep step.
         assert_ne!(period([0, 0, 0]), period([1, 0, 0]));
+    }
+
+    #[test]
+    fn bone_meal_and_fertilizer_feed_at_their_odds_and_stop_ripe() {
+        let (mut bone, mut one, mut two) = (0, 0, 0);
+        for n in 0..3000 {
+            match feed(0, [3, 70, 9], 500, n, true).1 {
+                0 => {}
+                1 => bone += 1,
+                m => panic!("bone meal moved {m}"),
+            }
+            match feed(0, [3, 70, 9], 500, n, false).1 {
+                1 => one += 1,
+                2 => two += 1,
+                m => panic!("fertilizer moved {m}"),
+            }
+        }
+        assert!((850..1150).contains(&bone), "bone meal grew {bone} of 3000");
+        assert!((1850..2150).contains(&one) && one + two == 3000, "fertilizer {one} one, {two} two");
+        assert!((0..50).all(|n| feed(RIPE - 1, [1, 1, 1], 7, n, false).0 == RIPE));
+        assert_eq!(feed(RIPE, [1, 1, 1], 7, 0, false), (RIPE, 0));
     }
 
     #[test]

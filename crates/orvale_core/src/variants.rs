@@ -148,7 +148,8 @@ mod tests {
                 continue;
             }
             let id = i as terrane_core::block::BlockId;
-            if crate::gameplay::creative::is_item_state(id) {
+            // Cherry bushes have no item of their own: cherries plant them.
+            if crate::gameplay::creative::is_item_state(id) || crate::cherry_bush::is_bush(id) {
                 continue;
             }
             let f = family_key(d.name);

@@ -67,6 +67,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if crate::models::is_variant(id) {
         return false;
     }
+    // Cherry bushes are planted from cherries only (Nate, 14 Dec): no stage is an item of its own.
+    if crate::cherry_bush::is_bush(id) {
+        return false;
+    }
     // A log lying along an axis is the upright log's other state: the bag holds the upright one.
     if terrane_core::block::axis_info(id).is_some() {
         return false;
