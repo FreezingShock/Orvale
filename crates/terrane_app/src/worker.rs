@@ -2022,6 +2022,11 @@ fn place_block_in(
         return Some(hit.block);
     }
     let cell = hit.cell_in_front()?;
+    // A tree's leaf item puts down its own block or its shade, 50/50 by the cell (`leaf_types`).
+    let block = orvale_core::blocks::def(block)
+        .and_then(|d| orvale_core::leaf_types::placed_shade(d.name, cell))
+        .and_then(|k| orvale_core::blocks::REGISTRY.id_of(k))
+        .unwrap_or(block);
     // A double-tall plant (tall fern, double tall grass) is two blocks high: the cell above must be free.
     if orvale_core::blocks::def(block)
         .is_some_and(|d| orvale_core::blocks::DOUBLE_BLOCKS.contains(&d.name))

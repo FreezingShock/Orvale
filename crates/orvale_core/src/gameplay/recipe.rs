@@ -490,6 +490,9 @@ fn block_name(key: &str) -> String {
     // A stair's facing, a slab's half, a chest's lid: one name for the family (`variants`).
     let family = crate::variants::family_key(key);
     let key = family.as_str();
+    if let Some(n) = crate::leaf_types::name_of(key) {
+        return n.to_string();
+    }
     if let Some((_, name)) = BLOCK_NAMES.iter().find(|(k, _)| *k == key) {
         return name.to_string();
     }

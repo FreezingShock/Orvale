@@ -111,6 +111,18 @@ pub fn item_for_leaf(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
         }
         item_for_species(opts[0].0)
     };
+    // The birch, the acacia and the willow have leaves of their own (`blocks::LEAF_DEFS`).
+    if let Some(name) = blocks::def(block).map(|d| d.name) {
+        for (key, sp) in [
+            ("birch_leaf", Species::Birch),
+            ("acacia_leaf", Species::Acacia),
+            ("willow_leaf", Species::Willow),
+        ] {
+            if name.strip_suffix("_light").unwrap_or(name) == key {
+                return item_for_species(sp);
+            }
+        }
+    }
     if is(B::AutumnLeaf) {
         return item_for_species(Species::Maple);
     }
@@ -124,18 +136,10 @@ pub fn item_for_leaf(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
         return pick(&[(Species::Spruce, 80), (Species::GiantSpruce, 20)]);
     }
     if is(B::LeafForest) || is(B::LeafForestLight) || is(B::LeafOlive) || is(B::LeafOliveLight) {
-        return pick(&[
-            (Species::Oak, 50),
-            (Species::Birch, 30),
-            (Species::Willow, 20),
-        ]);
+        return item_for_species(Species::Oak);
     }
     if is(B::LeafMeadow) || is(B::LightLeaf) || is(B::Leaf) {
-        return pick(&[
-            (Species::Oak, 40),
-            (Species::Birch, 35),
-            (Species::Acacia, 25),
-        ]);
+        return item_for_species(Species::Oak);
     }
     None
 }
