@@ -614,7 +614,11 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let tex_fade = 1.0 - smoothstep(0.45, 0.9, length(fwidth(in.world)) * 16.0);
     var cascade = 0.0;
     // Poured water's top is sloped by its own level, and its streaks follow the flow field instead (no cascade there).
-    if (tilt > 0.08 && in.face != 3.0 && !(placed && in.face == 2.0)) {
+    // With falls v2 a sloped top (the lip bent down into a fall) keeps the flowing surface and its current streaks:
+    // the cascade's pale tint and dashes made a flat white band cut off from the river (Nate, 14 Dec). The sheet
+    // takes over at the fall's face.
+    let v2_top = wat.t.w > 1.5 && in.face == 2.0;
+    if (tilt > 0.08 && in.face != 3.0 && !(placed && in.face == 2.0) && !v2_top) {
         // Eighth-block lanes on the grid; down each lane the height (on the texel grid) runs the streaks, so they
         // fall with the water on any slope without needing its direction.
         let tex = floor(face_in * 16.0) / 16.0;
@@ -693,7 +697,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
             roll = sin(hash3(vec3<f32>(cq, 57.0)) * 6.283 + t * (2.0 + 2.0 * hash3(vec3<f32>(cq, 59.0))));
         }
         // Stronger bulges on the lip seen from below, so it reads as moving water rather than a flat pane.
-        let body = vec3<f32>(0.34, 0.64, 0.80) * max(lit, 0.5) * (1.0 + select(0.16, 0.3, under_top) * floor(roll * 3.0) / 3.0);
+        // The river's own teal (between its shallow and deep colours), so the current carries over the lip into the
+        // sheet with no change of colour (Nate, 14 Dec); the old sky blue read as a separate glass box.
+        let body = mix(WATER_SHALLOW, WATER_DEEP, 0.35) * max(lit, 0.5) * (1.0 + select(0.16, 0.3, under_top) * floor(roll * 3.0) / 3.0);
         // The sheet keeps only a little of the surface colour under it: seen low, an upright face catches the bright
         // sky reflection, which turned the upper sheet into a flat white panel (PC check, 13 Dec).
         c = mix(min(c, body * 1.5), body, 0.75);

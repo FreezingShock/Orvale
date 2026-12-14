@@ -253,11 +253,14 @@ impl WaterFx {
                     );
                     FOAM.emit_count(&mut self.pool, &lift, n, Some(tint));
                 }
-                let n = self.take(45.0 * k, dt);
+                // Spray and mist rise well over the drop's own height: at a short fall they hung over the lip as a pale
+                // box and cut the river off from the fall (Nate, 14 Dec). They grow in from 1 and 3 blocks of drop.
+                let tall = |lo: f32, hi: f32| ((f[3] - lo) / (hi - lo)).clamp(0.0, 1.0);
+                let n = self.take(45.0 * k * tall(1.0, 4.0), dt);
                 if n > 0 {
                     SPRAY_V2.emit_count(&mut self.pool, &place, n, None);
                 }
-                let n = self.take(16.0 * k, dt);
+                let n = self.take(16.0 * k * tall(3.0, 7.0), dt);
                 if n > 0 {
                     MIST_V2.emit_count(&mut self.pool, &place, n, None);
                 }
