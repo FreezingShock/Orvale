@@ -536,7 +536,8 @@ impl App {
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
                     {
-                        tiers.push((key, self.profile.collections.record(key, count)));
+                        let n = orvale_core::gameplay::loot::main_drop_count(block, cell, count);
+                        tiers.push((key, self.profile.collections.record(key, n)));
                     }
                     if let Some(key) =
                         orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
@@ -545,7 +546,7 @@ impl App {
                     }
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
                     if let Some((key, n)) =
-                        orvale_core::gameplay::loot::seeds_for_block(block, cell)
+                        orvale_core::gameplay::loot::seeds_for_block(block, cell, count)
                     {
                         tiers.push((key, self.profile.collections.record(key, u32::from(n))));
                     }

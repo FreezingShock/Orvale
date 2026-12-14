@@ -970,7 +970,7 @@ impl Hud {
             self.spawn_from(
                 Stack::Material {
                     key,
-                    count: count.max(1),
+                    count: loot::main_drop_count(block, cell, count).max(1),
                 },
                 ground,
                 (ground + off).with_y(floor_at(off)),
@@ -986,7 +986,7 @@ impl Hud {
             );
         }
         // Ripe wheat's seeds scatter the other way from its wheat.
-        if let Some((key, n)) = loot::seeds_for_block(block, cell) {
+        if let Some((key, n)) = loot::seeds_for_block(block, cell, count) {
             self.spawn_from(
                 Stack::Material {
                     key,

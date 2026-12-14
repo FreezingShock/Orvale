@@ -14,3 +14,6 @@
 
 ## Next
 - Nate's eye on the sheaf icon and held model.
+
+## Update: per-stage drop table
+`crops::STAGE_DROPS` (wheat, wheat-extra chance, seeds, seeds-extra chance): stage 0-2 seeds only; 3 stalk 15% wheat; 4 joint 30%; 5 boot 55%; 6 flower 1 wheat (+50%); 7 ripe 2 wheat (+50%) and 1 seed (+50%). Farming Fortune repeats the whole set (both wheat and seeds). Test covers table and Fortune.
