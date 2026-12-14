@@ -1908,10 +1908,13 @@ pub fn world_sway() -> Vec<f32> {
 }
 
 /// Whether each prop in `world_library` is costly enough to drop to half detail sooner (the ferns and the double-tall
-/// plants, a few thousand vertices each; see `terrane_props::PropTraits::heavy`), by prop id.
+/// plants and the cherry bushes, a few thousand vertices each; see `terrane_props::PropTraits::heavy`), by prop id.
 pub fn world_heavy() -> Vec<bool> {
-    let heavy =
-        |n: &str| DOUBLE_TALL.contains(&n) || matches!(n, "fern" | "fern_maple" | "bracken");
+    let heavy = |n: &str| {
+        DOUBLE_TALL.contains(&n)
+            || matches!(n, "fern" | "fern_maple" | "bracken")
+            || n.starts_with("model_cherry_bush_")
+    };
     let mut out: Vec<bool> = world_entries().iter().map(|e| heavy(e.name)).collect();
     out.extend(std::iter::repeat_n(false, crate::sea_props::forms().len()));
     out
