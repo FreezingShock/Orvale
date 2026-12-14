@@ -735,7 +735,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // crossfade band runs through this view, so it shows whether the copies trade places cleanly.
             "ring_band" => (Vec3::new(340.0, 120.0, 90.0), -0.6, -0.7),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
-            "underwater" => (Vec3::new(356.0, 42.0, 100.0), 0.0, -0.05),
+            // Moved up the slope (14 Dec): the deeper sea since #1126 left the old spot over bare deep bed; the seagrass
+            // now grows on the shallower terraces ahead.
+            "underwater" => (Vec3::new(385.0, 45.0, 100.0), 0.0, -0.2),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(366.0, 40.0, 100.0), 0.0, 0.7),
             // Under the sea, looking up and a little ahead, where the light shafts reach down from the surface (seed 7).
