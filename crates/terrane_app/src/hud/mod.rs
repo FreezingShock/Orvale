@@ -2748,6 +2748,8 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             "orvale:raw_rabbit",
             "orvale:wheat",
             "orvale:wheat_seeds",
+            "orvale:barley",
+            "orvale:barley_seeds",
         ] {
             if data::material(key).is_some() {
                 let _ = profile.inventory.add_material(key, 3);

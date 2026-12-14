@@ -20,10 +20,6 @@ pub const FERTILIZER_MAX: u8 = 3;
 /// Ticks a crop needs at each stage before it can advance. The world's tick is in game ticks (20 a second).
 pub const TICKS_PER_STAGE: u64 = 20 * 60;
 
-/// How big a crop is drawn, as a fraction of a full sprite. Set by eye on the 7 Dec captures: full size read too
-/// large next to the tilled patch.
-pub const CROP_SCALE: f32 = 0.9;
-
 /// Dry tilled dirt with no crop in it turns back to dirt. Each one-second check gives this chance, so a dry cell
 /// lasts about a minute on average, and each one's roll is its own (see `world` checks in `terrane_app::worker`).
 pub const DRY_REVERT_CHANCE: f32 = 1.0 / 60.0;
@@ -32,35 +28,103 @@ pub const DRY_REVERT_CHANCE: f32 = 1.0 / 60.0;
 /// so no crop skips a stage period however often the check runs.
 pub const SCAN_TICKS: u64 = 20;
 
-/// The block name of each growing stage, 0 to 6 (sprout to flower). Stage `RIPE` is the `wheat` plant block itself.
-pub const STAGE_BLOCKS: [&str; 7] = [
-    "wheat_sprout",
-    "wheat_seedling",
-    "wheat_shoot",
-    "wheat_stalk",
-    "wheat_joint",
-    "wheat_boot",
-    "wheat_flower",
-];
+/// The crops a seed can grow into (Nate, 14 Dec 2026: wheat, then barley). Each has eight stage blocks, 0 (just sown) to
+/// `RIPE`, a harvested item, the seeds that sow it and the bale nine of the item pack into. The growth, fertilizer and
+/// drop rules are the same for both; only the blocks, the items and the models differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Crop {
+    Wheat,
+    Barley,
+}
 
-/// The block a crop at `stage` is: a growing block for 0 to 6, the `wheat` plant for `RIPE`.
-pub fn stage_block(stage: u8) -> Option<&'static str> {
-    match stage {
-        s if s < RIPE => STAGE_BLOCKS.get(usize::from(s)).copied(),
-        s if s == RIPE => Some("wheat_crop"),
-        _ => None,
+impl Crop {
+    pub const ALL: [Crop; 2] = [Crop::Wheat, Crop::Barley];
+
+    /// The block of each stage, 0 to `RIPE`. The last is the ripe crop.
+    pub const fn stage_blocks(self) -> [&'static str; 8] {
+        match self {
+            Crop::Wheat => [
+                "wheat_sprout",
+                "wheat_seedling",
+                "wheat_shoot",
+                "wheat_stalk",
+                "wheat_joint",
+                "wheat_boot",
+                "wheat_flower",
+                "wheat_crop",
+            ],
+            Crop::Barley => [
+                "barley_sprout",
+                "barley_seedling",
+                "barley_shoot",
+                "barley_stalk",
+                "barley_joint",
+                "barley_boot",
+                "barley_flower",
+                "barley_crop",
+            ],
+        }
     }
+
+    /// The item a ripe crop gives (the cut sheaf, never the plant block).
+    pub const fn item(self) -> &'static str {
+        match self {
+            Crop::Wheat => "orvale:wheat",
+            Crop::Barley => "orvale:barley",
+        }
+    }
+
+    /// The seeds that sow it.
+    pub const fn seeds(self) -> &'static str {
+        match self {
+            Crop::Wheat => "orvale:wheat_seeds",
+            Crop::Barley => "orvale:barley_seeds",
+        }
+    }
+
+    /// The bale block nine of the item pack into.
+    pub const fn bale(self) -> &'static str {
+        match self {
+            Crop::Wheat => "hay_bale",
+            Crop::Barley => "barley_bale",
+        }
+    }
+
+    /// The crop a seed item sows, or `None` for anything that is not a seed.
+    pub fn of_seeds(key: &str) -> Option<Crop> {
+        Crop::ALL.into_iter().find(|c| c.seeds() == key)
+    }
+}
+
+/// The block name of each wheat stage before ripe, 0 to 6 (sprout to flower). Kept for the callers that only know wheat.
+pub const STAGE_BLOCKS: [&str; 7] = {
+    let all = Crop::Wheat.stage_blocks();
+    [all[0], all[1], all[2], all[3], all[4], all[5], all[6]]
+};
+
+/// The block a wheat crop at `stage` is.
+pub fn stage_block(stage: u8) -> Option<&'static str> {
+    block_of(Crop::Wheat, stage)
+}
+
+/// The block a crop at `stage` is, or `None` past `RIPE`.
+pub fn block_of(crop: Crop, stage: u8) -> Option<&'static str> {
+    crop.stage_blocks().get(usize::from(stage)).copied()
+}
+
+/// The crop and stage a block name stands for, or `None` when it is not a crop block.
+pub fn crop_of_block(name: &str) -> Option<(Crop, u8)> {
+    Crop::ALL.into_iter().find_map(|c| {
+        c.stage_blocks()
+            .iter()
+            .position(|&b| b == name)
+            .map(|i| (c, i as u8))
+    })
 }
 
 /// The stage a block name stands for, or `None` when it is not a crop block.
 pub fn stage_of_block(name: &str) -> Option<u8> {
-    if name == "wheat_crop" {
-        return Some(RIPE);
-    }
-    STAGE_BLOCKS
-        .iter()
-        .position(|&b| b == name)
-        .map(|i| i as u8)
+    crop_of_block(name).map(|(_, s)| s)
 }
 
 /// Seeds plant only on tilled dirt, dry or wet, by block name.
@@ -131,12 +195,6 @@ pub fn fertilize(stage: u8, pos: [i32; 3], tick: u64, nonce: u64) -> (u8, u8) {
     let moved = (FERTILIZER_MIN as u64 + roll) as u8;
     let new = stage.saturating_add(moved).min(RIPE);
     (new, new - stage)
-}
-
-/// The random height of ripe wheat, as a fraction of its full height, in `0.7..=1.0`, deterministic per position. It
-/// is the same every time the cell is drawn, so the field looks the same after a reload.
-pub fn wheat_height(pos: [i32; 3]) -> f32 {
-    0.7 + 0.3 * unit(pos[0], pos[1], pos[2], 0, 0x7E)
 }
 
 /// What one break of a crop at each stage gives, before Farming Fortune: `(wheat, wheat chance of one more, seeds,
@@ -232,18 +290,6 @@ mod tests {
     }
 
     #[test]
-    fn wheat_height_is_deterministic_and_varies() {
-        assert_eq!(wheat_height([4, 0, 9]), wheat_height([4, 0, 9]));
-        let mut seen = std::collections::HashSet::new();
-        for x in 0..40 {
-            let h = wheat_height([x, 0, 0]);
-            assert!((0.7..=1.0).contains(&h));
-            seen.insert((h * 100.0) as i32);
-        }
-        assert!(seen.len() > 5, "heights vary across a field");
-    }
-
-    #[test]
     fn every_stage_gives_seeds_and_ripe_gives_more_wheat_than_seeds() {
         let (mut wheat, mut seeds) = (0u32, 0u32);
         for x in 0..400 {
@@ -270,6 +316,14 @@ mod tests {
         }
         assert_eq!(stage_block(RIPE + 1), None);
         assert_eq!(stage_of_block("dirt"), None);
+        for crop in Crop::ALL {
+            for stage in 0..=RIPE {
+                let name = block_of(crop, stage).unwrap();
+                assert_eq!(crop_of_block(name), Some((crop, stage)), "{name}");
+            }
+            assert_eq!(Crop::of_seeds(crop.seeds()), Some(crop));
+        }
+        assert_eq!(Crop::of_seeds("orvale:wheat"), None);
     }
 
     #[test]

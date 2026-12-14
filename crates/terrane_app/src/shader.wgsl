@@ -756,6 +756,8 @@ const P_WOOL: u32 = 25u;
 const P_WORKBENCH: u32 = 26u;
 const P_FURNACE: u32 = 27u;
 const P_FURNACE_TOP: u32 = 28u;
+const P_BALE: u32 = 29u;
+const P_BALE_END: u32 = 30u;
 
 fn art_rgb(w: u32) -> vec3<f32> {
     return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
@@ -1108,6 +1110,35 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                     out.rgb = a1 * 0.9;
                     out.glow = 0.0;
                 }
+            }
+        }
+        case 29u: { // bale side: packed strands bound by two twines up the face (CPU twin: art_paint.rs)
+            let x = lt.x;
+            let h = th(t.x, (t.y + t.x * 3) / 3, s + 261u);
+            out.rgb = base * lean(steps(h, 4.0, 0.88, 1.08));
+            if (h > 0.86) { out.rgb = a2; }
+            if (th(t.x, (t.y + t.x * 5) / 4, s + 262u) < 0.12) { out.rgb = base * vec3<f32>(0.80, 0.78, 0.88); }
+            if (x == 0 || x == 15) { out.rgb = out.rgb * vec3<f32>(0.90, 0.88, 0.95); }
+            if (x == 3 || x == 4 || x == 11 || x == 12) {
+                let lit = select(0.88, 1.06, x == 3 || x == 11);
+                out.rgb = a1 * lean(lit * (0.96 + 0.08 * th(t.x, t.y / 2, s + 263u)));
+            }
+        }
+        case 30u: { // bale end: cut straw ends, a folded rim, twines crossing each way
+            let x = lt.x;
+            let y = lt.y;
+            let h = th(t.x, t.y, s + 271u);
+            out.rgb = base * lean(steps(h, 4.0, 0.82, 1.10));
+            if (h > 0.86) { out.rgb = a2; }
+            if (h < 0.14) { out.rgb = base * vec3<f32>(0.74, 0.70, 0.84); }
+            let e = min(min(x, y), min(15 - x, 15 - y));
+            if (e == 0) { out.rgb = base * lean(0.84); } else if (e == 1) { out.rgb = base * lean(1.04); }
+            let bx = x == 3 || x == 4 || x == 11 || x == 12;
+            let by = y == 3 || y == 4 || y == 11 || y == 12;
+            if (bx || by) {
+                let lit = select(0.88, 1.06, (bx && (x == 3 || x == 11)) || (by && (y == 3 || y == 11)));
+                out.rgb = a1 * lean(lit * (0.96 + 0.08 * th(t.x / 2, t.y / 2, s + 273u)));
+                if (bx && by) { out.rgb = a1 * lean(1.14); }
             }
         }
         case 28u: { // furnace top: an iron plate with a rim and a flue slot showing the fire

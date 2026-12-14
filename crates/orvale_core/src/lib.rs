@@ -38,6 +38,7 @@ pub mod container_lab;
 pub mod containers;
 pub use orvale_shell::crash_report;
 pub mod creatures;
+pub mod crop_models;
 pub mod crops;
 pub mod door_edits;
 pub mod doors;

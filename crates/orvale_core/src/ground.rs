@@ -220,6 +220,10 @@ impl PlantContent for GroundPlants {
         } else if let Some(model) = crate::models::sprite_of(block) {
             // A model block (a lantern state) is its own sprite, whole: no jitter, no tint.
             sprites().get(model, None, 1)?
+        } else if let Some((crop, stage)) = crate::farming::crop_of(block) {
+            // A crop shows one of its variants, picked by the cell, so a field does not repeat block by block.
+            let v = crate::crop_models::variant([x, y, z]);
+            sprites().get(crate::crop_models::sprite_name(crop, stage, v), None, 1)?
         } else {
             let name = crate::item_look::plant_sprite(block)?;
             // A placed fern or double grass takes the ground's colour like the wild ones do.
@@ -227,19 +231,17 @@ impl PlantContent for GroundPlants {
                 .then(|| placement::plant_tint(c));
             sprites().get(name, tint, 1)?
         };
-        let mut place = if crate::models::sprite_of(block).is_some() {
+        let crop = crate::farming::crop_stage(block).is_some();
+        let mut place = if crate::models::sprite_of(block).is_some() || crop {
+            // Models and crops stand square on the grid: no offset, no turn (Nate, 14 Dec 2026: crop rows line up
+            // with the blocks, so a field reads as one even planting).
             terrane_core::fine::Place::IDENTITY
         } else {
             placement::jitter(plan.seed, x, z)
         };
-        // Crops are drawn smaller than a block tall, and sink 1/16 into the tilled dirt under them (the tilled
-        // top is 15/16). Ripe wheat also takes its own random height, deterministic per cell.
-        if crate::farming::crop_stage(block).is_some() {
-            place.scale = crate::crops::CROP_SCALE;
+        // Crops sink 1/16 into the tilled dirt under them (the tilled top is 15/16).
+        if crop {
             place.dy = -1.0 / 16.0;
-            if block == terrane_core::block::Block::Wheat as BlockId {
-                place.scale *= crate::crops::wheat_height([x, y, z]);
-            }
         }
         Some(Prop {
             place,

@@ -462,7 +462,7 @@ impl App {
                             orvale_core::farming::BUCKET,
                         )),
                         UseKind::Till
-                        | UseKind::Plant
+                        | UseKind::Plant(_)
                         | UseKind::Fertilize
                         | UseKind::BoneMeal
                         | UseKind::Door
@@ -475,7 +475,7 @@ impl App {
                     // in creative). A fertilized crop puts up green motes.
                     if matches!(
                         kind,
-                        UseKind::Plant | UseKind::Fertilize | UseKind::BoneMeal
+                        UseKind::Plant(_) | UseKind::Fertilize | UseKind::BoneMeal
                     ) {
                         if let Some(slot) = slot {
                             let _ = self.profile.inventory.take_one(slot);
@@ -2243,8 +2243,8 @@ impl App {
             UseKind::Pour
         } else if orvale_core::farming::is_till_tool(stack) {
             UseKind::Till
-        } else if orvale_core::farming::is_seed(key) {
-            UseKind::Plant
+        } else if let Some(crop) = orvale_core::crops::Crop::of_seeds(key) {
+            UseKind::Plant(crop)
         } else if orvale_core::farming::is_fertilizer(key) {
             UseKind::Fertilize
         } else if orvale_core::farming::is_bone_meal(key) {

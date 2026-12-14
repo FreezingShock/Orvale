@@ -71,6 +71,7 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     // A log lying along an axis wears its upright log's art. The grain (which faces show the rings) is set in `table`.
     if let Some(&(base, _, _)) = blocks::AXIS_LOGS
         .iter()
+        .chain(blocks::BALES.iter())
         .find(|l| l.1 == name || l.2 == name)
     {
         return art_for(base, color);
@@ -233,6 +234,25 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         )
         .contrast(70),
         "tile" => Art::same(P::Tiles, [178, 90, 64], [104, 52, 50], [206, 120, 84]),
+        // Bales (14 Dec 2026): packed straw down the sides, the cut ends on the axis faces, bound by two twines each
+        // way. Hay is the wheat's gold with a red twine; barley is paler, a cooler straw, bound in dusk blue.
+        "hay_bale" => Art::faces(
+            P::BaleEnd,
+            P::Bale,
+            P::BaleEnd,
+            [238, 196, 98],
+            [168, 58, 48],
+            [255, 230, 150],
+        ),
+        "barley_bale" => Art::faces(
+            P::BaleEnd,
+            P::Bale,
+            P::BaleEnd,
+            [226, 210, 150],
+            [78, 88, 140],
+            [246, 238, 200],
+        )
+        .seed(9),
         "thatch" => Art::same(P::Straw, [200, 156, 88], [138, 100, 58], [226, 188, 118]),
 
         // Ores: the rock of the stone family with the ore set in it.
@@ -407,6 +427,8 @@ pub const GALLERY: &[&str] = &[
     "polished_diorite",
     "stone_brick",
     "bone_block",
+    "hay_bale",
+    "barley_bale",
 ];
 
 /// Where the gallery stands: its north-west corner, high over open ground so nothing hides it.

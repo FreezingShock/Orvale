@@ -13,7 +13,8 @@ use terrane_core::block::{mark_axis_block, Axis};
 /// any chunk exists or any block is placed.
 pub fn register() {
     let id = |name: &str| blocks::REGISTRY.id_of(name).expect("axis log block");
-    for &(base, x, z) in AXIS_LOGS.iter() {
+    // The bales lie along an axis the same way, ends on the axis faces.
+    for &(base, x, z) in AXIS_LOGS.iter().chain(blocks::BALES.iter()) {
         let b = id(base);
         mark_axis_block(id(x), b, Axis::X);
         mark_axis_block(id(z), b, Axis::Z);

@@ -84,6 +84,12 @@ pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
         "the wheat item is a sheaf cut from the wheat prop the field and the steppe grow (the crop block is wheat_crop)",
     ),
     (
+        "hay_bale",
+        Kind::Block,
+        Kind::Prop,
+        "the hay bale block packs nine wheat; the village's hay_bale prop is the loose stack it draws in yards",
+    ),
+    (
         "rose",
         Kind::Block,
         Kind::Prop,

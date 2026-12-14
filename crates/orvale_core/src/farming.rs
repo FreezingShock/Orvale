@@ -6,6 +6,7 @@
 //! `HYDRATION_RADIUS` blocks, in the same layer or one below, keeps it wet. The world thread re-checks it whenever water
 //! or the tilled block changes near it (`terrane_app::worker`).
 use crate::blocks;
+use crate::crops::Crop;
 use crate::gameplay::inventory::Stack;
 use crate::gameplay::item::Layer;
 use std::sync::OnceLock;
@@ -27,6 +28,8 @@ pub const BUCKET: &str = "orvale:bucket";
 pub const WATER_BUCKET: &str = "orvale:water_bucket";
 /// Wheat seeds. Right-click tilled dirt to sow one: a sprout stands in the cell above.
 pub const SEEDS: &str = "orvale:wheat_seeds";
+/// Barley seeds: sown the same way, they grow barley.
+pub const BARLEY_SEEDS: &str = "orvale:barley_seeds";
 /// Fertilizer. Right-click tilled dirt with a crop in it to move the crop on by 1 to 3 stages.
 pub const FERTILIZER: &str = "orvale:fertilizer";
 
@@ -34,25 +37,45 @@ pub const FERTILIZER: &str = "orvale:fertilizer";
 pub const BONE_MEAL: &str = "orvale:bone_meal";
 
 static IDS: OnceLock<(BlockId, BlockId)> = OnceLock::new();
-static CROPS: OnceLock<Vec<(BlockId, u8)>> = OnceLock::new();
+static CROPS: OnceLock<Vec<(BlockId, Crop, u8)>> = OnceLock::new();
 
-/// The block id of a crop at `stage` (see `crops::stage_block`), or `None` past the last stage.
+/// The block id of a wheat crop at `stage` (see `crops::stage_block`), or `None` past the last stage.
 pub fn crop_id(stage: u8) -> Option<BlockId> {
-    let name = crate::crops::stage_block(stage)?;
-    blocks::REGISTRY.id_of(name)
+    crop_block(Crop::Wheat, stage)
 }
 
-/// The stage a crop block stands for, `(block id, stage)` for every crop block. `None` for any other block.
-pub fn crop_stage(id: BlockId) -> Option<u8> {
-    CROPS
-        .get_or_init(|| {
-            (0..=crate::crops::RIPE)
-                .filter_map(|s| Some((crop_id(s)?, s)))
-                .collect()
-        })
+/// The block id of `crop` at `stage`, or `None` past the last stage.
+pub fn crop_block(crop: Crop, stage: u8) -> Option<BlockId> {
+    blocks::REGISTRY.id_of(crate::crops::block_of(crop, stage)?)
+}
+
+fn crop_table() -> &'static [(BlockId, Crop, u8)] {
+    CROPS.get_or_init(|| {
+        Crop::ALL
+            .into_iter()
+            .flat_map(|c| {
+                (0..=crate::crops::RIPE).filter_map(move |s| Some((crop_block(c, s)?, c, s)))
+            })
+            .collect()
+    })
+}
+
+/// The crop and stage a crop block stands for. `None` for any other block.
+pub fn crop_of(id: BlockId) -> Option<(Crop, u8)> {
+    crop_table()
         .iter()
-        .find(|(b, _)| *b == id)
-        .map(|&(_, s)| s)
+        .find(|(b, _, _)| *b == id)
+        .map(|&(_, c, s)| (c, s))
+}
+
+/// The stage a crop block stands for, whichever crop it is. `None` for any other block.
+pub fn crop_stage(id: BlockId) -> Option<u8> {
+    crop_of(id).map(|(_, s)| s)
+}
+
+/// The same crop as the block `id`, at `stage`: what a growing or fertilized crop becomes.
+pub fn crop_at_stage(id: BlockId, stage: u8) -> Option<BlockId> {
+    crop_block(crop_of(id)?.0, stage)
 }
 
 /// The ids of the dry and the wet tilled block, `(dry, wet)`.
@@ -141,7 +164,7 @@ pub fn crop_draw(cell: [i32; 3], roll: u64) -> f32 {
 
 /// Whether a held item key sows a seed on tilled dirt.
 pub fn is_seed(key: &str) -> bool {
-    key == SEEDS
+    Crop::of_seeds(key).is_some()
 }
 
 /// Whether a held item key is fertilizer.
@@ -221,7 +244,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     let [bx, by, bz] = LAB_BASE;
     let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
     let mut out = Vec::new();
-    for x in -7..=7 {
+    for x in -7..=14 {
         for z in -7..=7 {
             out.push((at(x, -1, z), stone));
         }
@@ -240,13 +263,45 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out.push((at(-3, 0, -5), water));
     // The stage row: one crop per growth stage, 0 (sprout) to ripe, in a wet row at z = 3. Stage `s` stands at
     // x = -6 + s, so the seven growing stages and the ripe wheat read left to right.
-    for stage in 0..=crate::crops::RIPE {
-        let x = -6 + i32::from(stage);
-        out.push((at(x, 0, 3), wet));
-        if let Some(crop) = crop_id(stage) {
-            out.push((at(x, 1, 3), crop));
+    // The barley stage row the same way, two rows further on at z = 5.
+    for (crop, z) in [(Crop::Wheat, 3), (Crop::Barley, 5)] {
+        for stage in 0..=crate::crops::RIPE {
+            let x = -6 + i32::from(stage);
+            out.push((at(x, 0, z), wet));
+            if let Some(id) = crop_block(crop, stage) {
+                out.push((at(x, 1, z), id));
+            }
         }
     }
+    // Two ripe fields east of the rows, six by six each, so a capture shows whether neighbours close into one stand:
+    // wheat at z -7 to -2, barley at z 2 to 7, a path of bare tilled dirt between them.
+    for (crop, z0) in [(Crop::Wheat, -7), (Crop::Barley, 2)] {
+        let ripe = crop_block(crop, crate::crops::RIPE).expect("ripe block");
+        for x in 8..=13 {
+            for z in z0..z0 + 6 {
+                out.push((at(x, 0, z), wet));
+                out.push((at(x, 1, z), ripe));
+            }
+        }
+    }
+    for x in 8..=13 {
+        for z in -1..=1 {
+            out.push((at(x, 0, z), dry));
+        }
+    }
+    // Bales beside the fields: one of each standing, one of each lying along x and along z, and a short stack.
+    let bale = |crop: Crop| blocks::REGISTRY.id_of(crop.bale()).expect("bale block");
+    let lying = |crop: Crop, axis: terrane_core::block::Axis| {
+        terrane_core::block::axis_variant(bale(crop), axis).unwrap_or(bale(crop))
+    };
+    use terrane_core::block::Axis;
+    for (crop, z) in [(Crop::Wheat, -4), (Crop::Barley, -2)] {
+        out.push((at(1, 0, z), bale(crop)));
+        out.push((at(3, 0, z), lying(crop, Axis::X)));
+        out.push((at(5, 0, z), lying(crop, Axis::Z)));
+    }
+    out.push((at(1, 1, -4), bale(Crop::Wheat)));
+    out.push((at(2, 0, -4), bale(Crop::Barley)));
     out
 }
 
@@ -274,6 +329,17 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("farm_lab_stages_b", [-0.5, 2.3, 0.6], [-0.5, 1.1, 3.0]),
         // Both dry rows and the water pool from above, for every farming capture: 12 blocks up, looking down at the rows.
         look("farm_lab_wet_rows", [-3.5, 12.0, -3.0], [-3.5, 0.0, 0.0]),
+        // Both stage rows, wheat (z = 3) in front of barley (z = 5), from low and close.
+        look("farm_lab_both_stages", [-2.0, 2.6, -0.5], [-2.0, 1.2, 4.0]),
+        look("farm_lab_barley_stages", [-2.5, 2.2, 2.0], [-2.5, 1.2, 5.5]),
+        // The two ripe fields: from the path between them, from above, and low at eye height across the wheat.
+        look("farm_lab_fields", [6.0, 3.2, 0.5], [11.0, 1.0, 0.5]),
+        look("farm_lab_fields_high", [4.0, 9.0, 0.5], [11.0, 0.5, 0.5]),
+        look("farm_lab_wheat_field", [6.0, 2.0, -4.5], [14.0, 1.4, -4.5]),
+        look("farm_lab_barley_field", [6.0, 2.0, 4.5], [14.0, 1.4, 4.5]),
+        look("farm_lab_barley_close", [7.0, 2.0, 1.2], [9.5, 1.5, 3.0]),
+        // The bales from the front.
+        look("farm_lab_bales", [3.0, 2.6, -7.5], [3.0, 0.5, -3.0]),
     ]
 }
 
@@ -351,7 +417,19 @@ mod tests {
             crop_stage(blocks::REGISTRY.id_of("grass_tuft").unwrap()),
             None
         );
-        assert!(is_seed(SEEDS) && !is_seed(FERTILIZER));
+        assert!(is_seed(SEEDS) && is_seed(BARLEY_SEEDS) && !is_seed(FERTILIZER));
+        for crop in Crop::ALL {
+            for stage in 0..=crate::crops::RIPE {
+                let id = crop_block(crop, stage).expect("a block per stage");
+                assert_eq!(crop_of(id), Some((crop, stage)));
+                let next = crop_at_stage(id, crate::crops::RIPE).unwrap();
+                assert_eq!(
+                    crop_of(next),
+                    Some((crop, crate::crops::RIPE)),
+                    "grows into the same crop"
+                );
+            }
+        }
         assert!(is_fertilizer(FERTILIZER) && !is_fertilizer(BUCKET));
     }
 

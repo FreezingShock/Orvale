@@ -977,7 +977,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + BONE_DEFS.len() // the bone block
     + BANNERS.len() * 8 // the banners
     + SNOW_LAYERS.len() // the snow layers
-    + BUSH_DEFS.len(); // the cherry bush stages, last of all
+    + BUSH_DEFS.len() // the cherry bush stages
+    + HARVEST_DEFS.len(); // barley and the bales, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1316,8 +1317,44 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         cb += 1;
     }
+    let mut hv = 0;
+    while hv < HARVEST_DEFS.len() {
+        out[at] = HARVEST_DEFS[hv];
+        at += 1;
+        hv += 1;
+    }
     out
 }
+
+/// A bale of straw: a full cube that lies along an axis like a log, quick to break, any tool.
+const fn bale_def(name: &'static str, color: [u8; 3]) -> BlockDef {
+    BlockDef::cube(name, color, 0.5, Material::Plant)
+}
+
+/// The bales and their lying variants, as `AXIS_LOGS` names the logs': upright, along x, along z (`logs::register`).
+pub const BALES: [(&str, &str, &str); 2] = [
+    ("hay_bale", "hay_bale_x", "hay_bale_z"),
+    ("barley_bale", "barley_bale_x", "barley_bale_z"),
+];
+
+/// Barley and the bales (14 Dec 2026), last of all: barley's eight stages (walk-through crops like wheat's,
+/// `crops::Crop::Barley`), then the hay bale and the barley bale, upright and lying along x and z.
+pub const HARVEST_DEFS: [BlockDef; 14] = [
+    plant("barley_sprout", [118, 150, 84]),
+    plant("barley_seedling", [124, 156, 86]),
+    plant("barley_shoot", [132, 160, 88]),
+    plant("barley_stalk", [146, 164, 92]),
+    plant("barley_joint", [168, 170, 104]),
+    plant("barley_boot", [190, 180, 120]),
+    plant("barley_flower", [206, 188, 132]),
+    plant("barley_crop", [218, 198, 140]),
+    bale_def("hay_bale", [222, 178, 86]),
+    bale_def("barley_bale", [212, 192, 132]),
+    bale_def("hay_bale_x", [222, 178, 86]),
+    bale_def("hay_bale_z", [222, 178, 86]),
+    bale_def("barley_bale_x", [212, 192, 132]),
+    bale_def("barley_bale_z", [212, 192, 132]),
+];
 
 /// The cherry bush (14 Dec 2026), last of all: four stages, young to double cherries (`cherry_bush`). Models of fine
 /// voxels, walked through, broken by hand at once.
@@ -1808,19 +1845,25 @@ mod tests {
             - BONE_DEFS.len()
             - BANNERS.len() * 8
             - SNOW_LAYERS.len()
-            - BUSH_DEFS.len();
+            - BUSH_DEFS.len()
+            - HARVEST_DEFS.len();
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
-        assert_eq!(DEFS[DEFS.len() - 1 - BUSH_DEFS.len()].name, SNOW_LAYERS[6]);
-        assert_eq!(DEFS[DEFS.len() - 1].name, BUSH_DEFS[3].name);
+        let tail = HARVEST_DEFS.len();
         assert_eq!(
-            DEFS[DEFS.len() - 8 - BUSH_DEFS.len()].name,
+            DEFS[DEFS.len() - 1 - BUSH_DEFS.len() - tail].name,
+            SNOW_LAYERS[6]
+        );
+        assert_eq!(DEFS[DEFS.len() - 1 - tail].name, BUSH_DEFS[3].name);
+        assert_eq!(DEFS[DEFS.len() - 1].name, HARVEST_DEFS[tail - 1].name);
+        assert_eq!(
+            DEFS[DEFS.len() - 8 - BUSH_DEFS.len() - tail].name,
             BANNERS[15].1[7]
         );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + HARVEST_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

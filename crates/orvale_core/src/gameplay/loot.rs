@@ -192,10 +192,8 @@ pub fn seeds_for_block(
         return (n > 0).then_some((crate::cherry_bush::CHERRY, n as BlockId));
     }
     let (_, seeds) = crop_drops(block, cell)?;
-    Some((
-        crate::farming::SEEDS,
-        seeds as BlockId * sets.max(1) as BlockId,
-    ))
+    let (crop, _) = crate::farming::crop_of(block)?;
+    Some((crop.seeds(), seeds as BlockId * sets.max(1) as BlockId))
 }
 
 /// A leaf gives a sapling one time in this many (Nate, 14 Dec), whether it is broken by hand or falls with its tree.
@@ -226,8 +224,8 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     }
     // Ripe wheat gives the wheat item (its seeds come on top, `seeds_for_block`); a growing stage gives no wheat.
     // A crop names wheat; how many come (maybe none at an early stage) is `main_drop_count`'s roll.
-    if crate::farming::crop_stage(block).is_some() {
-        return Some("orvale:wheat");
+    if let Some((crop, _)) = crate::farming::crop_of(block) {
+        return Some(crop.item());
     }
     // Tilled dirt, dry or wet, drops the dirt it was turned from.
     if crate::farming::is_tilled(block) {
@@ -294,6 +292,16 @@ mod tests {
         assert_eq!(main_drop_count(ripe, cell, 2), 2 * u32::from(w));
         let one = seeds_for_block(ripe, cell, 1).unwrap().1;
         assert_eq!(seeds_for_block(ripe, cell, 2).unwrap().1, one * 2);
+        // Barley: the same table, its own item and seeds, from every stage.
+        use crate::crops::Crop;
+        for stage in 0..=crate::crops::RIPE {
+            let id = crate::farming::crop_block(Crop::Barley, stage).unwrap();
+            assert_eq!(material_for_block(id, cell), Some("orvale:barley"));
+            assert_eq!(
+                seeds_for_block(id, cell, 1).unwrap().0,
+                "orvale:barley_seeds"
+            );
+        }
     }
 
     #[test]
@@ -335,7 +343,7 @@ mod tests {
                 );
             } else if let Some(stage) = crate::farming::crop_stage(id) {
                 assert!(
-                    matches!(drop, None | Some("orvale:wheat")),
+                    matches!(drop, None | Some("orvale:wheat") | Some("orvale:barley")),
                     "{} gives wheat or nothing",
                     def.name
                 );

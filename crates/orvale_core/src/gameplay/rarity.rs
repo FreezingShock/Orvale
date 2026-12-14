@@ -68,6 +68,8 @@ pub const MATERIAL_RARITY: &[(&str, Rarity)] = &[
     ("orvale:water_bucket", Rarity::Common),
     ("orvale:wheat", Rarity::Common),
     ("orvale:wheat_seeds", Rarity::Common),
+    ("orvale:barley", Rarity::Common),
+    ("orvale:barley_seeds", Rarity::Common),
     ("orvale:fertilizer", Rarity::Common),
     ("orvale:sapling", Rarity::Uncommon),
     ("orvale:gem_dust", Rarity::Rare),

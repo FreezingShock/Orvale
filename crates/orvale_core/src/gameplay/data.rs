@@ -67,6 +67,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:barley",
+        name: "Barley",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:barley_seeds",
+        name: "Barley Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:fertilizer",
         name: "Fertilizer",
         family: Family::Oak,
@@ -4647,6 +4657,36 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
     ),
     // Bone: ground to meal (a fertilizer that also coaxes flowers), and pressed into blocks that grind back.
     // TODO(bone): the bone -> 3 bone meal recipe lands once orvale:bone is on main (bestiary PR).
+    makes(
+        "orvale:barley_seeds",
+        "Barley Seeds",
+        2,
+        &[("orvale:barley", 1)],
+    ),
+    // Bales (14 Dec 2026): nine sheaves pack into a bale, and a bale breaks back into nine. Barley straw thatches too.
+    makes("hay_bale", "Hay Bale", 1, &[("orvale:wheat", 9)]),
+    alt(
+        "wheat_from_bale",
+        "orvale:wheat",
+        "Wheat",
+        9,
+        &[("hay_bale", 1)],
+    ),
+    makes("barley_bale", "Barley Bale", 1, &[("orvale:barley", 9)]),
+    alt(
+        "barley_from_bale",
+        "orvale:barley",
+        "Barley",
+        9,
+        &[("barley_bale", 1)],
+    ),
+    alt(
+        "thatch_barley",
+        "thatch",
+        "Thatch",
+        2,
+        &[("orvale:barley", 4)],
+    ),
     makes("bone_block", "Bone Block", 1, &[("orvale:bone_meal", 9)]),
     alt(
         "bone_meal_from_block",

@@ -81,6 +81,12 @@ pub enum Pattern {
     /// A furnace top (base: unused, accent: the iron plate, second accent: the fire): a plate with a flue slot showing
     /// the glow.
     FurnaceTop = 28,
+    /// A bale's side: packed straw strands (base, light flecks in the second accent) bound by two twines two texels
+    /// wide (accent), running up the face at a quarter and three quarters across.
+    Bale = 29,
+    /// A bale's cut end: short straw ends packed tight (base and second accent, darker gaps toward the blue shade), a
+    /// rim of folded straw, and the two twines (accent) crossing it each way.
+    BaleEnd = 30,
 }
 
 /// How a block looks: its colours, a pattern per face group, and three tuning bytes.
