@@ -75,6 +75,32 @@ pub fn row_accent(label: &str) -> Option<(&'static crate::glyphs::Glyph, crate::
     }
 }
 
+/// A chat line that starts with `\u{2}<kind>:<key>\u{2}` wants that stat's (`a:`) or skill's (`s:`) glyph in front of
+/// it, in its colour. This splits the marker off: the glyph and colour, and the text that remains.
+pub fn split_icon(
+    line: &str,
+) -> (
+    Option<(&'static crate::glyphs::Glyph, crate::theme::Rgb)>,
+    &str,
+) {
+    let Some(rest) = line.strip_prefix('\u{2}') else {
+        return (None, line);
+    };
+    let Some((tag, text)) = rest.split_once('\u{2}') else {
+        return (None, line);
+    };
+    let accent = match tag.split_once(':') {
+        Some(("a", key)) => row_accent(&format!("/attribute give {key}")),
+        Some(("s", key)) => row_accent(&format!("/skill set {key}")),
+        _ => None,
+    };
+    (accent, text)
+}
+
+fn icon_a(stat: Stat) -> String {
+    format!("\u{2}a:{}\u{2}", stat_key(stat))
+}
+
 /// The amount a cheat added to `stat` so far.
 pub fn cheat_amount(profile: &Profile, stat: Stat) -> f32 {
     profile
@@ -108,17 +134,23 @@ pub fn attribute(profile: &mut Profile, op: Op, stat: Option<Stat>, amount: f64)
         }
         (Op::Clear, Some(s)) => {
             set_cheat(profile, s, 0.0);
-            format!("Cleared the cheat {}.", tagged(s))
+            format!("{}{} cleared (cheat).", icon_a(s), tagged(s))
         }
         (Op::Set, Some(s)) => {
             set_cheat(profile, s, amount);
-            format!("Cheat {} set to {}.", tagged(s), stats::grouped(amount))
+            format!(
+                "{}{} set to {} (cheat).",
+                icon_a(s),
+                tagged(s),
+                stats::grouped(amount)
+            )
         }
         (_, Some(s)) => {
             let now = cheat_amount(profile, s) + amount;
             set_cheat(profile, s, now);
             format!(
-                "{} {} (cheat total {}).",
+                "{}{} {} (cheat total {}).",
+                icon_a(s),
                 tagged(s),
                 stats::grouped(amount),
                 stats::grouped(now)
@@ -139,7 +171,8 @@ pub fn attribute_list(profile: &Profile) -> Vec<String> {
         .iter()
         .map(|(s, v)| {
             format!(
-                "{}: {} from cheats, {} in all",
+                "{}{}: {} from cheats, {} in all",
+                icon_a(*s),
                 tagged(*s),
                 stats::grouped(*v),
                 stats::grouped(totals.get(*s))
@@ -170,7 +203,10 @@ pub fn skill(profile: &mut Profile, op: Op, key: &str, n: u64) -> Result<String,
     }
     let level = buttons::shown_level(buttons::level_for(*xp_ref));
     let name = format!("&{}{}&r", skill_chat(key).code(), key);
-    Ok(format!("{name} is Lv {level} ({} XP).", *xp_ref))
+    Ok(format!(
+        "\u{2}s:{key}\u{2}{name} is Lv {level} ({} XP).",
+        *xp_ref
+    ))
 }
 
 /// `/level give|set|clear|xp [n]` on the player's XP level (the bar right of the hotbar).
@@ -210,6 +246,18 @@ mod tests {
         assert!(row_accent("/skill set enchanting").is_some());
         assert!(row_accent("/attribute give").is_none());
         assert!(row_accent("/tp 1 2 3").is_none());
+    }
+
+    #[test]
+    fn icon_marker_splits_off() {
+        let mut p = Profile::new();
+        let line = attribute(&mut p, Op::Give, Some(Stat::Strength), 5.0);
+        let (accent, text) = split_icon(&line);
+        assert!(accent.is_some());
+        assert!(text.starts_with("&"));
+        let line = skill(&mut p, Op::Set, "mining", 3).unwrap();
+        assert!(split_icon(&line).0.is_some());
+        assert!(split_icon("plain").0.is_none());
     }
 
     #[test]

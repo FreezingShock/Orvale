@@ -55,6 +55,8 @@ impl Chat {
 const TAG_SIZE: f32 = 14.0;
 const BODY_SIZE: f32 = 16.0;
 /// Gap between the tag and the message.
+/// Room a line gives its inline icon (14 points and a gap).
+const ICON_W: f32 = 20.0;
 const TAG_GAP: f32 = 7.0;
 /// Cap height of the body face as a share of its size. Used to centre the plate on the letters.
 const CAP_RATIO: f32 = 0.66;
@@ -173,12 +175,19 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
             display_font(TAG_SIZE),
             Color32::WHITE,
         );
-        let text_w = (max_w - tag.size().x - TAG_GAP).max(120.0);
+        // A line may start with an icon marker: the glyph is drawn before the text, which then shifts right.
+        let (icon, body_text) = if line.kind == Kind::System {
+            orvale_core::cheats::split_icon(&line.text)
+        } else {
+            (None, line.text.as_str())
+        };
+        let icon_w = if icon.is_some() { ICON_W } else { 0.0 };
+        let text_w = (max_w - icon_w - tag.size().x - TAG_GAP).max(120.0);
         let text = if line.kind == Kind::System {
             // The game's own lines may carry colour tags (`&c`), as the tooltips do.
             let mut job = egui::text::LayoutJob::default();
             job.wrap.max_width = text_w;
-            for run in orvale_core::chat_palette::parse(&line.text) {
+            for run in orvale_core::chat_palette::parse(body_text) {
                 job.append(
                     &run.text,
                     0.0,
@@ -206,7 +215,7 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
         let top_rel = first - cap - PAD_Y;
         let bottom_rel = last + PAD_Y;
         let plate_h = bottom_rel - top_rel;
-        let plate_w = 10.0 + tag.size().x + TAG_GAP + text.size().x + 10.0;
+        let plate_w = 10.0 + tag.size().x + TAG_GAP + icon_w + text.size().x + 10.0;
         let foot = line_foot(screen, y);
         let plate_rect =
             Rect::from_min_size(Pos2::new(EDGE, foot - plate_h), Vec2::new(plate_w, plate_h));
@@ -227,12 +236,19 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
             );
         }
         let text_pos = Pos2::new(
-            plate_rect.left() + 10.0 + tag.size().x + TAG_GAP,
+            plate_rect.left() + 10.0 + tag.size().x + TAG_GAP + icon_w,
             plate_rect.top() - top_rel,
         );
         let baseline_y = text_pos.y + first;
         let tag_pos = Pos2::new(plate_rect.left() + 10.0, baseline_y - baseline(&tag));
         painter.galley_with_override_text_color(tag_pos, tag, col(tag_color(line.kind), a));
+        if let Some((glyph, rgb)) = icon {
+            let c = Pos2::new(
+                text_pos.x - icon_w + 7.0,
+                text_pos.y + first - CAP_RATIO * BODY_SIZE / 2.0,
+            );
+            crate::menu::sprite::draw_mono_centred(&painter, glyph, rgb, c, 1.0);
+        }
         if line.kind == Kind::System {
             painter.galley(text_pos, text, Color32::WHITE);
         } else {
