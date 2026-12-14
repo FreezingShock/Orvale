@@ -188,15 +188,17 @@ pub fn rows(painter: &Painter, rect: Rect, items: &[Item], selected: usize, fade
                     fade,
                 );
             }
-            None => text(
-                painter,
-                at,
-                Align2::LEFT_CENTER,
-                item.label,
-                body_font(18.0),
-                label_color,
-                fade,
-            ),
+            None => {
+                text(
+                    painter,
+                    at,
+                    Align2::LEFT_CENTER,
+                    item.label,
+                    body_font(18.0),
+                    label_color,
+                    fade,
+                );
+            }
         }
         text(
             painter,

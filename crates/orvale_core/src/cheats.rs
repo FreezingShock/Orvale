@@ -111,6 +111,15 @@ pub fn cheat_amount(profile: &Profile, stat: Stat) -> f32 {
         .sum()
 }
 
+/// A number with thousands separators and its sign (`stats::grouped` drops the sign).
+fn signed(v: f32) -> String {
+    if v < 0.0 {
+        format!("-{}", stats::grouped(-v))
+    } else {
+        stats::grouped(v)
+    }
+}
+
 /// A stat's name in its own chat colour, back to white-grey after.
 fn tagged(stat: Stat) -> String {
     format!("&{}{}&r", stats::chat(stat).code(), stat.name())
@@ -142,7 +151,7 @@ pub fn attribute(profile: &mut Profile, op: Op, stat: Option<Stat>, amount: f64)
                 "{}{} set to {} (cheat).",
                 icon_a(s),
                 tagged(s),
-                stats::grouped(amount)
+                signed(amount)
             )
         }
         (_, Some(s)) => {
@@ -152,8 +161,8 @@ pub fn attribute(profile: &mut Profile, op: Op, stat: Option<Stat>, amount: f64)
                 "{}{} {} (cheat total {}).",
                 icon_a(s),
                 tagged(s),
-                stats::grouped(amount),
-                stats::grouped(now)
+                signed(amount),
+                signed(now)
             )
         }
         (_, None) => "Name an attribute.".to_string(),
@@ -174,8 +183,8 @@ pub fn attribute_list(profile: &Profile) -> Vec<String> {
                 "{}{}: {} from cheats, {} in all",
                 icon_a(*s),
                 tagged(*s),
-                stats::grouped(*v),
-                stats::grouped(totals.get(*s))
+                signed(*v),
+                signed(totals.get(*s))
             )
         })
         .collect()
