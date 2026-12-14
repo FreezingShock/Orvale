@@ -126,6 +126,16 @@ pub(crate) enum Cmd {
         cell: [i32; 3],
         chance: f32,
     },
+    /// Snow weather near the player: lay a burst of snow layers (or, in a warm spell, thaw some) in one loaded chunk
+    /// within a few chunks of `eye`. `snow` is how hard it snows (0 to 1), `cold` whether the season is cold enough
+    /// for snow to lie, and `local` what each biome allows to fall (the game's table). `seed` varies the dice.
+    Snowfall {
+        eye: [f32; 3],
+        snow: f32,
+        cold: bool,
+        local: fn(terrane_core::terrain::Biome) -> terrane_core::weather::Local,
+        seed: u64,
+    },
     /// Where the eye aims, sent each frame while the mouse is captured. `None` hides the target outline.
     Aim(Option<Aim>),
     /// Where the feet are, sent each frame. The world answers with `Msg::Feet` when the real blocks under and at the
@@ -363,6 +373,9 @@ fn worker(
     let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
     // The bed lab (TERRANE_BED_LAB): all sixteen beds, a wall of every wool and a bed in a small room.
     let bed_lab = std::env::var_os("TERRANE_BED_LAB").is_some();
+    // The snow lab (TERRANE_SNOW_LAB): the seven snow layers and the snow block in a row, and layers on a leaf block, beside a
+    // slab and on stacks (`orvale_core::snow_layers::lab_cells`).
+    let snow_lab = std::env::var_os("TERRANE_SNOW_LAB").is_some();
     // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
     let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
@@ -380,6 +393,7 @@ fn worker(
         || carpentry
         || door_lab
         || bed_lab
+        || snow_lab
         || table_lab
         || container_lab
         || logs
@@ -507,6 +521,11 @@ fn worker(
     }
     if bed_lab {
         for ([x, y, z], id) in orvale_core::beds::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if snow_lab {
+        for ([x, y, z], id) in orvale_core::snow_layers::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -903,6 +922,18 @@ fn worker(
                 Cmd::Trample { cell, chance } => {
                     trampled += 1;
                     if trample(&mut world, &mut sent, cell, chance, trampled) {
+                        dirty = true;
+                        aim_moved = true;
+                    }
+                }
+                Cmd::Snowfall {
+                    eye,
+                    snow,
+                    cold,
+                    local,
+                    seed,
+                } => {
+                    if snowfall(&mut world, &mut sent, eye, snow, cold, local, seed) {
                         dirty = true;
                         aim_moved = true;
                     }
@@ -1582,6 +1613,12 @@ fn break_block(
         remesh(sent, hit.block);
         return Some((drop, hit.block));
     }
+    // A snow layer thicker than one loses a layer and drops one, like a carpet.
+    if let Some((left, drop)) = orvale_core::snow_layers::peel(was) {
+        world.set_block(x, y, z, left);
+        remesh(sent, hit.block);
+        return Some((drop, hit.block));
+    }
     // A door, a bed or a banner takes its other half with it, and drops once.
     let other = if orvale_core::doors::is_door(was) {
         orvale_core::door_edits::partner_of(world, hit.block)
@@ -1623,6 +1660,15 @@ fn drop_unsupported(
         remesh(sent, at);
         fell.push((orvale_core::sugarcane::id(), at));
     }
+    // Snow lying on the block just broken has nothing to rest on: it falls and drops its layer.
+    let above = [cell[0], cell[1] + 1, cell[2]];
+    if orvale_core::snow_layers::is_layer(world.get_block(above[0], above[1], above[2]))
+        && world.get_block(cell[0], cell[1], cell[2]) == AIR
+    {
+        world.set_block(above[0], above[1], above[2], AIR);
+        remesh(sent, above);
+        fell.push((orvale_core::snow_layers::item(), above));
+    }
     let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
     if let Some(door) = orvale_core::door_edits::fall(world, &mut |c| remesh(sent, c), cell) {
         fell.push(door);
@@ -1656,6 +1702,12 @@ fn place_block(
     let hit = edit_hit(world, eye, dir, reach)?;
     // A carpet (petals, leaf litter) placed on a carpet of its kind adds a layer to that cell instead.
     if let Some(thicker) = orvale_core::carpets::thicken(hit.id, block) {
+        world.set_block(hit.block[0], hit.block[1], hit.block[2], thicker);
+        remesh(sent, hit.block);
+        return Some(hit.block);
+    }
+    // A snow layer used on a snow layer adds one more, up to the snow block.
+    if let Some(thicker) = orvale_core::snow_layers::thicken(hit.id, block) {
         world.set_block(hit.block[0], hit.block[1], hit.block[2], thicker);
         remesh(sent, hit.block);
         return Some(hit.block);
@@ -2060,6 +2112,120 @@ fn grow_crops(world: &mut World, sent: &mut HashSet<ChunkPos>, from: u64, to: u6
             world.set_block(x, y, z, id);
             remesh(sent, cell);
             changed = true;
+        }
+    }
+    changed
+}
+
+/// Chunks either side of the player (in x and z) that a snowfall burst may pick from, and in y above and below.
+const SNOW_REACH: i32 = 2;
+/// Tries per burst when it snows lightly and fully, and when snow thaws. Each burst is inside one chunk, so it costs
+/// one remesh however many tries land.
+const SNOW_TRIES: (u32, u32) = (24, 120);
+const THAW_TRIES: u32 = 90;
+
+/// One burst of snow weather (`Cmd::Snowfall`): picks one loaded chunk column near `eye`, then tries random columns in
+/// it. In a place that may snow, a snowing sky adds a layer on the first open top it finds (`snow_layers::lay`); where
+/// it is not cold and does not always snow, snow already lying thins by a layer (`snow_layers::melt`). Never loads or
+/// generates a chunk. Returns whether any block changed.
+fn snowfall(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    snow: f32,
+    cold: bool,
+    local: fn(terrane_core::terrain::Biome) -> terrane_core::weather::Local,
+    seed: u64,
+) -> bool {
+    let laying = snow > 0.05;
+    if !laying && cold {
+        return false;
+    }
+    let cs = terrane_core::CS as i32;
+    let mut rng = seed | 1;
+    let mut next = move || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        (rng >> 11) as u32
+    };
+    let (ex, ey, ez) = (
+        (eye[0].floor() as i32).div_euclid(cs),
+        (eye[1].floor() as i32).div_euclid(cs),
+        (eye[2].floor() as i32).div_euclid(cs),
+    );
+    let span = (SNOW_REACH * 2 + 1) as u32;
+    let (cx, cz) = (
+        ex - SNOW_REACH + (next() % span) as i32,
+        ez - SNOW_REACH + (next() % span) as i32,
+    );
+    // The chunks of the picked column that are in memory, tallest first.
+    let column: Vec<ChunkPos> = (ey - 2..=ey + 1)
+        .rev()
+        .map(|y| ChunkPos::new(0, cx, y, cz))
+        .filter(|&p| world.is_loaded(p))
+        .collect();
+    let Some(top) = column.first().copied() else {
+        return false;
+    };
+    // Thawing has nothing to do in a column that holds no snow layer.
+    if !laying
+        && !column.iter().any(|&p| {
+            world
+                .chunk(p)
+                .palette
+                .iter()
+                .any(|&b| orvale_core::snow_layers::is_layer(b))
+        })
+    {
+        return false;
+    }
+    let tries = if laying {
+        SNOW_TRIES.0 + ((SNOW_TRIES.1 - SNOW_TRIES.0) as f32 * snow.clamp(0.0, 1.0)) as u32
+    } else {
+        THAW_TRIES
+    };
+    let mut changed = false;
+    for _ in 0..tries {
+        let (x, z) = (
+            cx * cs + (next() % cs as u32) as i32,
+            cz * cs + (next() % cs as u32) as i32,
+        );
+        // The first thing from the top of the loaded column down: the open top of this spot.
+        let mut found = None;
+        let (hi, lo) = (top.y * cs + cs - 1, column.last().map_or(0, |p| p.y * cs));
+        for y in (lo..=hi).rev() {
+            if !world.is_loaded(ChunkPos::new(0, cx, y.div_euclid(cs), cz)) {
+                break;
+            }
+            let b = world.get_block(x, y, z);
+            if b != AIR {
+                found = Some((y, b));
+                break;
+            }
+        }
+        let Some((y, block)) = found else { continue };
+        let place = local(world.gen.terrain.column(x, z, 0).biome);
+        if place.never_snow {
+            continue;
+        }
+        if laying && (cold || place.always_snow) {
+            // The cell above an open top must be air: a layer on a ceiling's roof would hang in the open.
+            if y + 1 > hi {
+                continue;
+            }
+            if let Some(l) = orvale_core::snow_layers::lay(block) {
+                let at = if l.above { y + 1 } else { y };
+                world.set_block(x, at, z, l.block);
+                remesh(sent, [x, at, z]);
+                changed = true;
+            }
+        } else if !laying && !cold && !place.always_snow {
+            if let Some(to) = orvale_core::snow_layers::melt(block) {
+                world.set_block(x, y, z, to.unwrap_or(AIR));
+                remesh(sent, [x, y, z]);
+                changed = true;
+            }
         }
     }
     changed
@@ -2871,6 +3037,172 @@ mod edit_tests {
             ([x + 3, 250, z], lantern_id("lantern"))
         );
         assert_eq!(middle.normal, [0, 1, 0]);
+    }
+
+    fn snow_place(_: terrane_core::terrain::Biome) -> terrane_core::weather::Local {
+        terrane_core::weather::Local {
+            wet: 1.0,
+            never_snow: false,
+            always_snow: false,
+        }
+    }
+
+    fn dry_place(_: terrane_core::terrain::Biome) -> terrane_core::weather::Local {
+        terrane_core::weather::Local {
+            wet: 0.1,
+            never_snow: true,
+            always_snow: false,
+        }
+    }
+
+    /// A stone floor 32 by 32 in one chunk at height 250, and the cell above its middle.
+    fn snow_scene() -> (World, [f32; 3]) {
+        orvale_core::ground::mark_prop_blocks();
+        let mut world = World::new(5, 1 << 28, None);
+        for x in 0..32 {
+            for z in 0..32 {
+                world.set_block(x, 250, z, Block::Stone as BlockId);
+            }
+        }
+        (world, [16.0, 252.0, 16.0])
+    }
+
+    /// Every snow layer on the floor, as (cell, depth).
+    fn layers_on_floor(world: &mut World) -> Vec<([i32; 3], u8)> {
+        let mut out = Vec::new();
+        for x in 0..32 {
+            for z in 0..32 {
+                for y in 251..256 {
+                    let b = world.get_block(x, y, z);
+                    if let Some(d) = orvale_core::snow_layers::depth_of(b) {
+                        out.push(([x, y, z], d));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn snowfall_lays_layers_on_open_tops_that_build_to_the_natural_depth_and_thaw_away() {
+        let (mut world, eye) = snow_scene();
+        let mut sent = HashSet::new();
+        for seed in 1..2000u64 {
+            snowfall(
+                &mut world,
+                &mut sent,
+                eye,
+                1.0,
+                true,
+                snow_place,
+                seed * 7919,
+            );
+        }
+        let laid = layers_on_floor(&mut world);
+        assert!(
+            laid.len() > 200,
+            "snow settled over the floor: {}",
+            laid.len()
+        );
+        assert!(laid.iter().all(|&(c, d)| {
+            c[1] == 251
+                && d <= orvale_core::snow_layers::NATURAL_MAX
+                && world.get_block(c[0], 250, c[2]) == Block::Stone as BlockId
+        }));
+        assert!(
+            laid.iter().any(|&(_, d)| d >= 2),
+            "layers stack up over time"
+        );
+        // A warm spell thins it away, a layer at a time, and leaves the stone.
+        for seed in 1..6000u64 {
+            snowfall(
+                &mut world,
+                &mut sent,
+                eye,
+                0.0,
+                false,
+                snow_place,
+                seed * 104_729,
+            );
+        }
+        assert!(
+            layers_on_floor(&mut world).is_empty(),
+            "the thaw melted every layer"
+        );
+        assert_eq!(world.get_block(16, 250, 16), Block::Stone as BlockId);
+    }
+
+    #[test]
+    fn snow_does_not_lie_where_it_never_snows_or_in_a_cold_clear_sky() {
+        let (mut world, eye) = snow_scene();
+        let mut sent = HashSet::new();
+        for seed in 1..400u64 {
+            snowfall(
+                &mut world,
+                &mut sent,
+                eye,
+                1.0,
+                true,
+                dry_place,
+                seed * 7919,
+            );
+            // Clear and cold: nothing lies and nothing melts.
+            snowfall(&mut world, &mut sent, eye, 0.0, true, snow_place, seed * 31);
+        }
+        assert!(layers_on_floor(&mut world).is_empty());
+    }
+
+    #[test]
+    fn a_warm_snowfall_lays_nothing_and_snow_under_a_roof_stays_off() {
+        let (mut world, eye) = snow_scene();
+        let mut sent = HashSet::new();
+        // A roof over the whole floor: the first open top from above is the roof's top.
+        for x in 0..32 {
+            for z in 0..32 {
+                world.set_block(x, 254, z, Block::Stone as BlockId);
+            }
+        }
+        for seed in 1..800u64 {
+            snowfall(
+                &mut world,
+                &mut sent,
+                eye,
+                1.0,
+                true,
+                snow_place,
+                seed * 7919,
+            );
+        }
+        let mut under = 0;
+        for x in 0..32 {
+            for z in 0..32 {
+                for y in 251..254 {
+                    let b = world.get_block(x, y, z);
+                    under += orvale_core::snow_layers::depth_of(b).is_some() as u32;
+                }
+            }
+        }
+        assert_eq!(under, 0, "nothing lies under the roof");
+        assert!(
+            (0..32).any(
+                |x| orvale_core::snow_layers::is_layer(world.get_block(x, 255, 5))
+                    || orvale_core::snow_layers::is_layer(world.get_block(x, 255, 9))
+                    || orvale_core::snow_layers::is_layer(world.get_block(x, 255, 20))
+            ),
+            "the roof takes it"
+        );
+    }
+
+    #[test]
+    fn breaking_the_block_under_a_layer_drops_the_layer() {
+        let (mut world, _) = snow_scene();
+        let mut sent = HashSet::new();
+        let layer = orvale_core::snow_layers::item();
+        world.set_block(5, 251, 5, layer);
+        world.set_block(5, 250, 5, AIR);
+        let fell = drop_unsupported(&mut world, &mut sent, [5, 250, 5]);
+        assert_eq!(fell, vec![(layer, [5, 251, 5])]);
+        assert_eq!(world.get_block(5, 251, 5), AIR);
     }
 
     #[test]

@@ -589,6 +589,20 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some(depth) = crate::snow_layers::depth_of(id).filter(|&d| d < 8) {
+        // A snow layer is the snow block squashed to its depth, lying on the floor of the cell.
+        let k = f32::from(depth) / 8.0;
+        let mut pieces = cube_pieces(crate::carpentry::art_block(id));
+        for p in pieces.iter_mut() {
+            p.min[1] = (p.min[1] + 0.5) * k - 0.5;
+            p.max[1] = (p.max[1] + 0.5) * k - 0.5;
+        }
+        return Look {
+            pieces,
+            form: Form::Block,
+            glow,
+        };
+    }
     if let Some((m, _)) = crate::stairs::stair_of(id) {
         // A stair is its bag form (the straight south-facing bottom step), painted with its material's art.
         return Look {

@@ -83,6 +83,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, stage)) = crate::carpets::stage_of(id) {
         return stage == 0;
     }
+    // Snow comes as one layer; the thicker ones are what stacking and snowfall make.
+    if crate::snow_layers::is_layer(id) {
+        return id == crate::snow_layers::item();
+    }
     // A banner is its first state; the others are what a placement makes.
     if let Some((_, b)) = crate::banners::banner_of(id) {
         return b.index() == 0;

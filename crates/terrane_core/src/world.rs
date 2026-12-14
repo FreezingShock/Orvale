@@ -462,6 +462,11 @@ impl World {
         self.edit_dirty.insert(p);
     }
 
+    /// Whether the chunk holding `pos` is in memory now. Unlike `chunk`, this never loads or generates anything.
+    pub fn is_loaded(&self, pos: ChunkPos) -> bool {
+        self.slots.contains_key(&pos)
+    }
+
     /// Highest solid block in a column, searching down from `from`.
     pub fn surface_y(&mut self, x: i32, z: i32, from: i32) -> i32 {
         let mut y = from;
