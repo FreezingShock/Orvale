@@ -2287,10 +2287,7 @@ pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             -0.28,
         ));
     }
-    let (mx, mz) = (
-        bx as f32 + BLEND_MOSAIC_AT[0] as f32,
-        bz as f32 + BLEND_MOSAIC_AT[1] as f32,
-    );
+    let (mx, mz) = (bx as f32 + BLEND_MOSAIC_AT[0] as f32, bz as f32 + BLEND_MOSAIC_AT[1] as f32);
     out.push((
         "audit_mosaic_top",
         [mx + 10.0, by as f32 + 14.0, mz + 8.0],

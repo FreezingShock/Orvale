@@ -1212,16 +1212,7 @@ impl Launcher {
         let mut lines: Vec<(egui::WidgetText, bool)> = Vec::new();
         if self.confirmed_at.is_some() {
             lines.push((
-                label(
-                    if self.restart_needed {
-                        "Updated. Reopening..."
-                    } else {
-                        "Updated."
-                    },
-                    20.0,
-                    theme::CREAM,
-                )
-                .into(),
+                label(if self.restart_needed { "Updated. Reopening..." } else { "Updated." }, 20.0, theme::CREAM).into(),
                 false,
             ));
         } else if let Some(run) = &self.running {

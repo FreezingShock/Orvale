@@ -550,8 +550,8 @@ fn worker(
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
     let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new(); // faces each sent chunk was meshed with
-                                                                  // Sent chunks that drew nothing (air, or ground buried under other ground). Only read together with `masks`, so an
-                                                                  // entry left behind by a drop is harmless; it is trimmed when the build order is made (`blank_last`).
+    // Sent chunks that drew nothing (air, or ground buried under other ground). Only read together with `masks`, so an
+    // entry left behind by a drop is harmless; it is trimmed when the build order is made (`blank_last`).
     let mut blank: HashSet<ChunkPos> = HashSet::new();
     let mut carded = crate::lazy_cards::Carded::default(); // finest chunks last built with leaf cards (`lazy_cards`)
     let mut queue: Vec<ChunkPos> = Vec::new();
@@ -569,7 +569,7 @@ fn worker(
     let mut win = StreamWindow::default();
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
     let mut sel_lead = [0i32; 3]; // the ring lead (`Motion::lead`) the current selection was made with
-                                  // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
+                                         // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
     // When the next wave of flowing water is due (`fluid::STEP_SECS` after the last one began).
     let mut fluid_at = Instant::now();
@@ -1129,11 +1129,7 @@ fn worker(
                     .iter()
                     .filter(|p| masks.get(*p) != Some(&lod::open_faces(&wanted, **p)))
                     .count();
-                eprintln!(
-                    "stream remesh: {} walls, {} cards",
-                    walls,
-                    changed.len() - walls
-                );
+                eprintln!("stream remesh: {} walls, {} cards", walls, changed.len() - walls);
             }
             for p in changed {
                 sent.remove(&p);
@@ -2568,12 +2564,7 @@ fn under_blank(
     }
     for l in p.lod + 1..levels {
         let s = (terrane_core::CS as i32) << l;
-        let a = ChunkPos::new(
-            l,
-            c[0].div_euclid(s),
-            c[1].div_euclid(s),
-            c[2].div_euclid(s),
-        );
+        let a = ChunkPos::new(l, c[0].div_euclid(s), c[1].div_euclid(s), c[2].div_euclid(s));
         if masks.contains_key(&a) {
             return blank.contains(&a);
         }
@@ -2627,9 +2618,7 @@ impl Motion {
     /// under a climb early.
     fn lead(&self) -> [i32; 3] {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*ON
-            .get_or_init(|| std::env::var("TERRANE_RING_LEAD").map_or(true, |v| v.trim() != "off"))
-        {
+        if !*ON.get_or_init(|| std::env::var("TERRANE_RING_LEAD").map_or(true, |v| v.trim() != "off")) {
             return [0; 3];
         }
         let down = -self.vel[1] * Self::LEAD_SECS;
@@ -3008,38 +2997,14 @@ mod edit_tests {
         let blank: HashSet<ChunkPos> = [air].into();
         let far = (0, 2000, 0);
         // A level 0 chunk inside the air chunk waits; one inside the ground chunk does not.
-        assert!(under_blank(
-            ChunkPos::new(0, 1, 9, 1),
-            far,
-            &masks,
-            &blank,
-            5
-        ));
-        assert!(!under_blank(
-            ChunkPos::new(0, 1, 1, 1),
-            far,
-            &masks,
-            &blank,
-            5
-        ));
+        assert!(under_blank(ChunkPos::new(0, 1, 9, 1), far, &masks, &blank, 5));
+        assert!(!under_blank(ChunkPos::new(0, 1, 1, 1), far, &masks, &blank, 5));
         // The camera's own air keeps its place (collision bits).
         let at = ChunkPos::new(0, 1, 9, 1);
         let (ox, oy, oz) = at.origin();
-        assert!(!under_blank(
-            at,
-            (ox + 16, oy + 16, oz + 16),
-            &masks,
-            &blank,
-            5
-        ));
+        assert!(!under_blank(at, (ox + 16, oy + 16, oz + 16), &masks, &blank, 5));
         // Nothing coarser on screen: not deferred.
-        assert!(!under_blank(
-            ChunkPos::new(0, 40, 9, 40),
-            far,
-            &masks,
-            &blank,
-            5
-        ));
+        assert!(!under_blank(ChunkPos::new(0, 40, 9, 40), far, &masks, &blank, 5));
     }
 
     #[test]
