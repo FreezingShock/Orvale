@@ -195,6 +195,10 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     if crate::cherry_bush::is_bush(block) {
         return Some(crate::cherry_bush::CHERRY);
     }
+    // A sapling, sprout or young, gives its sprout back.
+    if let Some((k, _)) = crate::saplings::kind_of(block) {
+        return Some(crate::saplings::item(k));
+    }
     // Tilled dirt, dry or wet, drops the dirt it was turned from.
     if crate::farming::is_tilled(block) {
         return Some("dirt");
@@ -270,6 +274,8 @@ mod tests {
                     "{} gives a sapling or nothing, not {drop:?}",
                     def.name
                 );
+            } else if let Some((k, _)) = crate::saplings::kind_of(id) {
+                assert_eq!(drop, Some(crate::saplings::item(k)));
             } else if crate::cherry_bush::is_bush(id) {
                 assert_eq!(
                     drop,

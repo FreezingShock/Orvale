@@ -602,6 +602,7 @@ fn worker(
         now_tick(clock) / orvale_core::crops::SCAN_TICKS * orvale_core::crops::SCAN_TICKS;
     let mut bushes_to = now_tick(clock) / orvale_core::cherry_bush::SCAN_TICKS
         * orvale_core::cherry_bush::SCAN_TICKS;
+    let mut saplings_to = bushes_to;
     let mut fertilized: u64 = 0;
     // Tilled cells that are waiting to turn wet or dry, each at the time it does (see `schedule_wetness`).
     let mut wet_jobs: WetJobs = HashMap::new();
@@ -819,6 +820,13 @@ fn worker(
             let from = bushes_to;
             bushes_to = bush_at;
             if grow_bushes(&mut world, &mut sent, cam, from, bush_at) {
+                dirty = true;
+            }
+        }
+        if bush_at > saplings_to {
+            let from = saplings_to;
+            saplings_to = bush_at;
+            if grow_saplings(&mut world, &mut sent, cam, from, bush_at) {
                 dirty = true;
             }
         }
@@ -2062,6 +2070,21 @@ fn place_block_in(
         remesh(sent, cell);
         return Some(cell);
     }
+    // A sapling goes on grass, dirt or a forest floor (sand for a palm).
+    if let Some((k, _)) = orvale_core::saplings::kind_of(block) {
+        if cell[1] < 1
+            || !may_place(world, cell, block)
+            || !orvale_core::saplings::may_stand_on(
+                k,
+                world.get_block(cell[0], cell[1] - 1, cell[2]),
+            )
+        {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
+        remesh(sent, cell);
+        return Some(cell);
+    }
     // Sugarcane goes on a cane, or on sand, dirt or grass with water beside the ground block.
     if orvale_core::sugarcane::is_cane(block) {
         if cell[1] < 1
@@ -2380,6 +2403,14 @@ fn feed_bush(
     bone_meal: bool,
 ) -> Option<[i32; 3]> {
     let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
+    if let Some((k, stage)) = orvale_core::saplings::kind_of(hit.id) {
+        let (new, moved) =
+            orvale_core::saplings::feed(stage, hit.block, uses.tick, uses.nonce, bone_meal);
+        if moved > 0 {
+            set_sapling_stage(world, sent, hit.block, k, new);
+        }
+        return Some(hit.block);
+    }
     let stage = orvale_core::cherry_bush::stage_of(hit.id)?;
     if stage >= orvale_core::cherry_bush::RIPE {
         return None;
@@ -2392,6 +2423,84 @@ fn feed_bush(
         remesh(sent, hit.block);
     }
     Some(hit.block)
+}
+
+/// Puts the sapling of kind `k` at `cell` at `stage`; at `TREE` it becomes the tree, when there is room (when there is
+/// none it stays a young sapling and waits). Returns whether the world changed.
+fn set_sapling_stage(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cell: [i32; 3],
+    k: usize,
+    stage: u8,
+) -> bool {
+    use orvale_core::saplings as sp;
+    if stage < sp::TREE {
+        world.set_block(cell[0], cell[1], cell[2], sp::stage_id(k, stage));
+        remesh(sent, cell);
+        return true;
+    }
+    let Some(blocks) = sp::plan_tree(k, cell, &mut |x, y, z| world.get_block(x, y, z)) else {
+        // No room: a sprout still reaches the young stage.
+        if world.get_block(cell[0], cell[1], cell[2]) != sp::stage_id(k, sp::YOUNG) {
+            world.set_block(cell[0], cell[1], cell[2], sp::stage_id(k, sp::YOUNG));
+            remesh(sent, cell);
+            return true;
+        }
+        return false;
+    };
+    for ([x, y, z], id) in blocks {
+        world.remove_plant(x, y, z);
+        world.set_block(x, y, z, id);
+        remesh(sent, [x, y, z]);
+    }
+    true
+}
+
+/// One growth check of the saplings in the loaded full-detail chunks near `cam`, from `from` (exclusive) to `to`.
+/// Returns whether any changed.
+fn grow_saplings(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cam: [i32; 3],
+    from: u64,
+    to: u64,
+) -> bool {
+    use orvale_core::saplings as sp;
+    let cs = terrane_core::CS as i32;
+    let mut found: Vec<([i32; 3], usize, u8)> = Vec::new();
+    let (ccx, ccz) = (cam[0].div_euclid(cs), cam[2].div_euclid(cs));
+    for p in world.loaded_positions() {
+        if p.lod != 0 || (p.x - ccx).abs() > sp::GROW_REACH || (p.z - ccz).abs() > sp::GROW_REACH {
+            continue;
+        }
+        let chunk = world.chunk(p);
+        if !chunk.palette.iter().any(|&b| sp::is_sapling(b)) {
+            continue;
+        }
+        for ly in 0..cs {
+            for lz in 0..cs {
+                for lx in 0..cs {
+                    let b = chunk.get(terrane_core::chunk::idx(
+                        lx as usize,
+                        ly as usize,
+                        lz as usize,
+                    ));
+                    if let Some((k, s)) = sp::kind_of(b) {
+                        found.push(([p.x * cs + lx, p.y * cs + ly, p.z * cs + lz], k, s));
+                    }
+                }
+            }
+        }
+    }
+    let mut changed = false;
+    for (cell, k, stage) in found {
+        let next = sp::grow(stage, cell, from, to);
+        if next != stage && set_sapling_stage(world, sent, cell, k, next) {
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Where a use happens in time and in order: the tick it is at, and a count of uses so far, so two fertilizer uses in

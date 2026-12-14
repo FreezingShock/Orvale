@@ -71,6 +71,13 @@ pub fn is_item_state(id: BlockId) -> bool {
     if crate::cherry_bush::is_bush(id) {
         return false;
     }
+    // A young sapling is the sprout's other stage: the bag holds the sprout.
+    if matches!(
+        crate::saplings::kind_of(id),
+        Some((_, crate::saplings::YOUNG))
+    ) {
+        return false;
+    }
     // A log lying along an axis is the upright log's other state: the bag holds the upright one.
     if terrane_core::block::axis_info(id).is_some() {
         return false;
