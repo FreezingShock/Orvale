@@ -311,7 +311,7 @@ fn drop_slots(kind: Kind, mf: Option<f32>) -> Vec<Slot> {
             s = match mf {
                 Some(m) => s
                     .line(format!("{} Magic Find", kind.name()), format!("{}", m.round() as i64))
-                    .line("Extra copy", pct(b::extra_copy_chance(r.chance, m))),
+                    .line("Bonus copies", bonus_text(m)),
                 None => s.line("Magic Find", "Needs Tier I"),
             };
             s.status = Some(rar.colour());
@@ -319,6 +319,18 @@ fn drop_slots(kind: Kind, mf: Option<f32>) -> Vec<Slot> {
             s
         })
         .collect()
+}
+
+/// What Magic Find adds to a drop: "None", "+40%" (a chance of one more set) or "1 extra set, +50% for another".
+fn bonus_text(mf: f32) -> String {
+    let (whole, frac) = b::extra_sets(mf);
+    let f = (frac * 100.0).round() as i64;
+    match (whole, f) {
+        (0, 0) => "None".into(),
+        (0, f) => format!("{f}% for an extra set"),
+        (w, 0) => format!("{w} extra set{}", if w == 1 { "" } else { "s" }),
+        (w, f) => format!("{w} extra, {f}% for another"),
+    }
 }
 
 /// A chance as a percent: whole numbers, one decimal under 10%.
@@ -451,7 +463,8 @@ mod tests {
     #[test]
     fn a_mob_page_has_ten_tiers_coloured_by_status() {
         let v = mob(&profile(), Kind::Zombie);
-        assert_eq!(v.slots.len(), 10);
+        // Ten tiers, then one slot per Zombie drop.
+        assert_eq!(v.slots.len(), 10 + crate::creatures::drops::table(Kind::Zombie).len());
         assert_eq!(v.slots[3].status, Some(Chat::Green.rgb()));
         assert_eq!(v.slots[4].status, Some(Chat::Yellow.rgb()));
         assert_eq!(v.slots[5].status, Some(Chat::Red.rgb()));
