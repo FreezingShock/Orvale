@@ -119,7 +119,8 @@ pub fn is_axis_name(name: &str) -> bool {
     // Growth stages of the wheat and wet farmland are states of one crop and one soil, not items.
     if matches!(
         name,
-        "wheat_sprout"
+        "wheat_crop"
+            | "wheat_sprout"
             | "wheat_seedling"
             | "wheat_shoot"
             | "wheat_stalk"
@@ -170,7 +171,6 @@ pub fn block_category(name: &str) -> Category {
             Category::Decor
         }
         n if n.ends_with("_carpet") => Category::Decor,
-        "wheat" => Category::Food,
         // Plants that grow in the world are decor; so are the thin ground covers.
         "cactus" | "sugarcane" | "moss_block" | "cherry_petals" | "maple_leaf_litter" => {
             Category::Decor
@@ -187,7 +187,7 @@ pub fn block_category(name: &str) -> Category {
 /// The category of a material by its shown name. Grain is edible; a sapling is a plant, so it is Decor.
 pub fn material_category(name: &str) -> Category {
     match name {
-        "Grain" | "Wheat Seeds" => Category::Food,
+        "Grain" | "Wheat" | "Wheat Seeds" => Category::Food,
         n if n.starts_with("Raw ") || n.starts_with("Cooked ") => Category::Food,
         "Sapling" => Category::Decor,
         // The bow's ammunition and the hand tools sit with the bow and the other tools.

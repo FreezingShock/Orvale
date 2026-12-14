@@ -161,7 +161,7 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "tall_fern" => "fern_double",
         "tall_maple_fern" => "fern_maple_double",
         "double_tall_grass" => "grass_double",
-        "wheat" => "wheat",
+        "wheat_crop" => "wheat",
         "cherry_petals" => "petal_drift_1",
         "cherry_petals_2" => "petal_drift_2",
         "cherry_petals_3" => "petal_drift_3",
@@ -871,6 +871,8 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
+        // A tied sheaf of golden stalks, so the item never reads as the single plant the crop block draws.
+        "orvale:wheat" => small(forge::wheat_sheaf(), [0xEE, 0xBC, 0x44]),
         "orvale:wheat_seeds" => small(forge::seed_pouch(), [0xF2, 0xC2, 0x4A]),
         // Two dark red cherries on stalks that meet at a leaf, in fine voxels like the bush they grow on.
         "orvale:cherry" => small(
@@ -1574,6 +1576,7 @@ mod tests {
             "orvale:stick",
             "orvale:bucket",
             "orvale:water_bucket",
+            "orvale:wheat",
             "orvale:wheat_seeds",
             "orvale:fertilizer",
             "orvale:sap",

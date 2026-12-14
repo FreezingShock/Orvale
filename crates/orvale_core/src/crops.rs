@@ -47,14 +47,14 @@ pub const STAGE_BLOCKS: [&str; 7] = [
 pub fn stage_block(stage: u8) -> Option<&'static str> {
     match stage {
         s if s < RIPE => STAGE_BLOCKS.get(usize::from(s)).copied(),
-        s if s == RIPE => Some("wheat"),
+        s if s == RIPE => Some("wheat_crop"),
         _ => None,
     }
 }
 
 /// The stage a block name stands for, or `None` when it is not a crop block.
 pub fn stage_of_block(name: &str) -> Option<u8> {
-    if name == "wheat" {
+    if name == "wheat_crop" {
         return Some(RIPE);
     }
     STAGE_BLOCKS
@@ -139,15 +139,34 @@ pub fn wheat_height(pos: [i32; 3]) -> f32 {
     0.7 + 0.3 * unit(pos[0], pos[1], pos[2], 0, 0x7E)
 }
 
-/// The drops of one harvest of ripe wheat: wheat and seeds. Seeds are 1 to 3 at random per position; wheat is 1 to 2.
-/// A crop that is not ripe drops nothing, so a half-grown plant is not a free harvest.
+/// What one break of a crop at each stage gives, before Farming Fortune: `(wheat, wheat chance of one more, seeds,
+/// seeds chance of one more)`. Seeds come at every stage, so a trampled sprout is never a total loss; wheat only starts
+/// once the stalk has formed and gets surer and fuller as the ear ripens, so a ripe crop always gives more wheat than
+/// seeds (2 to 3 against 1 to 2) and cutting early is worse than waiting. Nate, 14 Dec 2026.
+pub const STAGE_DROPS: [(u8, f32, u8, f32); 8] = [
+    (0, 0.00, 1, 0.00), // 0 sprout
+    (0, 0.00, 1, 0.00), // 1 seedling
+    (0, 0.00, 1, 0.20), // 2 shoot
+    (0, 0.15, 1, 0.25), // 3 stalk: a one in seven chance of one wheat
+    (0, 0.30, 1, 0.30), // 4 joint
+    (0, 0.55, 1, 0.40), // 5 boot
+    (1, 0.50, 1, 0.50), // 6 flower: one wheat, often two
+    (2, 0.50, 1, 0.50), // 7 ripe: two wheat, often three; one seed, often two
+];
+
+/// The drops of one break of a crop at `stage`: `(wheat, seeds)` for one set, from the table above. The rolls come from
+/// the cell, so the same crop always gives the same answer. Farming Fortune repeats the whole set (`loot::fortune_drops`).
 pub fn harvest(stage: u8, pos: [i32; 3]) -> (u8, u8) {
-    if stage < RIPE {
-        return (0, 0);
-    }
-    let w = unit(pos[0], pos[1], pos[2], 0, 0xA1);
-    let s = unit(pos[0], pos[1], pos[2], 0, 0xA2);
-    (1 + u8::from(w >= 0.5), 1 + (s * 3.0) as u8 % 3)
+    let (w, wc, s, sc) = STAGE_DROPS[usize::from(stage.min(RIPE))];
+    let wr = unit(pos[0], pos[1], pos[2], 0, 0xA1);
+    let sr = unit(pos[0], pos[1], pos[2], 0, 0xA2);
+    // Below the first sure wheat the chance column is the chance of the only wheat.
+    let wheat = if w == 0 {
+        u8::from(wr < wc)
+    } else {
+        w + u8::from(wr < wc)
+    };
+    (wheat, s + u8::from(sr < sc))
 }
 
 #[cfg(test)]
@@ -225,13 +244,22 @@ mod tests {
     }
 
     #[test]
-    fn only_ripe_wheat_drops_and_it_drops_wheat_and_seeds() {
-        assert_eq!(harvest(RIPE - 1, [0, 0, 0]), (0, 0));
-        for x in 0..50 {
-            let (w, s) = harvest(RIPE, [x, 0, 1]);
-            assert!((1..=2).contains(&w));
-            assert!((1..=3).contains(&s));
+    fn every_stage_gives_seeds_and_ripe_gives_more_wheat_than_seeds() {
+        let (mut wheat, mut seeds) = (0u32, 0u32);
+        for x in 0..400 {
+            for stage in 0..=RIPE {
+                let (w, sd) = harvest(stage, [x, 0, 1]);
+                assert!(sd >= 1, "stage {stage} always gives a seed");
+                if stage < 3 {
+                    assert_eq!(w, 0, "no wheat before the stalk forms");
+                }
+            }
+            let (w, sd) = harvest(RIPE, [x, 0, 1]);
+            assert!((2..=3).contains(&w) && (1..=2).contains(&sd));
+            wheat += u32::from(w);
+            seeds += u32::from(sd);
         }
+        assert!(wheat > seeds);
     }
 
     #[test]

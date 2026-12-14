@@ -61,7 +61,7 @@ const BASE_DEFS: [BlockDef; 85] = [
     BlockDef::cube("tile", [168, 84, 58], 2.0, Material::Stone),
     // Rose and wheat are walk-through plant sprites (Nathan, 7 Dec 2026): never cubes. Wheat is a crop for later.
     plant("rose", [186, 66, 98]),
-    plant("wheat", [226, 186, 92]),
+    plant("wheat_crop", [226, 186, 92]),
     BlockDef::cube("worn_grass", [120, 150, 70], 0.6, Material::Earth),
     BlockDef::cube("clay", [158, 142, 126], 0.6, Material::Earth),
     BlockDef::cube("gravel", [136, 128, 120], 0.6, Material::Earth),

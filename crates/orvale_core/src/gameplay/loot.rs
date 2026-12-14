@@ -130,7 +130,7 @@ pub fn fortune_skill(block: BlockId) -> Option<crate::buttons::Skill> {
         Some(Skill::Mining)
     } else if block == Block::Trunk as BlockId {
         Some(Skill::Foraging)
-    } else if block == Block::Wheat as BlockId {
+    } else if crate::farming::crop_stage(block).is_some() {
         Some(Skill::Farming)
     } else {
         None
@@ -154,19 +154,48 @@ pub fn fortune_extra(block: BlockId, cell: [i32; 3], fortune: f32) -> u32 {
     fortune_drops(fortune, cell).saturating_sub(1)
 }
 
-/// The seeds a broken ripe wheat cell gives on top of its wheat: 1 to 3, from the cell, so a field always gives the same
-/// seeds. `None` for any other block, and for a crop that is not ripe (it is not a block that gives seeds).
-pub fn seeds_for_block(block: BlockId, cell: [i32; 3]) -> Option<(&'static str, BlockId)> {
+/// The cell a break's random rolls read: the broken cell mixed with a number fresh to that break, so the same plant
+/// rolls differently every time (Nate, 14 Dec 2026: drop rolls are fresh per break, like Sweep).
+pub fn salted(cell: [i32; 3], nonce: u32) -> [i32; 3] {
+    [
+        cell[0].wrapping_add(nonce as i32),
+        cell[1],
+        cell[2].wrapping_add((nonce >> 16) as i32),
+    ]
+}
+
+/// The wheat and seeds one set of a broken crop gives, by its growth stage (`crops::STAGE_DROPS`). `None` for any
+/// block that is not a crop.
+pub fn crop_drops(block: BlockId, cell: [i32; 3]) -> Option<(u8, u8)> {
+    crate::farming::crop_stage(block).map(|stage| crate::crops::harvest(stage, cell))
+}
+
+/// How many of a broken block's main drop to spawn when `count` sets were earned (skill perks and Farming Fortune). A
+/// crop's wheat comes from its stage table and each set repeats it; every other block gives `count`.
+pub fn main_drop_count(block: BlockId, cell: [i32; 3], count: u32) -> u32 {
+    match crop_drops(block, cell) {
+        Some((wheat, _)) => u32::from(wheat) * count.max(1),
+        None => count,
+    }
+}
+
+/// The seeds a broken crop gives on top of its wheat, at every stage, `sets` times over (Farming Fortune repeats the
+/// set). Cherry bushes give their fruit. `None` for any other block.
+pub fn seeds_for_block(
+    block: BlockId,
+    cell: [i32; 3],
+    sets: u32,
+) -> Option<(&'static str, BlockId)> {
     // A cherry bush with fruit: the cherries it carries, as a pick would give them.
     if let Some(stage) = crate::cherry_bush::stage_of(block) {
         let n = crate::cherry_bush::pick(stage, cell, 0);
         return (n > 0).then_some((crate::cherry_bush::CHERRY, n as BlockId));
     }
-    if block != Block::Wheat as BlockId {
-        return None;
-    }
-    let (_, seeds) = crate::crops::harvest(crate::crops::RIPE, cell);
-    Some((crate::farming::SEEDS, seeds as BlockId))
+    let (_, seeds) = crop_drops(block, cell)?;
+    Some((
+        crate::farming::SEEDS,
+        seeds as BlockId * sets.max(1) as BlockId,
+    ))
 }
 
 /// A leaf gives a sapling one time in this many (Nate, 14 Dec), whether it is broken by hand or falls with its tree.
@@ -194,6 +223,11 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     // A cherry bush gives a cherry (a young bush planted again); its fruit comes on top (`seeds_for_block`).
     if crate::cherry_bush::is_bush(block) {
         return Some(crate::cherry_bush::CHERRY);
+    }
+    // Ripe wheat gives the wheat item (its seeds come on top, `seeds_for_block`); a growing stage gives no wheat.
+    // A crop names wheat; how many come (maybe none at an early stage) is `main_drop_count`'s roll.
+    if crate::farming::crop_stage(block).is_some() {
+        return Some("orvale:wheat");
     }
     // Tilled dirt, dry or wet, drops the dirt it was turned from.
     if crate::farming::is_tilled(block) {
@@ -233,11 +267,33 @@ mod tests {
     fn ripe_wheat_gives_one_to_three_seeds_and_nothing_else_does() {
         for x in 0..40 {
             let (key, n) =
-                seeds_for_block(Block::Wheat as BlockId, [x, 4, 9]).expect("wheat gives seeds");
+                seeds_for_block(Block::Wheat as BlockId, [x, 4, 9], 1).expect("wheat gives seeds");
             assert_eq!(key, crate::farming::SEEDS);
-            assert!((1..=3).contains(&n), "{n} seeds");
+            assert!((1..=2).contains(&n), "{n} seeds");
         }
-        assert_eq!(seeds_for_block(Block::Path as BlockId, [1, 2, 3]), None);
+        assert_eq!(seeds_for_block(Block::Path as BlockId, [1, 2, 3], 1), None);
+    }
+
+    #[test]
+    fn every_stage_gives_seeds_and_fortune_repeats_the_set() {
+        let cell = [3, 4, 5];
+        for stage in 0..crate::crops::RIPE {
+            let id = crate::farming::crop_id(stage).expect("stage block");
+            let (wheat, seeds) = crop_drops(id, cell).unwrap();
+            assert!(seeds >= 1, "stage {stage} gives seeds");
+            assert_eq!(material_for_block(id, cell), Some("orvale:wheat"));
+            let _ = wheat;
+        }
+        assert_eq!(
+            material_for_block(Block::Wheat as BlockId, cell),
+            Some("orvale:wheat")
+        );
+        // Fortune repeats the whole set: two sets give twice the seeds and twice the wheat.
+        let ripe = Block::Wheat as BlockId;
+        let (w, _) = crop_drops(ripe, cell).unwrap();
+        assert_eq!(main_drop_count(ripe, cell, 2), 2 * u32::from(w));
+        let one = seeds_for_block(ripe, cell, 1).unwrap().1;
+        assert_eq!(seeds_for_block(ripe, cell, 2).unwrap().1, one * 2);
     }
 
     #[test]
@@ -277,6 +333,16 @@ mod tests {
                     "{} gives a cherry",
                     def.name
                 );
+            } else if let Some(stage) = crate::farming::crop_stage(id) {
+                assert!(
+                    matches!(drop, None | Some("orvale:wheat")),
+                    "{} gives wheat or nothing",
+                    def.name
+                );
+                assert!(
+                    stage < crate::crops::RIPE || drop.is_some(),
+                    "ripe always gives wheat"
+                );
             } else if crate::farming::is_tilled(id) {
                 assert_eq!(
                     drop,
@@ -311,6 +377,10 @@ mod tests {
         for id in 1..blocks::DEFS.len() as BlockId {
             let def = blocks::def(id).expect("the table has this id");
             if def.material == Material::Water || def.material == Material::Leaf {
+                continue;
+            }
+            // A crop still growing gives seeds, not a material (`seeds_for_block`).
+            if crate::farming::crop_stage(id).is_some_and(|s| s < crate::crops::RIPE) {
                 continue;
             }
             for x in 0..8 {

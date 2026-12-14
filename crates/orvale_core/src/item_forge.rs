@@ -1687,6 +1687,74 @@ pub fn seed_pouch() -> Vec<Piece> {
     finish(v)
 }
 
+/// A sheaf of wheat: a handful of golden stalks gathered and bound with a red twine at the waist, cut flat at the
+/// bottom and fanning out above the knot into a crown of heavy ears. Tall and upright, so it reads as a bundle and not
+/// as the single plant the crop block draws.
+pub fn wheat_sheaf() -> Vec<Piece> {
+    const STALK: [Rgb; 3] = [[0xB0, 0x86, 0x34], [0xD8, 0xAE, 0x4E], [0xF0, 0xD0, 0x7A]];
+    const EAR: [Rgb; 3] = [[0xC8, 0x92, 0x2C], [0xEE, 0xBC, 0x44], [0xFF, 0xE4, 0x8C]];
+    const TWINE: [Rgb; 2] = [[0x8A, 0x2E, 0x2E], [0xB8, 0x4A, 0x44]];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // Nine stalks: one in the middle, eight round it. Each leans outward as it rises above the knot.
+    let stalks: [(i32, i32); 9] = [
+        (0, 0),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, 1),
+        (1, -1),
+        (-1, -1),
+    ];
+    for (i, &(sx, sz)) in stalks.iter().enumerate() {
+        for y in -6..=6i32 {
+            // Below the knot the bundle is a straight cylinder; above it each stalk leans away from the middle.
+            let lean = if y > 0 { (y + 1) / 3 } else { 0 };
+            let x = sx + sx.signum() * lean;
+            let z = sz + sz.signum() * lean;
+            let shade = if (sx + sz + y).rem_euclid(3) == 0 {
+                2
+            } else if sx + sz > 0 {
+                1
+            } else {
+                0
+            };
+            put(x, y, z, STALK[shade.min(2)]);
+        }
+        // The ear: four heavy cells at the stalk's tip, a touch longer on every other stalk.
+        let lean = (7) / 3;
+        let x = sx + sx.signum() * lean;
+        let z = sz + sz.signum() * lean;
+        let tall = 7 + i32::from(i % 2 == 0);
+        for y in 7..=tall + 2 {
+            put(x, y, z, EAR[if y % 2 == 0 { 1 } else { 0 }]);
+        }
+        put(x, tall + 3, z, EAR[2]);
+    }
+    // The twine: a band two cells tall wrapped round the waist, with a knot sticking out at the front.
+    for y in -1..=0i32 {
+        for x in -2..=2i32 {
+            for z in -2..=2i32 {
+                if x.abs().max(z.abs()) == 2 && x.abs() + z.abs() <= 3 {
+                    put(x, y, z, TWINE[(y + 1) as usize]);
+                }
+            }
+        }
+    }
+    put(0, 0, 3, TWINE[1]);
+    put(1, -1, 3, TWINE[0]);
+    put(-1, -1, 3, TWINE[0]);
+    finish(v)
+}
+
 /// A rough lump of mineral: an ellipsoid with a ragged edge, light on top and deep below, with glints. `fleck`, if
 /// given, is a colour scattered through it at `rate` (and whether it glows). `c` is deep, base, light, shine.
 pub fn lump(seed: u32, c: [Rgb; 4], fleck: Option<(Rgb, bool, f32)>) -> Vec<Piece> {

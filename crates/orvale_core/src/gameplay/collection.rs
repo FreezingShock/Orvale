@@ -987,7 +987,7 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
     },
     SkillItem {
         skill: "farming",
-        key: "wheat",
+        key: "orvale:wheat",
         name: "Wheat",
         source: "Cut ripe from the field.",
         ladder: &[
