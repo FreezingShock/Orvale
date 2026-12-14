@@ -490,7 +490,7 @@ impl Renderer {
                     src
                 };
                 if std::env::var("TERRANE_WATER_SHALLOW_TINT").as_deref() == Ok("off") {
-                    src.replace("const SHALLOW_TINT: f32 = 2.5;", "const SHALLOW_TINT: f32 = 0.0;")
+                    src.replace("const SHALLOW_TINT: f32 = 8.0;", "const SHALLOW_TINT: f32 = 0.0;")
                 } else {
                     src
                 }

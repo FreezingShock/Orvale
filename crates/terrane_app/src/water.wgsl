@@ -523,7 +523,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         // A sloped top (a ramp down to a fall) sits over a steep bank: what shows through is the pale bank wall, which
         // read as a grey pane on the GPU (PC, 14 Dec). Ramps take a thicker floor of body colour, flat water the plain one.
         let ramp_k = smoothstep(0.03, 0.12, 1.0 - abs(geo_n.y));
-        var trans = exp(-WATER_ABSORB * max(thick + deep, SHALLOW_TINT * mix(1.0, 3.0, ramp_k)));
+        var trans = exp(-WATER_ABSORB * max(thick + deep, SHALLOW_TINT * mix(1.0, 1.5, ramp_k)));
         var deep_b = deep;
         if (placed) {
             // Poured water is a body of its own, however thin its sheet: it never shows less than about three blocks and a
@@ -732,7 +732,7 @@ const SEA_F = 47.0;
 // Fade of the caustic net in very shallow water: 1 on, 0 off (water.rs swaps it for TERRANE_WATER_SHALLOW_NET=off).
 const SHALLOW_NET: f32 = 1.0;
 // Least water body (blocks of light path) a top shows over its bed; water.rs swaps it to 0 for TERRANE_WATER_SHALLOW_TINT=off.
-const SHALLOW_TINT: f32 = 2.5;
+const SHALLOW_TINT: f32 = 8.0;
 
 @vertex
 fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
