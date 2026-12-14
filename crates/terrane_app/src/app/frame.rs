@@ -2244,7 +2244,7 @@ impl App {
         } else if orvale_core::farming::is_till_tool(stack) {
             UseKind::Till
         } else if let Some(crop) = orvale_core::crops::Crop::of_seeds(key) {
-            UseKind::Plant(crop)
+            UseKind::Plant(crop.index())
         } else if orvale_core::farming::is_fertilizer(key) {
             UseKind::Fertilize
         } else if orvale_core::farming::is_bone_meal(key) {

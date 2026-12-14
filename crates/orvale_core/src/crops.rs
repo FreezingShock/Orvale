@@ -90,6 +90,11 @@ impl Crop {
         }
     }
 
+    /// The crop's place in `ALL`.
+    pub fn index(self) -> u8 {
+        Crop::ALL.iter().position(|&c| c == self).unwrap_or(0) as u8
+    }
+
     /// The crop a seed item sows, or `None` for anything that is not a seed.
     pub fn of_seeds(key: &str) -> Option<Crop> {
         Crop::ALL.into_iter().find(|c| c.seeds() == key)

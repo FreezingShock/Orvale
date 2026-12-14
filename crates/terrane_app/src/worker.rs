@@ -78,8 +78,9 @@ pub(crate) enum UseKind {
     Scoop,
     /// Pours water into the open cell in front of the aimed face.
     Pour,
-    /// Sows a seed of the given crop in the open cell above tilled dirt.
-    Plant(orvale_core::crops::Crop),
+    /// Sows a seed in the open cell above tilled dirt. The number is the crop, its index in the game's crop list
+    /// (0 is the first crop).
+    Plant(u8),
     /// Moves the crop above tilled dirt on by a few stages (see `crops::fertilize`).
     Fertilize,
     /// Bone meal: moves a crop on like fertilizer, else raises a patch of flowers on the grass the aim meets.
@@ -2240,7 +2241,8 @@ fn use_on(
     reach: f32,
 ) -> Option<[i32; 3]> {
     match kind {
-        UseKind::Plant(crop) => {
+        UseKind::Plant(index) => {
+            let crop = *orvale_core::crops::Crop::ALL.get(usize::from(index))?;
             // Seeds go in the open cell above tilled dirt, wet or dry. A generated plant there is removed first.
             let hit = edit_hit(world, eye, dir, reach)?;
             if !orvale_core::farming::is_tilled(hit.id) {
@@ -3979,7 +3981,7 @@ mod edit_tests {
                 &mut HashSet::new(),
                 eye,
                 down,
-                UseKind::Plant(orvale_core::crops::Crop::Wheat),
+                UseKind::Plant(0),
                 uses(0, 1),
                 reach()
             ),
@@ -3993,7 +3995,7 @@ mod edit_tests {
                 &mut HashSet::new(),
                 eye,
                 down,
-                UseKind::Plant(orvale_core::crops::Crop::Wheat),
+                UseKind::Plant(0),
                 uses(0, 2),
                 reach()
             ),
