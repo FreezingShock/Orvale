@@ -220,6 +220,11 @@ pub trait Game {
         false
     }
 
+    /// True while an unlock card is on screen at all, armed or not. Toasts stay hidden then. Default: false.
+    fn tier_card_showing(&self, _now: f32) -> bool {
+        false
+    }
+
     /// Dismisses the unlock card. Returns true when there was one.
     fn tier_card_dismiss(&mut self, _now: f32) -> bool {
         false

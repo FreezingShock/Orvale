@@ -54,6 +54,11 @@ impl TierCard {
         self.last_beast.get()
     }
 
+    /// True while a card is on screen at all, armed or not. Toasts stay hidden then.
+    pub fn showing(&self, now: f32) -> bool {
+        self.queue.borrow().live(now).is_some()
+    }
+
     /// True while an armed card is on screen, so the next click or the Collections key answers it.
     pub fn answerable(&self, now: f32) -> bool {
         self.queue.borrow().answerable(now)

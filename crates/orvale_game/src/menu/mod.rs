@@ -471,6 +471,10 @@ impl terrane_app::game::Game for Builtin {
         self.tier.answerable(now)
     }
 
+    fn tier_card_showing(&self, now: f32) -> bool {
+        self.tier.showing(now)
+    }
+
     fn tier_card_dismiss(&mut self, now: f32) -> bool {
         self.tier.dismiss(now)
     }

@@ -1318,7 +1318,7 @@ impl App {
                         || base.starts_with("hud_icons_")
                         || base.starts_with("hud_rarity_")
                         || base.starts_with("hud_iconfx_");
-                    if panel_shot {
+                    if panel_shot && base != "hud_book_toasts" {
                         // A book picture shows the book alone: a level-up or other notice from the run must not land
                         // on the page, so the toast stack is cleared for these presets.
                         self.toasts = Default::default();

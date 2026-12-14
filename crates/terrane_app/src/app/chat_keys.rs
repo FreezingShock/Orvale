@@ -599,6 +599,9 @@ impl App {
         let glass = gpu.glass_ok;
         // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
         let toasts = &self.toasts;
+        // Toasts never cover an open menu, the Pack or an unlock card: they wait out of sight (the chat keeps the
+        // details) and show again once the screen is clear.
+        let toasts_hidden = self.game.menu_open() || self.hud.pack_open;
         // The gateway wheel, the walk-through wash and the snap's flash share this pass too.
         let gate = &self.gateway;
         let gate_slots = if gate.shown > 0.01 {
@@ -817,7 +820,9 @@ impl App {
                 // The walk-through wash and the snap's flash sit under the toasts, so the Thinway's toast reads.
                 crate::radial_wheel::wash(ctx, [255, 246, 228], 0.3 * gate_flash);
                 crate::radial_wheel::wash(ctx, gate_wash.0, 0.8 * gate_wash.1);
-                crate::toast::show(ctx, toasts, now);
+                if !toasts_hidden && !game.tier_card_showing(now) {
+                    crate::toast::show(ctx, toasts, now);
+                }
                 if !gate_slots.is_empty() {
                     crate::radial_wheel::show(
                         ctx,

@@ -162,6 +162,15 @@ impl App {
             self.notify_at(Kind::LevelUp, "XP Level 12", None, now - 0.8);
             return;
         }
+        if base == "hud_book_toasts" {
+            // The Pack is open with level-up toasts queued: they must stay out of sight until it closes.
+            let now = self.wave_clock();
+            self.toasts = Default::default();
+            self.notify_at(Kind::LevelUp, "Hearth Level 17", None, now - 0.8);
+            self.notify_at(Kind::LevelUp, "Hearth Level 18", None, now - 0.6);
+            self.toasts.update(now);
+            return;
+        }
         if base != "toast_stack" && base != "toast_burst" && base != "hud_full" {
             return;
         }
