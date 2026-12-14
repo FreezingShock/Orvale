@@ -82,7 +82,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect count_min <item> <n>` | The bag holds at least n of the item (for results that depend on game time, like smelting). |
 | `expect pack\|chat\|menu\|map open\|closed` | The state of that panel (`map` is the fullscreen world map). |
 | `expect kills <creature> <n>` | At least n kills of that creature (`zombie`, `sheep`) are on record in the Bestiary. |
-| `expect bag talismans\|companions <n>` | The Talismans bag or the Companions pen holds exactly n pieces, with no book page open. |
+| `expect bag charms\|companions <n>` | `charms` is the Talismans bag; `companions` is the pen. Holds exactly n pieces, no book page open. |
 | `expect pouch <n>` | The pouch on the open Hearthbook page (Talismans bag or Companions pen) holds exactly n pieces. |
 | `expect side <item\|none>` | The companion at your side (picked in the Companions pen) is `<item>`. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |

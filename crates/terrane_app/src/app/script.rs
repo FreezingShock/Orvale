@@ -298,16 +298,8 @@ impl App {
                 )
             }
             Check::Bag { companions, n } => {
-                let got = if *companions {
-                    self.profile.companions.len()
-                } else {
-                    self.profile.talismans.len()
-                };
-                let name = if *companions {
-                    "companions"
-                } else {
-                    "talismans"
-                };
+                let got = self.profile.bag_len(*companions);
+                let name = if *companions { "companions" } else { "charms" };
                 (got == *n, format!("expect bag {name} {n} (got {got})"))
             }
             Check::Pouch { n } => {
