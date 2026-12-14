@@ -598,9 +598,17 @@ mod tests {
         let cam = (16, 16, 16);
         let list = vec![behind_chunk, ahead_chunk];
         let still = urgency_order(cam, list.clone(), |_| true);
-        assert_eq!(still, vec![behind_chunk, ahead_chunk], "still: nearest first");
+        assert_eq!(
+            still,
+            vec![behind_chunk, ahead_chunk],
+            "still: nearest first"
+        );
         let flying = urgency_order_ahead(cam, list.clone(), |_| true, [1.0, 0.0, 0.0]);
-        assert_eq!(flying, vec![ahead_chunk, behind_chunk], "flying +x: the chunk ahead first");
+        assert_eq!(
+            flying,
+            vec![ahead_chunk, behind_chunk],
+            "flying +x: the chunk ahead first"
+        );
         assert_eq!(urgency_order_ahead(cam, list, |_| true, [0.0; 3]), still);
         // Bare ground still goes before covered ground, whatever the direction.
         let covered_ahead = urgency_order_ahead(
