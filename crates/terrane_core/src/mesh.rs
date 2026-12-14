@@ -879,12 +879,28 @@ fn column_surface(p: &[BlockId], px: usize, yp: usize, pz: usize) -> Option<f32>
 
 /// The ramp word for the water cell at padded (xp, yp, zp) (see `Mesh::water_ramps`): at each grid corner, the lowest
 /// surface of the up to four water columns around it, as a height over the cell's bottom in sixteenths, 255 when it
+/// `TERRANE_RAMP_DEEP=on` lets ramps slope down into a drop of a block or more (the old look). Read once.
+fn ramp_deep() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_RAMP_DEEP").as_deref() == Ok("on"))
+}
+
 /// is at or over the cell's top.
 fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u32 {
     let mut word = 0u32;
     for c in 0..4usize {
         let (dx, dz) = (c & 1, c >> 1);
         let mut low = f32::MAX;
+        // Whether a generated fall drops past this corner: a flowing cell standing on water in one of its columns
+        // (`gen::add_falls`). A deep step with no fall (a river mouth onto the sea) still ramps.
+        let fall_here = [(0usize, 0usize), (1, 0), (0, 1), (1, 1)].iter().any(|&(ax, az)| {
+            let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);
+            (0..=1).any(|k| {
+                yp >= k + 1
+                    && crate::block::is_flow(p[pidx(px, yp - k, pz)])
+                    && is_water(p[pidx(px, yp - k - 1, pz)])
+            })
+        });
         for (ax, az) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             // The columns around grid corner (xp - 1 + dx + 1, zp - 1 + dz + 1) in padded cells.
             let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);
@@ -895,6 +911,12 @@ fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u
                 continue;
             }
             if let Some(h) = column_surface(p, px, yp, pz) {
+                // A surface under this cell's bottom is a fall's pool, not a lower reach: the step is a fall with its
+                // own sheet, and sloping down to it bent the surface into a wedge over the drop at a bank corner
+                // (Nate, seed 904 -540 50 286, 14 Dec). TERRANE_RAMP_DEEP=on keeps the old slope.
+                if h < yp as f32 - 0.01 && fall_here && !ramp_deep() {
+                    continue;
+                }
                 low = low.min(h);
             }
         }
