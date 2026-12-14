@@ -148,6 +148,8 @@ pub const MAPLE_BELT: u64 = 0xC400;
 pub const CHERRY_PATCH: u64 = 0xC410;
 pub const PETALS: u64 = 0xC420;
 pub const GIANT_SPRUCE: u64 = 0xC430;
+// --- old growth spruce (14 Dec 2026): the patches inside the pine forest where the giants stand ---
+pub const OLD_GROWTH: u64 = 0xC440;
 // --- river shapes (13 Dec 2026): meanders, delta distributaries, marsh braids ---
 pub const RIVER_MEANDER: u64 = 0xC393;
 pub const RIVER_DELTA: u64 = 0xC394;

@@ -145,6 +145,7 @@ pub fn pool(biome: Biome) -> &'static [(usize, u32)] {
         Biome::Desert => &[(4, 70), (0, 30)],
         Biome::Marsh => &[(5, 50), (0, 25), (4, 25)],
         Biome::MapleSpruce => &[(2, 50), (3, 30), (1, 20)],
+        Biome::OldGrowth => &[(2, 55), (3, 45)],
         Biome::Cherry => &[(0, 50), (1, 40), (2, 10)],
     }
 }

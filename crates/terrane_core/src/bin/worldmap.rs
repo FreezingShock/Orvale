@@ -120,6 +120,7 @@ fn main() -> std::io::Result<()> {
         "Steppe",
         "MapleSpruce",
         "Cherry",
+        "OldGrowth",
     ];
     println!(
         "BIOMES  {}",

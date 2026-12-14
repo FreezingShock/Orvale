@@ -3452,12 +3452,10 @@ pub const PREFIXES: &[Prefix] = &[
         blurb: "Longer under water and deeper down.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Armour],
-            bonuses: &[
-                Bonus {
-                    stat: Stat::Respiration,
-                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
-                },
-            ],
+            bonuses: &[Bonus {
+                stat: Stat::Respiration,
+                by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+            }],
         },
         tier1: 0.0,
         tier3: 0.0,

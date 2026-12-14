@@ -1736,7 +1736,7 @@ fn segment_distance(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> (f3
 fn wood_for(biome: Biome) -> usize {
     match biome {
         Biome::Forest | Biome::Cherry => 1,
-        Biome::PineForest | Biome::Snow | Biome::Highland => 3,
+        Biome::PineForest | Biome::OldGrowth | Biome::Snow | Biome::Highland => 3,
         Biome::Autumn | Biome::MapleSpruce => 4,
         Biome::Steppe => 5,
         Biome::Marsh => 6,

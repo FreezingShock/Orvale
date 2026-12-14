@@ -281,6 +281,30 @@ fn rules(biome: Biome) -> Option<Rules> {
             ],
             tall: 0.15,
         },
+        // Old growth: the ground is almost all forest floor. Ferns and moss everywhere, fallen logs, stumps and mossy
+        // boulders between the giants, and both mushrooms in the shade. Little open grass.
+        Biome::OldGrowth => Rules {
+            density: 1.0,
+            patch_lo: 0.40,
+            flower_lo: 0.55,
+            lush: 0.0,
+            fill: (0.35, 0.90),
+            mix: &[
+                ("fern", 34),
+                ("bracken", 6),
+                ("grass_short", 10),
+                ("grass_tall", 6),
+                ("mushroom_red", 8),
+                ("mushroom_brown", 12),
+                ("moss_mat", 16),
+                ("log_fallen", 6),
+                ("stump", 4),
+                ("mossy_boulder", 5),
+            ],
+            flowers: 0.0,
+            flower_mix: &[],
+            tall: 0.40,
+        },
         Biome::PineForest => Rules {
             density: 0.8,
             patch_lo: 0.5,

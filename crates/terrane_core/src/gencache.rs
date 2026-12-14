@@ -131,7 +131,7 @@ const BLOCKS: [Block; 42] = [
 ];
 
 /// Biomes in declaration order, so `biome as u8` indexes this table.
-const BIOMES: [Biome; 13] = [
+const BIOMES: [Biome; 14] = [
     Biome::Ocean,
     Biome::Beach,
     Biome::Meadow,
@@ -145,6 +145,7 @@ const BIOMES: [Biome; 13] = [
     Biome::Steppe,
     Biome::MapleSpruce,
     Biome::Cherry,
+    Biome::OldGrowth,
 ];
 
 /// Toggles that change generated columns (`generator_version`).
@@ -810,12 +811,13 @@ mod tests {
                 Biome::Steppe => 10,
                 Biome::MapleSpruce => 11,
                 Biome::Cherry => 12,
+                Biome::OldGrowth => 13,
             }
         }
         for (i, b) in BIOMES.iter().enumerate() {
             assert_eq!(index(*b), i, "BIOMES[{i}] is out of order");
         }
-        assert_eq!(BIOMES.len(), 13);
+        assert_eq!(BIOMES.len(), 14);
     }
 
     #[test]
