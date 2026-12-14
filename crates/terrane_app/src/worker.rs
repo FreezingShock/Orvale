@@ -1873,11 +1873,19 @@ const SWEEP_BEAT_MS: u64 = 70;
 /// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
 /// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
 fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
-    // A cheap hash of the cell stands in for a roll, so the same chop gives the same count.
-    let h = (cell[0] as u32).wrapping_mul(73856093)
+    // A fresh roll every chop (the clock's nanoseconds, mixed with the cell), so 1.5 varies from chop to chop.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| {
+            d.subsec_nanos() ^ (d.as_secs() as u32).wrapping_mul(2654435761)
+        });
+    let mut h = nanos
+        ^ (cell[0] as u32).wrapping_mul(73856093)
         ^ (cell[1] as u32).wrapping_mul(19349663)
         ^ (cell[2] as u32).wrapping_mul(83492791);
-    let roll = (h >> 8 & 0xffff) as f32 / 65536.0;
+    h = (h ^ (h >> 16)).wrapping_mul(0x45d9f3b);
+    h ^= h >> 16;
+    let roll = (h & 0xffff) as f32 / 65536.0;
     let extra = orvale_core::stats::logs_broken(sweep, roll).saturating_sub(1) as usize;
     let mut out = Vec::new();
     if extra == 0 {

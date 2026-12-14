@@ -3061,7 +3061,7 @@ pub const PREFIXES: &[Prefix] = &[
             categories: &[Category::Chopping],
             bonuses: &[Bonus {
                 stat: Stat::ChopPower,
-                by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 15.0],
+                by_rarity: [0.0, 0.2, 0.4, 0.6, 0.9, 1.2, 1.5],
             }],
         },
         tier1: 0.0,
@@ -3094,7 +3094,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::ChopPower,
-                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                    by_rarity: [0.0, 0.3, 0.6, 0.9, 1.4, 1.8, 2.4],
                 },
                 Bonus {
                     stat: Stat::ForagingFortune,
@@ -3116,7 +3116,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::ChopPower,
-                    by_rarity: [0.0, 8.0, 16.0, 24.0, 36.0, 48.0, 64.0],
+                    by_rarity: [0.0, 0.8, 1.6, 2.4, 3.6, 4.8, 6.4],
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
@@ -3160,7 +3160,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::ChopPower,
-                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.5, 6.0, 8.0],
                 },
                 Bonus {
                     stat: Stat::ForagingFortune,
