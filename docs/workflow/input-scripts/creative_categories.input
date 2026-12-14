@@ -73,7 +73,7 @@ mouse down left
 mouse up left
 wait 10
 expect creative tab 6
-shot cat_6_food
+shot cat_6_creatures
 mouse move 689 142
 wait 4
 mouse move 689 142
@@ -82,7 +82,16 @@ mouse down left
 mouse up left
 wait 10
 expect creative tab 7
-shot cat_7_materials
+shot cat_7_food
+mouse move 729 142
+wait 4
+mouse move 729 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 8
+shot cat_8_materials
 mouse move 409 142
 wait 4
 mouse move 409 142
