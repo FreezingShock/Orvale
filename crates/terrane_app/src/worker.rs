@@ -380,6 +380,8 @@ fn worker(
     // The snow lab (TERRANE_SNOW_LAB): the seven snow layers and the snow block in a row, and layers on a leaf block, beside a
     // slab and on stacks (`orvale_core::snow_layers::lab_cells`).
     let snow_lab = std::env::var_os("TERRANE_SNOW_LAB").is_some();
+    // The sapling lab (TERRANE_SAPLING_LAB): every sapling stage in rows, and each kind grown (`saplings::lab_cells`).
+    let sapling_lab = std::env::var_os("TERRANE_SAPLING_LAB").is_some();
     // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
     let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
@@ -398,6 +400,7 @@ fn worker(
         || door_lab
         || bed_lab
         || snow_lab
+        || sapling_lab
         || table_lab
         || container_lab
         || logs
@@ -534,6 +537,11 @@ fn worker(
     }
     if snow_lab {
         for ([x, y, z], id) in orvale_core::snow_layers::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if sapling_lab {
+        for ([x, y, z], id) in orvale_core::saplings::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
