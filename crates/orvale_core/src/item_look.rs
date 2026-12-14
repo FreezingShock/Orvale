@@ -161,7 +161,6 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "tall_fern" => "fern_double",
         "tall_maple_fern" => "fern_maple_double",
         "double_tall_grass" => "grass_double",
-        "wheat" => "wheat",
         "cherry_petals" => "petal_drift_1",
         "cherry_petals_2" => "petal_drift_2",
         "cherry_petals_3" => "petal_drift_3",
@@ -171,14 +170,12 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "maple_leaf_litter_3" => "litter_drift_3",
         "maple_leaf_litter_4" => "litter_drift_4",
         "moss_carpet" => "moss_mat",
-        "wheat_sprout" => "wheat_grow_0",
-        "wheat_seedling" => "wheat_grow_1",
-        "wheat_shoot" => "wheat_grow_2",
-        "wheat_stalk" => "wheat_grow_3",
-        "wheat_joint" => "wheat_grow_4",
-        "wheat_boot" => "wheat_grow_5",
-        "wheat_flower" => "wheat_grow_6",
-        n => return crate::dyes::carpet_sprite(n),
+        n => {
+            if let Some((crop, stage)) = crate::crops::crop_of_block(n) {
+                return Some(crate::crop_models::sprite_name(crop, stage, 0));
+            }
+            return crate::dyes::carpet_sprite(n);
+        }
     })
 }
 
@@ -882,7 +879,12 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
+        // A tied sheaf of golden stalks, so the item never reads as the single plant the crop block draws.
+        "orvale:wheat" => small(forge::wheat_sheaf(), [0xEE, 0xBC, 0x44]),
         "orvale:wheat_seeds" => small(forge::seed_pouch(), [0xF2, 0xC2, 0x4A]),
+        // Barley: a nodding, bearded sheaf bound in dusk blue, and its seeds in a grey linen pouch.
+        "orvale:barley" => small(forge::barley_sheaf(), [0xE8, 0xA6, 0x48]),
+        "orvale:barley_seeds" => small(forge::barley_seed_pouch(), [0xDE, 0xC4, 0x7A]),
         // Two dark red cherries on stalks that meet at a leaf, in fine voxels like the bush they grow on.
         "orvale:cherry" => small(
             voxel_pieces(&crate::cherry_bush::cherry_voxels(), crate::models::GRID),
@@ -1527,6 +1529,8 @@ mod tests {
             ("WORKBENCH", Pattern::Workbench),
             ("FURNACE", Pattern::Furnace),
             ("FURNACE_TOP", Pattern::FurnaceTop),
+            ("BALE", Pattern::Bale),
+            ("BALE_END", Pattern::BaleEnd),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);
@@ -1568,7 +1572,10 @@ mod tests {
             "orvale:stick",
             "orvale:bucket",
             "orvale:water_bucket",
+            "orvale:wheat",
             "orvale:wheat_seeds",
+            "orvale:barley",
+            "orvale:barley_seeds",
             "orvale:fertilizer",
             "orvale:sap",
             "orvale:gem_dust",

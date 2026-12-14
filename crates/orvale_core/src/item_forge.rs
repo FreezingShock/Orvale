@@ -1796,9 +1796,25 @@ pub fn crystal(c: [Rgb; 4], glow: Rgb) -> Vec<Piece> {
 
 /// A pouch of seed: a tied burlap sack with golden grains heaped at its open mouth and a few spilled in front.
 pub fn seed_pouch() -> Vec<Piece> {
-    const CLOTH: [Rgb; 3] = [[0x7A, 0x58, 0x2E], [0xA8, 0x82, 0x4C], [0xCC, 0xA6, 0x66]];
-    const CORD: Rgb = [0x5A, 0x3C, 0x24];
-    const GRAIN: [Rgb; 3] = [[0xC8, 0x96, 0x2E], [0xF2, 0xC2, 0x4A], [0xFF, 0xE8, 0x9A]];
+    seed_pouch_in(
+        [[0x7A, 0x58, 0x2E], [0xA8, 0x82, 0x4C], [0xCC, 0xA6, 0x66]],
+        [0x5A, 0x3C, 0x24],
+        [[0xC8, 0x96, 0x2E], [0xF2, 0xC2, 0x4A], [0xFF, 0xE8, 0x9A]],
+    )
+}
+
+/// Barley seeds: the same pouch in a cooler, greyer linen tied with a dusk-blue cord (the barley bale's twine), with
+/// paler, longer husked grains heaped at the mouth, so the two seeds tell apart at a glance in the bag.
+pub fn barley_seed_pouch() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x6A, 0x62, 0x5A], [0x94, 0x8A, 0x78], [0xBC, 0xB2, 0x98]],
+        [0x4A, 0x50, 0x7A],
+        [[0xB8, 0x9A, 0x4E], [0xDE, 0xC4, 0x7A], [0xF4, 0xE6, 0xB4]],
+    )
+}
+
+/// The seed pouch in its colours: cloth deep, base and light; the cord; the grain deep, base and light.
+fn seed_pouch_in(cloth: [Rgb; 3], cord: Rgb, grain: [Rgb; 3]) -> Vec<Piece> {
     let mut v = Vec::new();
     let mut put = |x: i32, y: i32, z: i32, rgb: Rgb, glow: bool| {
         v.push(Vox {
@@ -1824,7 +1840,7 @@ pub fn seed_pouch() -> Vec<Piece> {
                 } else {
                     1
                 };
-                put(x, y, z, CLOTH[shade], false);
+                put(x, y, z, cloth[shade], false);
             }
         }
     }
@@ -1832,7 +1848,7 @@ pub fn seed_pouch() -> Vec<Piece> {
     for x in -2..=2i32 {
         for z in -2..=2i32 {
             if x.abs() + z.abs() <= 3 {
-                put(x, 3, z, CORD, false);
+                put(x, 3, z, cord, false);
             }
         }
     }
@@ -1840,9 +1856,9 @@ pub fn seed_pouch() -> Vec<Piece> {
         for z in -3..=3i32 {
             let r = x * x + z * z;
             if (6..=11).contains(&r) {
-                put(x, 4, z, CLOTH[2], false);
+                put(x, 4, z, cloth[2], false);
                 if r >= 8 {
-                    put(x, 5, z, CLOTH[1], false);
+                    put(x, 5, z, cloth[1], false);
                 }
             }
         }
@@ -1852,18 +1868,160 @@ pub fn seed_pouch() -> Vec<Piece> {
         for z in -2..=2i32 {
             if x * x + z * z <= 5 {
                 let h = hash(x, 0, z, 41);
-                put(x, 4, z, GRAIN[(h * 3.0) as usize % 3], false);
+                put(x, 4, z, grain[(h * 3.0) as usize % 3], false);
                 if x * x + z * z <= 2 {
-                    put(x, 5, z, GRAIN[1 + (h * 2.0) as usize % 2], true);
+                    put(x, 5, z, grain[1 + (h * 2.0) as usize % 2], true);
                 }
             }
         }
     }
-    put(0, 6, 0, GRAIN[2], true);
+    put(0, 6, 0, grain[2], true);
     for &(x, z) in &[(-1, 5), (1, 6), (3, 5), (-3, 6)] {
-        put(x, -5, z, GRAIN[1], false);
-        put(x, -4, z, GRAIN[2], false);
+        put(x, -5, z, grain[1], false);
+        put(x, -4, z, grain[2], false);
     }
+    finish(v)
+}
+
+/// A sheaf of wheat: a handful of golden stalks gathered and bound with a red twine at the waist, cut flat at the
+/// bottom and fanning out above the knot into a crown of heavy ears. Tall and upright, so it reads as a bundle and not
+/// as the single plant the crop block draws.
+pub fn wheat_sheaf() -> Vec<Piece> {
+    const STALK: [Rgb; 3] = [[0xB0, 0x86, 0x34], [0xD8, 0xAE, 0x4E], [0xF0, 0xD0, 0x7A]];
+    const EAR: [Rgb; 3] = [[0xC8, 0x92, 0x2C], [0xEE, 0xBC, 0x44], [0xFF, 0xE4, 0x8C]];
+    const TWINE: [Rgb; 2] = [[0x8A, 0x2E, 0x2E], [0xB8, 0x4A, 0x44]];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // Nine stalks: one in the middle, eight round it. Each leans outward as it rises above the knot.
+    let stalks: [(i32, i32); 9] = [
+        (0, 0),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, 1),
+        (1, -1),
+        (-1, -1),
+    ];
+    for (i, &(sx, sz)) in stalks.iter().enumerate() {
+        for y in -6..=6i32 {
+            // Below the knot the bundle is a straight cylinder; above it each stalk leans away from the middle.
+            let lean = if y > 0 { (y + 1) / 3 } else { 0 };
+            let x = sx + sx.signum() * lean;
+            let z = sz + sz.signum() * lean;
+            let shade = if (sx + sz + y).rem_euclid(3) == 0 {
+                2
+            } else if sx + sz > 0 {
+                1
+            } else {
+                0
+            };
+            put(x, y, z, STALK[shade.min(2)]);
+        }
+        // The ear: four heavy cells at the stalk's tip, a touch longer on every other stalk.
+        let lean = (7) / 3;
+        let x = sx + sx.signum() * lean;
+        let z = sz + sz.signum() * lean;
+        let tall = 7 + i32::from(i % 2 == 0);
+        for y in 7..=tall + 2 {
+            put(x, y, z, EAR[if y % 2 == 0 { 1 } else { 0 }]);
+        }
+        put(x, tall + 3, z, EAR[2]);
+    }
+    // The twine: a band two cells tall wrapped round the waist, with a knot sticking out at the front.
+    for y in -1..=0i32 {
+        for x in -2..=2i32 {
+            for z in -2..=2i32 {
+                if x.abs().max(z.abs()) == 2 && x.abs() + z.abs() <= 3 {
+                    put(x, y, z, TWINE[(y + 1) as usize]);
+                }
+            }
+        }
+    }
+    put(0, 0, 3, TWINE[1]);
+    put(1, -1, 3, TWINE[0]);
+    put(-1, -1, 3, TWINE[0]);
+    finish(v)
+}
+
+/// A sheaf of barley: pale stalks bound at the waist with a dusk-blue twine, and above the knot the heads nod outward
+/// and down, each a chequer of amber kernels with long pale awns sweeping up from it. Barley's look (nodding, bearded)
+/// against the wheat sheaf's upright golden crown.
+pub fn barley_sheaf() -> Vec<Piece> {
+    const STALK: [Rgb; 3] = [[0xA8, 0x9A, 0x56], [0xD0, 0xBC, 0x72], [0xEA, 0xDA, 0x9A]];
+    const KERNEL: [Rgb; 2] = [[0xC2, 0x7A, 0x34], [0xE8, 0xA6, 0x48]];
+    const AWN: Rgb = [0xF6, 0xE6, 0xB0];
+    const TWINE: [Rgb; 2] = [[0x3E, 0x44, 0x6E], [0x5C, 0x66, 0x9A]];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // Eight stalks round one middle one, straight below the knot, leaning out above it.
+    let stalks: [(i32, i32); 9] = [
+        (0, 0),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, 1),
+        (1, -1),
+        (-1, -1),
+    ];
+    for (i, &(sx, sz)) in stalks.iter().enumerate() {
+        let top = 4 + i32::from(i % 3 == 0);
+        for y in -6..=top {
+            let lean = if y > 0 { (y + 1) / 3 } else { 0 };
+            let x = sx + sx.signum() * lean;
+            let z = sz + sz.signum() * lean;
+            let shade = if (sx + sz + y).rem_euclid(3) == 0 {
+                2
+            } else if sx + sz > 0 {
+                1
+            } else {
+                0
+            };
+            put(x, y, z, STALK[shade.min(2)]);
+        }
+        // The head nods outward over the stalk's tip (the middle stalk's nods forward), hanging four kernels down
+        // and out, with an awn from every other kernel sweeping up and out.
+        let (dx, dz) = if (sx, sz) == (0, 0) { (0, 1) } else { (sx, sz) };
+        let lean = (top + 1) / 3;
+        let (tx, tz) = (sx + sx.signum() * lean, sz + sz.signum() * lean);
+        for k in 0..4i32 {
+            let out = 1 + k / 2;
+            let (x, y, z) = (tx + dx * out, top - k, tz + dz * out);
+            put(x, y, z, KERNEL[(k % 2) as usize]);
+            if k % 2 == 1 {
+                put(x + dx, y + 1, z + dz, AWN);
+                put(x + dx * 2, y + 2, z + dz * 2, AWN);
+            }
+        }
+        put(tx + dx, top + 1, tz + dz, STALK[2]);
+    }
+    for y in -1..=0i32 {
+        for x in -2..=2i32 {
+            for z in -2..=2i32 {
+                if x.abs().max(z.abs()) == 2 && x.abs() + z.abs() <= 3 {
+                    put(x, y, z, TWINE[(y + 1) as usize]);
+                }
+            }
+        }
+    }
+    put(0, 0, 3, TWINE[1]);
+    put(1, -1, 3, TWINE[0]);
+    put(-1, -1, 3, TWINE[0]);
     finish(v)
 }
 

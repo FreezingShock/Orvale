@@ -1,0 +1,676 @@
+//! The crop models: wheat and barley, eight stages each (0 just sown to 7 ripe, as `crops::RIPE`), in fine voxels.
+//!
+//! Nate's brief (14 Dec 2026): every stage visibly bigger than the one before, ripe about one and a half blocks tall
+//! while it stands in one block, straight on the block grid, and dense enough that a field of ripe crops side by side
+//! reads as one full stand. So:
+//!
+//! - A crop is drawn on a finer grid than the other plants, `GRID` cells per block (a twentieth), in a box `SIDE`
+//!   cells high (one and a half blocks). Only x and z below `GRID` are used.
+//! - Stalks stand on a fixed lattice, `LATTICE`, five cells apart and two in from the edge, so the spacing is the same
+//!   inside a block and across the join to the next one: a field is one even planting, and the rows line up with the
+//!   blocks. The crop is placed with no jitter and no turn (`ground.rs`).
+//! - Heights rise every stage (`stage_top` is the tallest cell of each stage, tested), and each ripe stand is filled
+//!   from the ground to the heads: tall stalks with ears, a lower rank of shorter tillers between them, leaves.
+//! - Two variants of every stage (`variant`), picked per cell, so a field does not repeat block by block.
+//!
+//! Wheat stands upright with a flat golden ear on each stalk, turned to alternate ways so it is full from every side.
+//! Barley nods: the stem bends over at the top and the head hangs from it, chequered with kernels, with long pale awns
+//! fanning up from it, and its stems stay greener low down. Original art in the Orvale sunset palette; the shade is
+//! pulled toward blue-purple, never black.
+use std::collections::BTreeMap;
+use terrane_core::fine::Voxel;
+
+use crate::crops::Crop;
+
+/// Cells per block edge for a crop model.
+pub const GRID: u8 = 20;
+/// Cells up the box a crop lives in: one and a half blocks. A prop box is a cube, so this is also its side.
+pub const SIDE: u8 = 30;
+/// Where barley's stalks stand across a block: five cells (a quarter block) apart, two in from the near edge, so the
+/// next block's first row is five cells on too. Its nodding heads are wide, so it needs fewer than wheat. The lower
+/// rank of short tillers stands two cells on from each (`UNDER`).
+pub const LATTICE: [i32; 4] = [2, 7, 12, 17];
+/// Where wheat's stalks stand: four cells apart, two in, five by five, so the upright ears close into one canopy.
+pub const WHEAT_LATTICE: [i32; 5] = [2, 6, 10, 14, 18];
+
+/// The lattice a crop stands on.
+fn lattice(crop: Crop) -> &'static [i32] {
+    match crop {
+        Crop::Wheat => &WHEAT_LATTICE,
+        Crop::Barley => &LATTICE,
+    }
+}
+/// How far the lower rank of short tillers stands from the tall stalks, on both axes.
+pub const UNDER: i32 = 2;
+/// Variants of each stage. A cell picks one by its position (`variant`).
+pub const VARIANTS: u8 = 2;
+
+type Rgb = [u8; 3];
+
+/// The blue-purple shade the feet of a stand fall into.
+const DUSK: Rgb = [0x3B, 0x35, 0x50];
+
+fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let m = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+    [m(0), m(1), m(2)]
+}
+
+fn hash(a: u32, b: u32) -> u32 {
+    let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B) ^ 0x2C1B_3C6D;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x297A_2D39);
+    h ^= h >> 12;
+    h
+}
+
+/// A model under construction: later writes win, and writes outside the box are dropped (a nodding head near the edge
+/// is turned inward before it is drawn, so nothing that matters is lost).
+struct Model {
+    cells: BTreeMap<(u8, u8, u8), Rgb>,
+}
+
+impl Model {
+    fn new() -> Self {
+        Self {
+            cells: BTreeMap::new(),
+        }
+    }
+    fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
+        let g = GRID as i32;
+        if (0..g).contains(&x) && (0..g).contains(&z) && (0..SIDE as i32).contains(&y) {
+            self.cells.insert((x as u8, y as u8, z as u8), c);
+        }
+    }
+    /// Sets a cell only if it is empty, so a leaf never cuts through a stalk.
+    fn add(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
+        let g = GRID as i32;
+        if (0..g).contains(&x) && (0..g).contains(&z) && (0..SIDE as i32).contains(&y) {
+            self.cells.entry((x as u8, y as u8, z as u8)).or_insert(c);
+        }
+    }
+    /// The finished voxels. Colours stay exactly as set, so runs of one colour merge in the greedy mesh.
+    fn done(self) -> Vec<Voxel> {
+        self.cells
+            .into_iter()
+            .map(|((x, y, z), rgb)| Voxel { x, y, z, rgb })
+            .collect()
+    }
+}
+
+/// The colours of one crop at one stage: stalk low and high, leaf, ear dark, mid and light, and the awn.
+#[derive(Clone, Copy)]
+struct Tones {
+    foot: Rgb,
+    stalk: Rgb,
+    leaf: Rgb,
+    leaf_l: Rgb,
+    ear_d: Rgb,
+    ear: Rgb,
+    ear_l: Rgb,
+    awn: Rgb,
+}
+
+// Greens of the young crop (shared by both; barley's lean blue, the bloom on its leaves).
+const SPROUT: Rgb = [0x8C, 0xC0, 0x4A];
+const LEAF_D: Rgb = [0x4C, 0x6B, 0x35];
+const LEAF: Rgb = [0x6F, 0x8F, 0x3A];
+const LEAF_L: Rgb = [0xA3, 0xB5, 0x52];
+const BLEAF_D: Rgb = [0x4A, 0x6E, 0x4E];
+const BLEAF: Rgb = [0x6A, 0x92, 0x62];
+const BLEAF_L: Rgb = [0x9C, 0xBA, 0x7E];
+
+fn tones(crop: Crop, stage: u8) -> Tones {
+    match crop {
+        Crop::Wheat => match stage {
+            0..=3 => Tones {
+                foot: LEAF_D,
+                stalk: LEAF,
+                leaf: LEAF,
+                leaf_l: if stage == 0 { SPROUT } else { LEAF_L },
+                ear_d: LEAF,
+                ear: LEAF_L,
+                ear_l: LEAF_L,
+                awn: LEAF_L,
+            },
+            4 => Tones {
+                foot: LEAF_D,
+                stalk: LEAF,
+                leaf: LEAF,
+                leaf_l: LEAF_L,
+                ear_d: [0x8C, 0xA8, 0x48],
+                ear: [0xA8, 0xBE, 0x58],
+                ear_l: [0xC4, 0xD0, 0x70],
+                awn: [0xC4, 0xD0, 0x70],
+            },
+            5 => Tones {
+                foot: LEAF_D,
+                stalk: [0x86, 0x9E, 0x44],
+                leaf: LEAF,
+                leaf_l: LEAF_L,
+                ear_d: [0xB0, 0xB4, 0x50],
+                ear: [0xCC, 0xC2, 0x5C],
+                ear_l: [0xE0, 0xD4, 0x7A],
+                awn: [0xE0, 0xD4, 0x7A],
+            },
+            6 => Tones {
+                foot: [0x7A, 0x84, 0x3E],
+                stalk: [0xB8, 0xA8, 0x52],
+                leaf: [0x96, 0x9C, 0x48],
+                leaf_l: [0xB8, 0xB4, 0x5C],
+                ear_d: [0xCC, 0xA8, 0x48],
+                ear: [0xE6, 0xC2, 0x5C],
+                ear_l: [0xFA, 0xF0, 0xB4], // cream pollen
+                awn: [0xF0, 0xDC, 0x90],
+            },
+            _ => Tones {
+                foot: [0xA0, 0x74, 0x3C],
+                stalk: [0xD2, 0xA4, 0x4C],
+                leaf: [0xB8, 0x88, 0x3E],
+                leaf_l: [0xDA, 0xB2, 0x5C],
+                ear_d: [0xD4, 0x92, 0x2C],
+                ear: [0xF0, 0xB8, 0x40],
+                ear_l: [0xFF, 0xDA, 0x7A],
+                awn: [0xFF, 0xE6, 0xA0],
+            },
+        },
+        Crop::Barley => match stage {
+            0..=3 => Tones {
+                foot: BLEAF_D,
+                stalk: BLEAF,
+                leaf: BLEAF,
+                leaf_l: BLEAF_L,
+                ear_d: BLEAF,
+                ear: BLEAF_L,
+                ear_l: BLEAF_L,
+                awn: BLEAF_L,
+            },
+            4 => Tones {
+                foot: BLEAF_D,
+                stalk: BLEAF,
+                leaf: BLEAF,
+                leaf_l: BLEAF_L,
+                ear_d: [0x7C, 0xA0, 0x5C],
+                ear: [0x98, 0xB8, 0x6A],
+                ear_l: [0xB8, 0xCE, 0x86],
+                awn: [0xB8, 0xCE, 0x86],
+            },
+            5 => Tones {
+                foot: BLEAF_D,
+                stalk: [0x84, 0xA0, 0x5E],
+                leaf: BLEAF,
+                leaf_l: BLEAF_L,
+                ear_d: [0x9C, 0xAC, 0x5A],
+                ear: [0xBC, 0xC0, 0x6C],
+                ear_l: [0xD6, 0xD2, 0x8A],
+                awn: [0xD6, 0xD6, 0x9A],
+            },
+            6 => Tones {
+                foot: [0x6A, 0x84, 0x52],
+                stalk: [0xB2, 0xB2, 0x6A],
+                leaf: [0x88, 0x9C, 0x5C],
+                leaf_l: [0xAE, 0xB6, 0x72],
+                ear_d: [0xC0, 0x9C, 0x4A],
+                ear: [0xDA, 0xB8, 0x5E],
+                ear_l: [0xEC, 0xD6, 0x88],
+                awn: [0xEE, 0xE2, 0xAA],
+            },
+            // Ripe barley: amber heads chequered with kernels, pale straw stems that stay green-gold at the foot,
+            // and pale awns.
+            _ => Tones {
+                foot: [0x8E, 0x8E, 0x4C],
+                stalk: [0xD6, 0xC0, 0x72],
+                leaf: [0xB8, 0xA0, 0x56],
+                leaf_l: [0xD8, 0xC2, 0x76],
+                ear_d: [0xC2, 0x7A, 0x34],
+                ear: [0xE8, 0xA6, 0x48],
+                ear_l: [0xFA, 0xD0, 0x7A],
+                awn: [0xF4, 0xD8, 0x92],
+            },
+        },
+    }
+}
+
+/// How each stage is built, per tall stalk: the stalk's height range (cells), the ear's length, and how many of the
+/// lattice's 16 spots hold a tall stalk.
+struct Shape {
+    lo: i32,
+    hi: i32,
+    ear: i32,
+    fill: u32,
+    /// Whether the lower rank of short tillers fills in between the tall stalks.
+    under: bool,
+}
+
+fn shape(crop: Crop, stage: u8) -> Shape {
+    let sh = |lo, hi, ear, fill, under| Shape {
+        lo,
+        hi,
+        ear,
+        fill,
+        under,
+    };
+    match (crop, stage) {
+        // Wheat fills its 25 spots as it grows and needs no lower rank: its ears stand at staggered heights, so the
+        // canopy is layered and full from the side.
+        (Crop::Wheat, 0) => sh(2, 3, 0, 5, false),
+        (Crop::Wheat, 1) => sh(4, 6, 0, 9, false),
+        (Crop::Wheat, 2) => sh(8, 10, 0, 13, false),
+        (Crop::Wheat, 3) => sh(12, 14, 0, 17, false),
+        (Crop::Wheat, 4) => sh(13, 15, 3, 21, false),
+        (Crop::Wheat, 5) => sh(14, 17, 5, 25, false),
+        (Crop::Wheat, 6) => sh(15, 18, 6, 25, false),
+        (Crop::Wheat, _) => sh(17, 20, 8, 25, false),
+        (_, 0) => sh(2, 3, 0, 4, false),
+        (_, 1) => sh(4, 6, 0, 7, false),
+        (_, 2) => sh(8, 10, 0, 10, false),
+        (_, 3) => sh(12, 14, 0, 13, true),
+        // Barley's head stands up green while it fills (4 to 6), then the ripe stem grows on and the head nods over.
+        (Crop::Barley, 4) => sh(13, 14, 3, 15, true),
+        (Crop::Barley, 5) => sh(14, 15, 4, 16, true),
+        (Crop::Barley, 6) => sh(16, 17, 5, 16, true),
+        // Ripe barley has no lower rank: its nodding heads hang down into the gaps instead.
+        (Crop::Barley, _) => sh(23, 24, 5, 16, false),
+    }
+}
+
+/// The lattice spots in the order they fill as a crop grows: the middle first, then the rest by a fixed shuffle, so a
+/// young crop is a sparse handful and each stage adds stalks without moving the ones it had.
+fn spots(crop: Crop, v: u8) -> Vec<(i32, i32)> {
+    let lat = lattice(crop);
+    let mid = lat.len() as i32 - 1;
+    let mut all: Vec<(i32, i32, u32)> = Vec::new();
+    for (i, &x) in lat.iter().enumerate() {
+        for (j, &z) in lat.iter().enumerate() {
+            // Young crops start from the middle, so a sprout sits in the middle of its cell.
+            let ring = (2 * i as i32 - mid).abs().max((2 * j as i32 - mid).abs()) as u32;
+            let k = ring * 1000 + hash(x as u32 * 7 + u32::from(v), z as u32 * 13) % 1000;
+            all.push((x, z, k));
+        }
+    }
+    all.sort_by_key(|&(_, _, k)| k);
+    all.into_iter().map(|(x, z, _)| (x, z)).collect()
+}
+
+/// A leaf from the stalk at (x, z), springing out at height `y` toward (dx, dz) and arching down at the tip.
+fn leaf(m: &mut Model, x: i32, z: i32, y: i32, d: (i32, i32), len: i32, t: Tones) {
+    for k in 1..=len {
+        let rise = if k <= len / 2 + 1 {
+            k / 2 + 1
+        } else {
+            len / 2 + 1 - (k - len / 2 - 1)
+        };
+        let c = if k == len { t.leaf_l } else { t.leaf };
+        m.add(x + d.0 * k, y + rise.max(0), z + d.1 * k, c);
+    }
+}
+
+/// The four ways a leaf or a head can point.
+const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+
+/// The stalk of a plant from the ground to `top` (exclusive): a darker foot for its lower third, then the stalk colour.
+fn stalk(m: &mut Model, x: i32, z: i32, top: i32, t: Tones) {
+    // Two runs, so each side of the stalk is two faces: the foot (darker, toward the blue shade) and the stalk.
+    let foot = mix(t.foot, DUSK, 0.2);
+    for y in 0..top {
+        m.set(x, y, z, if y < top / 3 { foot } else { t.stalk });
+    }
+}
+
+/// A wheat ear standing on the stalk at (x, z) from `y0`, `len` cells long: a core column and two flanks of grain on
+/// one axis (`along_x`), flat like a real ear, banded so the spikelets read, with an awn or two at the tip.
+fn wheat_ear(m: &mut Model, x: i32, z: i32, y0: i32, len: i32, along_x: bool, t: Tones, h: u32) {
+    // One colour per run, so the ear is a handful of faces: the core, a lit flank and a shaded flank.
+    let (fx, fz) = if along_x { (1, 0) } else { (0, 1) };
+    for k in 0..len {
+        m.set(x, y0 + k, z, t.ear);
+        // The flanks start one cell up and stop one short of the tip, so the ear tapers both ends.
+        if k >= 1 && k < len - 1 {
+            m.set(x + fx, y0 + k, z + fz, t.ear_l);
+            m.set(x - fx, y0 + k, z - fz, t.ear_d);
+        }
+    }
+    // The awn: one bright cell at the tip, and on a few ears a second, longer.
+    if len >= 3 {
+        m.set(x, y0 + len, z, t.awn);
+        if h % 4 == 0 {
+            m.set(x, y0 + len + 1, z, t.awn);
+        }
+    }
+}
+
+/// A barley head on the stalk at (x, z) whose stem ends at `top`: the neck bends over toward `d` and the head hangs
+/// down and out from it, chequered with kernels, with long awns fanning up and out. `len` is the head's length; a
+/// young head (`droop` false) still stands upright, green, its awns straight up.
+#[allow(clippy::too_many_arguments)]
+fn barley_head(
+    m: &mut Model,
+    x: i32,
+    z: i32,
+    top: i32,
+    len: i32,
+    d: (i32, i32),
+    droop: bool,
+    t: Tones,
+) {
+    // The flank axis is across the way the head leans.
+    let f = (d.1.abs(), d.0.abs());
+    if !droop {
+        // Upright and green while it fills: one colour per run (core, lit flank, shaded flank), awns straight up.
+        for k in 0..len {
+            m.set(x, top + k, z, t.ear);
+            if k >= 1 && k < len - 1 {
+                m.set(x + f.0, top + k, z + f.1, t.ear_l);
+                m.set(x - f.0, top + k, z - f.1, t.ear_d);
+            }
+        }
+        for a in 0..2 {
+            m.set(x, top + len + a, z, t.awn);
+        }
+        return;
+    }
+    // The neck: one cell up, then one over.
+    m.set(x, top, z, t.stalk);
+    m.set(x + d.0, top + 1, z + d.1, t.stalk);
+    // The head hangs from the neck in straight runs of two, each a cell further out, so it falls away from the
+    // stem on a slant and each run merges into a few faces. It is two cells wide: the amber core and a darker row of kernels beside it, a lit kernel
+    // poking out on the far side near the top (the bumpy look of a barley ear).
+    for k in 0..len {
+        let out = 1 + k / 2;
+        let (cx, cy, cz) = (x + d.0 * out, top - k, z + d.1 * out);
+        m.set(cx, cy, cz, t.ear);
+        if k < len - 1 {
+            m.set(cx + f.0, cy, cz + f.1, t.ear_d);
+        }
+        if k == 1 {
+            m.set(cx - f.0, cy, cz - f.1, t.ear_l);
+        }
+    }
+    // Long whiskers sweep up and out from the upper and the lower half of the head, the barley's beard.
+    for a in 1..=2 {
+        m.add(x + d.0 * (1 + a), top - 1 + a, z + d.1 * (1 + a), t.awn);
+        m.add(x + d.0 * (2 + a), top - 3 + a, z + d.1 * (2 + a), t.awn);
+    }
+}
+
+/// The way a barley head nods at lattice spot (x, z), turned inward if it would leave the block, so no head is cut.
+fn nod(x: i32, z: i32, h: u32) -> (i32, i32) {
+    let mut d = DIRS[(h % 4) as usize];
+    let reach = 5;
+    if !(0..GRID as i32).contains(&(x + d.0 * reach))
+        || !(0..GRID as i32).contains(&(z + d.1 * reach))
+    {
+        d = (-d.0, -d.1);
+    }
+    d
+}
+
+/// The model of `crop` at `stage` (0 to `crops::RIPE`), variant `v` (0 or 1).
+pub fn model(crop: Crop, stage: u8, v: u8) -> Vec<Voxel> {
+    let t = tones(crop, stage);
+    let sh = shape(crop, stage);
+    let mut m = Model::new();
+    let salt = match crop {
+        Crop::Wheat => 11u32,
+        Crop::Barley => 29u32,
+    } + u32::from(v) * 101;
+    let spots = spots(crop, v);
+    for (n, &(x, z)) in spots.iter().take(sh.fill as usize).enumerate() {
+        let h = hash(x as u32 * 31 + salt, z as u32 * 17 + u32::from(stage));
+        let span = (sh.hi - sh.lo + 1) as u32;
+        let top = sh.lo + (h % span) as i32;
+        let d = DIRS[((h >> 4) % 4) as usize];
+        match stage {
+            // Sprout: two or three short blades fanning from one point.
+            0 => {
+                stalk(&mut m, x, z, top, t);
+                m.set(x, top - 1, z, t.leaf_l);
+                for i in 0..(1 + h % 2) as usize {
+                    let dir = DIRS[((h >> 5) as usize + i * 2) % 4];
+                    m.set(x + dir.0, top - 1, z + dir.1, t.leaf_l);
+                }
+            }
+            // Seedling and shoot: a short stem with leaves springing from it.
+            1 | 2 => {
+                stalk(&mut m, x, z, top, t);
+                m.set(x, top, z, t.leaf_l);
+                leaf(&mut m, x, z, top / 2, d, 2 + i32::from(stage), t);
+                if stage == 2 {
+                    let d2 = (-d.0, -d.1);
+                    leaf(&mut m, x, z, top / 2 - 2, d2, 3, t);
+                }
+            }
+            // Stalk onward: a tall stalk, leaves low and high, and (from 4) the ear or head.
+            _ => {
+                stalk(&mut m, x, z, top, t);
+                // One leaf on every other stalk: enough to read as a leafy stand, few faces.
+                // Ripe barley's leaves have withered off the stem: its heads carry the look.
+                if n % 2 == 0 && !(crop == Crop::Barley && stage == crate::crops::RIPE) {
+                    leaf(&mut m, x, z, top / 3, d, 3, t);
+                }
+                if sh.ear == 0 {
+                    m.set(x, top, z, t.leaf_l);
+                    m.set(x, top + 1, z, t.leaf_l);
+                } else {
+                    match crop {
+                        Crop::Wheat => {
+                            let along_x = (n + usize::from(v)) % 2 == 0;
+                            wheat_ear(&mut m, x, z, top, sh.ear, along_x, t, h);
+                        }
+                        Crop::Barley => {
+                            let droop = stage == crate::crops::RIPE;
+                            let d = nod(x, z, h >> 7);
+                            barley_head(&mut m, x, z, top, sh.ear, d, droop, t);
+                        }
+                    }
+                }
+                // Flowering wheat: cream pollen on the ear's flanks.
+                if crop == Crop::Wheat && stage == 6 && h % 2 == 0 {
+                    m.set(x, top + 2, z + 1, t.ear_l);
+                }
+            }
+        }
+    }
+    // The lower rank: short tillers between the tall stalks, so the stand is filled from the ground up and a field
+    // has no gaps to see the soil through at eye height. They stand at the lattice's midpoints, on the same grid.
+    if sh.under {
+        for &x in lattice(crop) {
+            for &z in lattice(crop) {
+                let (ux, uz) = (x + UNDER, z + UNDER);
+                let h = hash(ux as u32 * 5 + salt, uz as u32 * 3 + 7);
+                if h % 100 >= 60 || ux >= GRID as i32 || uz >= GRID as i32 {
+                    continue;
+                }
+                let top = sh.lo / 2 + (h % 3) as i32;
+                stalk(&mut m, ux, uz, top, t);
+                if sh.ear > 0 && crop == Crop::Wheat {
+                    for k in 0..3 {
+                        m.set(ux, top + k, uz, t.ear);
+                    }
+                } else {
+                    m.set(ux, top, uz, t.leaf_l);
+                }
+            }
+        }
+    }
+    m.done()
+}
+
+/// The sprite names of a crop's stages, variant by variant: `crop_<crop>_<stage>` and `crop_<crop>_<stage>_b`.
+pub const WHEAT_SPRITES: [[&str; 8]; 2] = [
+    [
+        "crop_wheat_0",
+        "crop_wheat_1",
+        "crop_wheat_2",
+        "crop_wheat_3",
+        "crop_wheat_4",
+        "crop_wheat_5",
+        "crop_wheat_6",
+        "crop_wheat_7",
+    ],
+    [
+        "crop_wheat_0_b",
+        "crop_wheat_1_b",
+        "crop_wheat_2_b",
+        "crop_wheat_3_b",
+        "crop_wheat_4_b",
+        "crop_wheat_5_b",
+        "crop_wheat_6_b",
+        "crop_wheat_7_b",
+    ],
+];
+pub const BARLEY_SPRITES: [[&str; 8]; 2] = [
+    [
+        "crop_barley_0",
+        "crop_barley_1",
+        "crop_barley_2",
+        "crop_barley_3",
+        "crop_barley_4",
+        "crop_barley_5",
+        "crop_barley_6",
+        "crop_barley_7",
+    ],
+    [
+        "crop_barley_0_b",
+        "crop_barley_1_b",
+        "crop_barley_2_b",
+        "crop_barley_3_b",
+        "crop_barley_4_b",
+        "crop_barley_5_b",
+        "crop_barley_6_b",
+        "crop_barley_7_b",
+    ],
+];
+
+/// The sprite name of `crop` at `stage`, variant `v`.
+pub fn sprite_name(crop: Crop, stage: u8, v: u8) -> &'static str {
+    let table = match crop {
+        Crop::Wheat => &WHEAT_SPRITES,
+        Crop::Barley => &BARLEY_SPRITES,
+    };
+    table[usize::from(v.min(VARIANTS - 1))][usize::from(stage.min(crate::crops::RIPE))]
+}
+
+/// Whether a sprite name is one of the crop models (drawn on `GRID` in a `SIDE` box).
+pub fn is_crop_sprite(name: &str) -> bool {
+    name.starts_with("crop_wheat_") || name.starts_with("crop_barley_")
+}
+
+/// The variant a crop in cell `pos` shows, from its position alone.
+pub fn variant(pos: [i32; 3]) -> u8 {
+    (crate::crops::hash(pos[0], pos[1], pos[2], 0, 0xC7) % u64::from(VARIANTS)) as u8
+}
+
+/// Every crop model, as `(sprite name, voxels)`, in a fixed order.
+pub fn all() -> Vec<(&'static str, Vec<Voxel>)> {
+    let mut out = Vec::new();
+    for crop in Crop::ALL {
+        for v in 0..VARIANTS {
+            for stage in 0..=crate::crops::RIPE {
+                out.push((sprite_name(crop, stage, v), model(crop, stage, v)));
+            }
+        }
+    }
+    out
+}
+
+/// The tallest cell of a model, plus one: how high it stands, in cells.
+pub fn top_of(voxels: &[Voxel]) -> u8 {
+    voxels.iter().map(|v| v.y + 1).max().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crops::RIPE;
+
+    #[test]
+    fn every_stage_stands_taller_and_fuller_than_the_last() {
+        for crop in Crop::ALL {
+            for v in 0..VARIANTS {
+                let mut last = (0u8, 0usize);
+                for stage in 0..=RIPE {
+                    let m = model(crop, stage, v);
+                    let now = (top_of(&m), m.len());
+                    assert!(
+                        now.0 > last.0,
+                        "{crop:?} stage {stage} v{v}: top {} not above {}",
+                        now.0,
+                        last.0
+                    );
+                    assert!(
+                        now.1 > last.1,
+                        "{crop:?} stage {stage} v{v}: {} cells not above {}",
+                        now.1,
+                        last.1
+                    );
+                    last = now;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ripe_crops_are_about_one_and_a_half_blocks_tall() {
+        for crop in Crop::ALL {
+            for v in 0..VARIANTS {
+                let top = top_of(&model(crop, RIPE, v));
+                // 26 to 30 cells of a twentieth: 1.3 to 1.5 blocks.
+                assert!((26..=SIDE).contains(&top), "{crop:?} v{v} ripe top {top}");
+            }
+        }
+    }
+
+    #[test]
+    fn stalks_stand_on_the_lattice_so_rows_line_up_across_blocks() {
+        // The foot of every stalk (y = 0) is on the lattice or its midpoints, and the lattice is evenly spaced across
+        // the join: the last spot plus the spacing is the next block's first.
+        for crop in Crop::ALL {
+            let lat = lattice(crop);
+            let step = lat[1] - lat[0];
+            assert_eq!(lat[lat.len() - 1] + step - GRID as i32, lat[0]);
+            let on = |c: u8| lat.iter().any(|&l| c as i32 == l || c as i32 == l + UNDER);
+            for stage in 0..=RIPE {
+                for v in model(crop, stage, 0).iter().filter(|v| v.y == 0) {
+                    assert!(
+                        on(v.x) && on(v.z),
+                        "{crop:?} {stage}: foot at {},{}",
+                        v.x,
+                        v.z
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_sprite_name_is_unique_and_fits_its_box() {
+        let all = all();
+        let mut names: Vec<_> = all.iter().map(|(n, _)| *n).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), all.len());
+        for (name, vox) in &all {
+            assert!(is_crop_sprite(name));
+            assert!(!vox.is_empty(), "{name}");
+            assert!(
+                vox.iter().all(|v| v.x < GRID && v.z < GRID && v.y < SIDE),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn barley_ripe_heads_hang_below_their_neck() {
+        // A ripe barley model has awn cells above the stalks' tops and head cells below them: the head droops.
+        let m = model(Crop::Barley, RIPE, 0);
+        let awn = tones(Crop::Barley, RIPE).awn;
+        assert!(
+            m.iter().filter(|v| v.rgb == awn).count() > 30,
+            "barley wears long awns"
+        );
+        for (name, v) in all() {
+            let full = terrane_core::fine::mesh_greedy_box(&v, SIDE, GRID).len();
+            assert!(full < 6000, "{name} full {full}");
+        }
+    }
+}

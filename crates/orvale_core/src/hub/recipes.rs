@@ -36,9 +36,15 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Bow) => Cat::Combat,
         },
         Makes::Items { key, .. } => match key {
-            "orvale:fertilizer" | "orvale:bone_meal" | "orvale:wheat_seeds" | "thatch" => {
-                Cat::Farming
-            }
+            "orvale:fertilizer"
+            | "orvale:bone_meal"
+            | "orvale:wheat_seeds"
+            | "orvale:barley_seeds"
+            | "orvale:wheat"
+            | "orvale:barley"
+            | "hay_bale"
+            | "barley_bale"
+            | "thatch" => Cat::Farming,
             // Wool is a farming material (tufts from the flocks); each colour, its dye and its carpet sit with it.
             k if k.ends_with("_wool") || k.ends_with("_carpet") || k.ends_with("_dye") => {
                 Cat::Farming
@@ -147,7 +153,8 @@ pub fn source(key: &str) -> Option<&'static str> {
         "sugarcane" => "Break the cane on beaches and riverbanks",
         "orvale:paper" => "Craft it from sugarcane",
         "orvale:leather" => "Cook a hide in a furnace",
-        "wheat" => "Harvest ripe wheat",
+        "orvale:wheat" => "Harvest ripe wheat",
+        "orvale:barley" => "Harvest ripe barley",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
         k if crafted(k) => "Crafted at the grid",

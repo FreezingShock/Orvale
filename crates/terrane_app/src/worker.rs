@@ -78,8 +78,9 @@ pub(crate) enum UseKind {
     Scoop,
     /// Pours water into the open cell in front of the aimed face.
     Pour,
-    /// Sows a seed in the open cell above tilled dirt.
-    Plant,
+    /// Sows a seed in the open cell above tilled dirt. The number is the crop, its index in the game's crop list
+    /// (0 is the first crop).
+    Plant(u8),
     /// Moves the crop above tilled dirt on by a few stages (see `crops::fertilize`).
     Fertilize,
     /// Bone meal: moves a crop on like fertilizer, else raises a patch of flowers on the grass the aim meets.
@@ -2240,7 +2241,8 @@ fn use_on(
     reach: f32,
 ) -> Option<[i32; 3]> {
     match kind {
-        UseKind::Plant => {
+        UseKind::Plant(index) => {
+            let crop = *orvale_core::crops::Crop::ALL.get(usize::from(index))?;
             // Seeds go in the open cell above tilled dirt, wet or dry. A generated plant there is removed first.
             let hit = edit_hit(world, eye, dir, reach)?;
             if !orvale_core::farming::is_tilled(hit.id) {
@@ -2250,7 +2252,7 @@ fn use_on(
             if world.get_block(x, y + 1, z) != AIR {
                 return None;
             }
-            let sprout = orvale_core::farming::crop_id(0)?;
+            let sprout = orvale_core::farming::crop_block(crop, 0)?;
             world.remove_plant(x, y + 1, z);
             world.set_block(x, y + 1, z, sprout);
             remesh(sent, [x, y + 1, z]);
@@ -2305,7 +2307,8 @@ fn use_on(
             if moved == 0 {
                 return None;
             }
-            let id = orvale_core::farming::crop_id(new)?;
+            let here = world.get_block(cell[0], cell[1], cell[2]);
+            let id = orvale_core::farming::crop_at_stage(here, new)?;
             world.set_block(cell[0], cell[1], cell[2], id);
             remesh(sent, cell);
             Some(cell)
@@ -2645,7 +2648,8 @@ fn grow_crops(world: &mut World, sent: &mut HashSet<ChunkPos>, from: u64, to: u6
         let hydrated = world.get_block(x, y - 1, z) == wet;
         let next = orvale_core::crops::grow(stage, cell, from, to, hydrated);
         if next != stage {
-            let id = orvale_core::farming::crop_id(next).expect("a crop stage has a block");
+            let id = orvale_core::farming::crop_at_stage(world.get_block(x, y, z), next)
+                .expect("a crop stage has a block");
             world.set_block(x, y, z, id);
             remesh(sent, cell);
             changed = true;
@@ -3977,7 +3981,7 @@ mod edit_tests {
                 &mut HashSet::new(),
                 eye,
                 down,
-                UseKind::Plant,
+                UseKind::Plant(0),
                 uses(0, 1),
                 reach()
             ),
@@ -3991,7 +3995,7 @@ mod edit_tests {
                 &mut HashSet::new(),
                 eye,
                 down,
-                UseKind::Plant,
+                UseKind::Plant(0),
                 uses(0, 2),
                 reach()
             ),

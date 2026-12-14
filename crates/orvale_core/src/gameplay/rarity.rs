@@ -66,7 +66,10 @@ pub const MATERIAL_RARITY: &[(&str, Rarity)] = &[
     ("orvale:shears", Rarity::Common),
     ("orvale:arrow", Rarity::Common),
     ("orvale:water_bucket", Rarity::Common),
+    ("orvale:wheat", Rarity::Common),
     ("orvale:wheat_seeds", Rarity::Common),
+    ("orvale:barley", Rarity::Common),
+    ("orvale:barley_seeds", Rarity::Common),
     ("orvale:fertilizer", Rarity::Common),
     // Saplings by tree (Nate, 14 Dec): the showy trees are the rare ones.
     ("oak_sapling", Rarity::Common),

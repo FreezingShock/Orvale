@@ -1507,7 +1507,10 @@ mod tests {
             "orvale:ember",
             "orvale:pearl",
             "orvale:honeycomb",
+            "orvale:wheat",
             "orvale:wheat_seeds",
+            "orvale:barley",
+            "orvale:barley_seeds",
         ] {
             forged.push(mat(k));
         }

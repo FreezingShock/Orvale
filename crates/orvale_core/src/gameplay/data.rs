@@ -52,8 +52,23 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:wheat",
+        name: "Wheat",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:wheat_seeds",
         name: "Wheat Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:barley",
+        name: "Barley",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:barley_seeds",
+        name: "Barley Seeds",
         family: Family::Oak,
     },
     MaterialDef {
@@ -1483,7 +1498,11 @@ pub const ITEMS: &[ItemDef] = &[
         "Wayfarer Cloak",
         Trinket::Cloak,
         2,
-        &[("wheat", 10), ("orvale:sap", 6), ("orvale:iron_ingot", 1)],
+        &[
+            ("orvale:wheat", 10),
+            ("orvale:sap", 6),
+            ("orvale:iron_ingot", 1),
+        ],
     ),
     trinket(
         "orvale:dusk_mantle",
@@ -1491,7 +1510,7 @@ pub const ITEMS: &[ItemDef] = &[
         Trinket::Cloak,
         3,
         &[
-            ("wheat", 20),
+            ("orvale:wheat", 20),
             ("orvale:lapis_lazuli", 6),
             ("orvale:gold_ingot", 2),
         ],
@@ -1501,7 +1520,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Twine Belt",
         Trinket::Belt,
         1,
-        &[("wheat", 6), ("orvale:sap", 1)],
+        &[("orvale:wheat", 6), ("orvale:sap", 1)],
     ),
     trinket(
         "orvale:brass_buckle_belt",
@@ -1733,14 +1752,14 @@ pub const ITEMS: &[ItemDef] = &[
         "orvale:twine_sheaf",
         "Twine Sheaf",
         1,
-        &[("wheat", 8), ("orvale:sap", 1)],
+        &[("orvale:wheat", 8), ("orvale:sap", 1)],
     ),
     talisman(
         "orvale:harvest_sheaf",
         "Harvest Sheaf",
         2,
         &[
-            ("wheat", 5),
+            ("orvale:wheat", 5),
             ("orvale:gem_dust", 2),
             ("orvale:gold_ingot", 1),
         ],
@@ -1750,7 +1769,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Golden Sheaf",
         3,
         &[
-            ("wheat", 8),
+            ("orvale:wheat", 8),
             ("orvale:gem_dust", 4),
             ("orvale:glow_steel_ingot", 1),
         ],
@@ -1901,14 +1920,18 @@ pub const ITEMS: &[ItemDef] = &[
         "orvale:straw_skep",
         "Straw Skep",
         1,
-        &[("wheat", 6), ("orvale:stick", 2), ("orvale:gem_dust", 1)],
+        &[
+            ("orvale:wheat", 6),
+            ("orvale:stick", 2),
+            ("orvale:gem_dust", 1),
+        ],
     ),
     talisman(
         "orvale:honey_skep",
         "Honey Skep",
         2,
         &[
-            ("wheat", 10),
+            ("orvale:wheat", 10),
             ("orvale:stick", 3),
             ("orvale:gem_dust", 2),
             ("orvale:gold_ingot", 1),
@@ -1919,7 +1942,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Golden Skep",
         3,
         &[
-            ("wheat", 16),
+            ("orvale:wheat", 16),
             ("orvale:stick", 4),
             ("orvale:gem_dust", 4),
             ("orvale:glow_steel_ingot", 1),
@@ -2364,7 +2387,7 @@ pub const ITEMS: &[ItemDef] = &[
     companion(
         "orvale:hearth_cat",
         "Hearth Cat",
-        &[("wheat", 6), ("clay", 2)],
+        &[("orvale:wheat", 6), ("clay", 2)],
     ),
     companion(
         "orvale:cairn_owl",
@@ -2406,17 +2429,17 @@ pub const ITEMS: &[ItemDef] = &[
     companion(
         "orvale:meadow_bee",
         "Meadow Bee",
-        &[("wheat", 12), ("orvale:sap", 2)],
+        &[("orvale:wheat", 12), ("orvale:sap", 2)],
     ),
     companion(
         "orvale:harvest_hen",
         "Harvest Hen",
-        &[("wheat", 24), ("orvale:gold_ingot", 1)],
+        &[("orvale:wheat", 24), ("orvale:gold_ingot", 1)],
     ),
     companion(
         "orvale:pond_frog",
         "Pond Frog",
-        &[("clay", 6), ("sand", 6), ("wheat", 2)],
+        &[("clay", 6), ("sand", 6), ("orvale:wheat", 2)],
     ),
     companion(
         "orvale:river_otter",
@@ -4714,7 +4737,7 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         2,
         &[("plank", 2), ("orvale:stick", 2)],
     ),
-    makes("thatch", "Thatch", 2, &[("wheat", 4)]),
+    makes("thatch", "Thatch", 2, &[("orvale:wheat", 4)]),
     // A second way to a lantern: coal for the flame and an iron frame, as mods add.
     alt(
         "lantern_iron",
@@ -4724,7 +4747,12 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         &[("orvale:iron_bars", 1), ("orvale:coal", 1), ("glass", 1)],
     ),
     // Farming.
-    makes("orvale:wheat_seeds", "Wheat Seeds", 2, &[("wheat", 1)]),
+    makes(
+        "orvale:wheat_seeds",
+        "Wheat Seeds",
+        2,
+        &[("orvale:wheat", 1)],
+    ),
     alt(
         "fertilizer_peat",
         "orvale:fertilizer",
@@ -4734,6 +4762,36 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
     ),
     // Bone: ground to meal (a fertilizer that also coaxes flowers), and pressed into blocks that grind back.
     // TODO(bone): the bone -> 3 bone meal recipe lands once orvale:bone is on main (bestiary PR).
+    makes(
+        "orvale:barley_seeds",
+        "Barley Seeds",
+        2,
+        &[("orvale:barley", 1)],
+    ),
+    // Bales (14 Dec 2026): nine sheaves pack into a bale, and a bale breaks back into nine. Barley straw thatches too.
+    makes("hay_bale", "Hay Bale", 1, &[("orvale:wheat", 9)]),
+    alt(
+        "wheat_from_bale",
+        "orvale:wheat",
+        "Wheat",
+        9,
+        &[("hay_bale", 1)],
+    ),
+    makes("barley_bale", "Barley Bale", 1, &[("orvale:barley", 9)]),
+    alt(
+        "barley_from_bale",
+        "orvale:barley",
+        "Barley",
+        9,
+        &[("barley_bale", 1)],
+    ),
+    alt(
+        "thatch_barley",
+        "thatch",
+        "Thatch",
+        2,
+        &[("orvale:barley", 4)],
+    ),
     makes("bone_block", "Bone Block", 1, &[("orvale:bone_meal", 9)]),
     alt(
         "bone_meal_from_block",

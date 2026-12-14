@@ -276,6 +276,8 @@ pub const DOUBLE_TALL: [&str; 3] = ["grass_double", "fern_double", "fern_maple_d
 pub fn side_of(name: &str, grid: u8) -> u8 {
     if DOUBLE_TALL.contains(&name) {
         TALL_SIDE
+    } else if crate::crop_models::is_crop_sprite(name) {
+        crate::crop_models::SIDE
     } else {
         grid
     }
@@ -460,89 +462,6 @@ fn wheat() -> Vec<Voxel> {
                     c.set(x, y, z, if y < 2 { DRY_D } else { DRY });
                 }
                 c.set(x, ht, z, EAR);
-            }
-        }
-    }
-    c.flat()
-}
-
-/// A growing wheat plant at `stage` (0 sprout to 6 flower). Stage 7 is the ripe `wheat` shape above. Every stage has
-/// its own silhouette so a field reads at a glance:
-/// 0 sprout (a few tiny bright blades), 1 seedling (short, one leaf each), 2 shoot (taller, leaves in pairs),
-/// 3 stalk (tall green, a swelling below the top), 4 joint (the head forms, green), 5 boot (the head turns
-/// yellow-green and fills with grain), 6 flower (pale gold head dusted with cream pollen).
-fn wheat_growing(stage: u8) -> Vec<Voxel> {
-    const SPROUT: Rgb = [0x8C, 0xC0, 0x4A];
-    const HEAD_G: Rgb = [0xB4, 0xC4, 0x5A];
-    const HEAD_Y: Rgb = [0xD6, 0xC0, 0x5A];
-    const POLLEN: Rgb = [0xFA, 0xF0, 0xB4];
-    // (share of cells holding a plant out of 100, min and max height, colour low and high on the stalk)
-    let (fill, lo, hi, low, high): (u32, i32, i32, Rgb, Rgb) = match stage {
-        0 => (40, 1, 2, LEAF, SPROUT),
-        1 => (55, 2, 3, LEAF_D, LEAF),
-        2 => (65, 4, 5, LEAF_D, LEAF_L),
-        3 => (70, 6, 7, LEAF_D, LEAF),
-        4 => (72, 6, 7, LEAF, LEAF_L),
-        5 => (75, 6, 7, LEAF, HEAD_G),
-        _ => (78, 6, 7, DRY_D, DRY),
-    };
-    let mut c = Canvas::new();
-    for z in (1..10i32).step_by(2) {
-        for x in (1..10i32).step_by(2) {
-            let h = hash(x as u32 + 9, z as u32 + 211);
-            if h % 100 >= fill {
-                continue;
-            }
-            let ht = lo + ((h >> 8) % (hi - lo + 1) as u32) as i32;
-            for y in 0..ht {
-                c.set(x, y, z, if y < ht / 2 { low } else { high });
-            }
-            let side = |c: &mut Canvas, dx: i32, dz: i32, y: i32, col: Rgb| {
-                let (gx, gz) = (x + dx, z + dz);
-                if (0..10).contains(&gx) && (0..10).contains(&gz) && y >= 0 {
-                    c.set(gx, y, gz, col);
-                }
-            };
-            let dir = if h & 2 == 0 { 1 } else { -1 };
-            match stage {
-                0 => {}
-                1 => side(&mut c, dir, 0, ht - 1, LEAF_L),
-                2 => {
-                    side(&mut c, dir, 0, ht - 2, LEAF_L);
-                    side(&mut c, 0, -dir, ht - 3, LEAF);
-                }
-                3 => {
-                    side(&mut c, dir, 0, 2, LEAF);
-                    side(&mut c, -dir, 0, 4, LEAF);
-                    side(&mut c, 0, dir, ht - 1, LEAF_L);
-                    side(&mut c, 0, -dir, ht - 2, LEAF_L);
-                    c.set(x, ht, z, LEAF_L);
-                }
-                4 => {
-                    side(&mut c, dir, 0, 2, LEAF);
-                    side(&mut c, -dir, 0, 3, LEAF);
-                    for k in 0..2 {
-                        c.set(x, ht + k, z, HEAD_G);
-                    }
-                    side(&mut c, 0, dir, ht, LEAF_L);
-                }
-                5 => {
-                    side(&mut c, -dir, 0, 3, DRY_D);
-                    for k in 0..3 {
-                        c.set(x, ht + k, z, HEAD_Y);
-                    }
-                    side(&mut c, dir, 0, ht + 1, HEAD_G);
-                    side(&mut c, -dir, 0, ht, HEAD_G);
-                }
-                _ => {
-                    for k in 0..3 {
-                        c.set(x, ht + k, z, if k == 1 { DRY_L } else { GOLD });
-                    }
-                    side(&mut c, dir, 0, ht + 1, DRY);
-                    side(&mut c, -dir, 0, ht, DRY);
-                    side(&mut c, 0, dir, ht + 2, POLLEN);
-                    side(&mut c, 0, -dir, ht + 1, POLLEN);
-                }
             }
         }
     }
@@ -1641,13 +1560,6 @@ pub fn all() -> Vec<Sprite> {
         s("grass_short_sparse", Grass, grass_short_sparse()),
         s("grass_seed", Grass, grass_seed()),
         s("wheat", Grass, wheat()),
-        s("wheat_grow_0", Grass, wheat_growing(0)),
-        s("wheat_grow_1", Grass, wheat_growing(1)),
-        s("wheat_grow_2", Grass, wheat_growing(2)),
-        s("wheat_grow_3", Grass, wheat_growing(3)),
-        s("wheat_grow_4", Grass, wheat_growing(4)),
-        s("wheat_grow_5", Grass, wheat_growing(5)),
-        s("wheat_grow_6", Grass, wheat_growing(6)),
         s("fern", Grass, fern()),
         s("bracken", Grass, bracken()),
         s("fern_maple", Grass, fern_maple()),
@@ -1710,6 +1622,18 @@ pub fn all() -> Vec<Sprite> {
         fine("butterfly_down", Critter, butterfly(false)),
     ]
     .into_iter()
+    // The crops, wheat and barley, eight stages and two variants each (`crop_models`), on a 20 grid in a box one and a
+    // half blocks high.
+    .chain(
+        crate::crop_models::all()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Grass,
+                grid: crate::crop_models::GRID,
+                voxels,
+            }),
+    )
     // The lantern's states (`models`), on a 16 grid. Appended last so earlier ids stay put.
     .chain(
         crate::models::sprites()
@@ -1930,8 +1854,9 @@ pub fn world_entries() -> Vec<Entry> {
 fn sway_of(name: &str) -> f32 {
     match name {
         "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
-        "wheat_sprout" | "wheat_seedling" | "wheat_shoot" | "wheat_stalk" | "wheat_joint"
-        | "wheat_boot" | "wheat_flower" => 1.0,
+        // The crops stand straight on the grid (Nate, 14 Dec 2026): a gentle sway only. One and a half blocks high,
+        // and the lean grows with the square of the height, so this keeps the tips within a cell or two.
+        n if crate::crop_models::is_crop_sprite(n) => 0.22,
         "grass_short" | "grass_short_sparse" | "fern" | "fern_maple" | "bracken" => 0.55,
         // Twice the height, and the lean grows with the square of it (fine.wgsl), so less sway keeps the tip at about
         // twice the reach of a block-high plant rather than four times.
@@ -1957,6 +1882,7 @@ pub fn world_heavy() -> Vec<bool> {
         DOUBLE_TALL.contains(&n)
             || matches!(n, "fern" | "fern_maple" | "bracken")
             || n.starts_with("model_cherry_bush_")
+            || crate::crop_models::is_crop_sprite(n)
     };
     let mut out: Vec<bool> = world_entries().iter().map(|e| heavy(e.name)).collect();
     out.extend(std::iter::repeat_n(false, crate::sea_props::forms().len()));
@@ -2033,6 +1959,9 @@ mod tests {
                 + trapdoors
                 + signs
                 + banners
+                // The crop models (`crop_models`) replace the seven old wheat stage sprites.
+                + crate::crop_models::all().len()
+                - 7
         );
     }
 

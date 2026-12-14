@@ -529,6 +529,57 @@ fn pattern(
                 }
             }
         }
+        Pattern::Bale => {
+            // Packed strands up the face, a darker gap now and then, a shaded fold at the two side edges, and the
+            // two twines (two texels wide, lit on their left texel) at a quarter and three quarters across.
+            let x = lt[0];
+            let h = th(tx, (ty + tx * 3) / 3, s + 261);
+            out.rgb = mul(base, lean(steps(h, 4.0, 0.88, 1.08)));
+            if h > 0.86 {
+                out.rgb = a2;
+            }
+            if th(tx, (ty + tx * 5) / 4, s + 262) < 0.12 {
+                out.rgb = mul(base, [0.80, 0.78, 0.88]);
+            }
+            if x == 0 || x == 15 {
+                out.rgb = mul(out.rgb, [0.90, 0.88, 0.95]);
+            }
+            if matches!(x, 3 | 4 | 11 | 12) {
+                let lit = if x == 3 || x == 11 { 1.06 } else { 0.88 };
+                out.rgb = mul(a1, lean(lit * (0.96 + 0.08 * th(tx, ty / 2, s + 263))));
+            }
+        }
+        Pattern::BaleEnd => {
+            // Cut straw ends packed tight, a folded rim, and the two twines each way crossing the end.
+            let (x, y) = (lt[0], lt[1]);
+            let h = th(tx, ty, s + 271);
+            out.rgb = mul(base, lean(steps(h, 4.0, 0.82, 1.10)));
+            if h > 0.86 {
+                out.rgb = a2;
+            }
+            if h < 0.14 {
+                out.rgb = mul(base, [0.74, 0.70, 0.84]);
+            }
+            let e = x.min(y).min(15 - x).min(15 - y);
+            if e == 0 {
+                out.rgb = mul(base, lean(0.84));
+            } else if e == 1 {
+                out.rgb = mul(base, lean(1.04));
+            }
+            let bx = matches!(x, 3 | 4 | 11 | 12);
+            let by = matches!(y, 3 | 4 | 11 | 12);
+            if bx || by {
+                let lit = if (bx && (x == 3 || x == 11)) || (by && (y == 3 || y == 11)) {
+                    1.06
+                } else {
+                    0.88
+                };
+                out.rgb = mul(a1, lean(lit * (0.96 + 0.08 * th(tx / 2, ty / 2, s + 273))));
+                if bx && by {
+                    out.rgb = mul(a1, lean(1.14));
+                }
+            }
+        }
         Pattern::FurnaceTop => {
             let (x, y) = (lt[0], lt[1]);
             out.rgb = mul(a1, lean(steps(th(x / 2, y / 2, s + 251), 3.0, 0.98, 1.08)));
