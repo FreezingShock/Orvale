@@ -31,6 +31,8 @@ const DRY_SECS: f32 = 200.0;
 /// Real seconds for snow to settle fully, and to melt once it is no longer winter-cold.
 const SETTLE_SECS: f32 = 120.0;
 const MELT_SECS: f32 = 240.0;
+/// Seconds for settled snow to clear where it never snows.
+const NEVER_SNOW_MELT_SECS: f32 = 20.0;
 /// How long a rainbow stays, in real seconds, and how long it takes to fade in and out.
 const RAINBOW_SECS: f32 = 150.0;
 const RAINBOW_FADE: f32 = 20.0;
@@ -307,6 +309,11 @@ impl Weather {
             }
             if self.snow > 0.05 {
                 self.snow_cover = (self.snow_cover + dt * self.snow / SETTLE_SECS * 1.5).min(1.0);
+            } else if place.never_snow {
+                // Where it never snows (desert, steppe) settled snow is a leftover from elsewhere, and cold does not
+                // keep it: it clears fast, whatever the season. (14 Dec: in a winter desert the cover held at full
+                // and painted every top face flat white.)
+                self.snow_cover = (self.snow_cover - dt / NEVER_SNOW_MELT_SECS).max(0.0);
             } else if s.cold < 0.45 && !place.always_snow {
                 self.snow_cover = (self.snow_cover - dt / MELT_SECS).max(0.0);
             }
@@ -716,6 +723,23 @@ mod tests {
         }
         assert!(w.snow > 0.5 && w.rain < 0.05);
         assert!(w.snow_cover > 0.5);
+    }
+
+    #[test]
+    fn snow_clears_where_it_never_snows_even_in_winter() {
+        let mut w = Weather::new(Climate::default(), |_| Local {
+            wet: 0.12,
+            never_snow: true,
+            always_snow: false,
+        });
+        let cal = cal();
+        let t = WorldTime::at(&cal, 3, 3, 12.0);
+        w.step(0.016, &cal, 1, t, 0.5, true);
+        w.snow_cover = 1.0;
+        for _ in 0..(60 * 30) {
+            w.step(1.0 / 60.0, &cal, 1, t, 0.5, true);
+        }
+        assert!(w.snow_cover < 0.01, "cover {}", w.snow_cover);
     }
 
     #[test]
