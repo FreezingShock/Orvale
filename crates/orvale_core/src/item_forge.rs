@@ -347,10 +347,10 @@ pub fn sword(tier: u8) -> Vec<Piece> {
     extrude(SWORD[(t - 1) as usize], swatch(t))
 }
 
-/// An axe of a tier, its blade to the left so that on an icon's diagonal it points up. Wood, stone and iron have their own heads; the alloys use the iron head in their metal.
+/// An axe of a tier, its blade to the left so that on an icon's diagonal it points up. Every tier has its own head.
 pub fn axe(tier: u8) -> Vec<Piece> {
     let t = tier.clamp(1, 8);
-    extrude(AXE[(t.min(3) - 1) as usize], swatch(t))
+    extrude(AXE[(t - 1) as usize], swatch(t))
 }
 
 /// A shovel of a tier, as `axe`.
@@ -1177,7 +1177,7 @@ const SWORD: [&[&str; 16]; 8] = [
 ];
 
 /// Axe patterns by tier, upright, row 0 at the top.
-const AXE: [&[&str; 16]; 3] = [
+const AXE: [&[&str; 16]; 8] = [
     &[
         "..SS...HH.......",
         ".SMMM..HH.......",
@@ -1231,6 +1231,96 @@ const AXE: [&[&str; 16]; 3] = [
         ".......HH.......",
         ".......HH.......",
         "......AAAA......",
+    ],
+    &[
+        "..SSS...HH......",
+        "SMMMMM.HH.......",
+        "SMMGMMMHH.......",
+        "SMMGMMMHHAW.....",
+        "SMMGMMWHHW......",
+        "SMMGMMWHHW......",
+        "SMMGMMMHHAW.....",
+        "SMMGMMMHH.......",
+        "SMMMMM.HH.......",
+        "..SSS...HH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "SS.....HH.......",
+        "SMS.SSSHH.......",
+        "SMMMMMMHH.......",
+        "SMMGMMAHHAA.....",
+        "SMMMMMWHHW......",
+        "SMMMMMWHHW......",
+        "SMMGMMAHHAA.....",
+        "SMMMMMMHH.......",
+        "SMS.SSSHH.......",
+        "SS.....HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "......SSHH......",
+        ".....SGMSHH.....",
+        "....SGMMMHH.....",
+        "...SMGMMMHH.....",
+        "..SMMGMMWHHW....",
+        "..SMMGMMWHHW....",
+        "...SMGMMMHH.....",
+        "....SGMMMHH.....",
+        ".....SGMSHH.....",
+        "......SSHH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "S.S....HH.......",
+        "SSMS...HH.......",
+        "SMMMSS.HH.......",
+        "SMMMMMSHHA......",
+        "SMMMMMWHHWA.....",
+        "SMMMMMWHHWA.....",
+        "SMMMMMSHHA......",
+        "SMMMSS.HH.......",
+        "SSMS...HH.......",
+        "S.S....HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "...SS...HH......",
+        "..SMMSS.HH......",
+        ".SMMGMMSHH......",
+        "SMMGGMMMHHAA....",
+        "SMGGMMMEHEWA....",
+        "SMGGMMMEHEWA....",
+        "SMMGGMMMHHAA....",
+        ".SMMGMMSHH......",
+        "..SMMSS.HH......",
+        "...SS...HH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......EEEE......",
     ],
 ];
 
