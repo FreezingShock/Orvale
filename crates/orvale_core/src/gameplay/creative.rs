@@ -364,6 +364,11 @@ mod tests {
             };
             checked += 1;
             let bare = ids::bare(&l.id);
+            // A cherry is planted as a young cherry bush; it holds the cherry, not the bush.
+            if l.id == crate::cherry_bush::CHERRY {
+                assert_eq!(placed, crate::cherry_bush::stage_id(0));
+                continue;
+            }
             let want = if bare == "oak_log" { "trunk" } else { bare };
             assert_eq!(
                 blocks::def(placed).map(|d| d.name),

@@ -683,6 +683,7 @@ impl Generator {
             if cell == 1 {
                 self.plant_cacti(&mut d, ox, oy, oz);
                 self.plant_reeds(&mut d, ox, oy, oz);
+                self.plant_shrubs(&mut d, ox, oy, oz);
             }
         }
         Chunk::from_dense(&d)
@@ -830,6 +831,22 @@ impl Generator {
             CS as i32,
             &|x, z| self.tree_column(x, z),
             &mut |x, y, z| {
+                if let Some(a) = in_chunk(x - ox, y - oy, z - oz) {
+                    if d[a] == 0 {
+                        d[a] = id;
+                    }
+                }
+            },
+        );
+    }
+    /// Forest-floor shrubs (`shrubs`), level 0 only, filling air and nothing else, like reeds.
+    fn plant_shrubs(&self, d: &mut [BlockId], ox: i32, oy: i32, oz: i32) {
+        crate::shrubs::plant(
+            &self.terrain.plan,
+            (ox, oz),
+            CS as i32,
+            &|x, z| self.tree_column(x, z),
+            &mut |x, y, z, id| {
                 if let Some(a) = in_chunk(x - ox, y - oy, z - oz) {
                     if d[a] == 0 {
                         d[a] = id;
