@@ -270,7 +270,7 @@ fn grass_tall() -> Vec<Voxel> {
 pub const TALL_SIDE: u8 = 20;
 
 /// The double-tall sprites: the grass and the fern that stand two blocks high.
-pub const DOUBLE_TALL: [&str; 2] = ["grass_double", "fern_double"];
+pub const DOUBLE_TALL: [&str; 3] = ["grass_double", "fern_double", "fern_maple_double"];
 
 /// The side of the cube a sprite's voxels live in: `TALL_SIDE` for a double-tall plant, its grid for everything else.
 pub fn side_of(name: &str, grid: u8) -> u8 {
@@ -297,6 +297,27 @@ fn grass_double() -> Vec<Voxel> {
 /// A fern two blocks high: fronds spring from one crown at the foot and arch outward, the tallest nearest the middle and
 /// the longest reaching low and wide, each with leaflets down both sides, in the plain fern's three greens. A frond
 /// climbs to its height H as it reaches out `d = R t^1.3` (t from 0 to 1), a steady lean that bows over toward the tip.
+/// The maple fern's greens turned warm: halfway from the fern's greens toward red, so it is a green fern the maples
+/// have reddened, not a red one. Untinted (it keeps its colour all year, like the maple leaves it grows under).
+fn maple_cols() -> [Rgb; 3] {
+    [
+        mix(LEAF_D, CRIMSON, 0.5),
+        mix(LEAF, RED, 0.62),
+        mix(LEAF_L, RED, 0.55),
+    ]
+}
+
+/// The tall fern in maple colours.
+fn fern_maple_double() -> Vec<Voxel> {
+    let ranks = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
+    fern_fronds(
+        Canvas::with_grid(TALL_SIDE as i32),
+        maple_cols(),
+        &ranks,
+        19,
+    )
+}
+
 fn fern_double() -> Vec<Voxel> {
     let cols = [LEAF_D, LEAF, LEAF_L];
     let ranks = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
@@ -532,6 +553,11 @@ fn fern_with(dark: Rgb, mid: Rgb, light: Rgb) -> Vec<Voxel> {
     // The tall fern's shape, one block high: the same three ranks of arching fronds, squeezed into ten cells.
     let ranks = [(5.0, 4.5, 8), (7.0, 3.6, 4), (9.0, 2.0, 4)];
     fern_fronds(Canvas::new(), [dark, mid, light], &ranks, 9)
+}
+
+fn fern_maple() -> Vec<Voxel> {
+    let [d, m, l] = maple_cols();
+    fern_with(d, m, l)
 }
 
 fn fern() -> Vec<Voxel> {
@@ -1593,6 +1619,8 @@ pub fn all() -> Vec<Sprite> {
         s("wheat_grow_6", Grass, wheat_growing(6)),
         s("fern", Grass, fern()),
         s("bracken", Grass, bracken()),
+        s("fern_maple", Grass, fern_maple()),
+        s("fern_maple_double", Grass, fern_maple_double()),
         s("grass_double", Grass, grass_double()),
         s("fern_double", Grass, fern_double()),
         s("reeds", Grass, reeds()),
@@ -1850,11 +1878,11 @@ fn sway_of(name: &str) -> f32 {
         "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
         "wheat_sprout" | "wheat_seedling" | "wheat_shoot" | "wheat_stalk" | "wheat_joint"
         | "wheat_boot" | "wheat_flower" => 1.0,
-        "grass_short" | "grass_short_sparse" | "fern" | "bracken" => 0.55,
+        "grass_short" | "grass_short_sparse" | "fern" | "fern_maple" | "bracken" => 0.55,
         // Twice the height, and the lean grows with the square of it (fine.wgsl), so less sway keeps the tip at about
         // twice the reach of a block-high plant rather than four times.
         "grass_double" => 0.5,
-        "fern_double" => 0.35,
+        "fern_double" | "fern_maple_double" => 0.35,
         "daisy_white" | "daisy_pink" | "aster" | "poppy_red" | "poppy_orange" | "heather"
         | "marigold" | "sunflower" | "bluebell" => 0.8,
         _ => 0.0,
@@ -1923,7 +1951,7 @@ mod tests {
         let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
-            277 + 16 + 9 + 9 + 135 + 2 + 2 + 1 + 16 + beds + trapdoors + signs + banners
+            279 + 16 + 9 + 9 + 135 + 2 + 2 + 1 + 16 + beds + trapdoors + signs + banners
         );
     }
 
