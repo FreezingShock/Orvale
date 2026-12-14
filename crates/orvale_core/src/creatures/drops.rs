@@ -427,8 +427,14 @@ mod tests {
         assert_eq!(lucky(Kind::Deer, &loot, 50.0, || 0.4).count(HIDE), 2);
         assert!(lucky(Kind::Deer, &loot, 50.0, || 0.6).is_empty());
         // 150: one guaranteed set, plus a half chance of another.
-        assert_eq!(lucky(Kind::Deer, &loot, 150.0, || 0.9).count(RAW_VENISON), 3);
-        assert_eq!(lucky(Kind::Deer, &loot, 150.0, || 0.1).count(RAW_VENISON), 6);
+        assert_eq!(
+            lucky(Kind::Deer, &loot, 150.0, || 0.9).count(RAW_VENISON),
+            3
+        );
+        assert_eq!(
+            lucky(Kind::Deer, &loot, 150.0, || 0.1).count(RAW_VENISON),
+            6
+        );
         // Wool is not in the sheep's table: it counts as a sure drop, so its base is 10%.
         assert_eq!(chance_of(Kind::Sheep, "orvale:wool"), 1.0);
         assert!((chance_of(Kind::Deer, ANTLER) - 0.7).abs() < 1e-6);

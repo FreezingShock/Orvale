@@ -22,6 +22,7 @@ pub mod carpets;
 pub mod catalog;
 pub mod cheats;
 pub mod cherry_bush;
+pub mod saplings;
 pub mod snow_layers;
 pub mod sugarcane;
 pub use orvale_shell::changelog;
