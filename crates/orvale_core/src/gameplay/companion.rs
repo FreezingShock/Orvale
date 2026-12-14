@@ -152,7 +152,7 @@ pub const ALL: &[Companion] = &[
         stats: &[(MiningFortune, 5.0, 50.0), (BreakingPower, 1.0, 6.0)],
         perks: &[
             perk(15, "Tunnel Sense", MiningSpeed, 12.0),
-            perk(35, "Deep Breath", PressureResist, 10.0),
+            perk(35, "Deep Breath", Respiration, 10.0),
         ],
         lore: "Blind as a stone, and never once lost underground.",
     },

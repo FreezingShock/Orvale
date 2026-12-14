@@ -122,10 +122,36 @@ pub fn bonus_drop(block: BlockId, cell: [i32; 3], ore_luck: f32) -> Option<&'sta
     bonus_for_block(block, cell).or_else(|| mining_bonus_for_block(block, cell, ore_luck))
 }
 
-/// How many extra copies of a Mining block's main drop Mining Fortune gives: 1 or 0, for a chance in `fortune`
-/// (a fraction, 0.04 means 4%).
+/// Which skill's Fortune applies to a broken block's main drop: Mining for ores and stone, Foraging for logs,
+/// Farming for wheat. `None` for everything else.
+pub fn fortune_skill(block: BlockId) -> Option<crate::buttons::Skill> {
+    use crate::buttons::Skill;
+    if is_mining_block(block) {
+        Some(Skill::Mining)
+    } else if block == Block::Trunk as BlockId {
+        Some(Skill::Foraging)
+    } else if block == Block::Wheat as BlockId {
+        Some(Skill::Farming)
+    } else {
+        None
+    }
+}
+
+/// How many drops a Fortune of `fortune` gives (Nate, 14 Dec): 100 is one drop, 200 is two, 150 is one drop always and
+/// a second half the time. The roll comes from the cell, so the same break gives the same answer.
+pub fn fortune_drops(fortune: f32, cell: [i32; 3]) -> u32 {
+    let f = fortune.max(0.0) / 100.0;
+    let sure = f.floor();
+    sure as u32 + u32::from(roll(cell, 0x3c6e_f372) < f - sure)
+}
+
+/// How many copies past the first a Fortune of `fortune` (percent, 100 = one drop) gives a block's main drop.
+/// Zero for a block no Fortune covers.
 pub fn fortune_extra(block: BlockId, cell: [i32; 3], fortune: f32) -> u32 {
-    u32::from(is_mining_block(block) && roll(cell, 0x3c6e_f372) < fortune.max(0.0))
+    if fortune_skill(block).is_none() {
+        return 0;
+    }
+    fortune_drops(fortune, cell).saturating_sub(1)
 }
 
 /// The seeds a broken ripe wheat cell gives on top of its wheat: 1 to 3, from the cell, so a field always gives the same
@@ -353,22 +379,15 @@ mod tests {
     }
 
     #[test]
-    fn fortune_adds_copies_only_on_mining_blocks() {
+    fn fortune_100_is_one_drop_200_is_two_and_150_is_between() {
         let stone = Block::Stone as BlockId;
-        let extra: u32 = (0..2000)
-            .map(|x| fortune_extra(stone, [x, 3, 5], 0.1))
-            .sum();
-        assert!(
-            (140..260).contains(&extra),
-            "fortune gave {extra} of 2000 at 10%"
-        );
-        assert_eq!(
-            (0..2000)
-                .map(|x| fortune_extra(Block::Trunk as BlockId, [x, 3, 5], 1.0))
-                .sum::<u32>(),
-            0,
-            "wood is not a mining block"
-        );
+        let sum = |f: f32| -> u32 { (0..2000).map(|x| fortune_drops(f, [x, 3, 5])).sum() };
+        assert_eq!(sum(100.0), 2000);
+        assert_eq!(sum(200.0), 4000);
+        assert!((2900..3100).contains(&sum(150.0)), "150 gave {}", sum(150.0));
+        assert_eq!(fortune_extra(stone, [1, 2, 3], 200.0), 1);
+        assert_eq!(fortune_extra(Block::Stone as BlockId, [1, 2, 3], 100.0), 0);
+        assert_eq!(fortune_extra(Block::Plank as BlockId, [1, 2, 3], 500.0), 0);
     }
 
     #[test]

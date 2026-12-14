@@ -21,8 +21,8 @@ pub const SAFE_FALL: f32 = 3.0;
 pub const FALL_PER_BLOCK: f32 = 5.0;
 /// Seconds without damage before health starts to come back.
 pub const REGEN_DELAY: f32 = 5.0;
-/// Health per second regained with no Regeneration stat.
-pub const REGEN_BASE: f32 = 1.0;
+/// Extra health per second on top of the Health Regen total (which starts at 3).
+pub const REGEN_BASE: f32 = 0.0;
 /// Seconds the bar stays lit after a hit, and the fade time of the damage label.
 pub const HURT_FLASH: f32 = 0.35;
 /// Seconds the damage label rises and fades after a hit.
@@ -364,13 +364,13 @@ mod tests {
         v.hurt(50.0, 0.0, 100.0);
         v.tick(REGEN_DELAY - 0.5, 0.0, 100.0);
         assert!((v.hp - 50.0).abs() < 1e-4, "no regen inside the delay");
-        v.tick(1.0, 2.0, 100.0);
+        v.tick(1.0, 3.0, 100.0);
         assert!(
             v.hp > 50.0 && v.hp < 60.0,
             "regen runs after the delay: {}",
             v.hp
         );
-        v.tick(1000.0, 0.0, 100.0);
+        v.tick(1000.0, 3.0, 100.0);
         assert_eq!(v.hp, 100.0);
     }
 
