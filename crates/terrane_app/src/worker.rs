@@ -278,7 +278,7 @@ pub(crate) fn start_world(
     let backlog = Arc::new(AtomicUsize::new(0));
     let world_backlog = backlog.clone();
     let (link, map_thread) = crate::map::start(
-        Some(std::path::PathBuf::from(format!("saves/seed_{seed}/map"))),
+        Some(crate::seed::saves_dir().join(format!("seed_{seed}/map"))),
         crate::map::Palette {
             color: orvale_core::blocks::color,
             water: Block::Water as BlockId,
@@ -404,7 +404,11 @@ fn worker(
     {
         None
     } else {
-        RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
+        RegionStore::open_with(
+            crate::seed::saves_dir().join(format!("seed_{seed}")),
+            orvale_core::ids::BLOCK_IDS,
+        )
+        .ok()
     };
     let budget = memory::budget();
     if budget.low_memory {
@@ -550,8 +554,8 @@ fn worker(
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
     let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new(); // faces each sent chunk was meshed with
-    // Sent chunks that drew nothing (air, or ground buried under other ground). Only read together with `masks`, so an
-    // entry left behind by a drop is harmless; it is trimmed when the build order is made (`blank_last`).
+                                                                  // Sent chunks that drew nothing (air, or ground buried under other ground). Only read together with `masks`, so an
+                                                                  // entry left behind by a drop is harmless; it is trimmed when the build order is made (`blank_last`).
     let mut blank: HashSet<ChunkPos> = HashSet::new();
     let mut carded = crate::lazy_cards::Carded::default(); // finest chunks last built with leaf cards (`lazy_cards`)
     let mut queue: Vec<ChunkPos> = Vec::new();
@@ -569,7 +573,7 @@ fn worker(
     let mut win = StreamWindow::default();
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
     let mut sel_lead = [0i32; 3]; // the ring lead (`Motion::lead`) the current selection was made with
-                                         // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
+                                  // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
     // When the next wave of flowing water is due (`fluid::STEP_SECS` after the last one began).
     let mut fluid_at = Instant::now();
@@ -592,6 +596,8 @@ fn worker(
     let clock = Instant::now();
     let mut grown_to =
         now_tick(clock) / orvale_core::crops::SCAN_TICKS * orvale_core::crops::SCAN_TICKS;
+    let mut bushes_to = now_tick(clock) / orvale_core::cherry_bush::SCAN_TICKS
+        * orvale_core::cherry_bush::SCAN_TICKS;
     let mut fertilized: u64 = 0;
     // Tilled cells that are waiting to turn wet or dry, each at the time it does (see `schedule_wetness`).
     let mut wet_jobs: WetJobs = HashMap::new();
@@ -728,6 +734,16 @@ fn worker(
             let from = grown_to;
             grown_to = scan_at;
             if grow_crops(&mut world, &mut sent, from, scan_at) {
+                dirty = true;
+            }
+        }
+        // Cherry bushes are looked at less often (they take minutes a stage).
+        let bush_at = now_tick(clock) / orvale_core::cherry_bush::SCAN_TICKS
+            * orvale_core::cherry_bush::SCAN_TICKS;
+        if bush_at > bushes_to {
+            let from = bushes_to;
+            bushes_to = bush_at;
+            if grow_bushes(&mut world, &mut sent, cam, from, bush_at) {
                 dirty = true;
             }
         }
@@ -910,6 +926,10 @@ fn worker(
                                 let _ = tx.send(Msg::Swung(swings));
                             }
                         }
+                        // A picked cherry bush gives what it carried, the same way a break of it would.
+                        if let Some((was, at)) = PICKED.with(|p| p.take()) {
+                            let _ = tx.send(Msg::Broke(was, at));
+                        }
                         if kind == UseKind::Door {
                             let id = world.get_block(cell[0], cell[1], cell[2]);
                             if let Some((_, t)) = orvale_core::trapdoors::trapdoor_of(id) {
@@ -979,7 +999,8 @@ fn worker(
                     id,
                     name: aim_name(id),
                     swings: orvale_core::doors::is_door(id)
-                        || orvale_core::trapdoors::is_trapdoor(id),
+                        || orvale_core::trapdoors::is_trapdoor(id)
+                        || orvale_core::cherry_bush::has_fruit(id),
                     rests: orvale_core::beds::is_bed(id),
                     other: if orvale_core::doors::is_door(id) {
                         orvale_core::door_edits::partner_of(&mut world, cell)
@@ -1129,7 +1150,11 @@ fn worker(
                     .iter()
                     .filter(|p| masks.get(*p) != Some(&lod::open_faces(&wanted, **p)))
                     .count();
-                eprintln!("stream remesh: {} walls, {} cards", walls, changed.len() - walls);
+                eprintln!(
+                    "stream remesh: {} walls, {} cards",
+                    walls,
+                    changed.len() - walls
+                );
             }
             for p in changed {
                 sent.remove(&p);
@@ -1734,6 +1759,13 @@ fn place_block_in(
         return Some(hit.block);
     }
     let cell = hit.cell_in_front()?;
+    // A double-tall plant (tall fern, double tall grass) is two blocks high: the cell above must be free.
+    if orvale_core::blocks::def(block)
+        .is_some_and(|d| orvale_core::blocks::DOUBLE_BLOCKS.contains(&d.name))
+        && world.get_block(cell[0], cell[1] + 1, cell[2]) != AIR
+    {
+        return None;
+    }
     // A door is two cells tall: its bottom half goes in front of the face, and a hinge side and facing come from the aim.
     if orvale_core::doors::is_door(block) {
         let at = [0, 1, 2].map(|a| eye[a] + dir[a] * hit.distance);
@@ -1774,6 +1806,22 @@ fn place_block_in(
         remesh(sent, lo);
         remesh(sent, hi);
         return Some(lo);
+    }
+    // A cherry bush goes on grass, dirt or a forest floor.
+    if orvale_core::cherry_bush::is_bush(block) {
+        if cell[1] < 1
+            || !may_place(world, cell, block)
+            || !orvale_core::cherry_bush::may_stand_on(world.get_block(
+                cell[0],
+                cell[1] - 1,
+                cell[2],
+            ))
+        {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
+        remesh(sent, cell);
+        return Some(cell);
     }
     // Sugarcane goes on a cane, or on sand, dirt or grass with water beside the ground block.
     if orvale_core::sugarcane::is_cane(block) {
@@ -1926,6 +1974,9 @@ fn use_on(
             Some([x, y + 1, z])
         }
         UseKind::BoneMeal => {
+            if let Some(cell) = feed_bush(world, sent, eye, dir, uses, reach, true) {
+                return Some(cell);
+            }
             if let Some(cell) = use_on(world, sent, eye, dir, UseKind::Fertilize, uses, reach) {
                 return Some(cell);
             }
@@ -1954,6 +2005,9 @@ fn use_on(
             first
         }
         UseKind::Fertilize => {
+            if let Some(cell) = feed_bush(world, sent, eye, dir, uses, reach, false) {
+                return Some(cell);
+            }
             // The aim meets either the crop itself (when a crop is a target) or the tilled dirt under it.
             let hit = edit_hit(world, eye, dir, reach)?;
             let [x, y, z] = hit.block;
@@ -2012,6 +2066,14 @@ fn use_on(
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
+                // A cherry bush with fruit is picked: it goes back to grown, and the world reports the pick.
+                Some(h) if orvale_core::cherry_bush::has_fruit(h.id) => {
+                    let grown = orvale_core::cherry_bush::stage_id(orvale_core::cherry_bush::GROWN);
+                    world.set_block(h.block[0], h.block[1], h.block[2], grown);
+                    remesh(sent, h.block);
+                    PICKED.with(|p| p.set(Some((h.id, h.block))));
+                    return Some(h.block);
+                }
                 // A trapdoor swings by swapping to its other state, at once.
                 Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {
                     let to = orvale_core::trapdoors::toggled(h.id)?;
@@ -2067,12 +2129,97 @@ fn now_tick(clock: Instant) -> u64 {
     clock.elapsed().as_millis() as u64 / 50
 }
 
+/// Bone meal or fertilizer on the cherry bush the aim meets (`cherry_bush::feed`). A use on a bush that is not yet
+/// ripe takes the meal even when the roll moves it nowhere, as bone meal does; a ripe bush refuses it.
+fn feed_bush(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    uses: Uses,
+    reach: f32,
+    bone_meal: bool,
+) -> Option<[i32; 3]> {
+    let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
+    let stage = orvale_core::cherry_bush::stage_of(hit.id)?;
+    if stage >= orvale_core::cherry_bush::RIPE {
+        return None;
+    }
+    let (new, moved) =
+        orvale_core::cherry_bush::feed(stage, hit.block, uses.tick, uses.nonce, bone_meal);
+    if moved > 0 {
+        let [x, y, z] = hit.block;
+        world.set_block(x, y, z, orvale_core::cherry_bush::stage_id(new));
+        remesh(sent, hit.block);
+    }
+    Some(hit.block)
+}
+
 /// Where a use happens in time and in order: the tick it is at, and a count of uses so far, so two fertilizer uses in
 /// the same tick still differ.
 #[derive(Clone, Copy)]
 struct Uses {
     tick: u64,
     nonce: u64,
+}
+
+thread_local! {
+    /// The cherry bush the last `UseKind::Door` picked (its block before the pick, and its cell).
+    static PICKED: std::cell::Cell<Option<(BlockId, [i32; 3])>> = const { std::cell::Cell::new(None) };
+}
+
+/// One growth check of the cherry bushes in the loaded chunks within `cherry_bush::GROW_REACH` chunks of `cam`, from `from` (exclusive) to `to`: each bush moves as
+/// `cherry_bush::grow` says. Chunks with no bush in their palette are skipped. Returns whether any bush changed.
+fn grow_bushes(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cam: [i32; 3],
+    from: u64,
+    to: u64,
+) -> bool {
+    use orvale_core::cherry_bush as cb;
+    let cs = terrane_core::CS as i32;
+    let mut found: Vec<([i32; 3], u8)> = Vec::new();
+    let (ccx, ccz) = (cam[0].div_euclid(cs), cam[2].div_euclid(cs));
+    // The stage ids are consecutive: a cell is a growing bush when `id - young` is below the last stage.
+    let young = cb::stage_id(0);
+    let growing = |b: BlockId| b.wrapping_sub(young) < BlockId::from(cb::RIPE);
+    for p in world.loaded_positions() {
+        // Bushes are full-detail blocks, and only those near the player grow, which bounds the scan.
+        if p.lod != 0 || (p.x - ccx).abs() > cb::GROW_REACH || (p.z - ccz).abs() > cb::GROW_REACH {
+            continue;
+        }
+        let chunk = world.chunk(p);
+        // Only bushes that can still grow are worth a scan: a chunk of ripe bushes (most of the wild) is skipped.
+        if !chunk.palette.iter().any(|&b| growing(b)) {
+            continue;
+        }
+        for ly in 0..cs {
+            for lz in 0..cs {
+                for lx in 0..cs {
+                    let b = chunk.get(terrane_core::chunk::idx(
+                        lx as usize,
+                        ly as usize,
+                        lz as usize,
+                    ));
+                    if growing(b) {
+                        let s = (b - young) as u8;
+                        found.push(([p.x * cs + lx, p.y * cs + ly, p.z * cs + lz], s));
+                    }
+                }
+            }
+        }
+    }
+    let mut changed = false;
+    for (cell, stage) in found {
+        let next = cb::grow(stage, cell, from, to);
+        if next != stage {
+            world.set_block(cell[0], cell[1], cell[2], cb::stage_id(next));
+            remesh(sent, cell);
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// One growth check over every loaded chunk: each crop in `from`..=`to` advances as `crops::grow` says. A changed
@@ -2585,7 +2732,12 @@ fn under_blank(
     }
     for l in p.lod + 1..levels {
         let s = (terrane_core::CS as i32) << l;
-        let a = ChunkPos::new(l, c[0].div_euclid(s), c[1].div_euclid(s), c[2].div_euclid(s));
+        let a = ChunkPos::new(
+            l,
+            c[0].div_euclid(s),
+            c[1].div_euclid(s),
+            c[2].div_euclid(s),
+        );
         if masks.contains_key(&a) {
             return blank.contains(&a);
         }
@@ -2639,7 +2791,9 @@ impl Motion {
     /// under a climb early.
     fn lead(&self) -> [i32; 3] {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*ON.get_or_init(|| std::env::var("TERRANE_RING_LEAD").map_or(true, |v| v.trim() != "off")) {
+        if !*ON
+            .get_or_init(|| std::env::var("TERRANE_RING_LEAD").map_or(true, |v| v.trim() != "off"))
+        {
             return [0; 3];
         }
         let down = -self.vel[1] * Self::LEAD_SECS;
@@ -3018,14 +3172,38 @@ mod edit_tests {
         let blank: HashSet<ChunkPos> = [air].into();
         let far = (0, 2000, 0);
         // A level 0 chunk inside the air chunk waits; one inside the ground chunk does not.
-        assert!(under_blank(ChunkPos::new(0, 1, 9, 1), far, &masks, &blank, 5));
-        assert!(!under_blank(ChunkPos::new(0, 1, 1, 1), far, &masks, &blank, 5));
+        assert!(under_blank(
+            ChunkPos::new(0, 1, 9, 1),
+            far,
+            &masks,
+            &blank,
+            5
+        ));
+        assert!(!under_blank(
+            ChunkPos::new(0, 1, 1, 1),
+            far,
+            &masks,
+            &blank,
+            5
+        ));
         // The camera's own air keeps its place (collision bits).
         let at = ChunkPos::new(0, 1, 9, 1);
         let (ox, oy, oz) = at.origin();
-        assert!(!under_blank(at, (ox + 16, oy + 16, oz + 16), &masks, &blank, 5));
+        assert!(!under_blank(
+            at,
+            (ox + 16, oy + 16, oz + 16),
+            &masks,
+            &blank,
+            5
+        ));
         // Nothing coarser on screen: not deferred.
-        assert!(!under_blank(ChunkPos::new(0, 40, 9, 40), far, &masks, &blank, 5));
+        assert!(!under_blank(
+            ChunkPos::new(0, 40, 9, 40),
+            far,
+            &masks,
+            &blank,
+            5
+        ));
     }
 
     #[test]

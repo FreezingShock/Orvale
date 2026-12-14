@@ -270,7 +270,7 @@ fn grass_tall() -> Vec<Voxel> {
 pub const TALL_SIDE: u8 = 20;
 
 /// The double-tall sprites: the grass and the fern that stand two blocks high.
-pub const DOUBLE_TALL: [&str; 2] = ["grass_double", "fern_double"];
+pub const DOUBLE_TALL: [&str; 3] = ["grass_double", "fern_double", "fern_maple_double"];
 
 /// The side of the cube a sprite's voxels live in: `TALL_SIDE` for a double-tall plant, its grid for everything else.
 pub fn side_of(name: &str, grid: u8) -> u8 {
@@ -297,10 +297,44 @@ fn grass_double() -> Vec<Voxel> {
 /// A fern two blocks high: fronds spring from one crown at the foot and arch outward, the tallest nearest the middle and
 /// the longest reaching low and wide, each with leaflets down both sides, in the plain fern's three greens. A frond
 /// climbs to its height H as it reaches out `d = R t^1.3` (t from 0 to 1), a steady lean that bows over toward the tip.
+/// The maple fern's greens turned warm: halfway from the fern's greens toward red, so it is a green fern the maples
+/// have reddened, not a red one. Untinted (it keeps its colour all year, like the maple leaves it grows under).
+fn maple_cols() -> [Rgb; 3] {
+    [
+        mix(LEAF_D, CRIMSON, 0.5),
+        mix(LEAF, RED, 0.62),
+        mix(LEAF_L, RED, 0.55),
+    ]
+}
+
+/// The tall fern in maple colours.
+fn fern_maple_double() -> Vec<Voxel> {
+    let ranks = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
+    fern_fronds(
+        Canvas::with_grid(TALL_SIDE as i32),
+        maple_cols(),
+        &ranks,
+        19,
+    )
+}
+
 fn fern_double() -> Vec<Voxel> {
-    let (dark, mid, light) = (LEAF_D, LEAF, LEAF_L);
-    let mut c = Canvas::with_grid(TALL_SIDE as i32);
-    c.column(4, 4, 0, 2, dark);
+    let cols = [LEAF_D, LEAF, LEAF_L];
+    let ranks = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
+    fern_fronds(Canvas::with_grid(TALL_SIDE as i32), cols, &ranks, 19)
+}
+
+/// The tall fern's shape at any height: fronds spring from one crown at the foot and arch outward, with leaflets down
+/// both sides. `ranks` are (height, reach, fronds) from the outer low rank to the middle one: the outer rank takes
+/// the eight directions, the second the four diagonals, the third the four straight ones. A frond climbs to its height
+/// as it reaches out `d = R t^1.3` (t from 0 to 1), a steady lean that bows over toward the tip.
+fn fern_fronds(
+    mut c: Canvas,
+    [dark, mid, light]: [Rgb; 3],
+    ranks: &[(f32, f32, usize)],
+    top: i32,
+) -> Vec<Voxel> {
+    c.column(4, 4, 0, 2.min(top), dark);
     c.column(5, 5, 0, 1, dark);
     let dirs: [(i32, i32); 8] = [
         (1, 0),
@@ -312,13 +346,9 @@ fn fern_double() -> Vec<Voxel> {
         (1, -1),
         (-1, 1),
     ];
-    // (height, reach, which of the eight directions) for each rank of fronds, from the outer low ones to the centre.
-    let ranks: [(f32, f32, usize); 3] = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
     for (rank, &(h, reach, count)) in ranks.iter().enumerate() {
         for (n, &(dx, dz)) in dirs.iter().take(count).enumerate() {
-            // The middle rank takes the diagonals, so its fronds sit between the outer straight ones.
             let (dx, dz) = if rank == 1 { dirs[4 + n] } else { (dx, dz) };
-            let _ = n;
             let diag = dx != 0 && dz != 0;
             let r = if diag { reach * 0.72 } else { reach };
             let steps = (h * 2.0) as i32;
@@ -333,14 +363,14 @@ fn fern_double() -> Vec<Voxel> {
                 } else {
                     mix(mid, light, (t - 0.3) / 0.7)
                 };
-                c.set(x.clamp(0, 9), y.clamp(0, 19), z.clamp(0, 9), col);
+                c.set(x.clamp(0, 9), y.clamp(0, top), z.clamp(0, 9), col);
                 // Leaflets either side of the rib, on the upper two thirds of the outer and middle fronds.
                 if rank < 2 && (0.3..0.95).contains(&t) && k % 2 == 0 {
                     let (px, pz) = if diag { (dx, -dz) } else { (-dz, dx) };
                     for sgn in [-1, 1] {
                         c.set(
                             (x + px * sgn).clamp(0, 9),
-                            (y - 1).clamp(0, 19),
+                            (y - 1).clamp(0, top),
                             (z + pz * sgn).clamp(0, 9),
                             mid,
                         );
@@ -520,49 +550,14 @@ fn wheat_growing(stage: u8) -> Vec<Voxel> {
 }
 
 fn fern_with(dark: Rgb, mid: Rgb, light: Rgb) -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    c.column(4, 4, 0, 2, dark);
-    let dirs: [(i32, i32); 8] = [
-        (1, 0),
-        (-1, 0),
-        (0, 1),
-        (0, -1),
-        (1, 1),
-        (-1, -1),
-        (1, -1),
-        (-1, 1),
-    ];
-    for (n, &(dx, dz)) in dirs.iter().enumerate() {
-        let len = if dx != 0 && dz != 0 { 3 } else { 4 };
-        for i in 1..=len {
-            // arch: up for two cells, then down
-            let y = (2 + i.min(2) - (i - 2).max(0)).clamp(0, 9);
-            let (x, z) = (4 + dx * i, 4 + dz * i);
-            let col = mix(mid, light, i as f32 / len as f32);
-            c.set(x, y, z, col);
-            // leaflets either side of the rib
-            if (2..=3).contains(&i) && (n % 2 == 0 || i == 3) {
-                let (px, pz) = (-dz, dx);
-                if dx != 0 && dz != 0 {
-                    continue;
-                }
-                c.set(
-                    (x + px).clamp(0, 9),
-                    (y - 1).max(0),
-                    (z + pz).clamp(0, 9),
-                    mid,
-                );
-                c.set(
-                    (x - px).clamp(0, 9),
-                    (y - 1).max(0),
-                    (z - pz).clamp(0, 9),
-                    mid,
-                );
-            }
-        }
-    }
-    c.set(4, 3, 4, light);
-    c.done()
+    // The tall fern's shape, one block high: the same three ranks of arching fronds, squeezed into ten cells.
+    let ranks = [(5.0, 4.5, 8), (7.0, 3.6, 4), (9.0, 2.0, 4)];
+    fern_fronds(Canvas::new(), [dark, mid, light], &ranks, 9)
+}
+
+fn fern_maple() -> Vec<Voxel> {
+    let [d, m, l] = maple_cols();
+    fern_with(d, m, l)
 }
 
 fn fern() -> Vec<Voxel> {
@@ -1624,6 +1619,8 @@ pub fn all() -> Vec<Sprite> {
         s("wheat_grow_6", Grass, wheat_growing(6)),
         s("fern", Grass, fern()),
         s("bracken", Grass, bracken()),
+        s("fern_maple", Grass, fern_maple()),
+        s("fern_maple_double", Grass, fern_maple_double()),
         s("grass_double", Grass, grass_double()),
         s("fern_double", Grass, fern_double()),
         s("reeds", Grass, reeds()),
@@ -1793,6 +1790,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The cherry bush: one model per stage.
+    .chain(
+        crate::cherry_bush::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
@@ -1881,11 +1889,11 @@ fn sway_of(name: &str) -> f32 {
         "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
         "wheat_sprout" | "wheat_seedling" | "wheat_shoot" | "wheat_stalk" | "wheat_joint"
         | "wheat_boot" | "wheat_flower" => 1.0,
-        "grass_short" | "grass_short_sparse" | "fern" | "bracken" => 0.55,
+        "grass_short" | "grass_short_sparse" | "fern" | "fern_maple" | "bracken" => 0.55,
         // Twice the height, and the lean grows with the square of it (fine.wgsl), so less sway keeps the tip at about
         // twice the reach of a block-high plant rather than four times.
         "grass_double" => 0.5,
-        "fern_double" => 0.35,
+        "fern_double" | "fern_maple_double" => 0.35,
         "daisy_white" | "daisy_pink" | "aster" | "poppy_red" | "poppy_orange" | "heather"
         | "marigold" | "sunflower" | "bluebell" => 0.8,
         _ => 0.0,
@@ -1896,6 +1904,19 @@ fn sway_of(name: &str) -> f32 {
 pub fn world_sway() -> Vec<f32> {
     let mut out: Vec<f32> = world_entries().iter().map(|e| sway_of(e.name)).collect();
     out.extend(crate::sea_props::sways());
+    out
+}
+
+/// Whether each prop in `world_library` is costly enough to drop to half detail sooner (the ferns and the double-tall
+/// plants and the cherry bushes, a few thousand vertices each; see `terrane_props::PropTraits::heavy`), by prop id.
+pub fn world_heavy() -> Vec<bool> {
+    let heavy = |n: &str| {
+        DOUBLE_TALL.contains(&n)
+            || matches!(n, "fern" | "fern_maple" | "bracken")
+            || n.starts_with("model_cherry_bush_")
+    };
+    let mut out: Vec<bool> = world_entries().iter().map(|e| heavy(e.name)).collect();
+    out.extend(std::iter::repeat_n(false, crate::sea_props::forms().len()));
     out
 }
 
@@ -1947,14 +1968,14 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), all.len());
         // 275 before the beds (the chest adds eight), then 16 colours x 8 shapes of bed (`beds::sprites`). The cherry
-        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9; the 15 stone walls 135 (9 pieces each); the 2 cactus and 2 sugarcane sprites; the bluebell and the 16 carpet mats.
+        // wood adds 16 door halves and 9 fence shapes; the petal and litter drifts (4 stages each) and the moss mat 9; the 15 stone walls 135 (9 pieces each); the 2 cactus and 2 sugarcane sprites; the 4 cherry bush stages; the bluebell and the 16 carpet mats.
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
         let trapdoors = crate::blocks::TRAPDOORS.len() * 16; // 16 states a wood (`trapdoors::sprites`)
         let signs = crate::blocks::SIGNS.len() * 8;
         let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
-            277 + 16 + 9 + 9 + 135 + 2 + 2 + 1 + 16 + beds + trapdoors + signs + banners
+            279 + 16 + 9 + 9 + 135 + 2 + 2 + 4 + 1 + 16 + beds + trapdoors + signs + banners
         );
     }
 

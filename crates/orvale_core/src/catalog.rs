@@ -96,6 +96,18 @@ pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
         "the aster block is the flower drawn with the aster prop (item_look::plant_sprite)",
     ),
     (
+        "fern",
+        Kind::Block,
+        Kind::Prop,
+        "the fern block is the plant drawn with the fern prop (item_look::plant_sprite)",
+    ),
+    (
+        "bracken",
+        Kind::Block,
+        Kind::Prop,
+        "the bracken block is the plant drawn with the bracken prop (item_look::plant_sprite)",
+    ),
+    (
         "bluebell",
         Kind::Block,
         Kind::Prop,

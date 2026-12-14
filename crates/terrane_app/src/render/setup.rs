@@ -515,10 +515,16 @@ impl Gpu {
             orvale_core::sprites::world_sway(),
             orvale_core::sprites::world_seasonal(),
         );
+        let heavy = orvale_core::sprites::world_heavy();
         let traits: Vec<terrane_props::PropTraits> = sway
             .iter()
             .zip(&seasonal)
-            .map(|(&sway, &seasonal)| terrane_props::PropTraits { sway, seasonal })
+            .zip(&heavy)
+            .map(|((&sway, &seasonal), &heavy)| terrane_props::PropTraits {
+                sway,
+                seasonal,
+                heavy,
+            })
             .collect();
         props.set_traits(&traits);
         sea_props.set_traits(&traits);

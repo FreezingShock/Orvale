@@ -239,8 +239,9 @@ fn rules(biome: Biome) -> Option<Rules> {
             lush: 0.0,
             fill: (0.25, 0.85),
             mix: &[
-                ("fern", 26),
-                ("bracken", 10),
+                ("fern", 14),
+                ("fern_maple", 24),
+                ("bracken", 8),
                 ("grass_short", 22),
                 ("grass_tall", 16),
                 ("litter_drift_1", 12),
@@ -442,6 +443,7 @@ fn doubled(name: &'static str) -> &'static str {
     match name {
         "grass_tall" => "grass_double",
         "fern" => "fern_double",
+        "fern_maple" => "fern_maple_double",
         n => n,
     }
 }
@@ -698,12 +700,23 @@ mod tests {
     #[test]
     fn double_tall_plants_grow_where_the_rules_allow_and_are_tinted() {
         for name in crate::sprites::DOUBLE_TALL {
-            assert!(TINTED.contains(&name), "{name} is not tinted");
+            // The maple fern keeps its own warm colour all year, so it is the one that is not tinted.
+            assert!(
+                TINTED.contains(&name) || name.contains("maple"),
+                "{name} is not tinted"
+            );
         }
         // Pine forest has the most ferns and the highest tall share: both double-tall forms turn up there.
         let m = counts(Biome::PineForest);
         assert!(m.get("fern_double").copied().unwrap_or(0) > 0, "{m:?}");
         assert!(m.get("grass_double").copied().unwrap_or(0) > 0, "{m:?}");
+        let m = counts(Biome::MapleSpruce);
+        assert!(
+            m.get("fern_maple").copied().unwrap_or(0)
+                + m.get("fern_maple_double").copied().unwrap_or(0)
+                > 0,
+            "{m:?}"
+        );
         // Nowhere that is meant to stay low or bare grows them.
         for b in [Biome::Desert, Biome::Snow, Biome::Beach] {
             let m = counts(b);

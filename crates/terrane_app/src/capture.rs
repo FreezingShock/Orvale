@@ -1242,6 +1242,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Double-tall grass and ferns up close (seed 7): each spot is a dense cluster of double-tall plants the
             // scan found in that biome (`orvale_core::placement`), seen from eye height 4 blocks away.
             "tall_meadow" => (Vec3::new(388.0, 50.4, 671.0), FRAC_PI_4, -0.12),
+            // The same two places from a wider, higher view: the ferns and double-tall plants fill the middle distance,
+            // so the half-detail step (`TERRANE_HEAVY_LOD`) and the plants' cost read at their working range (seed 7).
+            "tall_meadow_vista" => (Vec3::new(376.0, 62.0, 656.0), FRAC_PI_4, -0.22),
+            "tall_pine_vista" => (Vec3::new(-38.0, 87.0, -493.0), FRAC_PI_4, -0.22),
             "tall_pine" => (Vec3::new(-26.0, 74.4, -481.0), FRAC_PI_4, -0.12),
             "plants_pine" => (Vec3::new(-129.0, 105.0, -293.0), FRAC_PI_4, -0.75),
             "plants_highland" => (Vec3::new(-261.0, 158.0, -261.0), FRAC_PI_4, -0.75),

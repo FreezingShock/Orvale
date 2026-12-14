@@ -16,6 +16,10 @@ pub enum Kind {
     ModeChange,
     /// Magic Find gave a second copy of a drop (`gameplay/bestiary.rs`).
     LuckyFind,
+    /// A talisman or companion was equipped with a right click (`gameplay/quick_equip.rs`).
+    Equipped,
+    /// A right-click equip was refused.
+    EquipRefused,
 }
 
 impl Kind {
@@ -27,6 +31,8 @@ impl Kind {
             Kind::Milestone => "MILESTONE",
             Kind::ModeChange => "GAME MODE",
             Kind::LuckyFind => "LUCKY FIND!",
+            Kind::Equipped => "EQUIPPED",
+            Kind::EquipRefused => "CAN'T EQUIP",
         }
     }
 
@@ -34,7 +40,8 @@ impl Kind {
     pub fn tone(self) -> Tone {
         match self {
             Kind::Announcement | Kind::ModeChange => Tone::Plain,
-            Kind::LevelUp | Kind::Milestone => Tone::Gain,
+            Kind::LevelUp | Kind::Milestone | Kind::Equipped => Tone::Gain,
+            Kind::EquipRefused => Tone::Warn,
             Kind::LuckyFind => Tone::Rare,
         }
     }

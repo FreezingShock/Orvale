@@ -216,11 +216,7 @@ impl App {
         let written = if self.headless() || !self.save.writable() {
             Ok(())
         } else {
-            orvale_core::save::home::write(
-                std::path::Path::new(orvale_core::save::SAVES),
-                self.seed,
-                feet,
-            )
+            orvale_core::save::home::write(crate::seed::saves_dir(), self.seed, feet)
         };
         self.home = Some(feet);
         self.refresh_builtin_waypoints();
@@ -1152,10 +1148,7 @@ impl App {
 
     /// Writes `signs.dat` when the writing changed since the last write.
     pub(super) fn save_signs(&mut self) {
-        let folder = orvale_core::save::store::world_dir(
-            std::path::Path::new(orvale_core::save::SAVES),
-            self.seed,
-        );
+        let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), self.seed);
         if let Err(e) = self.sign_saver.save(&folder, &self.sign_texts) {
             eprintln!("signs not saved: {e}");
         }
@@ -1289,6 +1282,7 @@ impl App {
                 rows: orvale_core::glyphs::glyph(design.glyph),
                 rgb: design.rgb(),
                 alpha: 1.0,
+                depth: orvale_core::banners::GLYPH_DEPTH,
             });
         }
         out

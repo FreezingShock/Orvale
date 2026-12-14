@@ -131,6 +131,11 @@ pub fn fortune_extra(block: BlockId, cell: [i32; 3], fortune: f32) -> u32 {
 /// The seeds a broken ripe wheat cell gives on top of its wheat: 1 to 3, from the cell, so a field always gives the same
 /// seeds. `None` for any other block, and for a crop that is not ripe (it is not a block that gives seeds).
 pub fn seeds_for_block(block: BlockId, cell: [i32; 3]) -> Option<(&'static str, BlockId)> {
+    // A cherry bush with fruit: the cherries it carries, as a pick would give them.
+    if let Some(stage) = crate::cherry_bush::stage_of(block) {
+        let n = crate::cherry_bush::pick(stage, cell, 0);
+        return (n > 0).then_some((crate::cherry_bush::CHERRY, n as BlockId));
+    }
     if block != Block::Wheat as BlockId {
         return None;
     }
@@ -146,6 +151,10 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     }
     if let Some((_, key)) = ORE_DROPS.iter().find(|(name, _)| named(block, name)) {
         return Some(key);
+    }
+    // A cherry bush gives a cherry (a young bush planted again); its fruit comes on top (`seeds_for_block`).
+    if crate::cherry_bush::is_bush(block) {
+        return Some(crate::cherry_bush::CHERRY);
     }
     // Tilled dirt, dry or wet, drops the dirt it was turned from.
     if crate::farming::is_tilled(block) {
@@ -223,6 +232,13 @@ mod tests {
                 assert!(
                     matches!(drop, None | Some("orvale:sapling")),
                     "{} gives a sapling or nothing, not {drop:?}",
+                    def.name
+                );
+            } else if crate::cherry_bush::is_bush(id) {
+                assert_eq!(
+                    drop,
+                    Some(crate::cherry_bush::CHERRY),
+                    "{} gives a cherry",
                     def.name
                 );
             } else if crate::farming::is_tilled(id) {

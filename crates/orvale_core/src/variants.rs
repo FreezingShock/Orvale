@@ -61,6 +61,9 @@ pub fn family_key(key: &str) -> String {
         "anvil_z" => return "anvil".to_string(),
         "furnace_lit" => return "furnace".to_string(),
         "wet_tilled_dirt" => return "tilled_dirt".to_string(),
+        "cherry_bush_young" | "cherry_bush_fruit" | "cherry_bush_ripe" => {
+            return "cherry_bush".to_string()
+        }
         _ => {}
     }
     // A log lying along x or z: its upright log, when there is one.
@@ -145,7 +148,8 @@ mod tests {
                 continue;
             }
             let id = i as terrane_core::block::BlockId;
-            if crate::gameplay::creative::is_item_state(id) {
+            // Cherry bushes have no item of their own: cherries plant them.
+            if crate::gameplay::creative::is_item_state(id) || crate::cherry_bush::is_bush(id) {
                 continue;
             }
             let f = family_key(d.name);

@@ -155,6 +155,12 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "clover" => "clover",
         "yarrow" => "yarrow",
         "bluebell" => "bluebell",
+        "fern" => "fern",
+        "maple_fern" => "fern_maple",
+        "bracken" => "bracken",
+        "tall_fern" => "fern_double",
+        "tall_maple_fern" => "fern_maple_double",
+        "double_tall_grass" => "grass_double",
         "wheat" => "wheat",
         "cherry_petals" => "petal_drift_1",
         "cherry_petals_2" => "petal_drift_2",
@@ -198,7 +204,8 @@ fn sprite_pieces(name: &str) -> Vec<Piece> {
     let Some(s) = sprite_table().iter().find(|s| s.name == name) else {
         return Vec::new();
     };
-    voxel_pieces(&s.voxels, s.grid)
+    // A double-tall plant stands two blocks high: its icon shrinks to fit one block, on a grid of its box's side.
+    voxel_pieces(&s.voxels, sprites::side_of(s.name, s.grid))
 }
 
 /// Voxels on a grid as boxes, centred on the origin, the grid filling one block.
@@ -619,6 +626,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some(stage) = crate::cherry_bush::stage_of(id) {
+        // A cherry bush in the hand or an icon is the bush at its stage, upright like a plant.
+        return Look {
+            pieces: voxel_pieces(&crate::cherry_bush::voxels(stage), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if crate::sugarcane::is_cane(id) {
         // A sugarcane item is the bladed cane, held upright like a plant.
         return Look {
@@ -857,6 +872,11 @@ fn material_look(key: &str) -> Option<Look> {
             glow: [0xA8, 0x7B, 0x4B],
         },
         "orvale:wheat_seeds" => small(forge::seed_pouch(), [0xF2, 0xC2, 0x4A]),
+        // Two dark red cherries on stalks that meet at a leaf, in fine voxels like the bush they grow on.
+        "orvale:cherry" => small(
+            voxel_pieces(&crate::cherry_bush::cherry_voxels(), crate::models::GRID),
+            [0xCE, 0x46, 0x52],
+        ),
         "orvale:fertilizer" => small(
             forge::lump(
                 11,
@@ -1364,6 +1384,12 @@ pub fn of(stack: &Stack) -> Look {
 pub fn of_key(key: &str) -> Look {
     // An item that puts a block down is drawn as that block, so the hand, the icon and the world agree (a log in the
     // hand is the trunk block it places).
+    // The one exception: a cherry plants a young bush but is held as the cherry, like a seed.
+    if key == crate::cherry_bush::CHERRY {
+        if let Some(look) = material_look(key) {
+            return look;
+        }
+    }
     if let Some(id) = crate::gameplay::inventory::placed_block_of_key(key) {
         return block_look(id);
     }
@@ -1559,6 +1585,7 @@ mod tests {
             "orvale:red_dye",
             "orvale:white_dye",
             "orvale:hide",
+            "orvale:cherry",
             "orvale:cloth",
             "orvale:antler",
             "orvale:rotting_flesh",

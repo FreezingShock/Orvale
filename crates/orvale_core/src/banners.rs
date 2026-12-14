@@ -89,7 +89,8 @@ impl Banner {
     /// left, top right, bottom right, bottom left as seen from the front. Seven voxels across, centred in the field
     /// between the trims, a hair off the cloth. Same turn as the voxels.
     pub fn glyph_face(self) -> [[f32; 3]; 4] {
-        let front = cloth_z(self.wall) as f32 + 1.0 + 0.04;
+        // Exactly on the cloth's face: the glyph cubes stand out from it by `GLYPH_DEPTH`, so nothing is coplanar.
+        let front = cloth_z(self.wall) as f32 + 1.0;
         let top = CLOTH_TOP as f32 - 2.5;
         let (l, r, b) = (4.5, 11.5, top - 7.0);
         let g = G as f32;
@@ -444,6 +445,10 @@ pub fn front_pixels(colour: usize) -> Vec<(i32, i32, Rgb)> {
 
 /// The glyph square on `front_pixels`' grid: left, top, size (in pixels of that grid).
 pub const GLYPH_PX: (f32, f32, f32) = (4.5, (2 * G - CLOTH_TOP) as f32 + 1.5, 7.0);
+
+/// How far each glyph cube stands out of the cloth, in blocks: one voxel. The glyph is drawn as real cubes of this
+/// depth, so their front faces sit a full voxel off the cloth and the depth buffer can tell them apart at range.
+pub const GLYPH_DEPTH: f32 = 1.0 / G as f32;
 
 /// The grid the item's voxels are on: both cells and the rod fit one item block.
 pub const ITEM_GRID: u8 = 32;

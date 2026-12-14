@@ -72,6 +72,11 @@ pub enum Check {
         creature: String,
         min: u32,
     },
+    /// The first bag (`charms`) or the Companions pen (`companions`) holds exactly n pieces, whichever page is open.
+    Bag {
+        companions: bool,
+        n: usize,
+    },
     /// The pouch (the bag without slots in the book) holds exactly n pieces.
     Pouch {
         n: usize,
@@ -733,6 +738,12 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             creature: creature.to_string(),
             min: num(min)?,
         }))),
+        ["expect", "bag", which @ ("charms" | "companions"), n] => {
+            ops.push(Op::Act(Act::Expect(Check::Bag {
+                companions: *which == "companions",
+                n: num(n)?,
+            })))
+        }
         ["expect", "pouch", n] => ops.push(Op::Act(Act::Expect(Check::Pouch { n: num(n)? }))),
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
