@@ -205,8 +205,8 @@ fn tones(crop: Crop, stage: u8) -> Tones {
                 awn: [0xD6, 0xD6, 0x9A],
             },
             6 => Tones {
-                foot: [0x6A, 0x84, 0x52],
-                stalk: [0xB2, 0xB2, 0x6A],
+                foot: [0x5C, 0x86, 0x4E],
+                stalk: [0x8E, 0xAA, 0x5E],
                 leaf: [0x88, 0x9C, 0x5C],
                 leaf_l: [0xAE, 0xB6, 0x72],
                 ear_d: [0xC0, 0x9C, 0x4A],
@@ -214,17 +214,18 @@ fn tones(crop: Crop, stage: u8) -> Tones {
                 ear_l: [0xEC, 0xD6, 0x88],
                 awn: [0xEE, 0xE2, 0xAA],
             },
-            // Ripe barley: amber heads chequered with kernels, pale straw stems that stay green-gold at the foot,
+            // Ripe barley: tan-gold heads chequered with kernels, sage-green stems (greener at the foot) like a field just
+            // turning,
             // and pale awns.
             _ => Tones {
-                foot: [0x8E, 0x8E, 0x4C],
-                stalk: [0xD6, 0xC0, 0x72],
-                leaf: [0xB8, 0xA0, 0x56],
+                foot: [0x5E, 0x86, 0x4C],
+                stalk: [0x94, 0xAC, 0x5C],
+                leaf: [0xA0, 0xA4, 0x5A],
                 leaf_l: [0xD8, 0xC2, 0x76],
-                ear_d: [0xC2, 0x7A, 0x34],
-                ear: [0xE8, 0xA6, 0x48],
-                ear_l: [0xFA, 0xD0, 0x7A],
-                awn: [0xF4, 0xD8, 0x92],
+                ear_d: [0xB0, 0x8E, 0x46],
+                ear: [0xD8, 0xBA, 0x68],
+                ear_l: [0xF0, 0xDA, 0x94],
+                awn: [0xEA, 0xDE, 0xA8],
             },
         },
     }
