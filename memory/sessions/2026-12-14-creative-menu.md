@@ -12,4 +12,4 @@
 - Real GPU look of the glyphs; Mac. Glyph shapes are my first drawings: Blocks cube and Decor flower are the weakest.
 - No bug found in tab clicks, search focus or scroll in the headless run; wheel scroll and drag not re-run by this thread (existing scripts cover them).
 ## Next
-- Nate to judge the five new glyphs. Wheat growth stages still show as Blocks items; hide them if he wants.
+- Nate to judge the five new glyphs. Wheat growth stages and wet farmland are hidden (coordinator call).
