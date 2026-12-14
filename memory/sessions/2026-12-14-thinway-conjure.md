@@ -12,7 +12,8 @@
   pick and hold), sound key and slot tests, boundary guard.
 - Headless run (Xvfb + lavapipe, seed 7, `TERRANE_GATEWAY_STEP=0.0333`), third and first person, frames and video in
   `/mnt/project-files/portal-conjure/`. Script: `docs/workflow/input-scripts/thinway_conjure.input`.
-- Cost of one open Thinway on the CPU: about 18 us a frame for the step and shape (746 cells, about 30 sparks), from
+- Particle pass (Nate): solid cells (opacity 1, nothing shows through), fixed cell layout so nothing pops as it grows, depth steps against face shimmer, five spark kinds, orbiting embers and twinkles.
+- Cost of one open Thinway on the CPU: about 17 us a frame for the step and shape (806 cells, about 100 sparks), from
   `cargo test --release -p terrane_core gateway_cost -- --ignored --nocapture` on the cloud box. Idle cost is a key check.
 
 ## Not verified

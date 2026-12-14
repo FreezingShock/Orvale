@@ -30,9 +30,9 @@ pub const RADIUS: f32 = 1.5;
 /// Spacing of the swirl's cells, in blocks (fine voxels).
 const CELL: f32 = 0.11;
 /// Sparks a second from each fingertip while the hands trace.
-const TRAIL_RATE: f32 = 150.0;
+const TRAIL_RATE: f32 = 260.0;
 /// Sparks a second spilling off the rim while it stands.
-const SPILL_RATE: f32 = 40.0;
+const SPILL_RATE: f32 = 110.0;
 
 /// Something the gateway did this step that a game may want to hear or show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,6 +213,17 @@ impl Gateway {
         ]
     }
 
+    /// A point in the gateway's plane, `toward` blocks nearer the conjurer.
+    fn near(&self, x: f32, y: f32, toward: f32) -> V3 {
+        let p = self.at(x, y);
+        let f = self.place.forward;
+        [
+            p[0] - f[0] * toward,
+            p[1] - f[1] * toward,
+            p[2] - f[2] * toward,
+        ]
+    }
+
     fn rand(&self, k: u32) -> f32 {
         hash(0x6A7E, self.count, k)
     }
@@ -272,6 +283,8 @@ impl Gateway {
         sparks.step(dt);
     }
 
+    /// One spark off a fingertip. Three kinds, by turn: small glowing cubes that hang and fall, quick streaks
+    /// flicked along the circle, and the odd large glowing voxel that drifts slowly. All solid.
     fn trail_spark(&mut self) -> Particle {
         let side = if self.count.is_multiple_of(2) {
             1.0
@@ -281,33 +294,98 @@ impl Gateway {
         let (x, y) = self.fingertip(side);
         let j = (self.rand(1) - 0.5) * 0.05;
         let pos = self.at(x + j, y - j);
-        // Thrown a little along the circle and out of the plane toward the viewer, slowing fast.
         let out = self.place.dir([0.0, 0.0, -1.0]);
         let s = 0.3 + 0.5 * self.rand(2);
+        let kind = self.rand(5);
+        let fade = mix(self.tint.rim, self.tint.heart, 0.5);
+        if kind < 0.25 {
+            // A streak flicked along the circle's turn.
+            let a = side * self.arms().turn;
+            let t = self.place.dir([-a.sin() * side * 1.6, a.cos() * 1.6, -0.3]);
+            return Particle::new(
+                pos,
+                t,
+                0.28 + 0.15 * self.rand(4),
+                0.035,
+                lift(self.tint.rim, 0.5),
+            )
+            .glow()
+            .drag(4.0)
+            .streak(0.06)
+            .fade_to(self.tint.rim);
+        }
+        if kind > 0.88 {
+            // A big slow voxel.
+            return Particle::new(
+                pos,
+                [out[0] * 0.2, 0.1, out[2] * 0.2],
+                0.9 + 0.4 * self.rand(4),
+                0.1,
+                lift(self.tint.rim, 0.2),
+            )
+            .glow()
+            .drag(2.0)
+            .gravity(-0.2)
+            .fade_to(fade);
+        }
         let vel = [out[0] * s, out[1] * s + 0.15, out[2] * s];
         let c = if self.rand(3) < 0.3 {
             lift(self.tint.rim, 0.6)
         } else {
             self.tint.rim
         };
-        Particle::new(pos, vel, 0.5 + 0.35 * self.rand(4), 0.05, c)
+        Particle::new(pos, vel, 0.5 + 0.35 * self.rand(4), 0.055, c)
             .glow()
             .drag(3.0)
             .gravity(0.6)
-            .fade_to(mix(self.tint.rim, self.tint.heart, 0.5))
+            .fade_to(fade)
     }
 
+    /// One particle off the standing gateway. Embers fall from the rim, motes rise off it, and heart-coloured motes
+    /// are drawn in toward the centre.
     fn spill_spark(&mut self) -> Particle {
         let a = self.rand(1) * TAU;
         let r = RADIUS * self.ring();
+        let kind = self.rand(5);
+        if kind < 0.3 {
+            // Drawn inward, toward the swirl's heart, a little in front of it.
+            let rr = r * (0.7 + 0.25 * self.rand(2));
+            let pos = self.near(rr * a.cos(), rr * a.sin(), 0.15);
+            let s = rr / 1.1;
+            let vel = self.place.dir([-a.cos() * s, -a.sin() * s, 0.0]);
+            return Particle::new(pos, vel, 0.9, 0.06, lift(self.tint.heart, 0.5))
+                .glow()
+                .fade_to(self.tint.heart);
+        }
         let pos = self.at(r * a.cos(), r * a.sin());
+        if kind < 0.6 {
+            // A mote rising off the rim and swelling.
+            let vel = self.place.dir([
+                a.cos() * 0.25,
+                0.4 + 0.3 * self.rand(2),
+                -0.3 * self.rand(3),
+            ]);
+            let mut p = Particle::new(
+                pos,
+                vel,
+                1.0 + 0.5 * self.rand(4),
+                0.07,
+                lift(self.tint.rim, 0.4),
+            )
+            .glow()
+            .drag(1.0)
+            .gravity(-0.3)
+            .fade_to(self.tint.rim);
+            p.curve = Curve::Puff;
+            return p;
+        }
         let out = [a.cos() * 0.5, a.sin() * 0.5 + 0.2, -0.4 * self.rand(2)];
-        let vel = self.place.dir([out[0], out[1], out[2]]);
+        let vel = self.place.dir(out);
         Particle::new(
             pos,
             vel,
             0.6 + 0.4 * self.rand(3),
-            0.045,
+            0.05,
             lift(self.tint.rim, 0.3),
         )
         .glow()
@@ -354,66 +432,108 @@ impl Gateway {
         }
         let spin = self.spin();
         let r = RADIUS * ring;
-        // The rim: two counter-turning bands of cells, the outer one broken into dashes.
-        let n = ((TAU * r) / (CELL * 0.9)).ceil().max(12.0) as u32;
+        // Every count below comes from the full radius, never the growing one, so no cell pops in or out as the ring
+        // grows: the same cells only move. Nothing wobbles frame to frame; every motion is a smooth turn.
+        let n = ((TAU * RADIUS) / (CELL * 0.9)).ceil() as u32;
         let fill = if self.t < SNAP {
             smooth((self.t - JOIN) / (SNAP - JOIN)).max(0.25)
         } else {
             1.0
         };
+        let open = self.aperture();
+        // The rim: a solid band of two cells deep, an outer dashed band turning the other way, and large ember
+        // voxels orbiting just outside. All solid (opacity 1), so the world never shows through the frame.
         for i in 0..n {
             let share = i as f32 / n as f32;
             if share > fill {
                 continue;
             }
             let a = share * TAU + spin;
-            let wob = 1.0 + 0.03 * (a * 5.0 + self.t * 6.0).sin();
+            let (ca, sa) = (a.cos(), a.sin());
             let c = if i % 5 == 0 {
                 lift(self.tint.rim, 0.55)
             } else {
                 self.tint.rim
             };
+            shape.add(still(self.at(r * ca, r * sa), 0.11, c, 1.0));
             shape.add(still(
-                self.at(r * wob * a.cos(), r * wob * a.sin()),
+                self.near((r - 0.09) * ca, (r - 0.09) * sa, 0.012),
                 0.1,
-                c,
+                mix(self.tint.rim, [255, 250, 235], 0.15),
                 1.0,
             ));
             if i % 4 != 3 {
                 let b = share * TAU - spin * 1.4;
-                let r2 = r * 1.09;
+                let r2 = r + 0.13;
                 shape.add(still(
                     self.at(r2 * b.cos(), r2 * b.sin()),
-                    0.065,
+                    0.07,
                     lift(self.tint.rim, 0.3),
-                    0.85,
+                    1.0,
                 ));
             }
         }
-        // The swirl: rings of cells inward, each turned more the nearer the centre, from the rim colour to the heart.
-        let open = self.aperture();
+        const EMBERS: u32 = 18;
+        for i in 0..EMBERS {
+            let k = i as f32 / EMBERS as f32;
+            let a = k * TAU + spin * 0.6;
+            let rr = r + 0.28 + 0.06 * (k * 37.0).sin();
+            let size = 0.09 + 0.05 * ((i * 7 % 5) as f32 / 4.0);
+            shape.add(still(
+                self.at(rr * a.cos(), rr * a.sin()),
+                size * fill,
+                lift(self.tint.rim, 0.65),
+                1.0,
+            ));
+        }
         if open <= 0.0 {
             return;
         }
-        let inner = r * 0.96 * open;
-        let rings = (inner / CELL).floor() as u32;
+        // The swirl: fixed rings of solid cells (no see-through), each turned more the nearer the centre, from the
+        // rim colour to the heart, scaled by how open it is. Bright arms glow; the lanes between are lit, darker.
+        let full = RADIUS * 0.94;
+        let rings = (full / CELL).floor() as u32;
+        let scale = ring * open;
         for k in 1..=rings {
-            let rk = k as f32 * CELL;
-            let depth = 1.0 - rk / inner.max(0.01);
-            let count = ((TAU * rk) / CELL).ceil().max(6.0) as u32;
+            let rk0 = k as f32 * CELL;
+            let rk = rk0 * scale;
+            let depth = 1.0 - rk0 / full;
+            let count = ((TAU * rk0) / CELL).ceil().max(6.0) as u32;
             let twist = spin * (0.4 + 1.6 * depth) + depth * 4.0;
             for j in 0..count {
                 let a = j as f32 / count as f32 * TAU + twist;
-                // Spiral arms: a brighter band every third of a turn, darker lanes between them.
-                let arm = ((a * 3.0 - rk * 5.0).sin() * 0.5 + 0.5).powi(3);
+                let arm = ((a * 3.0 - rk0 * 5.0).sin() * 0.5 + 0.5).powi(3);
                 let c = mix(self.tint.rim, self.tint.heart, depth.powf(0.6));
-                let c = lift(c, arm * 0.4);
-                let alpha = (0.45 + 0.5 * arm) * open;
-                // The heart is lit, not light, so a dark sky beyond reads dark; the outer swirl and the arms shine.
-                let mut p = still(self.at(rk * a.cos(), rk * a.sin()), CELL * 1.05, c, alpha);
-                p.glow = depth < 0.45 || arm > 0.6;
+                let c = lift(c, arm * 0.45);
+                // Neighbouring cells overlap a hair to leave no gaps; a tiny step in depth per ring and per cell keeps
+                // their faces from fighting (a shimmer that read as jitter).
+                let lean = 0.004 * (k % 3) as f32 + 0.002 * (j % 2) as f32;
+                let mut p = still(
+                    self.near(rk * a.cos(), rk * a.sin(), lean),
+                    CELL * 1.04 * scale.max(0.3),
+                    c,
+                    1.0,
+                );
+                p.glow = depth < 0.4 || arm > 0.55;
                 shape.add(p);
             }
+        }
+        // Twinkling voxels over the swirl: a few bright cells that come and go on a smooth sine (no flicker).
+        const TWINKLES: u32 = 40;
+        for i in 0..TWINKLES {
+            let h = hash(0x7A1C, i, 0);
+            let rr = full * scale * (0.15 + 0.8 * hash(0x7A1C, i, 1));
+            let a = h * TAU + spin * (1.2 + hash(0x7A1C, i, 2));
+            let beat = (self.t * (1.5 + 2.0 * hash(0x7A1C, i, 3)) + h * TAU).sin() * 0.5 + 0.5;
+            if beat < 0.35 {
+                continue;
+            }
+            shape.add(still(
+                self.near(rr * a.cos(), rr * a.sin(), 0.08),
+                0.06 * beat,
+                lift(self.tint.heart, 0.75),
+                1.0,
+            ));
         }
     }
 
