@@ -1456,18 +1456,18 @@ const fn wall_def(w: usize) -> BlockDef {
 /// drawn as a flat fine-voxel sprite; Cherry Petals and Maple Leaf Litter come in four stages (more of them on the
 /// ground), and placing one on a carpet of its kind adds a stage (`carpets`). Moss carpet has one.
 pub const NATURE_DEFS: [BlockDef; 12] = [
-    BlockDef::cube("maple_leaf", [176, 52, 56], 0.6, Material::Leaf),
-    BlockDef::cube("cherry_leaf", [252, 180, 186], 0.6, Material::Leaf),
+    BlockDef::cube("maple_leaf", [210, 72, 54], 0.6, Material::Leaf),
+    BlockDef::cube("cherry_leaf", [252, 166, 184], 0.6, Material::Leaf),
     BlockDef::cube("moss_block", [96, 132, 70], 0.6, Material::Earth),
     plant("moss_carpet", [104, 140, 74]),
     plant("cherry_petals", [244, 176, 196]),
     plant("cherry_petals_2", [244, 176, 196]),
     plant("cherry_petals_3", [244, 176, 196]),
     plant("cherry_petals_4", [244, 176, 196]),
-    plant("maple_leaf_litter", [184, 58, 50]),
-    plant("maple_leaf_litter_2", [184, 58, 50]),
-    plant("maple_leaf_litter_3", [184, 58, 50]),
-    plant("maple_leaf_litter_4", [184, 58, 50]),
+    plant("maple_leaf_litter", [208, 74, 52]),
+    plant("maple_leaf_litter_2", [208, 74, 52]),
+    plant("maple_leaf_litter_3", [208, 74, 52]),
+    plant("maple_leaf_litter_4", [208, 74, 52]),
 ];
 
 /// One state of a bed: a model the body stands on (its box is `beds::HEIGHT` tall), coloured as its wool, quick to break.

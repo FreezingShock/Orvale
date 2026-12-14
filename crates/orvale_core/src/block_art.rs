@@ -201,7 +201,7 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "willow_log" => log([98, 96, 70], [62, 62, 52], [196, 178, 120]),
         "palm_log" => log([140, 112, 80], [96, 74, 60], [226, 190, 122]),
         // Cherry: dark plum bark (shade leans blue-purple, never black), pale rose heartwood on the cut ends.
-        "cherry_log" => log([100, 66, 84], [66, 44, 66], [226, 166, 158]),
+        "cherry_log" => log([122, 82, 100], [88, 60, 84], [226, 166, 158]),
         "spruce_plank" => {
             Art::same(P::Boards, [158, 124, 86], [104, 80, 58], [138, 106, 72]).seed(21)
         }

@@ -293,7 +293,12 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     // g.env.z is 1 with smooth lighting on, 0 for the flat look (the occlusion then drops out).
     let occ = mix(vec3<f32>(1.0), mix(AO_SHADE, vec3<f32>(1.0), in.ao), g.env.z);
     let sun_occ = mix(vec3<f32>(1.0), occ, 0.5);
-    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * occ;
+    var ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * occ;
+    // TERRANE_LEAF_WARM (bit 1 of g.env.w, on unless set to 0 or off): leaves take a warmer sky light at dusk and night, so pink and red canopies
+    // keep their hue under the blue-purple ambient. Foliage only.
+    let warm_on = f32((u32(g.env.w + 0.5) >> 1u) & 1u);
+    let warm_k = warm_on * leaf * max(low_light() * 0.8, night_amount() * 0.6);
+    ambient = ambient * mix(vec3<f32>(1.0), vec3<f32>(1.30, 0.92, 0.92), warm_k);
     // Smooth lighting only (g.env.z). Sky bounce: downward-facing sides catch sky light coming back up off the
     // ground, so they pick up the sky's blue-purple. Dusk: creases take a little warm light from the low sun.
     let smooth_on = g.env.z;
@@ -616,7 +621,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         // With TERRANE_LEAF_RAMP=1 (g.env.w) the texel grid changes by a dissolve across each band instead of
         // switching whole. Pixels in the band pick the finer or coarser grid by a per-pixel threshold.
         var tx = leaf_texels(dist);
-        if (g.env.w > 0.5) { tx = leaf_texels_ramped(dist, dither_t(in.clip)); }
+        if ((u32(g.env.w + 0.5) & 1u) == 1u) { tx = leaf_texels_ramped(dist, dither_t(in.clip)); }
         // Texel on the face's plane: round along the normal axis (the plane sits on a texel line), floor across.
         let axis = face / 2u;
         let t = in.world * tx;
