@@ -708,6 +708,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "far_view" => (Vec3::new(-52.0, ground + 140.0, -52.0), FRAC_PI_4, -0.25),
             // Close to the cairn, low, so the sun's shadows show on the plaza.
             "shadow_close" => (Vec3::new(-18.0, ground + 7.0, -18.0), FRAC_PI_4, -0.35),
+            // Old Growth Spruce (seed 7, a stand near x -176, z 360): from above the stand, then at the foot of the giants.
+            "old_growth" => (Vec3::new(-176.0, 130.0, 320.0), 1.5708, -0.45),
+            "old_growth_ground" => (Vec3::new(-176.0, 92.0, 352.0), 1.5708, -0.08),
             // Inland, looking east over the sea (seed 7): the near and far rings meet over the water.
             "ring_water" => (Vec3::new(150.0, 100.0, 96.0), 0.0, -0.25),
             // Seed 6947, over the lake at x -360, z 120: a lake at one level beside a flush rim, and overlapping water

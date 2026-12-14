@@ -126,6 +126,7 @@ pub fn grass_color(biome: Biome) -> [u8; 3] {
         Biome::Autumn | Biome::Steppe => OLIVE_GRASS,
         Biome::MapleSpruce => MAPLE_SPRUCE_GRASS,
         Biome::Cherry => CHERRY_GRASS,
+        Biome::OldGrowth => OLD_GROWTH_GRASS,
         _ => COLORS[grass_for(biome) as usize],
     }
 }
@@ -135,6 +136,8 @@ pub fn grass_color(biome: Biome) -> [u8; 3] {
 pub const MAPLE_SPRUCE_GRASS: [u8; 3] = [124, 106, 71];
 /// The cherry grove's grass: a pale fresh spring green, lighter than the meadow.
 pub const CHERRY_GRASS: [u8; 3] = [138, 194, 104];
+/// The old-growth spruce wood's grass: a deep, cool, mossy green, darker than the pine forest's.
+pub const OLD_GROWTH_GRASS: [u8; 3] = [54, 104, 76];
 
 /// The desert's grass colour: dry straw (the old desert ground colour).
 pub const DRY_GRASS: [u8; 3] = [214, 182, 98];
@@ -161,6 +164,7 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Steppe => Block::Grass,
         Biome::MapleSpruce => Block::ForestGrass,
         Biome::Cherry => Block::Grass,
+        Biome::OldGrowth => Block::PineGrass,
     }
 }
 
@@ -184,6 +188,8 @@ pub enum Biome {
     MapleSpruce,
     /// Rolling upland groves of blossom trees on pale spring grass, where meadow meets forest.
     Cherry,
+    /// Patches inside the pine forest of giant 2x2 spruces over mossy ground, ferns and mushrooms.
+    OldGrowth,
 }
 
 /// Raw land height before landmarks touch it. Continents, climate-shaped hills, ridged mountains and the rare
@@ -225,6 +231,23 @@ pub fn cherry_here(
 
 /// Patch field value above which a column is grove (with the climate fit added). Lower it for more groves.
 const CHERRY_PATCH_AT: f32 = 0.545;
+
+/// Where the old-growth patch field turns the pine forest into old growth (about a fifth of the pine forest).
+const OLD_GROWTH_AT: f32 = 0.56;
+
+/// The old-growth patch field at a point: a slow noise, so the stands are a few hundred blocks across.
+fn old_growth_field(seed: u64, x: f32, z: f32) -> f32 {
+    fbm(seed ^ salt::OLD_GROWTH, x * 0.0030, z * 0.0030, 3)
+}
+
+/// How much of the pine forest's ground at a point is old growth, 0 to 1 (a soft edge for the grass colour).
+fn old_growth_weight(seed: u64, x: f32, z: f32) -> f32 {
+    smoothstep(
+        OLD_GROWTH_AT - 0.05,
+        OLD_GROWTH_AT + 0.01,
+        old_growth_field(seed, x, z),
+    )
+}
 
 /// How well a climate suits blossom: 1 at the window's heart, 0 at its edge.
 fn cherry_fit(temp: f32, moist: f32) -> f32 {
@@ -1643,7 +1666,11 @@ impl Terrain {
             // the belt widens and narrows instead of running as a stripe.
             let warp = 0.03 * (fbm(seed ^ salt::MAPLE_BELT, xf * 0.004, zf * 0.004, 2) - 0.5) * 2.0;
             if temp < 0.37 + warp {
-                Biome::PineForest
+                if old_growth_field(seed, xf, zf) > OLD_GROWTH_AT {
+                    Biome::OldGrowth
+                } else {
+                    Biome::PineForest
+                }
             } else if temp < 0.46 + warp {
                 Biome::MapleSpruce
             } else if autumn {
@@ -1694,6 +1721,7 @@ impl Terrain {
                     | Biome::Steppe
                     | Biome::MapleSpruce
                     | Biome::Cherry
+                    | Biome::OldGrowth
             )
         {
             // The path breaking up into coarse dirt reads as a wide brown band under green woods and meadow, so
@@ -1811,6 +1839,8 @@ impl Terrain {
                     Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
                     // Tall and close, with glades: the giant spruces need the room the glades leave.
                     Biome::MapleSpruce => (0.62 + 0.30 * wood()) * rim * glade(),
+                    // Giants stand far apart: a lower stand, no glades, so the 2x2 trunks have room.
+                    Biome::OldGrowth => (0.52 + 0.14 * wood()) * rim,
                     // Groves, not woods: blossom trees stand apart over open grass, thicker in the patch's heart.
                     Biome::Cherry => 0.46 + 0.26 * grove() + 0.14 * copse(),
                     Biome::Meadow => {
@@ -1920,7 +1950,11 @@ impl Terrain {
                 && matches!(top, Block::Grass | Block::ForestGrass | Block::PineGrass)
                 && matches!(
                     biome,
-                    Biome::Forest | Biome::Autumn | Biome::PineForest | Biome::MapleSpruce
+                    Biome::Forest
+                        | Biome::Autumn
+                        | Biome::PineForest
+                        | Biome::MapleSpruce
+                        | Biome::OldGrowth
                 )
                 && tree_density >= 0.5
                 // Only ground that can grow the trees: `gen` plants none within 2 blocks of the water's level, so a
@@ -1967,11 +2001,13 @@ impl Terrain {
         let pine = 1.0 - smoothstep(0.34, 0.40, temp - warp);
         let maple = (1.0 - pine) * (1.0 - smoothstep(0.43, 0.49, temp - warp));
         let aut = smoothstep(0.58, 0.68, autumn_f);
+        let og = old_growth_weight(seed, xf, zf);
         let broad = 1.0 - pine - maple;
         let autumn_w = wet * broad * aut;
         let weights = [
             (Biome::Meadow, 1.0 - wet),
-            (Biome::PineForest, wet * pine),
+            (Biome::PineForest, wet * pine * (1.0 - og)),
+            (Biome::OldGrowth, wet * pine * og),
             (Biome::MapleSpruce, wet * maple),
             (Biome::Autumn, autumn_w),
             (Biome::Forest, wet * broad * (1.0 - aut)),

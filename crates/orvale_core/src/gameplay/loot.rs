@@ -384,7 +384,11 @@ mod tests {
         let sum = |f: f32| -> u32 { (0..2000).map(|x| fortune_drops(f, [x, 3, 5])).sum() };
         assert_eq!(sum(100.0), 2000);
         assert_eq!(sum(200.0), 4000);
-        assert!((2900..3100).contains(&sum(150.0)), "150 gave {}", sum(150.0));
+        assert!(
+            (2900..3100).contains(&sum(150.0)),
+            "150 gave {}",
+            sum(150.0)
+        );
         assert_eq!(fortune_extra(stone, [1, 2, 3], 200.0), 1);
         assert_eq!(fortune_extra(Block::Stone as BlockId, [1, 2, 3], 100.0), 0);
         assert_eq!(fortune_extra(Block::Plank as BlockId, [1, 2, 3], 500.0), 0);

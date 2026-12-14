@@ -892,21 +892,30 @@ fn water_ramp(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32) -> u
 
 /// `water_ramp`, with `deep` letting corners beside a generated fall slope into its pool. The fall-foot search reads
 /// the deep word: a step is still a fall (spray, mist) though its surface no longer slopes (PC, seed 904, 14 Dec).
-fn water_ramp_with(p: &[BlockId], xp: usize, yp: usize, zp: usize, own_top: f32, deep: bool) -> u32 {
+fn water_ramp_with(
+    p: &[BlockId],
+    xp: usize,
+    yp: usize,
+    zp: usize,
+    own_top: f32,
+    deep: bool,
+) -> u32 {
     let mut word = 0u32;
     for c in 0..4usize {
         let (dx, dz) = (c & 1, c >> 1);
         let mut low = f32::MAX;
         // Whether a generated fall drops past this corner: a flowing cell standing on water in one of its columns
         // (`gen::add_falls`). A deep step with no fall (a river mouth onto the sea) still ramps.
-        let fall_here = [(0usize, 0usize), (1, 0), (0, 1), (1, 1)].iter().any(|&(ax, az)| {
-            let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);
-            (0..=1).any(|k| {
-                yp >= k + 1
-                    && crate::block::is_flow(p[pidx(px, yp - k, pz)])
-                    && is_water(p[pidx(px, yp - k - 1, pz)])
-            })
-        });
+        let fall_here = [(0usize, 0usize), (1, 0), (0, 1), (1, 1)]
+            .iter()
+            .any(|&(ax, az)| {
+                let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);
+                (0..=1).any(|k| {
+                    yp >= k + 1
+                        && crate::block::is_flow(p[pidx(px, yp - k, pz)])
+                        && is_water(p[pidx(px, yp - k - 1, pz)])
+                })
+            });
         for (ax, az) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             // The columns around grid corner (xp - 1 + dx + 1, zp - 1 + dz + 1) in padded cells.
             let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);

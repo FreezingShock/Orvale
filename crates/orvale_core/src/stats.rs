@@ -797,7 +797,9 @@ pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
         Stat::Reach => White,
         Stat::CritChance | Stat::CritDamage => Blue,
         Stat::AttackSpeed => Yellow,
-        Stat::MiningSpeed | Stat::MiningFortune | Stat::FarmingFortune | Stat::ForagingFortune => Gold,
+        Stat::MiningSpeed | Stat::MiningFortune | Stat::FarmingFortune | Stat::ForagingFortune => {
+            Gold
+        }
         Stat::ChopPower | Stat::BreakingPower => DarkGreen,
         Stat::FishingSpeed => Aqua,
         Stat::TreasureChance => Gold,
