@@ -3,9 +3,9 @@
 //! cells left to right, top to bottom. A small software renderer: the real `fine::mesh` faces, one fixed
 //! oblique view, flat face shading toward the blue-purple shade. Not the game's renderer, so judge shapes and
 //! colours, not lighting.
-use orvale_core::sprites::all;
+use orvale_core::sprites::{all, side_of};
 use std::{fs, path::PathBuf};
-use terrane_core::fine::{coarse, mesh_greedy, Vert};
+use terrane_core::fine::{coarse, mesh_greedy_box, Vert};
 use terrane_core::png;
 
 const CELL: usize = 150;
@@ -30,9 +30,13 @@ fn main() -> std::io::Result<()> {
         }
         for (i, s) in sprites.iter().enumerate() {
             let verts = if half {
-                mesh_greedy(&coarse(&s.voxels), s.grid.div_ceil(2))
+                mesh_greedy_box(
+                    &coarse(&s.voxels),
+                    side_of(s.name, s.grid).div_ceil(2),
+                    s.grid.div_ceil(2),
+                )
             } else {
-                mesh_greedy(&s.voxels, s.grid)
+                mesh_greedy_box(&s.voxels, side_of(s.name, s.grid), s.grid)
             };
             render(&mut img, w, (i % COLS) * CELL, (i / COLS) * CELL, &verts);
         }
@@ -46,8 +50,13 @@ fn main() -> std::io::Result<()> {
     let names: Vec<_> = sprites
         .iter()
         .map(|s| {
-            let full = mesh_greedy(&s.voxels, s.grid).len();
-            let half = mesh_greedy(&coarse(&s.voxels), s.grid.div_ceil(2)).len();
+            let full = mesh_greedy_box(&s.voxels, side_of(s.name, s.grid), s.grid).len();
+            let half = mesh_greedy_box(
+                &coarse(&s.voxels),
+                side_of(s.name, s.grid).div_ceil(2),
+                s.grid.div_ceil(2),
+            )
+            .len();
             format!("{:?} {} full={full} half={half}", s.kind, s.name)
         })
         .collect();

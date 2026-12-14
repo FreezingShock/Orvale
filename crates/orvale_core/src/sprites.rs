@@ -207,7 +207,12 @@ fn tufts(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3]) -> Vec<Voxel> {
 
 /// `tufts` with only `keep` of the nine clumps and no lone blades: a sparse plant for clump edges.
 fn tufts_n(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3], keep: u32) -> Vec<Voxel> {
-    let mut c = Canvas::new();
+    tufts_in(Canvas::new(), seed, h0, h1, cols, keep)
+}
+
+/// The tufts on a given canvas: a 10 x 10 face drawn up a canvas that may be taller (`TALL_SIDE` for the double-tall
+/// plants, which stand two blocks high in one piece, so there is no seam between a lower and an upper half).
+fn tufts_in(mut c: Canvas, seed: u32, h0: i32, h1: i32, cols: [Rgb; 3], keep: u32) -> Vec<Voxel> {
     for gz in 0..3i32 {
         for gx in 0..3i32 {
             let r = hash(seed * 7 + gx as u32, seed * 13 + gz as u32 + 3);
@@ -258,6 +263,93 @@ fn tufts_n(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3], keep: u32) -> Vec<Voxel>
 
 fn grass_tall() -> Vec<Voxel> {
     tufts(1, 5, 9, [LEAF_D, LEAF, LEAF_L])
+}
+
+/// Cells on each side of the box a double-tall plant lives in: ten across (one block) and twenty up (two blocks), in
+/// a cube of 20 because a prop box is a cube (`fine::Library::add_box`). Only x and z up to 9 are used.
+pub const TALL_SIDE: u8 = 20;
+
+/// The double-tall sprites: the grass and the fern that stand two blocks high.
+pub const DOUBLE_TALL: [&str; 2] = ["grass_double", "fern_double"];
+
+/// The side of the cube a sprite's voxels live in: `TALL_SIDE` for a double-tall plant, its grid for everything else.
+pub fn side_of(name: &str, grid: u8) -> u8 {
+    if DOUBLE_TALL.contains(&name) {
+        TALL_SIDE
+    } else {
+        grid
+    }
+}
+
+/// Tall grass twice as high: the same blades, bands and colours as `grass_tall`, drawn up two blocks as one piece,
+/// so it reads as the same grass, just taller, and has no seam.
+fn grass_double() -> Vec<Voxel> {
+    tufts_in(
+        Canvas::with_grid(TALL_SIDE as i32),
+        4,
+        12,
+        19,
+        [LEAF_D, LEAF, LEAF_L],
+        9,
+    )
+}
+
+/// A fern two blocks high: fronds spring from one crown at the foot and arch outward, the tallest nearest the middle and
+/// the longest reaching low and wide, each with leaflets down both sides, in the plain fern's three greens. A frond
+/// climbs to its height H as it reaches out `d = R t^1.3` (t from 0 to 1), a steady lean that bows over toward the tip.
+fn fern_double() -> Vec<Voxel> {
+    let (dark, mid, light) = (LEAF_D, LEAF, LEAF_L);
+    let mut c = Canvas::with_grid(TALL_SIDE as i32);
+    c.column(4, 4, 0, 2, dark);
+    c.column(5, 5, 0, 1, dark);
+    let dirs: [(i32, i32); 8] = [
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+    ];
+    // (height, reach, which of the eight directions) for each rank of fronds, from the outer low ones to the centre.
+    let ranks: [(f32, f32, usize); 3] = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
+    for (rank, &(h, reach, count)) in ranks.iter().enumerate() {
+        for (n, &(dx, dz)) in dirs.iter().take(count).enumerate() {
+            // The middle rank takes the diagonals, so its fronds sit between the outer straight ones.
+            let (dx, dz) = if rank == 1 { dirs[4 + n] } else { (dx, dz) };
+            let _ = n;
+            let diag = dx != 0 && dz != 0;
+            let r = if diag { reach * 0.72 } else { reach };
+            let steps = (h * 2.0) as i32;
+            for k in 0..=steps {
+                let t = k as f32 / steps as f32;
+                let y = (h * t * (1.0 - 0.3 * t) / 0.7).round().min(h) as i32;
+                let d = r * t.powf(1.3);
+                let x = (4.0 + dx as f32 * d).round() as i32;
+                let z = (4.0 + dz as f32 * d).round() as i32;
+                let col = if t < 0.3 {
+                    mix(dark, mid, t / 0.3)
+                } else {
+                    mix(mid, light, (t - 0.3) / 0.7)
+                };
+                c.set(x.clamp(0, 9), y.clamp(0, 19), z.clamp(0, 9), col);
+                // Leaflets either side of the rib, on the upper two thirds of the outer and middle fronds.
+                if rank < 2 && (0.3..0.95).contains(&t) && k % 2 == 0 {
+                    let (px, pz) = if diag { (dx, -dz) } else { (-dz, dx) };
+                    for sgn in [-1, 1] {
+                        c.set(
+                            (x + px * sgn).clamp(0, 9),
+                            (y - 1).clamp(0, 19),
+                            (z + pz * sgn).clamp(0, 9),
+                            mid,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    c.flat()
 }
 
 fn grass_tall_sparse() -> Vec<Voxel> {
@@ -1532,6 +1624,8 @@ pub fn all() -> Vec<Sprite> {
         s("wheat_grow_6", Grass, wheat_growing(6)),
         s("fern", Grass, fern()),
         s("bracken", Grass, bracken()),
+        s("grass_double", Grass, grass_double()),
+        s("fern_double", Grass, fern_double()),
         s("reeds", Grass, reeds()),
         s("daisy_white", Flower, daisy(WHITE)),
         s("daisy_pink", Flower, daisy(PINK)),
@@ -1708,7 +1802,12 @@ pub fn build_library() -> (Library, Vec<(&'static str, u32)>) {
     let mut lib = Library::new();
     let ids = all()
         .into_iter()
-        .map(|s| (s.name, lib.add(&s.voxels, s.grid)))
+        .map(|s| {
+            (
+                s.name,
+                lib.add_box(&s.voxels, side_of(s.name, s.grid), s.grid),
+            )
+        })
         .collect();
     (lib, ids)
 }
@@ -1783,6 +1882,10 @@ fn sway_of(name: &str) -> f32 {
         "wheat_sprout" | "wheat_seedling" | "wheat_shoot" | "wheat_stalk" | "wheat_joint"
         | "wheat_boot" | "wheat_flower" => 1.0,
         "grass_short" | "grass_short_sparse" | "fern" | "bracken" => 0.55,
+        // Twice the height, and the lean grows with the square of it (fine.wgsl), so less sway keeps the tip at about
+        // twice the reach of a block-high plant rather than four times.
+        "grass_double" => 0.5,
+        "fern_double" => 0.35,
         "daisy_white" | "daisy_pink" | "aster" | "poppy_red" | "poppy_orange" | "heather"
         | "marigold" | "sunflower" | "bluebell" => 0.8,
         _ => 0.0,
@@ -1808,7 +1911,7 @@ pub fn world_seasonal() -> Vec<bool> {
 pub fn world_library() -> Library {
     let mut lib = Library::new();
     for e in world_entries() {
-        lib.add(&e.voxels, e.grid);
+        lib.add_box(&e.voxels, side_of(e.name, e.grid), e.grid);
     }
     // The seabed's pool follows the sprites, so its ids come after every sprite id (`sea_props::first_id`).
     for f in crate::sea_props::forms() {
@@ -1820,7 +1923,7 @@ pub fn world_library() -> Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use terrane_core::fine::{coarse, mesh_greedy};
+    use terrane_core::fine::{coarse, mesh_greedy_box};
 
     #[test]
     fn templates_fit_and_are_nonempty() {
@@ -1828,7 +1931,7 @@ mod tests {
             assert!(!s.voxels.is_empty(), "{} is empty", s.name);
             for v in &s.voxels {
                 assert!(
-                    v.x < s.grid && v.y < s.grid && v.z < s.grid,
+                    v.x < s.grid && v.z < s.grid && v.y < side_of(s.name, s.grid),
                     "{} outside grid",
                     s.name
                 );
@@ -1851,15 +1954,17 @@ mod tests {
         let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
-            275 + 16 + 9 + 9 + 135 + 2 + 2 + 1 + 16 + beds + trapdoors + signs + banners
+            277 + 16 + 9 + 9 + 135 + 2 + 2 + 1 + 16 + beds + trapdoors + signs + banners
         );
     }
 
     #[test]
     fn vertex_budget_full_and_half() {
         for s in all() {
-            let full = mesh_greedy(&s.voxels, s.grid).len();
-            let half = mesh_greedy(&coarse(&s.voxels), s.grid.div_ceil(2)).len();
+            let side = side_of(s.name, s.grid);
+            let full = mesh_greedy_box(&s.voxels, side, s.grid).len();
+            let half =
+                mesh_greedy_box(&coarse(&s.voxels), side.div_ceil(2), s.grid.div_ceil(2)).len();
             assert!(full > 0 && full < 6000, "{} full {full}", s.name);
             assert!(
                 half > 0 && half <= full,

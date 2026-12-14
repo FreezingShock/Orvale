@@ -29,6 +29,7 @@ const S_FILL: u64 = 0x0F1A_7009;
 const S_KIND: u64 = 0x0F1A_700A;
 const S_OWN_KIND: u64 = 0x0F1A_700B;
 const S_STEP: u64 = 0x0F1A_700C;
+const S_DOUBLE: u64 = 0x0F1A_7016;
 /// Salts for a placed grass cell (the variant, sparse form, step and jitter), apart from the generated ones above.
 const S_GRASS_PICK: u64 = 0x0F1A_7010;
 const S_GRASS_SPARSE: u64 = 0x0F1A_7011;
@@ -56,12 +57,14 @@ const LUSH_END: f32 = 220.0;
 const CLUMP: f32 = 6.0;
 
 /// Sprites drawn in their biome's ground colour.
-pub const TINTED: [&str; 5] = [
+pub const TINTED: [&str; 7] = [
     "grass_tall",
     "grass_short",
     "grass_tall_sparse",
     "grass_short_sparse",
     "fern",
+    "grass_double",
+    "fern_double",
 ];
 
 /// Every biome that can have ground plants, to build the tinted sprite set.
@@ -149,6 +152,9 @@ struct Rules {
     /// Chance of a flower, inside flower patches.
     flowers: f32,
     flower_mix: Mix,
+    /// Share of the dense tall grass and ferns of a patch that grow double-tall (two blocks high), 0 to 1. This is
+    /// the one dial for how tall the biome's plants stand: the biome's own thread tunes it (see `doubled`).
+    tall: f32,
 }
 
 fn rules(biome: Biome) -> Option<Rules> {
@@ -176,6 +182,7 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("yarrow", 8),
                 ("lavender", 8),
             ],
+            tall: 0.22,
         },
         Biome::Forest => Rules {
             density: 0.9,
@@ -198,6 +205,7 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("cornflower", 15),
                 ("bluebell", 30),
             ],
+            tall: 0.25,
         },
         Biome::Autumn => Rules {
             density: 0.9,
@@ -221,6 +229,7 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("heather", 15),
                 ("yarrow", 20),
             ],
+            tall: 0.12,
         },
         // Fern and bracken under the spruce, red leaf litter round the maples, berry-red mushrooms.
         Biome::MapleSpruce => Rules {
@@ -241,6 +250,7 @@ fn rules(biome: Biome) -> Option<Rules> {
             ],
             flowers: 0.06,
             flower_mix: &[("foxglove", 50), ("aster", 50)],
+            tall: 0.30,
         },
         // Soft short grass, drifts of fallen blossom, and pink and white flowers between the trees.
         Biome::Cherry => Rules {
@@ -263,6 +273,7 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("lavender", 15),
                 ("heather", 15),
             ],
+            tall: 0.15,
         },
         Biome::PineForest => Rules {
             density: 0.8,
@@ -279,6 +290,7 @@ fn rules(biome: Biome) -> Option<Rules> {
             ],
             flowers: 0.0,
             flower_mix: &[],
+            tall: 0.35,
         },
         Biome::Highland => Rules {
             density: 0.7,
@@ -299,6 +311,7 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("lavender", 15),
                 ("yarrow", 15),
             ],
+            tall: 0.06,
         },
         Biome::Marsh => Rules {
             density: 1.0,
@@ -314,6 +327,7 @@ fn rules(biome: Biome) -> Option<Rules> {
             ],
             flowers: 0.15,
             flower_mix: &[("buttercup", 60), ("yarrow", 25), ("bluebell", 15)],
+            tall: 0.3,
         },
         Biome::Steppe => Rules {
             density: 0.9,
@@ -336,6 +350,7 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("cornflower", 15),
                 ("yarrow", 15),
             ],
+            tall: 0.12,
         },
         // Mostly bare: a scatter of dry tufts so the ground is not dead.
         Biome::Desert => Rules {
@@ -347,6 +362,7 @@ fn rules(biome: Biome) -> Option<Rules> {
             mix: &[("grass_dry", 100)],
             flowers: 0.0,
             flower_mix: &[],
+            tall: 0.0,
         },
         Biome::Snow => Rules {
             density: 0.3,
@@ -359,6 +375,7 @@ fn rules(biome: Biome) -> Option<Rules> {
             mix: &[("grass_tall", 58), ("grass_short", 42)],
             flowers: 0.0,
             flower_mix: &[],
+            tall: 0.0,
         },
         Biome::Beach => Rules {
             density: 0.3,
@@ -369,6 +386,7 @@ fn rules(biome: Biome) -> Option<Rules> {
             mix: &[("grass_dry", 100)],
             flowers: 0.0,
             flower_mix: &[],
+            tall: 0.0,
         },
         Biome::Ocean => return None,
     })
@@ -410,6 +428,20 @@ fn sparse(name: &'static str) -> &'static str {
     match name {
         "grass_tall" => "grass_tall_sparse",
         "grass_short" => "grass_short_sparse",
+        n => n,
+    }
+}
+
+/// The double-tall form of a dense grass or fern, if it has one: the same plant two blocks high.
+/// `TERRANE_TALL_PLANTS=off` keeps every plant one block high, to compare the GPU cost of the double-tall ones.
+fn doubled(name: &'static str) -> &'static str {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("TERRANE_TALL_PLANTS").as_deref() != Ok("off")) {
+        return name;
+    }
+    match name {
+        "grass_tall" => "grass_double",
+        "fern" => "fern_double",
         n => n,
     }
 }
@@ -517,6 +549,12 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
         } else {
             name
         };
+    // Some dense tall grass and ferns stand two blocks high. A hash of the cell, so it is load-order independent.
+    let name = if !flower && rand(seed ^ S_DOUBLE, x, z) < rules.tall {
+        doubled(name)
+    } else {
+        name
+    };
     let tinted = TINTED.contains(&name);
     let step = if tinted {
         (hash(seed ^ S_STEP, ci, cj) % 3) as u8
@@ -655,6 +693,22 @@ mod tests {
             }
         }
         m
+    }
+
+    #[test]
+    fn double_tall_plants_grow_where_the_rules_allow_and_are_tinted() {
+        for name in crate::sprites::DOUBLE_TALL {
+            assert!(TINTED.contains(&name), "{name} is not tinted");
+        }
+        // Pine forest has the most ferns and the highest tall share: both double-tall forms turn up there.
+        let m = counts(Biome::PineForest);
+        assert!(m.get("fern_double").copied().unwrap_or(0) > 0, "{m:?}");
+        assert!(m.get("grass_double").copied().unwrap_or(0) > 0, "{m:?}");
+        // Nowhere that is meant to stay low or bare grows them.
+        for b in [Biome::Desert, Biome::Snow, Biome::Beach] {
+            let m = counts(b);
+            assert!(!m.keys().any(|k| k.ends_with("_double")), "{b:?} {m:?}");
+        }
     }
 
     #[test]
