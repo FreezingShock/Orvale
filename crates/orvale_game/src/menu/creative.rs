@@ -40,14 +40,15 @@ const TRASH_RED: [u8; 3] = [0xD9, 0x5F, 0x4F];
 /// How far a new tab's grid rises in, in points, as it fades in.
 const TURN_RISE: f32 = 14.0;
 
-/// The tab order: All first (the id-ordered list), then the seven categories.
-const TABS: [Option<Category>; 8] = [
+/// The tab order: All first (the id-ordered list), then the eight categories.
+const TABS: [Option<Category>; 9] = [
     None,
     Some(Category::Blocks),
     Some(Category::Decor),
     Some(Category::Tools),
     Some(Category::Armor),
     Some(Category::Equipment),
+    Some(Category::Creatures),
     Some(Category::Food),
     Some(Category::Materials),
 ];
@@ -66,6 +67,7 @@ fn tab_code(tab: Option<Category>) -> &'static str {
         Some(Category::Tools) => "E053",
         Some(Category::Armor) => "E033",
         Some(Category::Equipment) => "E036",
+        Some(Category::Creatures) => "E071",
         Some(Category::Food) => "E04F",
         Some(Category::Materials) => "E04E",
     }
@@ -81,6 +83,7 @@ fn tab_glyph_rgb(tab: Option<Category>) -> [u8; 3] {
         Some(Category::Tools) => Chat::Gold,
         Some(Category::Armor) => Chat::Blue,
         Some(Category::Equipment) => Chat::LightPurple,
+        Some(Category::Creatures) => Chat::Gold,
         Some(Category::Food) => Chat::Red,
         Some(Category::Materials) => Chat::Aqua,
     }
@@ -100,6 +103,7 @@ fn tab_blurb(tab: Option<Category>) -> &'static str {
         Some(Category::Tools) => "Swords, bows, arrows, digging tools and buckets.",
         Some(Category::Armor) => "Helmets, chestplates, leggings and boots.",
         Some(Category::Equipment) => "Necklaces, cloaks, belts, gloves, talismans, companions and books.",
+        Some(Category::Creatures) => "Spawn eggs: right-click a block to put the creature there.",
         Some(Category::Food) => "Crops, meat and fish.",
         Some(Category::Materials) => "Ingots, gems, dyes and drops for crafting.",
     }
@@ -114,6 +118,7 @@ fn tab_colour(tab: Option<Category>) -> [u8; 3] {
         Some(Category::Tools) => theme::STONE,
         Some(Category::Armor) => theme::SLATE,
         Some(Category::Equipment) => theme::STROKE,
+        Some(Category::Creatures) => theme::GLOW,
         Some(Category::Food) => theme::EMBER_SOFT,
         Some(Category::Materials) => theme::EMBER,
     }

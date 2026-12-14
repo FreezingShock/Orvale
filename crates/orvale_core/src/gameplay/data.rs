@@ -293,6 +293,36 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Mineral,
     },
     MaterialDef {
+        key: "orvale:sheep_spawn_egg",
+        name: "Sheep Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:zombie_spawn_egg",
+        name: "Zombie Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:skeleton_spawn_egg",
+        name: "Skeleton Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:hare_spawn_egg",
+        name: "Hare Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:deer_spawn_egg",
+        name: "Deer Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:fox_spawn_egg",
+        name: "Fox Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
         key: "orvale:fox_tail",
         name: "Fox Tail",
         family: Family::Wool,

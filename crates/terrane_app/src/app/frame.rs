@@ -3723,6 +3723,36 @@ impl App {
         }
     }
 
+    /// A right-click with a spawn egg in hand, on a block: puts that creature on top of the block. The creature's
+    /// level comes from the distance to the spawn, as for any other. Creative only, so the egg is not used up.
+    /// Returns true when the click was used.
+    pub(super) fn egg_use(&mut self) -> bool {
+        use orvale_core::creatures::{egg, Fleece};
+        let Some(kind) = self.held_material().and_then(egg::kind_of) else {
+            return false;
+        };
+        if !self.mode.mode().can_interact() {
+            return false;
+        }
+        let Some(cell) = self.aimed.map(|a| a.block) else {
+            return false;
+        };
+        if !creatures_enabled() {
+            return true;
+        }
+        if self.creatures.seed != self.seed {
+            self.creatures = orvale_core::creatures::Creatures::new(self.seed);
+        }
+        let spot = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32 + 1.0, cell[2] as f32 + 0.5);
+        let n = (cell[0].wrapping_mul(31) ^ cell[2].wrapping_mul(17) ^ cell[1]).unsigned_abs() as usize;
+        let fleece = Fleece::ALL[n % Fleece::ALL.len()];
+        if self.creatures.summon(kind, spot.to_array(), fleece).is_some() {
+            self.character.hand.strike();
+            self.player.act_strike = true;
+        }
+        true
+    }
+
     /// A right-click on the creature under the crosshair. Shears on a sheep with its fleece shear it. Returns true
     /// when the click was used.
     pub(super) fn creature_use(&mut self) -> bool {

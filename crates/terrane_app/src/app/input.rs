@@ -592,6 +592,10 @@ impl App {
         if self.button_click() {
             return;
         }
+        // A spawn egg on a block puts its creature there.
+        if self.egg_use() {
+            return;
+        }
         // Shears on a sheep under the crosshair shear it.
         if self.creature_use() {
             return;

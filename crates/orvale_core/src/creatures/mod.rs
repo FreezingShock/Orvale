@@ -25,6 +25,7 @@
 pub mod arrow;
 pub mod damage;
 pub mod drops;
+pub mod egg;
 pub mod fx;
 mod hostile;
 pub mod humanoid;
