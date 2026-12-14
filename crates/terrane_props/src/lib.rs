@@ -359,6 +359,7 @@ impl PropLayer {
         pass.set_vertex_buffer(0, self.verts.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         let spans = self.plan.spans();
+        let (mut insts, mut tris) = (0u64, 0u64);
         for (planned, far) in self.plan.visible(cam, lod) {
             let Some(chunk) = self.chunks.get(&planned.key) else {
                 continue;
@@ -380,6 +381,8 @@ impl PropLayer {
                 if s.index_count == 0 {
                     continue;
                 }
+                tris += u64::from(s.index_count / 3) * u64::from(run.count);
+                insts += u64::from(run.count);
                 pass.draw_indexed(
                     s.first_index..s.first_index + s.index_count,
                     s.base_vertex,
@@ -387,6 +390,20 @@ impl PropLayer {
                 );
             }
         }
+        report_draw(insts, tris);
+    }
+}
+
+/// `TERRANE_PROP_STATS=1` prints, about once a second, the prop instances and triangles one frame submitted, so an A/B
+/// of a plant switch can be read in counts and not only in milliseconds (the F3 triangle counter leaves props out).
+fn report_draw(insts: u64, tris: u64) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if !*ON.get_or_init(|| std::env::var("TERRANE_PROP_STATS").is_ok_and(|v| v != "0")) {
+        return;
+    }
+    if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 60 == 0 {
+        eprintln!("prop stats: {insts} instances, {tris} triangles");
     }
 }
 
