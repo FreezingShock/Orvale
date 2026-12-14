@@ -520,7 +520,10 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         // The light from the bed travels down and back up: the water takes red first, then green.
         // Very shallow clear water never shows less than SHALLOW_TINT blocks of water body, so a thin sheet over a
         // pale bank reads as water, not a grey-white pane (Nate's pick, 14 Dec). TERRANE_WATER_SHALLOW_TINT=off: 0.
-        var trans = exp(-WATER_ABSORB * max(thick + deep, SHALLOW_TINT));
+        // A sloped top (a ramp down to a fall) sits over a steep bank: what shows through is the pale bank wall, which
+        // read as a grey pane on the GPU (PC, 14 Dec). Ramps take a thicker floor of body colour, flat water the plain one.
+        let ramp_k = smoothstep(0.03, 0.12, 1.0 - abs(geo_n.y));
+        var trans = exp(-WATER_ABSORB * max(thick + deep, SHALLOW_TINT * mix(1.0, 3.0, ramp_k)));
         var deep_b = deep;
         if (placed) {
             // Poured water is a body of its own, however thin its sheet: it never shows less than about three blocks and a
