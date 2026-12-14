@@ -240,6 +240,7 @@ fn every_species_grows_within_its_reach_and_is_stable() {
     let wood = [B::Trunk as BlockId, B::Birch as BlockId];
     for (n, &species) in SPECIES.iter().enumerate() {
         let t = Tree {
+            leaf_of: None,
             species,
             x: 100 + n as i32,
             base: 50,

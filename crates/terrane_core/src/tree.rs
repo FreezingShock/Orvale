@@ -290,6 +290,9 @@ pub struct Tree {
     pub snowy: bool,
     /// Seed of this tree's own random sequence.
     pub seed: u64,
+    /// For a bush or sapling standing where a full tree was swapped out: the species whose leaves it wears, so a
+    /// small birch has birch leaves. `None` takes the leaves of the tree's own species.
+    pub leaf_of: Option<Species>,
 }
 
 /// A deterministic sequence of rolls for one tree. Each roll is in 0..1.
@@ -343,13 +346,20 @@ fn wood_axis(cells: &[(i32, i32, i32)], (x, y, z): (i32, i32, i32)) -> Axis {
     }
 }
 
+impl Tree {
+    /// The species whose leaf blocks this tree wears.
+    pub fn leaf_species(&self) -> Species {
+        self.leaf_of.unwrap_or(self.species)
+    }
+}
+
 /// `grow`, with each wood cell's way of lying too (`block::Axis`). Leaves are `Axis::Y`. The same cells, in the same
 /// order, as `grow`: only the extra argument is new.
 pub fn grow_axes(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B, Axis)) {
     let mut r = Rolls::new(tree);
     let mut wood: Vec<(i32, i32, i32)> = Vec::new();
     let mut leaves: Vec<(i32, i32, i32, B)> = Vec::new();
-    let [lead, accent] = tree.species.leaves(tree.biome);
+    let [lead, accent] = tree.leaf_species().leaves(tree.biome);
     let (tx, tz, base) = (tree.x, tree.z, tree.base);
     // Pick a leaf block for one voxel: about a third of the time, the accent.
     let mut leaf_at = |r: &mut Rolls| if r.f() < 0.33 { accent } else { lead };
@@ -871,6 +881,7 @@ mod axis_tests {
     #[test]
     fn grow_axes_places_the_same_cells_as_grow() {
         let t = Tree {
+            leaf_of: None,
             species: Species::Oak,
             x: 40,
             base: 60,
@@ -903,6 +914,7 @@ mod axis_share_tests {
                 Species::Maple,
             ] {
                 let t = Tree {
+                    leaf_of: None,
                     species,
                     x: 0,
                     base: 60,
