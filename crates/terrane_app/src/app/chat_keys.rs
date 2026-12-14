@@ -1289,6 +1289,7 @@ impl App {
                 rows: orvale_core::glyphs::glyph(design.glyph),
                 rgb: design.rgb(),
                 alpha: 1.0,
+                depth: orvale_core::banners::GLYPH_DEPTH,
             });
         }
         out
