@@ -1974,6 +1974,9 @@ fn use_on(
             Some([x, y + 1, z])
         }
         UseKind::BoneMeal => {
+            if let Some(cell) = feed_bush(world, sent, eye, dir, uses, reach, true) {
+                return Some(cell);
+            }
             if let Some(cell) = use_on(world, sent, eye, dir, UseKind::Fertilize, uses, reach) {
                 return Some(cell);
             }
@@ -2002,6 +2005,9 @@ fn use_on(
             first
         }
         UseKind::Fertilize => {
+            if let Some(cell) = feed_bush(world, sent, eye, dir, uses, reach, false) {
+                return Some(cell);
+            }
             // The aim meets either the crop itself (when a crop is a target) or the tilled dirt under it.
             let hit = edit_hit(world, eye, dir, reach)?;
             let [x, y, z] = hit.block;
@@ -2121,6 +2127,32 @@ fn landed_after_fall(world: &mut World, c: [i32; 3]) -> Option<u8> {
 /// The clock a use or a growth check reads: game ticks (20 a second) since the world started.
 fn now_tick(clock: Instant) -> u64 {
     clock.elapsed().as_millis() as u64 / 50
+}
+
+/// Bone meal or fertilizer on the cherry bush the aim meets (`cherry_bush::feed`). A use on a bush that is not yet
+/// ripe takes the meal even when the roll moves it nowhere, as bone meal does; a ripe bush refuses it.
+fn feed_bush(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    uses: Uses,
+    reach: f32,
+    bone_meal: bool,
+) -> Option<[i32; 3]> {
+    let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
+    let stage = orvale_core::cherry_bush::stage_of(hit.id)?;
+    if stage >= orvale_core::cherry_bush::RIPE {
+        return None;
+    }
+    let (new, moved) =
+        orvale_core::cherry_bush::feed(stage, hit.block, uses.tick, uses.nonce, bone_meal);
+    if moved > 0 {
+        let [x, y, z] = hit.block;
+        world.set_block(x, y, z, orvale_core::cherry_bush::stage_id(new));
+        remesh(sent, hit.block);
+    }
+    Some(hit.block)
 }
 
 /// Where a use happens in time and in order: the tick it is at, and a count of uses so far, so two fertilizer uses in
