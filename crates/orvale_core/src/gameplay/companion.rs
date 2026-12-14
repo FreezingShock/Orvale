@@ -113,7 +113,7 @@ pub const ALL: &[Companion] = &[
         skill: Skill::Foraging,
         rarity: Uncommon,
         critter: Critter::Fox,
-        stats: &[(ForagingFortune, 3.0, 35.0), (ChopPower, 1.0, 10.0)],
+        stats: &[(ForagingFortune, 3.0, 35.0), (ChopPower, 0.1, 1.0)],
         perks: &[
             perk(10, "Den Sense", WisdomForaging, 3.0),
             perk(25, "Ember Tail", Speed, 8.0),
@@ -128,7 +128,7 @@ pub const ALL: &[Companion] = &[
         stats: &[(Defense, 5.0, 45.0), (ForagingFortune, 2.0, 20.0)],
         perks: &[
             perk(15, "Shell Garden", Health, 20.0),
-            perk(35, "Old Grove", ChopPower, 8.0),
+            perk(35, "Old Grove", ChopPower, 1.0),
         ],
         lore: "A little garden grows on its shell, a season at a time.",
     },

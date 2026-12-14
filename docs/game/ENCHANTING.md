@@ -110,7 +110,7 @@ systems read them.
 | Chorus | Armour | V | Gilded | +0.1 Health for every enchant level on your worn armour | 35 | |
 | Swiftdelve | Pickaxe, Shovel | V | Normal | +12 Mining Speed | 1 | |
 | Prospector | Pickaxe | III | Normal | +15 Mining Fortune | 8 | |
-| Timbercut | Axe | V | Normal | +12 Chop Power | 1 | |
+| Timbercut | Axe | V | Normal | +0.05 Sweep per level | 1 | |
 | Grovekeeper | Axe | III | Normal | +15 Foraging Fortune | 8 | |
 | Bountiful | Hoe | V | Normal | +12 Farming Fortune | 1 | |
 | Finesse | Tools | V | Normal | +1% Perfect Chance | 5 | |
