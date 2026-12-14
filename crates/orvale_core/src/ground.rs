@@ -29,6 +29,11 @@ pub fn plant_block(sprite: &str) -> Option<BlockId> {
         "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
             "grass_tuft"
         }
+        // Fallen blossom and leaf litter break as the carpet block they are drawn as.
+        "petal_drift_1" => "cherry_petals",
+        "petal_drift_2" => "cherry_petals_2",
+        "litter_drift_1" => "maple_leaf_litter",
+        "litter_drift_2" => "maple_leaf_litter_2",
         // Each flower is its own block, so a picked one is that flower (and makes its own dye).
         "buttercup" => "flower_yellow",
         "cornflower" => "flower_blue",

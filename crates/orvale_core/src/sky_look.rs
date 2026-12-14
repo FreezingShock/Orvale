@@ -20,6 +20,9 @@ pub fn tint(biome: Biome) -> [f32; 4] {
         Biome::PineForest => [0.96, 1.0, 1.02, 1.1],
         Biome::Forest => [1.0, 1.0, 0.97, 1.05],
         Biome::Meadow => [1.0, 1.0, 1.0, 1.0],
+        // Cool, crisp air in the maple-spruce wood; a soft rose haze in the blossom groves.
+        Biome::MapleSpruce => [0.99, 0.99, 1.0, 1.1],
+        Biome::Cherry => [1.04, 0.98, 1.02, 1.15],
     }
 }
 
