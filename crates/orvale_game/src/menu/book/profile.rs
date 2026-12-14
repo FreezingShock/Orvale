@@ -783,15 +783,9 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
     } else {
         12.0 + 6.0 + (per_mob.len() as f32 + 1.0) * tooltip::ROW_H
     };
-    // MOCKUP: TERRANE_CAP_STYLE = 1 line under the description, 2 row after the breakdown, 3 pill in the header.
-    let style: u8 = std::env::var("TERRANE_CAP_STYLE").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    // The attribute's maximum is its own row under the description, only for the stats that have one.
     let cap_text = stats::cap(stat).map(|m| stats::plain_text(stat, m));
-    let style = if cap_text.is_some() { style } else { 0 };
-    let extra = match style {
-        1 => tooltip::ROW_H,
-        2 => 10.0 + tooltip::ROW_H,
-        _ => 0.0,
-    };
+    let extra = if cap_text.is_some() { tooltip::ROW_H } else { 0.0 };
     let h = PAD + 30.0 + 8.0 + desc_h + 10.0 + 4.0 + parts_h + mob_h + extra + PAD;
     let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(at);
     let origin = tooltip::follow_pos(
@@ -809,11 +803,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
     plate::tooltip_plate(&p, rect, 1.0, tint, tint);
     let left = rect.left() + PAD;
     let right = rect.right() - PAD;
-    let total = if style == 0 {
-        stats::total_text(stat, totals.get(stat))
-    } else {
-        stats::plain_text(stat, totals.get(stat))
-    };
+    let total = stats::total_text(stat, totals.get(stat));
     tooltip::header(
         &p,
         left,
@@ -842,17 +832,10 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
 
     // Where the total comes from: each source a stat row in its colour, or a note when nothing feeds it yet.
     let mut y = rect.top() + PAD + 38.0 + desc_h + 10.0;
-    if let (1, Some(c)) = (style, cap_text.as_ref()) {
+    if let Some(c) = cap_text.as_ref() {
         let col = plate::col(tint, 1.0);
         tooltip::stat_row(&p, left, y - 4.0, stat.icon(), left + 26.0, "Maximum", plate::col(theme::MUTED, 1.0), &[(c.clone(), col)], right);
         y += tooltip::ROW_H;
-    }
-    if let (3, Some(c)) = (style, cap_text.as_ref()) {
-        let text = format!("MAX {c}");
-        let w = tooltip::pill_width(&p, &text, false);
-        let tw = tooltip::pill_width(&p, &total, false) - 18.0 + 4.0;
-        let r = Rect::from_min_size(Pos2::new(right - tw - 10.0 - w, rect.top() + PAD + 3.0), Vec2::new(w, 18.0));
-        tooltip::pill(&p, r, &text, tint, [255, 255, 255], tooltip::mix(tint, [0, 0, 0], 0.6));
     }
     tooltip::rule(&p, left, y, inner_w, plate::col(theme::RULE, 1.0));
     y += 4.0;
@@ -897,14 +880,6 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
         y += tooltip::ROW_H;
     }
 
-    if let (2, Some(c)) = (style, cap_text.as_ref()) {
-        y += 4.0;
-        tooltip::rule(&p, left, y, inner_w, plate::col(theme::RULE, 1.0));
-        y += 4.0;
-        let col = plate::col(tint, 1.0);
-        tooltip::stat_row(&p, left, y, stat.icon(), left + 26.0, "Maximum", plate::col(theme::MUTED, 1.0), &[(c.clone(), col)], right);
-        y += tooltip::ROW_H;
-    }
     if !per_mob.is_empty() {
         y += 12.0;
         tooltip::rule(&p, left, y, inner_w, plate::col(theme::RULE, 1.0));
