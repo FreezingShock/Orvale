@@ -131,6 +131,7 @@ before, and each checks what it can:
 | `options_search_recipe.input` | Pause > Options search finds a recipe; Enter closes the menus and opens the book on that item | Three checks (pack open, book open, pack open after Back). Opens the Pack once so recipes unlock. |
 | `creative_search_focus.input` | Creative search takes typing on open; Escape and the empty-search Pack key still close | Four checks on the search text and the window state. |
 | `debug_plate_presets.input` | F3 steps the debug plate: FPS only, compact, full, back; F3 is ignored with a menu open | Seven checks on the preset and the menu. Shots of each preset. |
+| `sweep_fell.input` | Sweep: an iron axe fells a stacked log column from the top, logs coming down one by one | One expect on the bag after the chop (4 or more logs back). Shots of each beat. Written untested. |
 | `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
 | `sword_abilities.input` | Sword abilities: Wildstep dashes, Arclight Cleave casts, Frostfall is refused for low mana | Five checks: moved at least 4 blocks, then mana after each cast in its band (Survival, mana starts full). Shots abil_*. |
 | `talisman_pouch.input` | Talismans pouch: shift-click a talisman in from the hotbar, drag one in, shift-click one out | Eight checks on the pouch count and the hotbar cells. Shots of the flight, the carry over the pouch and the sorted landing. |
