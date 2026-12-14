@@ -432,7 +432,7 @@ pub fn total_text(stat: Stat, value: f32) -> String {
 }
 
 /// A value in the stat's own format, with no cap.
-fn plain_text(stat: Stat, value: f32) -> String {
+pub fn plain_text(stat: Stat, value: f32) -> String {
     if is_percent(stat) {
         format!("{value:.0}%")
     } else if stat == Stat::Reach {
