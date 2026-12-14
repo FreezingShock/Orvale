@@ -443,6 +443,14 @@ impl World {
         self.edit_dirty.insert(p);
     }
 
+    /// Whether the player changed this cell (placed or broke a block there). Generated blocks that were never
+    /// touched are not edited.
+    pub fn is_edited(&mut self, x: i32, y: i32, z: i32) -> bool {
+        let (p, i) = Self::locate(x, y, z);
+        self.load_edits_for(p);
+        self.edits.get(&p).is_some_and(|ov| ov.get(i).is_some())
+    }
+
     /// Flowing water reads and writes through `set_block`, so every change is kept as an edit like any other.
     /// See `fluid.rs`.
     /// Whether the player removed the generated plant at this cell. The cell's block is not read: a plant sits in
