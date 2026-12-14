@@ -156,19 +156,23 @@ fn search_dirs() -> Vec<PathBuf> {
 }
 
 /// The program to run for `name`: its full path when it is on PATH or in an install folder, so cargo is found when
-/// the launcher was started from Finder. Windows uses the bare name, as it always has.
-fn tool(name: &str) -> PathBuf {
+/// the launcher was started from Finder. Windows uses the bare name, as it always has. When it is nowhere to be
+/// found, the error lists the folders that were searched, so the player can see what the launcher could not reach.
+fn tool(name: &str) -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
-        PathBuf::from(name)
+        Ok(PathBuf::from(name))
     }
     #[cfg(not(windows))]
     {
-        search_dirs()
-            .into_iter()
+        let dirs = search_dirs();
+        dirs.iter()
             .map(|dir| dir.join(name))
             .find(|path| path.is_file())
-            .unwrap_or_else(|| PathBuf::from(name))
+            .ok_or_else(|| {
+                let looked: Vec<String> = dirs.iter().map(|d| d.display().to_string()).collect();
+                format!("{name} was not found. Looked in: {}", looked.join(", "))
+            })
     }
 }
 
@@ -187,7 +191,7 @@ mod tests {
             return;
         }
         std::env::set_var("PATH", "/usr/bin:/bin");
-        assert_eq!(tool("cargo"), cargo);
+        assert_eq!(tool("cargo").unwrap(), cargo);
         let path = child_path().expect("a PATH for children");
         assert!(std::env::split_paths(&path).any(|d| d.ends_with(".cargo/bin")));
     }
@@ -207,7 +211,7 @@ fn child_path() -> Option<std::ffi::OsString> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = Command::new(tool("git"));
+    let mut command = Command::new(tool("git")?);
     command
         .args(args)
         .current_dir(root)
@@ -401,7 +405,7 @@ fn run_streamed(
     start: f32,
     span: f32,
 ) -> Result<(), String> {
-    let mut command = Command::new(tool(program));
+    let mut command = Command::new(tool(program)?);
     command
         .args(args)
         .current_dir(root)
