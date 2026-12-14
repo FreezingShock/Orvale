@@ -390,6 +390,7 @@ pub(crate) fn expand(
             // Shells (legacy) are drawn to 110 blocks: no trim then.
             far: if shells { total } else { far },
             mid: if shells { total } else { mid },
+            dry: false,
         },
         fringe_words,
     )

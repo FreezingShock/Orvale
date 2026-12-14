@@ -26,6 +26,8 @@ pub const PAGE_SLOTS: u32 = 4096;
 pub const INDEXED_BIT: u32 = 1 << 20;
 /// Bit where a chunk's coverage mask starts in its instance code (`Pool::cover_mask`; bit 20 is `INDEXED_BIT`).
 pub const MASK_SHIFT: u32 = 21;
+/// Instance bit 30: the chunk lies where it never snows. The shader reads it as bit 9 of the mask word (`shade`).
+pub const DRY_BIT: u32 = 1 << 30;
 /// The mask bit that says the chunk's parent (the next coarser chunk over it) is drawn.
 pub const PARENT_BIT: u32 = 1 << 8;
 /// Every octant covered and the parent drawn: the ring crossfade exactly as it was before the masks.
@@ -89,6 +91,8 @@ pub struct Ranges {
     /// within `CARD_RANGE` of the eye, `[mid, total)` (the inner planes) only within `INNER_RANGE`. See gpu_cull.wgsl.
     pub far: u32,
     pub mid: u32,
+    /// The chunk's ground is somewhere it never snows (desert, steppe): settled snow skips its faces (`DRY_BIT`).
+    pub dry: bool,
 }
 
 /// Free ranges of one page, sorted by start. First fit, with neighbours joined on free.
@@ -639,7 +643,9 @@ impl Entry {
 
     /// The instance code the shaders get for this chunk: level, rise, glow and coverage mask.
     fn code(&self) -> u32 {
-        instance_code(self.pos.lod as u32, self.rise, self.glow) | (self.mask << MASK_SHIFT)
+        instance_code(self.pos.lod as u32, self.rise, self.glow)
+            | (self.mask << MASK_SHIFT)
+            | if self.ranges.dry { DRY_BIT } else { 0 }
     }
 }
 
@@ -1330,7 +1336,9 @@ impl Pool {
         log_insert(self.clock, !self.instant, pos, start, rise, hidden);
         let counts = [ranges.solid, ranges.total - ranges.solid];
         let (mask, ruled) = self.cover_mask_ruled(pos);
-        let code = instance_code(pos.lod as u32, rise, glow) | (mask << MASK_SHIFT);
+        let code = instance_code(pos.lod as u32, rise, glow)
+            | (mask << MASK_SHIFT)
+            | if ranges.dry { DRY_BIT } else { 0 };
         let p = &mut self.pages[page];
         if indexed {
             let split = (ranges.solid as u64 * VERTEX_BYTES) as usize;
@@ -1753,6 +1761,7 @@ mod tests {
                 total: 0,
                 far: 0,
                 mid: 0,
+                dry: false,
             },
             lamps: Vec::new(),
             slots: [None, None],

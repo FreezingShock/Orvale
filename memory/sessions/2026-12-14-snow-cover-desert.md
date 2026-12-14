@@ -13,3 +13,8 @@
 ## Next
 - Snow cover is one global number for the player's biome, so snow still paints distant desert tops while the player stands in a snowy biome. A per-block biome gate would fix it.
 - PC check: winter, spawn in desert, tops show sand pattern.
+
+## Follow-up: per-chunk dry flag
+- `Ranges.dry` set in `mesher::dry_ground` from the biome of the chunk's centre column (game supplies `never_snow` via `mesher::NEVER_SNOW`, set in `app::new`). `pool::DRY_BIT` (instance bit 30) carries it; `shade` reads it as bit 9 of the mask word and drops settled snow. `TERRANE_SNOW_BIOME=off` turns it off.
+- Verified: build, shader validation tests, boundary guard. Not benched on GPU (one cached column lookup per chunk mesh; no per-frame cost). Not seen running. Chunk granularity, so a biome edge inside a chunk follows its centre.
+- Note: Nate asked for real 1/8 snow layer blocks (separate thread) that will replace this shader snow.

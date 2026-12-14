@@ -283,7 +283,9 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     if (seasonal == 2u) { base = mix(base, winter_albedo(base, top_open, leaf, cell), surf.turf); }
     // The puddle shape once, for the albedo and the sheen both.
     let pud_raw = puddle(in.world, n, leaf);
-    base = weather_albedo(base, n, leaf, cell, open, in.world, pud_raw);
+    // Bit 9 of the mask word is the chunk's dry flag (pool.rs DRY_BIT): it never snows here, so no settled snow.
+    let dry = f32((in.mask >> 9u) & 1u);
+    base = weather_albedo(base, n, leaf, cell, open * (1.0 - dry), in.world, pud_raw);
     // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
     let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.

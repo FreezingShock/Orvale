@@ -434,10 +434,13 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         collision: Default::default(),
         light: Default::default(),
         rain: Default::default(),
-        weather: weather::Weather::new(
+        weather: {
+            let _ = crate::mesher::NEVER_SNOW.set(|b| orvale_core::seasons::weather_local(b).never_snow);
+            weather::Weather::new(
             orvale_core::seasons::climate(),
-            orvale_core::seasons::weather_local,
-        ),
+                orvale_core::seasons::weather_local,
+            )
+        },
         lamp_fade: Default::default(),
         spawn_settle: true,
         back: None,
