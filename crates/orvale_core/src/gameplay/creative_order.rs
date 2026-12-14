@@ -7,8 +7,22 @@ use super::creative::{Category, Listing};
 
 /// The sixteen colours in dye order. A name that starts with one is that colour's piece of a set.
 pub const COLOURS: [&str; 16] = [
-    "white", "light_gray", "gray", "black", "brown", "red", "orange", "yellow", "lime", "green", "cyan",
-    "light_blue", "blue", "purple", "magenta", "pink",
+    "white",
+    "light_gray",
+    "gray",
+    "black",
+    "brown",
+    "red",
+    "orange",
+    "yellow",
+    "lime",
+    "green",
+    "cyan",
+    "light_blue",
+    "blue",
+    "purple",
+    "magenta",
+    "pink",
 ];
 
 /// Where a family sits in a table of family names; unknown names go after the known ones.
@@ -33,27 +47,84 @@ pub fn split_colour(name: &str) -> (&str, u8) {
 
 /// Stone, earth and everything else in the Blocks tab, as a family and a piece. Woods are `<wood>_plank`.
 const WOODS: [&str; 9] = [
-    "plank", "birch_plank", "dark_plank", "spruce_plank", "maple_plank", "acacia_plank", "willow_plank",
-    "palm_plank", "cherry_plank",
+    "plank",
+    "birch_plank",
+    "dark_plank",
+    "spruce_plank",
+    "maple_plank",
+    "acacia_plank",
+    "willow_plank",
+    "palm_plank",
+    "cherry_plank",
 ];
 
 const BLOCK_FAMILIES: &[&str] = &[
     // Ground and earth.
-    "grass", "forest_grass", "forest_light", "pine_grass", "pine_light", "worn_grass", "dirt", "coarse_dirt", "forest_floor", "path",
-    "packed_earth", "peat", "clay", "gravel", "sand", "sandstone", "snow", "snow_layer", "tilled_dirt",
-    "wet_tilled_dirt", "wheat_sprout", "wheat_seedling", "wheat_shoot", "wheat_stalk", "wheat_joint",
-    "wheat_boot", "wheat_flower",
+    "grass",
+    "forest_grass",
+    "forest_light",
+    "pine_grass",
+    "pine_light",
+    "worn_grass",
+    "dirt",
+    "coarse_dirt",
+    "forest_floor",
+    "path",
+    "packed_earth",
+    "peat",
+    "clay",
+    "gravel",
+    "sand",
+    "sandstone",
+    "snow",
+    "snow_layer",
+    "tilled_dirt",
+    "wet_tilled_dirt",
+    "wheat_sprout",
+    "wheat_seedling",
+    "wheat_shoot",
+    "wheat_stalk",
+    "wheat_joint",
+    "wheat_boot",
+    "wheat_flower",
     // Stone sets.
-    "stone", "cobble", "mossy_cobble", "dark_stone", "granite", "andesite", "diorite", "calcite", "slate",
-    "polished_andesite", "polished_granite", "polished_diorite", "stone_brick", "chiselled_stone", "brick",
-    "dark_brick", "tile", "thatch",
+    "stone",
+    "cobble",
+    "mossy_cobble",
+    "dark_stone",
+    "granite",
+    "andesite",
+    "diorite",
+    "calcite",
+    "slate",
+    "polished_andesite",
+    "polished_granite",
+    "polished_diorite",
+    "stone_brick",
+    "chiselled_stone",
+    "brick",
+    "dark_brick",
+    "tile",
+    "thatch",
     // Ores.
-    "coal_ore", "iron_ore", "gold_ore", "lapis_ore", "redspark_ore", "diamond_ore", "emerald_ore",
+    "coal_ore",
+    "iron_ore",
+    "gold_ore",
+    "lapis_ore",
+    "redspark_ore",
+    "diamond_ore",
+    "emerald_ore",
     "bone_block",
     // Glass, then wool.
-    "glass", "glass_pane", "wool",
+    "glass",
+    "glass_pane",
+    "wool",
     // Stations.
-    "crafting_table", "furnace", "chest", "anvil", "enchanting_table",
+    "crafting_table",
+    "furnace",
+    "chest",
+    "anvil",
+    "enchanting_table",
 ];
 
 /// Wood pieces in order: log, stripped log, plank, slab, stair, fence, door, trapdoor, sign.
@@ -117,44 +188,143 @@ fn block_place(name: &str) -> (u16, u8, String) {
 
 const DECOR_FAMILIES: &[&str] = &[
     // Flowers, then plants, then lights and fittings, then the coloured sets.
-    "rose", "poppy", "poppy_orange", "flower_yellow", "flower_blue", "daisy_white", "daisy_pink", "aster",
-    "heather", "marigold", "sunflower", "lavender", "foxglove", "clover", "yarrow", "bluebell",
-    "grass_tuft", "tall_grass", "bush", "mushroom", "sapling", "cactus", "sugarcane", "moss_block",
-    "cherry_petals", "maple_leaf_litter", "moss_carpet", "pebble",
-    "lantern", "glow_stone", "marble", "tile", "whitewash", "timber_frame",
-    "carpet", "bed", "banner",
+    "rose",
+    "poppy",
+    "poppy_orange",
+    "flower_yellow",
+    "flower_blue",
+    "daisy_white",
+    "daisy_pink",
+    "aster",
+    "heather",
+    "marigold",
+    "sunflower",
+    "lavender",
+    "foxglove",
+    "clover",
+    "yarrow",
+    "bluebell",
+    "grass_tuft",
+    "tall_grass",
+    "bush",
+    "mushroom",
+    "sapling",
+    "cactus",
+    "sugarcane",
+    "moss_block",
+    "cherry_petals",
+    "maple_leaf_litter",
+    "moss_carpet",
+    "pebble",
+    "lantern",
+    "glow_stone",
+    "marble",
+    "tile",
+    "whitewash",
+    "timber_frame",
+    "carpet",
+    "bed",
+    "banner",
 ];
 
 const TOOL_FAMILIES: &[&str] = &[
-    "sword", "spear", "bow", "arrow", "tipped_arrow", "pickaxe", "axe", "shovel", "hoe", "fishing_rod",
-    "shears", "bucket", "water_bucket",
+    "sword",
+    "spear",
+    "bow",
+    "arrow",
+    "tipped_arrow",
+    "pickaxe",
+    "axe",
+    "shovel",
+    "hoe",
+    "fishing_rod",
+    "shears",
+    "bucket",
+    "water_bucket",
 ];
 const TIERS: [&str; 9] = [
-    "wood", "oak", "stone", "iron", "sunbrass", "azure", "glow_steel", "rime", "verdant",
+    "wood",
+    "oak",
+    "stone",
+    "iron",
+    "sunbrass",
+    "azure",
+    "glow_steel",
+    "rime",
+    "verdant",
 ];
 
 const ARMOR_SETS: [&str; 9] = [
-    "leather", "slate", "forgeplate", "sunbrass", "azure", "glow_steel", "rime", "verdant", "wood",
+    "leather",
+    "slate",
+    "forgeplate",
+    "sunbrass",
+    "azure",
+    "glow_steel",
+    "rime",
+    "verdant",
+    "wood",
 ];
 const ARMOR_PIECES: [&str; 4] = ["helmet", "chestplate", "leggings", "boots"];
 
 const FOOD_FAMILIES: &[&str] = &[
-    "wheat", "grain", "wheat_seeds", "venison", "rabbit", "carp", "perch", "trout", "char", "catfish", "pike",
-    "cod", "bream",
+    "wheat",
+    "grain",
+    "wheat_seeds",
+    "venison",
+    "rabbit",
+    "carp",
+    "perch",
+    "trout",
+    "char",
+    "catfish",
+    "pike",
+    "cod",
+    "bream",
 ];
 
 const MATERIAL_FAMILIES: &[&str] = &[
     // Wood and plant.
-    "oak_log", "stick", "sap", "paper", // Ore and gems.
-    "coal", "lapis_lazuli", "redspark_dust", "diamond", "emerald", "pearl", // Metals.
-    "iron_bars", "gold_bars", "iron_ingot", "gold_ingot", "sunbrass_ingot", "azure_steel_ingot",
-    "glow_steel_ingot", "rime_diamond_ingot", "verdant_ingot",
+    "oak_log",
+    "stick",
+    "sap",
+    "paper", // Ore and gems.
+    "coal",
+    "lapis_lazuli",
+    "redspark_dust",
+    "diamond",
+    "emerald",
+    "pearl", // Metals.
+    "iron_bars",
+    "gold_bars",
+    "iron_ingot",
+    "gold_ingot",
+    "sunbrass_ingot",
+    "azure_steel_ingot",
+    "glow_steel_ingot",
+    "rime_diamond_ingot",
+    "verdant_ingot",
     // Dyes and cloth.
-    "dye", "wool", "cloth", "tattered_cloth",
+    "dye",
+    "wool",
+    "cloth",
+    "tattered_cloth",
     // Drops.
-    "hide", "leather", "antler", "rotting_flesh", "bone", "feather", "flint", "fox_tail", "honeycomb",
+    "hide",
+    "leather",
+    "antler",
+    "rotting_flesh",
+    "bone",
+    "feather",
+    "flint",
+    "fox_tail",
+    "honeycomb",
     // Magic and farm helpers.
-    "gem_dust", "xp_bottle", "ember", "fertilizer", "bone_meal",
+    "gem_dust",
+    "xp_bottle",
+    "ember",
+    "fertilizer",
+    "bone_meal",
 ];
 
 fn plain(table: &[&str], name: &str) -> (u16, u8, String) {
@@ -182,7 +352,11 @@ fn tool_place(name: &str) -> (u16, u8, String) {
             return (rank(TOOL_FAMILIES, kind), i as u8, kind.to_string());
         }
     }
-    let kind = if name.ends_with("tipped_arrow") { "tipped_arrow" } else { stem };
+    let kind = if name.ends_with("tipped_arrow") {
+        "tipped_arrow"
+    } else {
+        stem
+    };
     let kind = match kind {
         "hunters_spear" => "spear",
         k => k,
@@ -214,7 +388,10 @@ fn equipment_place(l: &Listing, name: &str) -> (u16, u8, String) {
 
 /// The sort key of a listing: category, family rank, piece, family name (for unknown families), colour, id.
 pub fn menu_key(l: &Listing) -> (u8, u16, u8, String, u8, String) {
-    let cat = Category::ALL.iter().position(|c| *c == l.category).unwrap_or(0) as u8;
+    let cat = Category::ALL
+        .iter()
+        .position(|c| *c == l.category)
+        .unwrap_or(0) as u8;
     let name = crate::ids::bare(&l.id);
     let colour = split_colour(name).1;
     let (fam, piece, stem) = match l.category {
