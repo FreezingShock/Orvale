@@ -1972,7 +1972,14 @@ mod tests {
             let full = mesh_greedy_box(&s.voxels, side, s.grid).len();
             let half =
                 mesh_greedy_box(&coarse(&s.voxels), side.div_ceil(2), s.grid.div_ceil(2)).len();
-            assert!(full > 0 && full < 6000, "{} full {full}", s.name);
+            // Ripe barley's hanging heads, dry leaves and long beards get a larger budget (Nate, 14 Dec: "draw
+            // budget is fine"); it still drops to half detail early as a world-heavy sprite.
+            let cap = if crate::crop_models::is_crop_sprite(s.name) {
+                8000
+            } else {
+                6000
+            };
+            assert!(full > 0 && full < cap, "{} full {full}", s.name);
             assert!(
                 half > 0 && half <= full,
                 "{} half {half} vs full {full}",
