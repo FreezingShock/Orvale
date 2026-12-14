@@ -599,6 +599,9 @@ impl App {
         let glass = gpu.glass_ok;
         // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
         let toasts = &self.toasts;
+        // Toasts never cover an open menu, the Pack or an unlock card: they wait out of sight (the chat keeps the
+        // details) and show again once the screen is clear.
+        let toasts_hidden = self.game.menu_open() || self.hud.pack_open;
         let fps = &self.fps;
         let layout = &self.readout_layout;
         let title = &self.item_title;
@@ -795,7 +798,9 @@ impl App {
             }
             {
                 let __t = std::time::Instant::now();
-                crate::toast::show(ctx, toasts, now);
+                if !toasts_hidden && !game.tier_card_showing(now) {
+                    crate::toast::show(ctx, toasts, now);
+                }
                 crate::gpu_ab::record_ui("p toast", __t.elapsed().as_secs_f32() * 1e3);
             }
             {
