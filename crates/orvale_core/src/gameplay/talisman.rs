@@ -435,7 +435,6 @@ pub const ALL: &[Talisman] = &[
             (FishingSpeed, 10.0),
             (PerfectChance, 6.0),
             (Respiration, 30.0),
-            (PressureResist, 10.0),
         ],
         Model::Pearl,
         "Pink as the last of the sunset.",

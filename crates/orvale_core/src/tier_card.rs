@@ -85,7 +85,7 @@ fn buff(key: &'static str, amount: u32) -> Buff {
         icon,
         colour,
         amount,
-        percent: true,
+        percent: false,
     }
 }
 
