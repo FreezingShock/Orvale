@@ -365,6 +365,25 @@ impl App {
                 Ok(line) => self.say(now, line),
                 Err(e) => self.chat.log.push(Kind::Error, e, now),
             },
+            Action::Attribute { op, stat, amount } => {
+                let line = orvale_core::cheats::attribute(&mut self.profile, op, stat, amount);
+                self.say(now, line);
+            }
+            Action::AttributeList => {
+                for line in orvale_core::cheats::attribute_list(&self.profile) {
+                    self.say(now, line);
+                }
+            }
+            Action::Skill { op, skill, amount } => {
+                match orvale_core::cheats::skill(&mut self.profile, op, &skill, amount) {
+                    Ok(line) => self.say(now, line),
+                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                }
+            }
+            Action::Level { op, amount } => {
+                let line = orvale_core::cheats::level(&mut self.profile, op, amount);
+                self.say(now, line);
+            }
             Action::XpLevel(level) => {
                 self.profile.xp.total = orvale_core::gameplay::xp::total_for(level);
                 self.say(now, format!("XP level set to {level}."));

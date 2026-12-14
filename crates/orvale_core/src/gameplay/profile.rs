@@ -114,6 +114,9 @@ pub struct Profile {
     /// Which bag without slots the open book page shows, so the shared pouch moves (`slots::to_pouch` and the rest)
     /// reach the right one. The page sets it each frame it draws; it is not saved.
     pub pouch: Pouch,
+    /// Amounts the `/attribute` cheat added per stat. Added to the totals as `Source::Cheat`. Not saved: a load
+    /// starts clean.
+    pub cheat_stats: Vec<(crate::stats::Stat, f32)>,
 }
 
 /// The bags without slots that share the pouch moves: the Talismans bag and the Companions pen.
@@ -324,6 +327,7 @@ impl Profile {
             companions: super::companion::CompanionPen::default(),
             bestiary: super::bestiary::Bestiary::default(),
             pouch: Pouch::default(),
+            cheat_stats: Vec::new(),
         }
     }
 

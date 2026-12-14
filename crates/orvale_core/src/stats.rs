@@ -489,6 +489,8 @@ pub enum Source {
     Bestiary,
     /// Claimed collection milestones (`gameplay/collection.rs`).
     Collections,
+    /// The `/attribute` cheat command.
+    Cheat,
 }
 
 /// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
@@ -652,6 +654,15 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if collections != 0.0 {
         parts.push((Source::Collections, collections));
     }
+    let cheat: f32 = profile
+        .cheat_stats
+        .iter()
+        .filter(|(s, _)| *s == stat)
+        .map(|(_, v)| v)
+        .sum();
+    if cheat != 0.0 {
+        parts.push((Source::Cheat, cheat));
+    }
     parts
 }
 
@@ -668,6 +679,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Hearth => [255, 176, 74],
         Source::Bestiary => [220, 90, 90],
         Source::Collections => [130, 214, 230],
+        Source::Cheat => [255, 255, 255],
     }
 }
 
@@ -1296,7 +1308,10 @@ pub fn totals(profile: &Profile) -> Totals {
             values[i] += value;
         }
     }
-    for (stat, value) in collection_stats(profile) {
+    for (stat, value) in collection_stats(profile)
+        .into_iter()
+        .chain(profile.cheat_stats.iter().copied())
+    {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
             values[i] += value;
         }
