@@ -13,6 +13,9 @@
   Breaking gives the same plus nothing else; a bare bush gives 1 cherry.
 - Toggle `TERRANE_CHERRY_BUSHES=0` (no wild bushes). `woodfind` lists bush counts.
 
+- Art v2 after Nate's references ("more 3D, less chunky"): two tiers of slim arching fronds with drooping leaflets,
+  round 3-voxel cherries with corners cut and a stalk; 4 on the fruiting stage, 10 doubled.
+
 ## Verified (and how)
 - `cargo test --release` terrane_core (365) and orvale_core: pass. Clippy terrane_core clean of new warnings.
 - `cherry_harvest.input` on lavapipe, seed 7 patch at (-457, 78, 583): bush aimed, pick gives 2 cherries to the bag, the
