@@ -3,6 +3,7 @@
 //!
 //! Each registry entry lands in exactly one category. The match below is exhaustive on `Layer`, so a new kind of gear
 //! fails to build until it is given a category. The test at the bottom fails if any registered item is missing.
+use super::creative_order::menu_key;
 use crate::catalog::{self, Kind};
 use crate::gameplay::data;
 use crate::gameplay::inventory::{item_block, Stack};
@@ -16,10 +17,10 @@ pub enum Category {
     Blocks,
     Decor,
     Tools,
+    Armor,
     Equipment,
     Food,
     Materials,
-    Special,
 }
 
 impl Category {
@@ -28,10 +29,10 @@ impl Category {
         Category::Blocks,
         Category::Decor,
         Category::Tools,
+        Category::Armor,
         Category::Equipment,
         Category::Food,
         Category::Materials,
-        Category::Special,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -39,10 +40,10 @@ impl Category {
             Category::Blocks => "Blocks",
             Category::Decor => "Decor",
             Category::Tools => "Tools",
+            Category::Armor => "Armor",
             Category::Equipment => "Equipment",
             Category::Food => "Food",
             Category::Materials => "Materials",
-            Category::Special => "Special",
         }
     }
 }
@@ -53,6 +54,9 @@ pub struct Listing {
     pub id: String,
     pub name: String,
     pub category: Category,
+    /// Which kind of thing it is inside its category (Equipment: worn trinket slot, talisman, companion, book).
+    /// Only the order of the menu reads it.
+    pub sub: u8,
 }
 
 /// Whether a block is the form of its model that the bag holds. The other states (a top slab, a hanging or wall
@@ -106,15 +110,39 @@ pub fn is_item_state(id: BlockId) -> bool {
     crate::models::attach_of(id).is_none_or(|a| a == Attach::Floor)
 }
 
+/// `trunk_x`, `birch_z`, `spruce_log_x`: a log lying on its side. The bag holds the upright log.
+pub fn is_axis_name(name: &str) -> bool {
+    // Growth stages of the wheat and wet farmland are states of one crop and one soil, not items.
+    if matches!(
+        name,
+        "wheat_sprout" | "wheat_seedling" | "wheat_shoot" | "wheat_stalk" | "wheat_joint"
+            | "wheat_boot" | "wheat_flower" | "wet_tilled_dirt"
+    ) {
+        return true;
+    }
+    (name.ends_with("_x") || name.ends_with("_z"))
+        && ids::BLOCK_NAMES.contains(&&name[..name.len() - 2])
+}
+
 /// The category of a gear piece by its layer. Exhaustive: a new `Layer` must be placed here.
 pub const fn gear_category(layer: Layer) -> Category {
     match layer {
         Layer::Tool(_) | Layer::Break(_) | Layer::Bow => Category::Tools,
-        Layer::Armour(_)
-        | Layer::Accessory(_)
-        | Layer::Talisman
-        | Layer::Companion
-        | Layer::Book => Category::Equipment,
+        Layer::Armour(_) => Category::Armor,
+        Layer::Accessory(_) | Layer::Talisman | Layer::Companion | Layer::Book => {
+            Category::Equipment
+        }
+    }
+}
+
+/// The order of Equipment inside its tab: the four worn trinket slots, then talismans, companions and books.
+const fn gear_sub(layer: Layer) -> u8 {
+    match layer {
+        Layer::Accessory(t) => t as u8,
+        Layer::Talisman => 10,
+        Layer::Companion => 20,
+        Layer::Book => 30,
+        _ => 0,
     }
 }
 
@@ -133,6 +161,11 @@ pub fn block_category(name: &str) -> Category {
         }
         n if n.ends_with("_carpet") => Category::Decor,
         "wheat" => Category::Food,
+        // Plants that grow in the world are decor; so are the thin ground covers.
+        "cactus" | "sugarcane" | "moss_block" | "cherry_petals" | "maple_leaf_litter" => {
+            Category::Decor
+        }
+        n if n.contains("fern") => Category::Decor,
         // A bed is furniture.
         n if n.ends_with("_bed") => Category::Decor,
         // A banner is a hanging.
@@ -144,9 +177,12 @@ pub fn block_category(name: &str) -> Category {
 /// The category of a material by its shown name. Grain is edible; a sapling is a plant, so it is Decor.
 pub fn material_category(name: &str) -> Category {
     match name {
-        "Grain" => Category::Food,
+        "Grain" | "Wheat Seeds" => Category::Food,
+        n if n.starts_with("Raw ") || n.starts_with("Cooked ") => Category::Food,
         "Sapling" => Category::Decor,
-        "Ember" => Category::Special,
+        // The bow's ammunition and the hand tools sit with the bow and the other tools.
+        "Arrow" | "Bucket" | "Water Bucket" | "Shears" | "Fishing Rod" => Category::Tools,
+        n if n.ends_with("Tipped Arrow") => Category::Tools,
         _ => Category::Materials,
     }
 }
@@ -174,12 +210,15 @@ pub fn items() -> Vec<Listing> {
             // Air and water are not items: `item_block` refuses them, so they are not in the menu.
             // Retired blocks (olive grass) stay in the table for saves but are not on offer.
             Kind::Block if crate::ids::is_retired(entry.name) => None,
+            // A log lying along an axis is the upright log's other state, not an item.
+            Kind::Block if is_axis_name(entry.name) => None,
             Kind::Block => item_block(entry.name)
                 .filter(|&id| is_item_state(id))
                 .map(|_| Listing {
                     id: entry.id(),
                     name: title(&crate::variants::family_key(entry.name)),
                     category: block_category(entry.name),
+                    sub: 0,
                 }),
             Kind::Material => {
                 let def = data::MATERIALS
@@ -189,6 +228,7 @@ pub fn items() -> Vec<Listing> {
                     id: entry.id(),
                     name: def.name.to_string(),
                     category: material_category(def.name),
+                    sub: 0,
                 })
             }
             Kind::Gear => {
@@ -199,6 +239,7 @@ pub fn items() -> Vec<Listing> {
                     id: entry.id(),
                     name: def.name.to_string(),
                     category: gear_category(def.layer),
+                    sub: gear_sub(def.layer),
                 })
             }
             _ => None,
@@ -222,8 +263,8 @@ pub fn stack_for(id: &str, count: u32) -> Option<Stack> {
         .map(|i| Stack::Gear(Gear::new(i.key)))
 }
 
-/// The items the creative menu shows, ordered by id, as the menu's grid reads them. Ids are unique, so the order is
-/// total and the same on every run.
+/// The items the creative menu shows, in the menu's order (`menu_key`): by category, then sets of similar things
+/// together. Ids are unique and end the key, so the order is total and the same on every run.
 pub fn by_id() -> Vec<Listing> {
     sorted().to_vec()
 }
@@ -233,14 +274,14 @@ fn sorted() -> &'static [Listing] {
     static SORTED: std::sync::OnceLock<Vec<Listing>> = std::sync::OnceLock::new();
     SORTED.get_or_init(|| {
         let mut listed = items();
-        listed.sort_by(|a, b| a.id.cmp(&b.id));
+        listed.sort_by_cached_key(menu_key);
         listed
     })
 }
 
 /// The grid's contents for a category tab and a search. `None` is the All view. The search is case-insensitive and
 /// matches the shown name or the id, so `stone` finds `Stone` and `orvale:stone`. An empty search matches everything.
-/// The order is `by_id`.
+/// The order is `by_id`; within a search, names that start with it come before names that merely contain it.
 /// The menu asks for this many times a frame (tab counts, the search count, the grid), so the answer is kept for the
 /// last few (tab, search) pairs and handed out as a shared list. Nothing is rebuilt while a menu just sits open.
 pub fn shown(category: Option<Category>, search: &str) -> std::sync::Arc<Vec<Listing>> {
@@ -265,6 +306,14 @@ pub fn shown(category: Option<Category>, search: &str) -> std::sync::Arc<Vec<Lis
         })
         .cloned()
         .collect();
+    let mut list = list;
+    if !needle.is_empty() {
+        // Stable: each group keeps the menu order. A whole word at the start comes first.
+        list.sort_by_key(|l| {
+            let n = l.name.to_lowercase();
+            !(n.starts_with(needle.as_str()) || n.contains(&format!(" {needle}")))
+        });
+    }
     // Typing walks through many searches; start over rather than let the map grow without bound.
     if map.len() >= 64 {
         map.clear();
@@ -282,11 +331,11 @@ mod tests {
     fn by_id_is_sorted_and_covers_every_item() {
         let listed = by_id();
         assert_eq!(listed.len(), items().len());
-        assert!(listed.windows(2).all(|w| w[0].id < w[1].id));
+        assert!(listed.windows(2).all(|w| menu_key(&w[0]) < menu_key(&w[1])));
     }
 
     #[test]
-    fn the_all_view_shows_everything_in_id_order() {
+    fn the_all_view_shows_everything_in_menu_order() {
         assert_eq!(*shown(None, ""), by_id());
     }
 
@@ -316,6 +365,7 @@ mod tests {
             let is_item = match entry.kind {
                 // Retired blocks are kept for saves, not offered (see `ids::RETIRED_BLOCKS`).
                 Kind::Block if crate::ids::is_retired(entry.name) => false,
+                Kind::Block if is_axis_name(entry.name) => false,
                 Kind::Block => item_block(entry.name).is_some_and(is_item_state),
                 Kind::Material | Kind::Gear => true,
                 _ => false,
@@ -432,7 +482,7 @@ mod tests {
         assert!(listed.iter().all(|l| !l.name.is_empty()));
     }
 
-    /// Every category the registry fills holds something: equipment pieces and trinkets, and the Special tab's Ember.
+    /// Every category the registry fills holds something.
     #[test]
     fn the_filled_categories_are_not_empty() {
         let listed = items();
@@ -463,7 +513,7 @@ mod cache_tests {
             for tab in tabs {
                 for search in ["", "  Oak ", "STONE", "zzz-none"] {
                     let needle = search.trim().to_lowercase();
-                    let fresh: Vec<Listing> = by_id()
+                    let mut fresh: Vec<Listing> = by_id()
                         .into_iter()
                         .filter(|l| tab.is_none_or(|c| l.category == c))
                         .filter(|l| {
@@ -472,6 +522,12 @@ mod cache_tests {
                                 || l.id.to_lowercase().contains(&needle)
                         })
                         .collect();
+                    if !needle.is_empty() {
+                        fresh.sort_by_key(|l| {
+                            let n = l.name.to_lowercase();
+                            !(n.starts_with(needle.as_str()) || n.contains(&format!(" {needle}")))
+                        });
+                    }
                     assert_eq!(*shown(tab, search), fresh);
                 }
             }
@@ -502,5 +558,56 @@ mod cloth_recipe_tests {
         assert!(crate::gameplay::recipe::all()
             .iter()
             .any(|r| r.key == "cloth_from_tattered_cloth"));
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    fn names(cat: Category) -> Vec<String> {
+        shown(Some(cat), "")
+            .iter()
+            .map(|l| ids::bare(&l.id).to_string())
+            .collect()
+    }
+    fn pos(v: &[String], n: &str) -> usize {
+        v.iter().position(|x| x == n).unwrap_or_else(|| panic!("{n} missing"))
+    }
+
+    #[test]
+    fn food_is_food_and_special_is_gone() {
+        let food = names(Category::Food);
+        for n in ["wheat", "raw_cod", "cooked_cod", "raw_venison", "wheat_seeds"] {
+            assert!(food.contains(&n.to_string()), "{n}");
+        }
+        assert!(!names(Category::Materials).iter().any(|n| n.starts_with("raw_")));
+        assert!(names(Category::Materials).contains(&"ember".to_string()));
+        assert!(pos(&food, "raw_cod") + 1 == pos(&food, "cooked_cod"));
+    }
+
+    #[test]
+    fn ammo_sits_with_the_bow_and_colours_run_in_order() {
+        let tools = names(Category::Tools);
+        let bow = pos(&tools, "oak_bow");
+        assert!(pos(&tools, "arrow") == bow + 1);
+        assert!(pos(&tools, "white_tipped_arrow") == bow + 2);
+        assert!(pos(&tools, "pink_tipped_arrow") == bow + 17);
+        let decor = names(Category::Decor);
+        assert!(pos(&decor, "white_bed") < pos(&decor, "pink_bed"));
+        assert!(pos(&decor, "pink_bed") < pos(&decor, "white_banner") || pos(&decor, "pink_carpet") < pos(&decor, "white_bed"));
+    }
+
+    #[test]
+    fn a_wood_set_is_together_and_armor_is_by_set() {
+        let b = names(Category::Blocks);
+        let p = pos(&b, "spruce_log");
+        assert_eq!(pos(&b, "spruce_plank"), p + 1);
+        assert_eq!(pos(&b, "spruce_plank_slab"), p + 2);
+        assert_eq!(pos(&b, "spruce_door"), p + 5);
+        let a = names(Category::Armor);
+        assert_eq!(a.len(), 36);
+        assert_eq!(pos(&a, "slate_boots"), pos(&a, "slate_helmet") + 3);
+        assert!(!names(Category::Equipment).iter().any(|n| n.ends_with("_helmet")));
     }
 }

@@ -17,6 +17,7 @@ pub mod book;
 pub mod collection;
 pub mod companion;
 pub mod creative;
+pub mod creative_order;
 pub mod data;
 pub mod effect;
 pub mod enchant;

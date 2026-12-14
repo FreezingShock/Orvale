@@ -10,7 +10,6 @@ use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::slots::{self, Slot};
 use orvale_core::theme;
 use terrane_app::game::BookFrame;
-use terrane_app::hud::icons::pixel_icon;
 use terrane_app::hud::{colour, paint_held_stack, paint_slot, show_tip, Hud, HALO_REACH};
 use terrane_app::menu::plate;
 use terrane_app::menu::scroll;
@@ -47,15 +46,46 @@ const TABS: [Option<Category>; 8] = [
     Some(Category::Blocks),
     Some(Category::Decor),
     Some(Category::Tools),
+    Some(Category::Armor),
     Some(Category::Equipment),
     Some(Category::Food),
     Some(Category::Materials),
-    Some(Category::Special),
 ];
 
-/// The tab icons' pixel grid, and the size of one cell.
-const ICON_N: i32 = 16;
-const ICON_PX: f32 = 1.85;
+/// A tab's icon is one of Nate's glyphs (14 by 14, flat, one colour with the hard shadow), drawn with a 2 point cell
+/// so it is 28 points across in the 36 point tab, as the Pack's face buttons do in theirs.
+const ICON_PX: f32 = 2.0;
+
+/// The glyph of a tab: existing glyphs where one fits (pickaxe `E053`, chestplate `E033`, necklace `E036`, the
+/// wheat `E051`), and the four drawn for this menu (`E04B` to `E04E`).
+fn tab_code(tab: Option<Category>) -> &'static str {
+    match tab {
+        None => "E04B",
+        Some(Category::Blocks) => "E04C",
+        Some(Category::Decor) => "E04D",
+        Some(Category::Tools) => "E053",
+        Some(Category::Armor) => "E033",
+        Some(Category::Equipment) => "E036",
+        Some(Category::Food) => "E04F",
+        Some(Category::Materials) => "E04E",
+    }
+}
+
+/// The colour a tab's glyph takes: the thing it stands for, in the chat palette like every other glyph.
+fn tab_glyph_rgb(tab: Option<Category>) -> [u8; 3] {
+    use orvale_core::chat_palette::Chat;
+    match tab {
+        None => Chat::White,
+        Some(Category::Blocks) => Chat::Gray,
+        Some(Category::Decor) => Chat::Green,
+        Some(Category::Tools) => Chat::Gold,
+        Some(Category::Armor) => Chat::Blue,
+        Some(Category::Equipment) => Chat::LightPurple,
+        Some(Category::Food) => Chat::Red,
+        Some(Category::Materials) => Chat::Aqua,
+    }
+    .rgb()
+}
 
 fn tab_label(tab: Option<Category>) -> &'static str {
     tab.map_or("All", Category::label)
@@ -64,23 +94,14 @@ fn tab_label(tab: Option<Category>) -> &'static str {
 /// What a tab's tooltip says about it, in one line.
 fn tab_blurb(tab: Option<Category>) -> &'static str {
     match tab {
-        None => "Every item, ordered by id.",
+        None => "Every item, grouped by tab.",
         Some(Category::Blocks) => "Blocks you can place.",
         Some(Category::Decor) => "Flowers, plants and fittings.",
-        Some(Category::Tools) => "Pickaxes, axes and shovels.",
-        Some(Category::Equipment) => "Pieces you wear and charms for the trinket slots.",
-        Some(Category::Food) => "Crops and things you can eat.",
-        Some(Category::Materials) => "Gathered things for crafting.",
-        Some(Category::Special) => "Rare and one-off items.",
-    }
-}
-
-/// The ink of a tab's icon: its category colour, or dimmed grey when the category holds nothing.
-fn tab_ink(tab: Option<Category>) -> [u8; 3] {
-    if creative::shown(tab, "").is_empty() {
-        theme::FAINT.map(|c| c / 2)
-    } else {
-        tab_colour(tab)
+        Some(Category::Tools) => "Swords, bows, arrows, digging tools and buckets.",
+        Some(Category::Armor) => "Helmets, chestplates, leggings and boots.",
+        Some(Category::Equipment) => "Necklaces, cloaks, belts, gloves, talismans, companions and books.",
+        Some(Category::Food) => "Crops, meat and fish.",
+        Some(Category::Materials) => "Ingots, gems, dyes and drops for crafting.",
     }
 }
 
@@ -91,10 +112,10 @@ fn tab_colour(tab: Option<Category>) -> [u8; 3] {
         Some(Category::Blocks) => theme::STONE_LIGHT,
         Some(Category::Decor) => theme::ROSE,
         Some(Category::Tools) => theme::STONE,
+        Some(Category::Armor) => theme::SLATE,
         Some(Category::Equipment) => theme::STROKE,
         Some(Category::Food) => theme::EMBER_SOFT,
-        Some(Category::Materials) => theme::SLATE,
-        Some(Category::Special) => theme::EMBER,
+        Some(Category::Materials) => theme::EMBER,
     }
 }
 
@@ -242,7 +263,7 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
                 theme::STROKE
             },
         );
-        draw_tab_icon(&q, face.center(), *tab, tab_ink(*tab), ICON_PX);
+        draw_tab_icon(&q, face.center(), *tab, ICON_PX);
         if resp.hovered() && live {
             // The shared label tip at the pointer, in the tab's own colour, as the item tooltips are drawn.
             let count = creative::shown(*tab, "").len();
@@ -702,222 +723,18 @@ fn dim(c: [u8; 3], by: u8) -> [u8; 3] {
     c.map(|v| v.saturating_sub(by))
 }
 
-/// The code-drawn icon of a tab on a 16 by 16 grid, in `ink`. Each shape has a lit side and a shaded side, and the rim
-/// is the darker outline from `pixel_icon`, so the icons read as one set in the Orvale look. No artwork is loaded.
-fn draw_tab_icon(p: &Painter, at: egui::Pos2, tab: Option<Category>, ink: [u8; 3], px: f32) {
-    let rim = dim(ink, 60);
-    let shade = dim(ink, 28);
-    let wood = [0x8A, 0x5A, 0x3C];
-    let leaf = [0x9C, 0xC2, 0x7E];
-    let disc =
-        |x: f32, y: f32, cx: f32, cy: f32, r: f32| (x - cx).powi(2) + (y - cy).powi(2) <= r * r;
-    let rect = |x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32| {
-        (x0..x1).contains(&x) && (y0..y1).contains(&y)
+/// The tab's glyph, centred on the tab, in its own colour; dimmed when the tab holds nothing.
+fn draw_tab_icon(p: &Painter, at: egui::Pos2, tab: Option<Category>, px: f32) {
+    let rgb = if creative::shown(tab, "").is_empty() {
+        theme::FAINT.map(|c| c / 2)
+    } else {
+        tab_glyph_rgb(tab)
     };
-    // A thick line from a to b, `w` cells across.
-    let seg = |x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32, w: f32| {
-        let (dx, dy) = (bx - ax, by - ay);
-        let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-        (x - (ax + t * dx)).powi(2) + (y - (ay + t * dy)).powi(2) <= w * w
-    };
-    match tab {
-        None => pixel_icon(
-            p,
-            at,
-            ICON_N,
-            px,
-            |x, y| {
-                rect(x, y, 1.5, 1.5, 7.5, 7.5)
-                    || rect(x, y, 8.5, 1.5, 14.5, 7.5)
-                    || rect(x, y, 1.5, 8.5, 7.5, 14.5)
-                    || rect(x, y, 8.5, 8.5, 14.5, 14.5)
-            },
-            |x, y| match (x < 8.0, y < 8.0) {
-                (true, true) | (false, true) => ink,
-                (true, false) => shade,
-                (false, false) => theme::GLOW,
-            },
-            rim,
-        ),
-        // A cube: a lit top face and two shaded sides.
-        Some(Category::Blocks) => {
-            let top = |x: f32, y: f32| (x - 8.0).abs() / 6.6 + (y - 4.6).abs() / 3.7 <= 1.0;
-            pixel_icon(
-                p,
-                at,
-                ICON_N,
-                px,
-                |x, y| top(x, y) || rect(x, y, 1.5, 7.5, 14.5, 14.5),
-                |x, y| {
-                    if top(x, y) {
-                        theme::FIRST_LIGHT
-                    } else if x < 8.0 {
-                        ink
-                    } else {
-                        shade
-                    }
-                },
-                rim,
-            )
-        }
-        // A flower: four petals round a gold centre, on a stem with a leaf.
-        Some(Category::Decor) => {
-            let petal = |x: f32, y: f32| {
-                disc(x, y, 5.5, 5.5, 2.5)
-                    || disc(x, y, 10.5, 5.5, 2.5)
-                    || disc(x, y, 5.5, 10.5, 2.5)
-                    || disc(x, y, 10.5, 10.5, 2.5)
-            };
-            pixel_icon(
-                p,
-                at,
-                ICON_N,
-                px,
-                |x, y| {
-                    disc(x, y, 8.0, 8.0, 2.0)
-                        || petal(x, y)
-                        || rect(x, y, 7.5, 10.5, 8.5, 15.5)
-                        || disc(x, y, 11.0, 13.0, 2.0)
-                },
-                |x, y| {
-                    if disc(x, y, 8.0, 8.0, 2.0) {
-                        theme::GLOW
-                    } else if rect(x, y, 7.5, 10.5, 8.5, 15.5) || disc(x, y, 11.0, 13.0, 2.0) {
-                        leaf
-                    } else if disc(x, y, 10.5, 10.5, 2.5) {
-                        shade
-                    } else {
-                        ink
-                    }
-                },
-                rim,
-            )
-        }
-        // A pickaxe: a steel head in an arc across the top left, and a wooden handle through its middle.
-        Some(Category::Tools) => {
-            let head = |x: f32, y: f32| {
-                let d = ((x - 14.5).powi(2) + (y - 14.5).powi(2)).sqrt();
-                (9.4..=10.8).contains(&d) && x < 13.0 && y < 13.0
-            };
-            let handle = |x: f32, y: f32| seg(x, y, 3.5, 12.5, 10.0, 6.0, 0.9);
-            pixel_icon(
-                p,
-                at,
-                ICON_N,
-                px,
-                |x, y| head(x, y) || handle(x, y),
-                |x, y| {
-                    if handle(x, y) {
-                        wood
-                    } else if x + y < 17.0 {
-                        theme::STONE_LIGHT
-                    } else {
-                        ink
-                    }
-                },
-                rim,
-            )
-        }
-        // A shield with a gem in its face: the armour and the trinkets together.
-        Some(Category::Equipment) => {
-            let shield = |x: f32, y: f32| {
-                if (2.0..8.6).contains(&y) {
-                    (x - 8.0).abs() < 5.2
-                } else {
-                    (8.6..14.6).contains(&y) && (x - 8.0).abs() < 5.2 * (14.6 - y) / 6.0
-                }
-            };
-            pixel_icon(
-                p,
-                at,
-                ICON_N,
-                px,
-                shield,
-                |x, y| {
-                    if disc(x, y, 8.0, 6.0, 1.8) {
-                        theme::GLOW
-                    } else if x < 8.0 {
-                        ink
-                    } else {
-                        shade
-                    }
-                },
-                rim,
-            )
-        }
-        // An apple with a leaf and a stalk, lit at the top left.
-        Some(Category::Food) => {
-            let body = |x: f32, y: f32| {
-                disc(x, y, 6.0, 9.4, 3.8)
-                    || disc(x, y, 10.0, 9.4, 3.8)
-                    || disc(x, y, 8.0, 10.8, 3.4)
-            };
-            pixel_icon(
-                p,
-                at,
-                ICON_N,
-                px,
-                |x, y| body(x, y) || rect(x, y, 7.5, 2.5, 8.5, 4.8) || disc(x, y, 11.0, 3.4, 1.8),
-                |x, y| {
-                    if disc(x, y, 4.6, 7.4, 1.2) {
-                        theme::GLOW
-                    } else if disc(x, y, 11.0, 3.4, 1.8) {
-                        leaf
-                    } else if rect(x, y, 7.5, 2.5, 8.5, 4.8) {
-                        wood
-                    } else if x >= 8.0 && y >= 9.0 {
-                        shade
-                    } else {
-                        ink
-                    }
-                },
-                rim,
-            )
-        }
-        // Two stacked ingots, each with a lit top edge.
-        Some(Category::Materials) => {
-            let ingot = |x: f32, y: f32| {
-                rect(x, y, 4.5, 3.5, 11.5, 8.0) || rect(x, y, 1.5, 8.5, 14.5, 13.5)
-            };
-            pixel_icon(
-                p,
-                at,
-                ICON_N,
-                px,
-                ingot,
-                |_x, y| {
-                    if (3.5..4.7).contains(&y) || (8.5..9.7).contains(&y) {
-                        theme::FIRST_LIGHT
-                    } else if y >= 12.0 {
-                        shade
-                    } else {
-                        ink
-                    }
-                },
-                rim,
-            )
-        }
-        // A four-point star with a bright core.
-        Some(Category::Special) => {
-            let star = |x: f32, y: f32| {
-                let (dx, dy) = ((x - 8.0).abs(), (y - 8.0).abs());
-                dx.powf(2.0 / 3.0) + dy.powf(2.0 / 3.0) <= 6.5_f32.powf(2.0 / 3.0)
-            };
-            pixel_icon(
-                p,
-                at,
-                ICON_N,
-                px,
-                star,
-                |x, y| {
-                    if disc(x, y, 8.0, 8.0, 1.6) {
-                        theme::GLOW
-                    } else {
-                        theme::EMBER
-                    }
-                },
-                rim,
-            )
-        }
-    }
+    terrane_app::menu::sprite::draw_mono_centred(
+        p,
+        orvale_core::glyphs::glyph(tab_code(tab)),
+        rgb,
+        at,
+        px,
+    );
 }
