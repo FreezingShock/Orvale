@@ -920,6 +920,7 @@ impl Generator {
                 }
                 let mut species =
                     tree::choose(c.biome, c.height, rand(seed ^ salt::TREE_SPECIES, gx, gz));
+                let full_species = species;
                 // Thin ground (a wood's rim, a sparse grove) grows bushes and saplings among the full trees.
                 // Only broadleaf trees are swapped; spruce, palms and willows keep their shape.
                 if matches!(
@@ -938,6 +939,7 @@ impl Generator {
                     continue;
                 }
                 let tree = Tree {
+                    leaf_of: (species != full_species).then_some(full_species),
                     species,
                     x: tx,
                     base: c.height,
@@ -967,7 +969,7 @@ impl Generator {
                             d[a] = if tree::is_wood(b) {
                                 tree.species.wood_id_along(axis)
                             } else {
-                                tree.species.leaf_id(b)
+                                tree.leaf_species().leaf_id(b)
                             };
                         }
                     } else if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
@@ -979,8 +981,9 @@ impl Generator {
                         } else {
                             0
                         };
-                        over_leaf[a] = if !tree::is_wood(b) && tree.species.has_own_leaves() {
-                            tree.species.leaf_id(b)
+                        over_leaf[a] = if !tree::is_wood(b) && tree.leaf_species().has_own_leaves()
+                        {
+                            tree.leaf_species().leaf_id(b)
                         } else {
                             0
                         };

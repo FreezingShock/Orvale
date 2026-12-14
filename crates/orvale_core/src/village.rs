@@ -990,6 +990,7 @@ fn tree_cells(seed: u64) -> std::sync::Arc<std::collections::HashMap<(i32, i32, 
             let roll = rand(seed ^ salt::TREE_SPECIES, cx, cz);
             let species = terrane_core::tree::choose(biome, 50, roll);
             let tree = terrane_core::tree::Tree {
+                leaf_of: None,
                 species,
                 x: cx,
                 base: 0,

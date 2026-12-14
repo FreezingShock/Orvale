@@ -81,6 +81,7 @@ fn main() -> std::io::Result<()> {
             }
         }
         let tree = Tree {
+            leaf_of: None,
             species,
             x: 0,
             base: 0,

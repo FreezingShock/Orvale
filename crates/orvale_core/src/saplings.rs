@@ -191,6 +191,7 @@ pub fn plan_tree(
         return None;
     }
     let t = tree::Tree {
+        leaf_of: None,
         species,
         x: cell[0],
         base: cell[1] - 1,
