@@ -249,7 +249,7 @@ fn build_one(
         },
     };
     let leafy = !mesh.cutout.is_empty();
-    let (mut verts, ranges, fringe) = expand(
+    let (mut verts, mut ranges, fringe) = expand(
         pos,
         &mesh,
         world.gen(),
@@ -260,6 +260,7 @@ fn build_one(
     );
     // Indexed leaf quads (default on, TERRANE_LEAF_INDEXED=0 turns them off): the leaf part keeps four vertices a quad. The pool tells the
     // layouts apart by the vertex count, so a chunk that cannot be expressed this way just stays as it was.
+    ranges.dry = dry_ground(world, pos);
     let fringe_slots = verts.len();
     if crate::leaf_index::enabled() {
         if let Some(c) = crate::leaf_index::compact(&verts, ranges.solid as usize) {
@@ -306,6 +307,26 @@ fn build_one(
         props,
         prop_light,
     }
+}
+
+/// Which biomes never see snow, set once by the game (`app::new`). `None` until then, so nothing is dry.
+pub(crate) static NEVER_SNOW: std::sync::OnceLock<fn(terrane_core::terrain::Biome) -> bool> =
+    std::sync::OnceLock::new();
+
+/// Whether the ground of `pos` lies where it never snows, read from the biome of the column at the chunk's centre.
+/// The weather's settled snow is one number for the player's place, so without this a snowy winter whitens the
+/// tops of far desert too. `TERRANE_SNOW_BIOME=off` turns it off.
+fn dry_ground(world: &Shared, pos: ChunkPos) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("TERRANE_SNOW_BIOME").map_or(true, |v| v != "off")) {
+        return false;
+    }
+    let Some(never) = NEVER_SNOW.get() else {
+        return false;
+    };
+    let cols = world.gen().columns(pos.lod, pos.x, pos.z);
+    cols.get(CS / 2 * CS + CS / 2)
+        .is_some_and(|c| never(c.biome))
 }
 
 fn corners_on() -> bool {
