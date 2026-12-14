@@ -30,6 +30,7 @@ pub mod kind;
 pub mod loot;
 pub mod pipeline;
 pub mod profile;
+pub mod quick_equip;
 pub mod rarity;
 pub mod recipe;
 pub mod recipe_sets;

@@ -224,6 +224,16 @@ impl Profile {
         rewards
     }
 
+    /// How many pieces the Companions pen (`companions`) or the Talismans bag holds, whichever page is open. Scripted
+    /// checks read it as `expect bag`.
+    pub fn bag_len(&self, companions: bool) -> usize {
+        if companions {
+            self.companions.len()
+        } else {
+            self.talismans.len()
+        }
+    }
+
     pub fn pouch_is_full(&self) -> bool {
         match self.pouch {
             Pouch::Talismans => {

@@ -297,6 +297,11 @@ impl App {
                     format!("expect kills {creature} {min} (got {got})"),
                 )
             }
+            Check::Bag { companions, n } => {
+                let got = self.profile.bag_len(*companions);
+                let name = if *companions { "companions" } else { "charms" };
+                (got == *n, format!("expect bag {name} {n} (got {got})"))
+            }
             Check::Pouch { n } => {
                 let got = self.profile.pouch_len();
                 (got == *n, format!("expect pouch {n} (got {got})"))
