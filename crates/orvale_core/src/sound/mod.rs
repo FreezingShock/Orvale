@@ -233,6 +233,10 @@ const K_UI: usize = 112;
 const K_BED: usize = 160;
 const K_SPOT: usize = 172;
 const K_CREATURE: usize = 188;
+/// The interface sounds past the 48 that fit before `K_BED` (the Thinway's, 14 Dec) continue after the creatures, so no
+/// older sound's key (and so its clip's seed) moves.
+const K_UI_MORE: usize = 216;
+const UI_FIRST: usize = K_BED - K_UI;
 
 impl Sound {
     /// Which sound this is. Two sounds with the same key are the same sound, for the limits in `limit`.
@@ -255,7 +259,10 @@ impl Sound {
             Sound::Jingle => K_JINGLE,
             Sound::Whoosh => K_WHOOSH,
             Sound::Splash { .. } => K_SPLASH,
-            Sound::Ui(u) => K_UI + u.index(),
+            Sound::Ui(u) => match u.index() {
+                i if i < UI_FIRST => K_UI + i,
+                i => K_UI_MORE + i - UI_FIRST,
+            },
             Sound::Bed(b) => K_BED + b as usize,
             Sound::Spot(sp) => K_SPOT + sp as usize,
             Sound::Creature(c) => K_CREATURE + c as usize,

@@ -1705,6 +1705,7 @@ impl App {
         input.snappy = self.settings.snappy_feel;
         self.player.snappy = self.settings.snappy_feel;
         self.switcher_step(dt);
+        self.gateway_frame(dt);
         self.collision.unloaded_air = self.player.flying();
         self.player.head_bob = self.settings.head_bob;
         self.player.feel_on =
@@ -2375,6 +2376,7 @@ impl App {
         if self.vitals.hurt(amount, defense, max) > 0.0 {
             self.play_event(orvale_core::sound::Event::Hurt);
             self.player.act_hurt = true;
+            self.gateway_hurt();
         }
     }
 

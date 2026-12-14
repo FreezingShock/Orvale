@@ -723,6 +723,16 @@ impl App {
     /// Raw mouse motion (`dx`, `dy` in counts). It turns the view only while the mouse is captured. With
     /// Invert Y on, moving the mouse up looks down.
     pub(super) fn on_look(&mut self, dx: f64, dy: f64) {
+        // The gateway wheel takes the mouse while it is open: the view holds still and the drag picks a slot.
+        if self.gateway.wheel.open {
+            let k = (0.6 * self.settings.mouse_sensitivity).clamp(0.2, 3.0);
+            self.gateway.wheel.drag(
+                dx as f32 * k,
+                dy as f32 * k,
+                1.15 * super::character::WHEEL_RADIUS,
+            );
+            return;
+        }
         if self.input.grabbed {
             let dy = if self.settings.invert_y { -dy } else { dy };
             if self.settings.smooth_look {

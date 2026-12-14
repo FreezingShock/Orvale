@@ -599,6 +599,25 @@ impl App {
         let glass = gpu.glass_ok;
         // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
         let toasts = &self.toasts;
+        // The gateway wheel, the walk-through wash and the snap's flash share this pass too.
+        let gate = &self.gateway;
+        let gate_slots = if gate.shown > 0.01 {
+            Self::gateway_slots()
+        } else {
+            Vec::new()
+        };
+        let gate_wash = gate
+            .wash
+            .map(|(_, rgb)| (rgb, gate.wash_alpha()))
+            .unwrap_or(([0; 3], 0.0));
+        let gate_flash = gate.flash();
+        let gate_look = crate::radial_wheel::Look {
+            plate: theme::NIGHT,
+            rule: theme::STROKE,
+            text: theme::CREAM,
+            muted: theme::MUTED,
+            accent: theme::EMBER,
+        };
         let fps = &self.fps;
         let layout = &self.readout_layout;
         let title = &self.item_title;
@@ -795,7 +814,23 @@ impl App {
             }
             {
                 let __t = std::time::Instant::now();
+                // The walk-through wash and the snap's flash sit under the toasts, so the Thinway's toast reads.
+                crate::radial_wheel::wash(ctx, [255, 246, 228], 0.3 * gate_flash);
+                crate::radial_wheel::wash(ctx, gate_wash.0, 0.8 * gate_wash.1);
                 crate::toast::show(ctx, toasts, now);
+                if !gate_slots.is_empty() {
+                    crate::radial_wheel::show(
+                        ctx,
+                        &crate::radial_wheel::View {
+                            slots: &gate_slots,
+                            shown: gate.shown,
+                            hover: gate.wheel.hover,
+                            pointer: gate.wheel.pointer,
+                            look: gate_look,
+                            radius: super::character::WHEEL_RADIUS,
+                        },
+                    );
+                }
                 crate::gpu_ab::record_ui("p toast", __t.elapsed().as_secs_f32() * 1e3);
             }
             {

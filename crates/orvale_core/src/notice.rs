@@ -20,6 +20,8 @@ pub enum Kind {
     Equipped,
     /// A right-click equip was refused.
     EquipRefused,
+    /// A Thinway was walked through (`thinway.rs`).
+    Thinway,
 }
 
 impl Kind {
@@ -33,13 +35,14 @@ impl Kind {
             Kind::LuckyFind => "LUCKY FIND!",
             Kind::Equipped => "EQUIPPED",
             Kind::EquipRefused => "CAN'T EQUIP",
+            Kind::Thinway => "THINWAY",
         }
     }
 
     /// The accent the notice wears.
     pub fn tone(self) -> Tone {
         match self {
-            Kind::Announcement | Kind::ModeChange => Tone::Plain,
+            Kind::Announcement | Kind::ModeChange | Kind::Thinway => Tone::Plain,
             Kind::LevelUp | Kind::Milestone | Kind::Equipped => Tone::Gain,
             Kind::EquipRefused => Tone::Warn,
             Kind::LuckyFind => Tone::Rare,
