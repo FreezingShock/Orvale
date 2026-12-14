@@ -380,6 +380,8 @@ fn worker(
     // The snow lab (TERRANE_SNOW_LAB): the seven snow layers and the snow block in a row, and layers on a leaf block, beside a
     // slab and on stacks (`orvale_core::snow_layers::lab_cells`).
     let snow_lab = std::env::var_os("TERRANE_SNOW_LAB").is_some();
+    // The sapling lab (TERRANE_SAPLING_LAB): every sapling stage in rows, and each kind grown (`saplings::lab_cells`).
+    let sapling_lab = std::env::var_os("TERRANE_SAPLING_LAB").is_some();
     // The pane lab (TERRANE_PANE_LAB): a stack, a row and a pane against a wall of stone (`panes::lab_cells`).
     let pane_lab = std::env::var_os("TERRANE_PANE_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
@@ -398,6 +400,7 @@ fn worker(
         || door_lab
         || bed_lab
         || snow_lab
+        || sapling_lab
         || table_lab
         || container_lab
         || logs
@@ -534,6 +537,11 @@ fn worker(
     }
     if snow_lab {
         for ([x, y, z], id) in orvale_core::snow_layers::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if sapling_lab {
+        for ([x, y, z], id) in orvale_core::saplings::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -1873,11 +1881,19 @@ const SWEEP_BEAT_MS: u64 = 70;
 /// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
 /// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
 fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
-    // A cheap hash of the cell stands in for a roll, so the same chop gives the same count.
-    let h = (cell[0] as u32).wrapping_mul(73856093)
+    // A fresh roll every chop (the clock's nanoseconds, mixed with the cell), so 1.5 varies from chop to chop.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| {
+            d.subsec_nanos() ^ (d.as_secs() as u32).wrapping_mul(2654435761)
+        });
+    let mut h = nanos
+        ^ (cell[0] as u32).wrapping_mul(73856093)
         ^ (cell[1] as u32).wrapping_mul(19349663)
         ^ (cell[2] as u32).wrapping_mul(83492791);
-    let roll = (h >> 8 & 0xffff) as f32 / 65536.0;
+    h = (h ^ (h >> 16)).wrapping_mul(0x45d9f3b);
+    h ^= h >> 16;
+    let roll = (h & 0xffff) as f32 / 65536.0;
     let extra = orvale_core::stats::logs_broken(sweep, roll).saturating_sub(1) as usize;
     let mut out = Vec::new();
     if extra == 0 {
@@ -2006,6 +2022,11 @@ fn place_block_in(
         return Some(hit.block);
     }
     let cell = hit.cell_in_front()?;
+    // A tree's leaf item puts down its own block or its shade, 50/50 by the cell (`leaf_types`).
+    let block = orvale_core::blocks::def(block)
+        .and_then(|d| orvale_core::leaf_types::placed_shade(d.name, cell))
+        .and_then(|k| orvale_core::blocks::REGISTRY.id_of(k))
+        .unwrap_or(block);
     // A double-tall plant (tall fern, double tall grass) is two blocks high: the cell above must be free.
     if orvale_core::blocks::def(block)
         .is_some_and(|d| orvale_core::blocks::DOUBLE_BLOCKS.contains(&d.name))
