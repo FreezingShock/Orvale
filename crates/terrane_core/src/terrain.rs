@@ -130,8 +130,9 @@ pub fn grass_color(biome: Biome) -> [u8; 3] {
     }
 }
 
-/// The maple-spruce wood's grass: a cool sage between the pine and forest greens.
-pub const MAPLE_SPRUCE_GRASS: [u8; 3] = [70, 128, 80];
+/// The maple-spruce wood's grass: the old cool sage [70, 128, 80] warmed partway (about 45%) toward a red, so it is
+/// still grass but russet-olive under the red maples (Nate, 14 Dec).
+pub const MAPLE_SPRUCE_GRASS: [u8; 3] = [124, 106, 71];
 /// The cherry grove's grass: a pale fresh spring green, lighter than the meadow.
 pub const CHERRY_GRASS: [u8; 3] = [138, 194, 104];
 

@@ -120,6 +120,11 @@ impl Species {
     /// Spruce keeps its own dark needle color everywhere.
     pub fn leaves(self, biome: Biome) -> [B; 2] {
         match (self, biome) {
+            // The maple-spruce wood's ground is warmed toward red, so its spruces take the fixed dark needle green
+            // (`PineLeaf`, not blended with the ground) and stay green (Nate, 14 Dec).
+            (Species::Spruce | Species::GiantSpruce, Biome::MapleSpruce) => {
+                [B::PineLeaf, B::PineLeaf]
+            }
             (Species::Spruce | Species::GiantSpruce, _) => [B::LeafPine, B::LeafPineLight],
             (Species::Cherry, _) => [B::GoldLeaf, B::GoldLeaf],
             // The maple-spruce wood's maples are the one red leaf, whatever the season.
