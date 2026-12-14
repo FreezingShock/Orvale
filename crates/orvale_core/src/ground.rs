@@ -86,6 +86,21 @@ fn plant_base(world: &mut World, cell: [i32; 3]) -> [i32; 3] {
     [cell[0], c.height + 1, cell[2]]
 }
 
+/// The anchor cell of the double-tall plant whose upper half is the cell `cell`, if one stands there and has not been
+/// removed. A block placed in `cell` replaces that plant (the caller removes it), so the block does not clip through.
+pub fn double_plant_above(world: &mut World, cell: [i32; 3]) -> Option<[i32; 3]> {
+    let cs = CS as i32;
+    let cols = world
+        .gen
+        .columns(0, cell[0].div_euclid(cs), cell[2].div_euclid(cs));
+    let c = &cols[(cell[0].rem_euclid(cs) + cell[2].rem_euclid(cs) * cs) as usize];
+    if cell[1] != c.height + 2 {
+        return None;
+    }
+    plant_at(world, cell[0], cell[1], cell[2])?;
+    Some([cell[0], c.height + 1, cell[2]])
+}
+
 /// The first plant the ray meets within `max` blocks, as its cell and registry id. The ray is sampled every 0.05
 /// blocks, and each new cell is checked once. A plant fills its cell, so a sample cannot skip one.
 pub fn plant_along(

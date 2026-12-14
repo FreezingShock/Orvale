@@ -1691,7 +1691,28 @@ fn drop_unsupported(
 /// Place a block on the face the aim meets. Refused when the aim began inside a block, when the cell is
 /// below y = 1, or when the cell would hold the player's own body. Returns true when a block was placed.
 /// Puts `block` on the face the eye aims at. Returns the cell it went into, or `None` when nothing was placed.
+/// A block that lands in the upper half of a double-tall plant replaces the plant (it is removed), as a block put
+/// in the lower half already does, so nothing clips through it.
 fn place_block(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    block: BlockId,
+    reach: f32,
+) -> Option<[i32; 3]> {
+    let placed = place_block_in(world, sent, eye, dir, block, reach)?;
+    for dy in [0, 1] {
+        let c = [placed[0], placed[1] + dy, placed[2]];
+        if let Some(base) = orvale_core::ground::double_plant_above(world, c) {
+            world.remove_plant(base[0], base[1], base[2]);
+            remesh(sent, base);
+        }
+    }
+    Some(placed)
+}
+
+fn place_block_in(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
     eye: [f32; 3],

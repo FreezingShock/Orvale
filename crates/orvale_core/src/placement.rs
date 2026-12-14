@@ -389,7 +389,12 @@ fn sparse(name: &'static str) -> &'static str {
 }
 
 /// The double-tall form of a dense grass or fern, if it has one: the same plant two blocks high.
+/// `TERRANE_TALL_PLANTS=off` keeps every plant one block high, to compare the GPU cost of the double-tall ones.
 fn doubled(name: &'static str) -> &'static str {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("TERRANE_TALL_PLANTS").as_deref() != Ok("off")) {
+        return name;
+    }
     match name {
         "grass_tall" => "grass_double",
         "fern" => "fern_double",

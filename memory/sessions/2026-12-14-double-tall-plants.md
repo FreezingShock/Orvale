@@ -16,7 +16,7 @@
 ## Not verified
 - Real GPU look and frame time. Doubles have about 2.4x the vertices of a plain fern (3.5k against 1.4k full detail), so a GPU A/B of a dense fern patch is the check (plants_pine vs a pre-change build).
 - Wind motion by eye (captures are single frames). Mac build (CI).
-- A block placed in the upper cell of a double plant clips through it: the mesher only checks the lower cell.
+- (Fixed in the same PR) A block placed in the upper cell of a double plant removes the plant (`worker::place_block`, `ground::double_plant_above`); not seen in game, only built.
 
 ## Next
 - The spruce thread tunes `Rules.tall` and the fern share for spruce biomes (the plants are ready; ferns already exist in `PineForest` and `Forest`).
