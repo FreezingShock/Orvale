@@ -534,7 +534,13 @@ impl App {
         }
         let (eye, dir) = self.aim();
         let expect = self.aimed.map(|a| a.block);
-        let _ = self.to_world.send(Cmd::Break { eye, dir, expect });
+        let sweep = self.sweep_now();
+        let _ = self.to_world.send(Cmd::Break {
+            eye,
+            dir,
+            expect,
+            sweep,
+        });
     }
 
     /// Creative pick-block (middle click by default): the aimed block goes into the hand, as Minecraft does it. Only

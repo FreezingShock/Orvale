@@ -103,6 +103,8 @@ pub(crate) enum Cmd {
         eye: [f32; 3],
         dir: [f32; 3],
         expect: Option<[i32; 3]>,
+        /// The player's Sweep: a broken log takes up to this many connected logs of its tree with it.
+        sweep: f32,
     },
     /// Place a block on the face the eye's ray meets. `block` is the block id to put down. `slot` is the bag slot
     /// to take one unit from once the block is down (survival); `None` builds without using up a stack.
@@ -645,6 +647,8 @@ fn worker(
                                               // Cells held back from the mesh while a swing plays, and when each shows again (just before the swing ends, so the
                                               // fresh mesh is there as it rests).
     let mut held: Vec<(Instant, [i32; 3])> = Vec::new();
+    // Sweep: logs still to come down, each with its due time and the drop it gives.
+    let mut sweep_q: Vec<(Instant, [i32; 3], BlockId)> = Vec::new();
     loop {
         let first = if queue.is_empty()
             && !dirty
@@ -652,6 +656,7 @@ fn worker(
             && fluid.in_wave() == 0
             && wet_jobs.is_empty()
             && held.is_empty()
+            && sweep_q.is_empty()
         {
             // Between two waves of flowing water, wake for the next one.
             let wait = if fluid.pending() > 0 {
@@ -668,7 +673,9 @@ fn worker(
             }
         } else {
             // Wetness is animated: a tile due in a few tens of milliseconds must not wait for the 100 ms receive.
-            if queue.is_empty() && inflight.is_none() && (!wet_jobs.is_empty() || !held.is_empty())
+            if queue.is_empty()
+                && inflight.is_none()
+                && (!wet_jobs.is_empty() || !held.is_empty() || !sweep_q.is_empty())
             {
                 std::thread::sleep(Duration::from_millis(4));
             }
@@ -722,6 +729,30 @@ fn worker(
                 held.retain(|(at, _)| *at > now);
                 orvale_core::door_edits::release(&mut |c| remesh(&mut sent, c), &due);
                 dirty = true;
+            }
+        }
+        // Swept logs whose beat has come fall now: each is broken as a log of its own (a drop, a sound, debris).
+        if !sweep_q.is_empty() {
+            let now = Instant::now();
+            let due: Vec<_> = sweep_q
+                .iter()
+                .filter(|(at, _, _)| *at <= now)
+                .copied()
+                .collect();
+            sweep_q.retain(|(at, _, _)| *at > now);
+            for (_, at, block) in due {
+                let was = world.get_block(at[0], at[1], at[2]);
+                let log = terrane_core::block::is_tree(terrane_core::block::unvariant(was))
+                    && !terrane_core::block::is_leaf(was);
+                if !log {
+                    continue;
+                }
+                world.set_block(at[0], at[1], at[2], AIR);
+                remesh(&mut sent, at);
+                fluid.touch(at);
+                dirty = true;
+                aim_moved = true;
+                let _ = tx.send(Msg::Broke(block, at));
             }
         }
         // Tilled cells whose wetness is due now turn over, one at a time (see `schedule_wetness`).
@@ -824,7 +855,12 @@ fn worker(
                         aim_moved = true;
                     }
                 }
-                Cmd::Break { eye, dir, expect } => {
+                Cmd::Break {
+                    eye,
+                    dir,
+                    expect,
+                    sweep,
+                } => {
                     if let Some((block, cell)) =
                         break_block(&mut world, &mut sent, eye, dir, expect, reach)
                     {
@@ -833,6 +869,18 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Broke(block, cell));
+                        // Sweep: the logs touching a broken log come down with it, up to the player's Sweep.
+                        let log = terrane_core::block::is_tree(block)
+                            && !terrane_core::block::is_leaf(block);
+                        let now = Instant::now();
+                        for (i, at) in sweep_logs(&mut world, cell, if log { sweep } else { 1.0 })
+                            .into_iter()
+                            .enumerate()
+                        {
+                            // Outward from the hit log, nearest first, a beat apart.
+                            let due = now + Duration::from_millis(SWEEP_BEAT_MS * (i as u64 + 1));
+                            sweep_q.push((due, at, block));
+                        }
                         // What leaned on the broken block falls with it, and drops like a break of its own.
                         for (fell, at) in drop_unsupported(&mut world, &mut sent, cell) {
                             fluid.touch(at);
@@ -1662,6 +1710,51 @@ fn break_block(
     // A model block (a lantern in any state) breaks as its base item, whichever state it was in. A log lying along an
     // axis breaks as the upright log it is a copy of.
     Some((model::base(terrane_core::block::unvariant(was)), hit.block))
+}
+
+/// Milliseconds between one swept log and the next.
+const SWEEP_BEAT_MS: u64 = 70;
+
+/// Sweep: after a log at `cell` broke, picks more connected logs (they come down one by one, `sweep_q`) (the nearest first, any of the 26 neighbours so a
+/// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
+/// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
+fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
+    // A cheap hash of the cell stands in for a roll, so the same chop gives the same count.
+    let h = (cell[0] as u32).wrapping_mul(73856093)
+        ^ (cell[1] as u32).wrapping_mul(19349663)
+        ^ (cell[2] as u32).wrapping_mul(83492791);
+    let roll = (h >> 8 & 0xffff) as f32 / 65536.0;
+    let extra = orvale_core::stats::logs_broken(sweep, roll).saturating_sub(1) as usize;
+    let mut out = Vec::new();
+    if extra == 0 {
+        return out;
+    }
+    let is_log = |b: BlockId| {
+        let b = terrane_core::block::unvariant(b);
+        terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
+    };
+    // Breadth first through the logs only (the hit cell is air now), so the first ones out are the nearest.
+    let mut seen = vec![cell];
+    let mut next = 0;
+    while next < seen.len() && out.len() < extra && seen.len() < 256 {
+        let at = seen[next];
+        next += 1;
+        for dy in [0, 1, -1] {
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let n = [at[0] + dx, at[1] + dy, at[2] + dz];
+                    if out.len() >= extra || seen.contains(&n) {
+                        continue;
+                    }
+                    if is_log(world.get_block(n[0], n[1], n[2])) {
+                        seen.push(n);
+                        out.push(n);
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The model blocks (lanterns) that leaned on the block just broken at `cell`: each is removed, and returned as its

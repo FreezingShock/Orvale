@@ -482,20 +482,29 @@ impl Renderer {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water"),
-            source: wgpu::ShaderSource::Wgsl({
-                let src: String = crate::with_atmosphere!("water.wgsl").into();
-                let src = if std::env::var("TERRANE_WATER_SHALLOW_NET").as_deref() == Ok("off") {
-                    src.replace("const SHALLOW_NET: f32 = 1.0;", "const SHALLOW_NET: f32 = 0.0;")
-                } else {
-                    src
-                };
-                if std::env::var("TERRANE_WATER_SHALLOW_TINT").as_deref() == Ok("off") {
-                    src.replace("const SHALLOW_TINT: f32 = 8.0;", "const SHALLOW_TINT: f32 = 0.0;")
-                } else {
-                    src
+            source: wgpu::ShaderSource::Wgsl(
+                {
+                    let src: String = crate::with_atmosphere!("water.wgsl").into();
+                    let src = if std::env::var("TERRANE_WATER_SHALLOW_NET").as_deref() == Ok("off")
+                    {
+                        src.replace(
+                            "const SHALLOW_NET: f32 = 1.0;",
+                            "const SHALLOW_NET: f32 = 0.0;",
+                        )
+                    } else {
+                        src
+                    };
+                    if std::env::var("TERRANE_WATER_SHALLOW_TINT").as_deref() == Ok("off") {
+                        src.replace(
+                            "const SHALLOW_TINT: f32 = 8.0;",
+                            "const SHALLOW_TINT: f32 = 0.0;",
+                        )
+                    } else {
+                        src
+                    }
                 }
-            }
-            .into()),
+                .into(),
+            ),
         });
         let vis = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let layout_g2 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

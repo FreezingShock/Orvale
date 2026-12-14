@@ -1468,6 +1468,7 @@ impl App {
                             eye,
                             dir,
                             expect: None,
+                            sweep: 1.0,
                         });
                     }
                     "edit_place_grass" if mode.can_place() => {
@@ -1611,6 +1612,14 @@ impl App {
                 None
             }
         }
+    }
+
+    /// The Sweep of a break now: the stat total plus the held axe's line.
+    pub(super) fn sweep_now(&self) -> f32 {
+        let held = orvale_core::breaking::held(
+            self.profile.hotbar.selected_stack(&self.profile.inventory),
+        );
+        orvale_core::breaking::sweep(&orvale_core::stats::totals(&self.profile), held)
     }
 
     /// A hit on a tree rattles its leaves and sheds a few (`wind.rs`). A hit on a leaf rattles round that leaf; a hit
