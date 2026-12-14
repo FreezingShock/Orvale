@@ -517,12 +517,16 @@ impl App {
                     // Fortune (100 = one drop, 200 = two, 150 = a second half the time) adds copies of the main drop:
                     // Mining Fortune for ores and stone, Foraging Fortune for logs, Farming Fortune for wheat.
                     let mods = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
+                    // The skill's own XP for the break (Wisdom and XP Gain raise it).
+                    if let Some(skill) = orvale_core::gameplay::loot::fortune_skill(block) {
+                        self.award_skill_xp(skill, 2);
+                    }
                     let fortune = orvale_core::gameplay::loot::fortune_skill(block).map(|skill| {
                         use orvale_core::stats::Stat;
                         let t = orvale_core::stats::totals(&self.profile);
                         match skill {
                             orvale_core::buttons::Skill::Mining => {
-                                t.get(Stat::MiningFortune) + mods.fortune * 100.0
+                                t.get(Stat::MiningFortune)
                             }
                             orvale_core::buttons::Skill::Foraging => t.get(Stat::ForagingFortune),
                             _ => t.get(Stat::FarmingFortune),
@@ -1657,7 +1661,10 @@ impl App {
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
-        input.speed = self.character.speed * self.cheat_speed;
+        input.speed = self.character.speed
+            * self.cheat_speed
+            * (orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Speed) / 100.0)
+                .max(0.1);
         input.crisp_stop = self.settings.crisp_stop;
         input.snappy = self.settings.snappy_feel;
         self.player.snappy = self.settings.snappy_feel;

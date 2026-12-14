@@ -81,13 +81,8 @@ pub fn mining_mods(profile: &Profile) -> MiningMods {
     let level = profile_page::level(profile, Skill::Mining);
     let mut m = MiningMods::default();
     for attr in profile_page::lines(Skill::Mining) {
-        let v = profile_page::value(*attr, level) / 100.0;
-        match attr.name {
-            "Mining Speed" => m.mining_speed += v,
-            "Breaking Power" => m.breaking_power += v,
-            "Mining Fortune" => m.fortune += v,
-            "Ore Luck" => m.ore_luck += v,
-            _ => {}
+        if attr.name == "Ore Luck" {
+            m.ore_luck += profile_page::value(*attr, level) / 100.0;
         }
     }
     for item in MINING_ITEMS {
@@ -95,18 +90,19 @@ pub fn mining_mods(profile: &Profile) -> MiningMods {
         for rewards in item.ladder.iter().take(tier) {
             for reward in rewards.iter() {
                 if let Reward::Stat { stat, amount } = *reward {
-                    let v = amount as f32 / 100.0;
-                    match stat {
-                        "mining_speed" => m.mining_speed += v,
-                        "breaking_power" => m.breaking_power += v,
-                        "mining_fortune" => m.fortune += v,
-                        "ore_luck" => m.ore_luck += v,
-                        _ => {}
+                    if stat == "ore_luck" {
+                        m.ore_luck += amount as f32 / 100.0;
                     }
                 }
             }
         }
     }
+    // Mining Speed, Breaking Power and Fortune come from the Stat totals, which hold the skill level, the claimed
+    // collection tiers, gear, talismans, companions and enchants (percent points; Fortune starts at 100).
+    let t = crate::stats::totals(profile);
+    m.mining_speed = t.get(crate::stats::Stat::MiningSpeed) / 100.0;
+    m.breaking_power = t.get(crate::stats::Stat::BreakingPower) / 100.0;
+    m.fortune = (t.get(crate::stats::Stat::MiningFortune) - 100.0) / 100.0;
     m
 }
 

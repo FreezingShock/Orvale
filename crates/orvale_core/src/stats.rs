@@ -376,10 +376,10 @@ pub fn wisdom_stat(skill: Skill) -> Option<Stat> {
 
 /// XP after the skill's Wisdom: each point adds 1%.
 pub fn xp_with_wisdom(profile: &Profile, skill: Skill, base: u64) -> u64 {
-    match wisdom_stat(skill) {
-        Some(w) => crate::gameplay::enchant::xp_with_wisdom(base, totals(profile).get(w)),
-        None => base,
-    }
+    let t = totals(profile);
+    // Wisdom is the skill's own boost; XP Gain (a percent) lifts every skill's XP.
+    let wisdom = wisdom_stat(skill).map_or(0.0, |w| t.get(w));
+    crate::gameplay::enchant::xp_with_wisdom(base, wisdom + t.get(Stat::XpGain))
 }
 
 /// Whether a stat reads as a percent.
@@ -1272,6 +1272,40 @@ pub fn collection_stats(profile: &Profile) -> Vec<(Stat, f32)> {
     out
 }
 
+/// What the Mining skill level and the claimed Mining collection tiers add to Mining Speed, Breaking Power and Mining
+/// Fortune (percent points). `pipeline::mining_mods` reads these back through the totals.
+pub fn mining_parts(profile: &Profile) -> Vec<(Stat, f32)> {
+    use crate::gameplay::collection::{Reward, MINING_ITEMS};
+    let level = crate::profile_page::level(profile, Skill::Mining);
+    let mut out = Vec::new();
+    for attr in crate::profile_page::lines(Skill::Mining) {
+        let stat = match attr.name {
+            "Mining Speed" => Stat::MiningSpeed,
+            "Breaking Power" => Stat::BreakingPower,
+            "Mining Fortune" => Stat::MiningFortune,
+            _ => continue,
+        };
+        out.push((stat, crate::profile_page::value(*attr, level)));
+    }
+    for item in MINING_ITEMS {
+        let tier = profile.collections.claimed_tier(item.key) as usize;
+        for rewards in item.ladder.iter().take(tier) {
+            for reward in rewards.iter() {
+                if let Reward::Stat { stat, amount } = *reward {
+                    let st = match stat {
+                        "mining_speed" => Stat::MiningSpeed,
+                        "breaking_power" => Stat::BreakingPower,
+                        "mining_fortune" => Stat::MiningFortune,
+                        _ => continue,
+                    };
+                    out.push((st, amount as f32));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Every stat's total for a profile: the base, plus every piece of equipment.
 pub fn totals(profile: &Profile) -> Totals {
     let mut values = [0.0_f32; REGISTRY.len()];
@@ -1290,6 +1324,11 @@ pub fn totals(profile: &Profile) -> Totals {
         }
     }
     for (stat, value, _) in crate::gameplay::enchant::profile_stats(profile) {
+        if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
+            values[i] += value;
+        }
+    }
+    for (stat, value) in mining_parts(profile) {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
             values[i] += value;
         }

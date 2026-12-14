@@ -655,7 +655,10 @@ impl App {
         if digging && !self.character.attack.playing() && !self.sword_held() {
             self.attack_press();
         }
-        let events = self.character.attack.update(dt, combat::INPUT_CAP);
+        // Attack Speed (percent) quickens every stroke.
+        let attack_rate =
+            1.0 + orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::AttackSpeed).max(0.0) / 100.0;
+        let events = self.character.attack.update(dt * attack_rate, combat::INPUT_CAP);
         // A stroke's hit window opening is when it lands on a creature. An ability lands its own hits.
         if events.hit_open && self.character.ability.is_none() {
             self.creature_strike();
@@ -4391,7 +4394,11 @@ impl App {
             orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::Fish),
             now,
         );
-        let skill = orvale_core::buttons::Skill::Fishing;
+        self.award_skill_xp(orvale_core::buttons::Skill::Fishing, xp);
+    }
+
+    /// Skill XP with the skill's Wisdom and XP Gain applied; a level up plays its sound and flash.
+    pub(super) fn award_skill_xp(&mut self, skill: orvale_core::buttons::Skill, xp: u64) {
         let idx = skill.index();
         let lv = |xp: u64| {
             orvale_core::buttons::level_for(xp.saturating_sub(orvale_core::buttons::BASE[idx].xp))
