@@ -63,7 +63,18 @@ fn a_lantern_never_replaces_a_wall_or_a_log() {
                     village::block(dx, dy, dz, SEED),
                     Some(terrane_core::block::Block::Plank | terrane_core::block::Block::Trunk)
                 );
+                // A window's glass cube becomes a pane, and a chimney breast takes the roof block at the eave.
+                let swapped = matches!(
+                    village::block(dx, dy, dz, SEED),
+                    Some(
+                        terrane_core::block::Block::Glass
+                            | terrane_core::block::Block::Thatch
+                            | terrane_core::block::Block::Tile
+                            | terrane_core::block::Block::DarkStone
+                    )
+                );
                 if !wood
+                    && !swapped
                     && state.is_some_and(|id| {
                         orvale_core::stairs::stair_of(id).is_none()
                             && orvale_core::carpentry::slab_of(id).is_none()
