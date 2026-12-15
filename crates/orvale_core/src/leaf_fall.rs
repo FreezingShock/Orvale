@@ -41,9 +41,12 @@ pub const CHANCE: f32 = 0.12;
 /// Leaf neighbours (of 26) a cell needs to count as a dense cluster rather than the rim of a crown. A flake from
 /// inside a crown falls out through its underside, so the rim is not needed.
 pub const DENSE: u32 = 14;
-/// The ring a candidate is picked in, in blocks from the eye: nearest and furthest.
-const NEAR: f32 = 2.0;
-const FAR: f32 = 10.0;
+/// The ring a candidate is picked in, in blocks from the eye: nearest and furthest. Drops land 3 to 8 blocks out, in
+/// front of the player (within about 35 degrees either side of the view), so they are seen and not only behind.
+const NEAR: f32 = 3.0;
+const FAR: f32 = 8.0;
+/// Half the width of the view cone the candidates are picked in, radians.
+const VIEW: f32 = 0.6;
 
 // The flake masks. Each character is one pixel: '.' empty, 'p' petal, 'c' centre (cherry); 'm' leaf, 's' stem (maple);
 // 'l' leaf (plain). Rows top to bottom.
@@ -77,6 +80,7 @@ pub fn species_of(id: BlockId) -> Option<Species> {
 pub fn sample(
     mut get: impl FnMut(i32, i32, i32) -> BlockId,
     eye: [f32; 3],
+    yaw: f32,
     tick: u32,
     out: &mut Vec<Drop>,
 ) {
@@ -86,8 +90,8 @@ pub fn sample(
             break;
         }
         let r = |k: u32| hash(tick, i, k);
-        let a = r(1) * std::f32::consts::TAU;
-        let d = NEAR + (FAR - NEAR) * r(2).sqrt();
+        let a = yaw + (r(1) * 2.0 - 1.0) * VIEW;
+        let d = NEAR + (FAR - NEAR) * r(2);
         let y = eye[1] + (r(3) - 0.6) * 8.0;
         let x = (eye[0] + a.cos() * d).floor() as i32;
         let z = (eye[2] + a.sin() * d).floor() as i32;
@@ -185,7 +189,7 @@ impl Flake {
     }
 
     /// Its pixels this frame: one small cube each, posed by the tumble (about the vertical) and the flutter (tilting
-    /// the flake toward and away from the viewer). They fade over its last second.
+    /// the flake toward and away from the viewer). Its last half second it shrinks away.
     pub fn pixels(&self, out: &mut Vec<Particle>) {
         let (mask, px): (&[&str], f32) = match self.species {
             Species::Cherry => (&MASK_CHERRY, PX_CHERRY),
@@ -196,7 +200,8 @@ impl Flake {
         let t = 0.9 * (self.age * 1.9 + self.phase).sin();
         let right = [a.cos(), 0.0, -a.sin()];
         let up = [a.sin() * t.sin(), t.cos(), a.cos() * t.sin()];
-        let alpha = (self.life - self.age).clamp(0.0, 1.0);
+        // Fully opaque to the end: the last half second it shrinks to nothing rather than fading through see-through.
+        let scale = ((self.life - self.age) / 0.5).clamp(0.0, 1.0);
         let rows = mask.len() as f32;
         let cols = mask[0].len() as f32;
         for (r, row) in mask.iter().enumerate() {
@@ -209,9 +214,9 @@ impl Flake {
                 let p = [0, 1, 2].map(|k| self.pos[k] + (right[k] * u + up[k] * v) * px);
                 let rgb = self.colour(ch, (r + c) % 2 == 0);
                 out.push(
-                    Particle::new(p, [0.0; 3], 1.0, px, rgb)
+                    Particle::new(p, [0.0; 3], 1.0, px * scale, rgb)
                         .curve(Curve::Hold)
-                        .opacity(alpha),
+                        .plate(right, up),
                 );
             }
         }
@@ -274,7 +279,7 @@ mod tests {
         let mut total = 0;
         for tick in 0..200 {
             let mut out = Vec::new();
-            sample(canopy(cherry), [0.5, 62.0, 0.5], tick, &mut out);
+            sample(canopy(cherry), [0.5, 62.0, 0.5], 0.0, tick, &mut out);
             assert!(out.len() <= MAX_DROPS);
             for d in &out {
                 assert_eq!(d.species, Species::Cherry);
@@ -290,11 +295,12 @@ mod tests {
     fn open_air_and_thin_canopy_drop_nothing() {
         let leaf = crate::blocks::REGISTRY.id_of("leaf").expect("leaf");
         let mut out = Vec::new();
-        sample(|_, _, _| AIR, [0.5, 62.0, 0.5], 3, &mut out);
+        sample(|_, _, _| AIR, [0.5, 62.0, 0.5], 0.0, 3, &mut out);
         assert!(out.is_empty());
         sample(
             |x, y, z| if (x + y + z).rem_euclid(9) == 0 { leaf } else { AIR },
             [0.5, 62.0, 0.5],
+            0.0,
             3,
             &mut out,
         );
@@ -322,11 +328,12 @@ mod tests {
         f.step(0.5, [2.0, 0.0]);
         assert!(f.pos[1] < y0, "it falls");
         assert!(f.pos[0] > 0.0, "the wind carries it");
-        // In its last second its pixels fade.
+        // In its last half second it shrinks, and every pixel stays fully opaque.
         f.age = f.life - 0.25;
         let mut px = Vec::new();
         f.pixels(&mut px);
-        assert!(px.iter().all(|p| p.opacity <= 0.3));
+        assert!(px.iter().all(|p| p.opacity == 1.0));
+        assert!(px.iter().all(|p| p.size < PX_CHERRY.max(PX_MAPLE).max(PX_LEAF)));
         assert!(!f.done());
         f.age = f.life;
         assert!(f.done());
@@ -362,7 +369,7 @@ mod tests {
         let t = std::time::Instant::now();
         let mut drops = 0usize;
         for tick in 0..calls {
-            sample(&mut get, [0.5, 62.0, 0.5], tick, &mut out);
+            sample(&mut get, [0.5, 62.0, 0.5], 0.0, tick, &mut out);
             drops += out.len();
         }
         let sample_ms = t.elapsed().as_secs_f64() * 1000.0;

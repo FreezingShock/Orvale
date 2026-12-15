@@ -161,7 +161,7 @@ pub(crate) enum Cmd {
     Listen([f32; 3]),
     /// Look for leaves about to drop from the canopy round the eye (`orvale_core::leaf_fall::sample`). Answered with
     /// `Msg::Drops` only when something drops.
-    Fall([f32; 3]),
+    Fall([f32; 3], f32),
     /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
@@ -1081,12 +1081,13 @@ fn worker(
                     aim_moved = true;
                 }
                 Cmd::Feet(f) => feet = Some(f),
-                Cmd::Fall(eye) => {
+                Cmd::Fall(eye, yaw) => {
                     falls = falls.wrapping_add(1);
                     let mut drops = Vec::new();
                     orvale_core::leaf_fall::sample(
                         |x, y, z| world.get_block(x, y, z),
                         eye,
+                        yaw,
                         falls,
                         &mut drops,
                     );
