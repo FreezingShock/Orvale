@@ -980,6 +980,44 @@ impl App {
         }
     }
 
+    /// The figures of a staged scene: each in its own pose and tint, holding its item, with a blob shadow.
+    fn draw_scene_figures(&mut self, frame: &mut crate::actor::Frame, scene: &crate::game::Scene) {
+        use orvale_core::gameplay::inventory::Stack;
+        for f in &scene.figures {
+            let kind = Kind::ALL[f.body % Kind::ALL.len()];
+            let worn = orvale_core::armour_model::Worn::default();
+            self.character.ensure_worn(kind, worn);
+            let feet = Vec3::from_array(f.at);
+            let model = self.character.model_worn(kind, worn);
+            frame.figure_tinted(model, &f.pose, feet, f.tint, f.tint_amount);
+            if let Some(key) = f.holds.as_deref() {
+                let stack = match orvale_core::gameplay::data::item(key) {
+                    Some(def) => Some(Stack::Gear(orvale_core::gameplay::item::Gear::new(def.key))),
+                    None => orvale_core::gameplay::inventory::find_giveable(key).map(|g| {
+                        Stack::Material {
+                            key: g.key,
+                            count: 1,
+                        }
+                    }),
+                };
+                if let Some(stack) = stack {
+                    let arm = model.joints(&f.pose, feet)[terrane_core::anim::FORE_R];
+                    crate::hud::model::draw_held(
+                        frame,
+                        &stack,
+                        arm,
+                        model.unit(),
+                        None,
+                        kind.hand_rgb(),
+                        0.0,
+                        &terrane_core::moves::REST,
+                    );
+                }
+            }
+            frame.blob(feet, 0.55 * f.pose.size, 0.45);
+        }
+    }
+
     /// Build this frame's figure, shadow, particles and HUD triangles, and hand them to the GPU.
     pub(super) fn build_character_frame(&mut self) {
         let Some(screen) = self
@@ -994,6 +1032,13 @@ impl App {
             .as_ref()
             .filter(|c| !c.done)
             .and_then(|c| showcase(&c.current().name, self.player.pos, self.player.yaw));
+        // A staged scene (the character screen) shows its own figures and no player body.
+        let scene = self.game.scene().cloned();
+        let showcase = if scene.is_some() {
+            Some(Vec::new())
+        } else {
+            showcase
+        };
         let kind = self.character.kind;
         let worn = orvale_core::armour_model::Worn::of(&self.profile.equipment);
         self.character.ensure_worn(kind, worn);
@@ -1003,6 +1048,9 @@ impl App {
         let mut frame = std::mem::take(&mut self.character.frame);
         frame.clear();
         self.character.tip = None;
+        if let Some(sc) = scene.as_ref() {
+            self.draw_scene_figures(&mut frame, sc);
+        }
         self.draw_buttons(&mut frame);
         let (stamina, exhausted) = match &showcase {
             Some(list) => {

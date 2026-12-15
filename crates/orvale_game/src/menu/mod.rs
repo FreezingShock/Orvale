@@ -400,6 +400,8 @@ pub struct Builtin {
     book: std::cell::RefCell<book::Book>,
     /// The items the options search can name, for its recipe hits.
     recipe_items: recipe_hits::Items,
+    /// The character screen, while it is up (after a world is chosen, before play).
+    characters: Option<crate::characters::Select>,
 }
 
 impl Builtin {
@@ -428,6 +430,7 @@ impl Builtin {
             block_info: Default::default(),
             book: Default::default(),
             recipe_items,
+            characters: None,
         }
     }
 }
@@ -529,7 +532,17 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn menu_open(&self) -> bool {
-        self.menu.open
+        self.menu.open || self.characters.is_some()
+    }
+
+    fn scene(&self) -> Option<&terrane_app::game::Scene> {
+        self.characters.as_ref().map(|c| c.scene())
+    }
+
+    fn world_chosen(&mut self, _world: &str) {
+        // Characters live apart from worlds: the list is the same whichever world was chosen.
+        self.menu.close();
+        self.characters = Some(crate::characters::Select::new(Vec::new()));
     }
 
     fn title_showing(&self) -> bool {
@@ -618,6 +631,9 @@ impl terrane_app::game::Game for Builtin {
     ) {
         self.menu.tick_intro(now, intro);
         self.menu.clock = clock;
+        if let Some(c) = self.characters.as_mut() {
+            c.tick(now);
+        }
     }
 
     fn set_hub_time(&mut self, time: terrane_core::sky::WorldTime) {
@@ -635,6 +651,17 @@ impl terrane_app::game::Game for Builtin {
     ) -> Vec<Act> {
         if !io.glass_ok {
             self.menu.glass = false;
+        }
+        if let Some(sel) = self.characters.as_mut() {
+            let mut acts = sel.ui(ctx, io.profile);
+            if sel.back {
+                self.characters = None;
+                self.menu.open(Page::Title);
+            } else if acts.contains(&Act::Resume) {
+                self.characters = None;
+            }
+            acts.retain(|a| *a != Act::Resume || self.characters.is_none());
+            return acts;
         }
         // A search for an item name also lists its recipes (in a world, not on the title); the list of known items is
         // kept fresh while one is typed.
@@ -680,6 +707,13 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn capture_menu(&mut self, name: &str) {
+        // `hall_rotunda+characters_pick`: the character screen over the hall (the pose only loads the hall's chunks).
+        if let Some(part) = name.split('+').find(|p| p.starts_with("characters_")) {
+            self.menu.close();
+            self.characters = crate::characters::preset(part);
+            return;
+        }
+        self.characters = None;
         // `hud_book_<page>` shows the Pack's book on that page: `hud_book`, `hud_book_skills`, `hud_book_track_mining`
         // (`_2` for levels 26 to 50). `+tip3` holds slot 3 hovered with its tooltip open, `+tiphead` the header icon.
         if let Some(rest) = name
