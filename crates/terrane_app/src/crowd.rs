@@ -263,7 +263,13 @@ pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Po
     let rect = ctx.content_rect();
     let (dt, now) = ctx.input(|i| (i.unstable_dt.min(0.1), i.time as f32));
     let mut seen = HashMap::new();
-    for b in bars {
+    // Nearest first, so a crowd far off drops the tags that would smear over a nearer one instead of printing them
+    // on top of each other. The trail of every bar still moves.
+    let depth_of = |b: &Bar| project(view_proj, rect, b.at).map_or(f32::MAX, |(_, d)| d);
+    let mut order: Vec<&Bar> = bars.iter().collect();
+    order.sort_by(|a, b| depth_of(a).total_cmp(&depth_of(b)));
+    let mut taken: Vec<egui::Rect> = Vec::new();
+    for b in order {
         let fill = b.fill.clamp(0.0, 1.0);
         // The trail moves even for a bar behind the camera, so it does not jump when the figure turns back.
         let ghost = ghost_of(b.id, fill, dt, &mut seen);
@@ -276,6 +282,15 @@ pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Po
         let (tab_w, h, bar_w, gap) = (19.0 * k, 15.0 * k, 104.0 * k, 2.0 * k);
         let x0 = p.x - (tab_w + gap + bar_w) / 2.0;
         let (top, bottom) = (p.y - h, p.y);
+        // The tag's footprint: the bar and the name over it.
+        let foot = egui::Rect::from_min_max(
+            Pos2::new(x0, top - 14.0 * k),
+            Pos2::new(x0 + tab_w + gap + bar_w, bottom),
+        );
+        if taken.iter().any(|t| t.intersects(foot)) {
+            continue;
+        }
+        taken.push(foot);
         let (fill_c, hi_c) = if b.hostile { RED } else { GREEN };
         let cut = 3.0 * k;
         let tab = egui::Rect::from_min_max(Pos2::new(x0, top), Pos2::new(x0 + tab_w, bottom));

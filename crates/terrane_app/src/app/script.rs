@@ -215,7 +215,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1} particles {}/{} dropped {} seed {} ground {}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1} particles {}/{} dropped {} seed {} ground {} creatures {}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.hud.book_open),
@@ -240,6 +240,20 @@ impl App {
                     self.collision
                         .ground_under(self.player.body.feet)
                         .map_or("unloaded".to_string(), |y| format!("{y:.0}")),
+                    {
+                        // Alive creatures by kind, e.g. "3 Sheep:2 Deer:1".
+                        let mut kinds: Vec<(String, usize)> = Vec::new();
+                        for c in self.creatures.iter() {
+                            let k = format!("{:?}", c.kind);
+                            match kinds.iter_mut().find(|e| e.0 == k) {
+                                Some(e) => e.1 += 1,
+                                None => kinds.push((k, 1)),
+                            }
+                        }
+                        let parts: Vec<String> =
+                            kinds.iter().map(|e| format!("{}:{}", e.0, e.1)).collect();
+                        format!("{} {}", self.creatures.len(), parts.join(" "))
+                    },
                 );
                 let text = if label.is_empty() {
                     line
