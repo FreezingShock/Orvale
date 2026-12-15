@@ -2957,6 +2957,30 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         right,
                     );
                 }
+                SlotReward::StatStep {
+                    stat,
+                    name,
+                    from,
+                    to,
+                } => {
+                    let rgb = orvale_core::profile_page::tint(stat.info().name);
+                    let col = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                    terrane_app::menu::tooltip::stat_row(
+                        &p,
+                        x0,
+                        cy,
+                        stat.icon(),
+                        x0 + 22.0,
+                        name,
+                        col,
+                        &[
+                            (from.to_string(), col),
+                            (" \u{E061} ".to_string(), dark_plus),
+                            (to.to_string(), col),
+                        ],
+                        right,
+                    );
+                }
                 SlotReward::Recipe(name) => {
                     let g = crate::hud_tip::tagged_galley(
                         &p,

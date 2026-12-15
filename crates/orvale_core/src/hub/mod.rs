@@ -283,6 +283,13 @@ pub enum SlotReward {
         name: String,
         amount: u32,
     },
+    /// A stat boost that stacks on the tier before: the running total going `from` -> `to` (drawn with the right arrow).
+    StatStep {
+        stat: crate::stats::Stat,
+        name: String,
+        from: u32,
+        to: u32,
+    },
     /// A recipe it unlocks, by name.
     Recipe(String),
     /// Hearth XP (aqua, with a dark gray "+").
