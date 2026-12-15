@@ -527,6 +527,10 @@ impl Launcher {
                 started: Instant::now() - Duration::from_secs_f32(secs),
             });
         }
+        // Capture hook: ORVALE_LAUNCHER_OPEN=updates opens the Update log at start.
+        if std::env::var("ORVALE_LAUNCHER_OPEN").as_deref() == Ok("updates") {
+            launcher.sheet = Some(Sheet::Updates);
+        }
         launcher
     }
 
@@ -2430,6 +2434,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], notes: &Notes, shown: &mut u
     let total = feed.len();
     let visible = (*shown).min(total);
     let groups = updates::groups(&feed[..visible]);
+    let top = ui.cursor().top();
     let latest = match updates::latest(&groups) {
         Some(_) => "Kept on this PC. Works offline.".to_string(),
         None => "No update history yet.".to_string(),
@@ -2438,7 +2443,9 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], notes: &Notes, shown: &mut u
     ui.add_space(10.0);
     ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
     let out = egui::ScrollArea::vertical()
-        .max_height(height - 24.0)
+        // Fill whatever the panel has left under the caption, so the list reaches the bottom edge and grows
+        // with the window.
+        .max_height((height - (ui.cursor().top() - top)).max(80.0))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // Keep the text clear of the scrollbar.
@@ -2481,6 +2488,9 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], notes: &Notes, shown: &mut u
     }
 }
 
+/// Height of a release row's header. Everything in it (arrow, glyph, text) is centred on this.
+const HEAD_H: f32 = 68.0;
+
 /// One milestone: a header that folds its patches away, then each patch tag with the changes it carries. The newest
 /// milestone opens by default; the rest start folded so the log is short to scan.
 fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, open: bool) {
@@ -2489,39 +2499,31 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, ope
     ui::plate_card(ui, 12.0, group.theme.accent, |ui| {
         let mut state =
             egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
-        let lx = ui.max_rect().left();
-        let header = ui.horizontal_top(|ui| {
-            // Our own toggle: an accent triangle that turns from pointing right to pointing down as the patches open.
-            let toggle = state.show_toggle_button(ui, move |ui, openness, resp| {
-                let c = resp.rect.center();
-                let turn = openness * std::f32::consts::FRAC_PI_2;
-                let (sin, cos) = turn.sin_cos();
-                let pts = [(-2.5, -4.5), (4.5, 0.0), (-2.5, 4.5)]
-                    .map(|(x, y): (f32, f32)| c + Vec2::new(x * cos - y * sin, x * sin + y * cos));
-                ui.painter().add(egui::Shape::convex_polygon(
-                    pts.to_vec(),
-                    accent,
-                    Stroke::NONE,
-                ));
-            });
-            milestone_header(ui, group, accent);
-            toggle
-        });
-        // The patches hang from the triangle on one tree line, so the body is laid out here rather than by egui's
+        let (head, resp) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), HEAD_H), Sense::click());
+        if resp.clicked() {
+            state.toggle(ui);
+        }
+        let t = state.openness(ui.ctx());
+        milestone_header(ui, head, group, accent, t, resp.hovered());
+        // The patches hang from the arrow on one tree line, so the body is laid out here rather than by egui's
         // indent (which would draw its own line in a different place).
-        let toggle = header.inner.rect;
-        let cx = toggle.center().x;
-        let open = state.is_open();
+        let cx = head.left() + ARROW_X;
+        let lx = ui.max_rect().left();
+        let open_now = state.is_open();
         state.show_body_unindented(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.add_space(cx - lx + 12.0);
                 ui.vertical(|ui| milestone_patches(ui, group, notes, accent));
             });
         });
-        if open {
+        if open_now {
             let bottom = ui.min_rect().bottom() - 6.0;
             ui.painter().line_segment(
-                [Pos2::new(cx, toggle.bottom() + 2.0), Pos2::new(cx, bottom)],
+                [
+                    Pos2::new(cx, head.center().y - TITLE_DY + 10.0),
+                    Pos2::new(cx, bottom),
+                ],
                 Stroke::new(1.5, ui::with_alpha(theme::STROKE, 0.8)),
             );
         }
@@ -2529,50 +2531,127 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, ope
     });
 }
 
-fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) {
-    ui.horizontal_top(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
-        motif(ui.painter(), rect, group.theme.icon, accent);
-        ui.add_space(10.0);
-        ui.vertical(|ui| {
-            let name = match &group.milestone {
-                Some(v) => format!("v{v}"),
-                None => "Unreleased".to_string(),
-            };
-            // The version and the release name share one line: "v0.6.0 | Ember".
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(name)
-                        .family(FontFamily::Name("text-bold".into()))
-                        .size(20.0)
-                        .color(accent),
+/// Distance of the arrow's centre from the header's left edge.
+const ARROW_X: f32 = 8.0;
+/// How far above the header's middle the title line sits (the arrow rests there once the row is open).
+const TITLE_DY: f32 = 20.0;
+/// Side of the glyph box: 14 pixels at 3 points each.
+const GLYPH_PX: f32 = 42.0;
+
+/// Paint the header into `head`: the arrow, the material glyph and three lines of text, all centred on the row.
+/// `t` is how open the row is (0 to 1): the arrow turns from right to down and slides from the row's middle up to the
+/// title line.
+fn milestone_header(
+    ui: &mut egui::Ui,
+    head: Rect,
+    group: &updates::Group,
+    accent: Color32,
+    t: f32,
+    hovered: bool,
+) {
+    let p = ui.painter();
+    let mid = head.center().y;
+    let ease = t * t * (3.0 - 2.0 * t);
+    // Arrow.
+    let c = Pos2::new(head.left() + ARROW_X, mid - TITLE_DY * ease);
+    let (sin, cos) = (ease * std::f32::consts::FRAC_PI_2).sin_cos();
+    let pts = [(-2.5, -4.5), (4.5, 0.0), (-2.5, 4.5)]
+        .map(|(x, y): (f32, f32)| c + Vec2::new(x * cos - y * sin, x * sin + y * cos));
+    let tint = if hovered { color(theme::EMBER) } else { accent };
+    p.add(egui::Shape::convex_polygon(
+        pts.to_vec(),
+        tint,
+        Stroke::NONE,
+    ));
+    // Glyph, centred on the row.
+    let gx = head.left() + 30.0;
+    let grect = Rect::from_min_size(Pos2::new(gx, mid - GLYPH_PX / 2.0), Vec2::splat(GLYPH_PX));
+    paint_glyph(p, grect, group.theme.glyph, accent);
+    // Text, a block centred on the row.
+    let tx = grect.right() + 14.0;
+    let bold = FontFamily::Name("text-bold".into());
+    let name = match &group.milestone {
+        Some(v) => format!("v{v}"),
+        None => "Unreleased".to_string(),
+    };
+    let w = p
+        .text(
+            Pos2::new(tx, mid - TITLE_DY),
+            egui::Align2::LEFT_CENTER,
+            name,
+            egui::FontId::new(20.0, bold.clone()),
+            accent,
+        )
+        .width();
+    let bar = tx + w + 8.0;
+    let w2 = p
+        .text(
+            Pos2::new(bar, mid - TITLE_DY),
+            egui::Align2::LEFT_CENTER,
+            "|",
+            egui::FontId::proportional(18.0),
+            color(theme::FAINT),
+        )
+        .width();
+    p.text(
+        Pos2::new(bar + w2 + 8.0, mid - TITLE_DY),
+        egui::Align2::LEFT_CENTER,
+        group.theme.name,
+        egui::FontId::new(18.0, bold),
+        accent,
+    );
+    p.text(
+        Pos2::new(tx, mid),
+        egui::Align2::LEFT_CENTER,
+        &group.headline,
+        egui::FontId::proportional(15.0),
+        color(theme::CREAM),
+    );
+    let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
+    p.text(
+        Pos2::new(tx, mid + TITLE_DY * 0.9),
+        egui::Align2::LEFT_CENTER,
+        format!(
+            "{}  ·  {} {}",
+            group.date,
+            changes,
+            if changes == 1 { "change" } else { "changes" }
+        ),
+        egui::FontId::proportional(13.0),
+        color(theme::FAINT),
+    );
+}
+
+/// Paint an Orvale glyph (`orvale_shell::glyph_set`) into `rect` in one colour with the hard blue-purple drop
+/// shadow the game uses. Each row is drawn as runs, so no seams show between pixels.
+fn paint_glyph(painter: &egui::Painter, rect: Rect, code: &str, c: Color32) {
+    let cell = rect.width() / 14.0;
+    let glyph = orvale_shell::glyph_set::glyph(code);
+    for (pass, tint) in [(1.0_f32, color(theme::SHADE)), (0.0, c)] {
+        let off = Vec2::splat(pass * cell * 2.0 * 0.5);
+        for (y, row) in glyph.iter().enumerate() {
+            let b = row.as_bytes();
+            let mut x = 0;
+            while x < 14 {
+                if b[x] != b'X' {
+                    x += 1;
+                    continue;
+                }
+                let start = x;
+                while x < 14 && b[x] == b'X' {
+                    x += 1;
+                }
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        rect.min + off + Vec2::new(start as f32 * cell, y as f32 * cell),
+                        rect.min + off + Vec2::new(x as f32 * cell, (y + 1) as f32 * cell),
+                    ),
+                    0.0,
+                    tint,
                 );
-                ui.label(RichText::new("|").size(18.0).color(color(theme::FAINT)));
-                ui.label(
-                    RichText::new(group.theme.name)
-                        .family(FontFamily::Name("text-bold".into()))
-                        .size(18.0)
-                        .color(accent),
-                );
-            });
-            ui.label(
-                RichText::new(&group.headline)
-                    .size(15.0)
-                    .color(color(theme::CREAM)),
-            );
-            let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
-            ui.label(
-                RichText::new(format!(
-                    "{}  ·  {} {}",
-                    group.date,
-                    changes,
-                    if changes == 1 { "change" } else { "changes" }
-                ))
-                .size(13.0)
-                .color(color(theme::FAINT)),
-            );
-        });
-    });
+            }
+        }
+    }
 }
 
 fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, accent: Color32) {
@@ -2620,48 +2699,5 @@ fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, a
             ui.add_space(4.0);
         }
         ui.add_space(6.0);
-    }
-}
-
-/// Paint a milestone's motif into `rect`, from the shared shapes in `orvale_shell::updates::icon_prims`.
-fn motif(painter: &egui::Painter, rect: Rect, icon: updates::Icon, c: Color32) {
-    let at = |[x, y]: [f32; 2]| {
-        Pos2::new(
-            rect.left() + x * rect.width(),
-            rect.top() + y * rect.height(),
-        )
-    };
-    for prim in updates::icon_prims(icon) {
-        match prim {
-            updates::Prim::Poly(points) => {
-                // The motifs are star-shaped around their middle, so a fan of triangles from the middle fills
-                // them, including the concave points that a single convex fill would clip.
-                let pts: Vec<Pos2> = points.iter().map(|&p| at(p)).collect();
-                let mid = Pos2::new(
-                    pts.iter().map(|p| p.x).sum::<f32>() / pts.len() as f32,
-                    pts.iter().map(|p| p.y).sum::<f32>() / pts.len() as f32,
-                );
-                for pair in pts.windows(2) {
-                    painter.add(egui::Shape::convex_polygon(
-                        vec![mid, pair[0], pair[1]],
-                        c,
-                        Stroke::NONE,
-                    ));
-                }
-                if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
-                    painter.add(egui::Shape::convex_polygon(
-                        vec![mid, last, first],
-                        c,
-                        Stroke::NONE,
-                    ));
-                }
-            }
-            updates::Prim::Line([x0, y0, x1, y1]) => {
-                painter.line_segment([at([x0, y0]), at([x1, y1])], Stroke::new(2.0, c));
-            }
-            updates::Prim::Dot([x, y, r]) => {
-                painter.circle_filled(at([x, y]), r * rect.width(), c);
-            }
-        }
     }
 }
