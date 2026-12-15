@@ -150,6 +150,10 @@ impl App {
             }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
+            Act::FaceCrowd { dist, role } => {
+                let ok = self.face_crowd(dist, &role);
+                run.record(ok, format!("face_crowd {dist} {role}"));
+            }
             Act::Side(item) => {
                 let ok = self.script_side(&item);
                 run.record(ok, format!("side {item}"));

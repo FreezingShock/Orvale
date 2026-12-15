@@ -77,3 +77,7 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 - Voice: `Event::Murmur` is ready; the sound events (greet, murmur, fright, talk) are asked of the sound thread.
 - Preset `villagers_talk` (staged names and speech).
 - Voices: 12 villager clips (greet, murmur, fright, talk x low/mid/high register by id) in sound::creatures; `Creature::villager_voice(kind, id)`. Demo: villager_voices_demo.wav.
+
+## Doors
+- A walking villager opens a door whose slab lies across its next step (`sim::doors`, `World::door`), and shuts it once 1.7 blocks past, only if nobody changed it meanwhile. The app sends `Cmd::SwingDoor`, so the swing, sound and double-door partner are the player's own.
+- Script `villagers_motion.input` + verb `face_crowd <dist> <role|any>` record a clip (ffmpeg -framerate 10).
