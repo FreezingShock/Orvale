@@ -96,6 +96,7 @@ fn collection_bar<'a>(
         footer: (!footer.is_empty()).then_some(footer),
         second: second.map(|(l, h, n)| (l.as_str(), *h, *n)),
         second_rgb: Some(theme::GLOW),
+        heading: second.map(|_| "&aProgress"),
     }
 }
 /// The one-line banner under a page's header.
@@ -2746,11 +2747,12 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + if t.counts.is_empty() {
             0.0
         } else {
-            8.0 + 22.0 * t.counts.len() as f32
+            26.0 + 22.0 * t.counts.len() as f32
         }
         + rewards_height(&t.rewards)
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
-            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint, t.bar2.as_ref(), t.bar_rgb.unwrap_or(theme::GLOW)))
+            (if t.bar2.is_some() { 6.0 } else { 0.0 })
+                + crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint, t.bar2.as_ref(), t.bar_rgb.unwrap_or(theme::GLOW)))
         })
         + if t.bar.is_some() {
             0.0
@@ -2960,9 +2962,17 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     }
     if !t.counts.is_empty() {
         let right = full.right() - 22.0;
-        // The rule above the icon rows is the dividers' rule: faded either side of a bare `[ ]`.
-        crate::hud_tip_bar::heading_divider(&p, x0, right, cy - 13.0, "", acc, a);
-        cy += 8.0;
+        // The heading above the icon rows: `[ Stats ]` on the dividers' fading rule.
+        crate::hud_tip_bar::heading_divider(
+            &p,
+            x0,
+            right,
+            cy,
+            "&aStats",
+            orvale_core::chat_palette::Chat::Green.rgb(),
+            a,
+        );
+        cy += 26.0;
         for (code, name, value) in &t.counts {
             use orvale_core::chat_palette::Chat;
             let c = if *code == "E026" { Chat::Red } else { Chat::Gray }.rgb();
@@ -3147,6 +3157,9 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         }
     }
     if let Some((label, have, need)) = &t.bar {
+        if t.bar2.is_some() {
+            cy += 6.0;
+        }
         let bar = collection_bar(label, *have, *need, &t.hint, t.bar2.as_ref(), t.bar_rgb.unwrap_or(theme::GLOW));
         let id = Id::unique(("collection_bar", &t.name));
         cy += crate::hud_tip_bar::tip_progress(
