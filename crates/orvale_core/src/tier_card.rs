@@ -17,7 +17,7 @@ pub const UNFOLD: f32 = 0.34;
 /// Seconds the title and the pips take once the plate is open.
 pub const TITLE: f32 = 0.50;
 /// Seconds between one reward row and the next appearing.
-pub const STAGGER: f32 = 0.14;
+pub const STAGGER: f32 = 0.30;
 /// Seconds the card stays before it leaves on its own, counted from the start.
 pub const HOLD: f32 = 9.0;
 /// Seconds the card takes to leave, on its own or after a click.
@@ -36,9 +36,16 @@ pub struct Buff {
     /// The icon's name in `glyphs`.
     pub icon: &'static str,
     pub colour: Rgb,
-    /// Whole percent, or a flat amount when `percent` is false (a Bestiary tier's Magic Find).
+    /// What the row shows on the right. For a collection stat it is the total now (+15); for a Bestiary tier the
+    /// gain; for Hearth XP the amount. Whole percent, or flat when `percent` is false.
     pub amount: u32,
     pub percent: bool,
+    /// The total before this milestone (+10 in "+10 up +15"). None shows `amount` alone.
+    pub before: Option<u32>,
+    /// The attribute glyph's code (`E010`), or empty to use `icon` by name.
+    pub code: &'static str,
+    /// The Hearth XP row: a dark gray "+" and an aqua amount.
+    pub xp: bool,
 }
 
 /// One tier-up: what to show.
@@ -58,7 +65,7 @@ pub struct Unlock {
 }
 
 /// The Mining stat keys' look. A stat the game has no attribute for yet gets its own icon and colour.
-fn buff(key: &'static str, amount: u32) -> Buff {
+fn buff(key: &'static str, amount: u32, before: Option<u32>) -> Buff {
     let (name, icon, stat) = match key {
         "mining_speed" => ("Mining Speed", "mining_speed", Some(Stat::MiningSpeed)),
         "breaking_power" => (
@@ -80,12 +87,18 @@ fn buff(key: &'static str, amount: u32) -> Buff {
         _ => ("Bonus", "spark", None),
     };
     let colour = stat.map_or(Chat::LightPurple.rgb(), crate::stats::colour);
+    let code = stat
+        .and_then(crate::gameplay::tip_blocks::stat_glyph)
+        .unwrap_or("");
     Buff {
         name,
         icon,
         colour,
         amount,
         percent: false,
+        before,
+        code,
+        xp: false,
     }
 }
 
@@ -110,12 +123,40 @@ impl Unlock {
             recipes: Vec::new(),
             beast: None,
         };
+        // The total a stat has from this item's milestones below `upto` (0-based, exclusive).
+        let total = |stat_key: &str, upto: usize| -> u32 {
+            (0..upto)
+                .flat_map(|i| rewards_at(key, i))
+                .map(|r| match r {
+                    Reward::Stat { stat, amount } if stat == stat_key => amount,
+                    _ => 0,
+                })
+                .sum()
+        };
         for r in rewards_at(key, tier as usize - 1) {
             match r {
-                Reward::Stat { stat, amount } => u.buffs.push(buff(stat, amount)),
+                Reward::Stat { stat, .. } => {
+                    // One row per stat, showing the total before and after this milestone.
+                    if u.buffs.iter().any(|b| b.name == buff(stat, 0, None).name) {
+                        continue;
+                    }
+                    let now = total(stat, tier as usize);
+                    u.buffs
+                        .push(buff(stat, now, Some(total(stat, tier as usize - 1))));
+                }
                 Reward::Recipe(k) => u.recipes.push(k),
             }
         }
+        u.buffs.push(Buff {
+            name: "Hearth XP",
+            icon: "xp",
+            colour: Chat::Gold.rgb(),
+            amount: crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
+            percent: false,
+            before: None,
+            code: "E03D",
+            xp: true,
+        });
         Some(u)
     }
 
@@ -131,6 +172,9 @@ impl Unlock {
             colour: crate::stats::colour(stat),
             amount,
             percent,
+            before: None,
+            code: "",
+            xp: false,
         };
         Some(Unlock {
             item: "",
@@ -158,6 +202,9 @@ impl Unlock {
                     colour: Chat::DarkAqua.rgb(),
                     amount: b::XP_PERCENT_PER_TIER,
                     percent: true,
+                    before: None,
+                    code: "",
+                    xp: false,
                 },
             ],
             recipes: Vec::new(),
@@ -170,7 +217,7 @@ impl Unlock {
         if let Some(k) = self.beast {
             return crate::gameplay::bestiary::entry(k).colour.rgb();
         }
-        self.buffs.first().map_or(Chat::Gold.rgb(), |b| b.colour)
+        Chat::Gold.rgb()
     }
 
     /// Reward rows, buffs then recipes: the order they appear in.
@@ -471,5 +518,32 @@ mod tests {
         assert!(row_start(1) > row_start(0));
         assert_eq!(row_in(0.0, 0), 0.0);
         assert!(row_in(5.0, 3) > 0.99);
+    }
+
+    #[test]
+    fn a_collection_card_shows_the_total_before_and_after_and_hearth_xp_last() {
+        let first = Unlock::for_tier("cobble", 1).unwrap();
+        let h = first.buffs.iter().find(|b| b.name == "Health").unwrap();
+        assert_eq!((h.before, h.amount), (Some(0), 5));
+        let third = Unlock::for_tier("cobble", 3).unwrap();
+        let ms = third
+            .buffs
+            .iter()
+            .find(|b| b.name == "Mining Speed")
+            .unwrap();
+        assert_eq!(ms.before, Some(2));
+        assert_eq!(ms.amount, 4);
+        let last = third.buffs.last().unwrap();
+        assert!(last.xp && last.before.is_none());
+        assert_eq!(
+            last.amount,
+            crate::gameplay::collection::HEARTH_XP_PER_MILESTONE
+        );
+        // Every stat row carries its attribute glyph.
+        assert!(third
+            .buffs
+            .iter()
+            .filter(|b| !b.xp)
+            .all(|b| !b.code.is_empty()));
     }
 }

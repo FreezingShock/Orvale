@@ -297,9 +297,18 @@ impl Villagers {
             let home = homes.get(i as usize).copied();
             // Beside the job block, on a cell one can stand on (indoors, under its roof); else the plaza ring.
             let at_home = home.and_then(|(c, _)| {
-                [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]
-                    .iter()
-                    .find_map(|d| path::settle(w, [c[0] + d[0], c[1], c[2] + d[1]]))
+                [
+                    [1, 0],
+                    [-1, 0],
+                    [0, 1],
+                    [0, -1],
+                    [1, 1],
+                    [-1, -1],
+                    [1, -1],
+                    [-1, 1],
+                ]
+                .iter()
+                .find_map(|d| path::settle(w, [c[0] + d[0], c[1], c[2] + d[1]]))
             });
             let c = match at_home {
                 Some(c) => c,
@@ -327,7 +336,9 @@ impl Villagers {
                     .iter()
                     .filter(|(b, _)| !beds_taken.contains(b))
                     .filter(|(b, _)| flat(cell_centre(*b), cell_centre(hc)) < 12.0)
-                    .min_by_key(|(b, _)| ((b[0] - hc[0]).pow(2) + (b[2] - hc[2]).pow(2), b[0], b[2]))
+                    .min_by_key(|(b, _)| {
+                        ((b[0] - hc[0]).pow(2) + (b[2] - hc[2]).pow(2), b[0], b[2])
+                    })
                     .copied()
             });
             if let Some((b, _)) = bed {
@@ -1784,16 +1795,31 @@ mod tests {
         };
         let mut s = senses([0.0, 1.0, 10.0]);
         s.expect_homes = true;
-        s.stations = vec![([6, 1, 0], Job::Grower), ([-6, 1, 3], Job::Smelter), ([0, 1, 8], Job::Weaver)];
-        s.beds = vec![([7, 1, 2], [1, 0]), ([-7, 1, 4], [1, 0]), ([1, 1, 9], [1, 0])];
+        s.stations = vec![
+            ([6, 1, 0], Job::Grower),
+            ([-6, 1, 3], Job::Smelter),
+            ([0, 1, 8], Job::Weaver),
+        ];
+        s.beds = vec![
+            ([7, 1, 2], [1, 0]),
+            ([-7, 1, 4], [1, 0]),
+            ([1, 1, 9], [1, 0]),
+        ];
         let mut vs = Villagers::new(3);
         vs.update(&mut w, &s, 0.05);
         assert_eq!(vs.list.len(), POPULATION);
-        let employed: Vec<&Villager> = vs.list.iter().filter(|v| v.key.job != Job::Wanderer).collect();
+        let employed: Vec<&Villager> = vs
+            .list
+            .iter()
+            .filter(|v| v.key.job != Job::Wanderer)
+            .collect();
         assert_eq!(employed.len(), 3, "one villager per job block");
         for v in employed {
             let c = v.claim.expect("an employed villager holds its block");
-            assert!(flat(cell_centre(c), v.body.feet) < 2.0, "starts beside its block");
+            assert!(
+                flat(cell_centre(c), v.body.feet) < 2.0,
+                "starts beside its block"
+            );
             assert!(v.bed.is_some(), "and has a bed");
         }
         // With homes expected and none loaded yet, the village waits rather than filling with Wanderers.
