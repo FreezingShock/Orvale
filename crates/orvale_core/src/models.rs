@@ -232,6 +232,7 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         "model_anvil_z" => anvil().turned(1).done(),
         "model_enchanting_table" => crate::enchant_table::table().done(),
         _ if sprite.starts_with("model_barrel") => return crate::barrel::voxels(sprite),
+        _ if sprite.starts_with("model_cutting_board") => return crate::cooking::voxels(sprite),
         _ if sprite.starts_with("model_ladder") => return crate::ladder::voxels(sprite),
         _ if sprite.starts_with("model_chest") => {
             let (_, i) = CHEST
@@ -353,6 +354,11 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                 .iter()
                 .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("ladder sprite"))),
         )
+        .chain(
+            crate::cooking::BOARD_SPRITES
+                .iter()
+                .map(|&sprite| (sprite, voxels_of(sprite).expect("board sprite"))),
+        )
         .collect()
 }
 
@@ -392,7 +398,8 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .iter()
                             .find(|(n, _, _)| *n == def.name)
                             .map(|&(_, _, sprite)| sprite)
-                    });
+                    })
+                    .or_else(|| crate::cooking::board_sprite(def.name));
             }
         }
         t
@@ -440,6 +447,8 @@ pub fn register() {
     groups.extend(barrels.iter().map(|g| g.as_slice()));
     let ladders = ladder_groups();
     groups.extend(ladders.iter().map(|g| g.as_slice()));
+    let boards = board_groups();
+    groups.extend(boards.iter().map(|g| g.as_slice()));
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
     // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
     crate::stairs::register_shapes();
@@ -557,6 +566,32 @@ fn barrel_groups() -> Vec<Vec<StateDef>> {
         .collect()
 }
 
+/// The cutting board's four facings: each its own group, like the barrel's, standing on any floor.
+fn board_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY
+        .id_of(crate::cooking::BOARD_NAME)
+        .expect("cutting board block");
+    let b = bounds(&voxels_of(crate::cooking::BOARD_SPRITES[0]).expect("board sprite"));
+    crate::cooking::BOARD_SPRITES
+        .iter()
+        .zip(["", "_w", "_n", "_e"])
+        .map(|(_, suffix)| {
+            let name = format!("{}{suffix}", crate::cooking::BOARD_NAME);
+            let id = blocks::REGISTRY.id_of(&name).expect("cutting board block");
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
 /// The ladder on each wall: a held wall model the body walks through. Its states are marked as climb blocks, so the
 /// body climbs in them (`terrane_core::player`).
 fn ladder_groups() -> Vec<Vec<StateDef>> {
@@ -590,6 +625,7 @@ pub fn is_variant(id: BlockId) -> bool {
             || (crate::furnace_face::is_furnace(id) && d.name != "furnace")
             || (crate::barrel::is_barrel(id) && d.name != "barrel")
             || (crate::ladder::is_ladder(id) && d.name != "ladder")
+            || crate::cooking::is_variant(id)
             || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)
     })
 }

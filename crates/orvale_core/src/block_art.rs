@@ -312,6 +312,40 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
             }
         }
 
+        // The cooking stations (15 Dec 2026): a cube with its mouth on the front, as the furnace has (`cooking`). The blast
+        // furnace is dark iron over stone with a white-hot mouth, the smoker charred wood with a low red ember. The
+        // cutting board is a model and takes no block art.
+        n if crate::cooking::base_of(n).is_some_and(|b| b != "cutting_board") => {
+            let quarter = match n.rsplit('_').next() {
+                Some("w") => 1,
+                Some("n") => 2,
+                Some("e") => 3,
+                _ => 0,
+            };
+            let art = if n.starts_with("blast_furnace") {
+                Art::faces(
+                    P::FurnaceTop,
+                    P::Rock,
+                    P::Cobble,
+                    [92, 94, 112],
+                    [58, 60, 84],
+                    [255, 204, 120],
+                )
+                .glow(120)
+            } else {
+                Art::faces(
+                    P::Boards,
+                    P::Boards,
+                    P::Boards,
+                    [128, 90, 68],
+                    [66, 46, 48],
+                    [226, 96, 60],
+                )
+                .glow(60)
+            };
+            art.front(crate::cooking::front_face(quarter))
+        }
+
         // Ore and ingot storage (15 Dec 2026): the metals are stacked ingot bars (framed bar ends on top, bands down the
         // sides); the gems are faceted crystal; coal is dark ore. Each keeps its colour from `blocks::STORAGE`.
         "iron_bars_block" | "iron_block" | "gold_bars_block" | "gold_block" | "sunbrass_block"
