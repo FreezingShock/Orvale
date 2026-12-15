@@ -214,7 +214,9 @@ impl Flake {
                 let p = [0, 1, 2].map(|k| self.pos[k] + (right[k] * u + up[k] * v) * px);
                 let rgb = self.colour(ch, (r + c) % 2 == 0);
                 out.push(
-                    Particle::new(p, [0.0; 3], 1.0, px * scale, rgb).curve(Curve::Hold),
+                    Particle::new(p, [0.0; 3], 1.0, px * scale, rgb)
+                        .curve(Curve::Hold)
+                        .plate(right, up),
                 );
             }
         }

@@ -557,6 +557,21 @@ impl Frame {
                 let k = (d - NEAR_CUT) / (NEAR_FADE - NEAR_CUT);
                 l.alpha = (l.alpha as f32 * k * k * (3.0 - 2.0 * k)) as u8;
             }
+            if let Some([right, up]) = l.plate {
+                // A flat plate: a thin slab in the flake's plane, opaque, so a silhouette made of them reads clean.
+                let (r, u) = (Vec3::from_array(right), Vec3::from_array(up));
+                let half = l.size * 0.5;
+                let thick = (l.size * 0.08).max(0.004);
+                let n = r.cross(u).normalize_or_zero();
+                self.boxed(
+                    at,
+                    [r * half, u * half, n * thick],
+                    l.rgb,
+                    l.alpha,
+                    l.glow,
+                );
+                continue;
+            }
             if l.length > 0.0 {
                 self.streak(
                     at,
@@ -595,6 +610,12 @@ impl Frame {
         let n = a.cross(b);
         // Half extents along each axis; faces are +axis and -axis for each.
         let axes = [a * (length * 0.5), b * (width * 0.5), n * (width * 0.5)];
+        self.boxed(c, axes, rgb, alpha, glow);
+    }
+
+    /// A box with three half-extents `axes` round `c`: six faces, or one box on the GPU path. A streak, a cube or a
+    /// flat plate (a flake's pixel) all come through here.
+    pub fn boxed(&mut self, c: Vec3, axes: [Vec3; 3], rgb: [u8; 3], alpha: u8, glow: bool) {
         if crate::gpu_particles::on() {
             self.push_box(c, axes, rgb, alpha, glow);
             return;
