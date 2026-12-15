@@ -2682,7 +2682,7 @@ fn rewards_height(rows: &[orvale_core::hub::SlotReward]) -> f32 {
     if rows.is_empty() {
         return 0.0;
     }
-    let title = if matches!(rows[0], SlotReward::Head(_)) {
+    let title = if matches!(rows[0], SlotReward::Head(_) | SlotReward::HeadCentre(_)) {
         0.0
     } else {
         26.0
@@ -2691,7 +2691,7 @@ fn rewards_height(rows: &[orvale_core::hub::SlotReward]) -> f32 {
         + rows
             .iter()
             .map(|r| match r {
-                SlotReward::Head(_) => 26.0,
+                SlotReward::Head(_) | SlotReward::HeadCentre(_) => 26.0,
                 _ => 22.0,
             })
             .sum::<f32>()
@@ -2964,7 +2964,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     if !t.rewards.is_empty() {
         use orvale_core::hub::SlotReward;
         let right = full.right() - 22.0;
-        if !matches!(t.rewards[0], SlotReward::Head(_)) {
+        if !matches!(t.rewards[0], SlotReward::Head(_) | SlotReward::HeadCentre(_)) {
             p.line_segment(
                 [Pos2::new(x0, cy), Pos2::new(right, cy)],
                 Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
@@ -3097,50 +3097,62 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     );
                     p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
                 }
-                SlotReward::StatUp { stat, name, amount } => {
-                    let rgb = orvale_core::profile_page::tint(stat.info().name);
-                    let col = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-                    let runs = [("+".to_string(), dark_plus), (amount.to_string(), col)];
+                SlotReward::HearthXpRow(n) => {
+                    use orvale_core::chat_palette::Chat;
+                    let c = Chat::Aqua.rgb();
+                    let col = Color32::from_rgb(c[0], c[1], c[2]);
                     terrane_app::menu::tooltip::stat_row(
-                        &p, x0, cy, stat.icon(), x0 + 22.0, name, col, &runs, right,
-                    );
-                    // The gain arrow sits just left of the value, as in the compare tooltips; the value column
-                    // stays where the other rows have it. The dots under the arrow are cleared first.
-                    let w = terrane_app::menu::look::digit_runs_width(
                         &p,
-                        &runs,
-                        terrane_app::menu::tooltip::AMOUNT_SIZE,
-                    );
-                    let ax = (right - w - 18.0).round();
-                    p.rect_filled(
-                        Rect::from_min_size(Pos2::new(ax - 3.0, cy + 1.0), Vec2::new(21.0, 19.0)),
-                        0.0,
-                        Color32::from_rgb(30, 34, 51),
-                    );
-                    terrane_app::menu::sprite::draw_mono(
-                        &p,
-                        orvale_core::glyphs::glyph("E062"),
-                        crate::hud_tip_compare::tone(1.0),
-                        Pos2::new(ax, cy + 3.0),
-                        1.0,
+                        x0,
+                        cy,
+                        orvale_core::glyphs::glyph("E03D"),
+                        x0 + 22.0,
+                        "Hearth XP",
+                        col,
+                        &[("+".to_string(), dark_plus), (n.to_string(), col)],
+                        right,
                     );
                 }
-                SlotReward::HearthXpUp(n) => {
-                    terrane_app::menu::sprite::draw_mono(
+                SlotReward::HeadCentre(text) => {
+                    // A divider with the heading in the middle, in green: the rules fade out toward the card's edges.
+                    use orvale_core::chat_palette::Chat;
+                    let g = Chat::Green.rgb();
+                    let galley = crate::hud_tip::tagged_galley(
                         &p,
-                        orvale_core::glyphs::glyph("E062"),
-                        crate::hud_tip_compare::tone(1.0),
-                        Pos2::new(x0, cy + 3.0),
-                        1.0,
-                    );
-                    let g = crate::hud_tip::tagged_galley(
-                        &p,
-                        &format!("&8+&b{n} Hearth XP"),
+                        &format!("&a{text}"),
                         terrane_app::menu::tooltip::LINE_SIZE,
                         f32::INFINITY,
                         theme::CREAM,
                     );
-                    p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
+                    let (tw, th) = (galley.size().x, galley.size().y);
+                    let mid = ((x0 + right) / 2.0).floor();
+                    let y = (cy + 13.0).floor() + 0.5;
+                    let rule = terrane_app::menu::tooltip::mix(g, theme::RULE, 0.3);
+                    let steps = 24;
+                    for side in [-1.0_f32, 1.0] {
+                        let gap = tw / 2.0 + 8.0;
+                        let reach = (right - x0) / 2.0 - gap;
+                        for i in 0..steps {
+                            let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
+                            p.line_segment(
+                                [
+                                    Pos2::new(mid + side * (gap + reach * t0), y),
+                                    Pos2::new(mid + side * (gap + reach * t1), y),
+                                ],
+                                Stroke::new(
+                                    1.0_f32,
+                                    col(rule, a * (1.0 - t0).powf(1.3)),
+                                ),
+                            );
+                        }
+                    }
+                    p.galley(
+                        Pos2::new(mid - tw / 2.0, y - th / 2.0 - 0.5),
+                        galley,
+                        Color32::WHITE,
+                    );
+                    cy += 26.0;
+                    continue;
                 }
                 SlotReward::HearthXp(n) => {
                     let g = crate::hud_tip::tagged_galley(

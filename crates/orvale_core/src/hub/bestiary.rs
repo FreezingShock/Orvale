@@ -80,7 +80,7 @@ fn stat_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
             name: format!("{name} Strength"),
             amount: t * b::STRENGTH_PER_TIER,
         },
-        SlotReward::StatUp {
+        SlotReward::Stat {
             stat: Stat::WisdomCombat,
             name: "Combat Wisdom".into(),
             amount: t * b::XP_PERCENT_PER_TIER,
@@ -117,7 +117,7 @@ fn step_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
 /// What tier `t` gives: Tier I its plain steps, later tiers the running totals, then its one-time Hearth XP.
 pub fn tier_rewards(e: &Entry, t: u32) -> Vec<SlotReward> {
     let mut v = if t <= 1 { stat_rows(e, 1) } else { step_rows(e, t) };
-    v.push(SlotReward::HearthXpUp(HEARTH_XP_PER_TIER));
+    v.push(SlotReward::HearthXpRow(HEARTH_XP_PER_TIER));
     v
 }
 
@@ -174,7 +174,7 @@ pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
         // The hovered level's own rewards (Tier I plain, later tiers previous -> this), never the next tier's.
         s = s.badge(u32::from(tier));
         s.rewards
-            .push(SlotReward::Head(format!("{name} Bonuses")));
+            .push(SlotReward::HeadCentre(format!("{name} Bonuses")));
         s.rewards.extend(tier_rewards(e, u32::from(tier)));
     }
     if let Some(top) = kills_for(MAX_TIER) {
@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(z.progress, Some(("Progress to Tier V".into(), 61, 100)));
         assert!(z
             .rewards
-            .contains(&SlotReward::Head("Zombie Bonuses".into())));
+            .contains(&SlotReward::HeadCentre("Zombie Bonuses".into())));
         let sk = &v.slots[1];
         assert!(sk.locked);
         assert_eq!(sk.tag, "Unmet");
@@ -543,6 +543,6 @@ mod step_tests {
             tier_rewards(e, 4)[0],
             SlotReward::StatStep { from: 3, to: 4, .. }
         ));
-        assert!(matches!(tier_rewards(e, 4).last(), Some(SlotReward::HearthXpUp(_))));
+        assert!(matches!(tier_rewards(e, 4).last(), Some(SlotReward::HearthXpRow(_))));
     }
 }
