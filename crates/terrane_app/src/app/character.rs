@@ -4171,6 +4171,7 @@ impl App {
                     pos: [at[0], at[1] - 0.6 + 0.3 * s, at[2]],
                     rgb: [226, 110, 150],
                     species: *species,
+                    ground: None,
                 };
                 self.leaf_flakes.push(orvale_core::leaf_fall::Flake::from_drop(
                     &d,
