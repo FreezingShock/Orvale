@@ -174,7 +174,7 @@ pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
         // The hovered level's own rewards (Tier I plain, later tiers previous -> this), never the next tier's.
         s = s.badge(u32::from(tier));
         s.rewards
-            .push(SlotReward::HeadCentre(format!("{name} Bonuses")));
+            .push(SlotReward::HeadCentre("Bonuses".into()));
         s.rewards.extend(tier_rewards(e, u32::from(tier)));
     }
     if let Some(top) = kills_for(MAX_TIER) {
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(z.progress, Some(("Progress to Tier V".into(), 61, 100)));
         assert!(z
             .rewards
-            .contains(&SlotReward::HeadCentre("Zombie Bonuses".into())));
+            .contains(&SlotReward::HeadCentre("Bonuses".into())));
         let sk = &v.slots[1];
         assert!(sk.locked);
         assert_eq!(sk.tag, "Unmet");

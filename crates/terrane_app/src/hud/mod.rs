@@ -1942,6 +1942,7 @@ pub fn show(
                     footer: Some("Click to view!"),
                     second: None,
                     second_rgb: None,
+                    heading: None,
                 }),
             },
             at,
@@ -3180,6 +3181,8 @@ pub struct TipBar<'a> {
     pub second: Option<(&'a str, u64, u64)>,
     /// The second bar's colour, when it differs from the first's (None keeps `rgb`).
     pub second_rgb: Option<[u8; 3]>,
+    /// A title in the top divider (`[ Progress ]`) in place of its diamond.
+    pub heading: Option<&'a str>,
 }
 
 /// The game's painter for label tooltips; registered once at start (`set_label_tips`).
