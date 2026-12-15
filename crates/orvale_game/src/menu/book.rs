@@ -2932,16 +2932,16 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     let ga = crate::hud_tip::tagged_galley(&p, a.trim_end(), size, f32::INFINITY, theme::CREAM);
                     let wa = ga.size().x;
                     p.galley(Pos2::new(x0 + 22.0, cy + 2.0), ga, Color32::WHITE);
-                    let ax = x0 + 22.0 + wa + 4.0;
+                    let ax = x0 + 22.0 + wa + 6.0;
                     terrane_app::menu::sprite::draw_mono(
                         &p,
                         orvale_core::glyphs::glyph("E061"),
                         [150, 150, 160],
-                        Pos2::new(ax, cy + 4.0),
-                        0.6,
+                        Pos2::new(ax, cy + 3.0),
+                        0.8,
                     );
                     let gb = crate::hud_tip::tagged_galley(&p, b.trim_start(), size, f32::INFINITY, theme::CREAM);
-                    p.galley(Pos2::new(ax + 8.4 + 4.0, cy + 2.0), gb, Color32::WHITE);
+                    p.galley(Pos2::new(ax + 11.2 + 6.0, cy + 2.0), gb, Color32::WHITE);
                 }
                 SlotReward::Line(text) => {
                     let g = crate::hud_tip::tagged_galley(
@@ -2993,7 +2993,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         col,
                         &[
                             (from.to_string(), col),
-                            ("   ".to_string(), dark_plus),
+                            ("     ".to_string(), dark_plus),
                             (to.to_string(), col),
                         ],
                         right,
@@ -3007,8 +3007,8 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         &p,
                         orvale_core::glyphs::glyph("E061"),
                         [150, 150, 160],
-                        Pos2::new((right - to_w - 15.0).round(), cy + 4.0),
-                        0.6,
+                        Pos2::new((right - to_w - 18.0).round(), cy + 3.0),
+                        0.8,
                     );
                 }
                 SlotReward::Recipe(name) => {
