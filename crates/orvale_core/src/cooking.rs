@@ -34,11 +34,14 @@ pub struct Station {
     pub job: &'static str,
 }
 
+// FUTURE (Nate's diagram, 15 Dec 2026, not built): a combined station that does the jobs of all three furnaces (ores like
+// the blast furnace, food like the smoker, blocks like a kiln) fast. When it comes it is one more row here, with its own
+// four facings in `FACING_NAMES`, and its `job` names the three.
 pub const STATIONS: [Station; 3] = [
     Station {
         name: "blast_furnace",
         shape: Shape::Cube,
-        color: [118, 122, 150],
+        color: [112, 116, 140],
         job: "smelt ore and metal fast",
     },
     Station {
