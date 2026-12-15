@@ -70,6 +70,43 @@ pub fn sparks(pool: &mut Pool, at: V3, n: usize) {
     }
 }
 
+/// `n` small chips of `rgb` hopping off a work surface at `at` (shavings, scraps, splashes): a lighter shade among them.
+pub fn chips(pool: &mut Pool, at: V3, rgb: [u8; 3], n: usize) {
+    let light = shade(rgb, 5);
+    for (i, d) in pool.ring(n).into_iter().enumerate() {
+        let k = 0.6 + 0.4 * ((i * 7 % 5) as f32 / 4.0);
+        pool.add(
+            Particle::new(
+                [at[0] + d[0] * 0.15, at[1], at[2] + d[2] * 0.15],
+                [d[0] * 1.4 * k, 1.6 + 0.8 * k, d[2] * 1.4 * k],
+                0.5 + 0.2 * k,
+                [0.05, 0.07][i % 2],
+                if i % 3 == 0 { light } else { rgb },
+            )
+            .gravity(12.0)
+            .drag(1.5),
+        );
+    }
+}
+
+/// A slow curl of `n` smoke puffs rising from `at`: soft blue-grey, growing as it climbs (a smoker, a furnace's flue).
+pub fn smoke(pool: &mut Pool, at: V3, n: usize) {
+    for (i, d) in pool.ring(n).into_iter().enumerate() {
+        let rgb = if i % 2 == 0 { [0x9A, 0x96, 0xA8] } else { [0xB8, 0xB2, 0xC2] };
+        pool.add(
+            Particle::new(
+                [at[0] + d[0] * 0.12, at[1] + 0.1 * (i % 3) as f32, at[2] + d[2] * 0.12],
+                [d[0] * 0.15, 0.7 + 0.15 * (i % 3) as f32, d[2] * 0.15],
+                1.6,
+                0.16,
+                rgb,
+            )
+            .gravity(-0.2)
+            .drag(0.8),
+        );
+    }
+}
+
 /// A shade of `rgb` scaled by `num / 4` (3 darker, 5 lighter), kept off black and clear of overflow.
 fn shade(rgb: [u8; 3], num: u16) -> [u8; 3] {
     rgb.map(|c| (c as u16 * num / 4).clamp(24, 255) as u8)

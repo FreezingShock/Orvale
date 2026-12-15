@@ -81,3 +81,7 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 ## Doors
 - A walking villager opens a door whose slab lies across its next step (`sim::doors`, `World::door`), and shuts it once 1.7 blocks past, only if nobody changed it meanwhile. The app sends `Cmd::SwingDoor`, so the swing, sound and double-door partner are the player's own.
 - Script `villagers_motion.input` + verb `face_crowd <dist> <role|any>` record a clip (ffmpeg -framerate 10).
+
+## Work at the block
+- At its claimed block by day a villager works in strokes (`Job::stroke`: seconds between strokes, `Fx`, `Knock`): sparks at anvil, whetwheel and blast furnace; smoke at smoker and furnace; shavings, scraps or paper at the benches; green motes at the compost bin and enchanting table. Each stroke is `Event::Work`, drawn with `character_fx::{sparks, chips, smoke, sprout}` and a soft hit sound.
+- A new free block goes to the nearest free Wanderer. A claimed block it cannot reach after 4 walks is dropped and shunned for 90 s.

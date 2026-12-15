@@ -69,6 +69,8 @@ pub enum Event {
     Step { at: [f32; 3] },
     /// A villager changed trade: a small puff of cloth-coloured dust at the middle of the spin.
     Puff { at: [f32; 3], rgb: [u8; 3] },
+    /// A stroke of work at a job block: `at` is the top of the block, where the work throws things off.
+    Work { id: u32, at: [f32; 3], job: Job },
     /// A villager swings the door in this cell: open on the way through, shut again once past.
     Door { cell: Cell },
 }
@@ -105,7 +107,7 @@ enum Mind {
     /// Changing clothes for a new trade: a quick spin, the outfit swaps at the middle with a puff.
     Change { t: f32, to: Job, swapped: bool },
     /// Working at the claimed block for `left` seconds.
-    Work { left: f32 },
+    Work { left: f32, beat: f32 },
     /// Asleep in its bed.
     Sleep,
     /// Talking with the player for `left` seconds.
@@ -149,6 +151,10 @@ pub struct Villager {
     /// The next topic when the player talks to it, and how many lines it has said (to vary them).
     topic: super::talk::Topic,
     said: u32,
+    /// Tries to reach its claimed block that ended short of it; at `GIVE_UP` the claim is dropped and the block shunned.
+    pub tries: u8,
+    /// Blocks it could not reach, and seconds before it may try them again.
+    shunned: Vec<(Cell, f32)>,
     /// Doors it opened and must shut behind it: the cell and the shape the door took when it opened.
     opened: Vec<(Cell, usize)>,
 }
@@ -271,6 +277,8 @@ impl Villagers {
                 home_seek: 0.0,
                 shelter: None,
                 opened: Vec::new(),
+                tries: 0,
+                shunned: Vec::new(),
                 speech: None,
                 topic: super::talk::Topic::Hello,
                 said: 0,
@@ -358,6 +366,10 @@ impl Villagers {
             if matches!(self.list[i].mind, Mind::Flee { .. } | Mind::Change { .. } | Mind::Wave { .. }) {
                 continue;
             }
+            self.list[i].shunned.retain_mut(|(_, t)| {
+                *t -= TICK;
+                *t > 0.0
+            });
             self.list[i].seek -= TICK;
             if self.list[i].seek > 0.0 {
                 continue;
@@ -365,17 +377,31 @@ impl Villagers {
             self.list[i].seek = 6.0;
             let feet = self.list[i].body.feet;
             let taken: Vec<Cell> = self.list.iter().filter_map(|v| v.claim).collect();
+            // The free Wanderers' feet: a block goes to the nearest of them, not to whoever looked first.
+            let seekers: Vec<(u32, [f32; 3])> = self
+                .list
+                .iter()
+                .filter(|v| v.claim.is_none() && v.key.job == Job::Wanderer)
+                .map(|v| (v.id, v.body.feet))
+                .collect();
+            let me = self.list[i].id;
+            let shunned: Vec<Cell> = self.list[i].shunned.iter().map(|(c, _)| *c).collect();
             let mut free: Vec<(Cell, Job)> = s
                 .stations
                 .iter()
                 .copied()
-                .filter(|(c, _)| !taken.contains(c))
+                .filter(|(c, _)| !taken.contains(c) && !shunned.contains(c))
                 .filter(|(c, _)| flat(cell_centre(*c), feet) < CLAIM_RANGE)
+                .filter(|(c, _)| {
+                    let mine = flat(cell_centre(*c), feet);
+                    !seekers.iter().any(|(id, f)| *id != me && flat(cell_centre(*c), *f) + 1.0 < mine)
+                })
                 .collect();
             free.sort_by(|a, b| flat(cell_centre(a.0), feet).total_cmp(&flat(cell_centre(b.0), feet)));
             for (c, _) in free.into_iter().take(3) {
                 let v = &mut self.list[i];
                 if walk_to(v, w, c, 1) {
+                    v.tries = 0;
                     v.claim = Some(c);
                     v.anchor = cell_centre(c);
                     break;
@@ -717,12 +743,19 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                 v.mind = Mind::Idle { left: 1.5, gesture: Some((Gesture::DustOff, 0.0)) };
             }
         }
-        Mind::Work { left } => {
+        Mind::Work { left, beat } => {
             *left -= TICK;
+            *beat -= TICK;
             if let Some(c) = v.claim {
                 let at = cell_centre(c);
                 let want = (at[2] - feet[2]).atan2(at[0] - feet[0]);
                 v.facing += angle_to(v.facing, want) * (1.0 - (-TICK * 6.0f32).exp());
+                if *beat <= 0.0 {
+                    if let Some((every, _, _)) = v.key.job.stroke() {
+                        *beat = every * (0.85 + 0.3 * next(&mut v.rng));
+                        events.push(Event::Work { id: v.id, at: [at[0], c[1] as f32 + 1.05, at[2]], job: v.key.job });
+                    }
+                }
             }
             if *left <= 0.0 || v.watched > 2.5 {
                 v.mind = Mind::Idle { left: 2.0 + next(&mut v.rng) * 3.0, gesture: None };
@@ -749,15 +782,29 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                 v.facing += angle_to(v.facing, to_player) * (1.0 - (-TICK * 3.0f32).exp());
             }
             let at_claim = v.claim.is_some_and(|c| flat(cell_centre(c), feet) < 2.2);
+            if at_claim {
+                v.tries = 0;
+            }
             if *left <= 0.0 && at_claim && v.key.job == Job::Wanderer {
                 // Arrived at a free block: take the trade.
                 let to = v.claim.and_then(|c| job_at(v, s, c)).unwrap_or(Job::Wanderer);
                 v.mind = Mind::Change { t: 0.0, to, swapped: false };
-            } else if *left <= 0.0 && at_claim && next(&mut v.rng) < 0.7 {
-                v.mind = Mind::Work { left: 8.0 + next(&mut v.rng) * 12.0 };
-            } else if *left <= 0.0 && v.claim.is_some() && !at_claim && next(&mut v.rng) < 0.5 {
+            } else if *left <= 0.0 && at_claim && s.daylight >= DUSK && next(&mut v.rng) < 0.85 {
+                v.mind = Mind::Work { left: 14.0 + next(&mut v.rng) * 22.0, beat: 0.5 };
+            } else if *left <= 0.0 && v.claim.is_some() && !at_claim && next(&mut v.rng) < if s.daylight > 0.5 { 0.8 } else { 0.4 } {
                 let c = v.claim.unwrap();
-                if !walk_to(v, w, c, 1) {
+                v.tries += 1;
+                if v.tries > GIVE_UP {
+                    // It cannot get there (a closed-in room, a block on a roof): let it go and look elsewhere.
+                    v.claim = None;
+                    v.tries = 0;
+                    v.shunned.push((c, SHUN_TIME));
+                    v.anchor = [s.plaza[0], v.anchor[1], s.plaza[1]];
+                    v.seek = 1.0;
+                    if v.key.job != Job::Wanderer {
+                        v.mind = Mind::Change { t: 0.0, to: Job::Wanderer, swapped: false };
+                    }
+                } else if !walk_to(v, w, c, 1) {
                     v.mind = Mind::Idle { left: 2.0, gesture: None };
                 }
             } else if *left <= 0.0 && s.daylight < DUSK {
@@ -891,6 +938,9 @@ fn wake(v: &mut Villager, w: &mut impl World) {
 /// Turns the mind into a drive and moves the body.
 /// How near (blocks, flat) a door must be to open it, and how far past it before it is shut again.
 const DOOR_REACH: f32 = 1.6;
+/// Walks toward a claimed block that may end short before the claim is given up, and how long the block is shunned.
+const GIVE_UP: u8 = 4;
+const SHUN_TIME: f32 = 90.0;
 const DOOR_PAST: f32 = 1.7;
 
 /// Opens a door that lies across the next steps of the path, and shuts the ones left behind (only if nobody changed
@@ -1136,6 +1186,43 @@ mod tests {
         }
         assert_eq!(vs.list.iter().filter(|v| v.key.job == Job::Weaver).count(), 0);
         assert_eq!(vs.list.iter().filter(|v| v.key.job == Job::Cook).count(), 1);
+    }
+
+    #[test]
+    fn a_block_put_down_beside_a_wanderer_is_claimed() {
+        let mut w = Flat { walls: HashSet::new() };
+        let mut vs = Villagers::new(11);
+        let mut s = senses([0.0, 1.0, 80.0]);
+        vs.update(&mut w, &s, 0.0);
+        let f = vs.list[0].body.feet;
+        let c = [f[0].floor() as i32 + 1, 1, f[2].floor() as i32];
+        w.walls.insert(c);
+        s.stations = vec![(c, Job::Grower)];
+        let id = vs.list[0].id;
+        for _ in 0..400 {
+            vs.update(&mut w, &s, 0.05);
+        }
+        let grower = vs.list.iter().find(|v| v.key.job == Job::Grower).map(|v| v.id);
+        assert_eq!(grower, Some(id), "the villager beside it takes it, within 20 s");
+    }
+
+    #[test]
+    fn a_claimed_block_is_worked_at_by_day() {
+        let mut w = Flat { walls: HashSet::new() };
+        let mut vs = Villagers::new(11);
+        let mut s = senses([0.0, 1.0, 80.0]);
+        s.stations = vec![([3, 1, 3], Job::Toolwright)];
+        let mut strokes = 0;
+        for _ in 0..4000 {
+            for e in vs.update(&mut w, &s, 0.05) {
+                if let Event::Work { job, at, .. } = e {
+                    assert_eq!(job, Job::Toolwright);
+                    assert!((at[0] - 3.5).abs() < 0.01 && (at[2] - 3.5).abs() < 0.01);
+                    strokes += 1;
+                }
+            }
+        }
+        assert!(strokes >= 20, "only {strokes} strokes in 200 s");
     }
 
     #[test]
