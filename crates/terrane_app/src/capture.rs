@@ -1337,6 +1337,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Inside a cherry grove (seed 7, cherry patch near (290, -380), ground 78): pink canopy overhead, petals
             // drifting down past the trunks.
             "leaf_fall_grove" => (Vec3::new(288.0, 80.0, -378.0), 0.0, -0.1),
+            // Maple Spruce at the exact spot the PC check used (seed 7, eye 73).
+            "leaf_fall_maple" => (Vec3::new(-207.0, 73.0, 84.0), 0.3, -0.2),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
@@ -1349,7 +1351,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 "trail_s2026" => Some(2026),
                 "trail_s1" | "ambient_day" | "ambient_night" => Some(1),
                 "ambient_forest_day" => Some(2026),
-                "leaf_fall" | "leaf_fall_grove" => Some(7),
+                "leaf_fall" | "leaf_fall_grove" | "leaf_fall_maple" => Some(7),
                 _ => None,
             },
             sun: sea_sun(base),
