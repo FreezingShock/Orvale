@@ -530,6 +530,23 @@ impl Creature {
 }
 
 /// What the creatures read from the world, beyond the body's cells.
+/// Whether a walking creature or villager treats cell `id` as solid, given the block `below` it. Full cubes are solid
+/// (`player::is_solid`). So are stairs and slabs: a body steps up onto them like a block (one step at a time up a
+/// staircase), so paths can climb to a bed or a job block upstairs. A fence or wall stands a block and a half, so its
+/// cell and the one over it are both solid, and nothing walks along its top. A door is a wall, except to a walker that
+/// `opens_doors` (a villager, which swings it open on its way). Beds, carpets and plants stay open.
+pub fn blocks_mobs(id: terrane_core::block::BlockId, below: terrane_core::block::BlockId, opens_doors: bool) -> bool {
+    use terrane_core::block::is_slab;
+    if crate::doors::is_door(id) {
+        return !opens_doors;
+    }
+    terrane_core::player::is_solid(id)
+        || is_slab(id)
+        || crate::stairs::stair_of(id).is_some()
+        || crate::carpentry::is_fence(id)
+        || crate::carpentry::is_fence(below)
+}
+
 pub trait World: Ground {
     /// The top of the highest solid block in column (x, z) at or below `from` (the y of the floor a body would stand
     /// on is this plus one), or None while the column's chunk has not arrived.
@@ -2006,3 +2023,28 @@ pub(crate) fn turn_toward(yaw: &mut f32, want: f32, step: f32) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod mob_solid_tests {
+    use super::blocks_mobs;
+    use crate::blocks::REGISTRY;
+    use terrane_core::block::AIR;
+
+    #[test]
+    fn stairs_slabs_and_fences_are_solid_to_walkers_doors_are_not() {
+        let id = |n: &str| REGISTRY.id_of(n).unwrap_or_else(|| panic!("{n}"));
+        assert!(blocks_mobs(id("cobble"), AIR, false));
+        assert!(blocks_mobs(id("cobble_slab"), AIR, false));
+        let stair = crate::stairs::stair_id(
+            0,
+            crate::stairs::place_from_aim([0, 1, 0], 0.0, [1.0, 0.0, 0.0]),
+        );
+        assert!(blocks_mobs(stair, AIR, false));
+        let fence = crate::carpentry::fence_id(0);
+        assert!(blocks_mobs(fence, AIR, false));
+        assert!(blocks_mobs(AIR, fence, true), "the cell over a fence");
+        assert!(blocks_mobs(crate::doors::door_id(0, 0), AIR, false), "a zombie meets a shut door");
+        assert!(!blocks_mobs(crate::doors::door_id(0, 0), AIR, true), "a villager opens it");
+        assert!(!blocks_mobs(AIR, AIR, false));
+    }
+}

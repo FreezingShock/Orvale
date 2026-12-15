@@ -85,3 +85,15 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 ## Work at the block
 - At its claimed block by day a villager works in strokes (`Job::stroke`: seconds between strokes, `Fx`, `Knock`): sparks at anvil, whetwheel and blast furnace; smoke at smoker and furnace; shavings, scraps or paper at the benches; green motes at the compost bin and enchanting table. Each stroke is `Event::Work`, drawn with `character_fx::{sparks, chips, smoke, sprout}` and a soft hit sound.
 - A new free block goes to the nearest free Wanderer. A claimed block it cannot reach after 4 walks is dropped and shunned for 90 s.
+
+## Trading (15 Dec 2026)
+
+- Every villager with a job trades; Wanderers do not. Right-click one in reach: they answer, and their catalogue opens in the Pack.
+- Coin: the Hearth Mark (`orvale:hearth_mark`, Uncommon). Each trade buys goods for Marks and sells goods for Marks (`villagers/trade.rs`).
+- Stock 6 per offer. Deep offers unlock after 6 trades with that villager (Stranger -> Familiar). Stock refills after 12 s of work at their block. A change of trade resets both.
+- A trade is all or nothing: it fails cleanly on missing cost or a full bag.
+- Menu (`orvale_game/src/menu/trade.rs`): head with the villager's face as an icon and the trade name as title, Familiar pips, Marks held. Scrollable catalogue; picking an offer slides a detail panel in from the right (item, attributes, description, you give / you get, stock, Trade button) while the catalogue narrows to 3 columns. Closes past 6 blocks.
+
+## Climbing (15 Dec 2026)
+
+- `creatures::blocks_mobs`: stairs, slabs and fences count as solid to walkers, so the 1-block step-up climbs staircases and steps. Fence tops are not walkable. Doors are walls to creatures and open for villagers (`MobWorld::opens_doors`). Before this, doors were solid to every path, so villagers never routed through them.

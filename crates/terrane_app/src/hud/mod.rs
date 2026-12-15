@@ -371,6 +371,15 @@ pub struct Hud {
     pub banner_recolour: Option<([i32; 3], usize)>,
     /// The ink the banner menu paints a new glyph in (`banner_designs::INKS`), kept between banners.
     pub banner_ink: Option<usize>,
+    /// The trader the Pack is open on (a right-click on a figure with a trade): its offers as they stand. The pick
+    /// opens the detail panel; a request asks the app to make that trade; the note says how the last one went (text,
+    /// whether it went through, seconds shown); the catalogue's scroll; seconds since the last trade went through.
+    pub trade: Option<orvale_core::villagers::sim::TradeView>,
+    pub trade_pick: Option<usize>,
+    pub trade_request: Option<usize>,
+    pub trade_note: Option<(String, bool, f32)>,
+    pub trade_scroll: f32,
+    pub trade_flash: f32,
     /// Which way each chest opened this session faces (`models::chest_quarter`), read from its block when it was used:
     /// the lid is drawn turned to match.
     pub chest_facing: std::collections::HashMap<[i32; 3], u8>,
@@ -746,6 +755,7 @@ impl Hud {
         use orvale_core::containers::{Container, Kind};
         use orvale_core::gameplay::station::Station;
         self.banner_at = None;
+        self.trade = None;
         if let Some(kind) = Kind::of_block(id) {
             // A chest or furnace opens its own contents, made empty the first time it is opened.
             let c = self
@@ -794,9 +804,28 @@ impl Hud {
     /// A right-click on a banner (`lower` is its lower cell): opens the banner menu in the Pack's shared well. Returns
     /// what `use_block` returns when it opens.
     pub fn open_banner(&mut self, id: BlockId, lower: [i32; 3]) -> Option<bool> {
+        self.trade = None;
         self.station = None;
         self.container_at = None;
         self.banner_at = Some((lower, id));
+        self.cues.push(orvale_core::sound::Event::TableOpen);
+        self.open_station_face()
+    }
+
+    /// Opens the trade menu on `view` in the Pack's shared well. Returns what `use_block` returns when it opens.
+    pub fn open_trade(&mut self, view: orvale_core::villagers::sim::TradeView) -> Option<bool> {
+        let same = self.trade.as_ref().is_some_and(|t| t.id == view.id);
+        self.station = None;
+        self.container_at = None;
+        self.banner_at = None;
+        self.trade = Some(view);
+        self.trade_request = None;
+        if !same {
+            self.trade_pick = None;
+            self.trade_scroll = 0.0;
+            self.trade_note = None;
+            self.trade_flash = 9.0;
+        }
         self.cues.push(orvale_core::sound::Event::TableOpen);
         self.open_station_face()
     }

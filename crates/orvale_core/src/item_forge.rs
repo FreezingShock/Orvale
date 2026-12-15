@@ -1666,6 +1666,38 @@ pub fn ingot(sw: &Swatch) -> Vec<Piece> {
     finish(v)
 }
 
+/// The Hearth Mark, the village coin: a thick gold disc with a raised rim and a small cairn (three stacked stones)
+/// struck in the middle.
+pub fn coin() -> Vec<Piece> {
+    let sw = &GOLD;
+    let mut v = Vec::new();
+    let r = 5.6f32;
+    for x in 0..12 {
+        for z in 0..12 {
+            let (dx, dz) = (x as f32 - 5.5, z as f32 - 5.5);
+            let d = (dx * dx + dz * dz).sqrt();
+            if d > r {
+                continue;
+            }
+            let rim = d > r - 1.2;
+            v.push(Vox { at: [x, 0, z], rgb: if dx + dz > 2.0 { sw.deep } else { sw.base }, glow: false });
+            let top = if rim { sw.light } else { sw.base };
+            v.push(Vox { at: [x, 1, z], rgb: if rim && dx + dz < -3.0 { sw.shine } else { top }, glow: false });
+            if rim {
+                v.push(Vox { at: [x, 2, z], rgb: if dx + dz < 0.0 { sw.shine } else { sw.light }, glow: false });
+            }
+        }
+    }
+    // The cairn: a wide stone, a middle one, a small top one, raised on the face.
+    for (row, (x0, x1)) in [(3, (4, 7)), (5, (4, 6)), (7, (5, 6))] {
+        for x in x0..=x1 {
+            v.push(Vox { at: [x, 2, row], rgb: sw.shine, glow: false });
+            v.push(Vox { at: [x, 2, row + 1], rgb: sw.light, glow: false });
+        }
+    }
+    finish(v)
+}
+
 /// Bars: three small bars, two side by side and one across them.
 pub fn bars(sw: &Swatch) -> Vec<Piece> {
     let mut v = Vec::new();

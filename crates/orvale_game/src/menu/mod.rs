@@ -16,6 +16,7 @@ pub mod search;
 mod splash;
 mod station;
 mod title;
+mod trade;
 mod versions;
 
 pub use terrane_app::menu::liquid::wanted_by_env;
@@ -553,7 +554,9 @@ impl terrane_app::game::Game for Builtin {
         profile: &mut Self::Profile,
     ) {
         // The creative face's well is shared with a block's menu (the anvil, the enchanting table).
-        if hud.station_shown && hud.banner_at.is_some() {
+        if hud.station_shown && hud.trade.is_some() {
+            trade::show(ctx, frame, hud, profile);
+        } else if hud.station_shown && hud.banner_at.is_some() {
             banner::show(ctx, frame, hud);
         } else if hud.station_shown && hud.container_at.is_some() {
             container::show(ctx, frame, hud, profile);

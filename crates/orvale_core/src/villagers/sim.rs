@@ -155,8 +155,23 @@ pub struct Villager {
     pub tries: u8,
     /// Blocks it could not reach, and seconds before it may try them again.
     shunned: Vec<(Cell, f32)>,
+    /// Trades the player has made with it (Familiar at `trade::FAMILIAR`), uses left per offer, and seconds worked
+    /// since the last restock.
+    pub trades_done: u32,
+    stock: Vec<u8>,
+    worked: f32,
     /// Doors it opened and must shut behind it: the cell and the shape the door took when it opened.
     opened: Vec<(Cell, usize)>,
+}
+
+/// One villager's offers as the trade menu shows them (`Villagers::trade_view`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TradeView {
+    pub id: u32,
+    pub name: String,
+    pub key: VillagerKey,
+    pub trades_done: u32,
+    pub offers: Vec<super::trade::Shown>,
 }
 
 /// All the village's people.
@@ -278,6 +293,9 @@ impl Villagers {
                 shelter: None,
                 opened: Vec::new(),
                 tries: 0,
+                trades_done: 0,
+                stock: Vec::new(),
+                worked: 0.0,
                 shunned: Vec::new(),
                 speech: None,
                 topic: super::talk::Topic::Hello,
@@ -443,6 +461,71 @@ impl Villagers {
                 terrane_core::entity::ray_box(eye, dir, pad).filter(|&t| t <= max).map(|t| (v.id, t))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// Keeps villager `id` facing the player and talking while the trade menu is open.
+    pub fn hold_talk(&mut self, id: u32) {
+        if let Some(v) = self.list.iter_mut().find(|v| v.id == id) {
+            if let Mind::Talk { left } = &mut v.mind {
+                *left = left.max(1.0);
+            } else if matches!(v.mind, Mind::Idle { .. } | Mind::Work { .. } | Mind::Walk { .. } | Mind::Wave { .. }) {
+                v.mind = Mind::Talk { left: 1.0 };
+            }
+        }
+    }
+
+    /// What villager `id` offers the player now: its name and trade, trades made with it, and each offer as it stands
+    /// against the bag. None when there is no such villager or it has no trade.
+    pub fn trade_view(&self, id: u32, bag: &crate::gameplay::inventory::Inventory) -> Option<TradeView> {
+        use super::trade;
+        let v = self.list.iter().find(|v| v.id == id)?;
+        let offers = trade::offers(v.key.job);
+        if offers.is_empty() {
+            return None;
+        }
+        let familiar = v.trades_done >= trade::FAMILIAR;
+        Some(TradeView {
+            id,
+            name: v.name.clone(),
+            key: v.key,
+            trades_done: v.trades_done,
+            offers: offers
+                .iter()
+                .enumerate()
+                .map(|(i, o)| trade::Shown {
+                    offer: *o,
+                    left: v.stock.get(i).copied().unwrap_or(trade::STOCK),
+                    locked: o.deep && !familiar,
+                    affordable: bag.count(o.give.0) >= o.give.1,
+                })
+                .collect(),
+        })
+    }
+
+    /// Makes offer `index` of villager `id` with the bag. All or nothing; a refusal says why.
+    pub fn trade(
+        &mut self,
+        id: u32,
+        index: usize,
+        bag: &mut crate::gameplay::inventory::Inventory,
+    ) -> Result<(), super::trade::Refused> {
+        use super::trade::{self, Refused};
+        let v = self.list.iter_mut().find(|v| v.id == id).ok_or(Refused::NoSuchOffer)?;
+        let offers = trade::offers(v.key.job);
+        let o = offers.get(index).ok_or(Refused::NoSuchOffer)?;
+        if o.deep && v.trades_done < trade::FAMILIAR {
+            return Err(Refused::Locked);
+        }
+        if v.stock.len() != offers.len() {
+            v.stock = vec![trade::STOCK; offers.len()];
+        }
+        if v.stock[index] == 0 {
+            return Err(Refused::SoldOut);
+        }
+        trade::exchange(bag, o)?;
+        v.stock[index] -= 1;
+        v.trades_done += 1;
+        Ok(())
     }
 
     /// The villagers to draw, between the last two ticks.
@@ -734,6 +817,9 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
             if *t >= 0.5 && !*swapped {
                 *swapped = true;
                 v.key.job = *to;
+                // A new trade: fresh stock, and the player starts over as a stranger to its wares.
+                v.stock.clear();
+                v.trades_done = 0;
                 events.push(Event::Puff {
                     at: [feet[0], feet[1] + 0.9, feet[2]],
                     rgb: super::look::tunic(*to),
@@ -745,6 +831,11 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
         }
         Mind::Work { left, beat } => {
             *left -= TICK;
+            v.worked += TICK;
+            if v.worked >= super::trade::RESTOCK_WORK {
+                v.worked = 0.0;
+                v.stock.clear();
+            }
             *beat -= TICK;
             if let Some(c) = v.claim {
                 let at = cell_centre(c);
@@ -1204,6 +1295,37 @@ mod tests {
         }
         let grower = vs.list.iter().find(|v| v.key.job == Job::Grower).map(|v| v.id);
         assert_eq!(grower, Some(id), "the villager beside it takes it, within 20 s");
+    }
+
+    #[test]
+    fn trading_takes_stock_unlocks_deep_offers_and_restocks_with_work() {
+        use crate::gameplay::inventory::Inventory;
+        use crate::villagers::trade::{Refused, MARK, STOCK};
+        let mut w = Flat { walls: HashSet::new() };
+        let mut vs = Villagers::new(11);
+        vs.update(&mut w, &senses([0.0, 1.0, 80.0]), 0.0);
+        vs.list[0].key.job = Job::Grower;
+        let id = vs.list[0].id;
+        let mut bag = Inventory::new(36);
+        bag.add_material("orvale:wheat", 16 * 10).unwrap();
+        for _ in 0..STOCK {
+            assert_eq!(vs.trade(id, 0, &mut bag), Ok(()));
+        }
+        assert_eq!(vs.trade(id, 0, &mut bag), Err(Refused::SoldOut));
+        assert_eq!(bag.count(MARK), STOCK as u32);
+        // Familiar after six: the fertilizer (deep) opens.
+        let view = vs.trade_view(id, &bag).unwrap();
+        assert!(!view.offers[4].locked);
+        assert_eq!(vs.trade(id, 4, &mut bag), Ok(()));
+        assert_eq!(bag.count("orvale:fertilizer"), 8);
+        // Work brings the stock back.
+        vs.list[0].mind = Mind::Work { left: 30.0, beat: 1.0 };
+        vs.list[0].claim = Some([3, 1, 3]);
+        for _ in 0..((super::super::trade::RESTOCK_WORK / TICK) as usize + 2) {
+            let mut ev = Vec::new();
+            think(&mut vs.list[0], &mut w, &senses([0.0, 1.0, 80.0]), &mut ev);
+        }
+        assert_eq!(vs.trade_view(id, &bag).unwrap().offers[0].left, STOCK);
     }
 
     #[test]

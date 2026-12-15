@@ -2631,12 +2631,16 @@ fn creatures_enabled() -> bool {
 struct MobWorld<'a> {
     collision: &'a mut crate::player::Collision,
     terrain: &'a terrane_core::terrain::Terrain,
+    /// Doors are open to this walker (a villager swings them); to the rest they are walls.
+    opens_doors: bool,
 }
 
 impl terrane_core::entity::Ground for MobWorld<'_> {
     fn solid(&mut self, x: i32, y: i32, z: i32) -> bool {
         use terrane_core::player::Blocks;
-        terrane_core::player::is_solid(self.collision.block(x, y, z))
+        let id = self.collision.block(x, y, z);
+        let below = self.collision.block(x, y - 1, z);
+        orvale_core::creatures::blocks_mobs(id, below, self.opens_doors)
     }
     fn water(&mut self, x: i32, y: i32, z: i32) -> bool {
         use terrane_core::player::Blocks;
@@ -2746,11 +2750,13 @@ impl App {
             let mut w = MobWorld {
                 collision: &mut self.collision,
                 terrain: &self.terrain,
+                opens_doors: false,
             };
             self.creatures
                 .update(&mut w, &senses, if frozen { 0.0 } else { dt })
         };
         self.collision.unloaded_air = air;
+        self.trade_frame();
         for e in events {
             match e {
                 Event::Gone { kind, at, fleece } => {
@@ -4107,6 +4113,7 @@ impl App {
             let mut w = MobWorld {
                 collision: &mut self.collision,
                 terrain: &self.terrain,
+                opens_doors: true,
             };
             self.villagers
                 .update(&mut w, &senses, if frozen { 0.0 } else { dt })
@@ -4226,17 +4233,59 @@ impl App {
             let at = v.body.feet;
             self.creature_sound(orvale_core::sound::Creature::villager_voice(3, id), at);
         }
+        // A villager with a trade opens their catalogue in the Pack.
+        if let Some(view) = self.villagers.trade_view(id, &self.profile.inventory) {
+            if let Some(grab) = self.hud.open_trade(view) {
+                self.game.book_reset();
+                self.grab(!grab);
+            }
+        }
         true
     }
 
-    /// For scripts: stand `dist` blocks from the nearest villager of trade `role` ("any" for all), looking at its chest.
+    /// While a trade is open: run the asked trade, refresh the view, keep the villager facing us, close when out of range.
+    fn trade_frame(&mut self) {
+        let Some(id) = self.hud.trade.as_ref().map(|t| t.id) else {
+            return;
+        };
+        let me = self.player.body.feet;
+        let near = self.villagers.list.iter().find(|v| v.id == id).map_or(false, |v| {
+            let d = [v.body.feet[0] - me[0], v.body.feet[1] - me[1], v.body.feet[2] - me[2]];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 36.0
+        });
+        if !self.hud.pack_open || !self.hud.station_shown || !near {
+            self.hud.trade = None;
+            return;
+        }
+        if let Some(i) = self.hud.trade_request.take() {
+            match self.villagers.trade(id, i, &mut self.profile.inventory) {
+                Ok(()) => {
+                    self.hud.trade_note = Some(("Traded".to_string(), true, 0.0));
+                    self.hud.trade_flash = 0.0;
+                    self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
+                }
+                Err(r) => {
+                    self.hud.trade_note = Some((r.line().to_string(), false, 0.0));
+                    self.hud.cues.push(orvale_core::sound::Event::CommandError);
+                }
+            }
+        }
+        self.hud.trade = self.villagers.trade_view(id, &self.profile.inventory);
+        self.villagers.hold_talk(id);
+    }
+
+    /// For scripts: stand `dist` blocks from the nearest villager of trade `role` ("any" for all), looking at its chest; "job" picks any villager with a trade.
     pub(super) fn face_crowd(&mut self, dist: f32, role: &str) -> bool {
         let me = self.player.body.feet;
         let Some(v) = self
             .villagers
             .shown()
             .into_iter()
-            .filter(|v| role == "any" || v.job.name().eq_ignore_ascii_case(role))
+            .filter(|v| {
+                role == "any"
+                    || (role == "job" && v.job != orvale_core::villagers::jobs::Job::Wanderer)
+                    || v.job.name().eq_ignore_ascii_case(role)
+            })
             .min_by(|a, b| {
                 let d = |f: [f32; 3]| (f[0] - me[0]).powi(2) + (f[2] - me[2]).powi(2);
                 d(a.feet).total_cmp(&d(b.feet))

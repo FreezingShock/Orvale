@@ -80,6 +80,7 @@ pub fn source(key: &str) -> Option<&'static str> {
     Some(match key {
         "orvale:oak_log" => "Chop trees",
         "orvale:sap" => "Trunks (one break in four)",
+        "orvale:hearth_mark" => "Trade with a villager who has a job",
         "orvale:gem_dust" => "Glow stone (one break in three)",
         "orvale:stick" | "plank" | "glass" => "Crafted in the 2 by 2 grid",
         "glass_pane" => "Crafted in the 2 by 2 grid",
