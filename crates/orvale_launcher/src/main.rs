@@ -1932,6 +1932,20 @@ fn modal_panel(
     title: &str,
     body: impl FnOnce(&mut egui::Ui, f32),
 ) -> bool {
+    modal_panel_with(ctx, id, screen, t, title, 22, body)
+}
+
+/// `modal_panel` with its own bottom margin: a body that scrolls to the panel's edge (the Update log) asks for a
+/// thin one, and gets the freed height in the `h` it is handed.
+fn modal_panel_with(
+    ctx: &egui::Context,
+    id: Id,
+    screen: Rect,
+    t: f32,
+    title: &str,
+    bottom: i8,
+    body: impl FnOnce(&mut egui::Ui, f32),
+) -> bool {
     let mut close = false;
     let width = modal_width(screen);
     let height = (screen.height() - 48.0).min(MODAL_MAX_HEIGHT);
@@ -1958,7 +1972,7 @@ fn modal_panel(
                     left: 26,
                     right: 26,
                     top: 22,
-                    bottom: 22,
+                    bottom,
                 })
                 .show(ui, |ui| {
                     ui.set_width(width - 52.0);
@@ -2012,7 +2026,7 @@ fn modal_panel(
                         close = true;
                     }
                     ui.add_space(14.0);
-                    body(ui, height - 90.0);
+                    body(ui, height - 68.0 - f32::from(bottom));
                 });
             let r = framed.response.rect;
             ui.painter().set(slot, egui::Shape::Vec(ui::game_panel(r)));
@@ -2203,12 +2217,13 @@ impl Launcher {
             let feed = &self.feed;
             let notes = &self.notes;
             let shown = &mut self.feed_shown;
-            if modal_panel(
+            if modal_panel_with(
                 ctx,
                 Id::unique("updates_modal"),
                 screen,
                 t_updates,
                 "Update log",
+                6,
                 |ui, h| {
                     updates_body(ui, feed, notes, shown, h);
                 },
