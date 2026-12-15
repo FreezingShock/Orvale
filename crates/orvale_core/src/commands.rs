@@ -180,6 +180,14 @@ pub const CREATURES: &[Choice] = &[
         value: "deer",
         blurb: "A shy deer: hide, antlers and venison",
     },
+    Choice {
+        value: "chicken",
+        blurb: "A hen: raw chicken, feathers and eggs",
+    },
+    Choice {
+        value: "pig",
+        blurb: "A pig: raw pork and sometimes hide",
+    },
 ];
 /// Most creatures one `/summon` puts down.
 pub const SUMMON_MAX: u64 = 12;

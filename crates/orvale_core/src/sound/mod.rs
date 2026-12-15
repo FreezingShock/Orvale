@@ -236,6 +236,10 @@ const K_CREATURE: usize = 188;
 /// The interface sounds past the 48 that fit before `K_BED` (the Thinway's, 14 Dec) continue after the creatures, so no
 /// older sound's key (and so its clip's seed) moves.
 const K_UI_MORE: usize = 216;
+/// The creature sounds added after the spear's (chickens and pigs, 15 Dec) continue past the interface's, for the same
+/// reason: no older key moves.
+const K_CREATURE_MORE: usize = 224;
+const CREATURE_FIRST_MORE: usize = Creature::SpearHit as usize + 1;
 const UI_FIRST: usize = K_BED - K_UI;
 
 impl Sound {
@@ -265,6 +269,9 @@ impl Sound {
             },
             Sound::Bed(b) => K_BED + b as usize,
             Sound::Spot(sp) => K_SPOT + sp as usize,
+            Sound::Creature(c) if c as usize >= CREATURE_FIRST_MORE => {
+                K_CREATURE_MORE + c as usize - CREATURE_FIRST_MORE
+            }
             Sound::Creature(c) => K_CREATURE + c as usize,
         }
     }

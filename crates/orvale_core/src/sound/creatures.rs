@@ -19,6 +19,8 @@ pub fn level_trim(c: Creature) -> f32 {
         Creature::HareHurt | Creature::HareDeath => 0.55,
         Creature::DeerCall | Creature::DeerHurt | Creature::DeerDeath => 0.6,
         Creature::FoxCall | Creature::FoxHurt | Creature::FoxDeath => 0.55,
+        Creature::ChickenCall | Creature::ChickenHurt | Creature::ChickenDeath => 0.5,
+        Creature::PigCall | Creature::PigHurt | Creature::PigDeath => 0.6,
         _ => 1.0,
     }
 }
@@ -82,11 +84,23 @@ pub enum Creature {
     SpearJab,
     /// A spear point striking: a sharp, dense puncture thunk.
     SpearHit,
+    /// A chicken's cluck: a short, bright, nasal double note.
+    ChickenCall,
+    /// A chicken is struck: a sharp squawk over a flutter.
+    ChickenHurt,
+    /// A chicken dies: a squawk that cuts off and a light flop.
+    ChickenDeath,
+    /// A pig's grunt: a low, rough snuffle.
+    PigCall,
+    /// A pig is struck: a sharp squeal over a thud.
+    PigHurt,
+    /// A pig dies: a long squeal that sinks and a heavy drop.
+    PigDeath,
 }
 
 impl Creature {
     /// Every creature sound, in key order.
-    pub const ALL: [Creature; 28] = [
+    pub const ALL: [Creature; 34] = [
         Creature::SheepCall,
         Creature::SheepHurt,
         Creature::SheepDeath,
@@ -115,6 +129,12 @@ impl Creature {
         Creature::FoxDeath,
         Creature::SpearJab,
         Creature::SpearHit,
+        Creature::ChickenCall,
+        Creature::ChickenHurt,
+        Creature::ChickenDeath,
+        Creature::PigCall,
+        Creature::PigHurt,
+        Creature::PigDeath,
     ];
 
     /// The catalogue name of this sound, such as `sheep_call`.
@@ -146,6 +166,12 @@ impl Creature {
             Creature::FoxCall => "fox_call",
             Creature::FoxHurt => "fox_hurt",
             Creature::FoxDeath => "fox_death",
+            Creature::ChickenCall => "chicken_call",
+            Creature::ChickenHurt => "chicken_hurt",
+            Creature::ChickenDeath => "chicken_death",
+            Creature::PigCall => "pig_call",
+            Creature::PigHurt => "pig_hurt",
+            Creature::PigDeath => "pig_death",
             Creature::SpearJab => "spear_jab",
             Creature::SpearHit => "spear_hit",
         }
@@ -539,6 +565,115 @@ impl Creature {
                     decay: 0.03,
                 },
             ],
+            // A chicken: a bright, nasal cluck; hurt, a sharp squawk; dying, a squawk that cuts off.
+            Creature::ChickenCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 700.0,
+                    to: 520.0,
+                    glide: 0.5,
+                    rate: 22.0,
+                    wobble: 0.05,
+                    gain: 0.1,
+                    rise: 0.005,
+                    decay: 0.05,
+                    formant: 2.6,
+                });
+                v.extend(voice(Voice {
+                    at: 0.11,
+                    from: 760.0,
+                    to: 560.0,
+                    glide: 0.5,
+                    rate: 22.0,
+                    wobble: 0.05,
+                    gain: 0.08,
+                    rise: 0.005,
+                    decay: 0.05,
+                    formant: 2.6,
+                }));
+                v
+            }
+            Creature::ChickenHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1100.0,
+                    to: 760.0,
+                    glide: 0.6,
+                    rate: 26.0,
+                    wobble: 0.08,
+                    gain: 0.13,
+                    rise: 0.004,
+                    decay: 0.08,
+                    formant: 2.8,
+                });
+                v.push(breath(0.0, 3200.0, 0.07, 0.004, 0.12));
+                v
+            }
+            Creature::ChickenDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 950.0,
+                    to: 420.0,
+                    glide: 0.8,
+                    rate: 24.0,
+                    wobble: 0.09,
+                    gain: 0.12,
+                    rise: 0.004,
+                    decay: 0.09,
+                    formant: 2.6,
+                });
+                v.push(thud(0.6, 140.0, 0.12, 0.04));
+                v
+            }
+            // A pig: a low, rough grunt; hurt, a sharp squeal; dying, a long squeal that sinks.
+            Creature::PigCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 190.0,
+                    to: 140.0,
+                    glide: 0.5,
+                    rate: 14.0,
+                    wobble: 0.06,
+                    gain: 0.15,
+                    rise: 0.015,
+                    decay: 0.08,
+                    formant: 2.2,
+                });
+                v.push(breath(0.0, 900.0, 0.07, 0.01, 0.1));
+                v
+            }
+            Creature::PigHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 900.0,
+                    to: 560.0,
+                    glide: 0.6,
+                    rate: 18.0,
+                    wobble: 0.08,
+                    gain: 0.14,
+                    rise: 0.006,
+                    decay: 0.1,
+                    formant: 2.4,
+                });
+                v.push(thud(0.0, 110.0, 0.22, 0.04));
+                v
+            }
+            Creature::PigDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 800.0,
+                    to: 180.0,
+                    glide: 0.9,
+                    rate: 16.0,
+                    wobble: 0.07,
+                    gain: 0.14,
+                    rise: 0.01,
+                    decay: 0.14,
+                    formant: 2.4,
+                });
+                v.push(thud(0.85, 80.0, 0.3, 0.07));
+                v
+            }
             Creature::SpearJab => vec![
                 Band {
                     at: 0.0,

@@ -79,7 +79,7 @@ pub struct Entry {
 }
 
 /// Every creature, family by family, in page order. A new creature is one row here.
-pub const ENTRIES: [Entry; 6] = [
+pub const ENTRIES: [Entry; 8] = [
     Entry {
         kind: Kind::Zombie,
         family: Family::Undead,
@@ -121,6 +121,20 @@ pub const ENTRIES: [Entry; 6] = [
         sprite: "mob_fox",
         blurb: "Wary of you, and a hunter of hares.",
         colour: Chat::Red,
+    },
+    Entry {
+        kind: Kind::Chicken,
+        family: Family::Wild,
+        sprite: "mob_chicken",
+        blurb: "Scratches about and flutters off in a huff.",
+        colour: Chat::Aqua,
+    },
+    Entry {
+        kind: Kind::Pig,
+        family: Family::Wild,
+        sprite: "mob_pig",
+        blurb: "Stout, curious and slow to be afraid.",
+        colour: Chat::LightPurple,
     },
 ];
 

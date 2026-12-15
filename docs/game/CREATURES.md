@@ -171,3 +171,11 @@ Fox: 16 HP, skittish 10, cap 6, herds of 1-2 in PineForest/Forest/Autumn (some H
 
 ### Maple Spruce foxes (15 Dec)
 Same `Kind::Fox` (shared drops and Bestiary entry), a fox-only coat `Fleece::Maple`: deep russet with plum-purple stockings, not in `Fleece::ALL` so sheep never get it. Maple Spruce Forest holds 40% fox slots, and fox herds there are all Maple. Grassy biomes now include MapleSpruce, so sheep appear there too. Preset `mob_fox_maple` puts the red foxes on the left beside the maple ones. Not seen on a GPU. Code: `fox_coat`, `fox_share`, `look::fox`, `LookKey::index` (three fox models).
+
+## Chickens and pigs (15 Dec)
+Two passive farm kinds, built like the sheep, hare, deer and fox (same herd slots, AI, levels from #1413, Bestiary Wild family).
+- Chicken: 6 HP, skittish 6, cap 10, herds up to 4, fine voxels at 0.055 (about 0.6 blocks). Three hens (white, brown, speckled grey; `Fleece::Cream/Brown/Grey`). Wings beat when it flees. Drops 1 raw chicken, 1-2 feathers, 40% egg.
+- Pig: 20 HP, skittish 5, cap 8, herds up to 3, voxel 0.085 (about 1 block long). Drops 1-3 raw pork, 30% hide.
+- Spawns: after the fox roll, `farm_share(biome)` hands some of the remaining sheep slots to pigs and chickens (Meadow 20/25, Forest 20/10, Autumn 15/10, MapleSpruce 10/5, Steppe 5/15, PineForest 5/0 percent).
+- Items (items only, no eating): raw/cooked chicken, raw/cooked pork (furnace), egg. Glyphs E0A7 (chicken), E0A8 (pig). Sounds `chicken_*`, `pig_*` (keys continue at `K_CREATURE_MORE`, `limit::KEYS` 232). Preset `mob_farm`, `/summon chicken|pig`.
+- Not seen on a GPU; wing spread sign, pig leg stance and the sounds are unverified.

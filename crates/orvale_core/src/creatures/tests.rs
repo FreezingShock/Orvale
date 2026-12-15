@@ -1292,3 +1292,22 @@ fn spawned_hostiles_carry_their_ground_level() {
     }
     assert!(any);
 }
+
+#[test]
+fn farm_animals_fill_some_sheep_slots_and_drop_their_meat() {
+    use super::drops::{table, EGG, FEATHER, RAW_CHICKEN, RAW_PORK};
+    let mut seen = std::collections::HashSet::new();
+    for cx in -40..40 {
+        for cz in -40..40 {
+            if let Some(slot) = spawn::slot(7, (cx, cz)) {
+                seen.insert(species(&slot, Biome::Meadow));
+            }
+        }
+    }
+    assert!(seen.contains(&Kind::Chicken) && seen.contains(&Kind::Pig));
+    let items = |k: Kind| table(k).iter().map(|r| r.item).collect::<Vec<_>>();
+    assert!(items(Kind::Chicken).contains(&RAW_CHICKEN));
+    assert!(items(Kind::Chicken).contains(&FEATHER));
+    assert!(items(Kind::Chicken).contains(&EGG));
+    assert!(items(Kind::Pig).contains(&RAW_PORK));
+}
