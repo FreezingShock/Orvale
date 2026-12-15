@@ -117,6 +117,10 @@ pub struct Profile {
     /// Amounts the `/attribute` cheat added per stat. Added to the totals as `Source::Cheat`. Not saved: a load
     /// starts clean.
     pub cheat_stats: Vec<(crate::stats::Stat, f32)>,
+    /// The character's race (`race.rs`): its body, colour and inherent buffs. `None` on a save from before races.
+    pub race: Option<crate::character::Kind>,
+    /// The character's name, shown on the character screen. Empty on a save from before characters.
+    pub name: String,
 }
 
 /// The bags without slots that share the pouch moves: the Talismans bag and the Companions pen.
@@ -328,6 +332,8 @@ impl Profile {
             bestiary: super::bestiary::Bestiary::default(),
             pouch: Pouch::default(),
             cheat_stats: Vec::new(),
+            race: None,
+            name: String::new(),
         }
     }
 

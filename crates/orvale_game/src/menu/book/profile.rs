@@ -872,6 +872,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
             stats::Source::Talisman => "Talismans",
             stats::Source::Companion => "Companion",
             stats::Source::Bestiary => "Bestiary",
+            stats::Source::Race => "Race",
             stats::Source::Reforge => "Reforge",
             stats::Source::Enchant => "Enchants",
             stats::Source::Hearth => "Hearth Level",

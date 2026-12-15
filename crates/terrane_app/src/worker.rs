@@ -450,6 +450,7 @@ fn worker(
         store,
     )
     .with_limit(world_limit())
+    .with_zones(vec![orvale_core::character_hall::lazy_zone()])
     .with_gen_cache(GenCache::open_default(
         seed,
         // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
