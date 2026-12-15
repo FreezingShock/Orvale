@@ -4330,7 +4330,7 @@ impl App {
                     name: v.name,
                     role: v.job.name().to_string(),
                     speech: v.speech,
-                    alpha: (1.0 - (d - far * 0.7).max(0.0) / (far * 0.3)).clamp(0.0, 1.0),
+                    alpha: (1.0 - (d - far * 0.85).max(0.0) / (far * 0.15)).clamp(0.0, 1.0),
                 })
             })
             .collect()
