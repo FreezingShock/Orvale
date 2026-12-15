@@ -59,6 +59,7 @@ pub mod trail;
 pub mod tree;
 pub mod weather;
 pub mod world;
+pub mod zone;
 
 /// Blocks per chunk edge. Every level of detail uses 32^3 cells; coarser levels use bigger cells.
 pub const CS: usize = 32;
