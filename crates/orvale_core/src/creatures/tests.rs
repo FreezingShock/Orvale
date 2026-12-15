@@ -65,7 +65,7 @@ fn herds_spawn_on_grass_and_stand_on_the_ground() {
     let mut w = Flat::meadow();
     run(&mut c, &mut w, &senses(OUT), 3.0);
     assert!(!c.is_empty(), "no herd within {SPAWN_RANGE} blocks");
-    assert!(c.len() <= SHEEP_CAP);
+    assert!(c.len() <= HARD_CAP);
     for s in c.iter() {
         assert!(s.body.on_ground, "{:?}", s.body.feet);
         assert!((s.body.feet[1] - 61.0).abs() < 1e-3, "{:?}", s.body.feet);
@@ -1291,4 +1291,33 @@ fn spawned_hostiles_carry_their_ground_level() {
         assert_eq!(h.health, h.max_health());
     }
     assert!(any);
+}
+
+#[test]
+fn every_wild_biome_has_a_sensible_cast() {
+    use std::collections::HashSet;
+    let mut seen: HashSet<(u8, Kind)> = HashSet::new();
+    for i in 0..400u64 {
+        let slot = spawn::Slot {
+            cell: (i as i32, 0),
+            at: [0, 0],
+            size: 3,
+            salt: spawn::mix(i),
+        };
+        for b in [Biome::MapleSpruce, Biome::Cherry, Biome::OldGrowth] {
+            seen.insert((b as u8, species(&slot, b)));
+        }
+    }
+    // Maple woods: no flock to speak of; the old growth is deer country; blossom uplands have hares.
+    assert!(seen.contains(&(Biome::MapleSpruce as u8, Kind::Deer)));
+    assert!(seen.contains(&(Biome::OldGrowth as u8, Kind::Deer)));
+    assert!(seen.contains(&(Biome::Cherry as u8, Kind::Hare)));
+    assert!(grassy(Biome::Cherry) && grassy(Biome::OldGrowth));
+    let sheep_in_maple = (0..400u64)
+        .filter(|&i| {
+            let slot = spawn::Slot { cell: (i as i32, 0), at: [0, 0], size: 3, salt: spawn::mix(i) };
+            species(&slot, Biome::MapleSpruce) == Kind::Sheep
+        })
+        .count();
+    assert!(sheep_in_maple < 80, "{sheep_in_maple} of 400 maple herds are sheep");
 }
