@@ -50,6 +50,14 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     for (i, (name, _)) in crate::blocks::STORAGE.iter().enumerate() {
         out.push((at(-7 + i as i32, 1, 3), id(name)));
     }
+    // The cooking stations (15 Dec): each facing the camera (south), then turned west and east, in a row at z = 1.
+    for (i, name) in ["blast_furnace", "smoker", "cutting_board"].iter().enumerate() {
+        let x = -4 + i as i32 * 2;
+        out.push((at(x, 1, 0), id(name)));
+    }
+    out.push((at(3, 1, 0), id("blast_furnace_w")));
+    out.push((at(5, 1, 0), id("smoker_e")));
+    out.push((at(7, 1, 0), id("cutting_board_n")));
     out
 }
 
@@ -80,6 +88,9 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("container_lab_barrels", [4.0, 2.4, 1.0], [6.5, 1.4, -3.0]),
         // The ladder on the back wall.
         look("container_lab_ladder", [3.0, 2.6, -4.0], [6.0, 2.4, -9.0]),
+        // The cooking stations from the front, then from above and the side.
+        look("container_lab_stations", [0.5, 4.4, 2.8], [0.5, 1.0, 0.0]),
+        look("container_lab_stations_side", [9.5, 3.6, 2.5], [3.5, 1.0, 0.0]),
         // The fourteen storage blocks in a row.
         look("container_lab_storage", [-0.5, 2.6, 7.0], [-0.5, 1.0, 3.0]),
     ]

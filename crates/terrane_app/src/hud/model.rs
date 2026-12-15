@@ -1487,6 +1487,12 @@ mod tests {
         // The forge's items first, so a look at the sheet starts with them.
         let mut forged: Vec<Stack> = Vec::new();
         for k in [
+            "orvale:iron_knife",
+            "orvale:gold_knife",
+            "orvale:diamond_knife",
+            "blast_furnace",
+            "smoker",
+            "cutting_board",
             "orvale:iron_bars",
             "orvale:gold_bars",
             "orvale:sunbrass_ingot",
