@@ -3,6 +3,7 @@
 ## Made
 - Mocked three animated options, then a merged one on Nate's picks (artifact, `/mnt/project-files/collection-toast/`).
 - `orvale_core::tier_card`: `Buff` gains `before`, `code` (attribute glyph), `xp`; collection rows carry totals before and after; a Hearth XP row is appended; accent is gold; `STAGGER` 0.30.
+- Follow-up (15 Dec, Nate): the bobbing up arrow is green (`Chat::Green`) instead of the attribute colour.
 - `orvale_game::tier_card`: centred layout, serif words with pixel values, shared divider (`hud_tip_bar::divider` now `pub(crate)`), bobbing arrow, centred recipe row. New preset `tier_card_first`. Test for totals.
 - Docs: `docs/game/TOASTS.md`; decision file in this PR.
 

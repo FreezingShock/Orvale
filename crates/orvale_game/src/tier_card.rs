@@ -546,7 +546,7 @@ fn content(
                         sprite::draw_mono(
                             p,
                             &glyphs::glyph("E062")[..],
-                            b.colour,
+                            Chat::Green.rgb(),
                             Pos2::new(ax, mid - 7.0 + bob),
                             1.0,
                         );
