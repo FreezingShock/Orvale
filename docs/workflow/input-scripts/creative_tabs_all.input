@@ -27,57 +27,57 @@ mouse down left
 mouse up left
 wait 10
 expect creative tab 0
-mouse move 472 142
+mouse move 449 142
 wait 4
-mouse move 472 142
+mouse move 449 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 1
-mouse move 518 142
+mouse move 489 142
 wait 4
-mouse move 518 142
+mouse move 489 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 2
-mouse move 564 142
+mouse move 529 142
 wait 4
-mouse move 564 142
+mouse move 529 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 3
-mouse move 610 142
+mouse move 569 142
 wait 4
-mouse move 610 142
+mouse move 569 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 4
-mouse move 656 142
+mouse move 609 142
 wait 4
-mouse move 656 142
+mouse move 609 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 5
-mouse move 697 142
+mouse move 640 142
 wait 4
-mouse move 697 142
+mouse move 640 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 6
-mouse move 695 142
+mouse move 662 142
 wait 4
-mouse move 695 142
+mouse move 662 142
 wait 3
 mouse down left
 mouse up left
