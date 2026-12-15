@@ -327,8 +327,8 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
                     P::FurnaceTop,
                     P::Rock,
                     P::Cobble,
-                    [92, 94, 112],
-                    [58, 60, 84],
+                    [140, 146, 170],
+                    [96, 102, 136],
                     [255, 204, 120],
                 )
                 .glow(120)
