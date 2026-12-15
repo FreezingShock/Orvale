@@ -200,6 +200,8 @@ pub struct Slot {
     pub tag2: Option<String>,
     /// Icon rows under the lines: glyph code, name and value (a creature's kills and deaths).
     pub counts: Vec<(&'static str, String, String)>,
+    /// A second tooltip bar: label, amount, end (a creature's overall progress).
+    pub progress2: Option<(String, u64, u64)>,
 }
 
 impl Slot {
@@ -232,6 +234,7 @@ impl Slot {
             bestiary: None,
             tag2: None,
             counts: Vec::new(),
+            progress2: None,
         }
     }
     fn tag2(mut self, t: impl Into<String>) -> Slot {

@@ -593,6 +593,7 @@ pub fn item(
             Tip {
             tag2: None,
             counts: Vec::new(),
+            bar2: None,
                 sprite: "recipes",
                 name: "Recipes".into(),
                 tag: String::new(),
@@ -791,6 +792,7 @@ fn left_column(
             Tip {
             tag2: None,
             counts: Vec::new(),
+            bar2: None,
                 sprite: "star",
                 name: if on_list { "Starred" } else { "Star this item" }.into(),
                 tag: String::new(),

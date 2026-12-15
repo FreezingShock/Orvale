@@ -25,6 +25,8 @@ const SLANT: f32 = 8.0;
 const NUM_SIZE: f32 = 22.0;
 /// The optional `Progress: 52%` line above the label.
 const PERCENT_H: f32 = 20.0;
+/// The padding between the two bars of one divider.
+const SECOND_PAD: f32 = 10.0;
 /// The optional footer line under a second divider (`Click to view!`).
 const FOOTER_H: f32 = 18.0;
 
@@ -38,6 +40,11 @@ pub fn tip_progress_height(bar: &TipBar) -> f32 {
             0.0
         }
         + if bar.percent { PERCENT_H } else { 0.0 }
+        + if bar.second.is_some() {
+            SECOND_PAD + PLATE_H + PLATE_GAP + BAR_H
+        } else {
+            0.0
+        }
         + if bar.footer.is_some() {
             BAR_GAP + DIVIDER_H + FOOTER_H
         } else {
@@ -169,48 +176,28 @@ fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
     diamond(p, pos2(cx, y), 2.5, colour(mix(rgb, [255, 255, 255], 0.55)));
 }
 
-/// Draws the bar with its top-left at `at`, `width` wide, and returns the height used. `id` names the bar for the
-/// animation: draw the same `id` every frame the tip is open.
-pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, bar: &TipBar) -> f32 {
-    let k = reveal(ctx, id);
-    let rgb = bar.rgb;
-    let frac = if bar.need == 0 {
+/// One label plate and its track with the numbers, top at `y`, `width` wide from `left`; returns the y below the bar.
+#[allow(clippy::too_many_arguments)]
+fn draw_bar(
+    p: &Painter,
+    left: f32,
+    width: f32,
+    mut y: f32,
+    label: Option<&str>,
+    have: u64,
+    need: u64,
+    rgb: [u8; 3],
+    k: f32,
+) -> f32 {
+    let at = pos2(left, y);
+    let cx = left + width / 2.0;
+    let frac = if need == 0 {
         1.0
     } else {
-        (bar.have as f64 / bar.need as f64).clamp(0.0, 1.0) as f32
+        (have as f64 / need as f64).clamp(0.0, 1.0) as f32
     };
-
-    let cx = at.x + width / 2.0;
-    divider(p, at, width, rgb);
-    let mut y = at.y + DIVIDER_H;
-
-    if bar.percent {
-        let shown = (frac * 100.0 * k).floor() as u32;
-        let head = p.layout_no_wrap(
-            "Progress: ".to_owned(),
-            terrane_app::hud::tip_body(14.0),
-            colour(theme::FAINT),
-        );
-        let hw = head.size().x;
-        let num = format!("{shown}%");
-        let nw = digits_width(p, &num, NUM_SIZE, Color32::WHITE);
-        let x0 = cx - (hw + nw) / 2.0;
-        let mid = y + PERCENT_H / 2.0 - 1.0;
-        p.galley(pos2(x0, mid - head.size().y / 2.0), head, Color32::WHITE);
-        let c = colour(mix(rgb, [255, 255, 255], 0.2));
-        paint_digits(
-            p,
-            pos2(x0 + hw, mid + 1.0),
-            Align2::LEFT_CENTER,
-            &num,
-            NUM_SIZE,
-            c,
-        );
-        y += PERCENT_H;
-    }
-
     // Label plate: a trapezoid, narrow at the top and wide at the bottom, over the middle of the bar.
-    if let Some(label) = bar.label {
+    if let Some(label) = label {
         // The last word of a numeral (VIII, 12) is set in the pixel face, the rest in the display face.
         let upper = label.to_uppercase();
         let (words, num) = match upper.rsplit_once(' ') {
@@ -296,10 +283,10 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
     }
 
     // The numbers, centred as they will end up, so the count grows inside a fixed slot and nothing shifts.
-    let have = (bar.have as f64 * k as f64).round() as u64;
+    let have = (have as f64 * k as f64).round() as u64;
     let pale = |t: f32| colour(mix(rgb, [255, 255, 255], t));
-    let (sep, total) = (" / ".to_owned(), compact(bar.need));
-    let final_left = commas(bar.have);
+    let (sep, total) = (" / ".to_owned(), compact(need));
+    let final_left = commas(have);
     let wl = digits_width(p, &final_left, NUM_SIZE, Color32::WHITE);
     let ws = digits_width(p, &sep, NUM_SIZE, Color32::WHITE);
     let wt = digits_width(p, &total, NUM_SIZE, Color32::WHITE);
@@ -324,7 +311,54 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
         x += w;
     }
 
-    y += BAR_H;
+    y + BAR_H
+}
+
+/// Draws the bar with its top-left at `at`, `width` wide, and returns the height used. `id` names the bar for the
+/// animation: draw the same `id` every frame the tip is open.
+pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, bar: &TipBar) -> f32 {
+    let k = reveal(ctx, id);
+    let rgb = bar.rgb;
+    let frac = if bar.need == 0 {
+        1.0
+    } else {
+        (bar.have as f64 / bar.need as f64).clamp(0.0, 1.0) as f32
+    };
+
+    let cx = at.x + width / 2.0;
+    divider(p, at, width, rgb);
+    let mut y = at.y + DIVIDER_H;
+
+    if bar.percent {
+        let shown = (frac * 100.0 * k).floor() as u32;
+        let head = p.layout_no_wrap(
+            "Progress: ".to_owned(),
+            terrane_app::hud::tip_body(14.0),
+            colour(theme::FAINT),
+        );
+        let hw = head.size().x;
+        let num = format!("{shown}%");
+        let nw = digits_width(p, &num, NUM_SIZE, Color32::WHITE);
+        let x0 = cx - (hw + nw) / 2.0;
+        let mid = y + PERCENT_H / 2.0 - 1.0;
+        p.galley(pos2(x0, mid - head.size().y / 2.0), head, Color32::WHITE);
+        let c = colour(mix(rgb, [255, 255, 255], 0.2));
+        paint_digits(
+            p,
+            pos2(x0 + hw, mid + 1.0),
+            Align2::LEFT_CENTER,
+            &num,
+            NUM_SIZE,
+            c,
+        );
+        y += PERCENT_H;
+    }
+
+    y = draw_bar(p, at.x, width, y, bar.label, bar.have, bar.need, rgb, k);
+    if let Some((label, have, need)) = bar.second {
+        y += SECOND_PAD;
+        y = draw_bar(p, at.x, width, y, Some(label), have, need, rgb, k);
+    }
     if let Some(text) = bar.footer {
         divider(p, pos2(at.x, y + BAR_GAP), width, rgb);
         let g = p.layout_no_wrap(

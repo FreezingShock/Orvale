@@ -70,6 +70,7 @@ pub fn view(
             Tip {
             tag2: None,
             counts: Vec::new(),
+            bar2: None,
                 sprite: v.sprite,
                 name: v.title.clone(),
                 tag: v.status.label().into(),
@@ -289,6 +290,7 @@ fn reward_list(
                         Tip {
             tag2: None,
             counts: Vec::new(),
+            bar2: None,
                             sprite: "recipes",
                             name: name.clone(),
                             tag: "Recipe".into(),

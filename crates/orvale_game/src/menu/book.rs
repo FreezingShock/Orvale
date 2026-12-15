@@ -82,6 +82,7 @@ fn collection_bar<'a>(
     have: u64,
     need: u64,
     footer: &'a str,
+    second: Option<&'a (String, u64, u64)>,
 ) -> terrane_app::hud::TipBar<'a> {
     terrane_app::hud::TipBar {
         label: (!label.is_empty()).then_some(label),
@@ -90,6 +91,7 @@ fn collection_bar<'a>(
         rgb: theme::GLOW,
         percent: false,
         footer: (!footer.is_empty()).then_some(footer),
+        second: second.map(|(l, h, n)| (l.as_str(), *h, *n)),
     }
 }
 /// The one-line banner under a page's header.
@@ -543,6 +545,8 @@ struct Tip {
     /// A second tag pill beside the tag, and icon rows (glyph, name, value) under the lines.
     tag2: Option<String>,
     counts: Vec<(&'static str, String, String)>,
+    /// A second progress bar in the same divider (a creature's overall progress).
+    bar2: Option<(String, u64, u64)>,
 }
 
 /// `p` with `beat`'s fade applied: everything painted through it fades by `beat.alpha`.
@@ -1068,6 +1072,7 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
     Tip {
         tag2: None,
         counts: Vec::new(),
+        bar2: None,
         sprite: t.key(),
         name: t.name().into(),
         tag: hub::badge(t, profile),
@@ -1093,6 +1098,7 @@ fn slot_tip(s: &Slot) -> Tip {
     Tip {
         tag2: s.tag2.clone(),
         counts: s.counts.clone(),
+        bar2: s.progress2.clone(),
         sprite: s.sprite,
         name: s.name.clone(),
         tag: if let Some(r) = collection_rarity(s) {
@@ -1581,6 +1587,7 @@ fn main_view(
                     Entry::Options => Tip {
         tag2: None,
         counts: Vec::new(),
+        bar2: None,
                         sprite: "options",
                         name: "Options".into(),
                         tag: "Settings".into(),
@@ -1595,6 +1602,7 @@ fn main_view(
                     Entry::Resume => Tip {
         tag2: None,
         counts: Vec::new(),
+        bar2: None,
                         sprite: "resume",
                         name: "Resume".into(),
                         tag: "Close".into(),
@@ -1689,6 +1697,7 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
     let tip = Tip {
         tag2: None,
         counts: Vec::new(),
+        bar2: None,
         sprite: cat.sprite(),
         name: cat.name().into(),
         tag: String::new(),
@@ -1733,6 +1742,7 @@ fn material_spec(key: &'static str) -> PageSpec {
     let tip = Tip {
         tag2: None,
         counts: Vec::new(),
+        bar2: None,
         sprite: cat.sprite(),
         name: name.into(),
         tag: String::new(),
@@ -1767,6 +1777,7 @@ fn beast_tip(sprite: &'static str, name: &str, blurb: &str) -> Tip {
     Tip {
         tag2: None,
         counts: Vec::new(),
+        bar2: None,
         sprite,
         name: name.into(),
         tag: String::new(),
@@ -2367,6 +2378,7 @@ fn track_view(
                 Tip {
         tag2: None,
         counts: Vec::new(),
+        bar2: None,
                     sprite: key,
                     name: format!("{} {}", skill.name(), l.level),
                     tag: match l.state {
@@ -2720,9 +2732,11 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         }
         + rewards_height(&t.rewards)
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
-            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint))
+            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint, t.bar2.as_ref()))
         })
-        + if t.hint.is_empty() || t.bar.is_some() {
+        + if t.bar.is_some() {
+            0.0
+        } else if t.hint.is_empty() {
             10.0
         } else {
             38.0
@@ -3098,7 +3112,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         }
     }
     if let Some((label, have, need)) = &t.bar {
-        let bar = collection_bar(label, *have, *need, &t.hint);
+        let bar = collection_bar(label, *have, *need, &t.hint, t.bar2.as_ref());
         let id = Id::unique(("collection_bar", &t.name));
         cy += crate::hud_tip_bar::tip_progress(
             &p,
