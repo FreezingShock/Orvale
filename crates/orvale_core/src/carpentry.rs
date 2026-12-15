@@ -124,6 +124,24 @@ pub const FENCE_SPRITES: [[&str; PIECES]; JOINERS] = [
     wall_sprites!("polished_andesite"),
     wall_sprites!("polished_granite"),
     wall_sprites!("polished_diorite"),
+    wall_sprites!("basalt"),
+    wall_sprites!("smooth_basalt"),
+    wall_sprites!("deepslate"),
+    wall_sprites!("smooth_deepslate"),
+    wall_sprites!("deepslate_tiles"),
+    wall_sprites!("deepslate_bricks"),
+    wall_sprites!("tuff"),
+    wall_sprites!("polished_tuff"),
+    wall_sprites!("tuff_bricks"),
+    wall_sprites!("gravel_bricks"),
+    wall_sprites!("smooth_sandstone"),
+    wall_sprites!("sandstone_tiles"),
+    wall_sprites!("sandstone_bricks"),
+    wall_sprites!("mossy_stone_brick"),
+    wall_sprites!("red_sandstone"),
+    wall_sprites!("smooth_red_sandstone"),
+    wall_sprites!("red_sandstone_tiles"),
+    wall_sprites!("red_sandstone_bricks"),
 ];
 
 /// Which log each tree species grows, as text for the gencache key: the generated trees depend on it, and it is not in
@@ -370,10 +388,26 @@ pub fn groups() -> Vec<Vec<StateDef>> {
     out
 }
 
-/// The fence post for a placed fence block, at its cell.
-pub fn post_prop(block: BlockId, x: i32, y: i32, z: i32) -> Option<Prop> {
+/// The fence post for a placed fence block, at its cell. A wall has no post in the middle of a straight run (two
+/// arms on opposite sides, nothing else, nothing stacked above): the arms run through the cell as one wall. Posts
+/// stand only at the ends, corners, junctions and diagonals.
+pub fn post_prop(
+    block: BlockId,
+    x: i32,
+    y: i32,
+    z: i32,
+    near: &dyn Fn(i32, i32, i32) -> BlockId,
+) -> Option<Prop> {
     let i = fence_index(block)?;
+    if is_wall_index(i) && straight_run(connections(near)) && !is_fence(near(0, 1, 0)) {
+        return None;
+    }
     Some(Prop::at(x, y, z, piece_id(i, POST)?))
+}
+
+/// Whether a connection mask (`connections`) is exactly two arms in a line: east and west, or south and north.
+fn straight_run(mask: u8) -> bool {
+    mask == 0b0011 || mask == 0b1100
 }
 
 /// The sprite id of piece `piece` of fence `i`.
@@ -591,23 +625,67 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
     out
 }
 
-/// The wall's post: six voxels square and the full height of the cell, courses of stone every four voxels, a lighter
-/// cap. The foot is in the seam colour so it reads as standing on the ground.
-fn wall_post(pal: [Rgb; 3]) -> Vec<Voxel> {
+/// A wall's top voxel at (`x`, `z`) in a cap spanning `lo..=hi` on both axes (a post's) or `z` across an arm's cap: a
+/// lit rim, a shadowed groove inside it, and a centre panel in the stone's own courses, so the top reads as a slab
+/// with a bevel, not a flat lid. `along` runs along an arm (a joint every eight voxels), or is `x + z` on a post.
+fn wall_top(pal: [Rgb; 3], rim: i32, groove: i32, along: i32, post: bool) -> Rgb {
     let [base, grain, seam] = pal;
+    let cream = [255, 236, 200];
+    if rim == 0 {
+        mix(base, cream, 0.18)
+    } else if rim == 1 {
+        mix(seam, base, 0.45)
+    } else if post {
+        // The post's panel: two tones in a quiet checker.
+        mix(if (along / 2) % 2 == 0 { base } else { grain }, cream, 0.06)
+    } else if groove == 0 {
+        // Across an arm's panel: a joint every eight voxels.
+        mix(seam, base, 0.5)
+    } else {
+        mix(
+            if (along.div_euclid(8)) % 2 == 0 {
+                base
+            } else {
+                grain
+            },
+            cream,
+            0.08,
+        )
+    }
+}
+
+/// The wall's post: eight voxels square and the full height of the cell, courses of stone every four voxels, a
+/// wider two-voxel cap that overhangs it with a bevelled top, and a plinth two voxels high, a little wider than the
+/// shaft, at the foot.
+fn wall_post(pal: [Rgb; 3]) -> Vec<Voxel> {
+    let [base, _grain, seam] = pal;
     let mut v = Vec::new();
     for y in 0..G {
-        for x in 5..=10 {
-            for z in 5..=10 {
-                let edge = x == 5 || x == 10 || z == 5 || z == 10;
+        let (lo, hi) = if y >= G - 2 || y < 2 {
+            (3, 12)
+        } else {
+            (4, 11)
+        };
+        for x in lo..=hi {
+            for z in lo..=hi {
                 let c = if y == G - 1 {
-                    mix(base, [255, 236, 200], 0.28)
-                } else if y == 0 || y % 4 == 3 {
+                    let rim = (x - lo).min(hi - x).min(z - lo).min(hi - z);
+                    wall_top(pal, rim, 1, x + z, true)
+                } else if y == G - 2 {
+                    mix(seam, base, 0.35)
+                } else if y >= G - 4 {
+                    // The cap's two rows and the course under them: lit stone with a seam below.
+                    if y == G - 3 {
+                        seam
+                    } else {
+                        base
+                    }
+                } else if y == 0 {
                     seam
-                } else if edge && (x + z + y / 4) % 2 == 0 {
-                    grain
+                } else if y == 1 {
+                    mix(base, [255, 236, 200], 0.10)
                 } else {
-                    base
+                    wall_colour(pal, x + z, y)
                 };
                 vox(&mut v, x, y, z, c);
             }
@@ -619,28 +697,63 @@ fn wall_post(pal: [Rgb; 3]) -> Vec<Voxel> {
 /// The height of a wall's arms in voxels: a little under the post.
 const WALL_ARM: i32 = 14;
 
-/// The colour of a wall voxel `k` along its length from the post at row `y`: courses of stone, offset every other course.
+/// The colour of a wall voxel `k` along its length from the post at row `y`: courses of ashlar four voxels tall and
+/// eight long in running bond (mortar between them), a lit lip on each course, some blocks in the grain colour, and a
+/// lit capstone on top.
 fn wall_colour(pal: [Rgb; 3], k: i32, y: i32) -> Rgb {
     let [base, grain, seam] = pal;
     if y == WALL_ARM - 1 {
-        mix(base, [255, 236, 200], 0.22)
-    } else if y == 0 || y % 4 == 3 || (k + (y / 4) * 2) % 5 == 4 {
-        seam
-    } else if (k + y / 4) % 2 == 0 {
+        return mix(base, [255, 236, 200], 0.14);
+    }
+    if y == WALL_ARM - 2 {
+        return mix(seam, base, 0.35);
+    }
+    let course = y / 4;
+    let along = k + (course & 1) * 4;
+    if y == 0 || y % 4 == 3 || along.rem_euclid(8) == 7 {
+        return seam;
+    }
+    let block = along.div_euclid(8) * 7 + course * 3;
+    let c = if block.rem_euclid(3) == 0 {
         grain
     } else {
         base
+    };
+    if y % 4 == 2 || y == 1 {
+        mix(c, [255, 236, 200], 0.10)
+    } else {
+        c
     }
 }
 
-/// The wall's arm east of the post, turned about the cell for the other sides: four voxels wide.
+/// The wall's arm east of the post, turned about the cell for the other sides: six voxels wide with a capstone that
+/// overhangs by two voxels (as wide as the post's cap) and a plinth at the foot a voxel wider each side. It starts
+/// inside the post (x = 5), and its colours follow the position along the cell, not the distance from the post: so the
+/// arms on both sides of a cell with no post between them paint the same voxels the same colour, and a straight run
+/// is one unbroken wall.
 fn wall_arm(pal: [Rgb; 3], quarter: u8) -> Vec<Voxel> {
     let mut v = Vec::new();
     for y in 0..WALL_ARM {
-        for x in 11..G {
-            for z in 6..=9 {
+        let (z0, z1) = if y == WALL_ARM - 1 {
+            (3, 12)
+        } else if y < 2 {
+            (4, 11)
+        } else {
+            (5, 10)
+        };
+        for x in 5..G {
+            for z in z0..=z1 {
                 let (tx, tz) = turn(x, z, quarter);
-                vox(&mut v, tx, y, tz, wall_colour(pal, x - 11, y));
+                let along = if quarter % 2 == 0 { tx } else { tz };
+                let c = if y == WALL_ARM - 1 {
+                    let rim = (z - 3).min(12 - z);
+                    wall_top(pal, rim, along.rem_euclid(8) - 7, along, false)
+                } else if y == 1 {
+                    mix(pal[0], [255, 236, 200], 0.10)
+                } else {
+                    wall_colour(pal, along, y)
+                };
+                vox(&mut v, tx, y, tz, c);
             }
         }
     }
@@ -651,17 +764,17 @@ fn wall_arm(pal: [Rgb; 3], quarter: u8) -> Vec<Voxel> {
 /// touch across the cell's corner.
 fn wall_diagonal(pal: [Rgb; 3], sx: i32, sz: i32) -> Vec<Voxel> {
     let mut v: Vec<Voxel> = Vec::new();
-    let at = |s: i32, k: i32| if s > 0 { 11 + k } else { 4 - k };
+    let at = |s: i32, k: i32| if s > 0 { 12 + k } else { 3 - k };
     for y in 0..WALL_ARM {
-        for k in 0..=4 {
+        for k in 0..=3 {
             for (a, b) in [(k, k), (k + 1, k), (k, k + 1)] {
                 for (ox, oz) in [(0, 0), (-sx, 0), (0, -sz), (-sx, -sz)] {
-                    let (x, z) = (at(sx, a.min(4)) + ox, at(sz, b.min(4)) + oz);
+                    let (x, z) = (at(sx, a.min(3)) + ox, at(sz, b.min(3)) + oz);
                     if !v
                         .iter()
                         .any(|p| (p.x as i32, p.y as i32, p.z as i32) == (x, y, z))
                     {
-                        vox(&mut v, x, y, z, wall_colour(pal, k, y));
+                        vox(&mut v, x, y, z, wall_colour(pal, k + 2, y));
                     }
                 }
             }

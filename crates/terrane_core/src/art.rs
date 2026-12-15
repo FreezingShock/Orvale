@@ -99,6 +99,45 @@ pub enum Pattern {
     BlastSide = 34,
     /// A blast furnace's front (second accent: the glow): a plate with a grille of three bars that glow when lit.
     BlastFront = 35,
+    /// Dressed smooth stone (base): a one-texel outline in the accent, a lit inner bevel in the second accent on the
+    /// upper and left edges, a calm face with a faint diagonal sheen. Polished and smooth stones.
+    Polished = 36,
+    /// Square tiles eight texels across (base), grout in the accent, a lit top and left bevel in the second accent;
+    /// each tile a slightly different shade. Deepslate and sandstone tiles.
+    Tile = 37,
+    /// Basalt: on the sides, vertical columns three texels wide with dark grooves (accent) and pale flecks (second
+    /// accent); on the top, cells like the cut ends of columns.
+    Columns = 38,
+    /// Deepslate sides: wavy horizontal strata in four shades, dark seams (accent), light chips (second accent). The
+    /// top and bottom use the rock pattern in the same colours.
+    Strata = 39,
+    /// Bricks of packed pebbles: the brick layout of `Brick`, each brick made of small stones (base and second
+    /// accent) set in mortar (accent). Gravel bricks.
+    PebbleBrick = 40,
+    /// Sand: low diagonal ripples in three shades, fine grain, light grains (accent), dark grains (second accent)
+    /// and the odd shell-bit.
+    Dune = 41,
+    /// Tuff: soft blotches in five shades with a greener dark patch (accent), pale wandering streaks (second accent)
+    /// and small pits.
+    Tuff = 42,
+    /// Large bevelled bricks, sixteen texels by eight in running bond: mortar in the accent, each brick lit along its
+    /// top and left (second accent) and shaded along its bottom and right. Stone, tuff and deepslate bricks.
+    BevelBrick = 43,
+    /// `BevelBrick` overgrown: moss (second accent) creeps over the tops of the bricks and into the mortar.
+    MossyBrick = 44,
+    /// Small tiles four texels across: grout in the accent, a lit top edge (second accent). Deepslate tiles.
+    TileSmall = 45,
+    /// Slate: thin plates a couple of texels thick, tilted a little, each its own shade, with a lit edge (second
+    /// accent) over a dark seam (accent), short cracks and flakes.
+    Slate = 46,
+    /// Dark rough rock: blotches at four scales, mineral flecks (second accent), cracks and pits (accent).
+    Crag = 47,
+    /// Polished stone over tuff's mottling: the `Polished` frame round a softly mottled face.
+    PolishedTuff = 48,
+    /// A sandy top: dune ripples and grain inside a carved rim (accent) with a lit inner bevel (second accent).
+    SandTop = 49,
+    /// Granite: reddish mottling with clusters of pale feldspar (second accent) and small dark mica flecks (accent).
+    Granite = 50,
 }
 
 /// How a block looks: its colours, a pattern per face group, and three tuning bytes.

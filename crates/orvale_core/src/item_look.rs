@@ -1555,6 +1555,21 @@ mod tests {
             ("FURNACE_TOP", Pattern::FurnaceTop),
             ("BALE", Pattern::Bale),
             ("BALE_END", Pattern::BaleEnd),
+            ("POLISHED", Pattern::Polished),
+            ("TILE", Pattern::Tile),
+            ("COLUMNS", Pattern::Columns),
+            ("STRATA", Pattern::Strata),
+            ("PEBBLE_BRICK", Pattern::PebbleBrick),
+            ("DUNE", Pattern::Dune),
+            ("TUFF", Pattern::Tuff),
+            ("BEVEL_BRICK", Pattern::BevelBrick),
+            ("MOSSY_BRICK", Pattern::MossyBrick),
+            ("TILE_SMALL", Pattern::TileSmall),
+            ("SLATE", Pattern::Slate),
+            ("CRAG", Pattern::Crag),
+            ("POLISHED_TUFF", Pattern::PolishedTuff),
+            ("SAND_TOP", Pattern::SandTop),
+            ("GRANITE", Pattern::Granite),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);

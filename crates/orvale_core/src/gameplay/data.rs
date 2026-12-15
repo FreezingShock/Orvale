@@ -4762,6 +4762,7 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
     ),
     // Stone and earth.
     makes("sandstone", "Sandstone", 1, &[("sand", 4)]),
+    makes("red_sandstone", "Red Sandstone", 1, &[("red_sand", 4)]),
     makes(
         "mossy_cobble",
         "Mossy Cobble",

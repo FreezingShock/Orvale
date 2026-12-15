@@ -1947,7 +1947,7 @@ mod tests {
             279 + 16
                 + 9
                 + 9
-                + 135
+                + crate::blocks::WALLS.len() * 9 // the stone walls, 9 pieces each
                 + 2
                 + 2
                 + 4

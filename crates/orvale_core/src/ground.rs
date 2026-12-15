@@ -217,7 +217,7 @@ impl PlantContent for GroundPlants {
         if let Some(bed) = crate::beds::prop(block, x, y, z) {
             return Some(bed);
         }
-        if let Some(post) = crate::carpentry::post_prop(block, x, y, z) {
+        if let Some(post) = crate::carpentry::post_prop(block, x, y, z, near) {
             return Some(post);
         }
         let found = if crate::blocks::def(block)?.name == "grass_tuft" {

@@ -760,6 +760,21 @@ const P_BALE: u32 = 29u;
 const P_BALE_END: u32 = 30u;
 const P_SMOKER_SIDE: u32 = 31u;
 const P_BLAST_SIDE: u32 = 34u;
+const P_POLISHED: u32 = 36u;
+const P_TILE: u32 = 37u;
+const P_COLUMNS: u32 = 38u;
+const P_STRATA: u32 = 39u;
+const P_PEBBLE_BRICK: u32 = 40u;
+const P_DUNE: u32 = 41u;
+const P_TUFF: u32 = 42u;
+const P_BEVEL_BRICK: u32 = 43u;
+const P_MOSSY_BRICK: u32 = 44u;
+const P_TILE_SMALL: u32 = 45u;
+const P_SLATE: u32 = 46u;
+const P_CRAG: u32 = 47u;
+const P_POLISHED_TUFF: u32 = 48u;
+const P_SAND_TOP: u32 = 49u;
+const P_GRANITE: u32 = 50u;
 
 fn art_rgb(w: u32) -> vec3<f32> {
     return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
@@ -777,6 +792,8 @@ fn bh(b: vec3<i32>, s: u32) -> f32 {
     return f32(apcg(apcg(apcg(bitcast<u32>(b.x) ^ (s * 0x9E3779B9u)) ^ bitcast<u32>(b.y)) ^ bitcast<u32>(b.z)) >> 8u) / 16777216.0;
 }
 // A step shade from a hash: one of `n` levels between lo and hi.
+fn fdiv(a: i32, b: i32) -> i32 { return i32(floor(f32(a) / f32(b))); }
+fn fmod(a: i32, b: i32) -> i32 { return a - fdiv(a, b) * b; }
 fn steps(h: f32, n: f32, lo: f32, hi: f32) -> f32 { return lo + (hi - lo) * floor(h * n) / max(n - 1.0, 1.0); }
 // Warm lights and cool darks: a shade multiplier that leans orange above 1 and blue-purple below it.
 fn lean(s: f32) -> vec3<f32> { return vec3<f32>(1.0 + 0.10 * (s - 1.0), 1.0, 1.0 - 0.16 * (s - 1.0)) * s; }
@@ -841,6 +858,62 @@ fn cell_map(t: vec2<i32>, size: f32, jit: f32, s: u32) -> vec3<f32> {
 }
 
 struct Surf { rgb: vec3<f32>, glow: f32, turf: f32 };
+
+fn polished_body(t: vec2<i32>, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>, s: u32) -> vec3<f32> {
+    let n = blot(t, 8, s + 301u) * 0.4 + blot(t, 4, s + 304u) * 0.35 + blot(t, 2, s + 305u) * 0.25;
+    let sheen = abs(fmod(t.x, 16) + fmod(t.y, 16) - 15) < 2;
+    var c = base * lean(steps(n, 5.0, 0.94, 1.06) * select(1.0, 1.03, sheen));
+    let w = f32(t.x) + f32(t.y) * 0.6 + 4.0 * blot(t, 5, s + 306u);
+    if (abs(fract(w / 13.0) - 0.5) < 0.03) { c = mix(c, a1, 0.3); }
+    let f = th(t.x, t.y, s + 303u);
+    if (f > 0.975) { c = mix(c, a2, 0.45); } else if (f < 0.02) { c = mix(c, a1, 0.4); }
+    return c;
+}
+
+fn frame(c: vec3<f32>, lt: vec2<i32>, t: vec2<i32>, a1: vec3<f32>, a2: vec3<f32>, s: u32) -> vec3<f32> {
+    let e = min(min(lt.x, lt.y), min(15 - lt.x, 15 - lt.y));
+    if (e == 0) { return a1 * lean(0.96 + 0.06 * th(t.x, t.y, s + 302u)); }
+    var o = c;
+    if (e == 1) {
+        if (lt.y == 14 || lt.x == 1) { o = mix(c, a2, 0.55); } else { o = mix(c, a1, 0.22); }
+    }
+    return o * (0.99 + 0.02 * th(t.x, t.y, s + 303u));
+}
+
+fn dune(t: vec2<i32>, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>, s: u32) -> vec3<f32> {
+    let w = f32(t.x) + f32(t.y) * 0.5 + 4.0 * blot(t, 6, s + 351u);
+    let r = fract(w / 6.0);
+    var k = 0.955;
+    if (r < 0.3) { k = 1.045; } else if (r < 0.65) { k = 1.0; }
+    var c = base * lean(k * steps(th(t.x, t.y, s + 352u), 3.0, 0.975, 1.025));
+    let f = th(t.x, t.y, s + 353u);
+    if (f > 0.94) { c = mix(c, a1, 0.6); } else if (f < 0.05) { c = mix(c, a2, 0.6); }
+    if (th(fdiv(t.x, 2), fdiv(t.y, 2), s + 354u) > 0.985) { c = mix(c, a2, 0.45); }
+    return c;
+}
+
+fn tuff(t: vec2<i32>, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>, s: u32) -> vec3<f32> {
+    let bb = blot(t, 6, s + 361u) * 0.5 + blot(t + vec2<i32>(3, 2), 3, s + 362u) * 0.5;
+    let lvl = steps(bb, 5.0, 0.86, 1.08);
+    var c = base * lean(lvl);
+    if (lvl < 0.93) { c = mix(c, a1, 0.35); }
+    let v = fmod(t.x * 3 + t.y * 2 + i32(th(fdiv(t.x, 6), fdiv(t.y, 6), s + 363u) * 11.0), 11);
+    if (v == 0 && th(fdiv(t.x, 5), fdiv(t.y, 5), s + 364u) > 0.55) { c = mix(c, a2, 0.55); }
+    let f = th(t.x, t.y, s + 365u);
+    if (f < 0.04) { c = mix(c, a1, 0.8); } else if (f > 0.96) { c = mix(c, a2, 0.4); }
+    return c;
+}
+
+fn crag(t: vec2<i32>, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>, s: u32) -> vec3<f32> {
+    let b = blot(t, 8, s + 401u) * 0.28 + blot(t, 4, s + 402u) * 0.30
+        + blot(t + vec2<i32>(1, 2), 2, s + 403u) * 0.22 + th(t.x, t.y, s + 404u) * 0.20;
+    var c = base * lean(steps(b, 6.0, 0.80, 1.14));
+    let f = th(t.x, t.y, s + 405u);
+    if (f > 0.95) { c = mix(c, a2, 0.6); } else if (f < 0.035) { c = mix(c, a1, 0.7); }
+    let cr = th(fdiv(t.x, 5), fdiv(t.y, 6), s + 406u);
+    if ((cr > 0.80 && fmod(t.x * 2 + t.y, 5) == 0) || (cr < 0.12 && fmod(t.x - t.y * 2, 7) == 0)) { c = a1; }
+    return c;
+}
 
 fn rock(t: vec2<i32>, base: vec3<f32>, dark: vec3<f32>, light: vec3<f32>, s: u32) -> vec3<f32> {
     let b = blot(t, 4, s) * 0.55 + blot(t + vec2<i32>(2, 1), 3, s + 5u) * 0.45;
@@ -1166,6 +1239,153 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                     out.glow = 1.0;
                 }
             }
+        }
+        case 36u: { // polished stone: blotches, sheen, veins, then the frame (CPU twin: art_paint.rs)
+            out.rgb = frame(polished_body(t, base, a1, a2, s), lt, t, a1, a2, s);
+        }
+        case 48u: { // polished tuff: tuff mottling under the frame
+            var c = mix(base, tuff(t, base, a1, a2, s + 40u), 0.6);
+            c = mix(c, polished_body(t, base, a1, a2, s), 0.35);
+            c = frame(c, lt, t, a1, a2, s);
+            let e = min(min(lt.x, lt.y), min(15 - lt.x, 15 - lt.y));
+            if (e == 3) { c = mix(c, a1, 0.5); } else if (e == 4 && (lt.y == 11 || lt.x == 4)) { c = mix(c, a2, 0.45); }
+            out.rgb = c;
+        }
+        case 49u: { // a sandy top inside a carved rim
+            let band = steps(blot(t, 8, s + 55u), 4.0, 0.95, 1.05);
+            var c = frame(mix(base, dune(t, base, a1, a2, s + 50u), 0.6) * band, lt, t, a1, a2, s);
+            let e = min(min(lt.x, lt.y), min(15 - lt.x, 15 - lt.y));
+            if (e == 3) { c = mix(c, a1, 0.28); } else if (e == 4 && (lt.y == 11 || lt.x == 4)) { c = mix(c, a2, 0.3); }
+            out.rgb = c;
+        }
+        case 42u: { out.rgb = tuff(t, base, a1, a2, s); }
+        case 41u: { out.rgb = dune(t, base, a1, a2, s); }
+        case 47u: { out.rgb = crag(t, base, a1, a2, s); }
+        case 39u: { // deepslate strata
+            if (top != 0) {
+                out.rgb = crag(t, base, a1, a2, s + 331u);
+            } else {
+                let wob = i32(th(fdiv(t.x, 4), 0, s + 332u) * 3.0);
+                let yb = t.y + wob;
+                let band = fdiv(yb, 3);
+                let tone = steps(th(band, 0, s + 333u), 5.0, 0.82, 1.10);
+                var c = base * lean(tone * (0.94 + 0.12 * blot(t, 5, s + 338u)));
+                if (th(band, 1, s + 339u) > 0.88) { c = mix(c, a2, 0.22); }
+                if (fmod(yb, 3) == 0 && th(fdiv(t.x, 3), band, s + 334u) > 0.3) {
+                    c = a1 * lean(0.94 + 0.1 * th(t.x, t.y, s + 335u));
+                }
+                let f = th(t.x, t.y, s + 336u);
+                if (f > 0.96) { c = mix(c, a2, 0.6); } else if (f < 0.03) { c = mix(c, a1, 0.7); }
+                if (th(t.x / 5, t.y / 8, s + 337u) > 0.86 && fmod(t.x * 2 + t.y * 5, 11) == 0) { c = a1; }
+                out.rgb = c;
+            }
+        }
+        case 43u, 44u: { // large bevelled bricks, the big brick on top; 44 is overgrown with moss
+            let mossy = kind == 44u;
+            let row = fdiv(t.y, 8);
+            let off = select(0, 8, (row & 1) == 0);
+            let ry = fmod(t.y, 8);
+            let rx = fmod(t.x + off, 16);
+            if (ry == 0 || rx == 0) {
+                out.rgb = a1 * lean(0.94 + 0.1 * th(t.x, t.y, s + 371u));
+            } else {
+                let h = th(fdiv(t.x + off, 16), row, s + 372u);
+                var c = base * lean(steps(h, 4.0, 0.92, 1.06));
+                if (ry == 7 || rx == 1) { c = mix(c, select(a2, base * 1.18, mossy), 0.5); } else if (ry == 1 || rx == 15) { c = c * 0.88; }
+                let m = blot(t, 3, s + 373u);
+                out.rgb = c * (steps(m, 3.0, 0.97, 1.03) * (0.98 + 0.04 * th(t.x, t.y, s + 374u)));
+            }
+            if (mossy) {
+                var upper = 0.0;
+                if (ry >= 5 || ry == 0) { upper = 0.30; }
+                let m = blot(t, 3, s + 375u) * 0.6 + th(t.x, t.y, s + 376u) * 0.4 + upper;
+                if (m > 0.82) { out.rgb = a2 * lean(steps(th(t.x, t.y, s + 377u), 3.0, 0.88, 1.10)); }
+            }
+        }
+        case 45u: { // small tiles four across
+            let x = lt.x % 4;
+            let y = lt.y % 4;
+            let h = th(fdiv(t.x, 4), fdiv(t.y, 4), s + 381u);
+            if (x == 0 || y == 0) {
+                out.rgb = a1 * lean(0.94 + 0.08 * th(t.x, t.y, s + 382u));
+            } else {
+                var c = base * lean(steps(h, 4.0, 0.90, 1.08));
+                if (y == 3) { c = mix(c, a2, 0.45); }
+                out.rgb = c * (0.97 + 0.06 * th(t.x, t.y, s + 383u));
+            }
+        }
+        case 46u: { // slate plates
+            let plate = fdiv(t.y + fdiv(t.x, 6), 2);
+            let r = fmod(t.y + fdiv(t.x, 6), 2);
+            let h = th(plate, fdiv(t.x, 9), s + 391u);
+            var c = base * lean(steps(h, 5.0, 0.84, 1.10));
+            if (r == 0 && th(plate, 5, s + 392u) > 0.25) {
+                c = a1 * lean(0.92 + 0.1 * th(t.x, t.y, s + 393u));
+            } else if (r == 1) {
+                c = mix(c, a2, 0.25);
+            }
+            let f = th(t.x, t.y, s + 394u);
+            if (f > 0.97) { c = mix(c, a2, 0.7); } else if (f < 0.03) { c = mix(c, a1, 0.7); }
+            if (th(fdiv(t.x, 4), fdiv(t.y, 6), s + 395u) > 0.88 && fmod(t.x, 4) == 1) { c = a1 * lean(0.9); }
+            out.rgb = c;
+        }
+        case 37u: { // tiles eight across with grout and a lit bevel
+            let x = lt.x % 8;
+            let y = lt.y % 8;
+            let h = th(fdiv(t.x, 8), fdiv(t.y, 8), s + 311u);
+            if (x == 0 || y == 0) {
+                out.rgb = a1 * lean(0.94 + 0.08 * th(t.x, t.y, s + 312u));
+            } else {
+                var c = base * lean(steps(h, 3.0, 0.94, 1.05));
+                if (y == 7 || x == 1) { c = mix(c, a2, 0.5); } else if (y == 1 || x == 7) { c = c * 0.9; }
+                out.rgb = c * (0.97 + 0.06 * th(t.x, t.y, s + 313u));
+            }
+        }
+        case 38u: { // basalt columns
+            if (top != 0) {
+                let c = cell_map(t, 5.0, 0.7, s + 321u);
+                if (c.y - c.x < 0.9) {
+                    out.rgb = a1 * lean(0.94 + 0.1 * th(t.x, t.y, s + 322u));
+                } else {
+                    out.rgb = base * lean(steps(c.z, 4.0, 0.9, 1.08));
+                }
+            } else {
+                let cx = fdiv(t.x, 3);
+                out.rgb = base * lean(steps(th(cx, 0, s + 323u), 4.0, 0.88, 1.08));
+                if (fmod(t.x, 3) == 0 && th(t.x, t.y / 5, s + 324u) > 0.22) {
+                    out.rgb = a1 * lean(0.96 + 0.08 * th(t.x, t.y, s + 325u));
+                }
+            }
+            let f = th(t.x, t.y, s + 326u);
+            if (f > 0.955) { out.rgb = mix(out.rgb, a2, 0.6); } else if (f < 0.035) { out.rgb = mix(out.rgb, a1, 0.7); }
+        }
+        case 40u: { // bricks of packed pebbles in the bevelled layout
+            let row = fdiv(t.y, 8);
+            let off = select(0, 8, (row & 1) == 0);
+            let ry = fmod(t.y, 8);
+            let rx = fmod(t.x + off, 16);
+            if (ry == 0 || rx == 0) {
+                out.rgb = a1 * lean(0.92 + 0.1 * th(t.x, t.y, s + 341u));
+            } else {
+                let c = cell_map(t, 3.0, 0.9, s + 342u);
+                var k = steps(c.z, 5.0, 0.84, 1.14);
+                if (c.y - c.x < 0.6) { k = k * 0.80; }
+                var col = base * lean(k);
+                if (c.z > 0.78) { col = a2 * lean(k); }
+                if (ry == 7 || rx == 1) { col = mix(col, a2 * 1.12, 0.3); } else if (ry == 1 || rx == 15) { col = col * 0.86; }
+                out.rgb = col;
+            }
+        }
+        case 50u: { // granite: mottling, feldspar clusters, mica flecks
+            let bb = blot(t, 6, s + 411u) * 0.5 + blot(t, 3, s + 412u) * 0.5;
+            var c = base * lean(steps(bb, 5.0, 0.88, 1.10));
+            let cl = blot(t, 5, s + 413u);
+            if (th(fdiv(t.x, 2), fdiv(t.y, 2), s + 414u) > 0.80 - 0.18 * cl) {
+                c = mix(c, a2, 0.7);
+                if (fmod(t.x, 2) == 0 && fmod(t.y, 2) == 1) { c = c * 1.08; }
+            }
+            if (th(t.x, t.y, s + 415u) < 0.05 + 0.04 * cl) { c = mix(c, a1, 0.75); }
+            out.rgb = c;
         }
         case 29u: { // bale side: packed strands bound by two twines up the face (CPU twin: art_paint.rs)
             let x = lt.x;
