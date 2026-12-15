@@ -31,7 +31,7 @@ pub struct Drop {
 }
 
 /// Candidate cells tried per call. Each is a random spot in a ring round the eye.
-pub const TRIES: u32 = 24;
+pub const TRIES: u32 = 48;
 /// Most drops one call may return.
 pub const MAX_DROPS: usize = 2;
 /// Most flakes in the air at once; a new drop past this waits for an old one to land.
@@ -44,7 +44,7 @@ pub const DENSE: u32 = 10;
 /// The ring a candidate is picked in, in blocks from the eye: nearest and furthest. Drops land 3 to 8 blocks out, in
 /// front of the player (within about 35 degrees either side of the view), so they are seen and not only behind.
 const NEAR: f32 = 3.0;
-const FAR: f32 = 8.0;
+const FAR: f32 = 10.0;
 /// Half the width of the view cone the candidates are picked in, radians.
 const VIEW: f32 = 0.6;
 
@@ -80,29 +80,70 @@ pub fn species_of(id: BlockId) -> Option<Species> {
 /// Looks for flakes round `eye`. `get(x, y, z)` is the world's block. Pushes up to `MAX_DROPS` drops into `out`
 /// (cleared first). `tick` changes every call, so the picks differ from one call to the next.
 pub fn sample(
+    get: impl FnMut(i32, i32, i32) -> BlockId,
+    eye: [f32; 3],
+    yaw: f32,
+    tick: u32,
+    out: &mut Vec<Drop>,
+) {
+    sample_tallied(get, eye, yaw, tick, out, &mut Tally::default());
+}
+
+/// What one `sample` call saw, for the log: every block name it looked at, and where the candidates were thrown out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tally {
+    pub tries: u32,
+    /// Candidate cells whose block is canopy (a species), and the subset that passed the density test.
+    pub canopy: u32,
+    pub dense: u32,
+    /// Dense cells that rolled and missed the chance.
+    pub missed: u32,
+    pub drops: u32,
+    /// Block names seen at candidate cells, with counts (names are the registry's own).
+    pub names: Vec<(&'static str, u32)>,
+}
+
+impl Tally {
+    fn see(&mut self, name: &'static str) {
+        match self.names.iter_mut().find(|(n, _)| *n == name) {
+            Some(e) => e.1 += 1,
+            None => self.names.push((name, 1)),
+        }
+    }
+}
+
+/// `sample`, also filling `tally` (the look's reasons for each candidate that did not drop).
+pub fn sample_tallied(
     mut get: impl FnMut(i32, i32, i32) -> BlockId,
     eye: [f32; 3],
     yaw: f32,
     tick: u32,
     out: &mut Vec<Drop>,
+    tally: &mut Tally,
 ) {
     out.clear();
     for i in 0..TRIES {
         if out.len() >= MAX_DROPS {
             break;
         }
+        tally.tries += 1;
         let r = |k: u32| hash(tick, i, k);
         let a = yaw + (r(1) * 2.0 - 1.0) * VIEW;
         let d = NEAR + (FAR - NEAR) * r(2);
-        // Search from 4 below the eye up to 12 above it: a crown's underside is usually overhead.
-        let y = eye[1] - 4.0 + r(3) * 16.0;
+        // Search from 4 below the eye up to 20 above it: a crown's underside is usually overhead, and cherry groves
+        // grow tall.
+        let y = eye[1] - 4.0 + r(3) * 24.0;
         let x = (eye[0] + a.cos() * d).floor() as i32;
         let z = (eye[2] + a.sin() * d).floor() as i32;
         let y = y.floor() as i32;
         let id = get(x, y, z);
+        if let Some(def) = crate::blocks::def(id) {
+            tally.see(def.name);
+        }
         let Some(species) = species_of(id) else {
             continue;
         };
+        tally.canopy += 1;
         let mut leafy = 0;
         for dy in -1..=1 {
             for dz in -1..=1 {
@@ -115,9 +156,15 @@ pub fn sample(
                 }
             }
         }
-        if leafy < DENSE || r(4) >= CHANCE {
+        if leafy < DENSE {
             continue;
         }
+        tally.dense += 1;
+        if r(4) >= CHANCE {
+            tally.missed += 1;
+            continue;
+        }
+        tally.drops += 1;
         out.push(Drop {
             pos: [
                 x as f32 + 0.2 + 0.6 * r(5),

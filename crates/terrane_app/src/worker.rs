@@ -1084,13 +1084,18 @@ fn worker(
                 Cmd::Fall(eye, yaw) => {
                     falls = falls.wrapping_add(1);
                     let mut drops = Vec::new();
-                    orvale_core::leaf_fall::sample(
+                    let mut tally = orvale_core::leaf_fall::Tally::default();
+                    orvale_core::leaf_fall::sample_tallied(
                         |x, y, z| world.get_block(x, y, z),
                         eye,
                         yaw,
                         falls,
                         &mut drops,
+                        &mut tally,
                     );
+                    if std::env::var("TERRANE_LEAF_FALL_LOG").is_ok() && falls % 8 == 0 {
+                        eprintln!("leaf sample eye {:.1} {:.1} {:.1}: {:?}", eye[0], eye[1], eye[2], tally);
+                    }
                     if !drops.is_empty() && tx.send(Msg::Drops(drops)).is_err() {
                         return;
                     }
