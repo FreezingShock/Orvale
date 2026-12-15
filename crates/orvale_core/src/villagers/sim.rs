@@ -33,6 +33,18 @@ pub const GLANCE_RANGE: f32 = 9.0;
 pub const GREET_AGAIN: f32 = 45.0;
 /// How far a villager wanders from its anchor, blocks.
 pub const ROAM: i32 = 12;
+/// Daylight under this is night: villagers go to bed. Over `DAWN` they get up.
+pub const DUSK: f32 = 0.28;
+pub const DAWN: f32 = 0.38;
+/// A sleeper wakes and runs when a hostile comes this close.
+pub const WAKE_FEAR: f32 = 4.0;
+
+/// Seconds a speech bubble shows, and how long a talk holds the villager.
+pub const SPEECH_TIME: f32 = 4.5;
+pub const TALK_TIME: f32 = 7.0;
+/// How far the player can talk from (blocks).
+pub const TALK_RANGE: f32 = 4.0;
+
 /// Seconds a change of clothes takes.
 pub const CHANGE_TIME: f32 = 0.9;
 /// People in the village (one per bed, once beds are claimed).
@@ -74,6 +86,8 @@ pub struct Senses {
     /// Every job block near the village this frame: its cell and the trade it serves (`jobs::job_for_block`). A
     /// claim whose block is no longer here is dropped.
     pub stations: Vec<(Cell, Job)>,
+    /// Every bed head near the village: its cell and the step (x, z) from foot to head.
+    pub beds: Vec<(Cell, [i32; 2])>,
 }
 
 #[derive(Clone, Debug)]
@@ -90,6 +104,10 @@ enum Mind {
     Change { t: f32, to: Job, swapped: bool },
     /// Working at the claimed block for `left` seconds.
     Work { left: f32 },
+    /// Asleep in its bed.
+    Sleep,
+    /// Talking with the player for `left` seconds.
+    Talk { left: f32 },
 }
 
 /// One villager.
@@ -118,6 +136,17 @@ pub struct Villager {
     pub claim: Option<Cell>,
     /// Seconds until a Wanderer looks for a free block again.
     seek: f32,
+    /// The bed this villager sleeps in (head cell, foot-to-head step): no other villager may claim it.
+    pub bed: Option<(Cell, [i32; 2])>,
+    /// Seconds until it tries again to get home or under a roof at night.
+    home_seek: f32,
+    /// A roofed spot to stand at night when it has no bed.
+    shelter: Option<Cell>,
+    /// What it is saying (shown in a bubble) and seconds left to show it.
+    pub speech: Option<(String, f32)>,
+    /// The next topic when the player talks to it, and how many lines it has said (to vary them).
+    topic: super::talk::Topic,
+    said: u32,
 }
 
 /// All the village's people.
@@ -138,6 +167,8 @@ pub struct Shown {
     pub feet: [f32; 3],
     pub name: String,
     pub job: Job,
+    /// A speech bubble: the words and 0 to 1 of how far through showing them it is.
+    pub speech: Option<(String, f32)>,
 }
 
 fn hash(a: u64, b: u64) -> u32 {
@@ -232,6 +263,12 @@ impl Villagers {
                 rng: h | 1,
                 claim: None,
                 seek: 1.0 + (h % 7) as f32,
+                bed: None,
+                home_seek: 0.0,
+                shelter: None,
+                speech: None,
+                topic: super::talk::Topic::Hello,
+                said: 0,
             });
         }
     }
@@ -277,8 +314,40 @@ impl Villagers {
                 v.seek = 4.0;
             }
         }
+        // Beds: a claim whose bed is gone is dropped (a sleeper gets up); at night a villager with no bed takes the
+        // nearest free one.
         for i in 0..self.list.len() {
-            if self.list[i].claim.is_some() || self.list[i].key.job != Job::Wanderer {
+            let gone = self.list[i].bed.is_some_and(|(c, _)| !s.beds.iter().any(|(b, _)| *b == c));
+            if gone {
+                let v = &mut self.list[i];
+                v.bed = None;
+                if matches!(v.mind, Mind::Sleep) {
+                    wake(v, w);
+                }
+            }
+        }
+        if s.daylight < DUSK {
+            for i in 0..self.list.len() {
+                if self.list[i].bed.is_some() {
+                    continue;
+                }
+                let feet = self.list[i].body.feet;
+                let taken: Vec<Cell> = self.list.iter().filter_map(|v| v.bed.map(|b| b.0)).collect();
+                let best = s
+                    .beds
+                    .iter()
+                    .filter(|(c, _)| !taken.contains(c))
+                    .filter(|(c, _)| flat(cell_centre(*c), feet) < CLAIM_RANGE + 8.0)
+                    .min_by(|a, b| flat(cell_centre(a.0), feet).total_cmp(&flat(cell_centre(b.0), feet)))
+                    .copied();
+                if let Some(b) = best {
+                    self.list[i].bed = Some(b);
+                    self.list[i].home_seek = 0.0;
+                }
+            }
+        }
+        for i in 0..self.list.len() {
+            if self.list[i].claim.is_some() || self.list[i].key.job != Job::Wanderer || s.daylight < DUSK {
                 continue;
             }
             if matches!(self.list[i].mind, Mind::Flee { .. } | Mind::Change { .. } | Mind::Wave { .. }) {
@@ -310,6 +379,36 @@ impl Villagers {
         }
     }
 
+    /// The player talks to villager `id` (a right-click on it): it stops, turns to the player and answers on its next
+    /// topic. Returns the answer, or None when it is asleep, frightened or too far.
+    pub fn talk_to(&mut self, id: u32, player: [f32; 3], daylight: f32) -> Option<String> {
+        let v = self.list.iter_mut().find(|v| v.id == id)?;
+        if matches!(v.mind, Mind::Sleep | Mind::Flee { .. } | Mind::Change { .. }) {
+            return None;
+        }
+        if flat(v.body.feet, player) > TALK_RANGE + 0.5 {
+            return None;
+        }
+        let topic = v.topic;
+        v.topic = topic.next();
+        v.said += 1;
+        let line = super::talk::answer(topic, v.key.job, &v.name, v.id, v.said, daylight < DUSK);
+        v.speech = Some((line.clone(), SPEECH_TIME + line.len() as f32 * 0.03));
+        v.mind = Mind::Talk { left: TALK_TIME };
+        v.since_greet = 0.0;
+        let to = (player[2] - v.body.feet[2]).atan2(player[0] - v.body.feet[0]);
+        v.facing = to;
+        Some(line)
+    }
+
+    /// The villager whose body the ray from `eye` along `dir` meets first within `max` blocks: its id and distance.
+    pub fn aimed(&self, eye: [f32; 3], dir: [f32; 3], max: f32) -> Option<(u32, f32)> {
+        self.list
+            .iter()
+            .filter_map(|v| v.body.ray(eye, dir, max).map(|t| (v.id, t)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
     /// The villagers to draw, between the last two ticks.
     pub fn shown(&self) -> Vec<Shown> {
         let alpha = self.acc / TICK;
@@ -324,6 +423,8 @@ impl Villagers {
                     Mind::Flee { .. } => Doing::Flee,
                     Mind::Change { t, .. } => Doing::Change(*t),
                     Mind::Work { .. } => Doing::Work,
+                    Mind::Sleep => Doing::Sleep,
+                    Mind::Talk { .. } => Doing::Talk,
                 };
                 let pose = anim::pose(&Act {
                     job: v.key.job,
@@ -343,6 +444,7 @@ impl Villagers {
                     feet: v.body.shown(alpha),
                     name: v.name.clone(),
                     job: v.key.job,
+                    speech: v.speech.as_ref().map(|(t, left)| (t.clone(), 1.0 - (left / SPEECH_TIME).clamp(0.0, 1.0))),
                 }
             })
             .collect()
@@ -413,6 +515,7 @@ pub fn staged(which: &str, origin: [f32; 3], facing: f32, time: f32) -> Vec<Show
             feet: [x, origin[1], origin[2]],
             name: String::new(),
             job: key.job,
+            speech: None,
         });
     };
     match which {
@@ -431,6 +534,20 @@ pub fn staged(which: &str, origin: [f32; 3], facing: f32, time: f32) -> Vec<Show
             ];
             for (i, (job, d)) in acts.iter().enumerate() {
                 put(i, acts.len(), VillagerKey { job: *job, face: i as u8 % 8 }, *d);
+            }
+        }
+        "talk" => {
+            let cast = [
+                (Job::Cook, Doing::Talk, "Maren", Some(("Bread's near done. Smell that?", 0.6))),
+                (Job::Grower, Doing::Wave(0.5), "Tobin", Some(("Evening! Mind the turnips.", 0.95))),
+                (Job::Lorekeeper, Doing::Stand(None), "Ilsa", None),
+            ];
+            for (i, (job, d, _, _)) in cast.iter().enumerate() {
+                put(i * 2, 5, VillagerKey { job: *job, face: i as u8 * 3 % 8 }, *d);
+            }
+            for (v, (_, _, name, line)) in out.iter_mut().zip(cast) {
+                v.name = name.to_string();
+                v.speech = line.map(|(t, u)| (t.to_string(), u));
             }
         }
         "faces" => {
@@ -483,20 +600,33 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
     v.time += TICK;
     v.since_greet += TICK;
     v.startle = (v.startle - TICK * 1.6).max(0.0);
+    if let Some((_, left)) = v.speech.as_mut() {
+        *left -= TICK;
+        if *left <= 0.0 {
+            v.speech = None;
+        }
+    }
     let feet = v.body.feet;
     let eye = [feet[0], feet[1] + 1.6, feet[2]];
 
-    // 1. Fear.
+    // 1. Fear. A sleeper only wakes for one right beside the bed.
+    let asleep = matches!(v.mind, Mind::Sleep);
+    let fear = if asleep { WAKE_FEAR } else { FEAR_RANGE };
     let threat = s
         .threats
         .iter()
         .copied()
-        .filter(|t| flat(*t, feet) < FEAR_RANGE && (t[1] - feet[1]).abs() < 6.0)
+        .filter(|t| flat(*t, feet) < fear && (t[1] - feet[1]).abs() < 6.0)
         .min_by(|a, b| flat(*a, feet).total_cmp(&flat(*b, feet)));
     if let Some(t) = threat {
+        if asleep {
+            wake(v, w);
+        }
         let fresh = !matches!(v.mind, Mind::Flee { .. });
         if fresh {
             v.startle = 1.0;
+            v.said += 1;
+            v.speech = Some((super::talk::murmur(Line::Fright, v.key.job, v.id, v.said), 2.5));
             events.push(Event::Murmur {
                 id: v.id,
                 at: eye,
@@ -511,7 +641,7 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
     let pd = flat(s.player, feet);
     let to_player = (s.player[2] - feet[2]).atan2(s.player[0] - feet[0]);
     let mut target_look = [0.0f32, 0.0];
-    if s.social && pd < GLANCE_RANGE && !matches!(v.mind, Mind::Flee { .. }) {
+    if s.social && pd < GLANCE_RANGE && !matches!(v.mind, Mind::Flee { .. } | Mind::Sleep) {
         // Head yaw relative to the body (positive to the left): see `anim` for the sign.
         let rel = -angle_to(v.facing, to_player);
         if rel.abs() < 2.0 {
@@ -527,10 +657,12 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
     v.look[1] += (target_look[1] - v.look[1]) * k;
 
     // 2. Greeting.
-    let calm = !matches!(v.mind, Mind::Flee { .. } | Mind::Wave { .. } | Mind::Change { .. });
+    let calm = !matches!(v.mind, Mind::Flee { .. } | Mind::Wave { .. } | Mind::Change { .. } | Mind::Sleep | Mind::Talk { .. });
     if calm && s.social && pd < GREET_RANGE && v.since_greet > GREET_AGAIN {
         v.since_greet = 0.0;
         v.mind = Mind::Wave { t: 0.0 };
+        v.said += 1;
+        v.speech = Some((super::talk::murmur(Line::Greet, v.key.job, v.id, v.said), SPEECH_TIME));
         events.push(Event::Murmur {
             id: v.id,
             at: eye,
@@ -539,7 +671,19 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
         });
     }
 
+    // 3. Night: home to bed, or under a roof; up again at dawn.
+    night(v, w, s);
+
     match &mut v.mind {
+        Mind::Sleep => {}
+        Mind::Talk { left } => {
+            *left -= TICK;
+            // Keep facing the player while they talk; wander off once they leave or stop.
+            v.facing += angle_to(v.facing, to_player) * (1.0 - (-TICK * 6.0f32).exp());
+            if *left <= 0.0 || pd > TALK_RANGE + 2.0 {
+                v.mind = Mind::Idle { left: 2.0, gesture: None };
+            }
+        }
         Mind::Flee { left, .. } => {
             *left -= TICK;
             if *left <= 0.0 {
@@ -606,6 +750,9 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                 if !walk_to(v, w, c, 1) {
                     v.mind = Mind::Idle { left: 2.0, gesture: None };
                 }
+            } else if *left <= 0.0 && s.daylight < DUSK {
+                // Night with nowhere to go: stand, look about now and then.
+                v.mind = Mind::Idle { left: 4.0, gesture: Some((Gesture::LookAbout, 0.0)) };
             } else if *left <= 0.0 {
                 if v.watched > 0.0 || next(&mut v.rng) < 0.35 {
                     let g = Gesture::ALL[(next(&mut v.rng) * Gesture::ALL.len() as f32) as usize % Gesture::ALL.len()];
@@ -627,8 +774,118 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
     }
 }
 
+/// The night routine. At dusk a villager with a bed walks to it and lies down; one without looks for a roofed spot
+/// near by and stands there. At dawn a sleeper gets up beside the bed with a stretch.
+fn night(v: &mut Villager, w: &mut impl World, s: &Senses) {
+    let feet = v.body.feet;
+    if matches!(v.mind, Mind::Sleep) {
+        if s.daylight > DAWN {
+            wake(v, w);
+            v.mind = Mind::Idle { left: 3.0, gesture: Some((Gesture::Stretch, 0.0)) };
+        }
+        return;
+    }
+    if s.daylight >= DUSK {
+        v.shelter = None;
+        return;
+    }
+    if matches!(v.mind, Mind::Flee { .. } | Mind::Change { .. }) {
+        return;
+    }
+    v.home_seek -= TICK;
+    if let Some((head, step)) = v.bed {
+        let foot = [head[0] - step[0], head[1], head[2] - step[1]];
+        let near = flat(cell_centre(foot), feet) < 1.8 || flat(cell_centre(head), feet) < 1.8;
+        if near && !matches!(v.mind, Mind::Walk { .. }) {
+            lie_down(v, head, step);
+            return;
+        }
+        if !matches!(v.mind, Mind::Walk { .. }) && v.home_seek <= 0.0 {
+            v.home_seek = 4.0;
+            // Stand beside the bed: any open cell next to it.
+            let _ = walk_to(v, w, foot, 1) || walk_to(v, w, head, 1);
+        }
+        return;
+    }
+    // No bed: get under a roof.
+    if !w.open_sky(feet[0].floor() as i32, feet[1].floor() as i32 + 2, feet[2].floor() as i32) {
+        return;
+    }
+    if matches!(v.mind, Mind::Walk { .. }) || v.home_seek > 0.0 {
+        return;
+    }
+    v.home_seek = 5.0;
+    if v.shelter.is_none() {
+        for _ in 0..24 {
+            let a = next(&mut v.rng) * std::f32::consts::TAU;
+            let r = 3.0 + next(&mut v.rng) * 16.0;
+            let (x, z) = ((feet[0] + a.cos() * r).floor() as i32, (feet[2] + a.sin() * r).floor() as i32);
+            let Some(top) = w.surface(x, z) else {
+                continue;
+            };
+            let Some(c) = path::settle(w, [x, top + 1, z]) else {
+                continue;
+            };
+            if !w.open_sky(c[0], c[1] + 2, c[2]) {
+                v.shelter = Some(c);
+                break;
+            }
+        }
+    }
+    if let Some(c) = v.shelter {
+        if !walk_to(v, w, c, 0) {
+            v.shelter = None;
+        } else {
+            v.anchor = cell_centre(c);
+        }
+    }
+}
+
+/// Lies down in the bed: the feet at the foot end, the body back along the bed toward the pillow.
+fn lie_down(v: &mut Villager, head: Cell, step: [i32; 2]) {
+    let foot = [head[0] - step[0], head[1], head[2] - step[1]];
+    let back = [-step[0] as f32, -step[1] as f32];
+    v.body.feet = [
+        foot[0] as f32 + 0.5 + back[0] * 0.45,
+        foot[1] as f32 + 0.76,
+        foot[2] as f32 + 0.5 + back[1] * 0.45,
+    ];
+    v.body.prev = v.body.feet;
+    v.facing = back[1].atan2(back[0]);
+    v.look = [0.0, 0.0];
+    v.mind = Mind::Sleep;
+}
+
+/// Gets up from the bed onto an open cell beside it.
+fn wake(v: &mut Villager, w: &mut impl World) {
+    let f = v.body.feet;
+    let base = [f[0].floor() as i32, f[1].floor() as i32, f[2].floor() as i32];
+    let mut spot = None;
+    'find: for r in 1..=2 {
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if let Some(c) = path::settle(w, [base[0] + dx, base[1], base[2] + dz]) {
+                    spot = Some(c);
+                    break 'find;
+                }
+            }
+        }
+    }
+    if let Some(c) = spot {
+        v.body.feet = cell_centre(c);
+        v.body.prev = v.body.feet;
+    }
+    v.mind = Mind::Idle { left: 1.0, gesture: None };
+}
+
 /// Turns the mind into a drive and moves the body.
 fn move_body(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
+    if matches!(v.mind, Mind::Sleep) {
+        // Lying still on the bed: no gravity, no collision.
+        v.body.prev = v.body.feet;
+        v.body.vel = [0.0; 3];
+        return;
+    }
     let feet = v.body.feet;
     let mut wish = [0.0f32, 0.0];
     let mut finished = false;
@@ -746,6 +1003,7 @@ mod tests {
             daylight: 1.0,
             social: true,
             stations: vec![],
+            beds: vec![],
         }
     }
 
@@ -827,6 +1085,66 @@ mod tests {
         }
         assert_eq!(vs.list.iter().filter(|v| v.key.job == Job::Weaver).count(), 0);
         assert_eq!(vs.list.iter().filter(|v| v.key.job == Job::Cook).count(), 1);
+    }
+
+    #[test]
+    fn at_night_they_go_to_bed_and_get_up_at_dawn() {
+        let mut w = Flat { walls: HashSet::new() };
+        let mut vs = Villagers::new(13);
+        let mut s = senses([0.0, 1.0, 80.0]);
+        // Two beds, heads to the north (step 0, -1).
+        s.beds = vec![([4, 1, 4], [0, -1]), ([-4, 1, -6], [0, -1])];
+        vs.update(&mut w, &s, 0.0);
+        s.daylight = 0.1;
+        for _ in 0..1200 {
+            vs.update(&mut w, &s, 0.05);
+        }
+        let sleepers: Vec<_> = vs.list.iter().filter(|v| matches!(v.mind, Mind::Sleep)).collect();
+        assert_eq!(sleepers.len(), 2, "one sleeper per bed");
+        for v in &sleepers {
+            let (head, _) = v.bed.unwrap();
+            assert!(flat(v.body.feet, cell_centre(head)) < 2.0);
+        }
+        let shown = vs.shown();
+        assert!(shown.iter().filter(|x| x.pose.lean < -1.4).count() == 2, "they lie flat");
+        s.daylight = 1.0;
+        vs.update(&mut w, &s, 0.1);
+        assert!(vs.list.iter().all(|v| !matches!(v.mind, Mind::Sleep)));
+    }
+
+    #[test]
+    fn a_zombie_at_the_bedside_wakes_a_sleeper() {
+        let mut w = Flat { walls: HashSet::new() };
+        let mut vs = Villagers::new(17);
+        let mut s = senses([0.0, 1.0, 80.0]);
+        s.beds = vec![([4, 1, 4], [0, -1])];
+        s.daylight = 0.1;
+        for _ in 0..1200 {
+            vs.update(&mut w, &s, 0.05);
+        }
+        let i = vs.list.iter().position(|v| matches!(v.mind, Mind::Sleep)).expect("a sleeper");
+        let f = vs.list[i].body.feet;
+        s.threats = vec![[f[0] + 2.0, 1.0, f[2]]];
+        vs.update(&mut w, &s, 0.05);
+        assert!(matches!(vs.list[i].mind, Mind::Flee { .. }));
+    }
+
+    #[test]
+    fn talking_cycles_topics_and_holds_them() {
+        let mut w = Flat { walls: HashSet::new() };
+        let mut vs = Villagers::new(21);
+        let s = senses([0.0, 1.0, 80.0]);
+        vs.update(&mut w, &s, 0.0);
+        let (id, f) = (vs.list[0].id, vs.list[0].body.feet);
+        let me = [f[0] + 2.0, f[1], f[2]];
+        let a = vs.talk_to(id, me, 1.0).expect("an answer");
+        let b = vs.talk_to(id, me, 1.0).expect("an answer");
+        assert_ne!(a, b);
+        assert!(a.contains(&vs.list[0].name));
+        assert!(vs.talk_to(id, [f[0] + 30.0, f[1], f[2]], 1.0).is_none(), "too far");
+        let eye = [me[0], me[1] + 1.6, me[2]];
+        let aim = vs.aimed(eye, [-0.9, -0.3, 0.0], 5.0);
+        assert_eq!(aim.map(|a| a.0), Some(id));
     }
 
     #[test]

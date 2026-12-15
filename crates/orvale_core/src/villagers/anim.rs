@@ -134,7 +134,6 @@ pub fn pose(a: &Act) -> Pose {
         // On the back, arms at the sides, slow breathing. The figure is laid flat by `lean`; the bed's height is the
         // sim's business (it sets the feet).
         p.lean = -FRAC_PI_2;
-        p.lift = 0.45;
         let breathe = (t * 1.1).sin();
         j[TORSO].swing = 0.03 * breathe;
         j[HEAD].swing = 0.1;

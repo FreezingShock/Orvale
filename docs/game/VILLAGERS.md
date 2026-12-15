@@ -68,3 +68,12 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 3. AI: paths round the village, flee zombies, go indoors at night, sleep in beds, claim one job block each.
 4. Job behaviour at the claimed block.
 5. Proximity greetings, talk panel, voice-line events. Shops and Hearth Orders later (`Job::order_board` is the hook).
+
+## Night, beds and talk (PR 3)
+
+- Dusk (daylight < 0.28): each villager claims a free bed (head cell, one per villager) found near the plaza and walks to it; with no bed, a roofed cell (no open sky). Asleep, they lie under the quilt and only wake for a hostile within 4 blocks. Dawn (0.38) gets them up.
+- Talk: right-click a villager within 4.5 blocks. They turn to you and answer, cycling Hello, Work, News, Trade (Trade is the shop hook; it only says the stall is not open yet). Lines live in `villagers/talk.rs`.
+- Name plates (name in cream, trade in gold) show within 7 blocks; speech cards type out above them and fade. Drawn by `terrane_app::crowd::bubbles_ui`.
+- Voice: `Event::Murmur` is ready; the sound events (greet, murmur, fright, talk) are asked of the sound thread.
+- Preset `villagers_talk` (staged names and speech).
+- Voices: 12 villager clips (greet, murmur, fright, talk x low/mid/high register by id) in sound::creatures; `Creature::villager_voice(kind, id)`. Demo: villager_voices_demo.wav.

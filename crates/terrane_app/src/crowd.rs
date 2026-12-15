@@ -535,3 +535,110 @@ mod tests {
         assert!(f.world.iter().all(|v| v.rgba[0] > v.rgba[2]));
     }
 }
+
+/// A name over a figure that is not a foe (a townsperson), with an optional line of speech in a bubble above it.
+#[derive(Clone, Debug)]
+pub struct Bubble {
+    /// The point over the head it hangs from.
+    pub at: Vec3,
+    /// The name, and a second smaller line under it (a trade), drawn in the display font.
+    pub name: String,
+    pub role: String,
+    /// What the figure says, if anything, and 0 to 1 through showing it (it fades in and out at the ends).
+    pub speech: Option<(String, f32)>,
+    /// 0 to 1: the plate's fade (with distance).
+    pub alpha: f32,
+}
+
+/// The bubble's colours: the same glass and cream rim as the health bars, gold for the role.
+const GOLD: [u8; 3] = [0xE6, 0xBC, 0x5A];
+const INK: [u8; 3] = [0x2E, 0x28, 0x48];
+const PAPER: [u8; 3] = [0xF6, 0xEE, 0xDC];
+
+/// Draws name plates and speech bubbles over the world in the HUD's egui pass, nearest on top. A bubble is a cream
+/// paper card with a chamfered rim and a small tail down to the head; its words are typed out over the first fifth of
+/// its life and it fades in the last fifth.
+pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
+    if bubbles.is_empty() {
+        return;
+    }
+    use crate::menu::look::{body_font, display_font};
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Background,
+        egui::Id::unique("crowd-bubbles"),
+    ));
+    let rect = ctx.content_rect();
+    let mut order: Vec<(&Bubble, Pos2, f32)> = bubbles
+        .iter()
+        .filter_map(|b| project(view_proj, rect, b.at).map(|(p, d)| (b, p, d)))
+        .collect();
+    // Far ones first, so the nearest draws over them.
+    order.sort_by(|a, b| b.2.total_cmp(&a.2));
+    for (b, p, depth) in order {
+        let k = (9.0 / depth.max(1.0)).clamp(0.6, 1.0);
+        let a = b.alpha.clamp(0.0, 1.0);
+        if a <= 0.01 {
+            continue;
+        }
+        // The name and role.
+        let nsize = (13.0 * k).round().max(10.0);
+        let rsize = (10.0 * k).round().max(8.0);
+        let role_at = Pos2::new(p.x, p.y);
+        let name_at = Pos2::new(p.x, p.y - rsize - 2.0 * k);
+        for (text, at, font, col) in [
+            (&b.name, name_at, display_font(nsize), WHITE),
+            (&b.role, role_at, display_font(rsize), GOLD),
+        ] {
+            if text.is_empty() {
+                continue;
+            }
+            painter.text(at + Vec2::new(1.0, 1.0), Align2::CENTER_BOTTOM, text, font.clone(), rgba(SHADE, a * 0.85));
+            painter.text(at, Align2::CENTER_BOTTOM, text, font, rgba(col, a));
+        }
+        let Some((words, u)) = &b.speech else {
+            continue;
+        };
+        let u = u.clamp(0.0, 1.0);
+        let fade = a * (u / 0.06).min(1.0) * ((1.0 - u) / 0.2).min(1.0);
+        if fade <= 0.01 {
+            continue;
+        }
+        // Typed out over the first fifth.
+        let n = words.chars().count();
+        let shown = ((u / 0.2).min(1.0) * n as f32).ceil() as usize;
+        let text: String = words.chars().take(shown.max(1)).collect();
+        let font = body_font((12.0 * k).round().max(9.0));
+        let wrap = 200.0 * k;
+        // Lay out the whole line to size the card, so it does not grow as the words appear.
+        let full = painter.layout(words.clone(), font.clone(), rgba(INK, fade), wrap);
+        let part = painter.layout(text, font, rgba(INK, fade), wrap);
+        let pad = Vec2::new(8.0 * k, 5.0 * k);
+        let size = full.size() + pad * 2.0;
+        let bottom = name_at.y - nsize - 8.0 * k;
+        let card = egui::Rect::from_min_size(Pos2::new(p.x - size.x / 2.0, bottom - size.y), size);
+        let cut = 4.0 * k;
+        painter.add(Shape::convex_polygon(
+            chamfer(card.min + Vec2::splat(2.0), card.max + Vec2::splat(2.0), cut),
+            rgba(SHADE, fade * 0.45),
+            Stroke::NONE,
+        ));
+        painter.add(Shape::convex_polygon(chamfer(card.min, card.max, cut), rgba(GOLD, fade), Stroke::NONE));
+        painter.add(Shape::convex_polygon(
+            chamfer(card.min + Vec2::splat(1.5), card.max - Vec2::splat(1.5), (cut - 1.0).max(1.0)),
+            rgba(PAPER, fade),
+            Stroke::NONE,
+        ));
+        // The tail: a small notch below the card's middle.
+        let t = 5.0 * k;
+        painter.add(Shape::convex_polygon(
+            vec![
+                Pos2::new(p.x - t, card.bottom() - 1.5),
+                Pos2::new(p.x + t, card.bottom() - 1.5),
+                Pos2::new(p.x, card.bottom() + t),
+            ],
+            rgba(PAPER, fade),
+            Stroke::NONE,
+        ));
+        painter.galley(card.min + pad, part, rgba(INK, fade));
+    }
+}

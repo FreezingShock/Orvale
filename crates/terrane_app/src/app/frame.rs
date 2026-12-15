@@ -4095,6 +4095,7 @@ impl App {
             daylight: self.sky.time.daylight(&self.sky.cal),
             social: !frozen && !self.vitals.dead && self.mode.mode().can_interact(),
             stations: orvale_core::villagers::sites::near([plaza[0], self.player.body.feet[1], plaza[1]], SITE_RANGE),
+            beds: orvale_core::villagers::sites::beds_near([plaza[0], self.player.body.feet[1], plaza[1]], SITE_RANGE),
         };
         let air = self.collision.unloaded_air;
         self.collision.unloaded_air = false;
@@ -4111,8 +4112,17 @@ impl App {
             match e {
                 // The change of clothes: a puff in the new trade's colour (the debris burst, cloth-tinted).
                 orvale_core::villagers::sim::Event::Puff { at, rgb } => self.character.break_burst(Vec3::from(at), rgb),
-                // Voice blips and bubbles come with the talk PR; the events are already here.
-                orvale_core::villagers::sim::Event::Murmur { .. } | orvale_core::villagers::sim::Event::Step { .. } => {}
+                // The words show in the speech bubble (the sim sets it); the voice is a wordless hum in this villager's register.
+                orvale_core::villagers::sim::Event::Murmur { id, at, line, .. } => {
+                    use orvale_core::villagers::sim::Line;
+                    let kind = match line {
+                        Line::Greet => 0,
+                        Line::Idle => 1,
+                        Line::Fright => 2,
+                    };
+                    self.creature_sound(orvale_core::sound::Creature::villager_voice(kind, id), at);
+                }
+                orvale_core::villagers::sim::Event::Step { .. } => {}
             }
         }
     }
@@ -4121,25 +4131,7 @@ impl App {
     pub(super) fn draw_villagers(&mut self, frame: &mut crate::actor::Frame) {
         // A capture's still scene (`villagers_row`, `villagers_acts`, `villagers_faces`): figures posed on the paving
         // ahead of the camera, as the creature presets do.
-        let staged = self
-            .capture
-            .as_ref()
-            .filter(|c| !c.done)
-            .map(|c| c.current().name.clone())
-            .filter(|n| n.starts_with("villagers_"))
-            .map(|n| {
-                let which = n.trim_start_matches("villagers_").split('+').next().unwrap_or("row").to_string();
-                let ground = self
-                    .collision
-                    .ground_under([0.5, 120.0, -10.0])
-                    .unwrap_or(self.player.body.feet[1]);
-                orvale_core::villagers::sim::staged(
-                    &which,
-                    [0.0, ground, -10.0],
-                    -std::f32::consts::FRAC_PI_2,
-                    2.0,
-                )
-            });
+        let staged = self.staged_villagers();
         if self.villagers.is_empty() && staged.is_none() {
             return;
         }
@@ -4167,5 +4159,80 @@ impl App {
         crate::crowd::draw(frame, crowd, &figures, eye, fwd, |p| {
             collision.ground_under([p.x, p.y + 0.5, p.z])
         });
+    }
+
+
+    /// A capture's still scene (`villagers_row`, `_acts`, `_faces`, `_talk`): figures posed on the paving ahead.
+    fn staged_villagers(&self) -> Option<Vec<orvale_core::villagers::sim::Shown>> {
+        self
+            .capture
+            .as_ref()
+            .filter(|c| !c.done)
+            .map(|c| c.current().name.clone())
+            .filter(|n| n.starts_with("villagers_"))
+            .map(|n| {
+                let which = n.trim_start_matches("villagers_").split('+').next().unwrap_or("row").to_string();
+                let ground = self
+                    .collision
+                    .ground_under([0.5, 120.0, -10.0])
+                    .unwrap_or(self.player.body.feet[1]);
+                orvale_core::villagers::sim::staged(
+                    &which,
+                    [0.0, ground, -10.0],
+                    -std::f32::consts::FRAC_PI_2,
+                    2.0,
+                )
+            })
+    }
+
+    /// Right-click on a villager in reach: they turn and answer, one topic after another.
+    pub(super) fn crowd_talk(&mut self) -> bool {
+        if !self.input.grabbed || self.game.menu_open() || !self.mode.mode().can_interact() {
+            return false;
+        }
+        let (eye, dir) = self.aim();
+        let Some((id, _)) = self.villagers.aimed(eye, dir, 4.5) else {
+            return false;
+        };
+        let daylight = self.sky.time.daylight(&self.sky.cal);
+        if self.villagers.talk_to(id, self.player.body.feet, daylight).is_none() {
+            return false;
+        }
+        if let Some(v) = self.villagers.list.iter().find(|v| v.id == id) {
+            let at = v.body.feet;
+            self.creature_sound(orvale_core::sound::Creature::villager_voice(3, id), at);
+        }
+        true
+    }
+
+    /// Name plates for villagers within about 7 blocks, plus whatever they are saying.
+    pub(super) fn villager_plates(&self) -> Vec<crate::crowd::Bubble> {
+        const NEAR: f32 = 7.0;
+        let staged = self.staged_villagers();
+        if self.capture.is_some() && staged.is_none() {
+            return Vec::new();
+        }
+        let me = if staged.is_some() { self.camera_eye() } else { Vec3::from(self.player.body.feet) };
+        let near = if staged.is_some() { 12.0 } else { NEAR };
+        staged
+            .unwrap_or_else(|| self.villagers.shown())
+            .into_iter()
+            .filter(|v| !v.name.is_empty())
+            .filter_map(|v| {
+                let feet = Vec3::from(v.feet);
+                let d = feet.distance(me);
+                let far = if v.speech.is_some() { near * 1.6 } else { near };
+                if d > far {
+                    return None;
+                }
+                Some(crate::crowd::Bubble {
+                    at: feet + Vec3::Y * 2.4,
+                    name: v.name,
+                    role: v.job.name().to_string(),
+                    speech: v.speech,
+                    alpha: (1.0 - (d - far * 0.7).max(0.0) / (far * 0.3)).clamp(0.0, 1.0),
+                })
+            })
+            .collect()
     }
 }
