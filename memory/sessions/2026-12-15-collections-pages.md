@@ -8,3 +8,6 @@
 - Not seen running; no GPU capture made. Check Foraging (4 rows before) on PC/Mac.
 ## Next
 - Look check at small window sizes.
+
+## Recipe Book (same day)
+- Recipe Book category and search pages use the same pages and arrows instead of scrolling; rows per page = what fits above the footer. The wheel turns pages. Verified by the same book tests (search test now checks page count). Not seen running.

@@ -2016,10 +2016,12 @@ fn page_view(
         // never runs under Back and Close.
         let fit = ((inner.bottom() - FOOT_H - 1.0 - top_of_grid + GAP) / row_pitch).floor();
         let fit = (fit.max(1.0) as usize).min(rows);
-        book.scroll_max.set(rows - fit);
-        let first = book.scroll.get().min(rows - fit);
-        book.scroll.set(first);
-        (first, fit)
+        // Pages instead of a scroll: `fit` rows to a page, the arrows by Close turn it.
+        let pages = rows.div_ceil(fit);
+        book.coll_pages.set(pages);
+        let pg = book.coll_page.get().min(pages - 1);
+        book.coll_page.set(pg);
+        (pg * fit, fit.min(rows - pg * fit))
     } else {
         (0, rows)
     };
@@ -2199,26 +2201,6 @@ fn page_view(
         }
         first += in_row;
     }
-    if shown_rows < rows {
-        // A thin track and thumb at the right edge show where the wheel has scrolled to.
-        let fp = faded(ui.painter(), cas.at(n + 1));
-        let track = Rect::from_min_size(
-            Pos2::new(inner.right() - 4.0, grid_top),
-            Vec2::new(3.0, grid_h),
-        );
-        fp.rect_filled(track, 0.0, col(theme::SHADE, 1.0));
-        let thumb_h = (grid_h * shown_rows as f32 / rows as f32).max(12.0);
-        let travel = (grid_h - thumb_h).max(0.0);
-        let at = travel * first_row as f32 / (rows - shown_rows) as f32;
-        fp.rect_filled(
-            Rect::from_min_size(
-                Pos2::new(track.left(), track.top() + at),
-                Vec2::new(3.0, thumb_h),
-            ),
-            0.0,
-            col(spec.hue.unwrap_or(theme::GLOW), 1.0),
-        );
-    }
     if let Some(note) = view.note {
         let y = grid_top + grid_h + 4.0 + note_h / 2.0;
         let b = cas.at(n + 1);
@@ -2232,7 +2214,7 @@ fn page_view(
             1.0,
         );
     }
-    if spec.tile == Tile::Collections && book.coll_pages.get() > 1 {
+    if (spec.tile == Tile::Collections || spec.scrolls) && book.coll_pages.get() > 1 {
         let pg = book.coll_page.get();
         let mut slots = vec![FootSlot::Back(spec.back), FootSlot::Close];
         if pg > 0 {
@@ -2530,9 +2512,9 @@ impl Book {
                 let steps = (acc / SCROLL_STEP).trunc();
                 self.scroll_acc.set(acc - steps * SCROLL_STEP);
                 if steps != 0.0 {
-                    let next =
-                        (self.scroll.get() as f32 - steps).clamp(0.0, self.scroll_max.get() as f32);
-                    self.scroll.set(next as usize);
+                    let top = self.coll_pages.get().max(1) as f32 - 1.0;
+                    let next = (self.coll_page.get() as f32 - steps).clamp(0.0, top);
+                    self.coll_page.set(next as usize);
                 }
             }
         }
@@ -3665,9 +3647,9 @@ mod tests {
         run(&ctx, &mut book, frame, None, false);
         run(&ctx, &mut book, frame, None, false);
         assert_eq!(
-            book.scroll_max.get(),
-            found.div_ceil(COLS).saturating_sub(2),
-            "{found} results, nine to a row, two rows shown"
+            book.coll_pages.get(),
+            found.div_ceil(COLS).div_ceil(2),
+            "{found} results, nine to a row, two rows to a page"
         );
     }
 
