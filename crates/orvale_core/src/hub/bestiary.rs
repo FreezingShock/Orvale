@@ -178,13 +178,12 @@ pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
         .lit(tier == MAX_TIER)
         .hint("Click to view!");
     if tier > 0 {
-        // The hovered level's own rewards (Tier I plain, later tiers previous -> this), never the next tier's.
+        // The creature's totals at its current tier, never the next tier's.
         s = s.badge(u32::from(tier));
         s.rewards
             .push(SlotReward::HeadCentre("Bonuses".into()));
-        s.rewards.extend(tier_rewards(e, u32::from(tier)));
-        // The hover shows what this creature has given in all: the Hearth XP of every tier reached.
-        s.rewards.pop();
+        // The family page shows only the current values (no previous -> this); the steps live on each creature's page.
+        s.rewards.extend(stat_rows(e, u32::from(tier)));
         s.rewards.push(SlotReward::HearthXpRow(
             u32::from(tier) * HEARTH_XP_PER_TIER,
         ));

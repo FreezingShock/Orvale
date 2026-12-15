@@ -2740,7 +2740,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     let rows = t.lines.len() as f32;
     let h = 20.0
         + FRAME
-        + 28.0
+        + 20.0
         + blurb.size().y
         + 10.0
         + rows * 26.0
@@ -2859,13 +2859,23 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             false,
         ),
     }
+    // A creature's name wears its family's colour.
+    let name_rgb = t
+        .tag2
+        .as_deref()
+        .and_then(|n| {
+            orvale_core::gameplay::bestiary::Family::ALL
+                .into_iter()
+                .find(|f| f.name() == n)
+        })
+        .map_or(title_rgb, |f| f.colour().rgb());
     plate::text(
         &p,
         Pos2::new(x0 + s + 4.0, cy + 11.0),
         Align2::LEFT_CENTER,
         &t.name,
         display_font(19.0),
-        title_rgb,
+        name_rgb,
         a,
     );
     // The kind label is the toolkit's bevelled pill, the same as the rarity and kind pills on every tooltip.
@@ -2889,9 +2899,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         let dark2 = terrane_app::menu::tooltip::mix(acc, [0, 0, 0], 0.6);
         terrane_app::menu::tooltip::pill(&p, r2, &t2, acc, ink2, dark2);
     }
-    cy += FRAME + 8.0;
-    terrane_app::menu::tooltip::rule(&p, x0, cy, theme::ORNAMENT_RULE_W, col(theme::EMBER, a));
-    cy += 12.0;
+    cy += FRAME + 10.0;
     let bh = blurb.size().y;
     if tagged_blurb {
         p.galley(Pos2::new(x0, cy), blurb, Color32::WHITE);
@@ -3190,8 +3198,8 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         );
         plate::text(
             &p,
-            Pos2::new(x0, cy + 15.0),
-            Align2::LEFT_CENTER,
+            Pos2::new(full.center().x, cy + 15.0),
+            Align2::CENTER_CENTER,
             &t.hint,
             body_font(13.0),
             // A click hint is yellow (chat code e), as on the label tooltips.
