@@ -322,26 +322,25 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
                 Some("e") => 3,
                 _ => 0,
             };
+            // Unlit: the fire colour is dark and the glow byte is 0. A lit state would swap in a bright fire and a glow.
             let art = if n.starts_with("blast_furnace") {
                 Art::faces(
-                    P::FurnaceTop,
-                    P::Rock,
+                    P::Framed,
+                    P::BlastSide,
                     P::Cobble,
-                    [140, 146, 170],
-                    [96, 102, 136],
-                    [255, 204, 120],
+                    [72, 76, 98],
+                    [150, 156, 176],
+                    [118, 66, 62],
                 )
-                .glow(120)
             } else {
                 Art::faces(
-                    P::Boards,
-                    P::Boards,
-                    P::Boards,
-                    [128, 90, 68],
-                    [66, 46, 48],
-                    [226, 96, 60],
+                    P::SmokerTop,
+                    P::SmokerSide,
+                    P::Cobble,
+                    [150, 148, 162],
+                    [126, 88, 58],
+                    [126, 66, 54],
                 )
-                .glow(60)
             };
             art.front(crate::cooking::front_face(quarter))
         }

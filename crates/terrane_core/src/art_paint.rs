@@ -150,6 +150,57 @@ fn turf(t: [i32; 2], base: [f32; 3], s: u32) -> [f32; 3] {
 /// The pattern of one texel. `t` is the texel on the face (u right, v up), `lt` the texel inside the block, `b` the
 /// block cell, `top` 1 up, -1 down, 0 a side. Mirrors `pattern` in shader.wgsl case by case.
 #[allow(clippy::too_many_arguments)]
+/// The wood frame of a smoker face: posts at the sides, rails at the foot, the middle and the top.
+fn smoker_frame(x: i32, y: i32, a1: [f32; 3], s: u32) -> Option<[f32; 3]> {
+    let post = x <= 1 || x >= 14;
+    if !(post || y <= 1 || y >= 14 || y == 7 || y == 8) {
+        return None;
+    }
+    let h = if post { th(x, y / 5, s + 281) } else { th(x / 5, y, s + 282) };
+    let mut c = mul(a1, lean(steps(h, 3.0, 0.88, 1.08)));
+    if x == 0 || y == 15 {
+        c = scale(c, 1.15);
+    } else if x == 15 || y == 0 {
+        c = scale(c, 0.82);
+    }
+    Some(c)
+}
+
+/// The stone panel inside a smoker's frame, shaded along the frame's inner edge.
+fn smoker_panel(x: i32, y: i32, base: [f32; 3], s: u32) -> [f32; 3] {
+    let c = mul(base, lean(steps(th(x / 2, y / 2, s + 283), 3.0, 0.90, 1.08)));
+    if x == 2 || x == 13 || y == 2 || y == 6 || y == 9 || y == 13 {
+        scale(c, 0.84)
+    } else {
+        c
+    }
+}
+
+/// A blast furnace's body: dark blotched metal, a pale stone band along the foot, brackets on the top corners.
+fn blast_body(x: i32, y: i32, base: [f32; 3], a1: [f32; 3], s: u32) -> [f32; 3] {
+    let mut c = mul(base, lean(steps(th(x / 2, y / 2, s + 291), 3.0, 0.90, 1.08)));
+    if y <= 5 {
+        let course = y / 3;
+        let off = if course % 2 == 0 { 0 } else { 4 };
+        c = mul(a1, lean(0.96 + 0.08 * th((x + off) / 8, course, s + 292)));
+        if y % 3 == 0 || (x + off) % 8 == 0 {
+            c = scale(c, 0.86);
+        }
+        if y == 5 {
+            c = scale(c, 1.2);
+        }
+    } else if y == 6 {
+        c = scale(base, 0.7);
+    }
+    if y >= 12 && (x <= 3 || x >= 12) && (x <= 1 || x >= 14 || y >= 14) {
+        c = mul(a1, lean(1.0));
+        if x == 0 || y == 15 {
+            c = scale(c, 1.2);
+        }
+    }
+    c
+}
+
 fn pattern(
     kind: Pattern,
     t: [i32; 2],
@@ -529,6 +580,73 @@ fn pattern(
                 }
             }
         }
+        Pattern::SmokerSide => {
+            let (x, y) = (lt[0], lt[1]);
+            out.rgb = smoker_frame(x, y, a1, s).unwrap_or_else(|| smoker_panel(x, y, base, s));
+        }
+        Pattern::SmokerFront => {
+            let (x, y) = (lt[0], lt[1]);
+            out.rgb = smoker_frame(x, y, a1, s).unwrap_or_else(|| smoker_panel(x, y, base, s));
+            // The window: a pale lip round dark glass with a glint.
+            if (3..=12).contains(&x) && (9..=13).contains(&y) {
+                out.rgb = scale(base, 1.3);
+            }
+            if (4..=11).contains(&x) && (10..=12).contains(&y) {
+                out.rgb = scale(base, 0.28);
+                if y == 12 && (5..=8).contains(&x) {
+                    out.rgb = scale(base, 0.6);
+                }
+            }
+            // The firebox: a lip round a dark mouth with flames along its floor.
+            if (3..=12).contains(&x) && (2..=6).contains(&y) {
+                out.rgb = scale(base, 1.2);
+            }
+            if (4..=11).contains(&x) && (3..=6).contains(&y) {
+                out.rgb = scale(a1, 0.3);
+                if y == 3 || (y == 4 && th(x, 0, s + 284) > 0.45) {
+                    out.rgb = mul(a2, lean(0.85 + 0.3 * th(x, y, s + 285)));
+                    out.glow = 1.0;
+                }
+            }
+        }
+        Pattern::SmokerTop => {
+            let (x, y) = (lt[0], lt[1]);
+            out.rgb = mul(base, lean(steps(th(x / 2, y / 2, s + 286), 3.0, 0.92, 1.08)));
+            if (3..=12).contains(&x) && (3..=12).contains(&y) {
+                out.rgb = scale(base, 1.2);
+            }
+            if (4..=11).contains(&x) && (4..=11).contains(&y) {
+                out.rgb = scale(base, 0.45);
+            }
+            if (5..=10).contains(&x) && (5..=10).contains(&y) {
+                out.rgb = scale(base, 0.18);
+            }
+            // Wood corners.
+            if (x <= 2 || x >= 13) && (y <= 2 || y >= 13) {
+                out.rgb = mul(a1, lean(steps(th(x, y, s + 287), 3.0, 0.9, 1.08)));
+            }
+        }
+        Pattern::BlastSide => {
+            out.rgb = blast_body(lt[0], lt[1], base, a1, s);
+        }
+        Pattern::BlastFront => {
+            let (x, y) = (lt[0], lt[1]);
+            out.rgb = blast_body(x, y, base, a1, s);
+            // The grille: a plate in a lip, dark behind three bars that glow when the fire is lit.
+            if (2..=13).contains(&x) && (7..=12).contains(&y) {
+                out.rgb = scale(a1, 1.05);
+            }
+            if (3..=12).contains(&x) && (8..=11).contains(&y) {
+                out.rgb = scale(base, 0.3);
+                if matches!(x, 4 | 5 | 7 | 8 | 10 | 11) {
+                    out.rgb = mul(a2, lean(0.85 + 0.3 * th(x, y, s + 293)));
+                    if y == 11 {
+                        out.rgb = scale(out.rgb, 1.15);
+                    }
+                    out.glow = 1.0;
+                }
+            }
+        }
         Pattern::Bale => {
             // Packed strands up the face, a darker gap now and then, a shaded fold at the two side edges, and the
             // two twines (two texels wide, lit on their left texel) at a quarter and three quarters across.
@@ -722,7 +840,11 @@ pub fn paint(art: &Art, face: u8, u: u32, v: u32) -> Texel {
     };
     // The front face of a furnace wears the mouth (`Art::front`).
     if axis != 1 && art.front != 0 && face == art.front - 1 {
-        kind = Pattern::Furnace;
+        kind = match art.side {
+            Pattern::SmokerSide => Pattern::SmokerFront,
+            Pattern::BlastSide => Pattern::BlastFront,
+            _ => Pattern::Furnace,
+        };
     }
     let mean = pattern_mean(kind, base, a1, a2);
     if kind == Pattern::Flat {

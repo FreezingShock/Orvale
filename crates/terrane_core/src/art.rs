@@ -87,6 +87,18 @@ pub enum Pattern {
     /// A bale's cut end: short straw ends packed tight (base and second accent, darker gaps toward the blue shade), a
     /// rim of folded straw, and the two twines (accent) crossing it each way.
     BaleEnd = 30,
+    /// A smoker's side (base: the stone panels, accent: the wood frame): corner posts and rails round two stone
+    /// panels. Its front (`SmokerFront`) is picked by `Art::front`.
+    SmokerSide = 31,
+    /// A smoker's front (base: stone, accent: the wood frame, second accent: the fire): a lit window above a firebox.
+    SmokerFront = 32,
+    /// A smoker's top (base: stone, accent: the wood corners): a stone rim round a dark hopper.
+    SmokerTop = 33,
+    /// A blast furnace's side (base: the dark body, accent: the light stone base band and brackets): iron brackets at
+    /// the top corners and a pale band along the foot. Its front (`BlastFront`) is picked by `Art::front`.
+    BlastSide = 34,
+    /// A blast furnace's front (second accent: the glow): a plate with a grille of three bars that glow when lit.
+    BlastFront = 35,
 }
 
 /// How a block looks: its colours, a pattern per face group, and three tuning bytes.
