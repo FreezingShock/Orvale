@@ -29,11 +29,12 @@ const TAB_GAP: f32 = 4.0;
 const SEARCH_GAP: f32 = 10.0;
 /// How many category tabs show whole at once; the next and the previous show half.
 const SHOWN: usize = 5;
-/// The strip beside the pinned All tab ends where the old tab row ended (seven tabs and six gaps wide).
-const STRIP_W: f32 = (8 - 1) as f32 * (TAB + TAB_GAP) - TAB_GAP;
-/// The distance between two category tabs in the strip: the strip holds six pitches (five whole tabs, half a pitch at
-/// each end).
-const TAB_PITCH: f32 = STRIP_W / (SHOWN as f32 + 1.0);
+/// The distance between two category tabs in the strip.
+const TAB_PITCH: f32 = TAB + TAB_GAP;
+/// How much of a half-shown neighbour tab shows, with the gap before it.
+const HALF: f32 = TAB_GAP + 18.0;
+/// The strip's width with five whole tabs and nothing at either end.
+const STRIP_CORE: f32 = SHOWN as f32 * TAB_PITCH - TAB_GAP;
 /// The search text's inset from the box's left edge, for the typed text and the hint alike.
 const SEARCH_INSET: f32 = 16.0;
 /// The gap between the tab row and the grid.
@@ -154,8 +155,8 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud, profile: &mut Profil
             ui.set_clip_rect(frame.clip.intersect(ui.clip_rect()));
             ui.set_min_size(r.size());
             let p = ui.painter().clone();
-            tabs(ui, &p, r.min, hud, &cas, frame.live);
-            search(ui, &p, r.min, hud, &cas, frame.live);
+            let tabs_end = tabs(ui, &p, r.min, hud, &cas, frame.live);
+            search(ui, &p, r.min, tabs_end, hud, &cas, frame.live);
             grid(ui, &p, r, rows, hud, &cas, frame.live);
             if frame.live {
                 trash_hint(ui.ctx(), hud);
@@ -243,14 +244,16 @@ fn pointer(ctx: &Context) -> Option<egui::Pos2> {
 /// The category tabs along the top: square bevelled tabs, each with its code-drawn icon. The selected one is lit in
 /// ember with a gold bar under it that glides from tab to tab; a tab's tooltip names it and counts its items. A click
 /// switches the grid with a short turn.
-fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, live: bool) {
+fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, live: bool) -> f32 {
     let ctx = ui.ctx().clone();
     // All is pinned at the row's left. The categories scroll in a strip beside it that ends where the old row ended,
     // so the search box and every other element stay where they were: five tabs show whole, and the next and the
     // previous show half when there are more.
     let top = o.y + PAD;
     let all_left = o.x + PAD;
-    let strip = Rect::from_min_size(pos2(all_left + TAB + TAB_GAP, top), vec2(STRIP_W, TAB));
+    let strip_left = all_left + TAB + TAB_GAP;
+    // The widest the strip gets: a half tab at each end.
+    let widest = Rect::from_min_size(pos2(strip_left, top), vec2(STRIP_CORE + 2.0 * HALF, TAB));
     let sel = hud.creative_tab.min(TABS.len() - 1);
     // The offset (in tabs) the strip is scrolled to. A new selection brings its tab fully into view; the wheel over
     // the strip moves it one tab a notch. The shown offset eases to it.
@@ -270,13 +273,22 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
     }
     let max_off = (TABS.len() - 1 - SHOWN) as i32;
     if live {
-        target += scroll::wheel_rows(&ctx, Id::unique("creative_tab_wheel"), ui.rect_contains_pointer(strip));
+        target += scroll::wheel_rows(&ctx, Id::unique("creative_tab_wheel"), ui.rect_contains_pointer(widest));
     }
     let target = target.clamp(0, max_off);
     ctx.data_mut(|d| d.insert_temp(target_id, target));
     let off = ctx.animate_value_with_time(Id::unique("creative_tab_shown"), target as f32, motion::BASE);
     // The left edge of category `k` (0 is the first after All), and the tab's centre.
-    let cat_left = |k: f32| strip.left() + TAB_PITCH / 2.0 + (k - off) * TAB_PITCH;
+    // A half tab shows at an end only while there is another tab past it, so the strip never has a gap at its start or
+    // its end: it is five whole tabs plus half a tab on each side that has more. The search box takes the rest.
+    let has_l = off.clamp(0.0, 1.0);
+    let has_r = (max_off as f32 - off).clamp(0.0, 1.0);
+    let first = strip_left + HALF * has_l;
+    let strip = Rect::from_min_max(
+        pos2(strip_left, top),
+        pos2(first + STRIP_CORE + HALF * has_r, top + TAB),
+    );
+    let cat_left = |k: f32| first + (k - off) * TAB_PITCH;
     let rect_of = |i: usize| -> Rect {
         if i == 0 {
             Rect::from_min_size(pos2(all_left, top), vec2(TAB, TAB))
@@ -360,6 +372,7 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
         0.0,
         colour(theme::GLOW),
     );
+    strip.right()
 }
 
 /// The tab a click lands on this frame, if any. egui's own click needs its press and release to pair up on one
@@ -401,8 +414,9 @@ fn switch_tab(hud: &mut Hud, tab: usize) {
 
 /// The search box beside the tabs, as tall as a tab, with the count of what it shows at its right. Letters go to it
 /// while the face is open (the input path lets them through).
-fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, live: bool) {
-    let left = o.x + PAD + TABS.len() as f32 * (TAB + TAB_GAP) - TAB_GAP + SEARCH_GAP;
+fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, tabs_end: f32, hud: &mut Hud, cas: &Cascade, live: bool) {
+    // The box starts where the tab strip ends and runs to the grid's right edge, so it grows into any room the strip frees.
+    let left = tabs_end + SEARCH_GAP;
     let r = Rect::from_min_max(
         pos2(left, o.y + PAD),
         pos2(o.x + PAD + GRID_W, o.y + PAD + TAB),

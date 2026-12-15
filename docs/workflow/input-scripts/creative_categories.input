@@ -20,63 +20,63 @@ wait 8
 expect pack open
 expect creative tab 0
 shot cat_0_all
-mouse move 472 142
+mouse move 449 142
 wait 4
-mouse move 472 142
+mouse move 449 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 1
 shot cat_1_blocks
-mouse move 518 142
+mouse move 489 142
 wait 4
-mouse move 518 142
+mouse move 489 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 2
 shot cat_2_decor
-mouse move 564 142
+mouse move 529 142
 wait 4
-mouse move 564 142
+mouse move 529 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 3
 shot cat_3_tools
-mouse move 610 142
+mouse move 569 142
 wait 4
-mouse move 610 142
+mouse move 569 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 4
 shot cat_4_armor
-mouse move 656 142
+mouse move 609 142
 wait 4
-mouse move 656 142
+mouse move 609 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 5
 shot cat_5_equipment
-mouse move 697 142
+mouse move 640 142
 wait 4
-mouse move 697 142
+mouse move 640 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 6
 shot cat_6_food
-mouse move 695 142
+mouse move 662 142
 wait 4
-mouse move 695 142
+mouse move 662 142
 wait 3
 mouse down left
 mouse up left
@@ -94,9 +94,9 @@ expect creative tab 0
 # Tab strip: All stays pinned and five tabs show whole, with the next one half in view. Open Blocks from All,
 # wheel over the strip (it scrolls a tab a notch and the gold bar travels with it), then wheel back.
 wait 6
-mouse move 472 142
+mouse move 449 142
 wait 4
-mouse move 472 142
+mouse move 449 142
 wait 3
 mouse down left
 mouse up left

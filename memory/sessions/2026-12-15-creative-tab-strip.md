@@ -11,3 +11,6 @@
 - Real GPU/Mac look; half tab dimming amount is my pick. Leading half-pitch gap after All at offset 0. forge_items and glyphs_v2 use old tab x and were not touched.
 ## Next
 - Nate to judge. A ninth category will scroll with no further code.
+
+## Update (Nate, 15 Dec 01:16 PT): no gaps
+- Strip is sized to its tabs: five whole plus a half tab only on a side that has more, so no gap at either end. The search box starts where the strip ends and grows into the freed room. Tab pitch is back to 40, so tabs 1 to 5 sit where they always did; the sixth and seventh are half tabs (x 640, then 662 after one scroll). Scripts re-aimed; creative_categories 14 pass, others clean.
