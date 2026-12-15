@@ -221,10 +221,10 @@ fn reward_rows(rewards: &[Reward]) -> Vec<SlotReward> {
         })
         .collect();
     out.sort_by_key(|r| match r {
-        SlotReward::Stat { .. } | SlotReward::StatStep { .. } | SlotReward::StatUp { .. } => 0,
+        SlotReward::Stat { .. } | SlotReward::StatStep { .. } => 0,
         SlotReward::Recipe(_) => 1,
-        SlotReward::HearthXp(_) | SlotReward::HearthXpUp(_) => 2,
-        SlotReward::Head(_) | SlotReward::Line(_) => 3,
+        SlotReward::HearthXp(_) | SlotReward::HearthXpRow(_) => 2,
+        SlotReward::Head(_) | SlotReward::HeadCentre(_) | SlotReward::Line(_) => 3,
     });
     out.push(SlotReward::HearthXp(
         crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
