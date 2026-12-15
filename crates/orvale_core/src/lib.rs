@@ -109,6 +109,7 @@ pub mod leaf_types;
 pub mod variants;
 pub use orvale_shell::version;
 pub mod village;
+pub mod village_layout;
 pub mod village_farm;
 pub mod waypoint;
 
