@@ -20,6 +20,10 @@ const RENAME_RETRIES: u32 = 5;
 
 /// The folder of one world: `<root>/seed_<seed>`, the same folder the launcher's "Your worlds" panel lists.
 pub fn world_dir(root: &Path, seed: u64) -> PathBuf {
+    // A world from the list (`worlds.rs`) has its own folder, so two worlds can share a seed.
+    if let Some(folder) = super::worlds::active_folder(seed) {
+        return root.join(folder);
+    }
     root.join(format!("seed_{seed}"))
 }
 
