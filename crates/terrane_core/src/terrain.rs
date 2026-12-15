@@ -947,10 +947,66 @@ const SPAWN_BIOMES: [Biome; 8] = [
     Biome::Steppe,
 ];
 
-/// The biome of the spawn village for `seed`. It is a function of the seed alone, so every chunk agrees.
+/// The biome of the spawn village for `seed`: the seed's pick when the world has that biome near the origin, else the
+/// biome of the nearest suitable ground (`plan::spawn_choice`). A pure function of the seed, cached per seed.
 pub fn spawn_biome(seed: u64) -> Biome {
+    crate::plan::spawn_choice(seed).biome
+}
+
+/// The seed's own pick for its spawn village, before the search for ground that has that biome (`plan::spawn_choice`).
+pub fn spawn_biome_pick(seed: u64) -> Biome {
     let pick = (rand(seed ^ salt::SPAWN_BIOME, 0, 0) * SPAWN_BIOMES.len() as f32) as usize;
     SPAWN_BIOMES[pick.min(SPAWN_BIOMES.len() - 1)]
+}
+
+/// Position of `b` in the table of spawn biomes (`SPAWN_BIOMES`), for a fixed order that does not depend on search order.
+pub fn spawn_biome_rank(b: Biome) -> usize {
+    SPAWN_BIOMES
+        .iter()
+        .position(|&x| x == b)
+        .unwrap_or(usize::MAX)
+}
+
+/// Whether `b` can be a spawn village's biome.
+pub fn is_spawn_biome(b: Biome) -> bool {
+    SPAWN_BIOMES.contains(&b)
+}
+
+/// The biome the climate gives dry, flat ground at (x, z) whose height is `above` blocks over the sea, using the same
+/// rules as `Terrain::column_full` minus water, slope and shore. The spawn search reads it to find ground that already
+/// has the seed's biome. `tests/spawn_biome.rs` checks it against the real columns, so the two cannot drift apart.
+pub fn climate_biome(seed: u64, x: f32, z: f32, above: i32) -> Biome {
+    let clim = landform::climate(seed, x, z);
+    let temp = clim.temp - above.max(0) as f32 / 400.0;
+    let moist = clim.moist;
+    if temp < 0.26 {
+        Biome::Snow
+    } else if above > 70 && moist < 0.45 {
+        Biome::Highland
+    } else if temp > 0.60 && moist < 0.42 {
+        Biome::Desert
+    } else if above < 12 && moist > 0.52 {
+        Biome::Meadow
+    } else if cherry_here(seed, x, z, temp, moist, above, 0) {
+        Biome::Cherry
+    } else if moist > 0.45 {
+        let warp = 0.03 * (fbm(seed ^ salt::MAPLE_BELT, x * 0.004, z * 0.004, 2) - 0.5) * 2.0;
+        if temp < 0.37 + warp {
+            if old_growth_field(seed, x, z) > OLD_GROWTH_AT {
+                Biome::OldGrowth
+            } else {
+                Biome::PineForest
+            }
+        } else if temp < 0.46 + warp || fbm(seed ^ salt::AUTUMN, x * 0.003, z * 0.003, 2) > 0.63 {
+            Biome::MapleSpruce
+        } else {
+            Biome::Forest
+        }
+    } else if temp > 0.48 {
+        Biome::Steppe
+    } else {
+        Biome::Meadow
+    }
 }
 
 /// The sea floor, its basins and the islands, applied to the raw land height `h`. Landmarks, trails and the shore
@@ -1688,7 +1744,7 @@ impl Terrain {
         // biome. Past the full zone a dither, from the seed and the column, gives the feather its edge.
         let zone = self.spawn_zone(xf, zf, SPAWN_FEATHER);
         let grass_zone = self.spawn_zone(xf, zf, SPAWN_GRASS_FEATHER);
-        let spawn_b = spawn_biome(seed);
+        let spawn_b = self.plan.spawn_biome;
         let biome = if above > 2
             && zone > 0.0
             && (zone >= 1.0 || rand(seed ^ salt::SPAWN_ZONE, x, z) < zone)

@@ -14,7 +14,7 @@ fn exact(g: &Generator, p: ChunkPos, x: usize, z: usize) -> i32 {
 
 #[test]
 fn coarse_depths_are_exact_on_borders_and_close_inside() {
-    let g = Generator::new(Arc::new(WorldPlan::new(7)));
+    let g = Generator::new(Arc::new(WorldPlan::new_at_origin(7)));
     let n = CS + 1;
     let (mut inside, mut off, mut wet) = (0usize, 0i64, 0usize);
     for lod in 1..=3u8 {
