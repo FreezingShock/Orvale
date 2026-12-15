@@ -121,6 +121,8 @@ struct App {
     staged: Option<Staged>,
     /// When the latest switch was asked for, and when it swapped: for the click-to-filled log line.
     switch_asked: Option<Instant>,
+    /// The listed world to make active when the next switch has saved the old one (`open_world`).
+    next_world: Option<orvale_core::save::worlds::World>,
     switch_swapped: Option<Instant>,
     /// Where the eye is and which way it looks.
     player: Player,
@@ -449,6 +451,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         switch_gate: Default::default(),
         staged: None,
         switch_asked: None,
+        next_world: None,
         switch_swapped: None,
         player: Player::new(pos, start_yaw, start_pitch),
         input: Input {
@@ -633,6 +636,32 @@ fn script_from_env() -> Option<crate::script_input::Runner> {
 
 impl App {
     /// Leave the pause menu and take the mouse back, as a click does.
+    /// Open the listed world `id`: save the one that is open, switch to this one's seed and folder, and hand over to the
+    /// game's next screen. The switch is the synchronous one, so the old world is saved into its own folder before the
+    /// new folder becomes the active one (two worlds can share a seed).
+    fn open_world(&mut self, id: u64) {
+        let root = seed::saves_dir();
+        let Some(world) = orvale_core::save::worlds::load(root)
+            .into_iter()
+            .find(|w| w.id == id)
+        else {
+            return;
+        };
+        let _ = orvale_core::save::worlds::touch(root, id);
+        self.switch_gate.cancel();
+        self.drop_staged();
+        let plan = Arc::new(WorldPlan::with_spawn(
+            world.seed,
+            &orvale_core::village::SPAWN,
+        ));
+        self.next_world = Some(world.clone());
+        self.finish_switch(world.seed, plan, true, None);
+        // A failed save leaves the old world open and the switch undone.
+        if self.next_world.take().is_none() {
+            self.game.world_chosen(&id.to_string());
+        }
+    }
+
     fn resume(&mut self) {
         // The first Play (or resume) click: the start of the launch-to-playable timing in the frame log.
         crate::startup::mark("play");
@@ -888,6 +917,12 @@ impl App {
             t0.elapsed().as_secs_f32() * 1e3
         ));
         self.retire_world();
+        // The old world is saved; from here its files are the new world's folder.
+        if let Some(w) = self.next_world.take() {
+            orvale_core::save::worlds::set_active(Some(&w));
+        } else {
+            orvale_core::save::worlds::set_active(None);
+        }
         // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
         if self.capture.is_none() {
             crate::seed::remember(seed);
@@ -1084,6 +1119,7 @@ impl App {
                         self.toggle_book();
                     }
                 }
+                Act::OpenWorld(id) => self.open_world(id),
                 Act::UseSeed(text) => {
                     self.set_seed(seed::from_text(&text));
                     self.resume();

@@ -18,6 +18,7 @@ mod station;
 mod title;
 mod trade;
 mod versions;
+mod worlds;
 
 pub use terrane_app::menu::liquid::wanted_by_env;
 pub use terrane_app::menu::look::apply as apply_look;
@@ -47,6 +48,9 @@ pub enum Page {
     Updates,
     /// The Credits screen: the makers, the engine and the font licences. Opened from the title's credits icon or pause.
     Credits,
+    /// The saved worlds, from the title's Play, and the screen that makes a new one.
+    Worlds,
+    NewWorld,
     /// Every control in every state, in two captures. Reached only through capture presets.
     Gallery,
     GallerySliders,
@@ -73,6 +77,8 @@ pub struct Menu {
     pub tab: Tab,
     /// The seed field's text while the seed page is open.
     pub seed_text: String,
+    /// The world list and the New World form.
+    pub worlds: worlds::State,
     focus_seed: bool,
     /// Where Back goes from the options page.
     back: Page,
@@ -163,11 +169,15 @@ impl Menu {
         self.open
             && (self.page == Page::Title
                 || (self.back == Page::Title
-                    && matches!(self.page, Page::Options | Page::Updates | Page::Credits)))
+                    && matches!(self.page, Page::Options | Page::Updates | Page::Credits))
+                || matches!(self.page, Page::Worlds | Page::NewWorld))
     }
 
     pub fn close(&mut self) {
         self.open = false;
+        // The glass panels of the last frame go with the menus; a screen drawn after them (the character select)
+        // must not sit on a ghost of the page that closed.
+        self.panels.clear();
         self.page = Page::Pause;
         // A bind waiting for a key must not outlive the menu: the next key press would be taken as that bind.
         self.listening = None;
@@ -209,6 +219,14 @@ impl Menu {
             }
             Page::Credits => {
                 self.go(self.back);
+                false
+            }
+            Page::Worlds => {
+                self.go(Page::Title);
+                false
+            }
+            Page::NewWorld => {
+                self.go(Page::Worlds);
                 false
             }
         }
@@ -299,6 +317,8 @@ fn morphs(page: Page) -> bool {
             | Page::Season
             | Page::Updates
             | Page::Credits
+            | Page::Worlds
+            | Page::NewWorld
     )
 }
 
@@ -346,6 +366,8 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "title" => Some((Page::Title, Tab::Graphics)),
         "pause" | "pause_menu" => Some((Page::Pause, Tab::Graphics)),
         "seed" => Some((Page::Seed, Tab::Graphics)),
+        "worlds" => Some((Page::Worlds, Tab::Graphics)),
+        "new_world" => Some((Page::NewWorld, Tab::Graphics)),
         "time" => Some((Page::Time, Tab::Graphics)),
         "versions" | "updates" => Some((Page::Updates, Tab::Graphics)),
         "season" => Some((Page::Season, Tab::Graphics)),
@@ -374,7 +396,9 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         | Page::Time
         | Page::Season
         | Page::Updates
-        | Page::Credits => pause::show(ctx, menu, settings, seed, &mut acts),
+        | Page::Credits
+        | Page::Worlds
+        | Page::NewWorld => pause::show(ctx, menu, settings, seed, &mut acts),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
     }

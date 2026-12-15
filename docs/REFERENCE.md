@@ -74,6 +74,8 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_STATE_SCAN` | `terrane_app/src/mesher.rs` | `full` scans every cell of every chunk for placed props, as before the palette check. Default skips a chunk whose palette holds no marked block. |
 | `TERRANE_STATE_CORNERS` | `terrane_app/src/mesher.rs` | `off` leaves out the diagonal-chunk reads that let a fence rail cross a chunk's corner column. Default on. |
 | `TERRANE_INPUT` | `script_input.rs`, `app/script.rs` | Scripted input: a path to a script of timed keys, mouse, scroll, look, shots and checks, replayed in the app with the window hidden. See `docs/workflow/scripted-input.md`. Cannot be combined with `TERRANE_CAPTURE`. |
+| `TERRANE_PLAY_WORLDS` | `orvale_game/src/menu/title.rs` | Scripted runs: Play on the title goes to the world list. Unset, a scripted Play starts the last world straight away, as before the list existed. |
+| `ORVALE_DEMO_WORLDS` | `orvale_game/src/menu/worlds.rs` | Fills an empty saves folder with four demo worlds the first time the list opens, so a capture can show it (`preset:worlds`, `preset:new_world`). |
 | `TERRANE_INPUT_OUT` | `app/mod.rs` | Folder for a scripted-input run's PNGs and `report.txt`. Default `captures/input`. |
 | `TERRANE_CAPTURE_SIZE` | `capture.rs`, `app/mod.rs` | Picture size for a capture, `WIDTHxHEIGHT` (for example `1440x900`). Default 1280x720. |
 | `TERRANE_CAPTURE_VSYNC` | `app/mod.rs` | Capture runs with vsync off so frame times show the work. Set this to keep vsync on. |
