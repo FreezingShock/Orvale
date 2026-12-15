@@ -95,6 +95,7 @@ pub mod sound;
 pub mod sprites;
 pub mod stairs;
 pub use orvale_shell::start_error;
+pub mod race;
 pub mod stats;
 pub mod sword_ability;
 pub mod talisman_forge;
@@ -109,8 +110,8 @@ pub mod leaf_types;
 pub mod variants;
 pub use orvale_shell::version;
 pub mod village;
-pub mod village_layout;
 pub mod village_farm;
+pub mod village_layout;
 pub mod waypoint;
 
 /// The world border: the world ends this many blocks from spawn (the origin) on x and on z. The square is
