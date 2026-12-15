@@ -211,6 +211,9 @@ impl PlantContent for GroundPlants {
         if let Some(sign) = crate::signs::prop(block, x, y, z) {
             return Some(sign);
         }
+        if let Some(gate) = crate::fence_gates::prop(block, x, y, z) {
+            return Some(gate);
+        }
         if let Some(trap) = crate::trapdoors::prop(block, x, y, z) {
             return Some(trap);
         }

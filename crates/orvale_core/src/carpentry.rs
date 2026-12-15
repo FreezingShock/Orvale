@@ -424,7 +424,7 @@ pub fn connections(near: &dyn Fn(i32, i32, i32) -> BlockId) -> u8 {
     let mut mask = 0u8;
     for (n, &([dx, dz], _)) in RAILS.iter().enumerate() {
         let b = near(dx, 0, dz);
-        if is_fence(b) || is_joinable_cube(b) {
+        if is_fence(b) || is_joinable_cube(b) || crate::fence_gates::joins(b, dx != 0) {
             mask |= 1 << n;
         }
     }
@@ -460,13 +460,13 @@ pub fn rail_props(
 }
 
 /// The wood palette of a fence: the plank's base, its grain and its seam colour.
-fn palette(i: usize) -> [Rgb; 3] {
+pub(crate) fn palette(i: usize) -> [Rgb; 3] {
     let plank = blocks::REGISTRY.id_of(joiner(i).0).expect("plank block");
     let a = crate::block_art::art(plank);
     [a.base, a.accent2, a.accent]
 }
 
-fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+pub(crate) fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     std::array::from_fn(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t).round() as u8)
 }
 
@@ -531,10 +531,10 @@ fn post(pal: [Rgb; 3]) -> Vec<Voxel> {
 }
 
 /// The two heights of a rail, as the y rows each takes (two voxels thick).
-const RAIL_ROWS: [[i32; 2]; 2] = [[11, 12], [5, 6]];
+pub(crate) const RAIL_ROWS: [[i32; 2]; 2] = [[11, 12], [5, 6]];
 
 /// The colour of a rail voxel, `k` along its length from the post: seams every fourth voxel, grain between.
-fn rail_colour(pal: [Rgb; 3], k: i32, row: usize) -> Rgb {
+pub(crate) fn rail_colour(pal: [Rgb; 3], k: i32, row: usize) -> Rgb {
     let [base, grain, seam] = pal;
     if k % 4 == 3 {
         seam
@@ -916,6 +916,15 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         out.push((at(k, 1, 3 + k), wall("polished_granite")));
     }
     out.push((at(5, 1, 3), wall("polished_andesite")));
+    // Fence gates (`fence_gates`): shut and open ones in the oak run, one in the birch ring's gap, a sideways one in the
+    // corner run, a spruce gate in the cobble wall and an open dark-oak gate in the polished diorite wall.
+    let gate = |w: usize, s: usize| crate::fence_gates::gate_id(w, s);
+    out.push((at(-6, 1, -8), gate(0, 0)));
+    out.push((at(-4, 1, -8), gate(0, 4)));
+    out.push((at(2, 1, -8), gate(1, 0)));
+    out.push((at(-3, 1, -6), gate(0, 2)));
+    out.push((at(-5, 1, 5), gate(3, 0)));
+    out.push((at(8, 1, 6), gate(2, 5)));
     // A stair: slab, block, slab.
     out.push((at(5, 1, 7), slab("plank", false)));
     out.push((at(6, 1, 7), id("plank")));
@@ -1052,6 +1061,9 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         ),
         look("carpentry_lab_walls", [-1.0, 3.2, 9.0], [-1.0, 1.3, 4.0]),
         look("carpentry_lab_walls_east", [4.0, 3.0, 9.5], [7.5, 1.3, 5.0]),
+        look("carpentry_lab_gates", [-5.0, 2.6, -4.0], [-5.0, 1.3, -8.0]),
+        look("carpentry_lab_gate_ring", [3.5, 2.8, -2.5], [2.5, 1.3, -7.5]),
+        look("carpentry_lab_gate_wall", [-5.0, 2.6, 9.0], [-5.0, 1.3, 5.0]),
         look("carpentry_lab_path", [-11.0, 3.0, 5.0], [-5.0, 1.0, 7.5]),
         look("carpentry_lab_step", [3.5, 2.8, 10.0], [5.5, 1.5, 7.0]),
     ]

@@ -1396,6 +1396,8 @@ const DOOR_REACH: f32 = 1.6;
 const GIVE_UP: u8 = 4;
 const SHUN_TIME: f32 = 90.0;
 const DOOR_PAST: f32 = 1.7;
+/// The `opened` shape a fence gate is remembered by (a door's shapes are 0 to 7).
+const GATE: usize = 255;
 
 /// Opens a door that lies across the next steps of the path, and shuts the ones left behind (only if nobody changed
 /// them since). A door "lies across" the way when its slab's edge faces along the step: a swing turns it side-on.
@@ -1418,6 +1420,15 @@ fn doors(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
                     }
                 }
             }
+            // A shut fence gate across the way: the leaf turns open, to be shut again behind (shape 255 marks a gate).
+            if flat(cell_centre(*c), feet) < DOOR_REACH && !v.opened.iter().any(|(o, _)| o == c) {
+                if let Some((state, z_axis)) = w.gate(c[0], c[1], c[2]) {
+                    if state < 4 && ((z_axis && step[0] != 0) || (!z_axis && step[1] != 0)) {
+                        v.opened.push((*c, GATE));
+                        events.push(Event::Door { cell: *c });
+                    }
+                }
+            }
             prev = *c;
         }
     }
@@ -1429,6 +1440,12 @@ fn doors(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
         let d = flat(cell_centre(*c), feet);
         if d < DOOR_PAST || ahead.contains(c) {
             return d < 12.0;
+        }
+        if *shape == GATE {
+            if w.gate(c[0], c[1], c[2]).is_some_and(|(state, _)| state >= 4) {
+                events.push(Event::Door { cell: *c });
+            }
+            return false;
         }
         if w.door(c[0], c[1], c[2]).map(|d| d.index()) == Some(*shape) {
             events.push(Event::Door { cell: *c });
