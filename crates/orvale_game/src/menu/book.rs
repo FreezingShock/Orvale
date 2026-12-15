@@ -540,6 +540,9 @@ struct Tip {
     bar: Option<(String, u64, u64)>,
     /// A milestone's rewards: attribute rows with the stat's icon.
     rewards: Vec<orvale_core::hub::SlotReward>,
+    /// A second tag pill beside the tag, and icon rows (glyph, name, value) under the lines.
+    tag2: Option<String>,
+    counts: Vec<(&'static str, String, String)>,
 }
 
 /// `p` with `beat`'s fade applied: everything painted through it fades by `beat.alpha`.
@@ -1063,6 +1066,8 @@ fn hearth_ring(
 
 fn tile_tip(t: Tile, profile: &Profile) -> Tip {
     Tip {
+        tag2: None,
+        counts: Vec::new(),
         sprite: t.key(),
         name: t.name().into(),
         tag: hub::badge(t, profile),
@@ -1086,6 +1091,8 @@ fn collection_rarity(s: &Slot) -> Option<orvale_core::gameplay::rarity::Rarity> 
 
 fn slot_tip(s: &Slot) -> Tip {
     Tip {
+        tag2: s.tag2.clone(),
+        counts: s.counts.clone(),
         sprite: s.sprite,
         name: s.name.clone(),
         tag: if let Some(r) = collection_rarity(s) {
@@ -1572,6 +1579,8 @@ fn main_view(
                 let tip = match e {
                     Entry::Tile(t) => tile_tip(t, profile),
                     Entry::Options => Tip {
+        tag2: None,
+        counts: Vec::new(),
                         sprite: "options",
                         name: "Options".into(),
                         tag: "Settings".into(),
@@ -1584,6 +1593,8 @@ fn main_view(
                         rewards: Vec::new(),
                     },
                     Entry::Resume => Tip {
+        tag2: None,
+        counts: Vec::new(),
                         sprite: "resume",
                         name: "Resume".into(),
                         tag: "Close".into(),
@@ -1676,6 +1687,8 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
 fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
     let lines = hub::category_page(tile, cat, profile).chips;
     let tip = Tip {
+        tag2: None,
+        counts: Vec::new(),
         sprite: cat.sprite(),
         name: cat.name().into(),
         tag: String::new(),
@@ -1718,6 +1731,8 @@ fn material_spec(key: &'static str) -> PageSpec {
     let cat = orvale_core::hub::collections::cat_of(key).unwrap_or(Cat::Mining);
     let name = orvale_core::gameplay::collection::ladder_for(key).map_or(key, |(n, _)| n);
     let tip = Tip {
+        tag2: None,
+        counts: Vec::new(),
         sprite: cat.sprite(),
         name: name.into(),
         tag: String::new(),
@@ -1750,6 +1765,8 @@ fn material_spec(key: &'static str) -> PageSpec {
 /// A header tooltip for a Bestiary page: its glyph, name and line.
 fn beast_tip(sprite: &'static str, name: &str, blurb: &str) -> Tip {
     Tip {
+        tag2: None,
+        counts: Vec::new(),
         sprite,
         name: name.into(),
         tag: String::new(),
@@ -2348,6 +2365,8 @@ fn track_view(
                 rect,
                 idx,
                 Tip {
+        tag2: None,
+        counts: Vec::new(),
                     sprite: key,
                     name: format!("{} {}", skill.name(), l.level),
                     tag: match l.state {
@@ -2694,6 +2713,11 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + blurb.size().y
         + 10.0
         + rows * 26.0
+        + if t.counts.is_empty() {
+            0.0
+        } else {
+            4.0 + 22.0 * t.counts.len() as f32
+        }
         + rewards_height(&t.rewards)
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
             crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint))
@@ -2815,9 +2839,22 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     let pill_w = terrane_app::menu::tooltip::pill_width(&p, &tag, false);
     let pill_rect =
         Rect::from_min_size(Pos2::new(x0 + s + 4.0, cy + 24.0), Vec2::new(pill_w, 17.0));
-    let ink = terrane_app::menu::tooltip::mix(acc, [255, 255, 255], 0.9);
-    let dark = terrane_app::menu::tooltip::mix(acc, [0, 0, 0], 0.6);
-    terrane_app::menu::tooltip::pill(&p, pill_rect, &tag, acc, ink, dark);
+    // With a second pill (a creature's family) the tier wears the title's colour and the family the accent.
+    let tier_c = if t.tag2.is_some() { title_rgb } else { acc };
+    let ink = terrane_app::menu::tooltip::mix(tier_c, [255, 255, 255], 0.9);
+    let dark = terrane_app::menu::tooltip::mix(tier_c, [0, 0, 0], 0.6);
+    terrane_app::menu::tooltip::pill(&p, pill_rect, &tag, tier_c, ink, dark);
+    if let Some(t2) = &t.tag2 {
+        let t2 = t2.to_uppercase();
+        let w2 = terrane_app::menu::tooltip::pill_width(&p, &t2, false);
+        let r2 = Rect::from_min_size(
+            Pos2::new(pill_rect.right() + 6.0, cy + 24.0),
+            Vec2::new(w2, 17.0),
+        );
+        let ink2 = terrane_app::menu::tooltip::mix(acc, [255, 255, 255], 0.9);
+        let dark2 = terrane_app::menu::tooltip::mix(acc, [0, 0, 0], 0.6);
+        terrane_app::menu::tooltip::pill(&p, r2, &t2, acc, ink2, dark2);
+    }
     cy += FRAME + 8.0;
     terrane_app::menu::tooltip::rule(&p, x0, cy, theme::ORNAMENT_RULE_W, col(theme::EMBER, a));
     cy += 12.0;
@@ -2884,6 +2921,31 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             );
         }
         cy += 26.0;
+    }
+    if !t.counts.is_empty() {
+        let right = full.right() - 22.0;
+        p.line_segment(
+            [Pos2::new(x0, cy), Pos2::new(right, cy)],
+            Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
+        );
+        cy += 4.0;
+        for (code, name, value) in &t.counts {
+            use orvale_core::chat_palette::Chat;
+            let c = if *code == "E026" { Chat::Red } else { Chat::Gray }.rgb();
+            let rgb = Color32::from_rgb(c[0], c[1], c[2]);
+            terrane_app::menu::tooltip::stat_row(
+                &p,
+                x0,
+                cy,
+                orvale_core::glyphs::glyph(code),
+                x0 + 22.0,
+                name,
+                rgb,
+                &[(value.clone(), rgb)],
+                right,
+            );
+            cy += 22.0;
+        }
     }
     if !t.rewards.is_empty() {
         use orvale_core::hub::SlotReward;

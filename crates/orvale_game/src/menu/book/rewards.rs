@@ -68,6 +68,8 @@ pub fn view(
             h.icon,
             HEAD_ICON,
             Tip {
+            tag2: None,
+            counts: Vec::new(),
                 sprite: v.sprite,
                 name: v.title.clone(),
                 tag: v.status.label().into(),
@@ -285,6 +287,8 @@ fn reward_list(
                         line,
                         RECIPE_TIP + i,
                         Tip {
+            tag2: None,
+            counts: Vec::new(),
                             sprite: "recipes",
                             name: name.clone(),
                             tag: "Recipe".into(),

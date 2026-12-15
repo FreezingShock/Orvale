@@ -59,6 +59,8 @@ fn day_tip(day: &Day) -> Tip {
         lines.push(("Events".into(), "None".into()));
     }
     Tip {
+            tag2: None,
+            counts: Vec::new(),
         sprite: day
             .events
             .first()
@@ -259,6 +261,8 @@ fn ribbon(ui: &Ui, book: &Book, r: Rect, shown: u32, b: Beat, tips: &mut Tips) {
                 seg,
                 SEASON_TIP + s as usize,
                 Tip {
+            tag2: None,
+            counts: Vec::new(),
                     sprite: Kind::Festival.sprite(s),
                     name: seasons::NAMES[s as usize].into(),
                     tag: starts.clone(),
@@ -542,6 +546,8 @@ fn day_card(ui: &Ui, book: &Book, day: &Day, card: Rect, b: Beat, nav: &mut Nav,
                 link,
                 QUEST_TIP,
                 Tip {
+            tag2: None,
+            counts: Vec::new(),
                     sprite: "quests",
                     name: qst.name.into(),
                     tag: "Festival quest".into(),

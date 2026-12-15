@@ -162,9 +162,9 @@ pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
     };
     // The plain name: it is the label under the slot, and the tier is the tag line and the badge.
     let mut s = Slot::new(e.sprite, name, tag, e.blurb)
-        .line("Family", e.family.name())
-        .line("Kills", count(kills))
-        .line("Deaths", count(bs.deaths(kind)))
+        .tag2(e.family.name())
+        .count("E026", "Kills", count(kills))
+        .count("E081", "Deaths", count(bs.deaths(kind)))
         .locked_if(!met)
         .lit(tier == MAX_TIER)
         .hint("Click to view!");
@@ -179,7 +179,7 @@ pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
     }
     if let Some(need) = kills_for(tier + 1) {
         let next = roman(u32::from(tier) + 1);
-        s = s.progress(format!("Tier {next}"), u64::from(kills), u64::from(need));
+        s = s.progress(format!("Progress to Tier {next}"), u64::from(kills), u64::from(need));
     } else {
         s.rewards
             .push(SlotReward::Line("&6Every tier reached.".into()));
@@ -473,7 +473,7 @@ mod tests {
         assert_eq!((z.name.as_str(), z.tag.as_str()), ("Zombie", "Tier IV"));
         assert_eq!(z.badge, Some(4));
         assert!(!z.locked);
-        assert_eq!(z.progress, Some(("Tier V".into(), 61, 100)));
+        assert_eq!(z.progress, Some(("Progress to Tier V".into(), 61, 100)));
         assert!(z
             .rewards
             .contains(&SlotReward::Head("Tier IV Rewards".into())));

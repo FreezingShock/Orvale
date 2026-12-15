@@ -591,6 +591,8 @@ pub fn item(
             h.icon,
             HEAD_ICON,
             Tip {
+            tag2: None,
+            counts: Vec::new(),
                 sprite: "recipes",
                 name: "Recipes".into(),
                 tag: String::new(),
@@ -787,6 +789,8 @@ fn left_column(
             star_rect,
             STAR_TIP,
             Tip {
+            tag2: None,
+            counts: Vec::new(),
                 sprite: "star",
                 name: if on_list { "Starred" } else { "Star this item" }.into(),
                 tag: String::new(),
