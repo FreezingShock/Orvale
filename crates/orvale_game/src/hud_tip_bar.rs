@@ -360,7 +360,17 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
     y = draw_bar(p, at.x, width, y, bar.label, bar.have, bar.need, rgb, k);
     if let Some((label, have, need)) = bar.second {
         y += SECOND_PAD;
-        y = draw_bar(p, at.x, width, y, Some(label), have, need, bar.second_rgb.unwrap_or(rgb), k);
+        y = draw_bar(
+            p,
+            at.x,
+            width,
+            y,
+            Some(label),
+            have,
+            need,
+            bar.second_rgb.unwrap_or(rgb),
+            k,
+        );
     }
     if let Some(text) = bar.footer {
         divider(p, pos2(at.x, y + BAR_GAP), width, rgb);
@@ -420,8 +430,14 @@ pub fn heading_divider(
         for i in 0..steps {
             let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
             p.line_segment(
-                [pos2(mid + side * (gap + reach * t0), y), pos2(mid + side * (gap + reach * t1), y)],
-                Stroke::new(1.0_f32, colour(rule).gamma_multiply(alpha * (1.0 - t0).powf(1.3))),
+                [
+                    pos2(mid + side * (gap + reach * t0), y),
+                    pos2(mid + side * (gap + reach * t1), y),
+                ],
+                Stroke::new(
+                    1.0_f32,
+                    colour(rule).gamma_multiply(alpha * (1.0 - t0).powf(1.3)),
+                ),
             );
         }
     }
@@ -433,5 +449,9 @@ pub fn heading_divider(
             p.line_segment([pos2(bx, y + dy), pos2(bx - side * 3.0, y + dy)], ink);
         }
     }
-    p.galley(pos2(mid - tw / 2.0, y - th / 2.0 - 0.5), galley, Color32::WHITE);
+    p.galley(
+        pos2(mid - tw / 2.0, y - th / 2.0 - 0.5),
+        galley,
+        Color32::WHITE,
+    );
 }

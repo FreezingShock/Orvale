@@ -592,7 +592,13 @@ pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
             if text.is_empty() {
                 continue;
             }
-            painter.text(at + Vec2::new(1.0, 1.0), Align2::CENTER_BOTTOM, text, font.clone(), rgba(SHADE, a * 0.85));
+            painter.text(
+                at + Vec2::new(1.0, 1.0),
+                Align2::CENTER_BOTTOM,
+                text,
+                font.clone(),
+                rgba(SHADE, a * 0.85),
+            );
             painter.text(at, Align2::CENTER_BOTTOM, text, font, rgba(col, a));
         }
         let Some((words, u)) = &b.speech else {
@@ -618,13 +624,25 @@ pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
         let card = egui::Rect::from_min_size(Pos2::new(p.x - size.x / 2.0, bottom - size.y), size);
         let cut = 4.0 * k;
         painter.add(Shape::convex_polygon(
-            chamfer(card.min + Vec2::splat(2.0), card.max + Vec2::splat(2.0), cut),
+            chamfer(
+                card.min + Vec2::splat(2.0),
+                card.max + Vec2::splat(2.0),
+                cut,
+            ),
             rgba(SHADE, fade * 0.45),
             Stroke::NONE,
         ));
-        painter.add(Shape::convex_polygon(chamfer(card.min, card.max, cut), rgba(GOLD, fade), Stroke::NONE));
         painter.add(Shape::convex_polygon(
-            chamfer(card.min + Vec2::splat(1.5), card.max - Vec2::splat(1.5), (cut - 1.0).max(1.0)),
+            chamfer(card.min, card.max, cut),
+            rgba(GOLD, fade),
+            Stroke::NONE,
+        ));
+        painter.add(Shape::convex_polygon(
+            chamfer(
+                card.min + Vec2::splat(1.5),
+                card.max - Vec2::splat(1.5),
+                (cut - 1.0).max(1.0),
+            ),
             rgba(PAPER, fade),
             Stroke::NONE,
         ));

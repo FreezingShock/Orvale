@@ -65,7 +65,9 @@ fn a_lantern_never_replaces_a_wall_or_a_log() {
                 );
                 if !wood
                     && state.is_some_and(|id| {
-                        orvale_core::stairs::stair_of(id).is_none()
+                        // Field ground takes over the plain dirt or water under it on purpose (`village_farm`).
+                        !(orvale_core::farming::is_tilled(id) || orvale_core::farming::water(id))
+                            && orvale_core::stairs::stair_of(id).is_none()
                             && orvale_core::carpentry::slab_of(id).is_none()
                     })
                 {
