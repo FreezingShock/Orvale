@@ -93,6 +93,7 @@ fn tip(
             tag2: None,
             counts: Vec::new(),
             bar2: None,
+            bar_rgb: None,
         sprite,
         name: name.into(),
         tag,
