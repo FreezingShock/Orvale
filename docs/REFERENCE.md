@@ -99,7 +99,8 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_WATER_RAMP` | `terrane_app/src/water.rs` | `off` drops the water ramps (`Mesh::water_ramps`): a river two blocks over the sea shows its old wall again. For A/B shots. |
 | `TERRANE_WATER_FX` | `terrane_app/src/water_fx.rs` | `off` drops the water particles: spray and mist at falls, splashes, bubbles. |
 | `TERRANE_AMBIENT` | `orvale_core/src/ambient_life.rs` | `off`, or a share 0 to 1: fireflies, sun motes, butterflies. Default 1. (Birds and sky leaves were removed 15 Dec.) |
-| `TERRANE_LEAF_FALL` | `orvale_core/src/leaf_fall.rs`, `app/character.rs` | `off` stops leaves dropping from dense canopy blocks near the player. Default on. Capture preset `leaf_fall`. |
+| `TERRANE_LEAF_FALL` | `orvale_core/src/leaf_fall.rs`, `app/character.rs` | `off` stops leaves dropping from dense canopy blocks near the player. Default on. Each flake is a code-made pixel silhouette (cherry blossom, maple leaf, leaf) of tiny cubes. Capture preset `leaf_fall`. |
+| `TERRANE_LEAF_FALL_DEMO` | `app/character.rs` | Capture runs only: sets six demo flakes just in front of the camera once, to look at the silhouettes. |
 | `TERRANE_AMBIENT_RANGE` | `terrane_app/src/app/character.rs` | 0.2 to 1: scales the ring the ambient life spawns in (captures use 0.45 to bring it near the camera). |
 | `TERRANE_AMBIENT_LOG` | `terrane_app/src/app/character.rs` | Set: prints the ambient life counts every frame to stderr. |
 | `TERRANE_WIND` | `terrane_app/src/wind.rs` | `off` turns off the wind gusts, plant bending round bodies and leaf rattle (plants keep their old fixed sway). `TERRANE_TOUCH=off` turns off only the bending and the rattle. Capture suffixes: `+wind=<0..1.5>`, `+wt=<clock>`, `+push=x_y_z`, `+pushaim` (a body where the picture's middle meets the ground), `+rattle=x_y_z`. |

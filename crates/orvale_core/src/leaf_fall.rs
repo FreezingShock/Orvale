@@ -1,19 +1,24 @@
-//! Leaves that drop from the trees themselves. A canopy block in a dense cluster has a small chance to let one go: a flake the colour of that block and shaped for its species (a cherry petal, a maple leaf,
-//! a plain leaf). Nothing falls from the empty sky any more: a leaf only ever leaves a tree.
+//! Leaves that drop from the trees themselves. A canopy block in a dense cluster has a small chance to let one go: a
+//! flake the colour of that block and shaped for its species, a pixel-art silhouette (a four-petal cherry blossom, a
+//! pointed maple leaf, a plain leaf) that tumbles, flutters and turns edge-on as it drifts down on the wind. Nothing
+//! falls from the empty sky: a leaf only ever leaves a tree.
 //!
-//! `sample` is pure: it asks the world through a closure, a few lookups a call, and says where drops start. The app
-//! (`terrane_app`, the worker's `Listen` command) runs it about twice a second, and `flake` turns a drop into the
-//! particle it becomes (`terrane_core::particles`, drifting with the one wind field).
+//! The art is code-generated: a flake is a small mask of pixels (`MASK_*`), posed in the world each frame by
+//! [`Flake::pixels`] and drawn as tiny cubes through `terrane_core::particles` (the one particle system; no sprite
+//! texture). `sample` is pure: it asks the world through a closure, a few lookups a call, and says where drops start.
+//! The app (`terrane_app`, the worker's `Cmd::Fall`) runs it four times a second.
 
 use terrane_core::block::BlockId;
 use terrane_core::particles::{hash, Curve, Particle};
 
-/// The shape a flake is drawn as. Only cubes and streaks exist in the particle renderer, so the shapes are
-/// approximated by size, colour fade and fall speed (a petal is smaller and lighter, a maple leaf bigger and slower).
+/// The shape a flake is drawn as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Species {
+    /// A four-petal cherry blossom: pink petals with a pale centre.
     Cherry,
+    /// A pointed maple leaf with a short stem.
     Maple,
+    /// A plain leaf, in the block's own colour.
     Leaf,
 }
 
@@ -29,6 +34,8 @@ pub struct Drop {
 pub const TRIES: u32 = 24;
 /// Most drops one call may return.
 pub const MAX_DROPS: usize = 2;
+/// Most flakes in the air at once; a new drop past this waits for an old one to land.
+pub const MAX_FLAKES: usize = 16;
 /// Chance that a dense canopy cell drops a flake when it is tried.
 pub const CHANCE: f32 = 0.06;
 /// Leaf neighbours (of 26) a cell needs to count as a dense cluster rather than the rim of a crown. A flake from
@@ -37,6 +44,17 @@ pub const DENSE: u32 = 14;
 /// The ring a candidate is picked in, in blocks from the eye: nearest and furthest.
 const NEAR: f32 = 2.0;
 const FAR: f32 = 10.0;
+
+// The flake masks. Each character is one pixel: '.' empty, 'p' petal, 'c' centre (cherry); 'm' leaf, 's' stem (maple);
+// 'l' leaf (plain). Rows top to bottom.
+const MASK_CHERRY: [&str; 4] = [".pp.", "pccp", "pccp", ".pp."];
+const MASK_MAPLE: [&str; 5] = ["..m..", ".mmm.", "mmmmm", ".mmm.", "..s.."];
+const MASK_LEAF: [&str; 4] = [".ll.", "llll", "llll", ".ll."];
+
+/// Pixel size in blocks: a flake reads at about a third to a half block near the camera.
+const PX_CHERRY: f32 = 0.09;
+const PX_MAPLE: f32 = 0.09;
+const PX_LEAF: f32 = 0.1;
 
 /// The species of a tree's canopy block, or `None` when the block is not canopy. Leaf litter, carpets and moss are
 /// on the ground, not in a tree, so they never drop.
@@ -105,30 +123,113 @@ pub fn sample(
     }
 }
 
-/// The particle a drop becomes: small, slow, drifting on `wind` (blocks per second, x and z) with a little
-/// flutter of its own. `spin` picks the flutter, so two flakes from one tree do not fall in step.
-pub fn flake(d: &Drop, wind: [f32; 2], spin: u32) -> Particle {
-    let f = |k: u32| hash(spin, k, 7) * 2.0 - 1.0;
-    let (size, life, fall) = match d.species {
-        Species::Cherry => (0.07, 5.0, 0.55),
-        Species::Maple => (0.11, 6.5, 0.8),
-        Species::Leaf => (0.09, 5.5, 0.7),
-    };
-    let vel = [
-        wind[0] * 0.8 + f(1) * 0.25,
-        -fall,
-        wind[1] * 0.8 + f(2) * 0.25,
-    ];
-    let mut p = Particle::new(d.pos, vel, life, size, d.rgb)
-        .gravity(0.9)
-        .drag(1.2)
-        .curve(Curve::Hold)
-        .opacity(0.95);
-    // A cherry petal pales as it goes; a maple leaf keeps its red.
-    if d.species == Species::Cherry {
-        p = p.fade_to([255, 226, 236]);
+/// A flake in the air: where it is, how it moves, and how it turns. Its look comes from its species mask.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flake {
+    pub pos: [f32; 3],
+    pub species: Species,
+    pub rgb: [u8; 3],
+    /// Seconds lived, and the seconds it will live.
+    pub age: f32,
+    pub life: f32,
+    /// Start angle of the tumble and of the flutter, radians.
+    phase: f32,
+    /// Tumble speed about the vertical axis, radians per second (either way round).
+    spin: f32,
+    /// Sideways sway amplitude, blocks per second.
+    sway: f32,
+}
+
+impl Flake {
+    /// The flake a drop starts as. `seed` picks its phase, tumble and life, so two flakes from one tree differ.
+    pub fn from_drop(d: &Drop, seed: u32) -> Flake {
+        let r = |k: u32| hash(seed, k, 9);
+        let sway = match d.species {
+            Species::Cherry => 0.22,
+            Species::Maple => 0.3,
+            Species::Leaf => 0.35,
+        };
+        Flake {
+            pos: d.pos,
+            species: d.species,
+            rgb: d.rgb,
+            age: 0.0,
+            life: 5.0 + 2.0 * r(1),
+            phase: r(2) * std::f32::consts::TAU,
+            spin: (r(3) * 2.0 - 1.0) * 2.4,
+            sway,
+        }
     }
-    p
+
+    /// Blocks per second the flake sinks in still air: a petal floats, a maple leaf drops faster.
+    fn fall(&self) -> f32 {
+        match self.species {
+            Species::Cherry => 0.45,
+            Species::Maple => 0.8,
+            Species::Leaf => 0.7,
+        }
+    }
+
+    /// Moves the flake on by `dt` seconds on `wind` (blocks per second, x and z).
+    pub fn step(&mut self, dt: f32, wind: [f32; 2]) {
+        self.age += dt;
+        let sway = self.sway * (self.age * 1.3 + self.phase).sin();
+        self.pos[0] += (wind[0] * 0.8 + sway) * dt;
+        self.pos[1] -= self.fall() * dt;
+        self.pos[2] += (wind[1] * 0.8 + sway * 0.5) * dt;
+    }
+
+    /// Whether it has lived its life.
+    pub fn done(&self) -> bool {
+        self.age >= self.life
+    }
+
+    /// Its pixels this frame: one small cube each, posed by the tumble (about the vertical) and the flutter (tilting
+    /// the flake toward and away from the viewer). They fade over its last second.
+    pub fn pixels(&self, out: &mut Vec<Particle>) {
+        let (mask, px): (&[&str], f32) = match self.species {
+            Species::Cherry => (&MASK_CHERRY, PX_CHERRY),
+            Species::Maple => (&MASK_MAPLE, PX_MAPLE),
+            Species::Leaf => (&MASK_LEAF, PX_LEAF),
+        };
+        let a = self.phase + self.spin * self.age;
+        let t = 0.9 * (self.age * 1.9 + self.phase).sin();
+        let right = [a.cos(), 0.0, -a.sin()];
+        let up = [a.sin() * t.sin(), t.cos(), a.cos() * t.sin()];
+        let alpha = (self.life - self.age).clamp(0.0, 1.0);
+        let rows = mask.len() as f32;
+        let cols = mask[0].len() as f32;
+        for (r, row) in mask.iter().enumerate() {
+            for (c, ch) in row.bytes().enumerate() {
+                if ch == b'.' {
+                    continue;
+                }
+                let u = c as f32 - (cols - 1.0) / 2.0;
+                let v = (rows - 1.0) / 2.0 - r as f32;
+                let p = [0, 1, 2].map(|k| self.pos[k] + (right[k] * u + up[k] * v) * px);
+                let rgb = self.colour(ch, (r + c) % 2 == 0);
+                out.push(
+                    Particle::new(p, [0.0; 3], 1.0, px, rgb)
+                        .curve(Curve::Hold)
+                        .opacity(alpha),
+                );
+            }
+        }
+    }
+
+    /// The colour of one mask character. `light` picks the lighter of two shades, so a flake reads as a leaf, not a
+    /// flat sticker.
+    fn colour(&self, ch: u8, light: bool) -> [u8; 3] {
+        let k = if light { 1.08 } else { 0.9 };
+        let shade = |c: [u8; 3], k: f32| c.map(|v| (v as f32 * k).min(255.0) as u8);
+        match (self.species, ch) {
+            (Species::Cherry, b'c') => [250, 226, 128],
+            (Species::Cherry, _) => shade([252, 176, 200], k),
+            (Species::Maple, b's') => [96, 62, 40],
+            (Species::Maple, _) => shade([210, 72, 54], k),
+            (Species::Leaf, _) => shade(self.rgb, k),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +240,14 @@ mod tests {
     /// A solid block of canopy `id` (no ground under it), with the air below the bottom layer.
     fn canopy(id: BlockId) -> impl FnMut(i32, i32, i32) -> BlockId {
         move |_, y, _| if y >= 60 { id } else { AIR }
+    }
+
+    fn drop_of(species: Species) -> Drop {
+        Drop {
+            pos: [0.0, 60.0, 0.0],
+            rgb: [200, 90, 60],
+            species,
+        }
     }
 
     #[test]
@@ -181,10 +290,8 @@ mod tests {
     fn open_air_and_thin_canopy_drop_nothing() {
         let leaf = crate::blocks::REGISTRY.id_of("leaf").expect("leaf");
         let mut out = Vec::new();
-        // Empty world: no candidate is canopy.
         sample(|_, _, _| AIR, [0.5, 62.0, 0.5], 3, &mut out);
         assert!(out.is_empty());
-        // Single leaves with nothing round them: never dense.
         sample(
             |x, y, z| if (x + y + z).rem_euclid(9) == 0 { leaf } else { AIR },
             [0.5, 62.0, 0.5],
@@ -195,21 +302,49 @@ mod tests {
     }
 
     #[test]
-    fn a_cherry_flake_is_smaller_than_a_maple_one_and_drifts_with_the_wind() {
-        let d = |species| Drop {
-            pos: [0.0, 60.0, 0.0],
-            rgb: [255, 0, 0],
-            species,
+    fn each_species_has_its_silhouette() {
+        // Pixel counts are the masks' filled cells: the blossom 12, the maple leaf and stem 13, the plain leaf 12.
+        let count = |s: Species| {
+            let f = Flake::from_drop(&drop_of(s), 1);
+            let mut px = Vec::new();
+            f.pixels(&mut px);
+            px.len()
         };
-        let c = flake(&d(Species::Cherry), [2.0, 0.0], 5);
-        let m = flake(&d(Species::Maple), [2.0, 0.0], 5);
-        assert!(c.size < m.size);
-        assert!(c.vel[0] > 0.0, "the wind carries it");
-        assert!(c.vel[1] < 0.0, "it falls");
+        assert_eq!(count(Species::Cherry), 12);
+        assert_eq!(count(Species::Maple), 13);
+        assert_eq!(count(Species::Leaf), 12);
     }
 
-    /// `cargo test --release -p orvale_core --lib -- --ignored leaf_fall_bench --nocapture`. The cost of one `sample`
-    /// call with a canopy all round (the worst case: every candidate is leaves), not counting the world's own lookups.
+    #[test]
+    fn a_flake_falls_drifts_and_fades() {
+        let mut f = Flake::from_drop(&drop_of(Species::Maple), 4);
+        let y0 = f.pos[1];
+        f.step(0.5, [2.0, 0.0]);
+        assert!(f.pos[1] < y0, "it falls");
+        assert!(f.pos[0] > 0.0, "the wind carries it");
+        // In its last second its pixels fade.
+        f.age = f.life - 0.25;
+        let mut px = Vec::new();
+        f.pixels(&mut px);
+        assert!(px.iter().all(|p| p.opacity <= 0.3));
+        assert!(!f.done());
+        f.age = f.life;
+        assert!(f.done());
+    }
+
+    #[test]
+    fn a_flake_tumbles_so_its_pixels_move() {
+        let mut f = Flake::from_drop(&drop_of(Species::Leaf), 7);
+        let mut a = Vec::new();
+        f.pixels(&mut a);
+        f.age += 0.6;
+        let mut b = Vec::new();
+        f.pixels(&mut b);
+        assert_ne!(a[0].pos, b[0].pos, "the pose changes with time");
+    }
+
+    /// `cargo test --release -p orvale_core --lib -- --ignored leaf_fall_bench --nocapture`. The cost of `sample` with
+    /// a canopy all round, and of posing a full set of flakes for one frame.
     #[test]
     #[ignore]
     fn leaf_fall_bench() {
@@ -230,11 +365,26 @@ mod tests {
             sample(&mut get, [0.5, 62.0, 0.5], tick, &mut out);
             drops += out.len();
         }
-        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        let sample_ms = t.elapsed().as_secs_f64() * 1000.0;
+        let flakes: Vec<Flake> = (0..MAX_FLAKES as u32)
+            .map(|i| Flake::from_drop(&drop_of(Species::Cherry), i))
+            .collect();
+        let t = std::time::Instant::now();
+        let mut px = Vec::new();
+        for _ in 0..calls {
+            px.clear();
+            for f in &flakes {
+                f.pixels(&mut px);
+            }
+        }
+        let pose_ms = t.elapsed().as_secs_f64() * 1000.0;
         println!(
-            "leaf_fall_bench: {:.4} ms per sample call (worst case), {:.2} drops per call",
-            ms / calls as f64,
-            drops as f64 / calls as f64
+            "leaf_fall_bench: sample {:.4} ms per call (worst case, {:.2} drops per call); pose {} flakes {:.4} ms per frame ({} cubes)",
+            sample_ms / calls as f64,
+            drops as f64 / calls as f64,
+            MAX_FLAKES,
+            pose_ms / calls as f64,
+            px.len()
         );
     }
 }
