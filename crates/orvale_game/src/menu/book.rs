@@ -208,6 +208,9 @@ pub struct Book {
     scroll: std::cell::Cell<usize>,
     scroll_max: std::cell::Cell<usize>,
     scroll_acc: std::cell::Cell<f32>,
+    /// A Collections category's shown page (3 rows of 7 each), and how many pages it has (set as it draws).
+    coll_page: std::cell::Cell<usize>,
+    coll_pages: std::cell::Cell<usize>,
     /// The quest on the Quests page's card, by key (None: the first open one).
     quest: std::cell::Cell<Option<&'static str>>,
     /// The Calendar page's chosen day (days since the world began) and the season it shows (None: today's).
@@ -235,6 +238,8 @@ impl Default for Book {
             scroll: Default::default(),
             scroll_max: Default::default(),
             scroll_acc: Default::default(),
+            coll_page: Default::default(),
+            coll_pages: Default::default(),
             quest: Default::default(),
             cal_day: Default::default(),
             cal_season: Default::default(),
@@ -298,6 +303,8 @@ impl Book {
         self.scroll.set(0);
         self.scroll_max.set(0);
         self.scroll_acc.set(0.0);
+        self.coll_page.set(0);
+        self.coll_pages.set(1);
         self.slide.pose(0.0);
         self.slide.go(true);
         self.turned = true;
@@ -501,6 +508,8 @@ struct Nav {
     pack_fill: Option<(&'static str, bool)>,
     /// An emblem was picked on the Emblems page (index into the emblems); applied to the profile after the page is drawn.
     emblem: Option<usize>,
+    /// A page arrow on a paged Collections category: -1 previous, +1 next.
+    step: Option<i8>,
 }
 
 mod calendar;
@@ -1165,6 +1174,8 @@ enum FootSlot {
     Close,
     /// A switch icon that goes to another page; its hover label names that page.
     Switch(BookPage, &'static str),
+    /// An arrow that turns the page of a paged category by this much.
+    Step(i8),
 }
 
 /// The two slots at the foot of a page: Back (an arrow) and Close (an X), centred as a pair.
@@ -1192,6 +1203,7 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
             FootSlot::Switch(_, _) => "Switch",
+            FootSlot::Step(d) => if *d < 0 { "Previous page" } else { "Next page" },
         };
         let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
         let face = raised(
@@ -1220,6 +1232,11 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             p.line_segment([c + Vec2::new(-7.0, -7.0), c + Vec2::new(7.0, 7.0)], stroke);
             p.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(7.0, -7.0)], stroke);
         }
+        if let FootSlot::Step(d) = slot {
+            let k = *d as f32;
+            p.line_segment([c + Vec2::new(-4.0 * k, -8.0), c + Vec2::new(4.0 * k, 0.0)], stroke);
+            p.line_segment([c + Vec2::new(4.0 * k, 0.0), c + Vec2::new(-4.0 * k, 8.0)], stroke);
+        }
         if matches!(slot, FootSlot::Switch(_, _)) {
             // Two arrows, one pointing each way: switch between the two halves.
             p.line_segment(
@@ -1236,6 +1253,7 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
             FootSlot::Switch(_, l) => l,
+            FootSlot::Step(d) => if *d < 0 { "Previous page" } else { "Next page" },
         };
         if on {
             plate::text(
@@ -1252,6 +1270,7 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             match slot {
                 FootSlot::Back(to) | FootSlot::Switch(to, _) => nav.to = Some(*to),
                 FootSlot::Close => nav.act = Some(BookAct::Close),
+                FootSlot::Step(d) => nav.step = Some(*d),
             }
         }
     }
@@ -2213,7 +2232,19 @@ fn page_view(
             1.0,
         );
     }
-    footer(ui, inner, spec.back, nav, cas.at(n + 2));
+    if spec.tile == Tile::Collections && book.coll_pages.get() > 1 {
+        let pg = book.coll_page.get();
+        let mut slots = vec![FootSlot::Back(spec.back), FootSlot::Close];
+        if pg > 0 {
+            slots.push(FootSlot::Step(-1));
+        }
+        if pg + 1 < book.coll_pages.get() {
+            slots.push(FootSlot::Step(1));
+        }
+        footer_slots(ui, inner, &slots, nav, cas.at(n + 2));
+    } else {
+        footer(ui, inner, spec.back, nav, cas.at(n + 2));
+    }
 }
 
 /// A skill's levels: the switcher between levels 1 to 25 and 26 to 50, then the snake of levels, nine to a row, each
@@ -2656,8 +2687,19 @@ impl Book {
                         )
                     }
                     BookPage::Category(t, c) => {
-                        let spec = category_spec(t, c, profile);
-                        let view = hub::category_page(t, c, profile);
+                        let mut spec = category_spec(t, c, profile);
+                        let mut view = hub::category_page(t, c, profile);
+                        if t == Tile::Collections {
+                            // Three rows of seven a page; the arrows by Close turn it.
+                            let per = 7 * 3;
+                            let pages = view.slots.len().div_ceil(per).max(1);
+                            book.coll_pages.set(pages);
+                            let pg = book.coll_page.get().min(pages - 1);
+                            book.coll_page.set(pg);
+                            view.slots = view.slots.into_iter().skip(pg * per).take(per).collect();
+                            spec.rows = Some(rows_of_seven(view.slots.len()));
+                            spec.id = format!("{}_p{pg}", spec.id);
+                        }
                         page_view(
                             ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
                         )
@@ -2689,6 +2731,11 @@ impl Book {
                 hud.craft_open = true;
                 hud.set_book_open(false);
             }
+        }
+        if let Some(d) = nav.step {
+            let top = self.coll_pages.get().max(1) - 1;
+            self.coll_page
+                .set((self.coll_page.get() as i64 + d as i64).clamp(0, top as i64) as usize);
         }
         if let Some(page) = nav.to {
             self.go(page);
