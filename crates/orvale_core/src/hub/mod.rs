@@ -315,6 +315,8 @@ pub enum SlotReward {
     },
     /// Hearth XP as a stat row: its glyph, "Hearth XP", a dotted leader and the amount on the right.
     HearthXpRow(u32),
+    /// Hearth XP that stacks on the tier before: `from` then `to`, with the gain arrow.
+    HearthXpStep { from: u32, to: u32 },
     /// A section heading drawn as a divider with the text in the middle, in green.
     HeadCentre(String),
     /// A recipe it unlocks, by name.

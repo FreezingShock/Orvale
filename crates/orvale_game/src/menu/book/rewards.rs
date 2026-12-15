@@ -275,6 +275,17 @@ fn reward_list(
                     r.right(),
                 );
             }
+            Row::HearthXpStep { from, to } => {
+                crate::hud_tip_compare::paint_hearth_xp_step_row(
+                    &p,
+                    r.left(),
+                    y,
+                    r.left() + tip::ICON_BOX + tip::ICON_GAP,
+                    *from,
+                    *to,
+                    r.right(),
+                );
+            }
             Row::HearthXpRow(n) => {
                 crate::hud_tip_compare::paint_hearth_xp_row(
                     &p,

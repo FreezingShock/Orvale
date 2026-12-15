@@ -223,7 +223,7 @@ fn reward_rows(rewards: &[Reward]) -> Vec<SlotReward> {
     out.sort_by_key(|r| match r {
         SlotReward::Stat { .. } | SlotReward::StatGain { .. } | SlotReward::StatStep { .. } => 0,
         SlotReward::Recipe(_) => 1,
-        SlotReward::HearthXp(_) | SlotReward::HearthXpRow(_) => 2,
+        SlotReward::HearthXp(_) | SlotReward::HearthXpRow(_) | SlotReward::HearthXpStep { .. } => 2,
         SlotReward::Head(_) | SlotReward::HeadCentre(_) | SlotReward::Line(_) => 3,
     });
     out.push(SlotReward::HearthXp(

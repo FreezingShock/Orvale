@@ -3126,6 +3126,17 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     );
                     p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
                 }
+                SlotReward::HearthXpStep { from, to } => {
+                    crate::hud_tip_compare::paint_hearth_xp_step_row(
+                        &p,
+                        x0,
+                        cy,
+                        x0 + 22.0,
+                        *from,
+                        *to,
+                        right,
+                    );
+                }
                 SlotReward::HearthXpRow(n) => {
                     crate::hud_tip_compare::paint_hearth_xp_row(&p, x0, cy, x0 + 22.0, *n, right);
                 }
