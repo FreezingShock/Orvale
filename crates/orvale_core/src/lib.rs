@@ -29,6 +29,7 @@ pub mod sugarcane;
 pub use orvale_shell::changelog;
 pub mod character;
 pub mod character_fx;
+pub mod character_hall;
 pub use orvale_shell::chat_palette;
 pub mod barrel;
 pub mod chest_model;

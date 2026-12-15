@@ -255,7 +255,7 @@ impl World {
 
     /// Hands the world authored zones (`zone.rs`). Their chunks replace the terrain, are never cached, and so never
     /// reach the cache or a seed's saves.
-    pub fn with_zones(mut self, zones: Vec<Arc<crate::zone::Zone>>) -> Self {
+    pub fn with_zones(mut self, zones: Vec<Arc<crate::zone::LazyZone>>) -> Self {
         if let Some(g) = Arc::get_mut(&mut self.gen) {
             g.zones = zones;
         }

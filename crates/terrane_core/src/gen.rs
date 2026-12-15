@@ -150,7 +150,7 @@ pub struct Generator {
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
     pub limit: Option<crate::bounds::Limit>,
     /// Authored boxes the game hands in (`zone.rs`): where one reaches, its chunks stand in for the terrain.
-    pub zones: Vec<Arc<crate::zone::Zone>>,
+    pub zones: Vec<Arc<crate::zone::LazyZone>>,
     /// Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water
     /// (`TERRANE_FINE_WATER=1`). Off by default: terrain stays as it was, and the exact search costs load time.
     pub exact_near_sea: bool,

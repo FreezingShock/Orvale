@@ -7,6 +7,7 @@ use crate::block::BlockId;
 use crate::chunk::{idx, Chunk};
 use crate::{ChunkPos, CS};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// An authored box of whole chunks at full detail.
 #[derive(Clone, Debug, Default)]
@@ -103,6 +104,44 @@ impl Zone {
                 .cloned()
                 .unwrap_or_else(|| Chunk::uniform(0)),
         )
+    }
+}
+
+/// A zone built the first time a chunk inside it is wanted, so a game that never goes there never pays for it.
+pub struct LazyZone {
+    pub min: [i32; 3],
+    pub dims: [i32; 3],
+    make: Box<dyn Fn() -> Zone + Send + Sync>,
+    built: OnceLock<Zone>,
+}
+
+impl LazyZone {
+    pub fn new(
+        min: [i32; 3],
+        dims: [i32; 3],
+        make: impl Fn() -> Zone + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            min,
+            dims,
+            make: Box::new(make),
+            built: OnceLock::new(),
+        }
+    }
+
+    /// The zone, built on first use.
+    pub fn zone(&self) -> &Zone {
+        self.built.get_or_init(|| (self.make)())
+    }
+
+    /// Whether a chunk at any level of detail overlaps the box. Needs no build.
+    pub fn overlaps(&self, p: ChunkPos) -> bool {
+        Zone::new(self.min, self.dims).overlaps(p)
+    }
+
+    /// See `Zone::chunk`. Builds the zone the first time a chunk inside it is asked for.
+    pub fn chunk(&self, p: ChunkPos) -> Option<Chunk> {
+        self.overlaps(p).then(|| self.zone().chunk(p)).flatten()
     }
 }
 
