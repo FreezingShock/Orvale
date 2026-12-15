@@ -176,6 +176,10 @@ impl PlantContent for GroundPlants {
         crate::enchant_table::Registry::note(block, [x, y, z]);
     }
 
+    fn chunk_built(&self, lo: [i32; 3], chunk: &terrane_core::chunk::Chunk) {
+        crate::villagers::sites::note_chunk(lo, chunk);
+    }
+
     fn placed(
         &self,
         plan: &WorldPlan,

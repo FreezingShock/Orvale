@@ -283,6 +283,8 @@ fn build_one(
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props, prop_light) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
+        let cs = CS as i32;
+        plants.chunk_built([pos.x * cs, pos.y * cs, pos.z * cs], &chunk);
         let mut props = ground_props(world, pos, &chunk, plants, &padded);
         // The seabed's rocks and seagrass are drawn by the prop layer too, after the plants.
         props.extend(plants.seabed(&seabed::props(world.gen(), pos)));

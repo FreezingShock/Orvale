@@ -8,8 +8,12 @@
 //!
 //! No trading yet. Villagers are meant to host Hearth Orders and the coin economy later: the hooks are
 //! [`jobs::Job::order_board`] and the `HOOK` notes in `jobs`.
+pub mod anim;
 pub mod jobs;
 pub mod look;
+pub mod path;
+pub mod sim;
+pub mod sites;
 pub mod stations;
 
 pub use jobs::Job;

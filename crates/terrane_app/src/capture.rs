@@ -993,7 +993,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "mob_bow_side"
             | "mob_bow_stuck"
             | "mob_bow_stuck_close"
-            | "mob_skeleton_draw" => (
+            | "mob_skeleton_draw"
+            | "villagers_row"
+            | "villagers_acts"
+            | "villagers_faces" => (
                 Vec3::new(0.0, ground + 2.2, -16.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.06,

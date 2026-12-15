@@ -42,10 +42,29 @@ apron, robe (Lorekeeper, Wayfinder, Hearthseer) and headwear. Eight faces (`look
 Seven model blocks in four facings each, ids appended last (`blocks::job_station_def`), front toward the player who
 places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 
+## In the world (PR 2)
+
+- `sim.rs`: nine people fill the village when the player comes within 96 blocks of the plaza (same names, faces each
+  seed) and leave past 128. Fixed 0.05 s tick; 1.7 us a frame for the whole village (`villager_tick_cost`, release).
+- What they do, most urgent first: flee a hostile within 12 blocks (run, arms up, a fright line); greet the player
+  inside 4.5 blocks (turn, wave, a greet line, at most once per 45 s each); glance at the player inside 9 blocks (head
+  follows, the body turns after 1.5 s); claim and work; wander a path near their anchor with a gesture now and then.
+- Claims (Nate, 15 Dec): everyone starts a Wanderer. A Wanderer walks to the nearest free job block within 40 blocks
+  and takes its trade with a change of clothes: a hop and a double spin, the outfit swaps at the middle with a puff in
+  the new tunic's colour. One villager per block. When the block breaks, its villager changes back to Wanderer the
+  same way and looks again. The face never changes.
+- `sites.rs`: where the job blocks are. Each finest chunk tells it as it is built (`PlantContent::chunk_built`, a
+  palette check first), so the village's own stations and the player's both count; a rebuilt chunk replaces its notes.
+- `path.rs`: A* over standing cells (8 ways, up 1, down 2, no corner cutting), 2500 cells at most.
+- `anim.rs`: gait from the stride, breathing and weight shift, ten gestures (look about, stretch, scratch head, arms
+  crossed, hands on hips, yawn, dust off, sky check, rock, foot tap), wave, talk, flee, sit, sleep, change of clothes,
+  and a working motion per trade (hammer, stir, chop, read, weave, grind, saw, fletch, dig, sort the catch).
+- Captures: presets `villagers_row`, `villagers_acts`, `villagers_faces`. `TERRANE_VILLAGERS=0` turns them off.
+
 ## Plan
 
-1. Models and blocks (this PR).
-2. Villager kind in the crowd, procedural animation (idle variety, working at the block, wave, glance at the player).
+1. Models and blocks (#1432, merged).
+2. People in the world, animation, paths, flee, greet, claims (this PR).
 3. AI: paths round the village, flee zombies, go indoors at night, sleep in beds, claim one job block each.
 4. Job behaviour at the claimed block.
 5. Proximity greetings, talk panel, voice-line events. Shops and Hearth Orders later (`Job::order_board` is the hook).
