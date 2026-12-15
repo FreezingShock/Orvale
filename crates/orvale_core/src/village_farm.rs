@@ -185,4 +185,13 @@ mod tests {
             assert!(seen.iter().filter(|&&n| n > 0).count() >= 4, "{seen:?}");
         }
     }
+
+    #[test]
+    fn gate_and_fence_woods_match() {
+        use crate::blocks::{FENCES, FENCE_GATES};
+        assert_eq!(FENCES.len(), FENCE_GATES.len());
+        for (f, g) in FENCES.iter().zip(FENCE_GATES.iter()) {
+            assert_eq!(f.0, g.0, "gate and fence woods differ in order");
+        }
+    }
 }
