@@ -146,6 +146,9 @@ const BLOCK_FAMILIES: &[&str] = &[
     // Stations.
     "crafting_table",
     "furnace",
+    "blast_furnace",
+    "smoker",
+    "cutting_board",
     "chest",
     "anvil",
     "enchanting_table",
@@ -263,6 +266,7 @@ const TOOL_FAMILIES: &[&str] = &[
     "hoe",
     "fishing_rod",
     "shears",
+    "knife",
     "bucket",
     "water_bucket",
 ];

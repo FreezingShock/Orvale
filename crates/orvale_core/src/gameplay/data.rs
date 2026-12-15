@@ -46,6 +46,22 @@ pub const MATERIALS: &[MaterialDef] = &[
         name: "Shears",
         family: Family::Iron,
     },
+    // Knives (15 Dec 2026): kitchen tools for the cooking stations (`cooking.rs`). They have no use yet.
+    MaterialDef {
+        key: "orvale:iron_knife",
+        name: "Iron Knife",
+        family: Family::Iron,
+    },
+    MaterialDef {
+        key: "orvale:gold_knife",
+        name: "Gold Knife",
+        family: Family::Iron,
+    },
+    MaterialDef {
+        key: "orvale:diamond_knife",
+        name: "Diamond Knife",
+        family: Family::Iron,
+    },
     MaterialDef {
         key: "orvale:water_bucket",
         name: "Water Bucket",
@@ -4057,6 +4073,34 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("orvale:iron_bars", 2)],
     },
+    // Knives: a metal blade on a stick handle. One recipe per metal, from `cooking::KNIVES`.
+    Recipe {
+        key: "orvale:iron_knife",
+        name: "Iron Knife",
+        makes: Makes::Items {
+            key: "orvale:iron_knife",
+            count: 1,
+        },
+        ingredients: &[("orvale:iron_ingot", 2), ("orvale:stick", 1), ("plank", 1)],
+    },
+    Recipe {
+        key: "orvale:gold_knife",
+        name: "Gold Knife",
+        makes: Makes::Items {
+            key: "orvale:gold_knife",
+            count: 1,
+        },
+        ingredients: &[("orvale:gold_ingot", 2), ("orvale:stick", 1), ("plank", 1)],
+    },
+    Recipe {
+        key: "orvale:diamond_knife",
+        name: "Diamond Knife",
+        makes: Makes::Items {
+            key: "orvale:diamond_knife",
+            count: 1,
+        },
+        ingredients: &[("orvale:diamond", 2), ("orvale:stick", 1), ("plank", 1)],
+    },
     // A fishing rod: the bow's own wood and wool (no string exists yet). Right-click casts, right-click again reels.
     Recipe {
         key: "orvale:fishing_rod",
@@ -4813,6 +4857,20 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
     // The barrel (a chest's cousin, its hatch faces the player) and the ladder (climb a wall of blocks), 15 Dec 2026.
     makes("barrel", "Barrel", 1, &[("plank", 6), ("orvale:stick", 2)]),
     makes("ladder", "Ladder", 3, &[("orvale:stick", 6)]),
+    // The cooking stations (15 Dec 2026): they only stand, face the player and break for now (`cooking.rs`).
+    makes(
+        "cutting_board",
+        "Cutting Board",
+        1,
+        &[("plank", 2), ("orvale:stick", 1)],
+    ),
+    makes("smoker", "Smoker", 1, &[("plank", 6), ("furnace", 1)]),
+    makes(
+        "blast_furnace",
+        "Blast Furnace",
+        1,
+        &[("furnace", 1), ("orvale:iron_ingot", 5), ("stone", 3)],
+    ),
     // Storage blocks (15 Dec 2026): nine of an item pack into a block, and a block breaks back into nine.
     makes(
         "iron_bars_block",

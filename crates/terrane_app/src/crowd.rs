@@ -30,7 +30,7 @@ fn lod_far() -> f32 {
     })
 }
 /// Figures further than this are not drawn.
-pub const DRAW_FAR: f32 = 96.0;
+pub const DRAW_FAR: f32 = 128.0;
 /// Figures further than this cast no shadow.
 const SHADOW_FAR: f32 = 40.0;
 /// The hit flash's colour and its strongest pull.

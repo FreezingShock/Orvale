@@ -45,16 +45,19 @@ const ALARM_RANGE: f32 = 9.0;
 const ALARM_T: f32 = 2.4;
 
 /// Herds appear when their spot is this close to the player, in blocks (level distance).
-pub const SPAWN_RANGE: f32 = 56.0;
+pub const SPAWN_RANGE: f32 = 88.0;
+/// The old range, used when `TERRANE_MOB_RANGE=0`.
+const SPAWN_RANGE_OLD: f32 = 56.0;
 /// Creatures further than this from the player leave the world.
-pub const DESPAWN_RANGE: f32 = 80.0;
+pub const DESPAWN_RANGE: f32 = 120.0;
+const DESPAWN_RANGE_OLD: f32 = 80.0;
 /// Creatures further than this think every third tick.
 pub const FAR: f32 = 32.0;
 /// Most sheep alive at once.
-pub const SHEEP_CAP: usize = 12;
+pub const SHEEP_CAP: usize = 16;
 /// Most hares and most deer alive at once.
-pub const HARE_CAP: usize = 8;
-pub const DEER_CAP: usize = 8;
+pub const HARE_CAP: usize = 10;
+pub const DEER_CAP: usize = 10;
 /// Most foxes alive at once.
 pub const FOX_CAP: usize = 6;
 /// Most chickens and most pigs alive at once.
@@ -66,7 +69,36 @@ pub const POUNCE_RANGE: f32 = 1.7;
 /// Seconds before a fox hunts again.
 pub const POUNCE_REST: f32 = 14.0;
 /// Most creatures alive at once, of every kind.
-pub const HARD_CAP: usize = 48;
+pub const HARD_CAP: usize = 64;
+const HARD_CAP_OLD: usize = 48;
+
+/// Wide spawn and despawn ranges (herds seen from far away, far figures are drawn coarse). `TERRANE_MOB_RANGE=0`
+/// brings back the old narrow ranges and caps, for A/B benches.
+fn wide() -> bool {
+    static W: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *W.get_or_init(|| std::env::var("TERRANE_MOB_RANGE").map_or(true, |v| v != "0"))
+}
+fn spawn_range() -> f32 {
+    if wide() {
+        SPAWN_RANGE
+    } else {
+        SPAWN_RANGE_OLD
+    }
+}
+fn despawn_range() -> f32 {
+    if wide() {
+        DESPAWN_RANGE
+    } else {
+        DESPAWN_RANGE_OLD
+    }
+}
+fn hard_cap() -> usize {
+    if wide() {
+        HARD_CAP
+    } else {
+        HARD_CAP_OLD
+    }
+}
 /// Seconds before a herd that lost members to the player is whole again.
 pub const REST_TIME: f32 = 300.0;
 /// Seconds between looks for herd slots coming into range.
@@ -1147,7 +1179,7 @@ impl Creatures {
     fn despawn(&mut self, s: &Senses) {
         let before = self.list.len();
         self.list
-            .retain(|c| c.level_dist(s.player) <= DESPAWN_RANGE || c.dying.is_some());
+            .retain(|c| c.level_dist(s.player) <= despawn_range() || c.dying.is_some());
         if self.list.len() != before || !self.herds.is_empty() {
             let alive: Vec<u32> = self.list.iter().map(|c| c.id).collect();
             for h in &mut self.herds {
@@ -1162,12 +1194,12 @@ impl Creatures {
 
     /// Looks for herd slots within `SPAWN_RANGE` that have no herd yet, and puts their sheep down.
     fn spawn_herds(&mut self, w: &mut impl World, s: &Senses) {
-        let r = (SPAWN_RANGE / spawn::CELL as f32).ceil() as i32;
+        let r = (spawn_range() / spawn::CELL as f32).ceil() as i32;
         let (pcx, pcz) = spawn::cell_of(s.player[0], s.player[2]);
         for cx in pcx - r..=pcx + r {
             for cz in pcz - r..=pcz + r {
                 let cell = (cx, cz);
-                if self.list.len() >= HARD_CAP {
+                if self.list.len() >= hard_cap() {
                     return;
                 }
                 if self.herds.iter().any(|h| h.slot.cell == cell)
@@ -1181,7 +1213,7 @@ impl Creatures {
                 };
                 let (x, z) = (slot.at[0] as f32 + 0.5, slot.at[1] as f32 + 0.5);
                 let d = ((x - s.player[0]).powi(2) + (z - s.player[2]).powi(2)).sqrt();
-                if d > SPAWN_RANGE {
+                if d > spawn_range() {
                     continue;
                 }
                 match self.place_herd(w, &slot) {
@@ -1276,7 +1308,7 @@ impl Creatures {
         for (kind, cap) in [(Kind::Zombie, ZOMBIE_CAP), (Kind::Skeleton, SKELETON_CAP)] {
             // The cap counts every one alive, not only those within `HOSTILE_COUNT_RANGE`: the ones that wander
             // out to the despawn range would otherwise make room for more, and the crowd would grow all night.
-            if self.list.len() >= HARD_CAP || self.count(kind) >= cap {
+            if self.list.len() >= hard_cap() || self.count(kind) >= cap {
                 continue;
             }
             let a = self.roll() * std::f32::consts::TAU;
@@ -1326,7 +1358,7 @@ impl Creatures {
 
     /// Puts a creature down at `feet` (a command, a capture). Returns its id, or None at the cap.
     pub fn summon(&mut self, kind: Kind, feet: [f32; 3], fleece: Fleece) -> Option<u32> {
-        if self.list.len() >= HARD_CAP {
+        if self.list.len() >= hard_cap() {
             return None;
         }
         let id = self.next_id;
@@ -1865,6 +1897,12 @@ pub fn species(slot: &spawn::Slot, biome: Biome) -> Kind {
         Biome::Autumn => (30, 15),
         Biome::Steppe => (5, 40),
         Biome::Meadow => (0, 30),
+        // Cool mixed wood: deer and hares, foxes below, a rare sheep. No farm flock in the maples.
+        Biome::MapleSpruce => (45, 25),
+        // Blossom uplands: hares and the odd deer, then flocks.
+        Biome::Cherry => (10, 30),
+        // Deep old woods: mostly deer.
+        Biome::OldGrowth => (55, 5),
         _ => (0, 0),
     };
     if roll < deer {
@@ -1909,7 +1947,9 @@ fn fox_share(biome: Biome) -> u32 {
         Biome::Autumn => 40,
         Biome::Highland => 20,
         Biome::Steppe => 10,
-        Biome::MapleSpruce => 40,
+        Biome::MapleSpruce => 60,
+        Biome::Cherry => 15,
+        Biome::OldGrowth => 30,
         _ => 0,
     }
 }
@@ -1946,6 +1986,8 @@ pub fn grassy(b: Biome) -> bool {
             | Biome::Highland
             | Biome::PineForest
             | Biome::MapleSpruce
+            | Biome::Cherry
+            | Biome::OldGrowth
     )
 }
 

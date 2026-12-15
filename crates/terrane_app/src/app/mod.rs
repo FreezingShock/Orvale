@@ -214,6 +214,13 @@ struct App {
     ambient: orvale_core::ambient_life::Life,
     /// Wind, the bending of plants round bodies and the leaf rattle after a hit on a tree (`wind.rs`).
     wind: crate::wind::Wind,
+    /// Canopy leaves that start to fall (`orvale_core::leaf_fall`): the drops the world found, the flakes in flight,
+    /// the seconds to the next look, and a counter that varies each flake's flutter.
+    leaf_drops: Vec<orvale_core::leaf_fall::Drop>,
+    leaf_pool: terrane_core::particles::Pool,
+    leaf_fall_on: bool,
+    fall_in: f32,
+    leaf_spin: u32,
     /// Capture only: bodies a preset puts on the plants (`+push=x_y_z`).
     wind_preview: Vec<[f32; 3]>,
     /// Capture only: a body stands on the ground the crosshair is on (`+pushaim=`).
@@ -500,6 +507,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
             l
         },
         wind: crate::wind::Wind::new(),
+        leaf_drops: Vec::new(),
+        leaf_pool: terrane_core::particles::Pool::with_cap(90),
+        leaf_fall_on: std::env::var("TERRANE_LEAF_FALL").map_or(true, |v| v != "off"),
+        fall_in: 0.0,
+        leaf_spin: 0,
         wind_preview: Vec::new(),
         wind_aim: false,
         falls_loud: 0.0,

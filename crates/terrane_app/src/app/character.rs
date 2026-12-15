@@ -1152,6 +1152,7 @@ impl App {
                     );
                 }
                 frame.particles(&self.wind.leaves, self.player.pos);
+                frame.particles(&self.leaf_pool, self.player.pos);
                 frame.particles(&self.gateway.shape, self.player.pos);
                 frame.particles(&self.gateway.sparks, self.player.pos);
                 if let Some((g, _)) = &self.gateway.live {
@@ -4116,6 +4117,35 @@ pub(super) fn ambient_density_from_env() -> f32 {
         Ok(v) if v == "off" => 0.0,
         Ok(v) => v.parse::<f32>().map(|d| d.clamp(0.0, 1.0)).unwrap_or(1.0),
         Err(_) => 1.0,
+    }
+}
+
+impl App {
+    /// Leaves dropping off the canopy near the eye (`orvale_core::leaf_fall`). The world looks four times a second
+    /// (`Cmd::Fall`); each drop it finds becomes a small flake that drifts on the one wind field and fades out. Runs in
+    /// captures too, so a preset can show it. `TERRANE_LEAF_FALL=off` turns it off.
+    pub(super) fn leaf_fall(&mut self, dt: f32) {
+        const LOOK_EVERY: f32 = 0.25;
+        if !self.leaf_fall_on || self.title_showing() || self.vitals.dead {
+            self.leaf_drops.clear();
+            self.leaf_pool.clear();
+            return;
+        }
+        self.fall_in -= dt;
+        if self.fall_in <= 0.0 {
+            self.fall_in = LOOK_EVERY;
+            let _ = self.to_world.send(Cmd::Fall(self.player.pos.to_array()));
+        }
+        // The same drift the ambient life uses: the real wind's direction, and its strength.
+        let w = self.wind.pack(&[]).wind;
+        let speed = 0.1 + 1.0 * w[2];
+        let wind = [w[0] * speed, w[1] * speed];
+        for d in std::mem::take(&mut self.leaf_drops) {
+            self.leaf_spin = self.leaf_spin.wrapping_add(1);
+            self.leaf_pool
+                .add(orvale_core::leaf_fall::flake(&d, wind, self.leaf_spin));
+        }
+        self.leaf_pool.step(dt);
     }
 }
 

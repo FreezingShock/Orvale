@@ -270,6 +270,7 @@ impl App {
                         | Ok(Msg::Feet(..))
                         | Ok(Msg::Cactus(_))
                         | Ok(Msg::Surround(_))
+                        | Ok(Msg::Drops(_))
                 )) as u32;
             match received {
                 Ok(Msg::Pending(blocks)) => gpu.pool.set_pending(blocks),
@@ -354,6 +355,7 @@ impl App {
                 Ok(Msg::Feet(ground, at_feet)) => self.feet_blocks = (ground, at_feet),
                 Ok(Msg::Cactus(touching)) => self.cactus_touch = touching,
                 Ok(Msg::Surround(found)) => self.surround = found,
+                Ok(Msg::Drops(found)) => self.leaf_drops.extend(found),
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
                     gpu.set_outline(
@@ -1770,6 +1772,7 @@ impl App {
         self.ambient_sounds(dt);
         lap.mark("ambient_sounds");
         self.ambient_life(dt);
+        self.leaf_fall(dt);
         lap.mark("ambient_life");
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).

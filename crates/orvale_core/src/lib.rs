@@ -3,6 +3,7 @@
 //! It has no graphics code. Its one dependency is `terrane_core`, for the fine-voxel types the sprite templates
 //! use, so any renderer can use its values.
 pub mod ambient_life;
+pub mod leaf_fall;
 pub mod armour_model;
 pub mod bed_edits;
 pub mod beds;
@@ -30,6 +31,7 @@ pub mod character;
 pub mod character_fx;
 pub use orvale_shell::chat_palette;
 pub mod barrel;
+pub mod cooking;
 pub mod chest_model;
 pub mod combat_feel;
 pub mod combat_moves;

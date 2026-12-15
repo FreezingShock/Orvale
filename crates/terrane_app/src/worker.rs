@@ -159,6 +159,9 @@ pub(crate) enum Cmd {
     /// Look around the eye for the ambience (open sky, water, foliage; `sound::scan`). Sent about twice a second;
     /// answered with `Msg::Surround`.
     Listen([f32; 3]),
+    /// Look for leaves about to drop from the canopy round the eye (`orvale_core::leaf_fall::sample`). Answered with
+    /// `Msg::Drops` only when something drops.
+    Fall([f32; 3]),
     /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
@@ -197,6 +200,8 @@ pub(crate) enum Msg {
     Cactus(bool),
     /// What a `Cmd::Listen` found around the eye.
     Surround(orvale_core::sound::Surround),
+    /// Canopy leaves that start to fall near the eye (`Cmd::Fall`).
+    Drops(Vec<orvale_core::leaf_fall::Drop>),
     /// What the debug overlay shows of the world (see `WorldStats`), sent about four times a second.
     Stats(WorldStats),
     /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
@@ -616,6 +621,7 @@ fn worker(
     // Tilled cells that are waiting to turn wet or dry, each at the time it does (see `schedule_wetness`).
     let mut wet_jobs: WetJobs = HashMap::new();
     let mut trampled: u64 = 0;
+    let mut falls: u32 = 0;
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
@@ -1075,6 +1081,19 @@ fn worker(
                     aim_moved = true;
                 }
                 Cmd::Feet(f) => feet = Some(f),
+                Cmd::Fall(eye) => {
+                    falls = falls.wrapping_add(1);
+                    let mut drops = Vec::new();
+                    orvale_core::leaf_fall::sample(
+                        |x, y, z| world.get_block(x, y, z),
+                        eye,
+                        falls,
+                        &mut drops,
+                    );
+                    if !drops.is_empty() && tx.send(Msg::Drops(drops)).is_err() {
+                        return;
+                    }
+                }
                 Cmd::Listen(eye) => {
                     let found = orvale_core::sound::scan(|x, y, z| world.get_block(x, y, z), eye);
                     if tx.send(Msg::Surround(found)).is_err() {
@@ -2183,10 +2202,13 @@ fn place_block_in(
     let item_name = orvale_core::blocks::def(block).map(|d| d.name);
     let is_furnace_item = item_name == Some("furnace");
     let is_barrel_item = item_name == Some("barrel");
+    // The cooking stations (`cooking`): the south-facing item turns its front to the player.
+    let is_station_item = orvale_core::cooking::is_item(block);
     if orvale_core::models::is_table(block)
         || orvale_core::models::is_chest(block)
         || is_furnace_item
         || is_barrel_item
+        || is_station_item
     {
         // A chest turns its clasp toward the player, a furnace its front (`furnace_face`), a barrel its hatch (`barrel`).
         let block = if orvale_core::models::is_chest(block) {
@@ -2195,6 +2217,8 @@ fn place_block_in(
             orvale_core::furnace_face::for_look(dir)
         } else if is_barrel_item {
             orvale_core::barrel::for_look(dir)
+        } else if is_station_item {
+            orvale_core::cooking::for_look(block, dir)
         } else {
             block
         };

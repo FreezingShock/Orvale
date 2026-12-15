@@ -869,6 +869,14 @@ fn material_look(key: &str) -> Option<Look> {
                 f.body,
             )
         }
+        k if crate::cooking::is_knife(k) => {
+            let (sw, glow) = forge::knife_swatch(k);
+            Look {
+                pieces: forge::knife(&sw),
+                form: Form::Tool,
+                glow,
+            }
+        }
         "orvale:shears" => Look {
             pieces: forge::shears(),
             form: Form::Tool,
@@ -1620,6 +1628,9 @@ mod tests {
             "orvale:cooked_pork",
             "orvale:egg",
             "orvale:shears",
+            "orvale:iron_knife",
+            "orvale:gold_knife",
+            "orvale:diamond_knife",
             "orvale:fishing_rod",
             "orvale:raw_carp",
             "orvale:cooked_bream",
