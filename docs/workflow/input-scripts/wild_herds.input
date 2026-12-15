@@ -1,0 +1,20 @@
+# Wild herds: do creatures spawn by themselves in the real world? Teleports to three spots, waits, and logs the
+# alive creatures by kind at the end of each state line ("creatures 20 Sheep:13 Hare:4 Deer:3").
+# Captures (TERRANE_CAPTURE) never spawn herds by design; scripted input does.
+# Run: ORVALE_CONFIG_DIR=<folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# PASS: every log line shows more than 0 creatures (pine spawn area 20 on seed 7, 8 Dec box; lavapipe).
+wait_ms 3000
+click left 640 470
+wait_ms 25000
+say /time noon
+wait 10
+say /tp 10 66 90
+wait_ms 20000
+log spawn_south
+say /tp 300 90 300
+wait_ms 25000
+log far_one
+say /tp -300 90 200
+wait_ms 25000
+log far_two
+quit
