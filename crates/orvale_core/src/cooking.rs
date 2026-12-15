@@ -38,7 +38,7 @@ pub const STATIONS: [Station; 3] = [
     Station {
         name: "blast_furnace",
         shape: Shape::Cube,
-        color: [76, 78, 96],
+        color: [118, 122, 150],
         job: "smelt ore and metal fast",
     },
     Station {
@@ -154,7 +154,6 @@ const BOARD_L: Rgb = [222, 178, 120];
 const BOARD_D: Rgb = [150, 104, 64];
 const GROOVE: Rgb = [132, 90, 56];
 const HANDLE: Rgb = [112, 76, 52];
-const STAIN: Rgb = [176, 72, 70];
 
 /// The board facing south: a thick plank lying flat, a juice groove round its edge, a hole in the handle at the front
 /// (+z).
@@ -166,7 +165,7 @@ fn board() -> Canvas {
     c.fill((2, 13), (0, 0), (3, 12), BOARD_D);
     c.fill((2, 2), (1, 2), (3, 12), BOARD_D);
     c.fill((13, 13), (1, 2), (3, 12), BOARD_D);
-    // A groove inside the rim, and a faint stain where the knife works.
+    // A groove inside the rim,.
     for x in 4..=11 {
         c.set(x, 2, 5, GROOVE);
         c.set(x, 2, 10, GROOVE);
@@ -175,7 +174,6 @@ fn board() -> Canvas {
         c.set(4, 2, z, GROOVE);
         c.set(11, 2, z, GROOVE);
     }
-    c.fill((6, 7), (2, 2), (7, 8), STAIN);
     // The handle sticks out of the front, with a hole through it.
     c.fill((6, 9), (0, 2), (13, 15), HANDLE);
     c.fill((6, 9), (2, 2), (13, 15), BOARD_D);
