@@ -82,7 +82,7 @@ wait 3
 mouse down left
 mouse up left
 wait 6
-mouse move 449 142
+mouse move 472 142
 wait 3
 mouse down left
 mouse up left
