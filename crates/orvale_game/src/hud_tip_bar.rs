@@ -144,7 +144,7 @@ fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
 
 /// The divider: one gold diamond with a lit core in the middle, and a rule either side that fades out toward its
 /// outer end. Pixel-snapped so the rules and the diamond share one middle line.
-fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
+pub(crate) fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
     let cx = (at.x + width / 2.0).floor() + 0.5;
     let y = (at.y + 6.0).floor() + 0.5;
     let rule = mix(rgb, theme::RULE, 0.3);

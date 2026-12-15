@@ -81,18 +81,23 @@ It is a plate at the top middle, under the season pill. Rules and timings: `crat
 called from `chat_frame` through `Game::tier_card_ui`. The break handler calls `app::notify::tier_up_effects` for every
 tier `Collections::record` returns, which unlocks the tier's recipes and calls `Game::tier_up`.
 
+- Layout (redesigned 15 Dec, Nate's picks from mockups): everything on one centre line, gold accent for every
+  collection card (a Bestiary card keeps its family colour). Label, item slot, name (Marcellus), "Milestone III of V"
+  (serif words, Micro 5 numeral), pips, then the shared gold diamond divider (`hud_tip_bar::divider`).
+- Rows: the attribute's own glyph (`stats::ICONS`), serif name, dotted leader, then `+previous`, a bobbing arrow (E062)
+  and `+now` in Micro 5. The values are the item's running total of that stat before and after this milestone
+  (`Buff::before`, `Buff::amount`). Hearth XP is the last row: dark gray "+", aqua amount. A second divider, then each
+  recipe centred: slot, serif name in its rarity colour, gray "RECIPE". Serif for words, pixel font for values only.
 - Motion: a light line grows from the middle (0.30 s), the plate unfolds from it with a small overshoot and a spark
-  burst, the title and item slot come in, the pips fill with the new one flashing last, the Roman numeral drops in,
-  then each reward row slides in 0.14 s after the last (buffs count up). Embers drift under the plate while it holds.
-  It holds 9 s, then fades and lifts away (0.4 s). A second card waits in the queue.
-- Content: the item's slot, name and tier; PERMANENT BUFFS (Nate's glyph, coloured name, dotted leader, "+N%");
-  RECIPES UNLOCKED (an item slot with a rarity-coloured edge, then the name; no extra panel).
-- Colour: the card's accent is the colour of its first buff (`stats::colour`, the 16-colour chat palette), gold if none.
+  burst, the item and name come in, the pips fill with the new one flashing last, then each row slides in 0.30 s after
+  the last (`STAGGER`), with a flash in its colour. Embers drift under the plate while it holds. It holds 9 s, then
+  fades and lifts away (0.4 s). A second card waits in the queue.
+- Content: the item's slot, name and tier; stat rows; recipes unlocked.
 - Keys: the Hearthbook key (M by default) dismisses the card and opens the book on Collections (an open book is only
   turned to them). A left click dismisses it and does not break a block. Both are ignored for the first 0.9 s (`ARM`).
 - Adding rewards: put `Reward::Recipe("<recipe key>")` or `stat(..)` in an item's ladder (`gameplay/collection.rs`). A
   test checks every recipe key is real. Iron Bars and Cobblestone grant the Forgeplate and Slate armour recipes from
   tier II. Those recipes also unlock by holding the material (`recipe::sync_unlocks`), so the tier does not gate
   them yet. Only the Mining ladders exist, so only they raise a card.
-- Captures: `tier_card_wind`, `tier_card_open`, `tier_card_rows`, `tier_card`, `tier_card_exit`, `tier_card_iron`.
+- Captures: `tier_card_wind`, `tier_card_open`, `tier_card_rows`, `tier_card`, `tier_card_exit`, `tier_card_iron`, `tier_card_first` (milestone I: Health +0 up +5).
   Script: `docs/workflow/input-scripts/collection_unlock_card.input` (uses the new `collect` and `expect card` lines).
