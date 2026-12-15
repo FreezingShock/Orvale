@@ -8,6 +8,7 @@ TERRANE_CAPTURE='preset:hud_book_bestiary_undead+tip1,hud_book_reward_tier_zombi
   xvfb-run -a -s "-screen 0 1280x720x24" /path/to/target/release/terrane_app 7
 ```
 
+`hud_book_bestiary_undead+tip0` already holds Zombie Tier IV (72 kills) with its tooltip open; `hud_book_reward_tier_zombie_4` is its tier page.
 Preset names are in `docs/REFERENCE.md` (Hearthbook row: `hud_book_<page>`, `+tipN` holds slot N's tooltip,
 `hud_book_reward_tier_<creature>_<n>` is a tier page). Settings: `XDG_CONFIG_HOME=<dir with orvale/settings.txt: cheats = true>`.
 
