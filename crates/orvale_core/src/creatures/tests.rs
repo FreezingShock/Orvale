@@ -370,6 +370,39 @@ fn a_hare_bolts_before_it_is_touched_and_a_deer_drops_its_haul() {
 }
 
 #[test]
+fn maple_spruce_foxes_are_russet_and_share_the_fox_kind() {
+    use terrane_core::terrain::Biome;
+    let (mut maple_fox, mut other) = (false, false);
+    for cx in 0..200 {
+        let slot = spawn::Slot {
+            cell: (cx, 0),
+            at: [0, 0],
+            size: 3,
+            salt: spawn::mix(cx as u64 * 29 + 11),
+        };
+        if species(&slot, Biome::MapleSpruce) == Kind::Fox {
+            maple_fox = true;
+            assert_eq!(fox_coat(&slot, Biome::MapleSpruce), Fleece::Maple);
+        } else {
+            other = true;
+        }
+    }
+    assert!(maple_fox && other, "maple spruce should hold foxes and sheep");
+    // Every model key stays unique, so the Maple fox gets its own mesh.
+    let keys: Vec<_> = look::LookKey::all().into_iter().map(|k| k.index()).collect();
+    let mut sorted = keys.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), keys.len());
+    let maple = look::LookKey {
+        kind: Kind::Fox,
+        fleece: Fleece::Maple,
+        shorn: false,
+    };
+    assert!(maple.index() < look::LookKey::all().len());
+}
+
+#[test]
 fn foxes_live_in_wooded_country_and_never_in_meadow() {
     use terrane_core::terrain::Biome;
     let (mut forest, mut meadow) = (false, false);
@@ -442,11 +475,13 @@ fn foxes_come_red_and_grey_and_both_models_exist() {
         .into_iter()
         .filter(|k| k.kind == Kind::Fox)
         .collect();
-    assert_eq!(keys.len(), 2);
+    assert_eq!(keys.len(), 3);
     let coat = |k: look::LookKey| -> Vec<[u8; 3]> {
         look::rig(k).parts[0].cells.iter().map(|c| c.rgb).collect()
     };
     assert_ne!(coat(keys[0]), coat(keys[1]));
+    assert_ne!(coat(keys[0]), coat(keys[2]));
+    assert_ne!(coat(keys[1]), coat(keys[2]));
 }
 
 #[test]

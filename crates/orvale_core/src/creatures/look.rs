@@ -49,7 +49,7 @@ impl LookKey {
         out.push(LookKey::of(Kind::Skeleton));
         out.push(LookKey::of(Kind::Hare));
         out.push(LookKey::of(Kind::Deer));
-        for fleece in [Fleece::Cream, Fleece::Grey] {
+        for fleece in [Fleece::Cream, Fleece::Grey, Fleece::Maple] {
             out.push(LookKey {
                 kind: Kind::Fox,
                 fleece,
@@ -72,8 +72,16 @@ impl LookKey {
             Kind::Skeleton => sheep + 1,
             Kind::Hare => sheep + 2,
             Kind::Deer => sheep + 3,
-            // Two foxes: the red one (Cream) and the grey one (Grey).
-            Kind::Fox => sheep + 4 + (self.fleece == Fleece::Grey) as usize,
+            // Three foxes: the red one (Cream), the grey one (Grey) and the maple-wood russet one (Maple).
+            Kind::Fox => {
+                sheep
+                    + 4
+                    + match self.fleece {
+                        Fleece::Grey => 1,
+                        Fleece::Maple => 2,
+                        _ => 0,
+                    }
+            }
         }
     }
 }
@@ -99,6 +107,7 @@ fn fleece_tones(f: Fleece) -> [[u8; 3]; 4] {
             [0x86, 0x64, 0x52],
             [0x6E, 0x58, 0x60],
         ],
+        Fleece::Maple => MAPLE_FOX_COAT,
         Fleece::Dusk => [
             [0x5A, 0x50, 0x7E],
             [0x6A, 0x5E, 0x8E],
@@ -157,7 +166,7 @@ pub fn rig(key: LookKey) -> Rig {
         Kind::Skeleton => super::humanoid::skeleton(),
         Kind::Hare => hare(),
         Kind::Deer => deer(),
-        Kind::Fox => fox(key.fleece == Fleece::Grey),
+        Kind::Fox => fox(key.fleece),
     }
 }
 
@@ -367,6 +376,14 @@ const GREY_FOX_COAT: [[u8; 3]; 4] = [
 const GREY_FOX_RUST: [u8; 3] = [0xB8, 0x6A, 0x48];
 /// A fox's dark stockings and ear tips: a warm, blue-purple brown, never black.
 const FOX_SOCK: [u8; 3] = [0x4E, 0x3A, 0x48];
+/// The maple-wood fox: a deep russet coat like the red maple leaves, with a darker, plum-purple sock (never black).
+const MAPLE_FOX_COAT: [[u8; 3]; 4] = [
+    [0xA4, 0x40, 0x2A],
+    [0xBC, 0x56, 0x36],
+    [0x7C, 0x2E, 0x2C],
+    [0xF0, 0xE4, 0xCC],
+];
+const MAPLE_FOX_SOCK: [u8; 3] = [0x3A, 0x2A, 0x3C];
 const ANTLER: [u8; 3] = [0xE0, 0xD2, 0xB4];
 const TAIL_WHITE: [u8; 3] = [0xF6, 0xF0, 0xE4];
 
@@ -534,13 +551,18 @@ fn hare() -> Rig {
 
 /// A fox on a 0.07 voxel: about 0.9 blocks nose to rump and 1.4 with the brush, 0.45 to the back: a lean russet body,
 /// dark stockings, a pointed face with cream cheeks, tall dark-tipped ears and a thick tail with a white tip.
-fn fox(grey: bool) -> Rig {
-    let t = if grey { &GREY_FOX_COAT } else { &FOX_COAT };
-    // The grey fox keeps rust on its legs and ear backs and a dark brush tip; the red one has dark stockings.
-    let (sock, tip) = if grey {
-        (GREY_FOX_RUST, FOX_SOCK)
-    } else {
-        (FOX_SOCK, TAIL_WHITE)
+fn fox(coat: Fleece) -> Rig {
+    let t = match coat {
+        Fleece::Grey => &GREY_FOX_COAT,
+        Fleece::Maple => &MAPLE_FOX_COAT,
+        _ => &FOX_COAT,
+    };
+    // The grey fox keeps rust on its legs and ear backs and a dark brush tip; the red one has dark stockings; the
+    // maple fox has plum stockings.
+    let (sock, tip) = match coat {
+        Fleece::Grey => (GREY_FOX_RUST, FOX_SOCK),
+        Fleece::Maple => (MAPLE_FOX_SOCK, TAIL_WHITE),
+        _ => (FOX_SOCK, TAIL_WHITE),
     };
     let mut body = Vec::new();
     rounded(&mut body, (-2, 2), (3, 7), (-4, 2), |x, y, z| {

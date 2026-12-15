@@ -160,3 +160,6 @@ its level. The tests in `drops.rs` prove the gate with a hidden test table.
 
 ## Foxes (13 Dec)
 Fox: 16 HP, skittish 10, cap 6, herds of 1-2 in PineForest/Forest/Autumn (some Highland/Steppe). Calm foxes creep at hares within 9 blocks and pounce; the hare bolts unharmed. Drops 60% one hide (`drops::FOX`). Preset `mob_fox`. Code: `sheep::fox_hunt`, `look::fox`, `fox_share` in creatures/mod.rs.
+
+### Maple Spruce foxes (15 Dec)
+Same `Kind::Fox` (shared drops and Bestiary entry), a fox-only coat `Fleece::Maple`: deep russet with plum-purple stockings, not in `Fleece::ALL` so sheep never get it. Maple Spruce Forest holds 40% fox slots, and fox herds there are all Maple. Grassy biomes now include MapleSpruce, so sheep appear there too. Preset `mob_fox_maple` puts the red foxes on the left beside the maple ones. Not seen on a GPU. Code: `fox_coat`, `fox_share`, `look::fox`, `LookKey::index` (three fox models).
