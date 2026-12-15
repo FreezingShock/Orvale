@@ -2845,6 +2845,26 @@ impl App {
             }
             return;
         }
+        if base == "mob_levels_passive" {
+            // (kind, ahead, across, level): the passive kinds at Lv. 1, 24, 51 and 88, each nicked so its nameplate shows
+            // the level tag. The four kinds sit side by side so the tags can be compared.
+            let scene = [
+                (Kind::Sheep, 5.0, -3.6, 1),
+                (Kind::Hare, 5.0, -1.2, 24),
+                (Kind::Deer, 5.0, 1.2, 51),
+                (Kind::Fox, 5.0, 3.6, 88),
+            ];
+            for (kind, ahead, across, lv) in scene {
+                let feet = floor_of(&self.collision, eye + fwd * ahead + right * across);
+                if let Some(id) = self.creatures.summon(kind, feet.to_array(), Fleece::Cream) {
+                    self.creatures.set_level(id, lv);
+                    let _ = self
+                        .creatures
+                        .hit(id, 1.0, (eye - fwd * 2.0).to_array(), false, 0.0);
+                }
+            }
+            return;
+        }
         if base == "mob_levels" {
             // (kind, ahead, across, level): one of each level band, each nicked so its nameplate shows.
             let scene = [

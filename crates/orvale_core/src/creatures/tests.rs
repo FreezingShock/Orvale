@@ -370,6 +370,50 @@ fn a_hare_bolts_before_it_is_touched_and_a_deer_drops_its_haul() {
 }
 
 #[test]
+fn passive_creatures_take_levels_and_grow_health_xp_and_drops() {
+    use super::level::Scale;
+    let s = Scale::passive(100);
+    assert!((s.health - (1.0 + level::PASSIVE_HEALTH_PER_LEVEL * 99.0)).abs() < 1e-4);
+    assert!((s.xp - (1.0 + level::PASSIVE_XP_PER_LEVEL * 99.0)).abs() < 1e-4);
+    assert!((s.drops - 1.495).abs() < 1e-3);
+    assert_eq!(Scale::passive(1), Scale::ONE);
+    // Hostiles keep their own table: their drops never grow.
+    assert_eq!(Scale::of(100).drops, 1.0);
+
+    let mut c = Creatures::new(7);
+    let deer = c
+        .summon(Kind::Deer, [OUT[0] + 2.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    assert!(c.set_level(deer, 100));
+    let full = Kind::Deer.def().health * s.health;
+    assert!((c.get(deer).unwrap().max_health() - full).abs() < 1e-3);
+}
+
+#[test]
+fn passive_drops_average_the_level_multiplier() {
+    let mut loot = drops::Loot::default();
+    loot.add(drops::RAW_VENISON, 2);
+    // Lv. 1 draws nothing extra: the same loot comes back.
+    let same = drops::fortune(&loot, 1.0, || panic!("a Lv. 1 kill draws nothing"));
+    assert_eq!(same.count(drops::RAW_VENISON), 2);
+    // Lv. 100 averages about 1.5 of each drop, so two venison average about 2.99.
+    let mut state = 12_345u64;
+    let mut roll = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let m = level::Scale::passive(100).drops;
+    let n = 20_000u32;
+    let total: u32 = (0..n)
+        .map(|_| drops::fortune(&loot, m, &mut roll).count(drops::RAW_VENISON))
+        .sum();
+    let avg = total as f32 / n as f32;
+    assert!((avg - 2.0 * m).abs() < 0.03, "average {avg}");
+}
+
+#[test]
 fn maple_spruce_foxes_are_russet_and_share_the_fox_kind() {
     use terrane_core::terrain::Biome;
     let (mut maple_fox, mut other) = (false, false);
@@ -507,6 +551,8 @@ fn a_fox_drops_at_most_a_hide() {
     let fox = c
         .summon(Kind::Fox, [OUT[0], 61.0, OUT[2]], Fleece::Cream)
         .unwrap();
+    // At Lv. 1 the table is as written; a higher level grows the count (see passive_drops_average...).
+    c.set_level(fox, 1);
     let st = c.hit(fox, 999.0, OUT, false, 0.0).unwrap();
     assert!(
         st.killed
@@ -1171,7 +1217,8 @@ fn hostiles_level_up_with_distance_and_passives_stay_level_one() {
     assert!(lv(&c, near) <= 3, "{}", lv(&c, near));
     assert!((47..=53).contains(&lv(&c, far)), "{}", lv(&c, far));
     assert_eq!(lv(&c, edge), level::MAX);
-    assert_eq!(lv(&c, sheep), 1);
+    // Passive creatures take the same distance levels now (they stay gentler in health and drops).
+    assert_eq!(lv(&c, sheep), level::roll([1_530.0, 61.0, 3.0], 7));
     // Health is full at the level's maximum, and the nameplate sees the level.
     let z = c.get(far).unwrap();
     assert_eq!(z.health, z.max_health());
@@ -1180,12 +1227,12 @@ fn hostiles_level_up_with_distance_and_passives_stay_level_one() {
     let of = |id| shown.iter().find(|s| s.id == id).unwrap();
     assert_eq!(of(far).level, Some(lv(&c, far)));
     assert_eq!(of(far).max, c.get(far).unwrap().max_health());
-    assert_eq!(of(sheep).level, None);
-    // Setting a level clamps, and passives refuse one.
+    assert_eq!(of(sheep).level, Some(lv(&c, sheep)));
+    // Setting a level clamps, for hostiles and passives alike.
     assert!(c.set_level(far, 250));
     assert_eq!(lv(&c, far), level::MAX);
     c.set_level(sheep, 40);
-    assert_eq!(lv(&c, sheep), 1);
+    assert_eq!(lv(&c, sheep), 40);
 }
 
 #[test]

@@ -22,6 +22,12 @@ pub const SPREAD: f32 = 2.5;
 pub const HEALTH_PER_LEVEL: f32 = 0.04;
 pub const DAMAGE_PER_LEVEL: f32 = 0.025;
 pub const XP_PER_LEVEL: f32 = 0.03;
+/// Passive creatures (sheep, hares, deer, foxes): health and Combat XP as above, at about half the health rate, and
+/// drops +0.5% a level. A drop's count is multiplied by `1 + DROP_PER_LEVEL * above`, Fortune-style: the whole part is
+/// guaranteed and the fraction is the chance of one more (a Lv. 100 deer averages about 1.5 of each drop).
+pub const PASSIVE_HEALTH_PER_LEVEL: f32 = 0.02;
+pub const PASSIVE_XP_PER_LEVEL: f32 = 0.03;
+pub const DROP_PER_LEVEL: f32 = 0.005;
 /// Extra move speed at Lv. 100, and how much shorter a skeleton's reload is at Lv. 100 (both grow evenly from Lv. 1).
 pub const SPEED_AT_MAX: f32 = 0.15;
 pub const RELOAD_CUT_AT_MAX: f32 = 0.20;
@@ -82,6 +88,8 @@ pub struct Scale {
     pub speed: f32,
     /// A skeleton's time between shots (below 1 is faster).
     pub reload: f32,
+    /// How many of each drop a kill gives (1 is the table as written; passive creatures only).
+    pub drops: f32,
 }
 
 impl Scale {
@@ -91,6 +99,7 @@ impl Scale {
         xp: 1.0,
         speed: 1.0,
         reload: 1.0,
+        drops: 1.0,
     };
 
     pub fn of(level: u8) -> Scale {
@@ -102,6 +111,21 @@ impl Scale {
             xp: 1.0 + XP_PER_LEVEL * above,
             speed: 1.0 + SPEED_AT_MAX * share,
             reload: 1.0 - RELOAD_CUT_AT_MAX * share,
+            drops: 1.0,
+        }
+    }
+
+    /// A passive creature's scale at `level`: the gentler health and XP, drops that grow, and no change to speed or
+    /// damage (they have neither).
+    pub fn passive(level: u8) -> Scale {
+        let above = f32::from(clamp(i32::from(level)) - MIN);
+        Scale {
+            health: 1.0 + PASSIVE_HEALTH_PER_LEVEL * above,
+            damage: 1.0,
+            xp: 1.0 + PASSIVE_XP_PER_LEVEL * above,
+            speed: 1.0,
+            reload: 1.0,
+            drops: 1.0 + DROP_PER_LEVEL * above,
         }
     }
 }

@@ -384,12 +384,12 @@ impl Creature {
         c
     }
 
-    /// What its level multiplies (all ones for a passive creature).
+    /// What its level multiplies: hostiles and passive creatures each have their own table.
     pub fn scale(&self) -> level::Scale {
         if self.kind.hostile() {
             level::Scale::of(self.level)
         } else {
-            level::Scale::ONE
+            level::Scale::passive(self.level)
         }
     }
 
@@ -398,13 +398,9 @@ impl Creature {
         self.kind.def().health * self.scale().health
     }
 
-    /// Sets its level (held to 1..=100; passive creatures stay Lv. 1) and fills its health to the new full.
+    /// Sets its level (held to 1..=100, for every kind) and fills its health to the new full.
     pub fn set_level(&mut self, lv: u8) {
-        self.level = if self.kind.hostile() {
-            level::clamp(i32::from(lv))
-        } else {
-            level::MIN
-        };
+        self.level = level::clamp(i32::from(lv));
         self.health = self.max_health();
     }
 
@@ -625,7 +621,7 @@ pub struct Shown {
     pub health: f32,
     pub max: f32,
     pub height: f32,
-    /// A hostile's level, for its nameplate (None for passive creatures).
+    /// Its level, for its nameplate (every kind has one now).
     pub level: Option<u8>,
     /// A skeleton's bow: how far its string is drawn on the player's scale (0 slack to 1 the bow's last stage) and
     /// whether an arrow is on it. The app draws the string and arrow from `humanoid::skeleton_string`.
@@ -1641,6 +1637,11 @@ impl Creatures {
             }
             let kill = drops::Kill { kind, level: lv };
             loot = drops::roll(&kill, || c.roll());
+            // Passive drops grow with level (a Lv. 1 kill draws nothing extra, so the old rolls are unchanged).
+            if scale.drops != 1.0 {
+                wool = drops::fortune_count(wool, scale.drops, || c.roll());
+                loot = drops::fortune(&loot, scale.drops, || c.roll());
+            }
             if let Some(cell) = c.herd {
                 match self.rest.iter_mut().find(|r| r.0 == cell) {
                     Some(r) => {
@@ -1780,7 +1781,7 @@ impl Creatures {
                     health: c.health.max(0.0),
                     max: c.max_health(),
                     height: d.height,
-                    level: c.kind.hostile().then_some(c.level),
+                    level: Some(c.level),
                 }
             })
             .collect()
