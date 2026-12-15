@@ -431,9 +431,15 @@ fn maple_spruce_foxes_are_russet_and_share_the_fox_kind() {
             other = true;
         }
     }
-    assert!(maple_fox && other, "maple spruce should hold foxes and sheep");
+    assert!(
+        maple_fox && other,
+        "maple spruce should hold foxes and sheep"
+    );
     // Every model key stays unique, so the Maple fox gets its own mesh.
-    let keys: Vec<_> = look::LookKey::all().into_iter().map(|k| k.index()).collect();
+    let keys: Vec<_> = look::LookKey::all()
+        .into_iter()
+        .map(|k| k.index())
+        .collect();
     let mut sorted = keys.clone();
     sorted.sort();
     sorted.dedup();
@@ -1334,9 +1340,17 @@ fn every_wild_biome_has_a_sensible_cast() {
     assert!(grassy(Biome::Cherry) && grassy(Biome::OldGrowth));
     let sheep_in_maple = (0..400u64)
         .filter(|&i| {
-            let slot = spawn::Slot { cell: (i as i32, 0), at: [0, 0], size: 3, salt: spawn::mix(i) };
+            let slot = spawn::Slot {
+                cell: (i as i32, 0),
+                at: [0, 0],
+                size: 3,
+                salt: spawn::mix(i),
+            };
             species(&slot, Biome::MapleSpruce) == Kind::Sheep
         })
         .count();
-    assert!(sheep_in_maple < 80, "{sheep_in_maple} of 400 maple herds are sheep");
+    assert!(
+        sheep_in_maple < 80,
+        "{sheep_in_maple} of 400 maple herds are sheep"
+    );
 }

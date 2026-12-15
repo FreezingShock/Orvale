@@ -88,7 +88,11 @@ impl App {
         let mut f = left.min(120.0);
         while f > 0.0 {
             let step = f.min(0.25);
-            orvale_core::containers::furnace::tick_all(&mut self.hud.containers, &mut self.furnace_carry, step);
+            orvale_core::containers::furnace::tick_all(
+                &mut self.hud.containers,
+                &mut self.furnace_carry,
+                step,
+            );
             f -= step;
         }
         self.furnace_xp();
@@ -97,12 +101,21 @@ impl App {
             let step = left.min(30.0);
             self.sky.step(step, running);
             let sun_y = self.sky.time.sun_dir(&self.sky.cal)[1];
-            self.weather
-                .step(step, &self.sky.cal, self.seed, self.sky.time, sun_y, running);
+            self.weather.step(
+                step,
+                &self.sky.cal,
+                self.seed,
+                self.sky.time,
+                sun_y,
+                running,
+            );
             left -= step;
         }
         if secs > 5.0 {
-            eprintln!("caught up {secs:.0} s of away time in {:.1} ms", t.elapsed().as_secs_f32() * 1e3);
+            eprintln!(
+                "caught up {secs:.0} s of away time in {:.1} ms",
+                t.elapsed().as_secs_f32() * 1e3
+            );
         }
     }
 
@@ -1103,7 +1116,7 @@ impl App {
     /// game (and the pause menu) stream the player's view. Only a change is sent.
     fn sync_world_view(&mut self) {
         let (distance, detail) = (self.settings.view_distance, self.settings.detail_levels);
-        let want = if self.title_showing() {
+        let want = if self.title_showing() || self.game.scene().is_some() {
             (TITLE_VIEW_CHUNKS.min(distance), detail)
         } else {
             (distance, detail)
@@ -1123,7 +1136,14 @@ impl App {
     /// round it, looking a little down, so the village and the treeline pass by behind the menu. In the game and the
     /// pause menu it is the player's own view.
     pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
-        if self.title_showing() {
+        if let Some(scene) = self.game.scene() {
+            // `look` is the point the camera looks at.
+            let fwd = (Vec3::from_array(scene.look) - Vec3::from_array(scene.eye))
+                .try_normalize()
+                .unwrap_or(Vec3::X);
+            let right = fwd.cross(Vec3::Y).normalize_or_zero();
+            (fwd, right, right.cross(fwd))
+        } else if self.title_showing() {
             self.title_view()
         } else if let Some(v) = &self.rest_view {
             // In bed the camera circles the sleeper (`rest_cam`).
@@ -1136,7 +1156,9 @@ impl App {
     /// Where the eye is this frame. On the title screen it is above the cairn at the plaza's centre; in the game it
     /// is the player's eye.
     pub(super) fn camera_eye(&self) -> Vec3 {
-        if self.title_showing() {
+        if let Some(scene) = self.game.scene() {
+            Vec3::from_array(scene.eye)
+        } else if self.title_showing() {
             let plaza = &self.terrain.plan.landmarks[0];
             let ground = plaza.ground;
             let (x, z) = (plaza.x as f32 + TITLE_EYE_XZ, plaza.z as f32 + TITLE_EYE_XZ);
@@ -2653,6 +2675,10 @@ impl orvale_core::creatures::World for MobWorld<'_> {
         use terrane_core::player::Blocks;
         orvale_core::doors::door_of(self.collision.block(x, y, z)).map(|(_, d)| d)
     }
+    fn gate(&mut self, x: i32, y: i32, z: i32) -> Option<(usize, bool)> {
+        use terrane_core::player::Blocks;
+        orvale_core::fence_gates::gate_of(self.collision.block(x, y, z)).map(|(_, g)| (g.index(), g.z_axis))
+    }
     fn top(&mut self, x: i32, z: i32, from: i32) -> Option<i32> {
         let highest = terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32 - 1;
         let from = from.min(highest) as f32;
@@ -3195,7 +3221,12 @@ impl App {
             }
             return;
         }
-        if name == "mob_poses" || name == "mob_wild" || name == "mob_fox" || name == "mob_fox_maple" || name == "mob_farm" {
+        if name == "mob_poses"
+            || name == "mob_wild"
+            || name == "mob_fox"
+            || name == "mob_fox_maple"
+            || name == "mob_farm"
+        {
             // The motion poses side by side: a sheep at a run, a zombie and a skeleton flinching, the bow kick, and both
             // hostiles halfway through their fall. (kind, across, hurt, shot, fleeing, dying)
             // `mob_wild`: hares and deer standing, bounding, hurt and fallen, with a sheep for scale.
@@ -4104,8 +4135,15 @@ impl App {
             threats,
             daylight: self.sky.time.daylight(&self.sky.cal),
             social: !frozen && !self.vitals.dead && self.mode.mode().can_interact(),
-            stations: orvale_core::villagers::sites::near([plaza[0], self.player.body.feet[1], plaza[1]], SITE_RANGE),
-            beds: orvale_core::villagers::sites::beds_near([plaza[0], self.player.body.feet[1], plaza[1]], SITE_RANGE),
+            stations: orvale_core::villagers::sites::near(
+                [plaza[0], self.player.body.feet[1], plaza[1]],
+                SITE_RANGE,
+            ),
+            beds: orvale_core::villagers::sites::beds_near(
+                [plaza[0], self.player.body.feet[1], plaza[1]],
+                SITE_RANGE,
+            ),
+            expect_homes: true,
         };
         let air = self.collision.unloaded_air;
         self.collision.unloaded_air = false;
@@ -4122,7 +4160,9 @@ impl App {
         for e in events {
             match e {
                 // The change of clothes: a puff in the new trade's colour (the debris burst, cloth-tinted).
-                orvale_core::villagers::sim::Event::Puff { at, rgb } => self.character.break_burst(Vec3::from(at), rgb),
+                orvale_core::villagers::sim::Event::Puff { at, rgb } => {
+                    self.character.break_burst(Vec3::from(at), rgb)
+                }
                 // The words show in the speech bubble (the sim sets it); the voice is a wordless hum in this villager's register.
                 orvale_core::villagers::sim::Event::Murmur { id, at, line, .. } => {
                     use orvale_core::villagers::sim::Line;
@@ -4154,6 +4194,9 @@ impl App {
                 orvale_core::villagers::sim::Event::Door { cell } => {
                     let _ = self.to_world.send(crate::worker::Cmd::SwingDoor(cell));
                 }
+                orvale_core::villagers::sim::Event::Reap { cell } => {
+                    let _ = self.to_world.send(crate::worker::Cmd::Reap(cell));
+                }
             }
         }
     }
@@ -4170,7 +4213,10 @@ impl App {
         let eye = self.camera_eye();
         let (fwd, _, _) = self.frame_view();
         let crowd = self.villager_crowd.get_or_insert_with(|| {
-            let rigs: Vec<_> = keys.iter().map(|&k| orvale_core::villagers::look::rig(k)).collect();
+            let rigs: Vec<_> = keys
+                .iter()
+                .map(|&k| orvale_core::villagers::look::rig(k))
+                .collect();
             crate::crowd::Crowd::new(&rigs, &[])
         });
         let shown = staged.unwrap_or_else(|| self.villagers.shown());
@@ -4192,17 +4238,20 @@ impl App {
         });
     }
 
-
     /// A capture's still scene (`villagers_row`, `_acts`, `_faces`, `_talk`): figures posed on the paving ahead.
     fn staged_villagers(&self) -> Option<Vec<orvale_core::villagers::sim::Shown>> {
-        self
-            .capture
+        self.capture
             .as_ref()
             .filter(|c| !c.done)
             .map(|c| c.current().name.clone())
             .filter(|n| n.starts_with("villagers_"))
             .map(|n| {
-                let which = n.trim_start_matches("villagers_").split('+').next().unwrap_or("row").to_string();
+                let which = n
+                    .trim_start_matches("villagers_")
+                    .split('+')
+                    .next()
+                    .unwrap_or("row")
+                    .to_string();
                 let ground = self
                     .collision
                     .ground_under([0.5, 120.0, -10.0])
@@ -4226,12 +4275,21 @@ impl App {
             return false;
         };
         let daylight = self.sky.time.daylight(&self.sky.cal);
-        if self.villagers.talk_to(id, self.player.body.feet, daylight).is_none() {
+        if self
+            .villagers
+            .talk_to(id, self.player.body.feet, daylight)
+            .is_none()
+        {
             return false;
         }
         if let Some(v) = self.villagers.list.iter().find(|v| v.id == id) {
             let at = v.body.feet;
             self.creature_sound(orvale_core::sound::Creature::villager_voice(3, id), at);
+        }
+        // Capture aid: headless walks are too slow to reach a claim, so TERRANE_TRADE_HIRE=1 hires the one spoken to.
+        if std::env::var("TERRANE_TRADE_HIRE").as_deref() == Ok("1") {
+            self.villagers
+                .hire(id, orvale_core::villagers::jobs::Job::Smelter);
         }
         // A villager with a trade opens their catalogue in the Pack.
         if let Some(view) = self.villagers.trade_view(id, &self.profile.inventory) {
@@ -4249,18 +4307,45 @@ impl App {
             return;
         };
         let me = self.player.body.feet;
-        let near = self.villagers.list.iter().find(|v| v.id == id).map_or(false, |v| {
-            let d = [v.body.feet[0] - me[0], v.body.feet[1] - me[1], v.body.feet[2] - me[2]];
-            d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 36.0
-        });
+        let near = self
+            .villagers
+            .list
+            .iter()
+            .find(|v| v.id == id)
+            .map_or(false, |v| {
+                let d = [
+                    v.body.feet[0] - me[0],
+                    v.body.feet[1] - me[1],
+                    v.body.feet[2] - me[2],
+                ];
+                d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 36.0
+            });
         if !self.hud.pack_open || !self.hud.station_shown || !near {
             self.hud.trade = None;
             return;
         }
-        if let Some(i) = self.hud.trade_request.take() {
-            match self.villagers.trade(id, i, &mut self.profile.inventory) {
+        if let Some((i, all)) = self.hud.trade_request.take() {
+            let mut done = 0u32;
+            let last = loop {
+                let r = self.villagers.trade(id, i, &mut self.profile.inventory);
+                if r.is_err() {
+                    break r;
+                }
+                done += 1;
+                if !all || done >= 64 {
+                    break r;
+                }
+            };
+            // Trading all ends on a refusal; that is only an error when nothing went through.
+            let outcome = if done > 0 { Ok(()) } else { last };
+            match outcome {
                 Ok(()) => {
-                    self.hud.trade_note = Some(("Traded".to_string(), true, 0.0));
+                    let note = if done > 1 {
+                        format!("Traded ×{done}")
+                    } else {
+                        "Traded".to_string()
+                    };
+                    self.hud.trade_note = Some((note, true, 0.0));
                     self.hud.trade_flash = 0.0;
                     self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
                 }
@@ -4295,7 +4380,11 @@ impl App {
         };
         let (dx, dz) = (me[0] - v.feet[0], me[2] - v.feet[2]);
         let l = (dx * dx + dz * dz).sqrt().max(0.01);
-        let at = [v.feet[0] + dx / l * dist, v.feet[1], v.feet[2] + dz / l * dist];
+        let at = [
+            v.feet[0] + dx / l * dist,
+            v.feet[1],
+            v.feet[2] + dz / l * dist,
+        ];
         self.spawn_settle = false;
         self.player.body.feet = at;
         self.player.body.vel = [0.0; 3];
@@ -4312,7 +4401,29 @@ impl App {
         if self.capture.is_some() && staged.is_none() {
             return Vec::new();
         }
-        let me = if staged.is_some() { self.camera_eye() } else { Vec3::from(self.player.body.feet) };
+        // No world plates over an open Pack (the trade menu names its own villager).
+        if self.hud.pack_open {
+            return Vec::new();
+        }
+        let me = if staged.is_some() {
+            self.camera_eye()
+        } else {
+            Vec3::from(self.player.body.feet)
+        };
+        let eye = self.camera_eye();
+        // A plate shows only when nothing opaque stands between the eye and the head (a quarter-block march).
+        let seen = |head: Vec3| {
+            let d = head - eye;
+            let n = (d.length() / 0.25).ceil().max(1.0) as i32;
+            (1..n).all(|i| {
+                let q = eye + d * (i as f32 / n as f32);
+                !self.collision.occludes_at(
+                    q.x.floor() as i32,
+                    q.y.floor() as i32,
+                    q.z.floor() as i32,
+                )
+            })
+        };
         let near = if staged.is_some() { 12.0 } else { NEAR };
         staged
             .unwrap_or_else(|| self.villagers.shown())
@@ -4322,7 +4433,7 @@ impl App {
                 let feet = Vec3::from(v.feet);
                 let d = feet.distance(me);
                 let far = if v.speech.is_some() { near * 1.6 } else { near };
-                if d > far {
+                if d > far || !seen(feet + Vec3::Y * 1.9) {
                     return None;
                 }
                 Some(crate::crowd::Bubble {
@@ -4330,7 +4441,7 @@ impl App {
                     name: v.name,
                     role: v.job.name().to_string(),
                     speech: v.speech,
-                    alpha: (1.0 - (d - far * 0.7).max(0.0) / (far * 0.3)).clamp(0.0, 1.0),
+                    alpha: (1.0 - (d - far * 0.85).max(0.0) / (far * 0.15)).clamp(0.0, 1.0),
                 })
             })
             .collect()

@@ -110,6 +110,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, s)) = crate::signs::sign_of(id) {
         return s.index() == 0;
     }
+    // A fence gate is its first state; the other five are what a placement or a use makes.
+    if let Some((_, g)) = crate::fence_gates::gate_of(id) {
+        return g.index() == 0;
+    }
     // A trapdoor is its first state; the other fifteen are what a placement or a right click makes.
     if let Some((_, t)) = crate::trapdoors::trapdoor_of(id) {
         return t.index() == 0;
@@ -639,7 +643,8 @@ mod order_tests {
         let p = pos(&b, "spruce_log");
         assert_eq!(pos(&b, "spruce_plank"), p + 1);
         assert_eq!(pos(&b, "spruce_plank_slab"), p + 2);
-        assert_eq!(pos(&b, "spruce_door"), p + 5);
+        assert_eq!(pos(&b, "spruce_fence_gate"), p + 5);
+        assert_eq!(pos(&b, "spruce_door"), p + 6);
         let a = names(Category::Armor);
         assert_eq!(a.len(), 36);
         assert_eq!(pos(&a, "slate_boots"), pos(&a, "slate_helmet") + 3);

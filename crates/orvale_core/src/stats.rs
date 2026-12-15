@@ -485,6 +485,8 @@ pub enum Source {
     Bestiary,
     /// Claimed collection milestones (`gameplay/collection.rs`).
     Collections,
+    /// The character's race (`race.rs`): its inherent buffs.
+    Race,
     /// The `/attribute` cheat command.
     Cheat,
 }
@@ -650,6 +652,14 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if collections != 0.0 {
         parts.push((Source::Collections, collections));
     }
+    let race: f32 = race_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if race != 0.0 {
+        parts.push((Source::Race, race));
+    }
     let cheat: f32 = profile
         .cheat_stats
         .iter()
@@ -675,6 +685,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Hearth => [255, 176, 74],
         Source::Bestiary => [220, 90, 90],
         Source::Collections => [130, 214, 230],
+        Source::Race => [255, 214, 120],
         Source::Cheat => [255, 255, 255],
     }
 }
@@ -1226,6 +1237,11 @@ pub fn hearth_parts(profile: &Profile) -> Vec<Part> {
     parts
 }
 
+/// The parts a character's race adds (none until a race is chosen), as `Source::Race`.
+pub fn race_parts(profile: &Profile) -> Vec<Part> {
+    profile.race.map(crate::race::parts).unwrap_or_default()
+}
+
 /// The parts the Bestiary's milestones add: their Health, as `Source::Bestiary`.
 pub fn bestiary_parts(profile: &Profile) -> Vec<Part> {
     let health = profile.bestiary.health();
@@ -1311,6 +1327,7 @@ pub fn totals(profile: &Profile) -> Totals {
         .chain(companion_parts(profile))
         .chain(hearth_parts(profile))
         .chain(bestiary_parts(profile))
+        .chain(race_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;

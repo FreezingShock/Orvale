@@ -14,17 +14,20 @@ use terrane_app::menu::{look, plate, sprite};
 /// Top of the plate, from the top of the screen: under the season pill.
 const TOP: f32 = 64.0;
 /// Width of the plate, in points.
-const W: f32 = 400.0;
-const PAD: f32 = 20.0;
+const W: f32 = 440.0;
+const PAD: f32 = 24.0;
 /// Heights of the parts, in points.
 const HEAD_H: f32 = 34.0;
-const ITEM_H: f32 = 58.0;
+const SLOT_H: f32 = 64.0;
+const NAME_H: f32 = 36.0;
+const TIER_H: f32 = 24.0;
 const PIPS_H: f32 = 26.0;
-const LABEL_H: f32 = 26.0;
-const ROW_H: f32 = 36.0;
+const DIV_H: f32 = 22.0;
+const ROW_H: f32 = 38.0;
+const REC_H: f32 = 38.0;
 const FOOT_H: f32 = 36.0;
-const SLOT: f32 = 44.0;
-const ROW_SLOT: f32 = 30.0;
+const SLOT: f32 = 54.0;
+const ROW_SLOT: f32 = 32.0;
 
 /// The card's queue behind a cell, so drawing can advance it.
 #[derive(Default)]
@@ -86,6 +89,7 @@ impl TierCard {
             "tier_card_rows" => ("cobble", 3, 1.15),
             "tier_card_exit" => ("cobble", 3, rules::HOLD + 0.2),
             "tier_card_iron" => ("orvale:iron_bars", 4, 3.5),
+            "tier_card_first" => ("cobble", 1, 3.5),
             "tier_card_beast" => {
                 // A Bestiary tier: the Zombie's tier IV, settled.
                 if let Some(u) = Unlock::for_beast(orvale_core::creatures::Kind::Zombie, 4) {
@@ -122,14 +126,11 @@ impl TierCard {
 
 /// The plate's full height for a card.
 fn full_height(u: &Unlock) -> f32 {
-    let mut h = HEAD_H + ITEM_H + PIPS_H + 10.0;
-    if !u.buffs.is_empty() {
-        h += LABEL_H + u.buffs.len() as f32 * ROW_H;
-    }
+    let mut h = HEAD_H + SLOT_H + NAME_H + TIER_H + PIPS_H + DIV_H + u.buffs.len() as f32 * ROW_H;
     if !u.recipes.is_empty() {
-        h += LABEL_H + u.recipes.len() as f32 * ROW_H;
+        h += DIV_H + u.recipes.len() as f32 * REC_H;
     }
-    h + FOOT_H + 14.0
+    h + FOOT_H + 18.0
 }
 
 fn glyph_named(name: &str) -> &'static glyphs::Glyph {
@@ -286,7 +287,7 @@ fn content(
     let label = if u.beast.is_some() {
         "BESTIARY TIER UP"
     } else {
-        "COLLECTION LEVEL UP"
+        "COLLECTION MILESTONE"
     };
     let lf = look::display_font(14.0);
     let lw = plate::measure(p, label, lf.clone());
@@ -311,13 +312,9 @@ fn content(
     }
     y += HEAD_H;
 
-    // The item: its slot, its name, and the big tier numeral.
-    let slot = Rect::from_min_size(
-        Pos2::new(r.left() + PAD, y + (ITEM_H - SLOT) * 0.5),
-        Vec2::splat(SLOT),
-    );
-    let slide = (1.0 - tt) * -12.0;
-    let slot = slot.translate(Vec2::new(slide, 0.0));
+    // The item's slot, centred, dropping in.
+    let drop = (1.0 - tt) * -10.0;
+    let slot = Rect::from_center_size(Pos2::new(cx, y + SLOT_H * 0.5 + drop), Vec2::splat(SLOT));
     plate::fill_bevel(
         p,
         slot,
@@ -325,9 +322,8 @@ fn content(
         look::alpha(lerp(accent, theme::SHADE, 0.82), a * tt),
     );
     plate::stroke_bevel(p, slot, 4.0, look::alpha(accent, a * tt));
-    let icon = slot.shrink(7.0);
+    let icon = slot.shrink(8.0);
     if let Some(kind) = u.beast {
-        // A creature's card shows its Bestiary glyph in its own colour.
         let e = orvale_core::gameplay::bestiary::entry(kind);
         if let Some(code) = glyphs::bestiary_code(e.sprite) {
             let mut q = p.clone();
@@ -341,39 +337,60 @@ fn content(
             terrane_app::hud::model::paint_icon(&p.with_clip_rect(r), icon, &stack);
         }
     }
+    y += SLOT_H;
     plate::text(
         p,
-        Pos2::new(slot.right() + 14.0, y + ITEM_H * 0.5 - 8.0),
-        Align2::LEFT_CENTER,
+        Pos2::new(cx, y + NAME_H * 0.5),
+        Align2::CENTER_CENTER,
         u.name,
-        look::display_font(24.0),
+        look::display_font(30.0),
         theme::CREAM,
         a * tt,
     );
-    plate::text(
-        p,
-        Pos2::new(slot.right() + 14.0, y + ITEM_H * 0.5 + 15.0),
-        Align2::LEFT_CENTER,
-        &format!("Tier {} of {}", u.tier, u.of),
-        look::body_font(13.0),
-        theme::FAINT,
-        a * tt,
-    );
-    // The numeral lands with a little drop and scale.
-    let nf = look::display_font(36.0 + 8.0 * (1.0 - t.pips));
-    plate::text(
-        p,
-        Pos2::new(
-            r.right() - PAD,
-            y + ITEM_H * 0.5 - 2.0 - 6.0 * (1.0 - t.pips),
-        ),
-        Align2::RIGHT_CENTER,
-        rules::roman(u.tier),
-        nf,
-        lerp(accent, [255, 255, 255], 0.25 * (1.0 - t.pips)),
-        a * t.pips,
-    );
-    y += ITEM_H;
+    y += NAME_H;
+
+    // "Milestone III of V": serif words, a pixel-font numeral.
+    {
+        let words = look::body_font(14.0);
+        let num = look::number_font(28.0);
+        let (w1, w2, w3) = (
+            plate::measure(p, "Milestone", words.clone()) + 7.0,
+            plate::measure(p, rules::roman(u.tier), num.clone()),
+            plate::measure(p, &format!("of {}", rules::roman(u.of)), words.clone()) + 7.0,
+        );
+        let mut x = cx - (w1 + w2 + w3) * 0.5;
+        let cy = y + TIER_H * 0.5;
+        let l = Align2::LEFT_CENTER;
+        let r1 = plate::text(
+            p,
+            Pos2::new(x, cy),
+            l,
+            "Milestone",
+            words.clone(),
+            theme::FAINT,
+            a * tt,
+        );
+        x = r1.right() + 7.0;
+        let r2 = plate::text(
+            p,
+            Pos2::new(x, cy),
+            l,
+            rules::roman(u.tier),
+            num,
+            accent,
+            a * t.pips,
+        );
+        plate::text(
+            p,
+            Pos2::new(r2.right() + 7.0, cy),
+            l,
+            &format!("of {}", rules::roman(u.of)),
+            words,
+            theme::FAINT,
+            a * tt,
+        );
+    }
+    y += TIER_H;
 
     // The pips: filled ones in the accent, the new one last, with a flash as it lights.
     let n = u.of as usize;
@@ -387,7 +404,6 @@ fn content(
         );
         let done = (i as u32) < u.tier;
         let newest = (i as u32 + 1) == u.tier;
-        // Earlier pips fill left to right as `pips` runs; the new one waits for the end.
         let reach = t.pips * (u.tier as f32);
         let on = done && reach > i as f32 + if newest { 0.6 } else { 0.0 };
         let fill = if on {
@@ -428,119 +444,168 @@ fn content(
     }
     y += PIPS_H;
 
-    // A rule, then the rewards.
-    p.rect_filled(
-        Rect::from_min_size(
-            Pos2::new(r.left() + PAD, y + 4.0),
-            Vec2::new(W - 2.0 * PAD, 1.0),
-        ),
-        0.0,
-        look::alpha(accent, 0.35 * a * tt),
-    );
-    y += 10.0;
-    let mut idx = 0usize;
-    if !u.buffs.is_empty() {
-        let k = rules::row_in(age, idx);
-        plate::text(
-            p,
-            Pos2::new(r.left() + PAD, y + LABEL_H * 0.5 + 2.0),
-            Align2::LEFT_CENTER,
-            &match u.beast {
-                Some(k) => format!("BONUSES AGAINST {}S", k.name().to_uppercase()),
-                None => "PERMANENT BUFFS".to_string(),
-            },
-            look::display_font(12.0),
-            Chat::Green.rgb(),
-            a * k,
-        );
-        y += LABEL_H;
-        for b in &u.buffs {
-            let k = rules::row_in(age, idx);
-            idx += 1;
-            let off = (1.0 - k) * 16.0;
-            let x = r.left() + PAD + off;
-            let mid = y + ROW_H * 0.5;
-            let g = glyph_named(b.icon);
-            // A flash on the row as it lands, in the buff's colour.
-            let flash = (1.0 - ((age - rules::row_start(idx - 1)) / 0.5).clamp(0.0, 1.0)).powi(2);
-            if flash > 0.0 && k > 0.0 {
-                p.rect_filled(
-                    Rect::from_min_size(
-                        Pos2::new(r.left() + 6.0, y + 2.0),
-                        Vec2::new(W - 12.0, ROW_H - 4.0),
-                    ),
-                    0.0,
-                    look::alpha(b.colour, 0.16 * flash * a),
-                );
-            }
-            // The glyph has no fade of its own, so it waits until its row is mostly in.
-            if a * k > 0.6 {
-                sprite::draw_mono(p, &g[..], b.colour, Pos2::new(x, mid - 14.0), 2.0);
-            }
-            let nx = x + 28.0 + 12.0;
-            let nr = plate::text(
-                p,
-                Pos2::new(nx, mid),
-                Align2::LEFT_CENTER,
-                b.name,
-                look::body_font(17.0),
-                b.colour,
-                a * k,
-            );
-            // The value counts up as the row lands.
-            let shown = (b.amount as f32 * k).round() as u32;
-            let amount = if b.percent {
-                format!("+{shown}%")
-            } else {
-                format!("+{shown}")
-            };
-            let vr = plate::text(
-                p,
-                Pos2::new(r.right() - PAD, mid),
-                Align2::RIGHT_CENTER,
-                &amount,
-                look::display_font(20.0),
-                b.colour,
-                a * k,
-            );
-            let mut dx = (nr.right() + 8.0).round();
-            while dx < vr.left() - 8.0 {
-                p.rect_filled(
-                    Rect::from_min_size(Pos2::new(dx, mid + 6.0), Vec2::splat(2.0)),
-                    0.0,
-                    look::alpha(theme::FAINT, 0.45 * a * k),
-                );
-                dx += 6.0;
-            }
-            y += ROW_H;
-        }
+    // Divider, then one row per reward: glyph, name, dotted leader, then previous, a bobbing arrow, now.
+    let gold = Chat::Gold.rgb();
+    let div_k = rules::row_in(age, 0);
+    let inner = W - 2.0 * PAD;
+    {
+        let mut q = p.clone();
+        q.multiply_opacity(a * div_k);
+        crate::hud_tip_bar::divider(&q, Pos2::new(r.left() + PAD, y + 2.0), inner, gold);
     }
-    if !u.recipes.is_empty() {
+    y += DIV_H;
+    let bob = ((age * 5.0).sin() * 1.5).round();
+    let mut idx = 0usize;
+    for b in &u.buffs {
         let k = rules::row_in(age, idx);
-        plate::text(
+        let start = rules::row_start(idx);
+        idx += 1;
+        let x = r.left() + PAD + (1.0 - k) * 16.0;
+        let mid = y + ROW_H * 0.5;
+        let flash = (1.0 - ((age - start) / 0.5).clamp(0.0, 1.0)).powi(2);
+        if flash > 0.0 && k > 0.0 {
+            p.rect_filled(
+                Rect::from_min_size(
+                    Pos2::new(r.left() + 6.0, y + 2.0),
+                    Vec2::new(W - 12.0, ROW_H - 4.0),
+                ),
+                0.0,
+                look::alpha(b.colour, 0.16 * flash * a),
+            );
+        }
+        // The attribute's own glyph (the glyph has no fade, so it waits until its row is mostly in).
+        if a * k > 0.6 {
+            let g = if b.code.is_empty() {
+                glyph_named(b.icon)
+            } else {
+                glyphs::glyph(b.code)
+            };
+            sprite::draw_mono(p, &g[..], b.colour, Pos2::new(x, mid - 14.0), 2.0);
+        }
+        let nr = plate::text(
             p,
-            Pos2::new(r.left() + PAD, y + LABEL_H * 0.5 + 2.0),
+            Pos2::new(x + 28.0 + 12.0, mid),
             Align2::LEFT_CENTER,
-            "RECIPES UNLOCKED",
-            look::display_font(12.0),
-            Chat::Gold.rgb(),
+            b.name,
+            look::body_font(19.0),
+            b.colour,
             a * k,
         );
-        y += LABEL_H;
+        // The value, right to left: the amount now, the arrow, the amount before.
+        let vf = look::number_font(28.0);
+        let right = r.right() - PAD;
+        let left_edge;
+        if b.xp {
+            let amt = plate::text(
+                p,
+                Pos2::new(right, mid),
+                Align2::RIGHT_CENTER,
+                &b.amount.to_string(),
+                vf.clone(),
+                Chat::Aqua.rgb(),
+                a * k,
+            );
+            let pl = plate::text(
+                p,
+                Pos2::new(amt.left() - 2.0, mid),
+                Align2::RIGHT_CENTER,
+                "+",
+                vf,
+                Chat::DarkGray.rgb(),
+                a * k,
+            );
+            left_edge = pl.left();
+        } else {
+            // Micro 5 has no percent sign, so it is drawn in the serif beside the number.
+            let mut right = right;
+            if b.percent {
+                let pc = plate::text(
+                    p,
+                    Pos2::new(right, mid + 1.0),
+                    Align2::RIGHT_CENTER,
+                    "%",
+                    look::display_font(20.0),
+                    b.colour,
+                    a * k,
+                );
+                right = pc.left() - 2.0;
+            }
+            let now = plate::text(
+                p,
+                Pos2::new(right, mid),
+                Align2::RIGHT_CENTER,
+                &format!("+{}", b.amount),
+                vf.clone(),
+                b.colour,
+                a * k,
+            );
+            left_edge = match b.before {
+                Some(old) => {
+                    let ax = now.left() - 10.0 - 14.0;
+                    if a * k > 0.6 {
+                        sprite::draw_mono(
+                            p,
+                            &glyphs::glyph("E062")[..],
+                            Chat::Green.rgb(),
+                            Pos2::new(ax, mid - 7.0 + bob),
+                            1.0,
+                        );
+                    }
+                    let o = plate::text(
+                        p,
+                        Pos2::new(ax - 8.0, mid),
+                        Align2::RIGHT_CENTER,
+                        &format!("+{old}"),
+                        vf,
+                        lerp(b.colour, theme::SHADE, 0.45),
+                        a * k,
+                    );
+                    o.left()
+                }
+                None => now.left(),
+            };
+        }
+        let mut dx = (nr.right() + 8.0).round();
+        while dx < left_edge - 8.0 {
+            p.rect_filled(
+                Rect::from_min_size(Pos2::new(dx, mid + 6.0), Vec2::splat(2.0)),
+                0.0,
+                look::alpha(theme::FAINT, 0.45 * a * k),
+            );
+            dx += 6.0;
+        }
+        y += ROW_H;
+    }
+
+    // Recipes: a divider, then the slot, the name in serif and a gray "RECIPE", centred.
+    if !u.recipes.is_empty() {
+        let k0 = rules::row_in(age, idx);
+        {
+            let mut q = p.clone();
+            q.multiply_opacity(a * k0);
+            crate::hud_tip_bar::divider(&q, Pos2::new(r.left() + PAD, y + 2.0), inner, gold);
+        }
+        y += DIV_H;
         for key in &u.recipes {
             let k = rules::row_in(age, idx);
             idx += 1;
-            let off = (1.0 - k) * 16.0;
             let Some(rec) = recipe::by_key(key) else {
-                y += ROW_H;
+                y += REC_H;
                 continue;
             };
             let stack = rec.output();
             let col = rarity::of(&stack).colour();
-            let slot = Rect::from_min_size(
-                Pos2::new(r.left() + PAD + off, y + (ROW_H - ROW_SLOT) * 0.5),
-                Vec2::splat(ROW_SLOT),
+            let nf = look::body_font(19.0);
+            let tf = look::display_font(13.0);
+            let (nw, tw) = (
+                plate::measure(p, rec.name, nf.clone()),
+                plate::measure(p, "RECIPE", tf.clone()),
             );
+            let total = ROW_SLOT + 12.0 + nw + 12.0 + tw;
+            let x = cx - total * 0.5 + (1.0 - k) * 12.0;
+            let mid = y + REC_H * 0.5;
+            let slot =
+                Rect::from_min_size(Pos2::new(x, mid - ROW_SLOT * 0.5), Vec2::splat(ROW_SLOT));
             plate::fill_bevel(
                 p,
                 slot,
@@ -548,34 +613,34 @@ fn content(
                 look::alpha(lerp(col, theme::SHADE, 0.85), a * k),
             );
             plate::stroke_bevel(p, slot, 3.0, look::alpha(col, 0.9 * a * k));
-            let icon = slot.shrink(4.0);
             if a * k > 0.55 {
-                terrane_app::hud::model::paint_icon(&p.with_clip_rect(r), icon, &stack);
+                terrane_app::hud::model::paint_icon(&p.with_clip_rect(r), slot.shrink(4.0), &stack);
             }
-            plate::text(
+            let nr = plate::text(
                 p,
-                Pos2::new(slot.right() + 12.0, slot.center().y),
+                Pos2::new(slot.right() + 12.0, mid),
                 Align2::LEFT_CENTER,
                 rec.name,
-                look::body_font(17.0),
+                nf,
                 col,
                 a * k,
             );
-            y += ROW_H;
+            plate::text(
+                p,
+                Pos2::new(nr.right() + 12.0, mid + 1.0),
+                Align2::LEFT_CENTER,
+                "RECIPE",
+                tf,
+                Chat::Gray.rgb(),
+                a * k,
+            );
+            y += REC_H;
         }
     }
 
     // The footer: the Collections key and a click, fading in once every row is down and the card is armed.
     let fk = rules::row_in(age, idx).min(if armed { 1.0 } else { 0.5 });
     let fy = r.bottom() - FOOT_H * 0.5 - 4.0;
-    p.rect_filled(
-        Rect::from_min_size(
-            Pos2::new(r.left() + PAD, fy - FOOT_H * 0.5 - 2.0),
-            Vec2::new(W - 2.0 * PAD, 1.0),
-        ),
-        0.0,
-        look::alpha(accent, 0.25 * a * fk),
-    );
     let key = if hub_key.is_empty() { "M" } else { hub_key };
     let pulse = 0.75 + 0.25 * (age * 3.0).sin();
     let f = look::display_font(13.0);

@@ -376,7 +376,8 @@ pub struct Hud {
     /// whether it went through, seconds shown); the catalogue's scroll; seconds since the last trade went through.
     pub trade: Option<orvale_core::villagers::sim::TradeView>,
     pub trade_pick: Option<usize>,
-    pub trade_request: Option<usize>,
+    /// The offer to trade and whether to repeat it until stock, purse or bag runs out (shift right-click).
+    pub trade_request: Option<(usize, bool)>,
     pub trade_note: Option<(String, bool, f32)>,
     pub trade_scroll: f32,
     pub trade_flash: f32,

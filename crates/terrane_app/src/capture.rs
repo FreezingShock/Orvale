@@ -681,6 +681,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "tier_card_rows"
             | "tier_card_exit"
             | "tier_card_iron"
+            | "tier_card_first"
             | "tier_card_beast"
             | "night_village"
             | "noon_village"
@@ -1102,6 +1103,34 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
             ),
+            // The forge hall behind the character screen (`orvale_core::character_hall`), in its far corner.
+            n if n.starts_with("hall_") => {
+                use orvale_core::character_hall as hall;
+                let (pos, yaw, pitch): ([f32; 3], f32, f32) = match n {
+                    "hall_rotunda" => (
+                        [40.0, 15.0, 64.0 + 27.0],
+                        -std::f32::consts::FRAC_PI_2,
+                        -0.14,
+                    ),
+                    "hall_rotunda_east" => ([40.0 - 25.0, 14.0, 64.0], 0.0, -0.1),
+                    "hall_dome" => ([40.0, 12.0, 64.0 + 12.0], -std::f32::consts::FRAC_PI_2, 0.9),
+                    "hall_fire" => (
+                        [40.0, 12.0, 64.0 + 12.0],
+                        -std::f32::consts::FRAC_PI_2,
+                        -0.35,
+                    ),
+                    "hall_corridor" => ([40.0 + 24.0, 12.0, 64.0], 0.0, -0.05),
+                    "hall_chamber" => ([106.0 - 13.0, 14.0, 64.0], 0.0, -0.12),
+                    "hall_chamber_dome" => ([106.0 - 6.0, 12.0, 64.0], 0.0, 0.8),
+                    _ => (
+                        [40.0, 15.0, 64.0 - 27.0],
+                        std::f32::consts::FRAC_PI_2,
+                        -0.14,
+                    ),
+                };
+                let w = hall::world(pos);
+                (Vec3::new(w[0], w[1], w[2]), yaw, pitch)
+            }
             // Low, 60 blocks north of spawn, looking further north over the rolling ground and terraces (seed 7).
             // The eye is 3 blocks up, so the horizon sits in the upper half and the spawn ring's hills (#261) show.
             "spawn_relief" => (

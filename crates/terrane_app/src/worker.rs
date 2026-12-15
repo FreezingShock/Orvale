@@ -132,6 +132,8 @@ pub(crate) enum Cmd {
     /// A figure walking through swings the door in `cell` (with its other half and double-door partner), as a use
     /// would: the swing, its sound and the held mesh are the same.
     SwingDoor([i32; 3]),
+    /// A figure tending a field: the crop above tilled cell `cell` is cut and resown at its first stage if it is ripe.
+    Reap([i32; 3]),
     /// Snow weather near the player: lay a burst of snow layers (or, in a warm spell, thaw some) in one loaded chunk
     /// within a few chunks of `eye`. `snow` is how hard it snows (0 to 1), `cold` whether the season is cold enough
     /// for snow to lie, and `local` what each biome allows to fall (the game's table). `seed` varies the dice.
@@ -448,6 +450,7 @@ fn worker(
         store,
     )
     .with_limit(world_limit())
+    .with_zones(vec![orvale_core::character_hall::lazy_zone()])
     .with_gen_cache(GenCache::open_default(
         seed,
         // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
@@ -1068,16 +1071,39 @@ fn worker(
                         let _ = tx.send(Msg::Used(kind, cell, slot));
                     }
                 }
-                Cmd::SwingDoor(cell) => {
-                    if !orvale_core::doors::is_door(world.get_block(cell[0], cell[1], cell[2])) {
-                        continue;
+                Cmd::Reap(cell) => {
+                    let [x, y, z] = cell;
+                    let at = [x, y + 1, z];
+                    let id = world.get_block(at[0], at[1], at[2]);
+                    let ripe = orvale_core::farming::crop_of(id)
+                        .is_some_and(|(_, stage)| stage >= orvale_core::crops::RIPE);
+                    if let Some(seedling) =
+                        orvale_core::farming::crop_at_stage(id, 0).filter(|_| ripe)
+                    {
+                        world.set_block(at[0], at[1], at[2], seedling);
+                        remesh(&mut sent, at);
+                        dirty = true;
                     }
-                    if orvale_core::door_edits::toggle(
-                        &mut world,
-                        &mut |c| remesh(&mut sent, c),
-                        cell,
-                    )
-                    .is_some()
+                }
+                Cmd::SwingDoor(cell) => {
+                    let here = world.get_block(cell[0], cell[1], cell[2]);
+                    let turned = if orvale_core::fence_gates::is_gate(here) {
+                        orvale_core::fence_gates::toggle(
+                            &mut world,
+                            &mut |c| remesh(&mut sent, c),
+                            cell,
+                            None,
+                        )
+                    } else if orvale_core::doors::is_door(here) {
+                        orvale_core::door_edits::toggle(
+                            &mut world,
+                            &mut |c| remesh(&mut sent, c),
+                            cell,
+                        )
+                    } else {
+                        continue;
+                    };
+                    if turned.is_some()
                     {
                         dirty = true;
                         aim_moved = true;
@@ -1201,6 +1227,7 @@ fn worker(
                     id,
                     name: aim_name(id),
                     swings: orvale_core::doors::is_door(id)
+                        || orvale_core::fence_gates::is_gate(id)
                         || orvale_core::trapdoors::is_trapdoor(id)
                         || orvale_core::cherry_bush::has_fruit(id),
                     rests: orvale_core::beds::is_bed(id),
@@ -2220,6 +2247,18 @@ fn place_block_in(
         remesh(sent, cell);
         return Some(cell);
     }
+    // A fence gate runs across the way the player looks, hinged at the end the aim fell nearer to. It stands in any
+    // open cell like a fence, and a body in its cell walks out (soft collider).
+    if let Some((wood, _)) = orvale_core::fence_gates::gate_of(block) {
+        let g = orvale_core::fence_gates::place_from_aim(dir);
+        let placed = orvale_core::fence_gates::gate_id(wood, g.index());
+        if cell[1] < 1 || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
     // A trapdoor takes the half and hinge side the aim asks for.
     if let Some((wood, _)) = orvale_core::trapdoors::trapdoor_of(block) {
         let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
@@ -2470,6 +2509,15 @@ fn use_on(
                     remesh(sent, h.block);
                     PICKED.with(|p| p.set(Some((h.id, h.block))));
                     return Some(h.block);
+                }
+                // A fence gate turns its leaf (the picture is queued; `UseKind::Door` hands it on).
+                Some(h) if orvale_core::fence_gates::is_gate(h.id) => {
+                    return orvale_core::fence_gates::toggle(
+                        world,
+                        &mut |c| remesh(sent, c),
+                        h.block,
+                        Some(eye),
+                    );
                 }
                 // A trapdoor swings by swapping to its other state, at once.
                 Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {

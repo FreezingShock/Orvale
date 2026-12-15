@@ -71,12 +71,25 @@ pub fn find(w: &mut impl Ground, from: Cell, to: Cell, near: i32) -> Option<Vec<
         if hc < best.0 {
             best = (hc, c);
         }
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+        for (dx, dz) in [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (1, -1),
+            (-1, 1),
+            (-1, -1),
+        ] {
             let diag = dx != 0 && dz != 0;
             if diag {
                 // Both side cells must be open at the feet and head (no corner cutting through a wall).
                 let (y, ax, az) = (c[1], c[0] + dx, c[2] + dz);
-                if w.solid(ax, y, c[2]) || w.solid(ax, y + 1, c[2]) || w.solid(c[0], y, az) || w.solid(c[0], y + 1, az) {
+                if w.solid(ax, y, c[2])
+                    || w.solid(ax, y + 1, c[2])
+                    || w.solid(c[0], y, az)
+                    || w.solid(c[0], y + 1, az)
+                {
                     continue;
                 }
             }

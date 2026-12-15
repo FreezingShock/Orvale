@@ -980,6 +980,44 @@ impl App {
         }
     }
 
+    /// The figures of a staged scene: each in its own pose and tint, holding its item, with a blob shadow.
+    fn draw_scene_figures(&mut self, frame: &mut crate::actor::Frame, scene: &crate::game::Scene) {
+        use orvale_core::gameplay::inventory::Stack;
+        for f in &scene.figures {
+            let kind = Kind::ALL[f.body % Kind::ALL.len()];
+            let worn = orvale_core::armour_model::Worn::default();
+            self.character.ensure_worn(kind, worn);
+            let feet = Vec3::from_array(f.at);
+            let model = self.character.model_worn(kind, worn);
+            frame.figure_tinted(model, &f.pose, feet, f.tint, f.tint_amount);
+            if let Some(key) = f.holds.as_deref() {
+                let stack = match orvale_core::gameplay::data::item(key) {
+                    Some(def) => Some(Stack::Gear(orvale_core::gameplay::item::Gear::new(def.key))),
+                    None => orvale_core::gameplay::inventory::find_giveable(key).map(|g| {
+                        Stack::Material {
+                            key: g.key,
+                            count: 1,
+                        }
+                    }),
+                };
+                if let Some(stack) = stack {
+                    let arm = model.joints(&f.pose, feet)[terrane_core::anim::FORE_R];
+                    crate::hud::model::draw_held(
+                        frame,
+                        &stack,
+                        arm,
+                        model.unit(),
+                        None,
+                        kind.hand_rgb(),
+                        0.0,
+                        &terrane_core::moves::REST,
+                    );
+                }
+            }
+            frame.blob(feet, 0.55 * f.pose.size, 0.45);
+        }
+    }
+
     /// Build this frame's figure, shadow, particles and HUD triangles, and hand them to the GPU.
     pub(super) fn build_character_frame(&mut self) {
         let Some(screen) = self
@@ -994,6 +1032,13 @@ impl App {
             .as_ref()
             .filter(|c| !c.done)
             .and_then(|c| showcase(&c.current().name, self.player.pos, self.player.yaw));
+        // A staged scene (the character screen) shows its own figures and no player body.
+        let scene = self.game.scene().cloned();
+        let showcase = if scene.is_some() {
+            Some(Vec::new())
+        } else {
+            showcase
+        };
         let kind = self.character.kind;
         let worn = orvale_core::armour_model::Worn::of(&self.profile.equipment);
         self.character.ensure_worn(kind, worn);
@@ -1003,6 +1048,9 @@ impl App {
         let mut frame = std::mem::take(&mut self.character.frame);
         frame.clear();
         self.character.tip = None;
+        if let Some(sc) = scene.as_ref() {
+            self.draw_scene_figures(&mut frame, sc);
+        }
         self.draw_buttons(&mut frame);
         let (stamina, exhausted) = match &showcase {
             Some(list) => {
@@ -2033,7 +2081,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 })
             };
             Some(
-                row(dist, 4, 1.35)
+                row(dist, Kind::ALL.len(), 1.35)
                     .into_iter()
                     .zip(Kind::ALL)
                     .enumerate()
@@ -4148,7 +4196,9 @@ impl App {
         self.fall_in -= dt;
         if self.fall_in <= 0.0 {
             self.fall_in = LOOK_EVERY;
-            let _ = self.to_world.send(Cmd::Fall(self.player.pos.to_array(), self.player.yaw));
+            let _ = self
+                .to_world
+                .send(Cmd::Fall(self.player.pos.to_array(), self.player.yaw));
         }
         // The same drift the ambient life uses: the real wind's direction, and its strength.
         let w = self.wind.pack(&[]).wind;
@@ -4165,7 +4215,11 @@ impl App {
         // A capture-only look at the silhouettes: flakes set in front of the camera, re-spawned every 0.3 s for the
         // whole capture hold, so a shot always finds some in view.
         self.leaf_demo_in -= dt;
-        if self.capture.is_some() && self.leaf_demo_in <= 0.0 && self.leaf_flakes.len() < 40 && std::env::var("TERRANE_LEAF_FALL_DEMO").is_ok() {
+        if self.capture.is_some()
+            && self.leaf_demo_in <= 0.0
+            && self.leaf_flakes.len() < 40
+            && std::env::var("TERRANE_LEAF_FALL_DEMO").is_ok()
+        {
             self.leaf_demo_in = 0.3;
             self.leaf_demo_round = self.leaf_demo_round.wrapping_add(1);
             let eye = self.player.pos;
@@ -4178,19 +4232,19 @@ impl App {
             ];
             for (i, species) in (0..6).zip(kinds.iter().cycle()) {
                 let s = i as f32;
-                let at = [0, 1, 2].map(|k| {
-                    eye[k] + fwd[k] * (1.6 + 0.2 * s) + right[k] * (s - 2.5) * 0.45
-                });
+                let at = [0, 1, 2]
+                    .map(|k| eye[k] + fwd[k] * (1.6 + 0.2 * s) + right[k] * (s - 2.5) * 0.45);
                 let d = orvale_core::leaf_fall::Drop {
                     pos: [at[0], at[1] - 0.6 + 0.3 * s, at[2]],
                     rgb: [226, 110, 150],
                     species: *species,
                     ground: None,
                 };
-                self.leaf_flakes.push(orvale_core::leaf_fall::Flake::from_drop(
-                    &d,
-                    self.leaf_demo_round.wrapping_mul(8).wrapping_add(i as u32),
-                ));
+                self.leaf_flakes
+                    .push(orvale_core::leaf_fall::Flake::from_drop(
+                        &d,
+                        self.leaf_demo_round.wrapping_mul(8).wrapping_add(i as u32),
+                    ));
             }
         }
         for f in &mut self.leaf_flakes {
@@ -4206,7 +4260,11 @@ impl App {
         self.leaf_pool.extend(cubes);
         // `TERRANE_LEAF_FALL_LOG=1` prints the live flake count with each look, so a run can check that flakes exist.
         if self.fall_in == LOOK_EVERY && std::env::var("TERRANE_LEAF_FALL_LOG").is_ok() {
-            eprintln!("leaf fall: flakes {} cubes {}", self.leaf_flakes.len(), self.leaf_pool.len());
+            eprintln!(
+                "leaf fall: flakes {} cubes {}",
+                self.leaf_flakes.len(),
+                self.leaf_pool.len()
+            );
         }
     }
 }

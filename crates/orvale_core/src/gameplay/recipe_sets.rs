@@ -10,7 +10,7 @@
 use super::item::Cost;
 use super::recipe::{Makes, Recipe};
 use crate::blocks::{
-    self, DOORS, FENCES, FIRST_STAIR_ID, SIGNS, SLABS, STAIR_BASES, STAIR_STATES, TRAPDOORS,
+    self, DOORS, FENCES, FENCE_GATES, FIRST_STAIR_ID, SIGNS, SLABS, STAIR_BASES, STAIR_STATES, TRAPDOORS,
 };
 use crate::blocks::{BEDS, POLISH_SLABS, TERRAIN2_SLABS, TERRAIN_SLABS, WALLS};
 use crate::dyes;
@@ -178,6 +178,19 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
                 count: 2,
             },
             ingredients: keep_costs(vec![(plank, 4), ("orvale:stick", 1)]),
+        });
+    }
+    // Two planks and four sticks make a fence gate (a fence is four planks and two sticks).
+    for (plank, names) in FENCE_GATES.iter() {
+        let gate = names[0];
+        push(Recipe {
+            key: gate,
+            name: keep(title(gate)),
+            makes: Makes::Items {
+                key: gate,
+                count: 1,
+            },
+            ingredients: keep_costs(vec![(plank, 2), ("orvale:stick", 4)]),
         });
     }
     // Five planks and a stick make two trapdoors (six planks alone is the stairs' recipe, four and two sticks a fence).
@@ -382,6 +395,9 @@ mod tests {
             assert!(made(names[0]), "no recipe for {}", names[0]);
         }
         for (_, names) in TRAPDOORS.iter() {
+            assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        for (_, names) in FENCE_GATES.iter() {
             assert!(made(names[0]), "no recipe for {}", names[0]);
         }
         for (_, names) in SIGNS.iter() {

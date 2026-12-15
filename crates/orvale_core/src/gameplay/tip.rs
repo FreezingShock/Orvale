@@ -294,7 +294,16 @@ fn material_tag(key: &str, family: super::stat::Family) -> String {
         "DROP"
     } else if k == "bone_meal" || k == "fertilizer" {
         "FERTILIZER"
-    } else if matches!(k, "fishing_rod" | "bucket" | "water_bucket" | "shears" | "iron_knife" | "gold_knife" | "diamond_knife") {
+    } else if matches!(
+        k,
+        "fishing_rod"
+            | "bucket"
+            | "water_bucket"
+            | "shears"
+            | "iron_knife"
+            | "gold_knife"
+            | "diamond_knife"
+    ) {
         "TOOL"
     } else if super::super::bow::arrow_def(key).is_some() {
         "AMMO"

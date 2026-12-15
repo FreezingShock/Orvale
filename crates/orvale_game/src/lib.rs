@@ -1,6 +1,7 @@
 //! The Orvale game: its menus, and the binary that runs the game on Terrane.
 mod biome_card;
 mod block_info;
+mod characters;
 pub mod hud_label_tip;
 pub mod hud_tip;
 pub mod hud_tip_bar;

@@ -253,6 +253,15 @@ impl World {
         self
     }
 
+    /// Hands the world authored zones (`zone.rs`). Their chunks replace the terrain, are never cached, and so never
+    /// reach the cache or a seed's saves.
+    pub fn with_zones(mut self, zones: Vec<Arc<crate::zone::LazyZone>>) -> Self {
+        if let Some(g) = Arc::get_mut(&mut self.gen) {
+            g.zones = zones;
+        }
+        self
+    }
+
     /// Adds the generated-chunk cache. The cache holds unedited chunks only: player edits are written over a
     /// chunk after it comes out of the cache. `None` leaves generation as it was.
     pub fn with_gen_cache(mut self, cache: Option<GenCache>) -> Self {
@@ -349,7 +358,8 @@ impl World {
         // cache never sees an edited chunk.
         // Past the world border the chunk is air: it is not read from the cache, generated or written to it.
         let outside = self.gen.outside(pos);
-        let cached = if outside {
+        let zoned = self.gen.zone_chunk(pos).is_some();
+        let cached = if outside || zoned {
             None
         } else {
             self.gcache.as_mut().and_then(|c| c.get(pos))
@@ -361,11 +371,11 @@ impl World {
                 c
             }
             None => {
-                if !outside {
+                if !outside && !zoned {
                     self.stats.generated += 1;
                 }
                 let c = self.gen.generate(pos);
-                if let Some(gc) = self.gcache.as_mut().filter(|_| !outside) {
+                if let Some(gc) = self.gcache.as_mut().filter(|_| !outside && !zoned) {
                     gc.put(pos, &c);
                     let cols = self.gen.columns(pos.lod, pos.x, pos.z);
                     gc.put_columns(pos.lod, pos.x, pos.z, &cols);

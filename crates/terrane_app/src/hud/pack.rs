@@ -507,6 +507,13 @@ fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str)
             ),
         };
     }
+    if hud.station_shown && hud.trade.is_some() {
+        return (
+            "Trade",
+            super::icons::bag,
+            "&7Buy and sell with the one you spoke to.",
+        );
+    }
     if hud.station_shown && hud.banner_at.is_some() {
         return (
             "Banner",

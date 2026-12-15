@@ -1680,19 +1680,39 @@ pub fn coin() -> Vec<Piece> {
                 continue;
             }
             let rim = d > r - 1.2;
-            v.push(Vox { at: [x, 0, z], rgb: if dx + dz > 2.0 { sw.deep } else { sw.base }, glow: false });
+            v.push(Vox {
+                at: [x, 0, z],
+                rgb: if dx + dz > 2.0 { sw.deep } else { sw.base },
+                glow: false,
+            });
             let top = if rim { sw.light } else { sw.base };
-            v.push(Vox { at: [x, 1, z], rgb: if rim && dx + dz < -3.0 { sw.shine } else { top }, glow: false });
+            v.push(Vox {
+                at: [x, 1, z],
+                rgb: if rim && dx + dz < -3.0 { sw.shine } else { top },
+                glow: false,
+            });
             if rim {
-                v.push(Vox { at: [x, 2, z], rgb: if dx + dz < 0.0 { sw.shine } else { sw.light }, glow: false });
+                v.push(Vox {
+                    at: [x, 2, z],
+                    rgb: if dx + dz < 0.0 { sw.shine } else { sw.light },
+                    glow: false,
+                });
             }
         }
     }
     // The cairn: a wide stone, a middle one, a small top one, raised on the face.
     for (row, (x0, x1)) in [(3, (4, 7)), (5, (4, 6)), (7, (5, 6))] {
         for x in x0..=x1 {
-            v.push(Vox { at: [x, 2, row], rgb: sw.shine, glow: false });
-            v.push(Vox { at: [x, 2, row + 1], rgb: sw.light, glow: false });
+            v.push(Vox {
+                at: [x, 2, row],
+                rgb: sw.shine,
+                glow: false,
+            });
+            v.push(Vox {
+                at: [x, 2, row + 1],
+                rgb: sw.light,
+                glow: false,
+            });
         }
     }
     finish(v)

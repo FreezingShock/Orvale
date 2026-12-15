@@ -90,10 +90,10 @@ fn tip(
     lines: Vec<(String, String)>,
 ) -> Tip {
     Tip {
-            tag2: None,
-            counts: Vec::new(),
-            bar2: None,
-            bar_rgb: None,
+        tag2: None,
+        counts: Vec::new(),
+        bar2: None,
+        bar_rgb: None,
         sprite,
         name: name.into(),
         tag,

@@ -5,74 +5,50 @@
 //! A milestone is a minor version, such as 0.2 (its card is `0.2.0`). Every patch tag under it (`v0.2.1` to `v0.2.10`)
 //! is one group entry. Commits after the newest tag are `Unreleased`, shown first.
 use crate::changelog;
+use crate::chat_palette::Chat;
 use crate::history::Commit;
+use crate::theme;
 
 /// An RGB colour as three bytes. The UIs convert it to their own colour type.
 pub type Rgb = [u8; 3];
 
-/// The code-drawn motif on a group's header. The shapes are in `icon_prims`, so both UIs draw the same mark.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Icon {
-    Cairn,
-    Ember,
-    Leaf,
-    Wave,
-    Lantern,
-    Anvil,
-    Star,
-    Hourglass,
-}
-
-/// One group's look: its accent colour, its motif and its name (for the capture notes). The header and the entry
-/// rules take the accent, so each milestone reads as its own release.
+/// One group's look: its accent colour (a palette colour), its Orvale glyph and its name, the name of a game
+/// material. The header and the entry rules take the accent, so each milestone reads as its own release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Theme {
     pub name: &'static str,
     pub accent: Rgb,
-    pub icon: Icon,
+    /// The glyph code in `glyph_set` (`"E012"`), drawn in the accent.
+    pub glyph: &'static str,
 }
 
-/// The milestone themes in the order they are used. A minor version picks one by its place in this list, so two
-/// neighbouring milestones never share a look.
-const THEMES: [Theme; 6] = [
+const fn mat(name: &'static str, glyph: &'static str, accent: Rgb) -> Theme {
     Theme {
-        name: "Ember",
-        accent: [0xE0, 0x8A, 0x3C],
-        icon: Icon::Ember,
-    },
-    Theme {
-        name: "Moss",
-        accent: [0x9C, 0xB8, 0x6E],
-        icon: Icon::Leaf,
-    },
-    Theme {
-        name: "Dusk",
-        accent: [0x9A, 0x86, 0xD8],
-        icon: Icon::Star,
-    },
-    Theme {
-        name: "Tide",
-        accent: [0x6A, 0xB8, 0xBE],
-        icon: Icon::Wave,
-    },
-    Theme {
-        name: "Lantern",
-        accent: [0xE2, 0xBE, 0x62],
-        icon: Icon::Lantern,
-    },
-    Theme {
-        name: "Anvil",
-        accent: [0xC0, 0x84, 0x6C],
-        icon: Icon::Anvil,
-    },
+        name,
+        accent,
+        glyph,
+    }
+}
+
+/// The release names: materials from the game, each with the glyph that reads as it and a palette colour. A minor
+/// version picks one by a fixed scramble (`theme_for`), so a version always keeps its name and neighbours differ.
+const THEMES: [Theme; 12] = [
+    mat("Ember", "E012", theme::EMBER_SOFT),
+    mat("Rime", "E006", Chat::Aqua.rgb()),
+    mat("Timber", "E02E", theme::EMBER_PRESSED),
+    mat("Anvil", "E047", theme::STONE_LIGHT),
+    mat("Flint", "E053", Chat::Blue.rgb()),
+    mat("Prism", "E00F", Chat::LightPurple.rgb()),
+    mat("Pearl", "E01C", theme::CREAM),
+    mat("Bloom", "E02B", theme::ROSE),
+    mat("Moss", "E054", Chat::Green.rgb()),
+    mat("Steel", "E008", Chat::Gray.rgb()),
+    mat("Lantern", "E029", theme::GLOW),
+    mat("Tide", "E052", Chat::DarkAqua.rgb()),
 ];
 
 /// The look of the Unreleased group: pale gold with an hourglass, so new work reads as not yet tagged.
-const UNRELEASED: Theme = Theme {
-    name: "Next",
-    accent: [0xF0, 0xE6, 0xCC],
-    icon: Icon::Hourglass,
-};
+const UNRELEASED: Theme = mat("Next", "E020", theme::FIRST_LIGHT);
 
 /// One patch tag and the commits it carries, newest first. `version` is `None` for the Unreleased changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,7 +85,7 @@ pub fn minor_of(version: &str) -> Option<(u32, u32)> {
 
 /// The theme for a minor version. Neighbouring milestones get neighbouring entries in `THEMES`.
 pub fn theme_for(minor: (u32, u32)) -> Theme {
-    let index = (minor.0 as usize * 5 + minor.1 as usize) % THEMES.len();
+    let index = (minor.0 as usize * 7 + minor.1 as usize * 5 + 2) % THEMES.len();
     THEMES[index]
 }
 
@@ -193,73 +169,6 @@ fn new_group(minor: Option<(u32, u32)>, patch: Patch) -> Group {
     }
 }
 
-/// The shapes of an icon, in a unit square (0 to 1 on both axes, y down). A polygon is a closed shape; a line is
-/// `[x0, y0, x1, y1]`; a dot is a filled circle `[x, y, radius]`. Both UIs paint these, scaled to the header.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Prim {
-    Poly(Vec<[f32; 2]>),
-    Line([f32; 4]),
-    Dot([f32; 3]),
-}
-
-/// The shapes for `icon`.
-pub fn icon_prims(icon: Icon) -> Vec<Prim> {
-    match icon {
-        Icon::Cairn => vec![
-            Prim::Dot([0.5, 0.78, 0.2]),
-            Prim::Dot([0.5, 0.48, 0.16]),
-            Prim::Dot([0.5, 0.24, 0.11]),
-        ],
-        Icon::Ember => vec![
-            Prim::Poly(vec![[0.5, 0.08], [0.8, 0.6], [0.5, 0.92], [0.2, 0.6]]),
-            Prim::Dot([0.5, 0.62, 0.12]),
-        ],
-        Icon::Leaf => vec![
-            Prim::Poly(vec![[0.18, 0.82], [0.14, 0.34], [0.82, 0.14], [0.86, 0.66]]),
-            Prim::Line([0.18, 0.82, 0.82, 0.18]),
-        ],
-        Icon::Wave => vec![
-            Prim::Line([0.08, 0.36, 0.5, 0.22]),
-            Prim::Line([0.5, 0.22, 0.92, 0.36]),
-            Prim::Line([0.08, 0.7, 0.5, 0.56]),
-            Prim::Line([0.5, 0.56, 0.92, 0.7]),
-        ],
-        Icon::Lantern => vec![
-            Prim::Poly(vec![[0.3, 0.3], [0.7, 0.3], [0.7, 0.82], [0.3, 0.82]]),
-            Prim::Line([0.5, 0.08, 0.5, 0.3]),
-            Prim::Dot([0.5, 0.56, 0.1]),
-        ],
-        Icon::Anvil => vec![Prim::Poly(vec![
-            [0.08, 0.32],
-            [0.92, 0.32],
-            [0.7, 0.52],
-            [0.6, 0.52],
-            [0.6, 0.72],
-            [0.8, 0.86],
-            [0.2, 0.86],
-            [0.4, 0.72],
-            [0.4, 0.52],
-            [0.3, 0.52],
-        ])],
-        Icon::Star => vec![Prim::Poly(vec![
-            [0.5, 0.05],
-            [0.61, 0.38],
-            [0.95, 0.38],
-            [0.68, 0.58],
-            [0.79, 0.92],
-            [0.5, 0.72],
-            [0.21, 0.92],
-            [0.32, 0.58],
-            [0.05, 0.38],
-            [0.39, 0.38],
-        ])],
-        Icon::Hourglass => vec![
-            Prim::Poly(vec![[0.25, 0.1], [0.75, 0.1], [0.5, 0.5]]),
-            Prim::Poly(vec![[0.5, 0.5], [0.75, 0.9], [0.25, 0.9]]),
-        ],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,19 +225,15 @@ mod tests {
     }
 
     #[test]
-    fn every_icon_has_shapes() {
-        for icon in [
-            Icon::Cairn,
-            Icon::Ember,
-            Icon::Leaf,
-            Icon::Wave,
-            Icon::Lantern,
-            Icon::Anvil,
-            Icon::Star,
-            Icon::Hourglass,
-        ] {
-            assert!(!icon_prims(icon).is_empty());
+    fn every_theme_glyph_exists_and_v0_28_is_lantern() {
+        for t in THEMES.iter().chain([&UNRELEASED]) {
+            assert!(
+                crate::glyph_set::GLYPHS.iter().any(|g| g.0 == t.glyph),
+                "{}",
+                t.name
+            );
         }
+        assert_eq!(theme_for((0, 28)).name, "Lantern");
     }
 
     #[test]

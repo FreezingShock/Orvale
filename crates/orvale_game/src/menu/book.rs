@@ -86,7 +86,11 @@ fn collection_bar<'a>(
     rgb: Rgb,
 ) -> terrane_app::hud::TipBar<'a> {
     // A full bar turns gold; the overall bar of a creature is always gold.
-    let rgb = if need > 0 && have >= need { theme::GLOW } else { rgb };
+    let rgb = if need > 0 && have >= need {
+        theme::GLOW
+    } else {
+        rgb
+    };
     terrane_app::hud::TipBar {
         label: (!label.is_empty()).then_some(label),
         have,
@@ -204,6 +208,9 @@ pub struct Book {
     scroll: std::cell::Cell<usize>,
     scroll_max: std::cell::Cell<usize>,
     scroll_acc: std::cell::Cell<f32>,
+    /// A Collections category's shown page (3 rows of 7 each), and how many pages it has (set as it draws).
+    coll_page: std::cell::Cell<usize>,
+    coll_pages: std::cell::Cell<usize>,
     /// The quest on the Quests page's card, by key (None: the first open one).
     quest: std::cell::Cell<Option<&'static str>>,
     /// The Calendar page's chosen day (days since the world began) and the season it shows (None: today's).
@@ -231,6 +238,8 @@ impl Default for Book {
             scroll: Default::default(),
             scroll_max: Default::default(),
             scroll_acc: Default::default(),
+            coll_page: Default::default(),
+            coll_pages: Default::default(),
             quest: Default::default(),
             cal_day: Default::default(),
             cal_season: Default::default(),
@@ -294,6 +303,8 @@ impl Book {
         self.scroll.set(0);
         self.scroll_max.set(0);
         self.scroll_acc.set(0.0);
+        self.coll_page.set(0);
+        self.coll_pages.set(1);
         self.slide.pose(0.0);
         self.slide.go(true);
         self.turned = true;
@@ -497,6 +508,8 @@ struct Nav {
     pack_fill: Option<(&'static str, bool)>,
     /// An emblem was picked on the Emblems page (index into the emblems); applied to the profile after the page is drawn.
     emblem: Option<usize>,
+    /// A page arrow on a paged Collections category: -1 previous, +1 next.
+    step: Option<i8>,
 }
 
 mod calendar;
@@ -1161,6 +1174,8 @@ enum FootSlot {
     Close,
     /// A switch icon that goes to another page; its hover label names that page.
     Switch(BookPage, &'static str),
+    /// An arrow that turns the page of a paged category by this much.
+    Step(i8),
 }
 
 /// The two slots at the foot of a page: Back (an arrow) and Close (an X), centred as a pair.
@@ -1188,6 +1203,7 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
             FootSlot::Switch(_, _) => "Switch",
+            FootSlot::Step(d) => if *d < 0 { "Previous page" } else { "Next page" },
         };
         let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
         let face = raised(
@@ -1216,6 +1232,11 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             p.line_segment([c + Vec2::new(-7.0, -7.0), c + Vec2::new(7.0, 7.0)], stroke);
             p.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(7.0, -7.0)], stroke);
         }
+        if let FootSlot::Step(d) = slot {
+            let k = *d as f32;
+            p.line_segment([c + Vec2::new(-4.0 * k, -8.0), c + Vec2::new(4.0 * k, 0.0)], stroke);
+            p.line_segment([c + Vec2::new(4.0 * k, 0.0), c + Vec2::new(-4.0 * k, 8.0)], stroke);
+        }
         if matches!(slot, FootSlot::Switch(_, _)) {
             // Two arrows, one pointing each way: switch between the two halves.
             p.line_segment(
@@ -1232,6 +1253,7 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
             FootSlot::Switch(_, l) => l,
+            FootSlot::Step(d) => if *d < 0 { "Previous page" } else { "Next page" },
         };
         if on {
             plate::text(
@@ -1248,6 +1270,7 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             match slot {
                 FootSlot::Back(to) | FootSlot::Switch(to, _) => nav.to = Some(*to),
                 FootSlot::Close => nav.act = Some(BookAct::Close),
+                FootSlot::Step(d) => nav.step = Some(*d),
             }
         }
     }
@@ -1597,10 +1620,10 @@ fn main_view(
                 let tip = match e {
                     Entry::Tile(t) => tile_tip(t, profile),
                     Entry::Options => Tip {
-        tag2: None,
-        counts: Vec::new(),
-        bar2: None,
-        bar_rgb: None,
+                        tag2: None,
+                        counts: Vec::new(),
+                        bar2: None,
+                        bar_rgb: None,
                         sprite: "options",
                         name: "Options".into(),
                         tag: "Settings".into(),
@@ -1613,10 +1636,10 @@ fn main_view(
                         rewards: Vec::new(),
                     },
                     Entry::Resume => Tip {
-        tag2: None,
-        counts: Vec::new(),
-        bar2: None,
-        bar_rgb: None,
+                        tag2: None,
+                        counts: Vec::new(),
+                        bar2: None,
+                        bar_rgb: None,
                         sprite: "resume",
                         name: "Resume".into(),
                         tag: "Close".into(),
@@ -1993,10 +2016,12 @@ fn page_view(
         // never runs under Back and Close.
         let fit = ((inner.bottom() - FOOT_H - 1.0 - top_of_grid + GAP) / row_pitch).floor();
         let fit = (fit.max(1.0) as usize).min(rows);
-        book.scroll_max.set(rows - fit);
-        let first = book.scroll.get().min(rows - fit);
-        book.scroll.set(first);
-        (first, fit)
+        // Pages instead of a scroll: `fit` rows to a page, the arrows by Close turn it.
+        let pages = rows.div_ceil(fit);
+        book.coll_pages.set(pages);
+        let pg = book.coll_page.get().min(pages - 1);
+        book.coll_page.set(pg);
+        (pg * fit, fit.min(rows - pg * fit))
     } else {
         (0, rows)
     };
@@ -2176,26 +2201,6 @@ fn page_view(
         }
         first += in_row;
     }
-    if shown_rows < rows {
-        // A thin track and thumb at the right edge show where the wheel has scrolled to.
-        let fp = faded(ui.painter(), cas.at(n + 1));
-        let track = Rect::from_min_size(
-            Pos2::new(inner.right() - 4.0, grid_top),
-            Vec2::new(3.0, grid_h),
-        );
-        fp.rect_filled(track, 0.0, col(theme::SHADE, 1.0));
-        let thumb_h = (grid_h * shown_rows as f32 / rows as f32).max(12.0);
-        let travel = (grid_h - thumb_h).max(0.0);
-        let at = travel * first_row as f32 / (rows - shown_rows) as f32;
-        fp.rect_filled(
-            Rect::from_min_size(
-                Pos2::new(track.left(), track.top() + at),
-                Vec2::new(3.0, thumb_h),
-            ),
-            0.0,
-            col(spec.hue.unwrap_or(theme::GLOW), 1.0),
-        );
-    }
     if let Some(note) = view.note {
         let y = grid_top + grid_h + 4.0 + note_h / 2.0;
         let b = cas.at(n + 1);
@@ -2209,7 +2214,19 @@ fn page_view(
             1.0,
         );
     }
-    footer(ui, inner, spec.back, nav, cas.at(n + 2));
+    if (spec.tile == Tile::Collections || spec.scrolls) && book.coll_pages.get() > 1 {
+        let pg = book.coll_page.get();
+        let mut slots = vec![FootSlot::Back(spec.back), FootSlot::Close];
+        if pg > 0 {
+            slots.push(FootSlot::Step(-1));
+        }
+        if pg + 1 < book.coll_pages.get() {
+            slots.push(FootSlot::Step(1));
+        }
+        footer_slots(ui, inner, &slots, nav, cas.at(n + 2));
+    } else {
+        footer(ui, inner, spec.back, nav, cas.at(n + 2));
+    }
 }
 
 /// A skill's levels: the switcher between levels 1 to 25 and 26 to 50, then the snake of levels, nine to a row, each
@@ -2393,10 +2410,10 @@ fn track_view(
                 rect,
                 idx,
                 Tip {
-        tag2: None,
-        counts: Vec::new(),
-        bar2: None,
-        bar_rgb: None,
+                    tag2: None,
+                    counts: Vec::new(),
+                    bar2: None,
+                    bar_rgb: None,
                     sprite: key,
                     name: format!("{} {}", skill.name(), l.level),
                     tag: match l.state {
@@ -2495,9 +2512,9 @@ impl Book {
                 let steps = (acc / SCROLL_STEP).trunc();
                 self.scroll_acc.set(acc - steps * SCROLL_STEP);
                 if steps != 0.0 {
-                    let next =
-                        (self.scroll.get() as f32 - steps).clamp(0.0, self.scroll_max.get() as f32);
-                    self.scroll.set(next as usize);
+                    let top = self.coll_pages.get().max(1) as f32 - 1.0;
+                    let next = (self.coll_page.get() as f32 - steps).clamp(0.0, top);
+                    self.coll_page.set(next as usize);
                 }
             }
         }
@@ -2652,8 +2669,19 @@ impl Book {
                         )
                     }
                     BookPage::Category(t, c) => {
-                        let spec = category_spec(t, c, profile);
-                        let view = hub::category_page(t, c, profile);
+                        let mut spec = category_spec(t, c, profile);
+                        let mut view = hub::category_page(t, c, profile);
+                        if t == Tile::Collections {
+                            // Three rows of seven a page; the arrows by Close turn it.
+                            let per = 7 * 3;
+                            let pages = view.slots.len().div_ceil(per).max(1);
+                            book.coll_pages.set(pages);
+                            let pg = book.coll_page.get().min(pages - 1);
+                            book.coll_page.set(pg);
+                            view.slots = view.slots.into_iter().skip(pg * per).take(per).collect();
+                            spec.rows = Some(rows_of_seven(view.slots.len()));
+                            spec.id = format!("{}_p{pg}", spec.id);
+                        }
                         page_view(
                             ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
                         )
@@ -2685,6 +2713,11 @@ impl Book {
                 hud.craft_open = true;
                 hud.set_book_open(false);
             }
+        }
+        if let Some(d) = nav.step {
+            let top = self.coll_pages.get().max(1) - 1;
+            self.coll_page
+                .set((self.coll_page.get() as i64 + d as i64).clamp(0, top as i64) as usize);
         }
         if let Some(page) = nav.to {
             self.go(page);
@@ -2735,7 +2768,12 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     let blurb = if tagged_blurb {
         crate::hud_tip::tagged_galley(&lay, &t.blurb, 14.5, TIP_W - 44.0, theme::CREAM)
     } else {
-        lay.layout(t.blurb.clone(), body_font(14.5), Color32::WHITE, TIP_W - 44.0)
+        lay.layout(
+            t.blurb.clone(),
+            body_font(14.5),
+            Color32::WHITE,
+            TIP_W - 44.0,
+        )
     };
     let rows = t.lines.len() as f32;
     let h = 20.0
@@ -2752,7 +2790,14 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + rewards_height(&t.rewards)
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
             (if t.bar2.is_some() { 6.0 } else { 0.0 })
-                + crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint, t.bar2.as_ref(), t.bar_rgb.unwrap_or(theme::GLOW)))
+                + crate::hud_tip_bar::tip_progress_height(&collection_bar(
+                    l,
+                    *h,
+                    *n,
+                    &t.hint,
+                    t.bar2.as_ref(),
+                    t.bar_rgb.unwrap_or(theme::GLOW),
+                ))
         })
         + if t.bar.is_some() {
             0.0
@@ -2983,7 +3028,12 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         cy += 26.0;
         for (code, name, value) in &t.counts {
             use orvale_core::chat_palette::Chat;
-            let c = if *code == "E026" { Chat::Red } else { Chat::Gray }.rgb();
+            let c = if *code == "E026" {
+                Chat::Red
+            } else {
+                Chat::Gray
+            }
+            .rgb();
             let rgb = Color32::from_rgb(c[0], c[1], c[2]);
             terrane_app::menu::tooltip::stat_row(
                 &p,
@@ -3002,7 +3052,10 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     if !t.rewards.is_empty() {
         use orvale_core::hub::SlotReward;
         let right = full.right() - 22.0;
-        if !matches!(t.rewards[0], SlotReward::Head(_) | SlotReward::HeadCentre(_)) {
+        if !matches!(
+            t.rewards[0],
+            SlotReward::Head(_) | SlotReward::HeadCentre(_)
+        ) {
             p.line_segment(
                 [Pos2::new(x0, cy), Pos2::new(right, cy)],
                 Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
@@ -3043,7 +3096,13 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     // "before -> after": the arrow is a pixel glyph, drawn between two tagged runs.
                     let (a, b) = text.split_once('\u{E062}').unwrap_or((text, ""));
                     let size = terrane_app::menu::tooltip::LINE_SIZE;
-                    let ga = crate::hud_tip::tagged_galley(&p, a.trim_end(), size, f32::INFINITY, theme::CREAM);
+                    let ga = crate::hud_tip::tagged_galley(
+                        &p,
+                        a.trim_end(),
+                        size,
+                        f32::INFINITY,
+                        theme::CREAM,
+                    );
                     let wa = ga.size().x;
                     p.galley(Pos2::new(x0 + 22.0, cy + 2.0), ga, Color32::WHITE);
                     let ax = x0 + 22.0 + wa + 4.0;
@@ -3054,7 +3113,13 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         Pos2::new(ax, cy + 3.0),
                         1.0,
                     );
-                    let gb = crate::hud_tip::tagged_galley(&p, b.trim_start(), size, f32::INFINITY, theme::CREAM);
+                    let gb = crate::hud_tip::tagged_galley(
+                        &p,
+                        b.trim_start(),
+                        size,
+                        f32::INFINITY,
+                        theme::CREAM,
+                    );
                     p.galley(Pos2::new(ax + 14.0 + 3.0, cy + 2.0), gb, Color32::WHITE);
                 }
                 SlotReward::Line(text) => {
@@ -3179,7 +3244,14 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         if t.bar2.is_some() {
             cy += 6.0;
         }
-        let bar = collection_bar(label, *have, *need, &t.hint, t.bar2.as_ref(), t.bar_rgb.unwrap_or(theme::GLOW));
+        let bar = collection_bar(
+            label,
+            *have,
+            *need,
+            &t.hint,
+            t.bar2.as_ref(),
+            t.bar_rgb.unwrap_or(theme::GLOW),
+        );
         let id = Id::unique(("collection_bar", &t.name));
         cy += crate::hud_tip_bar::tip_progress(
             &p,
@@ -3575,9 +3647,9 @@ mod tests {
         run(&ctx, &mut book, frame, None, false);
         run(&ctx, &mut book, frame, None, false);
         assert_eq!(
-            book.scroll_max.get(),
-            found.div_ceil(COLS).saturating_sub(2),
-            "{found} results, nine to a row, two rows shown"
+            book.coll_pages.get(),
+            found.div_ceil(COLS).div_ceil(2),
+            "{found} results, nine to a row, two rows to a page"
         );
     }
 

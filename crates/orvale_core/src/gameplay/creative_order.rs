@@ -180,7 +180,7 @@ const BLOCK_FAMILIES: &[&str] = &[
     "enchanting_table",
 ];
 
-/// Wood pieces in order: log, stripped log, plank, slab, stair, fence, door, trapdoor, sign.
+/// Wood pieces in order: log, stripped log, plank, slab, stair, fence, fence gate, door, trapdoor, sign.
 fn wood_family(name: &str) -> Option<(String, u8)> {
     let (stem, piece) = if let Some(s) = name.strip_suffix("_stair_south") {
         (s, 4)
@@ -188,12 +188,14 @@ fn wood_family(name: &str) -> Option<(String, u8)> {
         (s, 3)
     } else if let Some(s) = name.strip_suffix("_fence") {
         (s, 5)
-    } else if let Some(w) = name.strip_suffix("_door") {
+    } else if let Some(w) = name.strip_suffix("_fence_gate") {
         return Some((door_family(w), 6));
-    } else if let Some(w) = name.strip_suffix("_trapdoor") {
+    } else if let Some(w) = name.strip_suffix("_door") {
         return Some((door_family(w), 7));
-    } else if let Some(w) = name.strip_suffix("_sign") {
+    } else if let Some(w) = name.strip_suffix("_trapdoor") {
         return Some((door_family(w), 8));
+    } else if let Some(w) = name.strip_suffix("_sign") {
+        return Some((door_family(w), 9));
     } else {
         (name, 2)
     };
@@ -223,7 +225,7 @@ fn block_place(name: &str) -> (u16, u8, String) {
     }
     // A tree's leaves sit after its other wood pieces (`leaf_types`).
     if let Some(f) = crate::leaf_types::family_of(name) {
-        return (rank(&WOODS, f.wood), 9, f.item.to_string());
+        return (rank(&WOODS, f.wood), 10, f.item.to_string());
     }
     let (stem, colour) = split_colour(name);
     let (base, piece) = if let Some(s) = stem.strip_suffix("_stair_south") {

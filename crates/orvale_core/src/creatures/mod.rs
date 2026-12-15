@@ -535,9 +535,13 @@ impl Creature {
 /// staircase), so paths can climb to a bed or a job block upstairs. A fence or wall stands a block and a half, so its
 /// cell and the one over it are both solid, and nothing walks along its top. A door is a wall, except to a walker that
 /// `opens_doors` (a villager, which swings it open on its way). Beds, carpets and plants stay open.
-pub fn blocks_mobs(id: terrane_core::block::BlockId, below: terrane_core::block::BlockId, opens_doors: bool) -> bool {
+pub fn blocks_mobs(
+    id: terrane_core::block::BlockId,
+    below: terrane_core::block::BlockId,
+    opens_doors: bool,
+) -> bool {
     use terrane_core::block::is_slab;
-    if crate::doors::is_door(id) {
+    if crate::doors::is_door(id) || crate::fence_gates::is_gate(id) {
         return !opens_doors;
     }
     terrane_core::player::is_solid(id)
@@ -545,6 +549,7 @@ pub fn blocks_mobs(id: terrane_core::block::BlockId, below: terrane_core::block:
         || crate::stairs::stair_of(id).is_some()
         || crate::carpentry::is_fence(id)
         || crate::carpentry::is_fence(below)
+        || crate::fence_gates::is_gate(below)
 }
 
 pub trait World: Ground {
@@ -567,6 +572,11 @@ pub trait World: Ground {
     /// The door in cell (x, y, z), if one stands there: which way its slab lies. Bodies pass door cells (they are not
     /// solid), so this is only for figures that open doors on their way. The default knows of none.
     fn door(&mut self, _x: i32, _y: i32, _z: i32) -> Option<terrane_core::door::Door> {
+        None
+    }
+    /// The fence gate in cell (x, y, z), if one stands there: its state index (`fence_gates`, 0 to 3 shut) and whether
+    /// it runs along z. For figures that open gates on their way. The default knows of none.
+    fn gate(&mut self, _x: i32, _y: i32, _z: i32) -> Option<(usize, bool)> {
         None
     }
     /// Whether a body standing with its feet in cell (x, y, z) is in darkness (a cave, a deep shelter), where
@@ -1689,12 +1699,7 @@ impl Creatures {
         c.stagger = match c.kind {
             Kind::Zombie => STAGGER_ZOMBIE,
             Kind::Skeleton => STAGGER_SKELETON,
-            Kind::Sheep
-            | Kind::Hare
-            | Kind::Deer
-            | Kind::Fox
-            | Kind::Chicken
-            | Kind::Pig => 0.0,
+            Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox | Kind::Chicken | Kind::Pig => 0.0,
         };
         if knock > 0.0 {
             let dir = [c.body.feet[0] - from[0], c.body.feet[2] - from[2]];
@@ -2043,8 +2048,14 @@ mod mob_solid_tests {
         let fence = crate::carpentry::fence_id(0);
         assert!(blocks_mobs(fence, AIR, false));
         assert!(blocks_mobs(AIR, fence, true), "the cell over a fence");
-        assert!(blocks_mobs(crate::doors::door_id(0, 0), AIR, false), "a zombie meets a shut door");
-        assert!(!blocks_mobs(crate::doors::door_id(0, 0), AIR, true), "a villager opens it");
+        assert!(
+            blocks_mobs(crate::doors::door_id(0, 0), AIR, false),
+            "a zombie meets a shut door"
+        );
+        assert!(
+            !blocks_mobs(crate::doors::door_id(0, 0), AIR, true),
+            "a villager opens it"
+        );
         assert!(!blocks_mobs(AIR, AIR, false));
     }
 }

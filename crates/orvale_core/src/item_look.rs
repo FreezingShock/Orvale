@@ -677,6 +677,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some((wood, _)) = crate::fence_gates::gate_of(id) {
+        // A gate item is the shut gate, held upright like a fence.
+        return Look {
+            pieces: voxel_pieces(&crate::fence_gates::item_voxels(wood), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if let Some((wood, _)) = crate::trapdoors::trapdoor_of(id) {
         // A trapdoor item is the shut board, shown from above like a slab, so it reads as a hatch and not as a picture.
         return Look {
