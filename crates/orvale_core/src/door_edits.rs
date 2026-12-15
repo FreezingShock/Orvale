@@ -215,3 +215,10 @@ fn seam_of(
     }
     (t0 <= t1).then_some(bottoms[0].0)
 }
+
+/// Queues the picture of a gate turning (`fence_gates::toggle`): its swings, and the cell held back from the mesh.
+pub(crate) fn queue(swings: Vec<terrane_core::swing::Swing>, cell: [i32; 3]) {
+    SWINGS.with(|q| q.borrow_mut().extend(swings));
+    terrane_core::block::hold_prop(cell);
+    HELD.with(|q| q.borrow_mut().push(cell));
+}

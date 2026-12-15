@@ -1746,6 +1746,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The fence gates: every wood and state.
+    .chain(
+        crate::fence_gates::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     // The cherry bush: one model per stage.
     .chain(
         crate::cherry_bush::sprites()
@@ -1941,6 +1952,7 @@ mod tests {
         let beds = crate::blocks::BEDS.len() * terrane_core::bed::Bed::COUNT;
         let trapdoors = crate::blocks::TRAPDOORS.len() * 16; // 16 states a wood (`trapdoors::sprites`)
         let signs = crate::blocks::SIGNS.len() * 8;
+        let gates = crate::blocks::FENCE_GATES.len() * 12; // 12 states a wood (`fence_gates::sprites`)
         let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
@@ -1958,6 +1970,7 @@ mod tests {
                 + beds
                 + trapdoors
                 + signs
+                + gates
                 + banners
                 // The barrel's eight states and the ladder's four (15 Dec 2026, `models::voxels_of`).
                 + crate::barrel::BARREL.len()

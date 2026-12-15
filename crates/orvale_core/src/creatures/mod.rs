@@ -541,7 +541,7 @@ pub fn blocks_mobs(
     opens_doors: bool,
 ) -> bool {
     use terrane_core::block::is_slab;
-    if crate::doors::is_door(id) {
+    if crate::doors::is_door(id) || crate::fence_gates::is_gate(id) {
         return !opens_doors;
     }
     terrane_core::player::is_solid(id)
@@ -549,6 +549,7 @@ pub fn blocks_mobs(
         || crate::stairs::stair_of(id).is_some()
         || crate::carpentry::is_fence(id)
         || crate::carpentry::is_fence(below)
+        || crate::fence_gates::is_gate(below)
 }
 
 pub trait World: Ground {
@@ -571,6 +572,11 @@ pub trait World: Ground {
     /// The door in cell (x, y, z), if one stands there: which way its slab lies. Bodies pass door cells (they are not
     /// solid), so this is only for figures that open doors on their way. The default knows of none.
     fn door(&mut self, _x: i32, _y: i32, _z: i32) -> Option<terrane_core::door::Door> {
+        None
+    }
+    /// The fence gate in cell (x, y, z), if one stands there: its state index (`fence_gates`, 0 to 3 shut) and whether
+    /// it runs along z. For figures that open gates on their way. The default knows of none.
+    fn gate(&mut self, _x: i32, _y: i32, _z: i32) -> Option<(usize, bool)> {
         None
     }
     /// Whether a body standing with its feet in cell (x, y, z) is in darkness (a cave, a deep shelter), where

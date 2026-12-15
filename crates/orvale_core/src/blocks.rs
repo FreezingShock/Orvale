@@ -1124,6 +1124,46 @@ const fn trapdoor_def(w: usize, i: usize) -> BlockDef {
     }
 }
 
+/// Fence gates: one row per wood, twelve states each (`fence_gates`): four shut, eight open. State 0 is the item.
+macro_rules! gate_names {
+    ($w:literal) => {
+        [
+            concat!($w, "_fence_gate"),
+            concat!($w, "_fence_gate_1"),
+            concat!($w, "_fence_gate_2"),
+            concat!($w, "_fence_gate_3"),
+            concat!($w, "_fence_gate_4"),
+            concat!($w, "_fence_gate_5"),
+            concat!($w, "_fence_gate_6"),
+            concat!($w, "_fence_gate_7"),
+            concat!($w, "_fence_gate_8"),
+            concat!($w, "_fence_gate_9"),
+            concat!($w, "_fence_gate_10"),
+            concat!($w, "_fence_gate_11"),
+        ]
+    };
+}
+pub const FENCE_GATES: [(&str, [&str; 12]); 9] = [
+    ("plank", gate_names!("oak")),
+    ("birch_plank", gate_names!("birch")),
+    ("dark_plank", gate_names!("dark_oak")),
+    ("spruce_plank", gate_names!("spruce")),
+    ("maple_plank", gate_names!("maple")),
+    ("acacia_plank", gate_names!("acacia")),
+    ("willow_plank", gate_names!("willow")),
+    ("palm_plank", gate_names!("palm")),
+    ("cherry_plank", gate_names!("cherry")),
+];
+
+const fn fence_gate_def(w: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: FENCE_GATES[w].1[i],
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(FENCE_GATES[w].0)
+    }
+}
+
 const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + STAIR_BASES.len() * STAIR_STATES
     + 1
@@ -1157,7 +1197,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + crate::barrel::BARREL.len() // the barrel and its open states
     + crate::ladder::LADDER.len() // the ladder on each wall
     + crate::cooking::FACING_NAMES.len() // the cooking stations in four facings
-    + crate::villagers::stations::FACING_NAMES.len(); // the villager job blocks in four facings, last of all
+    + crate::villagers::stations::FACING_NAMES.len() // the villager job blocks in four facings
+    + FENCE_GATES.len() * 12; // the fence gates, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1549,6 +1590,16 @@ const fn build() -> [BlockDef; TOTAL] {
         out[at] = job_station_def(js);
         at += 1;
         js += 1;
+    }
+    let mut gw = 0;
+    while gw < FENCE_GATES.len() {
+        let mut i = 0;
+        while i < 12 {
+            out[at] = fence_gate_def(gw, i);
+            at += 1;
+            i += 1;
+        }
+        gw += 1;
     }
     out
 }
@@ -2327,7 +2378,8 @@ mod tests {
             + crate::barrel::BARREL.len()
             + crate::ladder::LADDER.len()
             + crate::cooking::FACING_NAMES.len()
-            + crate::villagers::stations::FACING_NAMES.len();
+            + crate::villagers::stations::FACING_NAMES.len()
+            + FENCE_GATES.len() * 12;
         let end = DEFS.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
@@ -2368,13 +2420,15 @@ mod tests {
             DEFS[DEFS.len() - NEW_TAIL - 1].name,
             HARVEST_DEFS[h - 1].name
         );
+        let gates = FENCE_GATES.len() * 12;
+        assert_eq!(DEFS[DEFS.len() - 1].name, "cherry_fence_gate_11");
         let j = crate::villagers::stations::FACING_NAMES.len();
-        assert_eq!(DEFS[DEFS.len() - 1].name, "map_table_e");
-        assert_eq!(DEFS[DEFS.len() - j - 1].name, "cutting_board_e");
+        assert_eq!(DEFS[DEFS.len() - gates - 1].name, "map_table_e");
+        assert_eq!(DEFS[DEFS.len() - gates - j - 1].name, "cutting_board_e");
         let c = crate::cooking::FACING_NAMES.len() + j;
-        assert_eq!(DEFS[DEFS.len() - c - 1].name, crate::ladder::LADDER[3].0);
+        assert_eq!(DEFS[DEFS.len() - gates - c - 1].name, crate::ladder::LADDER[3].0);
         assert_eq!(
-            DEFS[DEFS.len() - c - crate::ladder::LADDER.len() - 1].name,
+            DEFS[DEFS.len() - gates - c - crate::ladder::LADDER.len() - 1].name,
             crate::barrel::BARREL[7].0
         );
         assert_eq!(
@@ -2389,7 +2443,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 12 + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

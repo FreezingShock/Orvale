@@ -468,6 +468,8 @@ pub fn register() {
     groups.extend(beds.iter().map(|g| g.as_slice()));
     let trapdoors = crate::trapdoors::groups();
     groups.extend(trapdoors.iter().map(|g| g.as_slice()));
+    let gates = crate::fence_gates::groups();
+    groups.extend(gates.iter().map(|g| g.as_slice()));
     let signs = crate::signs::groups();
     groups.extend(signs.iter().map(|g| g.as_slice()));
     let banners = crate::banners::groups();
