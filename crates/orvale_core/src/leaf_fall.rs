@@ -47,6 +47,12 @@ const NEAR: f32 = 3.0;
 const FAR: f32 = 18.0;
 /// Half the width of the view cone the candidates are picked in, radians.
 const VIEW: f32 = 0.6;
+/// Ring bias: values above 1 pull drops toward the near edge, where the flakes read best.
+const NEAR_BIAS: f32 = 1.4;
+/// Maples are rare in mixed forest, so a maple canopy cell rolls this many times the base chance.
+const MAPLE_BOOST: f32 = 3.0;
+/// Pine needles are thinned: only this share of their rolls pass, so spruce does not bury the view in dark specks.
+const PINE_KEEP: f32 = 0.15;
 
 // The flake masks. Each character is one pixel: '.' empty, 'p' petal, 'c' centre (cherry); 'm' leaf, 's' stem (maple);
 // 'l' leaf (plain). Rows top to bottom.
@@ -129,7 +135,7 @@ pub fn sample_tallied(
         tally.tries += 1;
         let r = |k: u32| hash(tick, i, k);
         let a = yaw + (r(1) * 2.0 - 1.0) * VIEW;
-        let d = NEAR + (FAR - NEAR) * r(2);
+        let d = NEAR + (FAR - NEAR) * r(2).powf(NEAR_BIAS);
         // Search from 4 below the eye up to 20 above it: a crown's underside is usually overhead, and cherry groves
         // grow tall.
         let y = eye[1] - 4.0 + r(3) * 24.0;
@@ -160,7 +166,16 @@ pub fn sample_tallied(
             continue;
         }
         tally.dense += 1;
-        if r(4) >= CHANCE {
+        let mut chance = CHANCE;
+        if species == Species::Maple {
+            chance = (chance * MAPLE_BOOST).min(1.0);
+        }
+        let pine = crate::blocks::def(id).is_some_and(|d| d.name.starts_with("pine"));
+        if pine && r(7) >= PINE_KEEP {
+            tally.missed += 1;
+            continue;
+        }
+        if r(4) >= chance {
             tally.missed += 1;
             continue;
         }
@@ -276,14 +291,14 @@ impl Flake {
     /// The colour of one mask character. `light` picks the lighter of two shades, so a flake reads as a leaf, not a
     /// flat sticker.
     fn colour(&self, ch: u8, light: bool) -> [u8; 3] {
-        let k = if light { 1.08 } else { 0.9 };
+        let k = if light { 1.15 } else { 1.0 };
         let shade = |c: [u8; 3], k: f32| c.map(|v| (v as f32 * k).min(255.0) as u8);
         match (self.species, ch) {
-            (Species::Cherry, b'c') => [250, 226, 128],
-            (Species::Cherry, _) => shade([252, 176, 200], k),
-            (Species::Maple, b's') => [96, 62, 40],
-            (Species::Maple, _) => shade([210, 72, 54], k),
-            (Species::Leaf, _) => shade(self.rgb, k),
+            (Species::Cherry, b'c') => [255, 240, 160],
+            (Species::Cherry, _) => shade([255, 200, 226], k),
+            (Species::Maple, b's') => [120, 80, 52],
+            (Species::Maple, _) => shade([240, 100, 70], k),
+            (Species::Leaf, _) => shade(self.rgb, k * 1.25),
         }
     }
 }
