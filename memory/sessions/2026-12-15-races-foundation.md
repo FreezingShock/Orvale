@@ -1,8 +1,8 @@
 # 2026-12-15 Character select: five races (foundation)
 
 ## Made
-- `orvale_core::race`: five races (Delver Mining, Forgewright Carpentry, Warden Combat, Elder Farming + Enchanting,
-  Tidewalker Fishing + Foraging). Each has a skill colour (hub accent), strong flat buffs, a starting kit (hotbar gear)
+- `orvale_core::race`: five races (Delver Mining, Forgewright Foraging + Carpentry, Warden Combat, Elder Farming + Enchanting,
+  Tidewalker Fishing). Each has a skill colour (hub accent), strong flat buffs, a starting kit (hotbar gear)
   and a starting pouch, lore, and an idle animation name for the character screen. `give_kit` fills a new bag.
 - `character::Kind::Tidewalker`: the fifth dwarf (teal oilskin hood, creel and net, braid, wading boots).
 - `Profile.race` and `Profile.name`, saved as `race <kind>` and `character <name>` lines (additive, no version bump).

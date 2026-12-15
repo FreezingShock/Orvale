@@ -3,8 +3,8 @@
 //! the terrain would have been. A zone is the same for every seed and is never cached or saved as an edit, so a
 //! player's world file never holds it. The engine knows only boxes of blocks; what stands in one is the game's.
 
-use crate::chunk::{idx, Chunk};
 use crate::block::BlockId;
+use crate::chunk::{idx, Chunk};
 use crate::{ChunkPos, CS};
 use std::collections::HashMap;
 
