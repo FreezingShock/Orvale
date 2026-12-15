@@ -20,3 +20,6 @@
 ## Round 2 (fences)
 - `village_farm::ring`: fence in the village wood all round each crop plot, a two-high log post at each corner with a lantern on top. State blocks, so full detail only (like lampposts). Cells already holding a tree keep it. The old plank/birch ring is skipped for crop plots.
 - The gate cell is an open gap until fence gates exist (`village_farm::gate_cell`). Verified: orvale_core tests pass. Not seen running.
+
+## Round 3 (gates)
+- Each crop plot's entrance is now a closed fence gate in the village wood, set along the fence line (`village_farm::gate_cell`). Fence posts stand either side. Verified: orvale_core tests pass. Not seen running; gate wood index assumed equal to the fence wood index.

@@ -97,10 +97,12 @@ pub struct RingBlocks {
     pub fence: BlockId,
     pub log: BlockId,
     pub lantern: BlockId,
+    /// The closed fence gate in the village wood, running along x (`[0]`) or along z (`[1]`).
+    pub gate: [BlockId; 2],
 }
 
 /// The block at a cell of a plot's ring and the posts' tops: a fence all round, a two-high log post at each corner
-/// with a lantern on top. The gate's cell is left to `gate_cell`. `None` anywhere else.
+/// with a lantern on top. The gate's cell is a fence gate (`gate_cell`). `None` anywhere else.
 pub fn ring(
     p: &Plot,
     gate: (i32, i32),
@@ -117,7 +119,7 @@ pub fn ring(
         return None;
     }
     if (dx, dz) == gate {
-        return gate_cell(dy);
+        return gate_cell(dy, if on_x { b.gate[1] } else { b.gate[0] });
     }
     if on_x && on_z {
         return match dy {
@@ -128,9 +130,9 @@ pub fn ring(
     (dy == 1).then_some(b.fence)
 }
 
-/// The entrance's cell at height `dy`. Fence gates are not in the game yet, so the entrance is an open gap.
-fn gate_cell(_dy: i32) -> Option<BlockId> {
-    None
+/// The entrance's cell at height `dy`: a closed fence gate in the fence line, its neighbours being fence posts.
+fn gate_cell(dy: i32, gate: BlockId) -> Option<BlockId> {
+    (dy == 1).then_some(gate)
 }
 
 #[cfg(test)]
@@ -181,6 +183,15 @@ mod tests {
                 }
             }
             assert!(seen.iter().filter(|&&n| n > 0).count() >= 4, "{seen:?}");
+        }
+    }
+
+    #[test]
+    fn gate_and_fence_woods_match() {
+        use crate::blocks::{FENCES, FENCE_GATES};
+        assert_eq!(FENCES.len(), FENCE_GATES.len());
+        for (f, g) in FENCES.iter().zip(FENCE_GATES.iter()) {
+            assert_eq!(f.0, g.0, "gate and fence woods differ in order");
         }
     }
 }
