@@ -295,7 +295,11 @@ impl Flake {
         let landed = self.landed.is_some();
         // Landed: the flake lies flat on the ground, turned by its phase only. In the air: it tumbles and flutters, and
         // the tilt stays between about 0.05 and 0.85 radians, so a plate is never seen fully edge-on.
-        let a = if landed { self.phase } else { self.phase + self.spin * self.age };
+        let a = if landed {
+            self.phase
+        } else {
+            self.phase + self.spin * self.age
+        };
         let t = 0.45 + 0.4 * (self.age * 1.9 + self.phase).sin();
         let right = [a.cos(), 0.0, -a.sin()];
         let up = if landed {
@@ -363,7 +367,9 @@ mod tests {
     #[test]
     fn only_tree_canopy_is_canopy() {
         let leaf = crate::blocks::REGISTRY.id_of("leaf").expect("leaf");
-        let cherry = crate::blocks::REGISTRY.id_of("cherry_leaf").expect("cherry");
+        let cherry = crate::blocks::REGISTRY
+            .id_of("cherry_leaf")
+            .expect("cherry");
         let litter = crate::blocks::REGISTRY
             .id_of("maple_leaf_litter")
             .expect("litter");
@@ -380,7 +386,9 @@ mod tests {
 
     #[test]
     fn a_dense_canopy_drops_flakes_in_its_own_colour() {
-        let cherry = crate::blocks::REGISTRY.id_of("cherry_leaf").expect("cherry");
+        let cherry = crate::blocks::REGISTRY
+            .id_of("cherry_leaf")
+            .expect("cherry");
         let mut total = 0;
         for tick in 0..200 {
             let mut out = Vec::new();
@@ -389,7 +397,11 @@ mod tests {
             for d in &out {
                 assert_eq!(d.species, Species::Cherry);
                 assert_eq!(d.rgb, crate::blocks::color(cherry));
-                assert!(d.pos[1] >= 59.5, "a flake starts in the canopy, at {}", d.pos[1]);
+                assert!(
+                    d.pos[1] >= 59.5,
+                    "a flake starts in the canopy, at {}",
+                    d.pos[1]
+                );
             }
             total += out.len();
         }
@@ -404,7 +416,13 @@ mod tests {
         assert!(out.is_empty());
         sample(
             // Lone leaves three blocks apart on every axis: no leaf has a leaf neighbour.
-            |x, y, z| if x.rem_euclid(3) == 0 && y.rem_euclid(3) == 0 && z.rem_euclid(3) == 0 { leaf } else { AIR },
+            |x, y, z| {
+                if x.rem_euclid(3) == 0 && y.rem_euclid(3) == 0 && z.rem_euclid(3) == 0 {
+                    leaf
+                } else {
+                    AIR
+                }
+            },
             [0.5, 62.0, 0.5],
             0.0,
             3,
@@ -439,7 +457,9 @@ mod tests {
         let mut px = Vec::new();
         f.pixels(&mut px);
         assert!(px.iter().all(|p| p.opacity == 1.0));
-        assert!(px.iter().all(|p| p.size < PX_CHERRY.max(PX_MAPLE).max(PX_LEAF)));
+        assert!(px
+            .iter()
+            .all(|p| p.size < PX_CHERRY.max(PX_MAPLE).max(PX_LEAF)));
         assert!(!f.done());
         f.age = f.life;
         assert!(f.done());
@@ -461,7 +481,10 @@ mod tests {
         let landed_at = f.age;
         let x_landed = f.pos[0];
         f.step(0.05, [3.0, 0.0]);
-        assert!((f.pos[0] - x_landed).abs() < 1e-4, "it does not drift once down");
+        assert!(
+            (f.pos[0] - x_landed).abs() < 1e-4,
+            "it does not drift once down"
+        );
         assert!(!f.done(), "it rests a while");
         f.age = landed_at + REST;
         assert!(f.done());
@@ -483,7 +506,9 @@ mod tests {
     #[test]
     #[ignore]
     fn leaf_fall_bench() {
-        let cherry = crate::blocks::REGISTRY.id_of("cherry_leaf").expect("cherry");
+        let cherry = crate::blocks::REGISTRY
+            .id_of("cherry_leaf")
+            .expect("cherry");
         let world = |x: i32, y: i32, z: i32| {
             if (60..=66).contains(&y) && (x * 31 + z * 17 + y * 7).rem_euclid(3) != 0 {
                 cherry

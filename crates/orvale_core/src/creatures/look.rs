@@ -765,7 +765,11 @@ fn chicken(coat: Fleece) -> Rig {
     let mut tail_cells = Vec::new();
     for x in -1..=1i16 {
         for y in 7..=10i16 {
-            let rgb = if y >= 9 { t[2] } else { coat_at(t, x, y, -5, 0, 0xC41F) };
+            let rgb = if y >= 9 {
+                t[2]
+            } else {
+                coat_at(t, x, y, -5, 0, 0xC41F)
+            };
             push(&mut tail_cells, x, y, -4, rgb);
             if x == 0 || y == 8 {
                 push(&mut tail_cells, x, y, -5, rgb);
@@ -777,7 +781,11 @@ fn chicken(coat: Fleece) -> Rig {
         let mut cells = Vec::new();
         for y in 4..=7i16 {
             for z in -2..=2i16 {
-                let rgb = if y == 4 || z == -2 { t[2] } else { coat_at(t, side * 3, y, z, 0, 0xC420) };
+                let rgb = if y == 4 || z == -2 {
+                    t[2]
+                } else {
+                    coat_at(t, side * 3, y, z, 0, 0xC420)
+                };
                 push(&mut cells, side * 3, y, z, rgb);
             }
         }
@@ -860,7 +868,17 @@ fn pig() -> Rig {
     for x in -1..=1i16 {
         for y in 4..=6i16 {
             push(&mut head, x, y, 10, PIG_SNOUT);
-            push(&mut head, x, y, 11, if y == 5 && x != 0 { PIG_NOSTRIL } else { PIG_SNOUT });
+            push(
+                &mut head,
+                x,
+                y,
+                11,
+                if y == 5 && x != 0 {
+                    PIG_NOSTRIL
+                } else {
+                    PIG_SNOUT
+                },
+            );
         }
     }
     // Ears flop forward and out over the face.
@@ -1188,11 +1206,7 @@ fn flinch(p: &mut Pose, g: &Gait, kind: Kind) {
     }
     // Quick in, slow out.
     let k = g.hurt * g.hurt;
-    let big = if !kind.hostile() {
-        0.7
-    } else {
-        1.0
-    };
+    let big = if !kind.hostile() { 0.7 } else { 1.0 };
     p.lean -= 0.28 * k * big;
     p.joints[HEAD].swing += 0.55 * k;
     p.squash *= 1.0 - 0.07 * k;
@@ -1276,7 +1290,8 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
             }
             // A hen pecks (head down, quick bobs) and her wings stay folded, then beat when she flees or falls.
             if kind == Kind::Chicken {
-                j[HEAD].swing = -0.9 * g.graze + (g.time * 14.0).sin().max(0.0) * 0.35 * g.graze + alarm;
+                j[HEAD].swing =
+                    -0.9 * g.graze + (g.time * 14.0).sin().max(0.0) * 0.35 * g.graze + alarm;
                 j[LEG_L].swing = s * 1.3;
                 j[LEG_R].swing = -s * 1.3;
                 j[ARM_L].swing = 0.0;
@@ -1347,7 +1362,11 @@ mod tests {
                 assert!(joints.contains(&j), "{key:?} lacks joint {j}");
             }
             let h = r.height();
-            let (lo, hi) = if key.kind == Kind::Chicken { (0.4, 0.9) } else { (0.7, 1.2) };
+            let (lo, hi) = if key.kind == Kind::Chicken {
+                (0.4, 0.9)
+            } else {
+                (0.7, 1.2)
+            };
             assert!((lo..=hi).contains(&h), "{key:?} height {h}");
             for c in r.parts.iter().flat_map(|p| &p.cells) {
                 assert!(c.rgb.iter().map(|&v| v as u32).sum::<u32>() > 90, "{key:?}");
@@ -1364,7 +1383,12 @@ mod tests {
             ..Gait::default()
         };
         assert!(pose(Kind::Chicken, 0.0, &g).joints[ARM_L].spread.abs() > 0.1);
-        assert!(pose(Kind::Chicken, 0.0, &Gait::default()).joints[ARM_L].spread.abs() < 0.1);
+        assert!(
+            pose(Kind::Chicken, 0.0, &Gait::default()).joints[ARM_L]
+                .spread
+                .abs()
+                < 0.1
+        );
     }
 
     #[test]

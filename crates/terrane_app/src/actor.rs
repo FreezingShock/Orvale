@@ -563,13 +563,7 @@ impl Frame {
                 let half = l.size * 0.5;
                 let thick = (l.size * 0.08).max(0.004);
                 let n = r.cross(u).normalize_or_zero();
-                self.boxed(
-                    at,
-                    [r * half, u * half, n * thick],
-                    l.rgb,
-                    l.alpha,
-                    l.glow,
-                );
+                self.boxed(at, [r * half, u * half, n * thick], l.rgb, l.alpha, l.glow);
                 continue;
             }
             if l.length > 0.0 {

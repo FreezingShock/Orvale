@@ -535,7 +535,11 @@ impl Creature {
 /// staircase), so paths can climb to a bed or a job block upstairs. A fence or wall stands a block and a half, so its
 /// cell and the one over it are both solid, and nothing walks along its top. A door is a wall, except to a walker that
 /// `opens_doors` (a villager, which swings it open on its way). Beds, carpets and plants stay open.
-pub fn blocks_mobs(id: terrane_core::block::BlockId, below: terrane_core::block::BlockId, opens_doors: bool) -> bool {
+pub fn blocks_mobs(
+    id: terrane_core::block::BlockId,
+    below: terrane_core::block::BlockId,
+    opens_doors: bool,
+) -> bool {
     use terrane_core::block::is_slab;
     if crate::doors::is_door(id) {
         return !opens_doors;
@@ -1689,12 +1693,7 @@ impl Creatures {
         c.stagger = match c.kind {
             Kind::Zombie => STAGGER_ZOMBIE,
             Kind::Skeleton => STAGGER_SKELETON,
-            Kind::Sheep
-            | Kind::Hare
-            | Kind::Deer
-            | Kind::Fox
-            | Kind::Chicken
-            | Kind::Pig => 0.0,
+            Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox | Kind::Chicken | Kind::Pig => 0.0,
         };
         if knock > 0.0 {
             let dir = [c.body.feet[0] - from[0], c.body.feet[2] - from[2]];
@@ -2043,8 +2042,14 @@ mod mob_solid_tests {
         let fence = crate::carpentry::fence_id(0);
         assert!(blocks_mobs(fence, AIR, false));
         assert!(blocks_mobs(AIR, fence, true), "the cell over a fence");
-        assert!(blocks_mobs(crate::doors::door_id(0, 0), AIR, false), "a zombie meets a shut door");
-        assert!(!blocks_mobs(crate::doors::door_id(0, 0), AIR, true), "a villager opens it");
+        assert!(
+            blocks_mobs(crate::doors::door_id(0, 0), AIR, false),
+            "a zombie meets a shut door"
+        );
+        assert!(
+            !blocks_mobs(crate::doors::door_id(0, 0), AIR, true),
+            "a villager opens it"
+        );
         assert!(!blocks_mobs(AIR, AIR, false));
     }
 }

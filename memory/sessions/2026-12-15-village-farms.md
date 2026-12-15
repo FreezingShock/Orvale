@@ -1,0 +1,18 @@
+# Village farms (15 Dec 2026)
+
+## Made
+- `orvale_core/src/village_farm.rs`: each furrow field is now sown. Rows of wet tilled dirt, two one-block water channels (three rows north and two south of the gate row), a bare path row on the gate's row. Wheat in the first field, barley in the second, wheat north and barley south in the third. Crops start at mixed stages (patches 3 blocks wide plus one stage of jitter), pure function of seed and cell.
+- Hook in `village.rs`: `crop_fields` in `state_block` for dy 0 and 1, and the new file in `source()` so the world cache hash changes.
+- `village_lanterns` test exempts field ground (tilled, water) from the "state block sits in air" rule.
+
+## Verified
+- `cargo test --release -p orvale_core --no-default-features`: 1172 passed, including new tests that every crop cell has water within 4 blocks and that fields are mixed and deterministic.
+
+## Not verified
+- Not seen running: no capture, no GPU check. Crop vertex cost of three full fields not benched.
+- terrane_core tests not run to the end here (CI runs them).
+
+## Next
+- Farmers tending crops: Grower job exists but has no field work. Needs the villager thread.
+- Layout thread may move rects; `crop_fields` reads `FIELDS`, so it follows. A field deeper than 8 rows needs more channels.
+- Capture preset and PC GPU A/B for frame cost.
