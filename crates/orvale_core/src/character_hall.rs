@@ -150,8 +150,121 @@ impl<'a> Hall<'a> {
         // The plinth under everything: a plaza of smooth basalt, so the hall stands on something from the windows.
         self.fill([0, 0, 0], [127, FLOOR - 1, 127], "smooth_basalt");
         self.rotunda();
+        self.back_wall();
         self.chamber();
         self.corridor();
+    }
+
+    /// A lantern on a stone post: the hall's fire-light. `h` is the post's height above the floor.
+    fn brazier(&mut self, x: i32, zz: i32, h: i32) {
+        self.put(x, FLOOR, zz, "stone_brick");
+        for y in FLOOR + 1..FLOOR + h {
+            self.put(x, y, zz, "stone_brick_wall");
+        }
+        self.put(x, FLOOR + h, zz, "gold_block");
+        self.put(x, FLOOR + h + 1, zz, "lantern");
+    }
+
+    /// A lantern hung on iron rods from `top` (the first free cell under the ceiling).
+    fn hung(&mut self, x: i32, zz: i32, top: i32, drop: i32) {
+        for y in top - drop..top {
+            self.put(x, y, zz, "iron_bars_block");
+        }
+        self.put(x, top - drop - 1, zz, "lantern_hanging");
+    }
+
+    /// The red banner wall at the back of the rotunda: the room north of a flat chord is filled in solid, and five
+    /// red banners hang on it, one per race. Each carries its race's skill icons,
+    /// stamped in gold blocks, with a gold rod, trim and a swallow-tail.
+    fn back_wall(&mut self) {
+        let c = ROTUNDA;
+        let wall_z = 43;
+        // Fill the room north of the chord, up into the dome.
+        for x in c[0] - 31..=c[0] + 31 {
+            for zz in c[1] - 31..=wall_z {
+                let d = dist(x, zz, c);
+                if d >= ROTUNDA_R + 1.0 {
+                    continue;
+                }
+                for y in FLOOR..=62 {
+                    let h = (y - 30).max(0) as f32;
+                    let r3 = (d * d + h * h).sqrt();
+                    if r3 <= ROTUNDA_R + 0.5 {
+                        self.put(x, y, zz, "deepslate_bricks");
+                    }
+                }
+            }
+        }
+        // Panelling: a polished plinth, pilaster strips between the banners and a gold cornice.
+        let left = c[0] - 20;
+        self.fill(
+            [left, FLOOR, wall_z],
+            [left + 40, FLOOR + 1, wall_z],
+            "smooth_basalt",
+        );
+        for k in 0..=5 {
+            let x = left + 8 * k;
+            for y in FLOOR + 2..=36 {
+                self.put(x, y, wall_z, "smooth_basalt");
+            }
+        }
+        self.fill([left, 37, wall_z], [left + 40, 37, wall_z], "gold_block");
+        // The five banners, one per race in the order of `RACES`.
+        for (i, race) in crate::race::RACES.iter().enumerate() {
+            let x0 = left + 8 * i as i32 + 1;
+            self.banner(x0, wall_z, race);
+        }
+    }
+
+    /// One banner, 6 wide, from y = 36 down to y = 10, flat against the wall at z = `wall_z`, with its glyphs stacked.
+    fn banner(&mut self, x0: i32, wall_z: i32, race: &crate::race::Race) {
+        let zz = wall_z + 1;
+        let (top, bottom) = (36, 11);
+        // Rod across the top, then the red cloth with a swallow-tail.
+        self.fill([x0 - 1, top + 1, zz], [x0 + 6, top + 1, zz], "gold_block");
+        for x in x0..=x0 + 5 {
+            let tail = ((x as f32 - (x0 as f32 + 2.5)).abs() * 1.2) as i32;
+            for y in bottom + (3 - tail.min(3))..=top {
+                self.put(x, y, zz, "red_wool");
+            }
+        }
+        for y in bottom + 3..=top {
+            self.put(x0, y, zz, "dark_brick");
+            self.put(x0 + 5, y, zz, "dark_brick");
+        }
+        // The glyphs are the skill icons (Nate, 15 Dec): the race's own skill first, then its second skill if it has one.
+        let mut glyphs: Vec<&'static crate::glyphs::Glyph> = Vec::new();
+        for skill in std::iter::once(race.skill).chain(race.also) {
+            glyphs.push(
+                crate::glyphs::skill_glyph(skill.sprite())
+                    .unwrap_or_else(|| crate::glyphs::glyph("E05A")),
+            );
+        }
+        let mut y = top - 2;
+        for g in glyphs {
+            self.stamp(x0, y, zz, g);
+            y -= 8;
+        }
+    }
+
+    /// Stamp a 14 by 14 glyph at half size (7 by 7, a pixel is set when two of its four are) in gold blocks, with
+    /// its top row at `y_top`. Looking north, columns run towards +x. The banner is 6 wide, so the glyph is
+    /// centred and one column is trimmed at each edge.
+    fn stamp(&mut self, x0: i32, y_top: i32, zz: i32, g: &crate::glyphs::Glyph) {
+        for gy in 0..7 {
+            for gx in 0..7 {
+                let mut n = 0;
+                for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                    let row = g[gy * 2 + dy].as_bytes();
+                    if row[gx * 2 + dx] == b'X' {
+                        n += 1;
+                    }
+                }
+                if n >= 2 && (1..=6).contains(&gx) {
+                    self.put(x0 + gx as i32 - 1, y_top - gy as i32, zz, "gold_block");
+                }
+            }
+        }
     }
 
     fn rotunda(&mut self) {
@@ -363,6 +476,24 @@ impl<'a> Hall<'a> {
             }
             self.put(x, top - 9, zz, "lantern_hanging");
         }
+        // Fire-light at the foot of every pilaster, and a low ring of hanging lanterns over the ring of characters.
+        for k in 0..10 {
+            let a = (18.0 + 36.0 * k as f32).to_radians();
+            let (x, zz) = (
+                c[0] + (a.cos() * 25.0) as i32,
+                c[1] + (a.sin() * 25.0) as i32,
+            );
+            self.brazier(x, zz, 3);
+        }
+        for k in 0..5 {
+            let a = (90.0 + 36.0 + 72.0 * k as f32).to_radians();
+            let (x, zz) = (
+                c[0] + (a.cos() * 12.0) as i32,
+                c[1] + (a.sin() * 12.0) as i32,
+            );
+            let top = 30 + ((r * r - 12.0 * 12.0).sqrt()) as i32;
+            self.hung(x, zz, top, top - 20);
+        }
         // The oculus: a round opening at the crown, glazed.
         for x in c[0] - 6..=c[0] + 6 {
             for zz in c[1] - 6..=c[1] + 6 {
@@ -412,8 +543,7 @@ impl<'a> Hall<'a> {
         );
         for x in (x0 + 2..=x1 - 2).step_by(6) {
             for s in [-3, 3] {
-                self.put(x, FLOOR + 4, z + s, "lantern_wall_n");
-                self.put(x, FLOOR + 3, z + s, "smooth_basalt");
+                self.brazier(x, z + s, 2);
             }
         }
         self.fill([x0, FLOOR + 10, z - 3], [x1, FLOOR + 10, z + 3], "air");
@@ -504,6 +634,20 @@ impl<'a> Hall<'a> {
                     }
                 }
             }
+        }
+        for k in 0..8 {
+            let a = (22.5 + 45.0 * k as f32).to_radians();
+            let (x, zz) = (
+                c[0] + (a.cos() * 13.5) as i32,
+                c[1] + (a.sin() * 13.5) as i32,
+            );
+            self.brazier(x, zz, 3);
+        }
+        for k in 0..4 {
+            let a = (45.0 + 90.0 * k as f32).to_radians();
+            let (x, zz) = (c[0] + (a.cos() * 9.0) as i32, c[1] + (a.sin() * 9.0) as i32);
+            let top = 18 + ((r * r - 9.0 * 9.0).sqrt()) as i32;
+            self.hung(x, zz, top, top - 16);
         }
         // The great hearth in the east wall: an arched opening lined with fire, a gold mantle and a stone chimney.
         for x in c[0] + 15..=c[0] + 22 {
