@@ -144,7 +144,8 @@ fn row_of(r: super::SlotReward, sprite: &'static str) -> Row {
             sprite: "recipes",
             text: format!("&9{name} &7Recipe"),
         },
-        R::HearthXp(n) => Row::HearthXp(n),
+        R::HearthXp(n) | R::HearthXpUp(n) => Row::HearthXp(n),
+        R::StatUp { stat, name, amount } => Row::Stat { stat, name, amount },
         R::Head(text) | R::Line(text) => Row::Line { sprite, text },
     }
 }

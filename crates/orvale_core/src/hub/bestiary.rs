@@ -80,10 +80,11 @@ fn stat_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
             name: format!("{name} Strength"),
             amount: t * b::STRENGTH_PER_TIER,
         },
-        SlotReward::Line(format!(
-            "&8+&3{}% &7Combat XP from {name}s",
-            t * b::XP_PERCENT_PER_TIER
-        )),
+        SlotReward::StatUp {
+            stat: Stat::WisdomCombat,
+            name: "Combat Wisdom".into(),
+            amount: t * b::XP_PERCENT_PER_TIER,
+        },
     ]
 }
 
@@ -104,18 +105,19 @@ fn step_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
             from: a * b::STRENGTH_PER_TIER,
             to: b2 * b::STRENGTH_PER_TIER,
         },
-        SlotReward::Line(format!(
-            "&8+&3{}% &8\u{E062} &8+&3{}% &7{name} Combat XP",
-            a * b::XP_PERCENT_PER_TIER,
-            b2 * b::XP_PERCENT_PER_TIER
-        )),
+        SlotReward::StatStep {
+            stat: Stat::WisdomCombat,
+            name: "Combat Wisdom".into(),
+            from: a * b::XP_PERCENT_PER_TIER,
+            to: b2 * b::XP_PERCENT_PER_TIER,
+        },
     ]
 }
 
 /// What tier `t` gives: Tier I its plain steps, later tiers the running totals, then its one-time Hearth XP.
 pub fn tier_rewards(e: &Entry, t: u32) -> Vec<SlotReward> {
     let mut v = if t <= 1 { stat_rows(e, 1) } else { step_rows(e, t) };
-    v.push(SlotReward::HearthXp(HEARTH_XP_PER_TIER));
+    v.push(SlotReward::HearthXpUp(HEARTH_XP_PER_TIER));
     v
 }
 
@@ -541,6 +543,6 @@ mod step_tests {
             tier_rewards(e, 4)[0],
             SlotReward::StatStep { from: 3, to: 4, .. }
         ));
-        assert!(matches!(tier_rewards(e, 4).last(), Some(SlotReward::HearthXp(_))));
+        assert!(matches!(tier_rewards(e, 4).last(), Some(SlotReward::HearthXpUp(_))));
     }
 }

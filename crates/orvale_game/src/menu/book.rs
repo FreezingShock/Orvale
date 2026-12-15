@@ -3097,6 +3097,51 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     );
                     p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
                 }
+                SlotReward::StatUp { stat, name, amount } => {
+                    let rgb = orvale_core::profile_page::tint(stat.info().name);
+                    let col = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                    let runs = [("+".to_string(), dark_plus), (amount.to_string(), col)];
+                    terrane_app::menu::tooltip::stat_row(
+                        &p, x0, cy, stat.icon(), x0 + 22.0, name, col, &runs, right,
+                    );
+                    // The gain arrow sits just left of the value, as in the compare tooltips; the value column
+                    // stays where the other rows have it. The dots under the arrow are cleared first.
+                    let w = terrane_app::menu::look::digit_runs_width(
+                        &p,
+                        &runs,
+                        terrane_app::menu::tooltip::AMOUNT_SIZE,
+                    );
+                    let ax = (right - w - 18.0).round();
+                    p.rect_filled(
+                        Rect::from_min_size(Pos2::new(ax - 3.0, cy + 1.0), Vec2::new(21.0, 19.0)),
+                        0.0,
+                        Color32::from_rgb(30, 34, 51),
+                    );
+                    terrane_app::menu::sprite::draw_mono(
+                        &p,
+                        orvale_core::glyphs::glyph("E062"),
+                        crate::hud_tip_compare::tone(1.0),
+                        Pos2::new(ax, cy + 3.0),
+                        1.0,
+                    );
+                }
+                SlotReward::HearthXpUp(n) => {
+                    terrane_app::menu::sprite::draw_mono(
+                        &p,
+                        orvale_core::glyphs::glyph("E062"),
+                        crate::hud_tip_compare::tone(1.0),
+                        Pos2::new(x0, cy + 3.0),
+                        1.0,
+                    );
+                    let g = crate::hud_tip::tagged_galley(
+                        &p,
+                        &format!("&8+&b{n} Hearth XP"),
+                        terrane_app::menu::tooltip::LINE_SIZE,
+                        f32::INFINITY,
+                        theme::CREAM,
+                    );
+                    p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
+                }
                 SlotReward::HearthXp(n) => {
                     let g = crate::hud_tip::tagged_galley(
                         &p,
