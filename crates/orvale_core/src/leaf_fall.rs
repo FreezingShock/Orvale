@@ -8,7 +8,7 @@
 //! texture). `sample` is pure: it asks the world through a closure, a few lookups a call, and says where drops start.
 //! The app (`terrane_app`, the worker's `Cmd::Fall`) runs it four times a second.
 
-use terrane_core::block::BlockId;
+use terrane_core::block::{BlockId, AIR};
 use terrane_core::particles::{hash, Curve, Particle};
 
 /// The shape a flake is drawn as.
@@ -22,22 +22,24 @@ pub enum Species {
     Leaf,
 }
 
-/// One flake about to fall: where it starts (world blocks, fractional), its colour and its species.
+/// One flake about to fall: where it starts (world blocks, fractional), its colour and its species, and the height
+/// of the ground under it (`None` when no ground is near enough to land on).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drop {
     pub pos: [f32; 3],
     pub rgb: [u8; 3],
     pub species: Species,
+    pub ground: Option<f32>,
 }
 
 /// Candidate cells tried per call. Each is a random spot in a ring round the eye.
 pub const TRIES: u32 = 256;
 /// Most drops one call may return.
-pub const MAX_DROPS: usize = 3;
+pub const MAX_DROPS: usize = 2;
 /// Most flakes in the air at once; a new drop past this waits for an old one to land.
 pub const MAX_FLAKES: usize = 32;
 /// Chance that a dense canopy cell drops a flake when it is tried.
-pub const CHANCE: f32 = 0.25;
+pub const CHANCE: f32 = 0.06;
 /// Leaf neighbours (of 26) a cell needs to count as a dense cluster rather than the rim of a crown. A flake from
 /// inside a crown falls out through its underside, so the rim is not needed.
 pub const DENSE: u32 = 6;
@@ -45,6 +47,12 @@ pub const DENSE: u32 = 6;
 /// front of the player (within about 35 degrees either side of the view), so they are seen and not only behind.
 const NEAR: f32 = 3.0;
 const FAR: f32 = 18.0;
+/// How far down from a drop the search goes for the ground it lands on.
+const SEARCH_DOWN: i32 = 40;
+/// A flake that lands lies on the ground this long, then shrinks away.
+const REST: f32 = 2.5;
+/// The longest a flake may fall before it is dropped: it lands well before this.
+const MAX_FALL: f32 = 30.0;
 /// Half the width of the view cone the candidates are picked in, radians.
 const VIEW: f32 = 0.6;
 /// Ring bias: values above 1 pull drops toward the near edge, where the flakes read best.
@@ -56,16 +64,16 @@ const PINE_KEEP: f32 = 0.15;
 
 // The flake masks. Each character is one pixel: '.' empty, 'p' petal, 'c' centre (cherry); 'm' leaf, 's' stem (maple);
 // 'l' leaf (plain). Rows top to bottom.
-const MASK_CHERRY: [&str; 4] = [".pp.", "pccp", "pccp", ".pp."];
+const MASK_CHERRY: [&str; 5] = [".ppp.", "ppcpp", "pcqcp", "ppcpp", ".ppp."];
 const MASK_MAPLE: [&str; 7] = [
     "...m...", "..mmm..", "mmmmmmm", ".mmmmm.", "mmmmmmm", "..mmm..", "...s...",
 ];
 const MASK_LEAF: [&str; 4] = [".ll.", "llll", "llll", ".ll."];
 
 /// Pixel size in blocks: a flake reads at about a third to a half block near the camera.
-const PX_CHERRY: f32 = 0.18;
-const PX_MAPLE: f32 = 0.11;
-const PX_LEAF: f32 = 0.18;
+const PX_CHERRY: f32 = 0.09;
+const PX_MAPLE: f32 = 0.07;
+const PX_LEAF: f32 = 0.10;
 
 /// The species of a tree's canopy block, or `None` when the block is not canopy. Leaf litter, carpets and moss are
 /// on the ground, not in a tree, so they never drop.
@@ -180,6 +188,11 @@ pub fn sample_tallied(
             continue;
         }
         tally.drops += 1;
+        // The first solid block below the drop: its top is where the flake lands.
+        let ground = (1..=SEARCH_DOWN).find_map(|dy| {
+            let b = y - dy;
+            (get(x, b, z) != AIR && species_of(get(x, b, z)).is_none()).then_some((b + 1) as f32)
+        });
         out.push(Drop {
             pos: [
                 x as f32 + 0.2 + 0.6 * r(5),
@@ -188,6 +201,7 @@ pub fn sample_tallied(
             ],
             rgb: crate::blocks::color(id),
             species,
+            ground,
         });
     }
 }
@@ -201,6 +215,9 @@ pub struct Flake {
     /// Seconds lived, and the seconds it will live.
     pub age: f32,
     pub life: f32,
+    /// Height of the ground it lands on, and the age it landed at (`None` while it is still falling).
+    ground: Option<f32>,
+    landed: Option<f32>,
     /// Start angle of the tumble and of the flutter, radians.
     phase: f32,
     /// Tumble speed about the vertical axis, radians per second (either way round).
@@ -223,7 +240,10 @@ impl Flake {
             species: d.species,
             rgb: d.rgb,
             age: 0.0,
-            life: 5.0 + 2.0 * r(1),
+            // A flake with ground under it falls until it lands; one with none drops after a few seconds.
+            life: if d.ground.is_some() { MAX_FALL } else { 6.0 },
+            ground: d.ground,
+            landed: None,
             phase: r(2) * std::f32::consts::TAU,
             spin: (r(3) * 2.0 - 1.0) * 2.4,
             sway,
@@ -233,19 +253,30 @@ impl Flake {
     /// Blocks per second the flake sinks in still air: a petal floats, a maple leaf drops faster.
     fn fall(&self) -> f32 {
         match self.species {
-            Species::Cherry => 0.45,
-            Species::Maple => 0.8,
-            Species::Leaf => 0.7,
+            Species::Cherry => 1.1,
+            Species::Maple => 1.4,
+            Species::Leaf => 1.2,
         }
     }
 
     /// Moves the flake on by `dt` seconds on `wind` (blocks per second, x and z).
     pub fn step(&mut self, dt: f32, wind: [f32; 2]) {
         self.age += dt;
+        if self.landed.is_some() {
+            return;
+        }
         let sway = self.sway * (self.age * 1.3 + self.phase).sin();
         self.pos[0] += (wind[0] * 0.8 + sway) * dt;
         self.pos[1] -= self.fall() * dt;
         self.pos[2] += (wind[1] * 0.8 + sway * 0.5) * dt;
+        // Land on the ground: stop, lie flat a hair above it, and rest for `REST` seconds before shrinking away.
+        if let Some(g) = self.ground {
+            if self.pos[1] <= g {
+                self.pos[1] = g + 0.01;
+                self.landed = Some(self.age);
+                self.life = self.age + REST;
+            }
+        }
     }
 
     /// Whether it has lived its life.
@@ -261,11 +292,17 @@ impl Flake {
             Species::Maple => (&MASK_MAPLE, PX_MAPLE),
             Species::Leaf => (&MASK_LEAF, PX_LEAF),
         };
-        let a = self.phase + self.spin * self.age;
-        // The tilt stays between about 0.05 and 0.85 radians, so a plate is never seen fully edge-on.
+        let landed = self.landed.is_some();
+        // Landed: the flake lies flat on the ground, turned by its phase only. In the air: it tumbles and flutters, and
+        // the tilt stays between about 0.05 and 0.85 radians, so a plate is never seen fully edge-on.
+        let a = if landed { self.phase } else { self.phase + self.spin * self.age };
         let t = 0.45 + 0.4 * (self.age * 1.9 + self.phase).sin();
         let right = [a.cos(), 0.0, -a.sin()];
-        let up = [a.sin() * t.sin(), t.cos(), a.cos() * t.sin()];
+        let up = if landed {
+            [a.sin(), 0.0, a.cos()]
+        } else {
+            [a.sin() * t.sin(), t.cos(), a.cos() * t.sin()]
+        };
         // Fully opaque to the end: the last half second it shrinks to nothing rather than fading through see-through.
         let scale = ((self.life - self.age) / 0.5).clamp(0.0, 1.0);
         let rows = mask.len() as f32;
@@ -294,8 +331,9 @@ impl Flake {
         let k = if light { 1.15 } else { 1.0 };
         let shade = |c: [u8; 3], k: f32| c.map(|v| (v as f32 * k).min(255.0) as u8);
         match (self.species, ch) {
-            (Species::Cherry, b'c') => [255, 240, 160],
-            (Species::Cherry, _) => shade([255, 200, 226], k),
+            (Species::Cherry, b'c') => [255, 244, 214],
+            (Species::Cherry, b'q') => [246, 206, 120],
+            (Species::Cherry, _) => shade([255, 184, 214], k),
             (Species::Maple, b's') => [120, 80, 52],
             (Species::Maple, _) => shade([240, 100, 70], k),
             (Species::Leaf, _) => shade(self.rgb, k * 1.25),
@@ -318,6 +356,7 @@ mod tests {
             pos: [0.0, 60.0, 0.0],
             rgb: [200, 90, 60],
             species,
+            ground: None,
         }
     }
 
@@ -383,7 +422,7 @@ mod tests {
             f.pixels(&mut px);
             px.len()
         };
-        assert_eq!(count(Species::Cherry), 12);
+        assert_eq!(count(Species::Cherry), 21);
         assert_eq!(count(Species::Maple), 27);
         assert_eq!(count(Species::Leaf), 12);
     }
@@ -403,6 +442,28 @@ mod tests {
         assert!(px.iter().all(|p| p.size < PX_CHERRY.max(PX_MAPLE).max(PX_LEAF)));
         assert!(!f.done());
         f.age = f.life;
+        assert!(f.done());
+    }
+
+    #[test]
+    fn a_flake_lands_on_the_ground_and_rests_then_goes() {
+        let mut d = drop_of(Species::Cherry);
+        d.ground = Some(50.0);
+        let mut f = Flake::from_drop(&d, 3);
+        for _ in 0..400 {
+            f.step(0.05, [0.0, 0.0]);
+            if f.landed.is_some() {
+                break;
+            }
+        }
+        assert!(f.landed.is_some(), "it lands");
+        assert!((f.pos[1] - 50.01).abs() < 1e-4, "it rests on the ground");
+        let landed_at = f.age;
+        let x_landed = f.pos[0];
+        f.step(0.05, [3.0, 0.0]);
+        assert!((f.pos[0] - x_landed).abs() < 1e-4, "it does not drift once down");
+        assert!(!f.done(), "it rests a while");
+        f.age = landed_at + REST;
         assert!(f.done());
     }
 
