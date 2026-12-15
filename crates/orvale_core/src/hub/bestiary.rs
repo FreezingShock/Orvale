@@ -528,7 +528,7 @@ mod step_tests {
 
     #[test]
     fn tier_two_and_up_show_running_totals() {
-        let e = crate::gameplay::bestiary::entry(crate::gameplay::bestiary::Kind::Zombie);
+        let e = crate::gameplay::bestiary::entry(Kind::Zombie);
         assert!(matches!(tier_rewards(e, 1)[0], SlotReward::Stat { amount: 1, .. }));
         assert!(matches!(
             tier_rewards(e, 4)[0],
