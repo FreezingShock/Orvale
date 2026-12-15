@@ -1258,6 +1258,12 @@ fn surface(in: VOut, face: u32, low: bool) -> Surf {
         kind = select(w.y >> 24u, w.x >> 24u, axis == along);
         top = 0;
     }
+    // A furnace's front face wears the mouth (`Art::front`, bits 26-28 of word 3, the face index plus one).
+    let front = (w.w >> 26u) & 7u;
+    if (front != 0u && axis != 1u && face == front - 1u) {
+        kind = 27u;
+        top = 0;
+    }
     let a1 = art_rgb(w.y) * select(in.bake, vec3<f32>(1.0), tint);
     let a2 = art_rgb(w.z) * select(in.bake, vec3<f32>(1.0), tint);
     let mean = pattern_mean(kind, base, a1, a2);

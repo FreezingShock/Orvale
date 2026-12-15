@@ -20,6 +20,16 @@ const SOIL_PEBBLE: [u8; 3] = [158, 132, 114];
 const MORTAR: [u8; 3] = [92, 89, 100];
 const MOSS: [u8; 3] = [98, 132, 72];
 
+/// A darker shade of `c` (about four fifths), for seams and shadowed edges of a storage block.
+fn dark(c: [u8; 3]) -> [u8; 3] {
+    c.map(|v| (v as u16 * 4 / 5) as u8)
+}
+
+/// A lighter tint of `c` (a third of the way to cream), for the highlight of a storage block.
+fn light(c: [u8; 3]) -> [u8; 3] {
+    c.map(|v| (v as u16 + (255 - v as u16) / 3) as u8)
+}
+
 /// A log: bark on the sides, rings on the cut ends, in the wood's colours.
 fn log(bark: [u8; 3], bark_dark: [u8; 3], rings: [u8; 3]) -> Art {
     Art::faces(P::Rings, P::Bark, P::Rings, bark, bark_dark, rings)
@@ -274,25 +284,48 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
 
         // Menu blocks.
         "chest" => Art::same(P::Framed, [176, 124, 72], [74, 62, 76], [204, 154, 96]),
-        // The furnace: arched mouth on every side (it has no front), a flue on top. Out, its fire is dark embers; lit, the
-        // same pattern shows bright fire and gives light (`furnace_lit`, swapped in by the app while it burns).
-        "furnace" => Art::faces(
-            P::FurnaceTop,
-            P::Furnace,
-            P::Rock,
-            [124, 120, 128],
-            [64, 58, 80],
-            [92, 52, 54],
+        // The furnace (15 Dec 2026): the front (`furnace_face`) has the arched mouth, the other three sides are plain
+        // stone with mortar. Out, the mouth shows dark embers; lit, the same pattern burns and gives light.
+        "furnace" | "furnace_w" | "furnace_n" | "furnace_e" | "furnace_lit" | "furnace_lit_w"
+        | "furnace_lit_n" | "furnace_lit_e" => {
+            let lit = name.starts_with("furnace_lit");
+            let quarter = match name.rsplit('_').next() {
+                Some("w") => 1,
+                Some("n") => 2,
+                Some("e") => 3,
+                _ => 0,
+            };
+            let fire = if lit { [255, 156, 58] } else { [92, 52, 54] };
+            let art = Art::faces(
+                P::FurnaceTop,
+                P::Cobble,
+                P::Rock,
+                [124, 120, 128],
+                [64, 58, 80],
+                fire,
+            )
+            .front(crate::furnace_face::front_face(quarter));
+            if lit {
+                art.glow(190)
+            } else {
+                art
+            }
+        }
+
+        // Ore and ingot storage (15 Dec 2026): the metals are stacked ingot bars (framed bar ends on top, bands down the
+        // sides); the gems are faceted crystal; coal is dark ore. Each keeps its colour from `blocks::STORAGE`.
+        "iron_bars_block" | "iron_block" | "gold_bars_block" | "gold_block" | "sunbrass_block"
+        | "azure_steel_block" | "glow_steel_block" | "verdant_block" => Art::faces(
+            P::Framed,
+            P::Layers,
+            P::Layers,
+            color,
+            dark(color),
+            light(color),
         ),
-        "furnace_lit" => Art::faces(
-            P::FurnaceTop,
-            P::Furnace,
-            P::Rock,
-            [124, 120, 128],
-            [64, 58, 80],
-            [255, 156, 58],
-        )
-        .glow(190),
+        "rime_diamond_block" | "lapis_block" | "redspark_block" | "diamond_block"
+        | "emerald_block" => Art::same(P::Crystal, color, dark(color), light(color)).glow(40),
+        "coal_block" => Art::same(P::Ore, color, [48, 46, 58], [90, 90, 98]).seed(7),
 
         // Station blocks (12 Dec 2026). The crafting table is a plank top with a framed grid and board sides; the anvil
         // is dark iron with an ember-lit face; the enchanting table is rock under a glowing crystal top.

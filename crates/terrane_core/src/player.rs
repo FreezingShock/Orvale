@@ -26,6 +26,8 @@ pub const JUMP_HEIGHT: f32 = 1.25;
 pub const STEP_UP: f32 = 1.0;
 /// Walking speed in blocks per second, and sprinting speed. Both are multiplied by `Input::speed`.
 pub const WALK_SPEED: f32 = 4.6;
+/// How fast the body climbs a ladder (jump up, crouch down), in blocks a second.
+pub const CLIMB_SPEED: f32 = 3.2;
 pub const SPRINT_SPEED: f32 = 7.0;
 /// How fast the walking speed builds (on ground) and changes (in the air), in blocks per second squared.
 pub const GROUND_ACCEL: f32 = 40.0;
@@ -419,6 +421,7 @@ impl Player {
         }
         let water = touches(world, self.feet, true);
         self.in_water = water;
+        let climb = !water && touches_climb(world, self.feet);
         let was_grounded = self.on_ground && !water;
         let pressed = input.jump && !self.jump_was;
         self.jump_was = input.jump;
@@ -569,7 +572,19 @@ impl Player {
         let mut prev_y = prev[1];
         let ground_jump =
             self.coyote > 0.0 && (pressed || self.buffer > 0.0 || input.jump && was_grounded);
-        if water {
+        if climb {
+            // On a ladder the body holds still unless a key moves it: jump climbs, crouch descends. No jump is
+            // started from the ladder; the jump key is the climb.
+            self.vel[1] = if input.jump {
+                CLIMB_SPEED
+            } else if input.crouch {
+                -CLIMB_SPEED
+            } else {
+                0.0
+            };
+            self.buffer = 0.0;
+            self.coyote = 0.0;
+        } else if water {
             let target = if input.jump {
                 SWIM_UP
             } else if input.sneak {
@@ -904,6 +919,21 @@ fn touches(world: &mut impl Blocks, feet: [f32; 3], water: bool) -> bool {
                         .any(|&bx| overlaps(lo, hi, [x, y, z], bx))
                 };
                 if hit {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Does the body overlap any cell it climbs in (a ladder, `block::mark_climb_block`)?
+fn touches_climb(world: &mut impl Blocks, feet: [f32; 3]) -> bool {
+    let (a, b) = cells(feet);
+    for x in a[0]..=b[0] {
+        for y in a[1]..=b[1] {
+            for z in a[2]..=b[2] {
+                if crate::block::is_climb_block(world.block(x, y, z)) {
                     return true;
                 }
             }
@@ -1378,6 +1408,46 @@ mod tests {
             last_x = p.feet[0];
         }
         assert!(p.feet[0] > 10_000.0, "only reached {}", p.feet[0]);
+    }
+
+    #[test]
+    fn a_ladder_holds_the_body_and_climbs_on_jump() {
+        // A ladder column at x = 0, z = 0, from the floor up to y = 40. Mark its id as a climb block.
+        const LADDER_ID: BlockId = 9_001;
+        // A ladder is a walk-through prop, as the game marks its model states (`model::register`).
+        crate::block::mark_prop_block(LADDER_ID);
+        crate::block::mark_climb_block(LADDER_ID);
+        let mut w = Grid(|x, y, z| {
+            if (x, z) == (0, 0) && (10..40).contains(&y) {
+                LADDER_ID
+            } else if y < 10 {
+                STONE
+            } else {
+                AIR
+            }
+        });
+        // Standing in the ladder column, falling: no gravity while on the ladder, so the body holds its height.
+        let mut p = walk(0.5, 14.0, 0.5);
+        run(&mut p, &mut w, Input::default(), 1.0);
+        assert!((p.feet[1] - 14.0).abs() < 1e-3, "held at {}", p.feet[1]);
+        // Holding jump climbs at CLIMB_SPEED.
+        let up = Input {
+            jump: true,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, up, 1.0);
+        assert!(
+            (p.feet[1] - (14.0 + CLIMB_SPEED)).abs() < 0.05,
+            "climbed to {}",
+            p.feet[1]
+        );
+        // Crouch descends.
+        let down = Input {
+            crouch: true,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, down, 1.0);
+        assert!((p.feet[1] - 14.0).abs() < 0.05, "down to {}", p.feet[1]);
     }
 
     #[test]

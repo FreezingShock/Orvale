@@ -980,7 +980,11 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + BUSH_DEFS.len() // the cherry bush stages
     + SAPLING_DEFS.len() // the saplings
     + LEAF_DEFS.len() // the birch, acacia and willow leaves
-    + HARVEST_DEFS.len(); // barley and the bales, last of all
+    + HARVEST_DEFS.len() // barley and the bales
+    + STORAGE.len() // the ore and ingot storage blocks
+    + FURNACE_FACE_NAMES.len() // the furnace turned to face each way
+    + crate::barrel::BARREL.len() // the barrel and its open states
+    + crate::ladder::LADDER.len(); // the ladder on each wall, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1337,7 +1341,108 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         hv += 1;
     }
+    let mut st = 0;
+    while st < STORAGE.len() {
+        out[at] = storage_def(st);
+        at += 1;
+        st += 1;
+    }
+    let mut ff = 0;
+    while ff < FURNACE_FACE_NAMES.len() {
+        out[at] = furnace_face_def(ff);
+        at += 1;
+        ff += 1;
+    }
+    let mut bs = 0;
+    while bs < crate::barrel::BARREL.len() {
+        out[at] = barrel_state_def(bs);
+        at += 1;
+        bs += 1;
+    }
+    let mut ls = 0;
+    while ls < crate::ladder::LADDER.len() {
+        out[at] = ladder_state_def(ls);
+        at += 1;
+        ls += 1;
+    }
     out
+}
+
+/// Storage blocks for the ores and ingots (15 Dec 2026), appended after the bales: nine of an item pack into one block
+/// and a block breaks back into nine (`gameplay/data.rs`). Each is a cube in its metal or stone colour; the art
+/// (`block_art`) draws stacked bars for the metals and facets for the gems.
+pub const STORAGE: [(&str, [u8; 3]); 14] = [
+    ("iron_bars_block", [168, 170, 182]),
+    ("iron_block", [200, 202, 212]),
+    ("gold_bars_block", [212, 166, 60]),
+    ("gold_block", [240, 196, 70]),
+    ("coal_block", [36, 36, 42]),
+    ("lapis_block", [58, 84, 196]),
+    ("redspark_block", [214, 52, 64]),
+    ("diamond_block", [96, 214, 214]),
+    ("emerald_block", [48, 186, 108]),
+    ("sunbrass_block", [222, 160, 70]),
+    ("azure_steel_block", [70, 130, 210]),
+    ("glow_steel_block", [120, 224, 200]),
+    ("rime_diamond_block", [200, 240, 250]),
+    ("verdant_block", [90, 170, 80]),
+];
+
+/// The furnace turned to face west, north and east (15 Dec 2026), after the storage blocks: shut, then lit. The base
+/// `furnace` faces south and `furnace_lit` likewise (`STATE_DEFS`). The mouth is on the front face only
+/// (`furnace_face`), so these are cubes like the base.
+pub const FURNACE_FACE_NAMES: [&str; 6] = [
+    "furnace_w",
+    "furnace_n",
+    "furnace_e",
+    "furnace_lit_w",
+    "furnace_lit_n",
+    "furnace_lit_e",
+];
+
+const fn furnace_face_def(i: usize) -> BlockDef {
+    if i < 3 {
+        BlockDef::cube(FURNACE_FACE_NAMES[i], [98, 94, 92], 2.0, Material::Stone)
+    } else {
+        BlockDef {
+            light: 13,
+            ..BlockDef::cube(FURNACE_FACE_NAMES[i], [98, 94, 92], 2.0, Material::Stone)
+        }
+    }
+}
+
+/// The barrel's eight states and the ladder's four (15 Dec 2026), last of all: fine-voxel model blocks, so they are not
+/// solid (`barrel`, `ladder`). The first barrel state is the item; the first ladder state is the item too (`ladder`,
+/// on the north wall). Their models are in `barrel.rs` and `ladder.rs`.
+const fn barrel_state_def(i: usize) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(
+            crate::barrel::BARREL[i].0,
+            [168, 118, 70],
+            1.2,
+            Material::Wood,
+        )
+    }
+}
+
+const fn ladder_state_def(i: usize) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(
+            crate::ladder::LADDER[i].0,
+            [150, 100, 58],
+            0.6,
+            Material::Wood,
+        )
+    }
+}
+
+/// One storage block (`STORAGE`): a cube, pick-broken like the ore it came from.
+const fn storage_def(i: usize) -> BlockDef {
+    BlockDef::cube(STORAGE[i].0, STORAGE[i].1, 3.0, Material::Metal)
 }
 
 /// The saplings (14 Dec 2026), last of all: a sprout and a young sapling for each tree kind (`saplings`). The sprout
@@ -1887,7 +1992,13 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         // The nature blocks (new leaves, ground carpets, moss) are last of all; the rest are counted from before them.
+        // The storage blocks and the furnace facings (15 Dec) are last of all, after the bales.
+        const NEW_TAIL: usize = STORAGE.len()
+            + FURNACE_FACE_NAMES.len()
+            + crate::barrel::BARREL.len()
+            + crate::ladder::LADDER.len();
         let end = DEFS.len()
+            - NEW_TAIL
             - NATURE_DEFS.len()
             - TRAPDOORS.len() * 16
             - SIGNS.len() * 8
@@ -1909,26 +2020,41 @@ mod tests {
         assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
         let tail = SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len();
         assert_eq!(
-            DEFS[DEFS.len() - 1 - BUSH_DEFS.len() - tail].name,
+            DEFS[DEFS.len() - NEW_TAIL - 1 - BUSH_DEFS.len() - tail].name,
             SNOW_LAYERS[6]
         );
-        assert_eq!(DEFS[DEFS.len() - 1 - tail].name, BUSH_DEFS[3].name);
+        assert_eq!(
+            DEFS[DEFS.len() - NEW_TAIL - 1 - tail].name,
+            BUSH_DEFS[3].name
+        );
         let h = HARVEST_DEFS.len();
         assert_eq!(
-            DEFS[DEFS.len() - 1 - LEAF_DEFS.len() - h].name,
+            DEFS[DEFS.len() - NEW_TAIL - 1 - LEAF_DEFS.len() - h].name,
             SAPLING_DEFS[17].name
         );
-        assert_eq!(DEFS[DEFS.len() - 1 - h].name, LEAF_DEFS[5].name);
-        assert_eq!(DEFS[DEFS.len() - 1].name, HARVEST_DEFS[h - 1].name);
+        assert_eq!(DEFS[DEFS.len() - NEW_TAIL - 1 - h].name, LEAF_DEFS[5].name);
         assert_eq!(
-            DEFS[DEFS.len() - 8 - BUSH_DEFS.len() - tail].name,
+            DEFS[DEFS.len() - NEW_TAIL - 1].name,
+            HARVEST_DEFS[h - 1].name
+        );
+        assert_eq!(DEFS[DEFS.len() - 1].name, crate::ladder::LADDER[3].0);
+        assert_eq!(
+            DEFS[DEFS.len() - crate::ladder::LADDER.len() - 1].name,
+            crate::barrel::BARREL[7].0
+        );
+        assert_eq!(
+            DEFS[DEFS.len() - NEW_TAIL + STORAGE.len() - 1].name,
+            STORAGE[13].0
+        );
+        assert_eq!(
+            DEFS[DEFS.len() - NEW_TAIL - 8 - BUSH_DEFS.len() - tail].name,
             BANNERS[15].1[7]
         );
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

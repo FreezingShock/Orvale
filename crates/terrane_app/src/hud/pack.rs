@@ -255,7 +255,7 @@ fn menu_height(hud: &Hud) -> f32 {
     use orvale_core::gameplay::station::Station;
     if let Some(c) = hud.container_at.and_then(|at| hud.containers.get(&at)) {
         return match c.kind {
-            Kind::Chest => 240.0,
+            Kind::Chest | Kind::Barrel => 240.0,
             Kind::Furnace => 198.0,
         };
     }
@@ -494,6 +494,11 @@ fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str)
                 "Chest",
                 super::icons::bag,
                 "&7Keep your &ematerials &7here. Gear stays in the bag.",
+            ),
+            Kind::Barrel => (
+                "Barrel",
+                super::icons::bag,
+                "&7Keep your &ematerials &7in the barrel. Gear stays in the bag.",
             ),
             Kind::Furnace => (
                 "Furnace",

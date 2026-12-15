@@ -715,11 +715,15 @@ pub fn paint(art: &Art, face: u8, u: u32, v: u32) -> Texel {
     let a1 = rgb01(art.accent);
     let a2 = rgb01(art.accent2);
     let axis = face / 2;
-    let (kind, top) = match (axis, face) {
+    let (mut kind, top) = match (axis, face) {
         (1, 2) => (art.top, 1),
         (1, _) => (art.bottom, -1),
         _ => (art.side, 0),
     };
+    // The front face of a furnace wears the mouth (`Art::front`).
+    if axis != 1 && art.front != 0 && face == art.front - 1 {
+        kind = Pattern::Furnace;
+    }
     let mean = pattern_mean(kind, base, a1, a2);
     if kind == Pattern::Flat {
         return Texel {

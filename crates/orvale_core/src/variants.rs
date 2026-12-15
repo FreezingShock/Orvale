@@ -43,9 +43,19 @@ pub fn family_key(key: &str) -> String {
     if key == "lantern_hanging" || key.starts_with("lantern_wall_") {
         return "lantern".to_string();
     }
-    // The chest turned or open, the anvil's other way, a furnace burning.
+    // The chest turned or open, the anvil's other way, a furnace turned or burning.
     if key.starts_with("chest_") {
         return "chest".to_string();
+    }
+    if key.starts_with("furnace_") {
+        return "furnace".to_string();
+    }
+    // A barrel turned or open, a ladder on another wall.
+    if key.starts_with("barrel_") {
+        return "barrel".to_string();
+    }
+    if key.starts_with("ladder_wall_") {
+        return "ladder".to_string();
     }
     // A carpet two to four layers thick.
     if let Some(head) = ["_2", "_3", "_4"].iter().find_map(|n| key.strip_suffix(n)) {

@@ -112,10 +112,18 @@ const FURNACE_SLOTS: [SlotDef; 3] = [
 pub enum Kind {
     Chest,
     Furnace,
+    Barrel,
 }
 
 pub const CHEST_LAYOUT: Layout = Layout {
     title: "Chest",
+    slots: &CHEST_SLOTS,
+    process: None,
+};
+
+/// The barrel keeps the chest's slots (15 Dec 2026): it is a second kind of storage with its own name.
+pub const BARREL_LAYOUT: Layout = Layout {
+    title: "Barrel",
     slots: &CHEST_SLOTS,
     process: None,
 };
@@ -135,6 +143,7 @@ impl Kind {
         match self {
             Kind::Chest => &CHEST_LAYOUT,
             Kind::Furnace => &FURNACE_LAYOUT,
+            Kind::Barrel => &BARREL_LAYOUT,
         }
     }
 
@@ -143,6 +152,7 @@ impl Kind {
         match self {
             Kind::Chest => "chest",
             Kind::Furnace => "furnace",
+            Kind::Barrel => "barrel",
         }
     }
 
@@ -152,10 +162,13 @@ impl Kind {
         if crate::models::chest_quarter(id).is_some() {
             return Some(Kind::Chest);
         }
-        match name {
-            "furnace_lit" => Some(Kind::Furnace),
-            _ => Kind::from_name(name),
+        if crate::furnace_face::is_furnace(id) {
+            return Some(Kind::Furnace);
         }
+        if crate::barrel::is_barrel(id) {
+            return Some(Kind::Barrel);
+        }
+        Kind::from_name(name)
     }
 
     /// The block names of this kind: its plain block, then the one the app swaps in while it is busy (a furnace
@@ -164,6 +177,7 @@ impl Kind {
         match self {
             Kind::Chest => ("chest", "chest_open"),
             Kind::Furnace => ("furnace", "furnace_lit"),
+            Kind::Barrel => ("barrel", "barrel_open"),
         }
     }
 
@@ -185,10 +199,11 @@ impl Kind {
                 crate::models::chest_quarter(here)?,
                 busy,
             )),
-            Kind::Furnace => {
-                let (plain, lit) = Kind::Furnace.block_ids();
-                Some(if busy { lit } else { plain })
-            }
+            Kind::Furnace => Some(crate::furnace_face::state(
+                crate::furnace_face::quarter(here)?,
+                busy,
+            )),
+            Kind::Barrel => Some(crate::barrel::state(crate::barrel::quarter(here)?, busy)),
         }
     }
 
@@ -196,6 +211,7 @@ impl Kind {
         match name {
             "chest" => Some(Kind::Chest),
             "furnace" => Some(Kind::Furnace),
+            "barrel" => Some(Kind::Barrel),
             _ => None,
         }
     }
@@ -412,10 +428,10 @@ mod tests {
 
     #[test]
     fn kind_names_round_trip() {
-        for kind in [Kind::Chest, Kind::Furnace] {
+        for kind in [Kind::Chest, Kind::Furnace, Kind::Barrel] {
             assert_eq!(Kind::from_name(kind.name()), Some(kind));
         }
-        assert_eq!(Kind::from_name("barrel"), None);
+        assert_eq!(Kind::from_name("barrel"), Some(Kind::Barrel));
     }
 
     #[test]

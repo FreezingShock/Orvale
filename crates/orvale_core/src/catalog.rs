@@ -90,6 +90,12 @@ pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
         "the hay bale block packs nine wheat; the village's hay_bale prop is the loose stack it draws in yards",
     ),
     (
+        "barrel",
+        Kind::Block,
+        Kind::Prop,
+        "the barrel block is the container drawn by its own model (barrel.rs); the village's barrel prop is the loose cask it draws in yards",
+    ),
+    (
         "rose",
         Kind::Block,
         Kind::Prop,
