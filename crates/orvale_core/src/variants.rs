@@ -30,8 +30,8 @@ pub fn family_key(key: &str) -> String {
         {
             return head.to_string();
         }
-        // A fence gate's other eleven states.
-        if head.ends_with("_fence_gate") && n.parse::<u8>().is_ok_and(|n| (1..12).contains(&n)) {
+        // A fence gate's other five states.
+        if head.ends_with("_fence_gate") && n.parse::<u8>().is_ok_and(|n| (1..6).contains(&n)) {
             return head.to_string();
         }
         // A trapdoor's other fifteen states.

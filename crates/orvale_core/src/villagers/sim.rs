@@ -1434,7 +1434,7 @@ fn doors(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
             // A shut fence gate across the way: the leaf turns open, to be shut again behind (shape 255 marks a gate).
             if flat(cell_centre(*c), feet) < DOOR_REACH && !v.opened.iter().any(|(o, _)| o == c) {
                 if let Some((state, z_axis)) = w.gate(c[0], c[1], c[2]) {
-                    if state < 4 && ((z_axis && step[0] != 0) || (!z_axis && step[1] != 0)) {
+                    if state < 2 && ((z_axis && step[0] != 0) || (!z_axis && step[1] != 0)) {
                         v.opened.push((*c, GATE));
                         events.push(Event::Door { cell: *c });
                     }
@@ -1453,9 +1453,7 @@ fn doors(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
             return d < 12.0;
         }
         if *shape == GATE {
-            if w.gate(c[0], c[1], c[2])
-                .is_some_and(|(state, _)| state >= 4)
-            {
+            if w.gate(c[0], c[1], c[2]).is_some_and(|(state, _)| state >= 2) {
                 events.push(Event::Door { cell: *c });
             }
             return false;

@@ -1116,7 +1116,7 @@ impl App {
     /// game (and the pause menu) stream the player's view. Only a change is sent.
     fn sync_world_view(&mut self) {
         let (distance, detail) = (self.settings.view_distance, self.settings.detail_levels);
-        let want = if self.title_showing() {
+        let want = if self.title_showing() || self.game.scene().is_some() {
             (TITLE_VIEW_CHUNKS.min(distance), detail)
         } else {
             (distance, detail)
@@ -1136,7 +1136,14 @@ impl App {
     /// round it, looking a little down, so the village and the treeline pass by behind the menu. In the game and the
     /// pause menu it is the player's own view.
     pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
-        if self.title_showing() {
+        if let Some(scene) = self.game.scene() {
+            // `look` is the point the camera looks at.
+            let fwd = (Vec3::from_array(scene.look) - Vec3::from_array(scene.eye))
+                .try_normalize()
+                .unwrap_or(Vec3::X);
+            let right = fwd.cross(Vec3::Y).normalize_or_zero();
+            (fwd, right, right.cross(fwd))
+        } else if self.title_showing() {
             self.title_view()
         } else if let Some(v) = &self.rest_view {
             // In bed the camera circles the sleeper (`rest_cam`).
@@ -1149,7 +1156,9 @@ impl App {
     /// Where the eye is this frame. On the title screen it is above the cairn at the plaza's centre; in the game it
     /// is the player's eye.
     pub(super) fn camera_eye(&self) -> Vec3 {
-        if self.title_showing() {
+        if let Some(scene) = self.game.scene() {
+            Vec3::from_array(scene.eye)
+        } else if self.title_showing() {
             let plaza = &self.terrain.plan.landmarks[0];
             let ground = plaza.ground;
             let (x, z) = (plaza.x as f32 + TITLE_EYE_XZ, plaza.z as f32 + TITLE_EYE_XZ);

@@ -25,6 +25,7 @@
 //! - `companion <item> <prefix|->` (one per companion in the pen), `companion_room <n>`, `companion_xp <item> <xp>`,
 //!   `companion_active <item>` (after the companions, so the one at your side is already in the pen)
 //! - `bestiary <creature> <kills> <deaths>`: the Bestiary's counts, one line per creature met (`gameplay/bestiary.rs`)
+//! - `race <kind>` and `character <name>`: the character's body and its name (older builds skip both)
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: what the crafting cell really holds (v6; before, a cell was a copy of a
 //!   kind and the line is dropped on upgrade)
@@ -288,6 +289,12 @@ pub fn encode_body(s: &Snapshot) -> String {
     }
     if pen.show != crate::gameplay::companion::Show::default() {
         let _ = writeln!(o, "companion_show {}", pen.show.words().join(" "));
+    }
+    if let Some(race) = s.profile.race {
+        let _ = writeln!(o, "race {}", race.name().to_ascii_lowercase());
+    }
+    if !s.profile.name.is_empty() {
+        let _ = writeln!(o, "character {}", s.profile.name.replace('\n', " "));
     }
     // The Bestiary. Older builds skip the unknown first word, so no version bump.
     for (kind, kills, deaths) in s.profile.bestiary.entries() {
@@ -749,6 +756,16 @@ impl Reader {
             ["companion_xp", item, xp] => self.set(xp.parse().ok(), |r, xp: u64| {
                 r.profile.companions.set_xp(item, xp)
             }),
+            ["race", name] => {
+                self.profile.race = crate::character::Kind::ALL
+                    .into_iter()
+                    .find(|k| k.name().eq_ignore_ascii_case(name));
+                true
+            }
+            ["character", words @ ..] => {
+                self.profile.name = words.join(" ");
+                true
+            }
             ["bestiary", creature, kills, deaths] => {
                 match (
                     crate::creatures::Kind::from_name(creature),
@@ -1084,6 +1101,16 @@ pub(crate) mod tests {
             s.profile.inventory.get(31).cloned(),
             "a grass tuft stack was dropped on load"
         );
+    }
+
+    #[test]
+    fn the_race_and_name_survive_a_save() {
+        let mut s = sample();
+        s.profile.race = Some(crate::character::Kind::Tidewalker);
+        s.profile.name = "Mara of the Reeds".to_string();
+        let read = decode(&encode(&s, 0)).expect("a fresh save reads back");
+        assert_eq!(read.snapshot.profile.race, s.profile.race);
+        assert_eq!(read.snapshot.profile.name, "Mara of the Reeds");
     }
 
     #[test]

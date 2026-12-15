@@ -8,6 +8,7 @@
 pub mod changelog;
 pub mod chat_palette;
 pub mod crash_report;
+pub mod glyph_set;
 pub mod graphics_preset;
 pub mod history;
 pub mod icon;

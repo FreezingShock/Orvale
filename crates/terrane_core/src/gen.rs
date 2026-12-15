@@ -149,6 +149,8 @@ pub struct Generator {
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
     pub limit: Option<crate::bounds::Limit>,
+    /// Authored boxes the game hands in (`zone.rs`): where one reaches, its chunks stand in for the terrain.
+    pub zones: Vec<Arc<crate::zone::LazyZone>>,
     /// Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water
     /// (`TERRANE_FINE_WATER=1`). Off by default: terrain stays as it was, and the exact search costs load time.
     pub exact_near_sea: bool,
@@ -163,6 +165,7 @@ impl Generator {
             corners: corner_cache_on().then(|| Mutex::new(HashMap::new())),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
+            zones: Vec::new(),
             exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
         }
     }
@@ -521,7 +524,14 @@ impl Generator {
     pub fn insert_columns(&self, lod: u8, cx: i32, cz: i32, cols: Vec<Column>) {
         self.put_columns(lod, cx, cz, Arc::new(cols));
     }
+    /// The authored chunk for `pos`, if a zone reaches it.
+    pub fn zone_chunk(&self, pos: ChunkPos) -> Option<Chunk> {
+        self.zones.iter().find_map(|z| z.chunk(pos))
+    }
     pub fn generate(&self, pos: ChunkPos) -> Chunk {
+        if let Some(c) = self.zone_chunk(pos) {
+            return c;
+        }
         if self.outside(pos) {
             return Chunk::uniform(B::Air as BlockId);
         }

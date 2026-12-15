@@ -1,0 +1,16 @@
+# 2026-12-15 Character select screen (PR 2 of the races work)
+
+## Made
+- Generic scene seam in `terrane_app::game`: `Scene`, `SceneFigure`, `Game::scene()` and `Game::world_chosen(world)`. While a scene is on, the window uses its camera, draws its figures (no player body) and streams a small view round the eye.
+- `orvale_core::character_pose` (idle pose per race, held item) and `character_stage` (carousel and camera as pure numbers: neighbours smaller and greyed, flight rotunda to founding chamber, push-in).
+- `orvale_game::characters`: select state, egui over the scene (header, bevelled stats panel with skill glyphs and buff colours, arrows, Back/Play/New, name field, Create). Hooked into `Builtin` (`scene`, `menu_open`, `tick`, `frame`, `world_chosen`, `capture_menu`).
+- Capture presets: `hall_rotunda+characters_pick`, `_pick_2`, `_new`, `_new_2` (shots in /mnt/project-files/character-select/).
+
+## Verified
+- Boundary guard and character_stage/pose tests pass; headless lavapipe captures show both views.
+
+## Not verified
+- Nothing on a real GPU. The flight itself and the Play push-in were not captured as frames. Nothing calls `world_chosen` yet (the saved-worlds thread fires it). Characters are not saved yet (the list starts empty in play).
+
+## Next
+- /admin structure character_select; warm hall lighting; per-character files after the world-list PR merges; detail pass on the hall.

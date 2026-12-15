@@ -110,7 +110,7 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, s)) = crate::signs::sign_of(id) {
         return s.index() == 0;
     }
-    // A fence gate is its first state; the other eleven are what a placement or a use makes.
+    // A fence gate is its first state; the other five are what a placement or a use makes.
     if let Some((_, g)) = crate::fence_gates::gate_of(id) {
         return g.index() == 0;
     }
