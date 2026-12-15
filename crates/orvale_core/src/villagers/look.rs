@@ -386,6 +386,11 @@ fn outfit(job: Job) -> Outfit {
     }
 }
 
+/// A trade's tunic colour (for the change-of-clothes puff and the map).
+pub fn tunic(job: Job) -> Rgb {
+    outfit(job).tunic
+}
+
 /// The model key: trade and face index (into [`FACES`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct VillagerKey {

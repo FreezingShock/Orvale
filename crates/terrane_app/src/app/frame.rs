@@ -208,6 +208,7 @@ impl App {
             self.hearth_tick();
         }
         self.creatures_frame(dt);
+        self.villagers_frame(dt);
         self.sky_step(dt);
         self.wind
             .step(dt, self.capture.is_none() && !self.game.menu_open());
@@ -4058,5 +4059,113 @@ impl SlowLap {
             eprintln!("slow update_player step: {step} took {ms:.0} ms");
         }
         self.0 = now;
+    }
+}
+
+// ---- Villagers: the spawn village's people (`orvale_core::villagers`), drawn by `crate::crowd` like the animals ----
+
+/// How far round the plaza job blocks count for the village (blocks).
+const SITE_RANGE: f32 = 56.0;
+
+impl App {
+    /// One frame of the villagers. Runs after the creatures, so the hostiles they fear are where they are now.
+    pub(super) fn villagers_frame(&mut self, dt: f32) {
+        if !creatures_enabled() || std::env::var("TERRANE_VILLAGERS").as_deref() == Ok("0") {
+            if !self.villagers.is_empty() {
+                self.villagers.clear();
+            }
+            return;
+        }
+        if self.villagers.seed != self.seed {
+            self.villagers = orvale_core::villagers::sim::Villagers::new(self.seed);
+        }
+        let plaza = orvale_core::village::plaza_centre(&self.terrain.plan);
+        let frozen = self.game.menu_open() || self.capture.is_some() || self.title_showing();
+        let threats = self
+            .creatures
+            .shown()
+            .into_iter()
+            .filter(|s| s.look.kind.hostile() && s.health > 0.0)
+            .map(|s| s.feet)
+            .collect();
+        let senses = orvale_core::villagers::sim::Senses {
+            player: self.player.body.feet,
+            plaza,
+            threats,
+            daylight: self.sky.time.daylight(&self.sky.cal),
+            social: !frozen && !self.vitals.dead && self.mode.mode().can_interact(),
+            stations: orvale_core::villagers::sites::near([plaza[0], self.player.body.feet[1], plaza[1]], SITE_RANGE),
+        };
+        let air = self.collision.unloaded_air;
+        self.collision.unloaded_air = false;
+        let events = {
+            let mut w = MobWorld {
+                collision: &mut self.collision,
+                terrain: &self.terrain,
+            };
+            self.villagers
+                .update(&mut w, &senses, if frozen { 0.0 } else { dt })
+        };
+        self.collision.unloaded_air = air;
+        for e in events {
+            match e {
+                // The change of clothes: a puff in the new trade's colour (the debris burst, cloth-tinted).
+                orvale_core::villagers::sim::Event::Puff { at, rgb } => self.character.break_burst(Vec3::from(at), rgb),
+                // Voice blips and bubbles come with the talk PR; the events are already here.
+                orvale_core::villagers::sim::Event::Murmur { .. } | orvale_core::villagers::sim::Event::Step { .. } => {}
+            }
+        }
+    }
+
+    /// Adds the villagers to this frame's figures. Their 128 models are meshed on first use.
+    pub(super) fn draw_villagers(&mut self, frame: &mut crate::actor::Frame) {
+        // A capture's still scene (`villagers_row`, `villagers_acts`, `villagers_faces`): figures posed on the paving
+        // ahead of the camera, as the creature presets do.
+        let staged = self
+            .capture
+            .as_ref()
+            .filter(|c| !c.done)
+            .map(|c| c.current().name.clone())
+            .filter(|n| n.starts_with("villagers_"))
+            .map(|n| {
+                let which = n.trim_start_matches("villagers_").split('+').next().unwrap_or("row").to_string();
+                let ground = self
+                    .collision
+                    .ground_under([0.5, 120.0, -10.0])
+                    .unwrap_or(self.player.body.feet[1]);
+                orvale_core::villagers::sim::staged(
+                    &which,
+                    [0.0, ground, -10.0],
+                    -std::f32::consts::FRAC_PI_2,
+                    2.0,
+                )
+            });
+        if self.villagers.is_empty() && staged.is_none() {
+            return;
+        }
+        let keys = orvale_core::villagers::look::VillagerKey::all();
+        let eye = self.camera_eye();
+        let (fwd, _, _) = self.frame_view();
+        let crowd = self.villager_crowd.get_or_insert_with(|| {
+            let rigs: Vec<_> = keys.iter().map(|&k| orvale_core::villagers::look::rig(k)).collect();
+            crate::crowd::Crowd::new(&rigs, &[])
+        });
+        let shown = staged.unwrap_or_else(|| self.villagers.shown());
+        let figures: Vec<crate::crowd::Figure> = shown
+            .into_iter()
+            .filter_map(|s| {
+                Some(crate::crowd::Figure {
+                    model: keys.iter().position(|k| *k == s.key)?,
+                    pose: s.pose,
+                    feet: Vec3::from(s.feet),
+                    flash: 0.0,
+                    radius: 0.42,
+                })
+            })
+            .collect();
+        let collision = &self.collision;
+        crate::crowd::draw(frame, crowd, &figures, eye, fwd, |p| {
+            collision.ground_under([p.x, p.y + 0.5, p.z])
+        });
     }
 }

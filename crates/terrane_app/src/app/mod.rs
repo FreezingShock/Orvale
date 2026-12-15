@@ -262,6 +262,9 @@ struct App {
     crowd: Option<crate::crowd::Crowd>,
     crowd_drawn: crate::crowd::Drawn,
     crowd_overlay: (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>),
+    /// The spawn village's people (`orvale_core::villagers`) and their models, meshed on first draw (`app/villagers.rs`).
+    villagers: orvale_core::villagers::sim::Villagers,
+    villager_crowd: Option<crate::crowd::Crowd>,
     /// The body's fall since it last left the ground.
     fall: orvale_core::health::Fall,
     /// Whether the world last reported the body against a cactus, and the timer between pricks.
@@ -542,6 +545,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         crowd: None,
         crowd_drawn: Default::default(),
         crowd_overlay: Default::default(),
+        villagers: orvale_core::villagers::sim::Villagers::new(0),
+        villager_crowd: None,
         fall: Default::default(),
         cactus_touch: false,
         cactus_prick: Default::default(),

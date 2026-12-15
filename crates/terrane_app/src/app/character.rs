@@ -1138,6 +1138,7 @@ impl App {
                     }
                 }
                 self.draw_creatures(&mut frame);
+                self.draw_villagers(&mut frame);
                 let body = &self.player.body;
                 frame.particles(&self.character.particles, self.player.pos);
                 frame.particles(&self.water_fx.pool, self.player.pos);
