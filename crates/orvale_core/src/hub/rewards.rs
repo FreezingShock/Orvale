@@ -138,7 +138,7 @@ fn row_of(r: super::SlotReward, sprite: &'static str) -> Row {
             name, from, to, ..
         } => Row::Line {
             sprite,
-            text: format!("&7{name} &f{from} &8\u{E061} &f{to}"),
+            text: format!("&7{name} &f{from} &8\u{E062} &f{to}"),
         },
         R::Recipe(name) => Row::Line {
             sprite: "recipes",

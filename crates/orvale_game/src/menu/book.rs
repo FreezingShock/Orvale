@@ -2925,23 +2925,23 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     cy += 26.0;
                     continue;
                 }
-                SlotReward::Line(text) if text.contains('\u{E061}') => {
+                SlotReward::Line(text) if text.contains('\u{E062}') => {
                     // "before -> after": the arrow is a pixel glyph, drawn between two tagged runs.
-                    let (a, b) = text.split_once('\u{E061}').unwrap_or((text, ""));
+                    let (a, b) = text.split_once('\u{E062}').unwrap_or((text, ""));
                     let size = terrane_app::menu::tooltip::LINE_SIZE;
                     let ga = crate::hud_tip::tagged_galley(&p, a.trim_end(), size, f32::INFINITY, theme::CREAM);
                     let wa = ga.size().x;
                     p.galley(Pos2::new(x0 + 22.0, cy + 2.0), ga, Color32::WHITE);
-                    let ax = x0 + 22.0 + wa + 6.0;
+                    let ax = x0 + 22.0 + wa + 4.0;
                     terrane_app::menu::sprite::draw_mono(
                         &p,
-                        orvale_core::glyphs::glyph("E061"),
-                        [150, 150, 160],
+                        orvale_core::glyphs::glyph("E062"),
+                        crate::hud_tip_compare::tone(1.0),
                         Pos2::new(ax, cy + 3.0),
-                        0.8,
+                        1.0,
                     );
                     let gb = crate::hud_tip::tagged_galley(&p, b.trim_start(), size, f32::INFINITY, theme::CREAM);
-                    p.galley(Pos2::new(ax + 11.2 + 6.0, cy + 2.0), gb, Color32::WHITE);
+                    p.galley(Pos2::new(ax + 14.0 + 3.0, cy + 2.0), gb, Color32::WHITE);
                 }
                 SlotReward::Line(text) => {
                     let g = crate::hud_tip::tagged_galley(
@@ -3005,10 +3005,10 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     );
                     terrane_app::menu::sprite::draw_mono(
                         &p,
-                        orvale_core::glyphs::glyph("E061"),
-                        [150, 150, 160],
-                        Pos2::new((right - to_w - 18.0).round(), cy + 3.0),
-                        0.8,
+                        orvale_core::glyphs::glyph("E062"),
+                        crate::hud_tip_compare::tone(1.0),
+                        Pos2::new((right - to_w - 17.0).round(), cy + 3.0),
+                        1.0,
                     );
                 }
                 SlotReward::Recipe(name) => {

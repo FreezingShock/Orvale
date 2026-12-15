@@ -1,4 +1,3 @@
-# Bestiary: Zombie tier II reward tooltip with the previous -> new arrows (12 summoned zombies = Tier I; hover the slot on the Undead page)
 # Bestiary: kills count per creature, the fifth zombie opens the Bestiary tier card, and the Hearthbook key answers it
 # by opening the book on the Zombie's tier page. Frostfall (Rime sword, key X, 240 damage, 4 blocks all round) kills
 # Lv. 1 zombies (60 Health) in one burst. The kills' drops fly to the bag: read the hotbar in the shots.
@@ -41,5 +40,15 @@ mouse move 600 230
 wait 3
 mouse move 611 235
 wait 8
-shot zombie_tier2_tooltip
+shot zombie_tier1_tooltip
+mouse move 611 235
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 470 225
+wait 3
+mouse move 475 230
+wait 8
+shot zombie_tier2_slot_tooltip
 quit

@@ -105,7 +105,7 @@ fn step_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
             to: b2 * b::STRENGTH_PER_TIER,
         },
         SlotReward::Line(format!(
-            "&8+&3{}% &8\u{E061} &8+&3{}% &7{name} Combat XP",
+            "&8+&3{}% &8\u{E062} &8+&3{}% &7{name} Combat XP",
             a * b::XP_PERCENT_PER_TIER,
             b2 * b::XP_PERCENT_PER_TIER
         )),
@@ -145,7 +145,7 @@ fn count(n: u32) -> String {
 }
 
 /// One creature's slot on its family page: its glyph (grey until met), its tier in the corner, and a tooltip with its
-/// kills, deaths, current bonuses, the bar to the next tier and that tier's rewards.
+/// kills, deaths, the rewards of its current tier and the bar to the next tier.
 pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
     let bs = &p.bestiary;
     let kind = e.kind;
@@ -169,15 +169,16 @@ pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
         .lit(tier == MAX_TIER)
         .hint("Click to view!");
     if tier > 0 {
+        // The hovered level's own rewards (Tier I plain, later tiers previous -> this), never the next tier's.
         s = s.badge(u32::from(tier));
-        s.rewards.push(SlotReward::Head(format!("{name} Bonuses")));
-        s.rewards.extend(stat_rows(e, u32::from(tier)));
+        s.rewards.push(SlotReward::Head(format!(
+            "Tier {} Rewards",
+            roman(u32::from(tier))
+        )));
+        s.rewards.extend(tier_rewards(e, u32::from(tier)));
     }
     if let Some(need) = kills_for(tier + 1) {
         let next = roman(u32::from(tier) + 1);
-        s.rewards
-            .push(SlotReward::Head(format!("Tier {next} Rewards")));
-        s.rewards.extend(tier_rewards(e, u32::from(tier) + 1));
         s = s.progress(format!("Tier {next}"), u64::from(kills), u64::from(need));
     } else {
         s.rewards
@@ -475,7 +476,7 @@ mod tests {
         assert_eq!(z.progress, Some(("Tier V".into(), 61, 100)));
         assert!(z
             .rewards
-            .contains(&SlotReward::Head("Zombie Bonuses".into())));
+            .contains(&SlotReward::Head("Tier IV Rewards".into())));
         let sk = &v.slots[1];
         assert!(sk.locked);
         assert_eq!(sk.tag, "Unmet");
