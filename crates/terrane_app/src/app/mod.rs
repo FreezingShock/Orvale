@@ -217,6 +217,9 @@ struct App {
     /// Canopy leaves that start to fall (`orvale_core::leaf_fall`): the drops the world found, the flakes in flight,
     /// the seconds to the next look, and a counter that varies each flake's flutter.
     leaf_drops: Vec<orvale_core::leaf_fall::Drop>,
+    leaf_flakes: Vec<orvale_core::leaf_fall::Flake>,
+    /// Capture only: the demo flakes (`TERRANE_LEAF_FALL_DEMO`) have been set in front of the camera.
+    leaf_demo_done: bool,
     leaf_pool: terrane_core::particles::Pool,
     leaf_fall_on: bool,
     fall_in: f32,
@@ -508,7 +511,9 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         wind: crate::wind::Wind::new(),
         leaf_drops: Vec::new(),
-        leaf_pool: terrane_core::particles::Pool::with_cap(90),
+        leaf_flakes: Vec::new(),
+        leaf_demo_done: false,
+        leaf_pool: terrane_core::particles::Pool::with_cap(400),
         leaf_fall_on: std::env::var("TERRANE_LEAF_FALL").map_or(true, |v| v != "off"),
         fall_in: 0.0,
         leaf_spin: 0,

@@ -4141,11 +4141,49 @@ impl App {
         let speed = 0.1 + 1.0 * w[2];
         let wind = [w[0] * speed, w[1] * speed];
         for d in std::mem::take(&mut self.leaf_drops) {
+            if self.leaf_flakes.len() >= orvale_core::leaf_fall::MAX_FLAKES {
+                break;
+            }
             self.leaf_spin = self.leaf_spin.wrapping_add(1);
-            self.leaf_pool
-                .add(orvale_core::leaf_fall::flake(&d, wind, self.leaf_spin));
+            self.leaf_flakes
+                .push(orvale_core::leaf_fall::Flake::from_drop(&d, self.leaf_spin));
         }
-        self.leaf_pool.step(dt);
+        // A capture-only look at the silhouettes: a few flakes set just in front of the camera, once per run.
+        if self.capture.is_some() && !self.leaf_demo_done && std::env::var("TERRANE_LEAF_FALL_DEMO").is_ok() {
+            self.leaf_demo_done = true;
+            let eye = self.player.pos;
+            let fwd = [self.player.yaw.cos(), 0.0, self.player.yaw.sin()];
+            let right = [-fwd[2], 0.0, fwd[0]];
+            let kinds = [
+                orvale_core::leaf_fall::Species::Cherry,
+                orvale_core::leaf_fall::Species::Maple,
+                orvale_core::leaf_fall::Species::Leaf,
+            ];
+            for (i, species) in (0..6).zip(kinds.iter().cycle()) {
+                let s = i as f32;
+                let at = [0, 1, 2].map(|k| {
+                    eye[k] + fwd[k] * (1.6 + 0.2 * s) + right[k] * (s - 2.5) * 0.45
+                });
+                let d = orvale_core::leaf_fall::Drop {
+                    pos: [at[0], at[1] - 0.6 + 0.3 * s, at[2]],
+                    rgb: [226, 110, 150],
+                    species: *species,
+                };
+                self.leaf_flakes
+                    .push(orvale_core::leaf_fall::Flake::from_drop(&d, 40 + i));
+            }
+        }
+        for f in &mut self.leaf_flakes {
+            f.step(dt, wind);
+        }
+        self.leaf_flakes.retain(|f| !f.done());
+        // Every flake is posed again each frame (its tumble changes), so the pool holds exactly this frame's cubes.
+        self.leaf_pool.clear();
+        let mut cubes = Vec::new();
+        for f in &self.leaf_flakes {
+            f.pixels(&mut cubes);
+        }
+        self.leaf_pool.extend(cubes);
     }
 }
 
