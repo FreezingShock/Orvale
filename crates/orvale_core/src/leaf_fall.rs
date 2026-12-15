@@ -39,7 +39,7 @@ pub const MAX_DROPS: usize = 2;
 /// Most flakes in the air at once; a new drop past this waits for an old one to land.
 pub const MAX_FLAKES: usize = 32;
 /// Chance that a dense canopy cell drops a flake when it is tried.
-pub const CHANCE: f32 = 0.06;
+pub const CHANCE: f32 = 0.2;
 /// Leaf neighbours (of 26) a cell needs to count as a dense cluster rather than the rim of a crown. A flake from
 /// inside a crown falls out through its underside, so the rim is not needed.
 pub const DENSE: u32 = 6;
