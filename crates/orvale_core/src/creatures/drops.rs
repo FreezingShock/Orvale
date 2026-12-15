@@ -215,6 +215,28 @@ impl Loot {
     }
 }
 
+/// A count grown by `mult` (1 is no change), Fortune-style: `n * mult` rounded down is guaranteed and the fraction left
+/// over is the chance of one more. Draws a number only when there is a fraction, so `mult` of 1 draws nothing.
+pub fn fortune_count(n: u32, mult: f32, mut roll: impl FnMut() -> f32) -> u32 {
+    if n == 0 {
+        return 0;
+    }
+    let total = n as f32 * mult;
+    let whole = total.floor();
+    let frac = total - whole;
+    let extra = (frac > 0.0 && roll() < frac) as u32;
+    whole as u32 + extra
+}
+
+/// `loot` with every count grown by [`fortune_count`]. Items that come out at zero are left out.
+pub fn fortune(loot: &Loot, mult: f32, mut roll: impl FnMut() -> f32) -> Loot {
+    let mut out = Loot::default();
+    for (item, n) in loot.iter() {
+        out.add(item, fortune_count(n, mult, &mut roll));
+    }
+    out
+}
+
 /// Rolls `rules` for `kill`, drawing numbers in 0..1 from `roll`. A rule whose conditions fail draws nothing, so adding
 /// a gated row does not change what the other rows give at levels it does not reach.
 pub fn roll_rules(rules: &[Rule], kill: &Kill, mut roll: impl FnMut() -> f32) -> Loot {

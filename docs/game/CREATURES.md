@@ -127,7 +127,8 @@ Nate's picks: add hares and deer; drops are hide, antler and meat, and the meat 
 
 ## Levels (13 Dec 2026, Nate's picks)
 
-Every zombie and skeleton has a level from Lv. 1 to Lv. 100, set once when it spawns. Passive creatures have none.
+Every creature has a level from Lv. 1 to Lv. 100, set once when it spawns: zombies and skeletons by the table below, sheep,
+hares, deer and foxes by the same distance rule with the passive table (15 Dec).
 
 - **Where it comes from.** The flat distance from the world origin (the spawn plaza). Inside 60 blocks it is Lv. 1;
   past that the smooth level rises one per 30 blocks, so Lv. 10 is about 330 blocks out, Lv. 50 about 1,530 and Lv. 100
@@ -138,10 +139,17 @@ Every zombie and skeleton has a level from Lv. 1 to Lv. 100, set once when it sp
   level (zombie blow and skeleton arrow; Lv. 100 zombie about 28, arrow about 35), Combat XP and the XP orbs +3% a
   level, move speed up to +15% at Lv. 100, skeleton reload up to 20% shorter at Lv. 100. Burning in daylight takes the
   same share of health at any level.
+- **Passive creatures (15 Dec).** `level::Scale::passive`: health +2% a level (Lv. 100 deer about 2.98 times its health),
+  Combat-style XP +3% a level (the same as hostiles), and drops +0.5% a level, Fortune-style: a drop count `n` becomes
+  `n * (1 + 0.005 * (Lv - 1))`, the whole part guaranteed and the fraction the chance of one more (`drops::fortune`,
+  `drops::fortune_count`; wool too). Lv. 100 averages about 1.5 of each drop. Speed, damage and the visual size do not
+  change for passives. Lv. 1 draws nothing extra, so old rolls are unchanged. Hostile drops are unchanged.
 - **Nameplate.** "Lv. 12 Zombie": the tag is in the pixel number font (Micro 5), coloured by band: cream 1-24, gold
-  25-49, orange 50-74, red 75-100 (`level::tag`). The engine's `crowd::Bar` takes a generic `tag` (text and colour).
-- **Testing.** `/summon <creature> [count] [level]` sets a level (hostiles only). Capture preset `mob_levels` shows one
-  of each band.
+  25-49, orange 50-74, red 75-100 (`level::tag`). Passive nameplates show it too. The engine's `crowd::Bar` takes a
+  generic `tag` (text and colour).
+- **Testing.** `/summon <creature> [count] [level]` sets a level for every creature. Capture presets `mob_levels`
+  (hostiles, one of each band) and `mob_levels_passive` (sheep Lv. 1, hare Lv. 24, deer Lv. 51, fox Lv. 88).
+- **Spawn eggs.** None exist in the repo yet, so nothing to change there.
 
 ## Drops
 
