@@ -102,3 +102,9 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 
 - A Grower at its bin by day goes out to the village fields 60% of the time (`sim::go_tend`): a random crop cell in the nearer half of `village::crop_cells` within 48 blocks of the bin. It works there with the usual strokes and particles, then steps east along the row, up to 5 cells, and goes home.
 - Each stroke sends `Event::Reap`; the world (`Cmd::Reap`) cuts a ripe crop and resows it at stage 0. Unripe crops are only tended. No drops go anywhere yet.
+
+## Starting at home (15 Dec 2026)
+
+- A new village fills with each villager beside one of the houses' job blocks (nearest the plaza first), that trade already taken and the nearest free bed (within 12 blocks) theirs. Only when there are more people than blocks does anyone start on the plaza ring as a Wanderer.
+- The village waits up to 6 s for job blocks to load (`Senses::expect_homes`, `HOME_WAIT`) so nobody starts unemployed because a chunk was late.
+- For their first 40-120 s each potters within 3 blocks of home (`ROAM_HOME`); after that the usual work, wander, talk and sleep take over. Nothing forces a timetable.
