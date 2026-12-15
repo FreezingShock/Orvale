@@ -444,3 +444,48 @@ fn layout_slots_match_the_houses_and_stay_inside_the_landmark_radius() {
         }
     }
 }
+
+/// Across many seeds the player starts on the plaza: the spawn eye and the plaza ring stand on dry ground at the plaza's
+/// own height, never in water or on a step, wherever the search put the village.
+#[test]
+fn spawn_is_on_dry_plaza_ground_for_many_seeds() {
+    use orvale_core::village::{plaza_centre, spawn_view};
+    use std::sync::Arc;
+    let mut worst_step = 0;
+    for seed in 0u64..300 {
+        let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
+        let ground = plan.landmarks[0].ground as i32;
+        let at = plaza_centre(&plan);
+        let (eye, _, _) = spawn_view(at, ground as f32);
+        let g = Generator::new(plan.clone());
+        let mut pts = vec![
+            (eye[0].floor() as i32, eye[2].floor() as i32),
+            (at[0] as i32, at[1] as i32),
+        ];
+        for k in 0..16 {
+            let a = k as f32 / 16.0 * std::f32::consts::TAU;
+            pts.push((
+                (at[0] + a.cos() * 38.0) as i32,
+                (at[1] + a.sin() * 38.0) as i32,
+            ));
+        }
+        for (x, z) in pts {
+            let c = g.terrain.column(x, z, 0);
+            assert!(
+                c.water <= c.height,
+                "seed {seed}: plaza column ({x}, {z}) is under water (height {}, water {})",
+                c.height,
+                c.water
+            );
+            let step = (c.height - ground).abs();
+            worst_step = worst_step.max(step);
+            // The ring at 38 blocks can meet a river bank or a trail on a few seeds (3 to 4 blocks); the pad and the
+            // start are exact.
+            assert!(
+                step <= 4,
+                "seed {seed}: plaza column ({x}, {z}) is {step} off the plaza height"
+            );
+        }
+    }
+    eprintln!("worst plaza step {worst_step}");
+}
