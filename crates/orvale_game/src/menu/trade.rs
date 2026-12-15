@@ -23,7 +23,7 @@ use orvale_core::villagers::look::{portrait, Portrait, VillagerKey};
 use orvale_core::villagers::sim::TradeView;
 use orvale_core::villagers::trade::{Shown, FAMILIAR, MARK, STOCK};
 use terrane_app::game::BookFrame;
-use terrane_app::hud::{body, colour, display, paint_slot, show_tip, Hud};
+use terrane_app::hud::{body, colour, display, paint_slot, Hud};
 use terrane_app::menu::plate;
 use terrane_app::menu::tooltip::stat_row;
 
@@ -44,8 +44,9 @@ const SPLIT_GAP: f32 = 14.0;
 /// The slide's length in seconds, and the cards' glide.
 const SLIDE_SECS: f32 = 0.32;
 /// The docked detail panel: width, the least width worth docking, its height cap, and the gap from the Pack.
-const DOCK_W: f32 = 320.0;
-const DOCK_MIN: f32 = 260.0;
+const DOCK_W: f32 = 280.0;
+const DOCK_MIN_H: f32 = 200.0;
+const DOCK_MIN: f32 = 240.0;
 const DOCK_H: f32 = 480.0;
 const DOCK_GAP: f32 = 14.0;
 const GLIDE_SECS: f32 = 0.26;
@@ -95,6 +96,7 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud, profile: &mut Profil
     let screen = ctx.content_rect();
     let dock_w = DOCK_W.min(screen.right() - r.right() - 2.0 * DOCK_GAP);
     let docked = dock_w >= DOCK_MIN;
+    ctx.data_mut(|d| d.insert_temp(Id::new("trade_docked"), docked));
     egui::Area::new(Id::unique("hud_creative"))
         .fixed_pos(r.min)
         .order(egui::Order::Middle)
@@ -141,7 +143,8 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud, profile: &mut Profil
         let open = ease(ctx.animate_bool_with_time(Id::new("trade_panel_open"), hud.trade_pick.is_some(), SLIDE_SECS));
         if open > 0.01 {
             let shown_pick = ctx.data(|d| d.get_temp::<usize>(Id::new("trade_last_pick"))).unwrap_or(0);
-            let h = DOCK_H.min(screen.bottom() - r.top() - DOCK_GAP);
+            let need = ctx.data(|d| d.get_temp::<f32>(Id::new("trade_need_h"))).unwrap_or(DOCK_H);
+            let h = need.clamp(DOCK_MIN_H, DOCK_H).min(screen.bottom() - r.top() - DOCK_GAP);
             let pr = Rect::from_min_size(pos2(r.right() + DOCK_GAP, r.top()), vec2(dock_w, h))
                 .translate(vec2(-(1.0 - open) * 40.0, 0.0));
             let a = frame.alpha.clamp(0.0, 1.0) * open;
@@ -294,9 +297,24 @@ fn catalogue(
             hud.trade_pick = if picked { None } else { Some(i) };
             hud.cues.push(if picked { Event::PageTurn } else { Event::SlotClick });
         }
-        if resp.hovered() && !picked {
+        // Right-click trades one; shift right-click trades as many as stock, purse and bag allow.
+        if resp.secondary_clicked() {
+            let all = ctx.input(|i| i.modifiers.shift);
+            hud.trade_request = Some((i, all));
+        }
+        if resp.hovered() {
             if let Some(pos) = resp.hover_pos() {
-                show_tip(&ctx, &stack_of(s.offer.get.0, s.offer.get.1), pos, Some(profile));
+                let give = stack_of(s.offer.give.0, s.offer.give.1);
+                let name = orvale_core::gameplay::tip::content(&give).map_or_else(|| s.offer.give.0.to_string(), |c| c.name);
+                let held = profile.inventory.count(s.offer.give.0);
+                let ok = if held >= s.offer.give.1 { "&a" } else { "&c" };
+                let extra = [
+                    String::new(),
+                    format!("&7Cost: &f{} × {name} {ok}({held}/{})", s.offer.give.1, s.offer.give.1),
+                    "&eRight-click to trade one!".to_string(),
+                    "&eShift right-click to trade all!".to_string(),
+                ];
+                crate::hud_tip::item_tip_with(&ctx, &stack_of(s.offer.get.0, s.offer.get.1), pos, Some(profile), &extra);
             }
         }
     }
@@ -379,7 +397,7 @@ fn detail(
     let rar = rarity::of(&get);
     // Everything stays inside the panel; a short Pack gets the compact layout.
     let p = &p.with_clip_rect(r.intersect(p.clip_rect()));
-    let compact = r.height() < 330.0;
+    let compact = r.height() < 330.0 && !ui.ctx().data(|d| d.get_temp::<bool>(Id::new("trade_docked"))).unwrap_or(false);
     plate::fill_bevel(p, r, CUT, plate::col(theme::NIGHT, a * 0.92));
     plate::stroke_bevel(p, r, CUT, plate::col(mix(theme::RULE, rar.colour(), 0.35), a));
     // Close mark, top right.
@@ -426,6 +444,23 @@ fn detail(
     let btn_h = if compact { 30.0 } else { 38.0 };
     let bottom_block = btn_h + 12.0 + 22.0 + 24.0 + row_h * 2.0;
     let limit = r.bottom() - bottom_block;
+    // The height this offer needs, so a docked panel can fit its content with no blank space (read next frame).
+    {
+        let mut need = y - r.top() + bottom_block;
+        if let Some(c) = c.as_ref() {
+            if !c.stat_lines.is_empty() {
+                need += 22.0 + 20.0 * c.stat_lines.len() as f32 + 6.0;
+            }
+            let words: Vec<&String> = c.lines.iter().filter(|l| !l.trim().is_empty()).take(3).collect();
+            if !words.is_empty() {
+                for l in words {
+                    need += p.layout(strip_codes(l), body(14.0), Color32::WHITE, w).size().y + 2.0;
+                }
+                need += 6.0;
+            }
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(Id::new("trade_need_h"), need));
+    }
     // Attributes: the tooltip's stat rows.
     if let Some(c) = c.as_ref() {
         if !c.stat_lines.is_empty() {
@@ -514,7 +549,7 @@ fn detail(
     };
     let br = Rect::from_min_size(pos2(x, by), vec2(w, btn_h));
     if button(ui, p, br, &label, can, a, live) {
-        hud.trade_request = Some(i);
+        hud.trade_request = Some((i, false));
     }
     let _ = view;
 }

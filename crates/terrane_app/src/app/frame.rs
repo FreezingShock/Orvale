@@ -4309,10 +4309,24 @@ impl App {
             self.hud.trade = None;
             return;
         }
-        if let Some(i) = self.hud.trade_request.take() {
-            match self.villagers.trade(id, i, &mut self.profile.inventory) {
+        if let Some((i, all)) = self.hud.trade_request.take() {
+            let mut done = 0u32;
+            let last = loop {
+                let r = self.villagers.trade(id, i, &mut self.profile.inventory);
+                if r.is_err() {
+                    break r;
+                }
+                done += 1;
+                if !all || done >= 64 {
+                    break r;
+                }
+            };
+            // Trading all ends on a refusal; that is only an error when nothing went through.
+            let outcome = if done > 0 { Ok(()) } else { last };
+            match outcome {
                 Ok(()) => {
-                    self.hud.trade_note = Some(("Traded".to_string(), true, 0.0));
+                    let note = if done > 1 { format!("Traded ×{done}") } else { "Traded".to_string() };
+                    self.hud.trade_note = Some((note, true, 0.0));
                     self.hud.trade_flash = 0.0;
                     self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
                 }

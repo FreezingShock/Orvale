@@ -17,3 +17,4 @@
 ## Also in this PR: Growers farm
 - Growers walk the village crop rows, strokes reap ripe crops and resow (Event::Reap -> Cmd::Reap). Test a_grower_walks_the_field_rows_and_reaps. Not seen running (headless walks too slow).
 - Pack header reads "Trade" over the trade menu.
+- Nate 21:07: offer tooltips show the cost and yellow hint lines; right-click trades one, shift right-click trades all (up to 64, stops at the first refusal). Docked panel 280 wide and sized to its content (no blank space). Captured headless.
