@@ -4112,8 +4112,17 @@ impl App {
             match e {
                 // The change of clothes: a puff in the new trade's colour (the debris burst, cloth-tinted).
                 orvale_core::villagers::sim::Event::Puff { at, rgb } => self.character.break_burst(Vec3::from(at), rgb),
-                // Murmurs show in the speech bubble (sim sets it); voice blips wait on the sound thread's events.
-                orvale_core::villagers::sim::Event::Murmur { .. } | orvale_core::villagers::sim::Event::Step { .. } => {}
+                // The words show in the speech bubble (the sim sets it); the voice is a wordless hum in this villager's register.
+                orvale_core::villagers::sim::Event::Murmur { id, at, line, .. } => {
+                    use orvale_core::villagers::sim::Line;
+                    let kind = match line {
+                        Line::Greet => 0,
+                        Line::Idle => 1,
+                        Line::Fright => 2,
+                    };
+                    self.creature_sound(orvale_core::sound::Creature::villager_voice(kind, id), at);
+                }
+                orvale_core::villagers::sim::Event::Step { .. } => {}
             }
         }
     }
@@ -4186,7 +4195,14 @@ impl App {
             return false;
         };
         let daylight = self.sky.time.daylight(&self.sky.cal);
-        self.villagers.talk_to(id, self.player.body.feet, daylight).is_some()
+        if self.villagers.talk_to(id, self.player.body.feet, daylight).is_none() {
+            return false;
+        }
+        if let Some(v) = self.villagers.list.iter().find(|v| v.id == id) {
+            let at = v.body.feet;
+            self.creature_sound(orvale_core::sound::Creature::villager_voice(3, id), at);
+        }
+        true
     }
 
     /// Name plates for villagers within about 7 blocks, plus whatever they are saying.

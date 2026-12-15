@@ -21,6 +21,7 @@ pub fn level_trim(c: Creature) -> f32 {
         Creature::FoxCall | Creature::FoxHurt | Creature::FoxDeath => 0.55,
         Creature::ChickenCall | Creature::ChickenHurt | Creature::ChickenDeath => 0.5,
         Creature::PigCall | Creature::PigHurt | Creature::PigDeath => 0.6,
+        c if c.villager().is_some() => 0.5,
         _ => 1.0,
     }
 }
@@ -96,11 +97,35 @@ pub enum Creature {
     PigHurt,
     /// A pig dies: a long squeal that sinks and a heavy drop.
     PigDeath,
+    /// A villager's greeting: a bright, rising two-note hum (low voice).
+    VillagerGreetLow,
+    /// A villager's greeting: a bright, rising two-note hum (mid voice).
+    VillagerGreetMid,
+    /// A villager's greeting: a bright, rising two-note hum (high voice).
+    VillagerGreetHigh,
+    /// A villager's idle murmur: a soft, wandering three-note mumble (low voice).
+    VillagerMurmurLow,
+    /// A villager's idle murmur: a soft, wandering three-note mumble (mid voice).
+    VillagerMurmurMid,
+    /// A villager's idle murmur: a soft, wandering three-note mumble (high voice).
+    VillagerMurmurHigh,
+    /// A villager's fright: a quick, high gasp that breaks (low voice).
+    VillagerFrightLow,
+    /// A villager's fright: a quick, high gasp that breaks (mid voice).
+    VillagerFrightMid,
+    /// A villager's fright: a quick, high gasp that breaks (high voice).
+    VillagerFrightHigh,
+    /// A villager answering: a run of soft syllable blips (low voice).
+    VillagerTalkLow,
+    /// A villager answering: a run of soft syllable blips (mid voice).
+    VillagerTalkMid,
+    /// A villager answering: a run of soft syllable blips (high voice).
+    VillagerTalkHigh,
 }
 
 impl Creature {
     /// Every creature sound, in key order.
-    pub const ALL: [Creature; 34] = [
+    pub const ALL: [Creature; 46] = [
         Creature::SheepCall,
         Creature::SheepHurt,
         Creature::SheepDeath,
@@ -135,6 +160,18 @@ impl Creature {
         Creature::PigCall,
         Creature::PigHurt,
         Creature::PigDeath,
+        Creature::VillagerGreetLow,
+        Creature::VillagerGreetMid,
+        Creature::VillagerGreetHigh,
+        Creature::VillagerMurmurLow,
+        Creature::VillagerMurmurMid,
+        Creature::VillagerMurmurHigh,
+        Creature::VillagerFrightLow,
+        Creature::VillagerFrightMid,
+        Creature::VillagerFrightHigh,
+        Creature::VillagerTalkLow,
+        Creature::VillagerTalkMid,
+        Creature::VillagerTalkHigh,
     ];
 
     /// The catalogue name of this sound, such as `sheep_call`.
@@ -174,7 +211,43 @@ impl Creature {
             Creature::PigDeath => "pig_death",
             Creature::SpearJab => "spear_jab",
             Creature::SpearHit => "spear_hit",
+            Creature::VillagerGreetLow => "villager_greet_low",
+            Creature::VillagerGreetMid => "villager_greet_mid",
+            Creature::VillagerGreetHigh => "villager_greet_high",
+            Creature::VillagerMurmurLow => "villager_murmur_low",
+            Creature::VillagerMurmurMid => "villager_murmur_mid",
+            Creature::VillagerMurmurHigh => "villager_murmur_high",
+            Creature::VillagerFrightLow => "villager_fright_low",
+            Creature::VillagerFrightMid => "villager_fright_mid",
+            Creature::VillagerFrightHigh => "villager_fright_high",
+            Creature::VillagerTalkLow => "villager_talk_low",
+            Creature::VillagerTalkMid => "villager_talk_mid",
+            Creature::VillagerTalkHigh => "villager_talk_high",
         }
+    }
+
+    /// A villager voice: 0 greet, 1 murmur, 2 fright, 3 talk; and the register, 0 low to 2 high.
+    pub fn villager(self) -> Option<(u8, u8)> {
+        match self {
+            Creature::VillagerGreetLow => Some((0, 0)),
+            Creature::VillagerGreetMid => Some((0, 1)),
+            Creature::VillagerGreetHigh => Some((0, 2)),
+            Creature::VillagerMurmurLow => Some((1, 0)),
+            Creature::VillagerMurmurMid => Some((1, 1)),
+            Creature::VillagerMurmurHigh => Some((1, 2)),
+            Creature::VillagerFrightLow => Some((2, 0)),
+            Creature::VillagerFrightMid => Some((2, 1)),
+            Creature::VillagerFrightHigh => Some((2, 2)),
+            Creature::VillagerTalkLow => Some((3, 0)),
+            Creature::VillagerTalkMid => Some((3, 1)),
+            Creature::VillagerTalkHigh => Some((3, 2)),
+            _ => None,
+        }
+    }
+
+    /// The villager voice of `kind` (0 greet, 1 murmur, 2 fright, 3 talk) in the register a villager's id picks.
+    pub fn villager_voice(kind: u8, id: u32) -> Creature {
+        Creature::ALL[34 + (kind.min(3) as usize) * 3 + (id % 3) as usize]
     }
 
     /// The sound with this catalogue name, if there is one.
@@ -184,6 +257,9 @@ impl Creature {
 
     /// What this sound is made of.
     pub fn parts(self) -> Vec<Part> {
+        if let Some((kind, reg)) = self.villager() {
+            return chatter(kind, reg);
+        }
         match self {
             Creature::SheepCall => {
                 let mut v = voice(Voice {
@@ -731,8 +807,41 @@ impl Creature {
                     window: 0.55,
                 },
             ],
+            _ => unreachable!("villager voices return above"),
         }
     }
+}
+
+/// A villager's wordless voice: short hummed syllables, soft and closed-mouthed (a low formant, little breath), so it
+/// reads as speech in another room rather than words. `reg` sets the pitch: 0 a low voice, 2 a high one.
+fn chatter(kind: u8, reg: u8) -> Vec<Part> {
+    let base = [150.0, 205.0, 265.0][reg.min(2) as usize];
+    // (start, length, from, to) per syllable, in multiples of the base pitch.
+    let syl: &[(f32, f32, f32, f32)] = match kind {
+        0 => &[(0.0, 0.09, 1.0, 1.12), (0.13, 0.16, 1.25, 1.4)],
+        1 => &[(0.0, 0.1, 1.0, 0.95), (0.12, 0.08, 1.1, 1.05), (0.23, 0.14, 0.97, 0.85)],
+        2 => &[(0.0, 0.05, 1.6, 2.0), (0.06, 0.12, 1.9, 1.3)],
+        _ => &[(0.0, 0.07, 1.05, 1.1), (0.09, 0.06, 1.2, 1.15), (0.17, 0.08, 0.98, 1.02), (0.28, 0.13, 1.12, 0.92)],
+    };
+    let mut v = Vec::new();
+    for &(at, len, a, b) in syl {
+        v.extend(voice(Voice {
+            at,
+            from: base * a,
+            to: base * b,
+            glide: len,
+            rate: 6.0,
+            wobble: 0.015,
+            gain: if kind == 2 { 0.09 } else { 0.07 },
+            rise: 0.015,
+            decay: len * 0.6,
+            formant: 2.2,
+        }));
+    }
+    if kind == 2 {
+        v.push(breath(0.0, 2600.0, 0.03, 0.004, 0.08));
+    }
+    v
 }
 
 /// A voiced call: a gliding, quavering fundamental and its harmonics.

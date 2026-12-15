@@ -76,3 +76,4 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 - Name plates (name in cream, trade in gold) show within 7 blocks; speech cards type out above them and fade. Drawn by `terrane_app::crowd::bubbles_ui`.
 - Voice: `Event::Murmur` is ready; the sound events (greet, murmur, fright, talk) are asked of the sound thread.
 - Preset `villagers_talk` (staged names and speech).
+- Voices: 12 villager clips (greet, murmur, fright, talk x low/mid/high register by id) in sound::creatures; `Creature::villager_voice(kind, id)`. Demo: villager_voices_demo.wav.
