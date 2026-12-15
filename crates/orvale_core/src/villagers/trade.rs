@@ -6,7 +6,7 @@
 //! The rules live here. The game's menu draws them (`orvale_game::menu::trade`), and the app passes clicks to
 //! `sim::Villagers::trade`.
 use super::jobs::Job;
-use crate::gameplay::inventory::{find_giveable, InvError, Inventory};
+use crate::gameplay::inventory::{find_giveable, Inventory, InvError};
 
 /// The village coin's item key.
 pub const MARK: &str = "orvale:hearth_mark";
@@ -26,18 +26,10 @@ pub struct Offer {
 }
 
 const fn buy(item: &'static str, n: u32, marks: u32) -> Offer {
-    Offer {
-        give: (item, n),
-        get: (MARK, marks),
-        deep: false,
-    }
+    Offer { give: (item, n), get: (MARK, marks), deep: false }
 }
 const fn sell(marks: u32, item: &'static str, n: u32) -> Offer {
-    Offer {
-        give: (MARK, marks),
-        get: (item, n),
-        deep: false,
-    }
+    Offer { give: (MARK, marks), get: (item, n), deep: false }
 }
 const fn deep(o: Offer) -> Offer {
     Offer { deep: true, ..o }
@@ -49,149 +41,149 @@ pub fn offers(job: Job) -> &'static [Offer] {
         Job::Wanderer => &[],
         Job::Grower => {
             const O: &[Offer] = &[
-                buy("orvale:wheat", 16, 1),
-                buy("orvale:barley", 16, 1),
-                sell(1, "orvale:bone_meal", 6),
-                sell(2, "orvale:cherry", 4),
-                deep(sell(3, "orvale:fertilizer", 8)),
-                deep(sell(2, "hay_bale", 2)),
+            buy("orvale:wheat", 16, 1),
+            buy("orvale:barley", 16, 1),
+            sell(1, "orvale:bone_meal", 6),
+            sell(2, "orvale:cherry", 4),
+            deep(sell(3, "orvale:fertilizer", 8)),
+            deep(sell(2, "hay_bale", 2)),
             ];
             O
         }
         Job::Angler => {
             const O: &[Offer] = &[
-                buy("orvale:raw_cod", 8, 1),
-                buy("orvale:raw_trout", 6, 1),
-                sell(1, "orvale:cooked_cod", 4),
-                sell(3, "orvale:fishing_rod", 1),
-                deep(sell(6, "orvale:pearl", 1)),
+            buy("orvale:raw_cod", 8, 1),
+            buy("orvale:raw_trout", 6, 1),
+            sell(1, "orvale:cooked_cod", 4),
+            sell(3, "orvale:fishing_rod", 1),
+            deep(sell(6, "orvale:pearl", 1)),
             ];
             O
         }
         Job::Smokehand => {
             const O: &[Offer] = &[
-                buy("orvale:raw_pork", 6, 1),
-                buy("orvale:raw_venison", 6, 1),
-                sell(1, "orvale:cooked_venison", 3),
-                sell(1, "orvale:cooked_pork", 3),
-                deep(buy("orvale:coal", 12, 1)),
+            buy("orvale:raw_pork", 6, 1),
+            buy("orvale:raw_venison", 6, 1),
+            sell(1, "orvale:cooked_venison", 3),
+            sell(1, "orvale:cooked_pork", 3),
+            deep(buy("orvale:coal", 12, 1)),
             ];
             O
         }
         Job::Cook => {
             const O: &[Offer] = &[
-                buy("orvale:egg", 8, 1),
-                buy("orvale:wheat", 12, 1),
-                sell(1, "orvale:cooked_chicken", 3),
-                sell(1, "orvale:cooked_rabbit", 3),
-                deep(sell(2, "orvale:honeycomb", 2)),
+            buy("orvale:egg", 8, 1),
+            buy("orvale:wheat", 12, 1),
+            sell(1, "orvale:cooked_chicken", 3),
+            sell(1, "orvale:cooked_rabbit", 3),
+            deep(sell(2, "orvale:honeycomb", 2)),
             ];
             O
         }
         Job::Smelter => {
             const O: &[Offer] = &[
-                buy("orvale:coal", 10, 1),
-                buy("orvale:gold_ingot", 1, 2),
-                sell(3, "orvale:iron_ingot", 2),
-                sell(2, "orvale:iron_bars", 2),
-                deep(sell(8, "orvale:gold_ingot", 2)),
+            buy("orvale:coal", 10, 1),
+            buy("orvale:gold_ingot", 1, 2),
+            sell(3, "orvale:iron_ingot", 2),
+            sell(2, "orvale:iron_bars", 2),
+            deep(sell(8, "orvale:gold_ingot", 2)),
             ];
             O
         }
         Job::Armourer => {
             const O: &[Offer] = &[
-                buy("orvale:iron_ingot", 4, 1),
-                buy("orvale:coal", 12, 1),
-                sell(4, "orvale:leather_helmet", 1),
-                sell(10, "orvale:forgeplate_helmet", 1),
-                deep(sell(14, "orvale:forgeplate_chestplate", 1)),
-                deep(sell(9, "orvale:forgeplate_boots", 1)),
+            buy("orvale:iron_ingot", 4, 1),
+            buy("orvale:coal", 12, 1),
+            sell(4, "orvale:leather_helmet", 1),
+            sell(10, "orvale:forgeplate_helmet", 1),
+            deep(sell(14, "orvale:forgeplate_chestplate", 1)),
+            deep(sell(9, "orvale:forgeplate_boots", 1)),
             ];
             O
         }
         Job::Toolwright => {
             const O: &[Offer] = &[
-                buy("orvale:iron_ingot", 4, 1),
-                buy("orvale:flint", 10, 1),
-                sell(3, "orvale:shears", 1),
-                sell(2, "orvale:bucket", 1),
-                deep(sell(12, "orvale:gold_knife", 1)),
+            buy("orvale:iron_ingot", 4, 1),
+            buy("orvale:flint", 10, 1),
+            sell(3, "orvale:shears", 1),
+            sell(2, "orvale:bucket", 1),
+            deep(sell(12, "orvale:gold_knife", 1)),
             ];
             O
         }
         Job::Bladewright => {
             const O: &[Offer] = &[
-                buy("orvale:flint", 12, 1),
-                buy("orvale:iron_ingot", 3, 1),
-                sell(4, "orvale:iron_knife", 1),
-                deep(sell(24, "orvale:diamond_knife", 1)),
+            buy("orvale:flint", 12, 1),
+            buy("orvale:iron_ingot", 3, 1),
+            sell(4, "orvale:iron_knife", 1),
+            deep(sell(24, "orvale:diamond_knife", 1)),
             ];
             O
         }
         Job::Carpenter => {
             const O: &[Offer] = &[
-                buy("orvale:oak_log", 16, 1),
-                buy("orvale:stick", 32, 1),
-                sell(1, "plank", 16),
-                sell(2, "crafting_table", 1),
-                deep(sell(3, "chest", 1)),
+            buy("orvale:oak_log", 16, 1),
+            buy("orvale:stick", 32, 1),
+            sell(1, "plank", 16),
+            sell(2, "crafting_table", 1),
+            deep(sell(3, "chest", 1)),
             ];
             O
         }
         Job::Mason => {
             const O: &[Offer] = &[
-                buy("cobble", 24, 1),
-                buy("orvale:flint", 10, 1),
-                sell(1, "polished_andesite", 12),
-                sell(2, "glass", 8),
-                deep(sell(2, "lantern", 2)),
+            buy("cobble", 24, 1),
+            buy("orvale:flint", 10, 1),
+            sell(1, "polished_andesite", 12),
+            sell(2, "glass", 8),
+            deep(sell(2, "lantern", 2)),
             ];
             O
         }
         Job::Weaver => {
             const O: &[Offer] = &[
-                buy("orvale:wool", 12, 1),
-                buy("orvale:hide", 4, 1),
-                sell(1, "orvale:cloth", 3),
-                sell(2, "white_wool", 4),
-                deep(sell(1, "white_carpet", 6)),
-                deep(sell(2, "orvale:leather", 3)),
+            buy("orvale:wool", 12, 1),
+            buy("orvale:hide", 4, 1),
+            sell(1, "orvale:cloth", 3),
+            sell(2, "white_wool", 4),
+            deep(sell(1, "white_carpet", 6)),
+            deep(sell(2, "orvale:leather", 3)),
             ];
             O
         }
         Job::Fletcher => {
             const O: &[Offer] = &[
-                buy("orvale:stick", 32, 1),
-                buy("orvale:feather", 12, 1),
-                sell(1, "orvale:arrow", 12),
-                deep(sell(2, "orvale:red_tipped_arrow", 8)),
+            buy("orvale:stick", 32, 1),
+            buy("orvale:feather", 12, 1),
+            sell(1, "orvale:arrow", 12),
+            deep(sell(2, "orvale:red_tipped_arrow", 8)),
             ];
             O
         }
         Job::Lorekeeper => {
             const O: &[Offer] = &[
-                buy("orvale:paper", 18, 1),
-                sell(1, "orvale:paper", 8),
-                sell(2, "orvale:xp_bottle", 2),
-                deep(sell(4, "orvale:lapis_lazuli", 4)),
+            buy("orvale:paper", 18, 1),
+            sell(1, "orvale:paper", 8),
+            sell(2, "orvale:xp_bottle", 2),
+            deep(sell(4, "orvale:lapis_lazuli", 4)),
             ];
             O
         }
         Job::Wayfinder => {
             const O: &[Offer] = &[
-                buy("orvale:paper", 18, 1),
-                buy("orvale:feather", 10, 1),
-                sell(2, "lantern", 1),
-                deep(sell(6, "orvale:pearl", 1)),
+            buy("orvale:paper", 18, 1),
+            buy("orvale:feather", 10, 1),
+            sell(2, "lantern", 1),
+            deep(sell(6, "orvale:pearl", 1)),
             ];
             O
         }
         Job::Hearthseer => {
             const O: &[Offer] = &[
-                buy("orvale:gem_dust", 8, 1),
-                buy("orvale:lapis_lazuli", 6, 1),
-                sell(2, "orvale:xp_bottle", 3),
-                deep(sell(5, "orvale:diamond", 1)),
+            buy("orvale:gem_dust", 8, 1),
+            buy("orvale:lapis_lazuli", 6, 1),
+            sell(2, "orvale:xp_bottle", 3),
+            deep(sell(5, "orvale:diamond", 1)),
             ];
             O
         }
@@ -239,9 +231,7 @@ pub fn exchange(bag: &mut Inventory, o: &Offer) -> Result<(), Refused> {
         return Err(Refused::CannotPay);
     }
     let mut trial = bag.clone();
-    trial
-        .take_material(o.give.0, o.give.1)
-        .map_err(|_| Refused::CannotPay)?;
+    trial.take_material(o.give.0, o.give.1).map_err(|_| Refused::CannotPay)?;
     let item = find_giveable(o.get.0).ok_or(Refused::NoSuchOffer)?;
     match trial.give(item, o.get.1) {
         Ok(()) => {
@@ -263,16 +253,10 @@ mod tests {
         for job in Job::ALL {
             for o in offers(job) {
                 for key in [o.give.0, o.get.0] {
-                    assert!(
-                        find_giveable(key).is_some(),
-                        "{job:?}: {key} is not an item"
-                    );
+                    assert!(find_giveable(key).is_some(), "{job:?}: {key} is not an item");
                 }
                 assert!(o.give.1 > 0 && o.get.1 > 0);
-                assert!(
-                    o.give.0 == MARK || o.get.0 == MARK,
-                    "{job:?} offers are paid in Marks"
-                );
+                assert!(o.give.0 == MARK || o.get.0 == MARK, "{job:?} offers are paid in Marks");
             }
         }
     }

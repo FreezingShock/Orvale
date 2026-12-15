@@ -372,11 +372,7 @@ fn work_pose(j: &mut [Joint; JOINTS], p: &mut Pose, job: Job, t: f32) {
         // Hammer: right arm up, then down hard, a beat between blows.
         Job::Toolwright | Job::Armourer => {
             let c = (t * 1.6).fract();
-            let up = if c < 0.55 {
-                smooth(c / 0.55)
-            } else {
-                1.0 - smooth((c - 0.55) / 0.12)
-            };
+            let up = if c < 0.55 { smooth(c / 0.55) } else { 1.0 - smooth((c - 0.55) / 0.12) };
             j[ARM_R].swing = 0.7 + 1.9 * up;
             j[ARM_R].spread = 0.12;
             j[ARM_L].swing = 0.75;
@@ -396,11 +392,7 @@ fn work_pose(j: &mut [Joint; JOINTS], p: &mut Pose, job: Job, t: f32) {
         // Chop: quick short strokes with the right hand, the left steadying.
         Job::Cook => {
             let c = (t * 3.2).fract();
-            let up = if c < 0.6 {
-                smooth(c / 0.6)
-            } else {
-                1.0 - smooth((c - 0.6) / 0.15)
-            };
+            let up = if c < 0.6 { smooth(c / 0.6) } else { 1.0 - smooth((c - 0.6) / 0.15) };
             j[ARM_R].swing = 0.65 + 0.5 * up;
             j[ARM_R].spread = -0.12;
             j[ARM_L].swing = 0.75;
@@ -496,28 +488,14 @@ mod tests {
 
     #[test]
     fn every_state_and_trade_gives_a_finite_pose() {
-        let mut doings = vec![
-            Doing::Change(0.3),
-            Doing::Wave(0.5),
-            Doing::Talk,
-            Doing::Work,
-            Doing::Flee,
-            Doing::Sleep,
-            Doing::Sit,
-        ];
+        let mut doings = vec![Doing::Change(0.3), Doing::Wave(0.5), Doing::Talk, Doing::Work, Doing::Flee, Doing::Sleep, Doing::Sit];
         doings.extend(Gesture::ALL.iter().map(|&g| Doing::Stand(Some((g, 0.5)))));
         for d in doings {
             for job in Job::ALL {
                 for time in [0.0, 1.3, 7.7] {
-                    let p = pose(&Act {
-                        job,
-                        time,
-                        ..act(d)
-                    });
+                    let p = pose(&Act { job, time, ..act(d) });
                     for jt in p.joints {
-                        assert!(
-                            jt.swing.is_finite() && jt.spread.is_finite() && jt.twist.is_finite()
-                        );
+                        assert!(jt.swing.is_finite() && jt.spread.is_finite() && jt.twist.is_finite());
                         assert!(jt.swing.abs() < 4.0, "{d:?} {job:?}");
                     }
                 }
@@ -533,10 +511,7 @@ mod tests {
 
     #[test]
     fn walking_swings_the_legs_opposite() {
-        let p = pose(&Act {
-            speed: WALK,
-            ..act(Doing::Stand(None))
-        });
+        let p = pose(&Act { speed: WALK, ..act(Doing::Stand(None)) });
         assert!(p.joints[LEG_L].swing * p.joints[LEG_R].swing < 0.0);
     }
 }

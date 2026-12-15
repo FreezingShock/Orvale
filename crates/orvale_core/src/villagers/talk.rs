@@ -37,13 +37,7 @@ const GREET: &[&str] = &[
     "Stay a while. The kettle's always on somewhere.",
 ];
 
-const FRIGHT: &[&str] = &[
-    "Zombie! Run!",
-    "Not again...",
-    "Back, you!",
-    "Help! Someone!",
-    "To the houses!",
-];
+const FRIGHT: &[&str] = &["Zombie! Run!", "Not again...", "Back, you!", "Help! Someone!", "To the houses!"];
 
 const IDLE: &[&str] = &[
     "Hm.",
@@ -137,15 +131,10 @@ const TRADE: &[&str] = &[
     "Trading? Not today, friend. Soon.",
 ];
 
-const NIGHT: &[&str] = &[
-    "It's late. Off to bed with you.",
-    "Mind the dark out there.",
-];
+const NIGHT: &[&str] = &["It's late. Off to bed with you.", "Mind the dark out there."];
 
 fn pick<'a>(lines: &[&'a str], id: u32, n: u32) -> &'a str {
-    let h = id
-        .wrapping_mul(0x9E37_79B1)
-        .wrapping_add(n.wrapping_mul(0x85EB_CA77));
+    let h = id.wrapping_mul(0x9E37_79B1).wrapping_add(n.wrapping_mul(0x85EB_CA77));
     lines[(h >> 7) as usize % lines.len()]
 }
 
@@ -164,11 +153,7 @@ pub fn murmur(line: Line, job: Job, id: u32, n: u32) -> String {
 pub fn answer(topic: Topic, job: Job, name: &str, id: u32, n: u32, night: bool) -> String {
     let line = match topic {
         Topic::Hello if night => pick(NIGHT, id, n).to_string(),
-        Topic::Hello => format!(
-            "I'm {name}, the {}. {}",
-            job.name().to_lowercase(),
-            pick(GREET, id, n)
-        ),
+        Topic::Hello => format!("I'm {name}, the {}. {}", job.name().to_lowercase(), pick(GREET, id, n)),
         Topic::Work => pick(work_lines(job), id, n).to_string(),
         Topic::News => pick(NEWS, id, n).to_string(),
         Topic::Trade => pick(TRADE, id, n).to_string(),
@@ -185,19 +170,14 @@ mod tests {
         for j in Job::ALL {
             assert!(!work_lines(j).is_empty());
             let a = answer(Topic::Hello, j, "Mara", 3, 0, false);
-            assert!(
-                a.contains("Mara") && a.contains(&j.name().to_lowercase()),
-                "{a}"
-            );
+            assert!(a.contains("Mara") && a.contains(&j.name().to_lowercase()), "{a}");
         }
     }
 
     #[test]
     fn topics_cycle_and_lines_vary() {
         assert_eq!(Topic::Trade.next(), Topic::Hello);
-        let lines: std::collections::BTreeSet<_> = (0..20)
-            .map(|n| murmur(Line::Greet, Job::Cook, 4, n))
-            .collect();
+        let lines: std::collections::BTreeSet<_> = (0..20).map(|n| murmur(Line::Greet, Job::Cook, 4, n)).collect();
         assert!(lines.len() > 2);
     }
 }

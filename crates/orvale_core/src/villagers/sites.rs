@@ -16,10 +16,7 @@ static COUNT: AtomicUsize = AtomicUsize::new(0);
 /// Notes `cell` when `block` is a workstation or a bed's head; forgets it when another block stands there now.
 pub fn note(block: BlockId, cell: [i32; 3]) {
     if let Some(step) = bed_head(block) {
-        BEDS.lock()
-            .unwrap()
-            .get_or_insert_with(HashMap::new)
-            .insert(cell, step);
+        BEDS.lock().unwrap().get_or_insert_with(HashMap::new).insert(cell, step);
         return;
     }
     let job = crate::blocks::def(block).and_then(|d| job_for_block(d.name));
@@ -74,8 +71,7 @@ pub fn is_station(block: BlockId) -> bool {
 
 /// Whether any job block is known.
 pub fn any() -> bool {
-    COUNT.load(Ordering::Relaxed) > 0
-        || BEDS.lock().unwrap().as_ref().is_some_and(|b| !b.is_empty())
+    COUNT.load(Ordering::Relaxed) > 0 || BEDS.lock().unwrap().as_ref().is_some_and(|b| !b.is_empty())
 }
 
 /// Forgets every cell in the cube of side `size` from `lo` (a chunk about to be noted again).
@@ -165,9 +161,7 @@ mod tests {
         note(loom, [91000, 5, 91000]);
         assert!(near([91000.0, 5.0, 91000.0], 4.0).contains(&([91000, 5, 91000], Job::Weaver)));
         note(stone, [91000, 5, 91000]);
-        assert!(!near([91000.0, 5.0, 91000.0], 4.0)
-            .iter()
-            .any(|(c, _)| *c == [91000, 5, 91000]));
+        assert!(!near([91000.0, 5.0, 91000.0], 4.0).iter().any(|(c, _)| *c == [91000, 5, 91000]));
         note(loom, [91002, 5, 91000]);
         forget([91002, 5, 91000]);
         assert!(near([91000.0, 5.0, 91000.0], 4.0).is_empty());
