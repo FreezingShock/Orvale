@@ -2033,7 +2033,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 })
             };
             Some(
-                row(dist, 4, 1.35)
+                row(dist, Kind::ALL.len(), 1.35)
                     .into_iter()
                     .zip(Kind::ALL)
                     .enumerate()

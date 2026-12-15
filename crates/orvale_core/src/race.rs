@@ -231,6 +231,19 @@ mod tests {
     }
 
     #[test]
+    fn a_race_adds_its_buffs_to_the_totals() {
+        let mut p = crate::gameplay::profile::Profile::new();
+        let plain = crate::stats::totals(&p).get(Stat::Health);
+        p.race = Some(Kind::Warden);
+        let t = crate::stats::totals(&p);
+        assert_eq!(t.get(Stat::Health), plain + 60.0);
+        let parts = crate::stats::breakdown(&p, Stat::Health);
+        assert!(parts
+            .iter()
+            .any(|(s, v)| *s == crate::stats::Source::Race && *v == 60.0));
+    }
+
+    #[test]
     fn a_new_character_gets_its_kit() {
         for r in &RACES {
             let mut p = crate::gameplay::profile::Profile::new();
