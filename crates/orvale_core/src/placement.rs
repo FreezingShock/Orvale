@@ -834,7 +834,7 @@ mod tests {
 
     #[test]
     fn nothing_grows_on_water_paths_or_inside_a_landmark() {
-        let plan = WorldPlan::new(7);
+        let plan = WorldPlan::new_at_origin(7);
         // Ground under the sea stays bare. Ground exactly at the sea's level with no standing water is dry (10 Dec 2026).
         let mut c = column(Biome::Meadow);
         c.height = SEA - 1;

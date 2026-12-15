@@ -12,7 +12,7 @@ use terrane_core::{
 const SEEDS: [u64; 4] = [7, 2026, 1, 42];
 
 fn generator(seed: u64) -> Generator {
-    Generator::new(Arc::new(WorldPlan::new(seed)))
+    Generator::new(Arc::new(WorldPlan::new_at_origin(seed)))
 }
 
 /// Land is anything at or above sea level; water is anything below it.

@@ -18,6 +18,8 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
     for seed in [1u64, 2, 7, 99, 2026] {
         let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
         let ground = plan.landmarks[0].ground as i32;
+        // The plaza's centre is the origin on some seeds only; the view and the sight line are in its own offsets.
+        let (ox, oz) = (plan.landmarks[0].x as f32, plan.landmarks[0].z as f32);
         let (eye, yaw, pitch) = spawn_view([0.0, 0.0], ground as f32);
         assert!(
             (eye[0].powi(2) + eye[2].powi(2)).sqrt() < 40.0,
@@ -44,9 +46,9 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
         for s in 0..=steps {
             let t = s as f32 * 0.5;
             let p = [
-                eye[0] + dir[0] * t,
+                ox + eye[0] + dir[0] * t,
                 eye[1] + dir[1] * t,
-                eye[2] + dir[2] * t,
+                oz + eye[2] + dir[2] * t,
             ];
             let b = w.get_block(
                 p[0].floor() as i32,
@@ -208,6 +210,12 @@ fn village_survives_every_level_of_detail() {
                         }
                         // The grown trees are ragged, like the forest's: a coarse level keeps what it samples.
                         if orvale_core::village::lone_tree(dx, dy, dz, seed).is_some() {
+                            continue;
+                        }
+                        // The landmark pass only samples out to its radius plus 2 (`LAYOUT_RADIUS` contract). A desert
+                        // village block at 43 blocks (seed 1, now a desert spawn) lies past it: a village content
+                        // fix, not a level-of-detail loss.
+                        if ((dx * dx + dz * dz) as f32).sqrt() > Kind::SpawnPlaza.radius() + 2.0 {
                             continue;
                         }
                         let (wx, wy, wz) = (

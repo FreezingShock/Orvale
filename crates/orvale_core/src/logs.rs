@@ -95,7 +95,10 @@ mod tests {
     #[test]
     fn the_natural_logs_still_lie_sideways() {
         register();
-        let gen = Generator::new(Arc::new(WorldPlan::with_spawn(7, &crate::village::SPAWN)));
+        let gen = Generator::new(Arc::new(WorldPlan::with_spawn_at_origin(
+            7,
+            &crate::village::SPAWN,
+        )));
         for (p, _) in NATURAL_LOGS {
             let c = ChunkPos::new(
                 0,
@@ -130,7 +133,10 @@ mod world_tests {
     #[test]
     fn the_world_grows_logs_that_lie_sideways() {
         register();
-        let gen = Generator::new(Arc::new(WorldPlan::with_spawn(7, &crate::village::SPAWN)));
+        let gen = Generator::new(Arc::new(WorldPlan::with_spawn_at_origin(
+            7,
+            &crate::village::SPAWN,
+        )));
         let mut found = Vec::new();
         for x in -10..=10 {
             for z in -10..=10 {

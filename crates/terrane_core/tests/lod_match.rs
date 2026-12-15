@@ -6,7 +6,7 @@ use terrane_core::{gen::Generator, plan::WorldPlan, CS};
 /// (cells checked, cells where any fine column's top differs from the level-1 top, total absolute difference, the part
 /// of that total under water: level-1 top under the cell's water, the sea's or a river's or a lake's).
 fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64, i64) {
-    let g = Generator::new(Arc::new(WorldPlan::new(seed)));
+    let g = Generator::new(Arc::new(WorldPlan::new_at_origin(seed)));
     let (mut cells, mut bad, mut sum, mut under) = (0usize, 0usize, 0i64, 0i64);
     for cz in -radius..radius {
         for cx in -radius..radius {
