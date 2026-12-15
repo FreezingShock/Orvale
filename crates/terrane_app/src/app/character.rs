@@ -4148,9 +4148,12 @@ impl App {
             self.leaf_flakes
                 .push(orvale_core::leaf_fall::Flake::from_drop(&d, self.leaf_spin));
         }
-        // A capture-only look at the silhouettes: a few flakes set just in front of the camera, once per run.
-        if self.capture.is_some() && !self.leaf_demo_done && std::env::var("TERRANE_LEAF_FALL_DEMO").is_ok() {
-            self.leaf_demo_done = true;
+        // A capture-only look at the silhouettes: flakes set in front of the camera, re-spawned every 0.3 s for the
+        // whole capture hold, so a shot always finds some in view.
+        self.leaf_demo_in -= dt;
+        if self.capture.is_some() && self.leaf_demo_in <= 0.0 && self.leaf_flakes.len() < 40 && std::env::var("TERRANE_LEAF_FALL_DEMO").is_ok() {
+            self.leaf_demo_in = 0.3;
+            self.leaf_demo_round = self.leaf_demo_round.wrapping_add(1);
             let eye = self.player.pos;
             let fwd = [self.player.yaw.cos(), 0.0, self.player.yaw.sin()];
             let right = [-fwd[2], 0.0, fwd[0]];
@@ -4169,8 +4172,10 @@ impl App {
                     rgb: [226, 110, 150],
                     species: *species,
                 };
-                self.leaf_flakes
-                    .push(orvale_core::leaf_fall::Flake::from_drop(&d, 40 + i));
+                self.leaf_flakes.push(orvale_core::leaf_fall::Flake::from_drop(
+                    &d,
+                    self.leaf_demo_round.wrapping_mul(8).wrapping_add(i as u32),
+                ));
             }
         }
         for f in &mut self.leaf_flakes {

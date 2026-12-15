@@ -1334,6 +1334,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Leaves falling off the canopy (15 Dec): just under the crown edge of the broadleaf trees west of the
             // village, looking across it, so the flakes drift past the lit leaves (seed 7).
             "leaf_fall" => (Vec3::new(-207.0, 74.0, 84.0), 0.3, -0.2),
+            // Inside a cherry grove (seed 7, cherry patch near (290, -380), ground 78): pink canopy overhead, petals
+            // drifting down past the trunks.
+            "leaf_fall_grove" => (Vec3::new(288.0, 80.0, -378.0), 0.0, -0.1),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
@@ -1346,7 +1349,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 "trail_s2026" => Some(2026),
                 "trail_s1" | "ambient_day" | "ambient_night" => Some(1),
                 "ambient_forest_day" => Some(2026),
-                "leaf_fall" => Some(7),
+                "leaf_fall" | "leaf_fall_grove" => Some(7),
                 _ => None,
             },
             sun: sea_sun(base),
