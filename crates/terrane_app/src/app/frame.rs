@@ -4180,6 +4180,9 @@ impl App {
                 orvale_core::villagers::sim::Event::Door { cell } => {
                     let _ = self.to_world.send(crate::worker::Cmd::SwingDoor(cell));
                 }
+                orvale_core::villagers::sim::Event::Reap { cell } => {
+                    let _ = self.to_world.send(crate::worker::Cmd::Reap(cell));
+                }
             }
         }
     }
@@ -4269,6 +4272,10 @@ impl App {
             let at = v.body.feet;
             self.creature_sound(orvale_core::sound::Creature::villager_voice(3, id), at);
         }
+        // Capture aid: headless walks are too slow to reach a claim, so TERRANE_TRADE_HIRE=1 hires the one spoken to.
+        if std::env::var("TERRANE_TRADE_HIRE").as_deref() == Ok("1") {
+            self.villagers.hire(id, orvale_core::villagers::jobs::Job::Smelter);
+        }
         // A villager with a trade opens their catalogue in the Pack.
         if let Some(view) = self.villagers.trade_view(id, &self.profile.inventory) {
             if let Some(grab) = self.hud.open_trade(view) {
@@ -4302,10 +4309,24 @@ impl App {
             self.hud.trade = None;
             return;
         }
-        if let Some(i) = self.hud.trade_request.take() {
-            match self.villagers.trade(id, i, &mut self.profile.inventory) {
+        if let Some((i, all)) = self.hud.trade_request.take() {
+            let mut done = 0u32;
+            let last = loop {
+                let r = self.villagers.trade(id, i, &mut self.profile.inventory);
+                if r.is_err() {
+                    break r;
+                }
+                done += 1;
+                if !all || done >= 64 {
+                    break r;
+                }
+            };
+            // Trading all ends on a refusal; that is only an error when nothing went through.
+            let outcome = if done > 0 { Ok(()) } else { last };
+            match outcome {
                 Ok(()) => {
-                    self.hud.trade_note = Some(("Traded".to_string(), true, 0.0));
+                    let note = if done > 1 { format!("Traded ×{done}") } else { "Traded".to_string() };
+                    self.hud.trade_note = Some((note, true, 0.0));
                     self.hud.trade_flash = 0.0;
                     self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
                 }
@@ -4361,10 +4382,20 @@ impl App {
         if self.capture.is_some() && staged.is_none() {
             return Vec::new();
         }
-        let me = if staged.is_some() {
-            self.camera_eye()
-        } else {
-            Vec3::from(self.player.body.feet)
+        // No world plates over an open Pack (the trade menu names its own villager).
+        if self.hud.pack_open {
+            return Vec::new();
+        }
+        let me = if staged.is_some() { self.camera_eye() } else { Vec3::from(self.player.body.feet) };
+        let eye = self.camera_eye();
+        // A plate shows only when nothing opaque stands between the eye and the head (a quarter-block march).
+        let seen = |head: Vec3| {
+            let d = head - eye;
+            let n = (d.length() / 0.25).ceil().max(1.0) as i32;
+            (1..n).all(|i| {
+                let q = eye + d * (i as f32 / n as f32);
+                !self.collision.occludes_at(q.x.floor() as i32, q.y.floor() as i32, q.z.floor() as i32)
+            })
         };
         let near = if staged.is_some() { 12.0 } else { NEAR };
         staged
@@ -4375,7 +4406,7 @@ impl App {
                 let feet = Vec3::from(v.feet);
                 let d = feet.distance(me);
                 let far = if v.speech.is_some() { near * 1.6 } else { near };
-                if d > far {
+                if d > far || !seen(feet + Vec3::Y * 1.9) {
                     return None;
                 }
                 Some(crate::crowd::Bubble {

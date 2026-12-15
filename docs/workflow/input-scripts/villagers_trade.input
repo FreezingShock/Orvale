@@ -18,10 +18,18 @@ wait_ms 1500
 say /time noon
 give orvale:hearth_mark 40
 give orvale:wheat 30
+give compost_bin 1
 wait 40
 key tap F1
 wait 5
-face_crowd 2.2 job
+# A Wanderer takes the bin's trade: place it at their feet, then wait for the claim (PC run 15 Dec).
+face_crowd 5 wanderer
+look 0 400
+click right
+look 0 -260
+wait_ms 45000
+# 4.5, not 2.2: closer put the camera inside a wall.
+face_crowd 4.5 job
 wait 1
 click right 640 360
 wait 6
@@ -29,5 +37,5 @@ shot trade_catalogue
 click left 420 300
 wait 2
 shot trade_slide
-wait 6
+wait 20
 shot trade_detail

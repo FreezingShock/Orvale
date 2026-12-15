@@ -133,6 +133,16 @@ pub fn item_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     draw_tip(ctx, stack, &c, pointer, profile);
 }
 
+/// An item's tooltip with `extra` lines (chat colour codes) added under its description, such as a price and what a
+/// click does.
+pub fn item_tip_with(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>, extra: &[String]) {
+    let Some(mut c) = tip::content_for(stack, profile) else {
+        return;
+    };
+    c.lines.extend(extra.iter().cloned());
+    draw_tip(ctx, stack, &c, pointer, profile);
+}
+
 /// Capture only (`TERRANE_TIP_DEMO=1`): fills the optional sections with stand-in text so a screenshot can show how
 /// gem sockets, an ability and lore will look. No item has any of this; nothing here is game data.
 fn demo_sections(c: &mut orvale_core::gameplay::tip::Content) {
