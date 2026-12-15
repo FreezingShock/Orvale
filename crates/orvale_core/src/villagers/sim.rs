@@ -33,6 +33,10 @@ pub const GLANCE_RANGE: f32 = 9.0;
 pub const GREET_AGAIN: f32 = 45.0;
 /// How far a villager wanders from its anchor, blocks.
 pub const ROAM: i32 = 12;
+/// How far it wanders while still keeping close to home, blocks.
+const ROAM_HOME: i32 = 3;
+/// Seconds a filling village waits for its job blocks to load.
+const HOME_WAIT: f32 = 6.0;
 /// Daylight under this is night: villagers go to bed. Over `DAWN` they get up.
 pub const DUSK: f32 = 0.28;
 pub const DAWN: f32 = 0.38;
@@ -99,6 +103,9 @@ pub struct Senses {
     pub stations: Vec<(Cell, Job)>,
     /// Every bed head near the village: its cell and the step (x, z) from foot to head.
     pub beds: Vec<(Cell, [i32; 2])>,
+    /// The village has houses with job blocks that may still be loading: an empty `stations` waits a moment
+    /// (`HOME_WAIT`) before filling the village without them.
+    pub expect_homes: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -152,6 +159,9 @@ pub struct Villager {
     rng: u32,
     /// The job block this villager holds: no other villager may claim it.
     pub claim: Option<Cell>,
+    /// Seconds left of keeping close to home after the village fills: they potter round their house first, then
+    /// range as far as anyone (`ROAM`).
+    homebody: f32,
     /// A Grower out in the fields: the tilled cell under the crop it is working, and how many more cells of the row
     /// it means to work before going back to its bin.
     tend: Option<(Cell, u8)>,
@@ -198,6 +208,8 @@ pub struct Villagers {
     pub list: Vec<Villager>,
     acc: f32,
     events: Vec<Event>,
+    /// Seconds spent waiting for the village's job blocks to load before filling it anyway.
+    waited: f32,
 }
 
 /// One villager as drawn this frame.
@@ -267,25 +279,61 @@ impl Villagers {
         self.list.clear();
     }
 
-    /// Fills the village around the plaza: each person on a standing cell in a ring round the cairn.
-    fn populate(&mut self, w: &mut impl World, plaza: [f32; 2]) {
+    /// Fills the village. Each person starts at home: beside one of the village's job blocks (nearest the plaza
+    /// first), with that trade already taken and the nearest free bed as theirs. Only when there are fewer blocks
+    /// than people does someone start on a ring round the cairn as a Wanderer.
+    fn populate(&mut self, w: &mut impl World, s: &Senses) {
+        let plaza = s.plaza;
+        let mut homes: Vec<(Cell, Job)> = s.stations.clone();
+        homes.sort_by_key(|(c, _)| {
+            let (dx, dz) = (c[0] as f32 + 0.5 - plaza[0], c[2] as f32 + 0.5 - plaza[1]);
+            ((dx * dx + dz * dz) as i64, c[0], c[2], c[1])
+        });
+        let mut beds_taken: Vec<Cell> = Vec::new();
         for i in 0..POPULATION as u32 {
             let h = hash(self.seed, 0x51 + i as u64);
             let a = (i as f32 + (h & 255) as f32 / 255.0 * 0.6) / POPULATION as f32
                 * std::f32::consts::TAU;
-            let r = 5.0 + ((h >> 8) & 255) as f32 / 255.0 * 6.0;
-            let (x, z) = (
-                (plaza[0] + a.cos() * r).floor() as i32,
-                (plaza[1] + a.sin() * r).floor() as i32,
-            );
-            let Some(top) = w.surface(x, z) else {
-                continue;
+            let home = homes.get(i as usize).copied();
+            // Beside the job block, on a cell one can stand on (indoors, under its roof); else the plaza ring.
+            let at_home = home.and_then(|(c, _)| {
+                [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]
+                    .iter()
+                    .find_map(|d| path::settle(w, [c[0] + d[0], c[1], c[2] + d[1]]))
+            });
+            let c = match at_home {
+                Some(c) => c,
+                None => {
+                    let r = 5.0 + ((h >> 8) & 255) as f32 / 255.0 * 6.0;
+                    let (x, z) = (
+                        (plaza[0] + a.cos() * r).floor() as i32,
+                        (plaza[1] + a.sin() * r).floor() as i32,
+                    );
+                    let Some(top) = w.surface(x, z) else {
+                        continue;
+                    };
+                    let Some(c) = path::settle(w, [x, top + 1, z]) else {
+                        continue;
+                    };
+                    c
+                }
             };
-            let Some(c) = path::settle(w, [x, top + 1, z]) else {
-                continue;
-            };
+            let home = home.filter(|_| at_home.is_some());
             let feet = [c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5];
-            let job = Job::Wanderer;
+            let job = home.map_or(Job::Wanderer, |(_, j)| j);
+            // Their bed: the nearest one not yet given out, within a house's reach of the job block.
+            let bed = home.and_then(|(hc, _)| {
+                s.beds
+                    .iter()
+                    .filter(|(b, _)| !beds_taken.contains(b))
+                    .filter(|(b, _)| flat(cell_centre(*b), cell_centre(hc)) < 12.0)
+                    .min_by_key(|(b, _)| ((b[0] - hc[0]).pow(2) + (b[2] - hc[2]).pow(2), b[0], b[2]))
+                    .copied()
+            });
+            if let Some((b, _)) = bed {
+                beds_taken.push(b);
+            }
+            let anchor = home.map_or([plaza[0], feet[1], plaza[1]], |(hc, _)| cell_centre(hc));
             let key = VillagerKey {
                 job,
                 face: ((h >> 16) as usize % FACES.len()) as u8,
@@ -303,16 +351,17 @@ impl Villagers {
                     left: 1.0 + (h % 5) as f32,
                     gesture: None,
                 },
-                anchor: [plaza[0], feet[1], plaza[1]],
+                anchor,
                 look: [0.0, 0.0],
                 since_greet: GREET_AGAIN,
                 watched: 0.0,
                 startle: 0.0,
                 rng: h | 1,
-                claim: None,
+                claim: home.map(|(c, _)| c),
                 tend: None,
                 seek: 1.0 + (h % 7) as f32,
-                bed: None,
+                bed,
+                homebody: 40.0 + (h % 80) as f32,
                 home_seek: 0.0,
                 shelter: None,
                 opened: Vec::new(),
@@ -332,7 +381,12 @@ impl Villagers {
     pub fn update(&mut self, w: &mut impl World, s: &Senses, dt: f32) -> Vec<Event> {
         let near = flat(s.player, [s.plaza[0], s.player[1], s.plaza[1]]);
         if self.list.is_empty() && near < WAKE_RANGE {
-            self.populate(w, s.plaza);
+            // Wait a little for the houses' job blocks to load, so everyone starts at home with their trade.
+            self.waited += dt;
+            if !s.expect_homes || !s.stations.is_empty() || self.waited > HOME_WAIT {
+                self.populate(w, s);
+                self.waited = 0.0;
+            }
         } else if !self.list.is_empty() && near > SLEEP_RANGE {
             self.list.clear();
         }
@@ -871,8 +925,9 @@ fn plan_walk(v: &mut Villager, w: &mut impl World) -> bool {
         return false;
     };
     for _ in 0..3 {
-        let dx = ((next(&mut v.rng) * 2.0 - 1.0) * ROAM as f32) as i32;
-        let dz = ((next(&mut v.rng) * 2.0 - 1.0) * ROAM as f32) as i32;
+        let roam = if v.homebody > 0.0 { ROAM_HOME } else { ROAM } as f32;
+        let dx = ((next(&mut v.rng) * 2.0 - 1.0) * roam) as i32;
+        let dz = ((next(&mut v.rng) * 2.0 - 1.0) * roam) as i32;
         let (x, z) = (v.anchor[0] as i32 + dx, v.anchor[2] as i32 + dz);
         let Some(top) = w.surface(x, z) else {
             continue;
@@ -897,6 +952,7 @@ fn plan_walk(v: &mut Villager, w: &mut impl World) -> bool {
 fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Event>) {
     v.time += TICK;
     v.since_greet += TICK;
+    v.homebody = (v.homebody - TICK).max(0.0);
     v.startle = (v.startle - TICK * 1.6).max(0.0);
     if let Some((_, left)) = v.speech.as_mut() {
         *left -= TICK;
@@ -1523,6 +1579,7 @@ mod tests {
             social: true,
             stations: vec![],
             beds: vec![],
+            expect_homes: false,
         }
     }
 
@@ -1718,6 +1775,33 @@ mod tests {
             }
         }
         assert!(strokes >= 20, "only {strokes} strokes in 200 s");
+    }
+
+    #[test]
+    fn a_new_village_starts_at_home_employed_and_bedded() {
+        let mut w = Flat {
+            walls: HashSet::new(),
+        };
+        let mut s = senses([0.0, 1.0, 10.0]);
+        s.expect_homes = true;
+        s.stations = vec![([6, 1, 0], Job::Grower), ([-6, 1, 3], Job::Smelter), ([0, 1, 8], Job::Weaver)];
+        s.beds = vec![([7, 1, 2], [1, 0]), ([-7, 1, 4], [1, 0]), ([1, 1, 9], [1, 0])];
+        let mut vs = Villagers::new(3);
+        vs.update(&mut w, &s, 0.05);
+        assert_eq!(vs.list.len(), POPULATION);
+        let employed: Vec<&Villager> = vs.list.iter().filter(|v| v.key.job != Job::Wanderer).collect();
+        assert_eq!(employed.len(), 3, "one villager per job block");
+        for v in employed {
+            let c = v.claim.expect("an employed villager holds its block");
+            assert!(flat(cell_centre(c), v.body.feet) < 2.0, "starts beside its block");
+            assert!(v.bed.is_some(), "and has a bed");
+        }
+        // With homes expected and none loaded yet, the village waits rather than filling with Wanderers.
+        let mut empty = senses([0.0, 1.0, 10.0]);
+        empty.expect_homes = true;
+        let mut late = Villagers::new(3);
+        late.update(&mut w, &empty, 0.05);
+        assert!(late.list.is_empty());
     }
 
     #[test]

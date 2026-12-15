@@ -4130,6 +4130,7 @@ impl App {
                 [plaza[0], self.player.body.feet[1], plaza[1]],
                 SITE_RANGE,
             ),
+            expect_homes: true,
         };
         let air = self.collision.unloaded_air;
         self.collision.unloaded_air = false;
