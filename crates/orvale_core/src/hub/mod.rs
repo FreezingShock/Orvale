@@ -196,6 +196,12 @@ pub struct Slot {
     pub stack: Option<crate::gameplay::inventory::Stack>,
     /// Clicking opens this Bestiary page (a family, a creature, the milestones or a reward page).
     pub bestiary: Option<bestiary::Link>,
+    /// A second tag pill beside the tag (a creature's family).
+    pub tag2: Option<String>,
+    /// Icon rows under the lines: glyph code, name and value (a creature's kills and deaths).
+    pub counts: Vec<(&'static str, String, String)>,
+    /// A second tooltip bar: label, amount, end (a creature's overall progress).
+    pub progress2: Option<(String, u64, u64)>,
 }
 
 impl Slot {
@@ -226,7 +232,18 @@ impl Slot {
             rewards: Vec::new(),
             stack: None,
             bestiary: None,
+            tag2: None,
+            counts: Vec::new(),
+            progress2: None,
         }
+    }
+    fn tag2(mut self, t: impl Into<String>) -> Slot {
+        self.tag2 = Some(t.into());
+        self
+    }
+    fn count(mut self, glyph: &'static str, name: &str, v: impl Into<String>) -> Slot {
+        self.counts.push((glyph, name.into(), v.into()));
+        self
     }
     fn item(mut self, stack: crate::gameplay::inventory::Stack) -> Slot {
         self.stack = Some(stack);
@@ -282,6 +299,13 @@ pub enum SlotReward {
         stat: crate::stats::Stat,
         name: String,
         amount: u32,
+    },
+    /// A stat boost that stacks on the tier before: the running total going `from` -> `to` (drawn with the right arrow).
+    StatStep {
+        stat: crate::stats::Stat,
+        name: String,
+        from: u32,
+        to: u32,
     },
     /// A recipe it unlocks, by name.
     Recipe(String),

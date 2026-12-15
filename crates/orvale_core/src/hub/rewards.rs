@@ -134,6 +134,12 @@ fn row_of(r: super::SlotReward, sprite: &'static str) -> Row {
     use super::SlotReward as R;
     match r {
         R::Stat { stat, name, amount } => Row::Stat { stat, name, amount },
+        R::StatStep {
+            name, from, to, ..
+        } => Row::Line {
+            sprite,
+            text: format!("&7{name} &f{from} &8\u{E062} &f{to}"),
+        },
         R::Recipe(name) => Row::Line {
             sprite: "recipes",
             text: format!("&9{name} &7Recipe"),
@@ -164,7 +170,7 @@ pub fn view(of: Of, p: &Profile) -> Option<View> {
                 status,
                 bar: ("Kills".into(), u64::from(kills.min(need)), u64::from(need)),
                 blurb: format!("Defeat {need} {}s over the whole save.", kind.name()),
-                rows: super::bestiary::tier_rewards(e)
+                rows: super::bestiary::tier_rewards(e, u32::from(t))
                     .into_iter()
                     .map(|r| row_of(r, "skill_combat"))
                     .collect(),

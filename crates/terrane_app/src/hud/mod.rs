@@ -1940,6 +1940,7 @@ pub fn show(
                     rgb: [0xFF, 0xAA, 0x00],
                     percent: true,
                     footer: Some("Click to view!"),
+                    second: None,
                 }),
             },
             at,
@@ -3174,6 +3175,8 @@ pub struct TipBar<'a> {
     pub percent: bool,
     /// A yellow line under a second divider, such as `Click to view!` (the Collections menu only).
     pub footer: Option<&'a str>,
+    /// A second bar in the same divider, with padding between: label, amount held, amount for the end.
+    pub second: Option<(&'a str, u64, u64)>,
 }
 
 /// The game's painter for label tooltips; registered once at start (`set_label_tips`).

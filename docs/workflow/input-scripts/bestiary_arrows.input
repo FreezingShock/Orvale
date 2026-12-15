@@ -1,0 +1,54 @@
+# Bestiary: kills count per creature, the fifth zombie opens the Bestiary tier card, and the Hearthbook key answers it
+# by opening the book on the Zombie's tier page. Frostfall (Rime sword, key X, 240 damage, 4 blocks all round) kills
+# Lv. 1 zombies (60 Health) in one burst. The kills' drops fly to the bag: read the hotbar in the shots.
+# Run: XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: kills not recorded, a tier that never opens its card, the card key not reaching the Bestiary page,
+# hostile drops missing (read the shots: Rotting Flesh and Tattered Cloth lie where the zombies fell).
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 9000
+mouse move 640 360
+wait 3
+mouse down left
+mouse up left
+wait 10
+# Night, so the zombies do not burn; out on the meadow south of the plaza (seed 7).
+say /time night
+wait 5
+say /tp 10 66 90
+wait_near 40000
+wait_ms 3000
+wield orvale:rime_sword
+say /summon zombie 12 1
+wait 3
+key tap KeyX
+wait_ms 3500
+shot bestiary_1_kills
+# One burst kills all five (mana allows one Frostfall at the start): five kills is Tier I.
+
+key tap KeyM
+wait 8
+shot bestiary_3_zombie_page
+log after the card
+key tap Escape
+wait 5
+shot bestiary_4_family_page
+mouse move 600 230
+wait 3
+mouse move 611 235
+wait 8
+shot zombie_tier1_tooltip
+mouse move 611 235
+wait 3
+mouse down left
+mouse up left
+wait 8
+mouse move 470 225
+wait 3
+mouse move 475 230
+wait 8
+shot zombie_tier2_slot_tooltip
+quit
