@@ -15,5 +15,6 @@ pub mod path;
 pub mod sim;
 pub mod sites;
 pub mod stations;
+pub mod talk;
 
 pub use jobs::Job;

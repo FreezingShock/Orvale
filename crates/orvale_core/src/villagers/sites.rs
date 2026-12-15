@@ -9,10 +9,16 @@ use std::sync::Mutex;
 use terrane_core::block::BlockId;
 
 static CELLS: Mutex<Option<HashMap<[i32; 3], Job>>> = Mutex::new(None);
+/// Bed heads: the cell of the pillow end and the step (x, z) from the foot to the head.
+static BEDS: Mutex<Option<HashMap<[i32; 3], [i32; 2]>>> = Mutex::new(None);
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 
-/// Notes `cell` when `block` is a workstation; forgets it when another block stands there now.
+/// Notes `cell` when `block` is a workstation or a bed's head; forgets it when another block stands there now.
 pub fn note(block: BlockId, cell: [i32; 3]) {
+    if let Some(step) = bed_head(block) {
+        BEDS.lock().unwrap().get_or_insert_with(HashMap::new).insert(cell, step);
+        return;
+    }
     let job = crate::blocks::def(block).and_then(|d| job_for_block(d.name));
     if job.is_none() && COUNT.load(Ordering::Relaxed) == 0 {
         return;
@@ -30,6 +36,27 @@ pub fn note(block: BlockId, cell: [i32; 3]) {
     COUNT.store(map.len(), Ordering::Relaxed);
 }
 
+/// The head step of a bed head block, or None for any other block.
+fn bed_head(block: BlockId) -> Option<[i32; 2]> {
+    let (_, b) = crate::beds::bed_of(block)?;
+    b.head.then(|| b.facing.step())
+}
+
+/// The bed heads within `radius` blocks (horizontally) of `at`: cell and the step from foot to head.
+pub fn beds_near(at: [f32; 3], radius: f32) -> Vec<([i32; 3], [i32; 2])> {
+    let g = BEDS.lock().unwrap();
+    let Some(map) = g.as_ref() else {
+        return Vec::new();
+    };
+    map.iter()
+        .filter(|(c, _)| {
+            let (dx, dz) = (c[0] as f32 + 0.5 - at[0], c[2] as f32 + 0.5 - at[2]);
+            dx * dx + dz * dz <= radius * radius
+        })
+        .map(|(c, d)| (*c, *d))
+        .collect()
+}
+
 /// Whether `block` is any trade's workstation (a table built once, then one lookup).
 pub fn is_station(block: BlockId) -> bool {
     static TABLE: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
@@ -39,12 +66,12 @@ pub fn is_station(block: BlockId) -> bool {
             .map(|d| job_for_block(d.name).is_some())
             .collect()
     });
-    t.get(block as usize).copied().unwrap_or(false)
+    t.get(block as usize).copied().unwrap_or(false) || bed_head(block).is_some()
 }
 
 /// Whether any job block is known.
 pub fn any() -> bool {
-    COUNT.load(Ordering::Relaxed) > 0
+    COUNT.load(Ordering::Relaxed) > 0 || BEDS.lock().unwrap().as_ref().is_some_and(|b| !b.is_empty())
 }
 
 /// Forgets every cell in the cube of side `size` from `lo` (a chunk about to be noted again).
@@ -53,6 +80,10 @@ pub fn forget_box(lo: [i32; 3], size: i32) {
     if let Some(map) = g.as_mut() {
         map.retain(|c, _| (0..3).any(|i| c[i] < lo[i] || c[i] >= lo[i] + size));
         COUNT.store(map.len(), Ordering::Relaxed);
+    }
+    drop(g);
+    if let Some(beds) = BEDS.lock().unwrap().as_mut() {
+        beds.retain(|c, _| (0..3).any(|i| c[i] < lo[i] || c[i] >= lo[i] + size));
     }
 }
 
@@ -83,6 +114,9 @@ pub fn note_chunk(lo: [i32; 3], chunk: &terrane_core::chunk::Chunk) {
 
 /// Forgets `cell` (its block broke).
 pub fn forget(cell: [i32; 3]) {
+    if let Some(beds) = BEDS.lock().unwrap().as_mut() {
+        beds.remove(&cell);
+    }
     let mut g = CELLS.lock().unwrap();
     if let Some(map) = g.as_mut() {
         map.remove(&cell);
@@ -94,6 +128,7 @@ pub fn forget(cell: [i32; 3]) {
 pub fn clear() {
     let mut g = CELLS.lock().unwrap();
     *g = None;
+    *BEDS.lock().unwrap() = None;
     COUNT.store(0, Ordering::Relaxed);
 }
 

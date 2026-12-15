@@ -596,6 +596,10 @@ impl App {
         if self.creature_use() {
             return;
         }
+        // A figure of the crowd under the crosshair answers when spoken to.
+        if self.crowd_talk() {
+            return;
+        }
         // A sign opens its box to be written on.
         if self.use_sign() {
             return;

@@ -1248,6 +1248,7 @@ impl App {
             self.swings.draw(&mut frame, now);
         }
         self.crowd_overlay = self.creature_overlay();
+        self.villager_bubbles = self.villager_plates();
         if let Some((id, cell)) = self.sign_to_open.take() {
             self.open_sign_editor(id, cell);
         }

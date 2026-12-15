@@ -722,6 +722,7 @@ impl App {
         let game = &*self.game;
         let line = &self.buttons;
         let crowd_overlay = &self.crowd_overlay;
+        let villager_bubbles = &self.villager_bubbles;
         let sign_draws = &self.sign_draws;
         let line_t = self.started.elapsed().as_secs_f32();
         let ui_shown = self.ui_shown.linear();
@@ -901,6 +902,7 @@ impl App {
             {
                 let __t = std::time::Instant::now();
                 crate::crowd::overlay_ui(ctx, line.view_proj, &crowd_overlay.0, &crowd_overlay.1);
+                crate::crowd::bubbles_ui(ctx, line.view_proj, villager_bubbles);
                 crate::gpu_ab::record_ui("p crowd", __t.elapsed().as_secs_f32() * 1e3);
             }
             {
