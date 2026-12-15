@@ -434,7 +434,7 @@ fn plan(h: &House, i: usize, seed: u64) -> Vec<Piece> {
         for x in 1..=ex {
             r.pieces.push((x, z, h.wall, ids.log));
         }
-        if !h.smithy {
+        if !h.smithy && h.wall >= 4 {
             for x in [1, ex] {
                 let spot = (x, z, h.wall - 1);
                 if !r.pieces.iter().any(|p| (p.0, p.1, p.2) == spot) && !(x == mid && z <= 2) {
@@ -672,6 +672,73 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// The village as a walker sees it (offsets from the plaza, the ground at dy 0 solid), doors open to villagers.
+    struct Walk(u64);
+    impl terrane_core::entity::Ground for Walk {
+        fn solid(&mut self, x: i32, y: i32, z: i32) -> bool {
+            if y <= 0 {
+                return true;
+            }
+            let id = state_block(x, y, z, self.0)
+                .or_else(|| block(x, y, z, self.0).map(|b| b as BlockId));
+            let below = state_block(x, y - 1, z, self.0)
+                .or_else(|| block(x, y - 1, z, self.0).map(|b| b as BlockId))
+                .unwrap_or(0);
+            id.is_some_and(|id| crate::creatures::blocks_mobs(id, below, true))
+        }
+        fn water(&mut self, _: i32, _: i32, _: i32) -> bool {
+            false
+        }
+    }
+
+    /// A villager can walk from outside every door to the side of every bed and job block, upstairs included.
+    #[test]
+    fn villagers_can_walk_to_every_bed_and_job_block() {
+        use crate::villagers::path;
+        for seed in [7u64, 2026] {
+            let mut w = Walk(seed);
+            for (i, h) in HOUSES.iter().enumerate() {
+                let world = |lx: i32, lz: i32| {
+                    let (u, v) = turn(lx - h.w / 2, lz - h.d / 2, h.rot);
+                    (h.cx + u, h.cz + v)
+                };
+                let (sx, sz) = world(h.w / 2, -2);
+                let Some(start) = path::settle(&mut w, [sx, 1, sz]) else {
+                    continue; // a tree or prop stands there in this seed
+                };
+                let mut beds_ok = std::collections::HashSet::new();
+                let mut beds_seen = std::collections::HashSet::new();
+                for p in pieces(h, i, seed) {
+                    let wanted = crate::beds::bed_of(p.3).is_some()
+                        || crate::villagers::stations::FACING_NAMES
+                            .iter()
+                            .any(|n| crate::blocks::REGISTRY.id_of(n) == Some(p.3));
+                    if !wanted {
+                        continue;
+                    }
+                    let reach = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(ax, az)| {
+                        let (tx, tz) = world(p.0 + ax, p.1 + az);
+                        path::settle(&mut w, [tx, p.2, tz])
+                            .is_some_and(|to| path::find(&mut w, start, to, 0).is_some())
+                    });
+                    if crate::beds::bed_of(p.3).is_some() {
+                        // A bed's cells hold each other; one open side of either cell is enough.
+                        if reach {
+                            beds_ok.insert(p.2);
+                        }
+                        beds_seen.insert(p.2);
+                    } else {
+                        assert!(reach, "seed {seed} house {i}: nobody can reach {:?}", p);
+                    }
+                }
+                assert_eq!(
+                    beds_ok, beds_seen,
+                    "seed {seed} house {i}: a bed nobody can reach"
+                );
             }
         }
     }
