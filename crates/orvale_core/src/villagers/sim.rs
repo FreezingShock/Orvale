@@ -518,6 +518,13 @@ impl Villagers {
     }
 
     /// Keeps villager `id` facing the player and talking while the trade menu is open.
+    /// Capture aid: give villager `id` trade `job` at once, with no block or walk (TERRANE_TRADE_HIRE).
+    pub fn hire(&mut self, id: u32, job: Job) {
+        if let Some(v) = self.list.iter_mut().find(|v| v.id == id) {
+            v.key.job = job;
+        }
+    }
+
     pub fn hold_talk(&mut self, id: u32) {
         if let Some(v) = self.list.iter_mut().find(|v| v.id == id) {
             if let Mind::Talk { left } = &mut v.mind {
