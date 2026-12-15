@@ -1103,7 +1103,8 @@ fn worker(
                     } else {
                         continue;
                     };
-                    if turned.is_some() {
+                    if turned.is_some()
+                    {
                         dirty = true;
                         aim_moved = true;
                         let swings = orvale_core::door_edits::take_swings();

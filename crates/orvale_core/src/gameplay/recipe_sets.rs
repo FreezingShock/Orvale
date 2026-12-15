@@ -10,8 +10,7 @@
 use super::item::Cost;
 use super::recipe::{Makes, Recipe};
 use crate::blocks::{
-    self, DOORS, FENCES, FENCE_GATES, FIRST_STAIR_ID, SIGNS, SLABS, STAIR_BASES, STAIR_STATES,
-    TRAPDOORS,
+    self, DOORS, FENCES, FENCE_GATES, FIRST_STAIR_ID, SIGNS, SLABS, STAIR_BASES, STAIR_STATES, TRAPDOORS,
 };
 use crate::blocks::{BEDS, POLISH_SLABS, TERRAIN2_SLABS, TERRAIN_SLABS, WALLS};
 use crate::dyes;
