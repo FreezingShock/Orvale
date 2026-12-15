@@ -8,7 +8,7 @@ use super::Menu;
 use egui::{Color32, Context, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
 use orvale_core::patch_notes;
 use orvale_core::theme;
-use orvale_core::updates::{self, Group, Icon, Prim};
+use orvale_core::updates::{self, Group};
 use terrane_ui::reveal::{self, Cascade, RISE};
 
 /// The width of the Updates panel.
