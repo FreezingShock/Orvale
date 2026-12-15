@@ -69,6 +69,8 @@ pub enum Event {
     Step { at: [f32; 3] },
     /// A villager changed trade: a small puff of cloth-coloured dust at the middle of the spin.
     Puff { at: [f32; 3], rgb: [u8; 3] },
+    /// A villager swings the door in this cell: open on the way through, shut again once past.
+    Door { cell: Cell },
 }
 
 /// What the villagers know this frame.
@@ -147,6 +149,8 @@ pub struct Villager {
     /// The next topic when the player talks to it, and how many lines it has said (to vary them).
     topic: super::talk::Topic,
     said: u32,
+    /// Doors it opened and must shut behind it: the cell and the shape the door took when it opened.
+    opened: Vec<(Cell, usize)>,
 }
 
 /// All the village's people.
@@ -266,6 +270,7 @@ impl Villagers {
                 bed: None,
                 home_seek: 0.0,
                 shelter: None,
+                opened: Vec::new(),
                 speech: None,
                 topic: super::talk::Topic::Hello,
                 said: 0,
@@ -405,7 +410,12 @@ impl Villagers {
     pub fn aimed(&self, eye: [f32; 3], dir: [f32; 3], max: f32) -> Option<(u32, f32)> {
         self.list
             .iter()
-            .filter_map(|v| v.body.ray(eye, dir, max).map(|t| (v.id, t)))
+            .filter_map(|v| {
+                // A little wider than the body, so a villager that steps aside mid-click still hears you.
+                let b = v.body.bounds();
+                let pad = [b[0] - 0.25, b[1], b[2] - 0.25, b[3] + 0.25, b[4] + 0.2, b[5] + 0.25];
+                terrane_core::entity::ray_box(eye, dir, pad).filter(|&t| t <= max).map(|t| (v.id, t))
+            })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
@@ -879,6 +889,46 @@ fn wake(v: &mut Villager, w: &mut impl World) {
 }
 
 /// Turns the mind into a drive and moves the body.
+/// How near (blocks, flat) a door must be to open it, and how far past it before it is shut again.
+const DOOR_REACH: f32 = 1.6;
+const DOOR_PAST: f32 = 1.7;
+
+/// Opens a door that lies across the next steps of the path, and shuts the ones left behind (only if nobody changed
+/// them since). A door "lies across" the way when its slab's edge faces along the step: a swing turns it side-on.
+fn doors(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
+    let feet = v.body.feet;
+    if let Mind::Walk { path, at, .. } = &v.mind {
+        let mut prev = [feet[0].floor() as i32, feet[1].round() as i32, feet[2].floor() as i32];
+        for c in path.iter().skip(*at).take(2) {
+            let step = [c[0] - prev[0], c[2] - prev[2]];
+            if flat(cell_centre(*c), feet) < DOOR_REACH && !v.opened.iter().any(|(o, _)| o == c) {
+                if let Some(d) = w.door(c[0], c[1], c[2]) {
+                    let e = d.edge.step();
+                    if (step[0] != 0 && e[0] != 0) || (step[1] != 0 && e[1] != 0) {
+                        v.opened.push((*c, d.toggled().index()));
+                        events.push(Event::Door { cell: *c });
+                    }
+                }
+            }
+            prev = *c;
+        }
+    }
+    let ahead: Vec<Cell> = match &v.mind {
+        Mind::Walk { path, at, .. } => path.iter().skip(*at).take(3).copied().collect(),
+        _ => Vec::new(),
+    };
+    v.opened.retain(|(c, shape)| {
+        let d = flat(cell_centre(*c), feet);
+        if d < DOOR_PAST || ahead.contains(c) {
+            return d < 12.0;
+        }
+        if w.door(c[0], c[1], c[2]).map(|d| d.index()) == Some(*shape) {
+            events.push(Event::Door { cell: *c });
+        }
+        false
+    });
+}
+
 fn move_body(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
     if matches!(v.mind, Mind::Sleep) {
         // Lying still on the bed: no gravity, no collision.
@@ -929,6 +979,7 @@ fn move_body(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
         }
         _ => {}
     }
+    doors(v, w, events);
     if finished {
         let at_claim = v.claim.is_some_and(|c| flat(cell_centre(c), v.body.feet) < 2.2);
         v.mind = Mind::Idle {
@@ -1158,6 +1209,65 @@ mod tests {
         let ev = vs.update(&mut w, &s, 0.05);
         assert!(ev.iter().any(|e| matches!(e, Event::Murmur { id, line: Line::Greet, .. } if *id == vs.list[2].id)));
     }
+    /// A flat world with doors in some cells.
+    struct Doored {
+        flat: Flat,
+        doors: std::collections::HashMap<Cell, terrane_core::door::Door>,
+    }
+    impl Ground for Doored {
+        fn solid(&mut self, x: i32, y: i32, z: i32) -> bool {
+            Ground::solid(&mut self.flat, x, y, z)
+        }
+        fn water(&mut self, _: i32, _: i32, _: i32) -> bool {
+            false
+        }
+    }
+    impl World for Doored {
+        fn top(&mut self, x: i32, z: i32, from: i32) -> Option<i32> {
+            self.flat.top(x, z, from)
+        }
+        fn biome(&mut self, _: i32, _: i32) -> Biome {
+            Biome::Meadow
+        }
+        fn door(&mut self, x: i32, y: i32, z: i32) -> Option<terrane_core::door::Door> {
+            self.doors.get(&[x, y, z]).copied()
+        }
+    }
+
+    #[test]
+    fn a_door_on_the_way_is_opened_and_shut_behind() {
+        use terrane_core::door::Door;
+        use terrane_core::model::Dir;
+        // Walking +x through (2, 1, 0): the shut door's slab faces along x.
+        let shut = Door { edge: Dir::East, toward: Dir::North };
+        let mut w = Doored { flat: Flat { walls: HashSet::new() }, doors: [([2, 1, 0], shut)].into() };
+        let mut vs = Villagers::new(5);
+        vs.update(&mut w.flat, &senses([0.0, 1.0, 10.0]), 0.0);
+        let v = &mut vs.list[0];
+        let path: Vec<Cell> = (0..6).map(|x| [x, 1, 0]).collect();
+        let mut events = Vec::new();
+        let mut swings = 0;
+        for step in 0..60 {
+            let x = step as f32 * 0.1;
+            v.body.feet = [x + 0.5, 1.0, 0.5];
+            let at = path.iter().position(|c| c[0] as f32 + 0.5 > x).unwrap_or(path.len());
+            v.mind = Mind::Walk { path: path.clone(), at, stuck: 0.0 };
+            events.clear();
+            doors(v, &mut w, &mut events);
+            for e in &events {
+                if let Event::Door { cell } = e {
+                    let d = w.doors[cell];
+                    w.doors.insert(*cell, d.toggled());
+                    swings += 1;
+                }
+            }
+            if (1.0..1.8).contains(&x) {
+                assert_eq!(w.doors[&[2, 1, 0]], shut.toggled(), "open while passing at x {x}");
+            }
+        }
+        assert_eq!(swings, 2);
+        assert_eq!(w.doors[&[2, 1, 0]], shut, "shut again behind");
+    }
 }
 
 #[cfg(test)]
@@ -1187,4 +1297,5 @@ mod bench {
         let us = t.elapsed().as_secs_f64() * 1e6 / n as f64;
         println!("villagers: {} people, {us:.1} us per frame (update + shown)", vs.list.len());
     }
+
 }

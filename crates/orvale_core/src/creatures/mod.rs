@@ -547,6 +547,11 @@ pub trait World: Ground {
     fn open_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
         self.top(x, z, 255).is_none_or(|t| t < y)
     }
+    /// The door in cell (x, y, z), if one stands there: which way its slab lies. Bodies pass door cells (they are not
+    /// solid), so this is only for figures that open doors on their way. The default knows of none.
+    fn door(&mut self, _x: i32, _y: i32, _z: i32) -> Option<terrane_core::door::Door> {
+        None
+    }
     /// Whether a body standing with its feet in cell (x, y, z) is in darkness (a cave, a deep shelter), where
     /// hostiles spawn at any hour. The default knows of none.
     fn dark(&mut self, _x: i32, _y: i32, _z: i32) -> bool {

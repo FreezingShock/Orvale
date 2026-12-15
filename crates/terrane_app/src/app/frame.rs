@@ -2645,6 +2645,10 @@ impl terrane_core::entity::Ground for MobWorld<'_> {
 }
 
 impl orvale_core::creatures::World for MobWorld<'_> {
+    fn door(&mut self, x: i32, y: i32, z: i32) -> Option<terrane_core::door::Door> {
+        use terrane_core::player::Blocks;
+        orvale_core::doors::door_of(self.collision.block(x, y, z)).map(|(_, d)| d)
+    }
     fn top(&mut self, x: i32, z: i32, from: i32) -> Option<i32> {
         let highest = terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32 - 1;
         let from = from.min(highest) as f32;
@@ -4123,6 +4127,9 @@ impl App {
                     self.creature_sound(orvale_core::sound::Creature::villager_voice(kind, id), at);
                 }
                 orvale_core::villagers::sim::Event::Step { .. } => {}
+                orvale_core::villagers::sim::Event::Door { cell } => {
+                    let _ = self.to_world.send(crate::worker::Cmd::SwingDoor(cell));
+                }
             }
         }
     }
@@ -4202,6 +4209,33 @@ impl App {
             let at = v.body.feet;
             self.creature_sound(orvale_core::sound::Creature::villager_voice(3, id), at);
         }
+        true
+    }
+
+    /// For scripts: stand `dist` blocks from the nearest villager of trade `role` ("any" for all), looking at its chest.
+    pub(super) fn face_crowd(&mut self, dist: f32, role: &str) -> bool {
+        let me = self.player.body.feet;
+        let Some(v) = self
+            .villagers
+            .shown()
+            .into_iter()
+            .filter(|v| role == "any" || v.job.name().eq_ignore_ascii_case(role))
+            .min_by(|a, b| {
+                let d = |f: [f32; 3]| (f[0] - me[0]).powi(2) + (f[2] - me[2]).powi(2);
+                d(a.feet).total_cmp(&d(b.feet))
+            })
+        else {
+            return false;
+        };
+        let (dx, dz) = (me[0] - v.feet[0], me[2] - v.feet[2]);
+        let l = (dx * dx + dz * dz).sqrt().max(0.01);
+        let at = [v.feet[0] + dx / l * dist, v.feet[1], v.feet[2] + dz / l * dist];
+        self.spawn_settle = false;
+        self.player.body.feet = at;
+        self.player.body.vel = [0.0; 3];
+        self.player.yaw = (-dz).atan2(-dx);
+        self.player.pitch = (-0.6f32).atan2(dist);
+        self.player.pos = Vec3::from_array(self.player.body.eye());
         true
     }
 

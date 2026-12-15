@@ -129,6 +129,9 @@ pub(crate) enum Cmd {
         cell: [i32; 3],
         chance: f32,
     },
+    /// A figure walking through swings the door in `cell` (with its other half and double-door partner), as a use
+    /// would: the swing, its sound and the held mesh are the same.
+    SwingDoor([i32; 3]),
     /// Snow weather near the player: lay a burst of snow layers (or, in a warm spell, thaw some) in one loaded chunk
     /// within a few chunks of `eye`. `snow` is how hard it snows (0 to 1), `cold` whether the season is cold enough
     /// for snow to lie, and `local` what each biome allows to fall (the game's table). `seed` varies the dice.
@@ -1055,6 +1058,24 @@ fn worker(
                             }
                         }
                         let _ = tx.send(Msg::Used(kind, cell, slot));
+                    }
+                }
+                Cmd::SwingDoor(cell) => {
+                    if !orvale_core::doors::is_door(world.get_block(cell[0], cell[1], cell[2])) {
+                        continue;
+                    }
+                    if orvale_core::door_edits::toggle(&mut world, &mut |c| remesh(&mut sent, c), cell).is_some() {
+                        dirty = true;
+                        aim_moved = true;
+                        let swings = orvale_core::door_edits::take_swings();
+                        let at = Instant::now() + Duration::from_secs_f32(terrane_core::swing::SECS - 0.06);
+                        for c in orvale_core::door_edits::take_held() {
+                            held.retain(|(_, h)| *h != c);
+                            held.push((at, c));
+                        }
+                        if !swings.is_empty() {
+                            let _ = tx.send(Msg::Swung(swings));
+                        }
                     }
                 }
                 Cmd::Trample { cell, chance } => {

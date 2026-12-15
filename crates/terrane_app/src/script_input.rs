@@ -210,6 +210,8 @@ pub enum Act {
         yaw: f32,
         pitch: f32,
     },
+    /// Stands `dist` blocks from the nearest crowd figure whose role is `role` ("any" for every one), facing it.
+    FaceCrowd { dist: f32, role: String },
     Give {
         item: String,
         n: u32,
@@ -708,6 +710,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             at: [num(x)?, num(y)?, num(z)?],
             yaw: num(yaw)?,
             pitch: num(pitch)?,
+        })),
+        ["face_crowd", dist, role] => ops.push(Op::Act(Act::FaceCrowd {
+            dist: num(dist)?,
+            role: role.to_string(),
         })),
         ["hold"] => ops.push(Op::Act(Act::Hold)),
         ["nobody"] => ops.push(Op::Act(Act::NoBody)),
