@@ -369,7 +369,8 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
             terrane_app::hud::tip_bold(14.0),
             colour([0xFF, 0xFF, 0x55]),
         );
-        p.galley(pos2(at.x, y + BAR_GAP + DIVIDER_H + 1.0), g, Color32::WHITE);
+        let gx = at.x + (width - g.size().x) / 2.0;
+        p.galley(pos2(gx, y + BAR_GAP + DIVIDER_H + 1.0), g, Color32::WHITE);
     }
     tip_progress_height(bar)
 }
