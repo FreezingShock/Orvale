@@ -73,6 +73,10 @@ struct App {
     settings: Settings,
     /// When the last frame was drawn, for the frame cap (`Settings::effective_frame_cap`).
     last_draw: Option<std::time::Instant>,
+    /// Whether the window has focus (false also while minimized), for the unfocused frame cap.
+    focused: bool,
+    /// The last frame ran while the window was away (see `frame`), so the next one catches the world up.
+    was_away: bool,
     /// Whether the machine is on battery, read every `power::RECHECK_EVERY` (macOS; see `power.rs`).
     on_battery: bool,
     power_check: Option<std::time::Instant>,
@@ -410,6 +414,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         terrain: terrane_core::terrain::Terrain::new(plan),
         vsync: settings.vsync,
         last_draw: None,
+        focused: true,
+        was_away: false,
         on_battery,
         power_check: None,
         audio,
@@ -1220,7 +1226,9 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => self.on_scroll(delta),
+            WindowEvent::Focused(f) if f => self.focused = true,
             WindowEvent::Focused(false) => {
+                self.focused = false;
                 // A release outside the window never arrives, so the held button is let go here.
                 self.input.mouse_left = false;
                 self.input.mouse_break = None;
@@ -1286,22 +1294,38 @@ impl ApplicationHandler for App {
             // The frame cap: wait for the next slot instead of asking for a frame now.
             // A menu with no cap set still repaints uncapped and spends about 4.4 ms a frame doing nothing new
             // (PC baseline, 3dc96a08). Menus get 60 a second; the player's own cap wins when it is set.
+            let minimized = self
+                .gpu
+                .as_ref()
+                .and_then(|g| g.window.is_minimized())
+                .unwrap_or(false);
+            // Minimized with a background cap set: draw nothing at all. The window events wake the loop on return,
+            // and the next frame catches the world up (`App::catch_up`).
+            if minimized && self.settings.bg_frame_cap != 0 {
+                self.focused = false;
+                event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
+                return;
+            }
             let cap = self
                 .settings
-                .effective_frame_cap(self.saver())
+                .effective_frame_cap(self.saver(), self.hz, !self.focused || minimized)
                 .or_else(|| self.game.menu_open().then_some(MENU_FRAME_CAP));
             if let Some(fps) = cap {
+                // Precise limiter: slots advance by whole intervals (no drift from late wake-ups). The OS timer
+                // wakes late by up to a few ms, so sleep to just before the slot and spin the rest.
+                const SPIN: std::time::Duration = std::time::Duration::from_micros(1500);
                 let now = std::time::Instant::now();
                 let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(fps));
-                if let Some(due) = self
-                    .last_draw
-                    .map(|d| d + interval)
-                    .filter(|due| *due > now)
-                {
-                    event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(due));
+                let due = self.last_draw.map_or(now, |d| d + interval);
+                if due > now + SPIN {
+                    event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(due - SPIN));
                     return;
                 }
-                self.last_draw = Some(now);
+                while std::time::Instant::now() < due {
+                    std::hint::spin_loop();
+                }
+                // After a stall, restart the grid instead of drawing a burst to catch up.
+                self.last_draw = Some(if now > due + interval { now } else { due });
             }
         }
         if let Some(gpu) = &self.gpu {
