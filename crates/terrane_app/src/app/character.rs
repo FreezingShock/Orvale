@@ -158,6 +158,18 @@ impl Character {
         fx::sparks(&mut self.particles, at.to_array(), n);
     }
 
+    /// What a stroke of work at a job block throws off (`villagers::jobs::Fx`).
+    pub(crate) fn work_fx(&mut self, at: Vec3, what: orvale_core::villagers::jobs::Fx) {
+        use orvale_core::villagers::jobs::Fx;
+        let at = at.to_array();
+        match what {
+            Fx::Sparks => fx::sparks(&mut self.particles, at, 7),
+            Fx::Chips(rgb) => fx::chips(&mut self.particles, at, rgb, 6),
+            Fx::Smoke => fx::smoke(&mut self.particles, at, 4),
+            Fx::Sprout => fx::sprout(&mut self.particles, at, 5),
+        }
+    }
+
     /// Green motes over a crop that fertilizer just moved on.
     pub(super) fn sprout(&mut self, at: Vec3, n: usize) {
         fx::sprout(&mut self.particles, at.to_array(), n);

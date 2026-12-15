@@ -179,3 +179,55 @@ mod tests {
         assert_eq!(job_for_block("stone"), None);
     }
 }
+
+/// What a stroke of work at the job block throws off: the app draws it as particles and plays a hit sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fx {
+    /// Hot metal struck or ground: bright sparks.
+    Sparks,
+    /// Shavings, scraps or crumbs of this colour.
+    Chips([u8; 3]),
+    /// A curl of smoke or steam off a fire.
+    Smoke,
+    /// Green motes, a living thing helped along.
+    Sprout,
+}
+
+/// The kind of thing a stroke of work sounds like, for the hit sound (mapped to `sound::Matter` by the app).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Knock {
+    Metal,
+    Wood,
+    Stone,
+    Cloth,
+    Plant,
+    Water,
+    Glass,
+}
+
+impl Job {
+    /// One stroke of this trade's work: seconds between strokes, what it throws off, and what it sounds like.
+    /// None for the Wanderer, who has no block.
+    pub fn stroke(self) -> Option<(f32, Fx, Knock)> {
+        const PLANK: [u8; 3] = [0xC8, 0x9A, 0x62];
+        const PAPER: [u8; 3] = [0xEF, 0xE2, 0xC4];
+        Some(match self {
+            Job::Wanderer => return None,
+            Job::Grower => (2.6, Fx::Sprout, Knock::Plant),
+            Job::Angler => (3.2, Fx::Chips([0x6F, 0x9E, 0xC9]), Knock::Water),
+            Job::Smokehand => (3.0, Fx::Smoke, Knock::Wood),
+            Job::Cook => (0.9, Fx::Chips([0x8E, 0xB8, 0x4F]), Knock::Wood),
+            Job::Smelter => (2.4, Fx::Smoke, Knock::Stone),
+            Job::Armourer => (1.1, Fx::Sparks, Knock::Metal),
+            Job::Toolwright => (1.0, Fx::Sparks, Knock::Metal),
+            Job::Bladewright => (0.7, Fx::Sparks, Knock::Metal),
+            Job::Carpenter => (1.2, Fx::Chips(PLANK), Knock::Wood),
+            Job::Mason => (0.8, Fx::Chips([0x9C, 0x98, 0xA4]), Knock::Stone),
+            Job::Weaver => (1.4, Fx::Chips([0xD8, 0xCF, 0xE6]), Knock::Cloth),
+            Job::Fletcher => (1.3, Fx::Chips([0xF2, 0xF0, 0xEA]), Knock::Wood),
+            Job::Lorekeeper => (3.4, Fx::Chips(PAPER), Knock::Cloth),
+            Job::Wayfinder => (3.0, Fx::Chips(PAPER), Knock::Cloth),
+            Job::Hearthseer => (2.8, Fx::Sprout, Knock::Glass),
+        })
+    }
+}

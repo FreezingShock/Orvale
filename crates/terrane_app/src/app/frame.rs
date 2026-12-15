@@ -4127,6 +4127,23 @@ impl App {
                     self.creature_sound(orvale_core::sound::Creature::villager_voice(kind, id), at);
                 }
                 orvale_core::villagers::sim::Event::Step { .. } => {}
+                orvale_core::villagers::sim::Event::Work { at, job, .. } => {
+                    use orvale_core::sound::Matter;
+                    use orvale_core::villagers::jobs::Knock;
+                    if let Some((_, what, knock)) = job.stroke() {
+                        self.character.work_fx(Vec3::from(at), what);
+                        let m = match knock {
+                            Knock::Metal => Matter::Metal,
+                            Knock::Wood => Matter::Wood,
+                            Knock::Stone => Matter::Stone,
+                            Knock::Cloth => Matter::Cloth,
+                            Knock::Plant => Matter::Plant,
+                            Knock::Water => Matter::Water,
+                            Knock::Glass => Matter::Glass,
+                        };
+                        self.world_sound_at(orvale_core::sound::Sound::Hit(m), at);
+                    }
+                }
                 orvale_core::villagers::sim::Event::Door { cell } => {
                     let _ = self.to_world.send(crate::worker::Cmd::SwingDoor(cell));
                 }
