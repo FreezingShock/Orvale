@@ -3,7 +3,6 @@
 //! It has no graphics code. Its one dependency is `terrane_core`, for the fine-voxel types the sprite templates
 //! use, so any renderer can use its values.
 pub mod ambient_life;
-pub mod leaf_fall;
 pub mod armour_model;
 pub mod bed_edits;
 pub mod beds;
@@ -23,6 +22,7 @@ pub mod carpets;
 pub mod catalog;
 pub mod cheats;
 pub mod cherry_bush;
+pub mod leaf_fall;
 pub mod saplings;
 pub mod snow_layers;
 pub mod sugarcane;
@@ -31,8 +31,6 @@ pub mod character;
 pub mod character_fx;
 pub use orvale_shell::chat_palette;
 pub mod barrel;
-pub mod cooking;
-pub mod villagers;
 pub mod chest_model;
 pub mod combat_feel;
 pub mod combat_moves;
@@ -41,8 +39,10 @@ pub mod companion_forge;
 pub mod container_fx;
 pub mod container_lab;
 pub mod containers;
+pub mod cooking;
 pub mod furnace_face;
 pub mod ladder;
+pub mod villagers;
 pub use orvale_shell::crash_report;
 pub mod creatures;
 pub mod crop_models;
@@ -109,6 +109,7 @@ pub mod leaf_types;
 pub mod variants;
 pub use orvale_shell::version;
 pub mod village;
+pub mod village_layout;
 pub mod waypoint;
 
 /// The world border: the world ends this many blocks from spawn (the origin) on x and on z. The square is

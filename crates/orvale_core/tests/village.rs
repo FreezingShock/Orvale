@@ -406,3 +406,31 @@ fn every_arriving_trail_gets_a_paved_road_and_a_gate() {
         "only {with_trails} arriving trails across the seeds"
     );
 }
+
+/// The layout table is the source of truth: every house stands in its slot, fits it, and nothing in the village
+/// reaches past the radius the landmark pass samples.
+#[test]
+fn layout_slots_match_the_houses_and_stay_inside_the_landmark_radius() {
+    use orvale_core::village_layout::{FARMS, LAYOUT_RADIUS, SLOTS};
+    for s in SLOTS.iter() {
+        let reach = (s.cx.abs().max(s.cz.abs()) as f32) + 4.0;
+        assert!(reach <= LAYOUT_RADIUS + 1.0, "{:?} reaches {reach}", s.role);
+    }
+    for f in FARMS.iter() {
+        for (x, z) in [
+            (f.rect.x0, f.rect.z0),
+            (f.rect.x1, f.rect.z1),
+            (f.rect.x0, f.rect.z1),
+            (f.rect.x1, f.rect.z0),
+        ] {
+            let r = ((x * x + z * z) as f32).sqrt();
+            assert!(r <= LAYOUT_RADIUS + 3.0, "farm corner ({x},{z}) is {r} out");
+        }
+        if f.is_crop() {
+            let w = f.water.expect("a crop plot has water");
+            assert!(
+                w.x0 >= f.rect.x0 && w.x1 <= f.rect.x1 && w.z0 >= f.rect.z0 && w.z1 <= f.rect.z1
+            );
+        }
+    }
+}

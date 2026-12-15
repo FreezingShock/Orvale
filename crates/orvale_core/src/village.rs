@@ -11,6 +11,7 @@
 //! This is Orvale content: the spawn plaza that the engine gives its ground. The engine receives it through
 //! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
 use crate::models::lantern_id;
+use crate::village_layout::{self as layout, FarmKind, Rect, FARMS, HAY, ROADS, SLOTS, SPOKES};
 use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block as B,
@@ -58,6 +59,7 @@ impl SpawnContent for Spawn {
         // The button pad's paving and plinths are generated here too, so its layout is part of the hash.
         concat!(
             include_str!("village.rs"),
+            include_str!("village_layout.rs"),
             include_str!("buttons/layout.rs")
         )
     }
@@ -110,8 +112,8 @@ struct House {
 const HOUSES: [House; 9] = [
     // Tavern: two storeys, slate-red tile gable, warm windows. Door to the east.
     House {
-        cx: -22,
-        cz: -8,
+        cx: SLOTS[0].cx,
+        cz: SLOTS[0].cz,
         w: 9,
         steep: false,
         d: 7,
@@ -124,13 +126,13 @@ const HOUSES: [House; 9] = [
         two: true,
         smithy: false,
         tower: false,
-        rot: 1,
+        rot: SLOTS[0].rot,
         stone_path: true,
     },
     // Smithy: stone walls, open front, hearth and chimney. Door to the south.
     House {
-        cx: 8,
-        cz: -24,
+        cx: SLOTS[1].cx,
+        cz: SLOTS[1].cz,
         w: 7,
         steep: false,
         d: 6,
@@ -143,13 +145,13 @@ const HOUSES: [House; 9] = [
         two: false,
         smithy: true,
         tower: false,
-        rot: 2,
+        rot: SLOTS[1].rot,
         stone_path: true,
     },
     // Chapel: marble walls, a dark hipped roof and a bell tower with a spire. Door to the west.
     House {
-        cx: 24,
-        cz: -14,
+        cx: SLOTS[2].cx,
+        cz: SLOTS[2].cz,
         w: 6,
         steep: false,
         d: 8,
@@ -162,13 +164,13 @@ const HOUSES: [House; 9] = [
         two: false,
         smithy: false,
         tower: true,
-        rot: 3,
+        rot: SLOTS[2].rot,
         stone_path: true,
     },
     // Plaster cottage: white walls, thatch gable. Door to the north.
     House {
-        cx: 16,
-        cz: 16,
+        cx: SLOTS[3].cx,
+        cz: SLOTS[3].cz,
         w: 5,
         steep: false,
         d: 6,
@@ -181,13 +183,13 @@ const HOUSES: [House; 9] = [
         two: false,
         smithy: false,
         tower: false,
-        rot: 0,
+        rot: SLOTS[3].rot,
         stone_path: false,
     },
     // Timber cottage: plank walls, tile hip. Door to the north.
     House {
-        cx: -14,
-        cz: 20,
+        cx: SLOTS[4].cx,
+        cz: SLOTS[4].cz,
         w: 6,
         steep: false,
         d: 5,
@@ -200,13 +202,13 @@ const HOUSES: [House; 9] = [
         two: false,
         smithy: false,
         tower: false,
-        rot: 0,
+        rot: SLOTS[4].rot,
         stone_path: false,
     },
     // Small cottage: white walls, tile gable, dark windows. Door to the east.
     House {
-        cx: -30,
-        cz: 12,
+        cx: SLOTS[5].cx,
+        cz: SLOTS[5].cz,
         w: 4,
         steep: false,
         d: 5,
@@ -219,13 +221,13 @@ const HOUSES: [House; 9] = [
         two: false,
         smithy: false,
         tower: false,
-        rot: 1,
+        rot: SLOTS[5].rot,
         stone_path: false,
     },
     // Barn: tall plank walls, thatch gable, dark windows. Door to the west.
     House {
-        cx: 27,
-        cz: 14,
+        cx: SLOTS[6].cx,
+        cz: SLOTS[6].cz,
         w: 7,
         steep: false,
         d: 6,
@@ -238,13 +240,13 @@ const HOUSES: [House; 9] = [
         two: false,
         smithy: false,
         tower: false,
-        rot: 3,
+        rot: SLOTS[6].rot,
         stone_path: false,
     },
     // Farmhouse: plank walls, thatch gable, lit windows. Door to the east, toward the plaza.
     House {
-        cx: -35,
-        cz: -8,
+        cx: SLOTS[7].cx,
+        cz: SLOTS[7].cz,
         w: 5,
         steep: false,
         d: 5,
@@ -257,13 +259,13 @@ const HOUSES: [House; 9] = [
         two: false,
         smithy: false,
         tower: false,
-        rot: 1,
+        rot: SLOTS[7].rot,
         stone_path: false,
     },
     // Miller's house: birch walls, a tile hip, dark windows. Door to the west, toward the plaza.
     House {
-        cx: 34,
-        cz: -20,
+        cx: SLOTS[8].cx,
+        cz: SLOTS[8].cz,
         w: 5,
         steep: false,
         d: 5,
@@ -276,7 +278,7 @@ const HOUSES: [House; 9] = [
         two: false,
         smithy: false,
         tower: false,
-        rot: 3,
+        rot: SLOTS[8].rot,
         stone_path: false,
     },
 ];
@@ -326,145 +328,6 @@ const BUSHES: [(i32, i32); 3] = [(8, 14), (-27, -2), (30, -14)];
 const FLOWER_BEDS: [(i32, i32, i32, i32); 2] = [(5, 7, 15, 16), (-18, -16, 1, 2)];
 /// Low fences, from one end to the other, axis-aligned.
 const FENCES: [((i32, i32), (i32, i32)); 2] = [((-9, 13), (-9, 24)), ((-9, 24), (-18, 24))];
-/// Haystacks in the pasture: inclusive rectangles at dy 1, with a cap on the corner block at dy 2.
-const HAY: [(i32, i32, i32, i32); 2] = [(36, 37, -8, -7), (33, 34, -3, -2)];
-
-/// A plot of ground: an inclusive rectangle in blocks from spawn.
-#[derive(Clone, Copy)]
-struct Rect {
-    x0: i32,
-    x1: i32,
-    z0: i32,
-    z1: i32,
-}
-
-impl Rect {
-    fn has(&self, x: i32, z: i32) -> bool {
-        (self.x0..=self.x1).contains(&x) && (self.z0..=self.z1).contains(&z)
-    }
-    /// The ring one block outside the rectangle: its fence, hedge or rim.
-    fn ring(&self, x: i32, z: i32) -> bool {
-        let out = Rect {
-            x0: self.x0 - 1,
-            x1: self.x1 + 1,
-            z0: self.z0 - 1,
-            z1: self.z1 + 1,
-        };
-        out.has(x, z) && !self.has(x, z)
-    }
-}
-
-/// What a field grows or holds.
-#[derive(Clone, Copy, PartialEq)]
-enum Plot {
-    /// Tilled rows of dirt, every other row sown with wheat.
-    Furrows,
-    /// Apple trees on a grid four blocks apart.
-    Orchard,
-    /// Grass with haystacks, for animals.
-    Pasture,
-    /// Water inside a stone rim.
-    Pond,
-}
-
-/// A field: its rectangle, the one gap in its ring where a road comes in, what it holds, and whether its
-/// ring is a hedge (true) or a fence (false). A pond's ring is its stone rim.
-struct Field {
-    rect: Rect,
-    gate: (i32, i32),
-    plot: Plot,
-    hedge: bool,
-}
-
-/// The village's fields, all within 40 blocks of spawn so every level of detail draws them.
-const FIELDS: [Field; 6] = [
-    // North-west wheat field, gate on its east side.
-    Field {
-        rect: Rect {
-            x0: -28,
-            x1: -20,
-            z0: -30,
-            z1: -23,
-        },
-        gate: (-19, -26),
-        plot: Plot::Furrows,
-        hedge: false,
-    },
-    // North-east orchard, gate on its west side.
-    Field {
-        rect: Rect {
-            x0: 14,
-            x1: 26,
-            z0: -32,
-            z1: -25,
-        },
-        gate: (13, -29),
-        plot: Plot::Orchard,
-        hedge: false,
-    },
-    // South-east wheat field, ringed with a hedge, gate on its west side.
-    Field {
-        rect: Rect {
-            x0: 20,
-            x1: 30,
-            z0: 20,
-            z1: 27,
-        },
-        gate: (19, 24),
-        plot: Plot::Furrows,
-        hedge: true,
-    },
-    // South-west wheat field, gate on its east side.
-    Field {
-        rect: Rect {
-            x0: -30,
-            x1: -22,
-            z0: 20,
-            z1: 28,
-        },
-        gate: (-21, 24),
-        plot: Plot::Furrows,
-        hedge: false,
-    },
-    // East pasture, gate on its west side.
-    Field {
-        rect: Rect {
-            x0: 31,
-            x1: 39,
-            z0: -9,
-            z1: -2,
-        },
-        gate: (30, -5),
-        plot: Plot::Pasture,
-        hedge: false,
-    },
-    // Pond north of the smithy, gate on its south side.
-    Field {
-        rect: Rect {
-            x0: -2,
-            x1: 2,
-            z0: -39,
-            z1: -36,
-        },
-        gate: (0, -35),
-        plot: Plot::Pond,
-        hedge: false,
-    },
-];
-
-/// Roads from the disc's edge out to a field gate. Each is a polyline, narrowing as it runs out. The flag says
-/// whether the road is cobbled near the disc (true) or dirt all the way (false).
-const ROADS: [(&[(f32, f32)], bool); 6] = [
-    (&[(-10.0, -10.0), (-15.0, -18.0), (-18.0, -26.0)], true),
-    (&[(10.0, -10.0), (12.0, -20.0), (12.0, -29.0)], true),
-    (&[(10.0, 10.0), (14.0, 20.0), (18.0, 24.0)], true),
-    (
-        &[(-10.0, 10.0), (-15.0, 15.0), (-20.0, 20.0), (-20.0, 24.0)],
-        false,
-    ),
-    (&[(13.0, -2.0), (22.0, -5.0), (29.0, -5.0)], false),
-    (&[(0.0, -13.0), (0.0, -22.0), (0.0, -34.0)], true),
-];
 
 // ---- Where the world's trails arrive ----
 // The plan tells the village, once per seed and before any block is asked for (`SpawnContent::approaches`), at which
@@ -524,16 +387,63 @@ fn gate_post(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if !(1..=4).contains(&dy) || !(36.0 * 36.0..43.0 * 43.0).contains(&r2) {
         return None;
     }
-    for &a in approaches(seed).iter() {
+    let mut hit = None;
+    for_exits(seed, |a| {
         let (c, s) = (a.cos(), a.sin());
         for side in [-2.6f32, 2.6] {
             let (px, pz) = (GATE_R * c - side * s, GATE_R * s + side * c);
             if (px.round() as i32, pz.round() as i32) == (dx, dz) {
-                return Some(if dy == 4 { B::Lantern } else { B::Trunk });
+                hit = Some(if dy == 4 { B::Lantern } else { B::Trunk });
             }
         }
+    });
+    hit
+}
+
+/// Calls `f` with the bearing of every way out of the village: the four marked exits (`FIXED_EXITS`) that always
+/// exist, minus any a world trail arrives beside, plus each arriving trail's own bearing.
+fn for_exits(seed: u64, mut f: impl FnMut(f32)) {
+    let trails = approaches(seed);
+    for &fixed in layout::FIXED_EXITS.iter() {
+        let near = |a: f32| {
+            let d = (a - fixed).rem_euclid(std::f32::consts::TAU);
+            d.min(std::f32::consts::TAU - d) < layout::EXIT_MERGE
+        };
+        if !trails.iter().any(|&a| near(a)) {
+            f(fixed);
+        }
     }
-    None
+    for &a in trails.iter() {
+        f(a);
+    }
+}
+
+/// Waymarks beside each exit road: a three-high cairn of cobble and stone with a lantern on top, so the way out is
+/// lit and marked from the ring to the gate. Same cairn language as the plaza's.
+fn waymark(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+    if !(1..=4).contains(&dy) {
+        return None;
+    }
+    let r2 = (dx * dx + dz * dz) as f32;
+    if !(23.0 * 23.0..40.0 * 40.0).contains(&r2) {
+        return None;
+    }
+    let mut hit = None;
+    for_exits(seed, |a| {
+        let (c, s) = (a.cos(), a.sin());
+        for &(r, side) in layout::WAYMARKS.iter() {
+            let (px, pz) = (r * c - side * s, r * s + side * c);
+            if (px.round() as i32, pz.round() as i32) == (dx, dz) {
+                hit = Some(match dy {
+                    1 => B::Cobble,
+                    2 => B::Stone,
+                    3 => B::Cobble,
+                    _ => B::Lantern,
+                });
+            }
+        }
+    });
+    hit
 }
 
 /// How far south the avenue's mouth reaches past the pad's last row.
@@ -542,12 +452,6 @@ const PAD_MOUTH_Z: i32 = 7;
 /// The ring road: its radius from the cairn (outside the disc, in front of every door) and its half width.
 const RING_R: f32 = 21.5;
 const RING_HALF: f32 = 1.2;
-/// Short cobbled spokes from the plaza's edge to the ring, where no house path or field road already does it.
-const SPOKES: [(&[(f32, f32)], bool); 2] = [
-    (&[(-13.0, 0.0), (-21.5, 0.0)], true),
-    (&[(0.0, 13.0), (0.0, 21.5)], true),
-];
-
 /// The block that tops the spawn plaza's flat ground at a column, or None where the plaza leaves it alone.
 /// `dx` and `dz` are offsets from spawn. The landmark pass and the column top both use this, so the paving
 /// shows at every level of detail: the coarse levels never sample the ground layer (`dy` 0) on their own.
@@ -671,6 +575,9 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         return None;
     }
     if let Some(b) = cairn(dx, dy, dz, seed) {
+        return Some(b);
+    }
+    if let Some(b) = waymark(dx, dy, dz, seed) {
         return Some(b);
     }
     if let Some(b) = gate_post(dx, dy, dz, seed) {
@@ -1085,8 +992,8 @@ fn market_state(dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
 /// Blocks above the ground in and round the fields: fences and hedges on each ring, crop rows, orchard trees
 /// and haystacks. The ground itself (tilled dirt, the pond and its rim) is in `field_ground`.
 fn field(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    for f in FIELDS.iter() {
-        if f.plot == Plot::Pond {
+    for f in FARMS.iter() {
+        if f.kind == FarmKind::Pond {
             continue;
         }
         if f.rect.ring(dx, dz) && dy >= 1 && (dx, dz) != f.gate {
@@ -1100,12 +1007,12 @@ fn field(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
             return fence_block(f.rect, dx, dy, dz);
         }
         if f.rect.has(dx, dz) && dy >= 1 {
-            match f.plot {
+            match f.kind {
                 // Furrows are bare tilled ground for now. Wheat is a crop the player plants on tilled ground (a
                 // later feature), never a block the village lays down (Nathan, 7 Dec 2026).
-                Plot::Furrows => {}
-                Plot::Orchard => return orchard(f.rect, dx, dy, dz, seed),
-                Plot::Pasture => {
+                FarmKind::Wheat | FarmKind::Barley => {}
+                FarmKind::Orchard => return orchard(f.rect, dx, dy, dz, seed),
+                FarmKind::Pasture => {
                     for &(x0, x1, z0, z1) in HAY.iter() {
                         if (x0..=x1).contains(&dx) && (z0..=z1).contains(&dz) {
                             if dy == 1 {
@@ -1117,7 +1024,7 @@ fn field(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
                         }
                     }
                 }
-                Plot::Pond => {}
+                FarmKind::Pond => {}
             }
         }
     }
@@ -1169,15 +1076,22 @@ fn orchard(r: Rect, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
 /// The ground in and round the fields: tilled dirt in the wheat fields, water in the pond, its stone rim.
 /// None where the field leaves the ground to the roads and the grass, including each field's gate.
 fn field_ground(dx: i32, dz: i32) -> Option<B> {
-    for f in FIELDS.iter() {
+    for f in FARMS.iter() {
         if f.rect.has(dx, dz) {
-            return match f.plot {
-                Plot::Furrows => Some(B::Dirt),
-                Plot::Pond => Some(B::Water),
-                Plot::Orchard | Plot::Pasture => None,
+            return match f.kind {
+                FarmKind::Wheat | FarmKind::Barley => {
+                    // The water channel across the plot hydrates every row beside it.
+                    if f.water.is_some_and(|w| w.has(dx, dz)) {
+                        Some(B::Water)
+                    } else {
+                        Some(B::Dirt)
+                    }
+                }
+                FarmKind::Pond => Some(B::Water),
+                FarmKind::Orchard | FarmKind::Pasture => None,
             };
         }
-        if f.rect.ring(dx, dz) && f.plot == Plot::Pond && (dx, dz) != f.gate {
+        if f.rect.ring(dx, dz) && f.kind == FarmKind::Pond && (dx, dz) != f.gate {
             return Some(B::Stone);
         }
     }
@@ -1682,7 +1596,7 @@ fn path_edge(dx: i32, dz: i32, seed: u64) -> Option<(f32, bool)> {
         consider(e, s);
     }
     // The roads to the gates, one along each bearing a world trail arrives by.
-    for &a in approaches(seed).iter() {
+    for_exits(seed, |a| {
         let (c, s) = (a.cos(), a.sin());
         let pts = [
             (RING_R * c, RING_R * s),
@@ -1692,7 +1606,7 @@ fn path_edge(dx: i32, dz: i32, seed: u64) -> Option<(f32, bool)> {
         // Straight, not wobbled: the gate's posts stand square to it.
         let (e, stone) = polyline_edge(x, z, &pts, true);
         consider(e, stone);
-    }
+    });
     best
 }
 
