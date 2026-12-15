@@ -40,7 +40,7 @@ pub const MAX_FLAKES: usize = 32;
 pub const CHANCE: f32 = 0.12;
 /// Leaf neighbours (of 26) a cell needs to count as a dense cluster rather than the rim of a crown. A flake from
 /// inside a crown falls out through its underside, so the rim is not needed.
-pub const DENSE: u32 = 14;
+pub const DENSE: u32 = 10;
 /// The ring a candidate is picked in, in blocks from the eye: nearest and furthest. Drops land 3 to 8 blocks out, in
 /// front of the player (within about 35 degrees either side of the view), so they are seen and not only behind.
 const NEAR: f32 = 3.0;
@@ -51,12 +51,14 @@ const VIEW: f32 = 0.6;
 // The flake masks. Each character is one pixel: '.' empty, 'p' petal, 'c' centre (cherry); 'm' leaf, 's' stem (maple);
 // 'l' leaf (plain). Rows top to bottom.
 const MASK_CHERRY: [&str; 4] = [".pp.", "pccp", "pccp", ".pp."];
-const MASK_MAPLE: [&str; 5] = ["..m..", ".mmm.", "mmmmm", ".mmm.", "..s.."];
+const MASK_MAPLE: [&str; 7] = [
+    "...m...", "..mmm..", "mmmmmmm", ".mmmmm.", "mmmmmmm", "..mmm..", "...s...",
+];
 const MASK_LEAF: [&str; 4] = [".ll.", "llll", "llll", ".ll."];
 
 /// Pixel size in blocks: a flake reads at about a third to a half block near the camera.
 const PX_CHERRY: f32 = 0.18;
-const PX_MAPLE: f32 = 0.16;
+const PX_MAPLE: f32 = 0.11;
 const PX_LEAF: f32 = 0.18;
 
 /// The species of a tree's canopy block, or `None` when the block is not canopy. Leaf litter, carpets and moss are
@@ -92,7 +94,8 @@ pub fn sample(
         let r = |k: u32| hash(tick, i, k);
         let a = yaw + (r(1) * 2.0 - 1.0) * VIEW;
         let d = NEAR + (FAR - NEAR) * r(2);
-        let y = eye[1] + (r(3) - 0.6) * 8.0;
+        // Search from 4 below the eye up to 12 above it: a crown's underside is usually overhead.
+        let y = eye[1] - 4.0 + r(3) * 16.0;
         let x = (eye[0] + a.cos() * d).floor() as i32;
         let z = (eye[2] + a.sin() * d).floor() as i32;
         let y = y.floor() as i32;
@@ -197,7 +200,8 @@ impl Flake {
             Species::Leaf => (&MASK_LEAF, PX_LEAF),
         };
         let a = self.phase + self.spin * self.age;
-        let t = 0.9 * (self.age * 1.9 + self.phase).sin();
+        // The tilt stays between about 0.05 and 0.85 radians, so a plate is never seen fully edge-on.
+        let t = 0.45 + 0.4 * (self.age * 1.9 + self.phase).sin();
         let right = [a.cos(), 0.0, -a.sin()];
         let up = [a.sin() * t.sin(), t.cos(), a.cos() * t.sin()];
         // Fully opaque to the end: the last half second it shrinks to nothing rather than fading through see-through.
@@ -309,7 +313,7 @@ mod tests {
 
     #[test]
     fn each_species_has_its_silhouette() {
-        // Pixel counts are the masks' filled cells: the blossom 12, the maple leaf and stem 13, the plain leaf 12.
+        // Pixel counts are the masks' filled cells: the blossom 12, the lobed maple leaf and stem 27, the plain leaf 12.
         let count = |s: Species| {
             let f = Flake::from_drop(&drop_of(s), 1);
             let mut px = Vec::new();
@@ -317,7 +321,7 @@ mod tests {
             px.len()
         };
         assert_eq!(count(Species::Cherry), 12);
-        assert_eq!(count(Species::Maple), 13);
+        assert_eq!(count(Species::Maple), 27);
         assert_eq!(count(Species::Leaf), 12);
     }
 
