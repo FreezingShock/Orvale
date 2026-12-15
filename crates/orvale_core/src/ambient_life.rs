@@ -83,13 +83,9 @@ pub enum Kind {
     Bird,
 }
 
-const KINDS: [Kind; 5] = [
-    Kind::Firefly,
-    Kind::Leaf,
-    Kind::Mote,
-    Kind::Butterfly,
-    Kind::Bird,
-];
+/// What spawns. Birds and the leaves that dropped from the sky are gone (Nate, 15 Dec): falling leaves now come from
+/// real canopy blocks (`leaf_fall`). The `Leaf` and `Bird` code below stays unreachable until it is deleted.
+const KINDS: [Kind; 3] = [Kind::Firefly, Kind::Mote, Kind::Butterfly];
 
 /// Most of each kind alive at once.
 pub const fn cap(k: Kind) -> usize {
@@ -1030,30 +1026,21 @@ mod tests {
     }
 
     #[test]
-    fn leaves_fall_to_the_ground_and_autumn_leaves_are_orange() {
+    fn no_birds_or_sky_leaves_spawn() {
         let mut g = flat(Biome::Forest);
         let mut l = Life::new();
-        run(&mut l, &scene(13.0, 2), 10.0, &mut g);
-        assert!(l.count(Kind::Leaf) > 5);
-        for c in l.list.iter().filter(|c| c.kind == Kind::Leaf) {
-            assert!(c.pos[1] >= 60.0, "below ground {}", c.pos[1]);
-            assert!(c.rgb[0] > c.rgb[1], "autumn leaf {:?}", c.rgb);
-        }
-        // A spring leaf wears the grass colour.
-        let mut l = Life::new();
-        run(&mut l, &scene(13.0, 0), 10.0, &mut g);
-        assert!(l
-            .list
-            .iter()
-            .any(|c| c.kind == Kind::Leaf && c.rgb[1] > c.rgb[0]));
+        run(&mut l, &scene(13.0, 2), 20.0, &mut g);
+        assert_eq!(l.count(Kind::Leaf), 0);
+        assert_eq!(l.count(Kind::Bird), 0);
+        assert!(l.count(Kind::Butterfly) > 0);
     }
 
     #[test]
-    fn a_runner_scatters_birds_and_butterflies() {
+    fn a_runner_scatters_butterflies() {
         let mut g = flat(Biome::Meadow);
         let mut l = Life::new();
         run(&mut l, &scene(12.0, 1), 20.0, &mut g);
-        assert!(l.count(Kind::Bird) > 0 && l.count(Kind::Butterfly) > 0);
+        assert!(l.count(Kind::Butterfly) > 0);
         // Run in place: speed above the running mark, everything within the scare radius flees.
         let mut s = scene(12.0, 1);
         s.speed = 6.0;
@@ -1061,7 +1048,7 @@ mod tests {
         let near = l
             .list
             .iter()
-            .filter(|c| matches!(c.kind, Kind::Bird | Kind::Butterfly) && c.mood != Mood::Glide)
+            .filter(|c| c.kind == Kind::Butterfly && c.mood != Mood::Glide)
             .filter(|c| (c.pos[0].powi(2) + c.pos[2].powi(2)).sqrt() < SCARE_RUN)
             .count();
         l.update(&s, &mut g);
@@ -1087,27 +1074,10 @@ mod tests {
         let s = scene(12.0, 1);
         assert!(l.jumped(s.eye), "first look is a jump");
         l.prewarm(&s, 14.0, &mut g);
-        assert!(l.count(Kind::Butterfly) >= 5 && l.count(Kind::Bird) >= 4);
+        assert!(l.count(Kind::Butterfly) >= 5);
         assert!(!l.jumped(s.eye));
         assert!(l.jumped([200.0, 62.0, 0.0]));
         assert!(l.is_empty());
-    }
-
-    #[test]
-    fn some_birds_glide_overhead_and_stay_up() {
-        let mut g = flat(Biome::Meadow);
-        let mut l = Life::new();
-        run(&mut l, &scene(12.0, 1), 25.0, &mut g);
-        let gliders: Vec<_> = l.list.iter().filter(|c| c.mood == Mood::Glide).collect();
-        assert!(
-            !gliders.is_empty(),
-            "no glider among {} birds",
-            l.count(Kind::Bird)
-        );
-        assert!(
-            gliders.iter().all(|c| c.pos[1] > 62.5),
-            "a glider came down"
-        );
     }
 
     #[test]
