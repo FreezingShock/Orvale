@@ -1,0 +1,33 @@
+# Villager trading: right-click an employed villager, the catalogue opens in the Pack, an offer is picked and the
+# detail panel slides in, then the trade runs. Run like villagers_motion.input.
+wait_ms 30000
+mouse move 640 470
+wait 3
+click left 640 470
+wait_ms 4000
+mouse move 640 470
+wait 3
+click left 640 470
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 500
+key tap KeyR
+wait_ms 1500
+say /time noon
+give orvale:hearth_mark 40
+give orvale:wheat 30
+wait 40
+key tap F1
+wait 5
+face_crowd 2.2 job
+wait 1
+click right 640 360
+wait 6
+shot trade_catalogue
+click left 420 300
+wait 2
+shot trade_slide
+wait 6
+shot trade_detail

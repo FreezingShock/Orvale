@@ -938,3 +938,63 @@ mod tests {
         }
     }
 }
+
+/// A villager's head and shoulders seen from the front, as a small pixel picture for menus (the trade window's
+/// portrait). Each pixel is the front-most cell of the rig at that spot, a touch darker the deeper it sits, so the
+/// hat brim, nose and beard read. Rows run top to bottom, columns left to right as the viewer sees them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Portrait {
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<Option<Rgb>>,
+}
+
+/// How many cell rows from the top of the figure the portrait shows.
+const PORTRAIT_ROWS: i32 = 13;
+
+pub fn portrait(key: VillagerKey) -> Portrait {
+    let r = rig(key);
+    let cells: Vec<([i32; 3], Rgb)> = r
+        .parts
+        .iter()
+        .flat_map(|p| p.cells.iter().map(|c| ([c.p[0] as i32, c.p[1] as i32, c.p[2] as i32], c.rgb)))
+        .collect();
+    let top = cells.iter().map(|c| c.0[1]).max().unwrap_or(0);
+    let low = top - PORTRAIT_ROWS + 1;
+    let near: Vec<&([i32; 3], Rgb)> = cells.iter().filter(|c| c.0[1] >= low).collect();
+    let (x0, x1) = near.iter().fold((i32::MAX, i32::MIN), |(a, b), c| (a.min(c.0[0]), b.max(c.0[0])));
+    let w = (x1 - x0 + 1).max(1) as usize;
+    let h = PORTRAIT_ROWS as usize;
+    let mut best: Vec<Option<(i32, Rgb)>> = vec![None; w * h];
+    for c in near {
+        // The viewer faces the figure: the figure's left (+x) is on the viewer's right.
+        let col = (c.0[0] - x0) as usize;
+        let row = (top - c.0[1]) as usize;
+        let slot = &mut best[row * w + col];
+        if slot.is_none_or(|(z, _)| c.0[2] > z) {
+            *slot = Some((c.0[2], c.1));
+        }
+    }
+    let front = best.iter().flatten().map(|b| b.0).max().unwrap_or(0);
+    let px = best
+        .into_iter()
+        .map(|b| b.map(|(z, rgb)| if front - z >= 2 { dusk(rgb, 1) } else { rgb }))
+        .collect();
+    Portrait { w, h, px }
+}
+
+#[cfg(test)]
+mod portrait_tests {
+    use super::*;
+
+    #[test]
+    fn a_portrait_is_mostly_filled_and_differs_by_trade() {
+        let a = portrait(VillagerKey { job: Job::Toolwright, face: 0 });
+        let b = portrait(VillagerKey { job: Job::Grower, face: 0 });
+        let filled = a.px.iter().flatten().count();
+        assert!(filled * 2 > a.px.len(), "{filled} of {}", a.px.len());
+        assert_ne!(a, b, "the hat and collar change with the trade");
+        let c = portrait(VillagerKey { job: Job::Toolwright, face: 3 });
+        assert_ne!(a, c, "the face changes with the face");
+    }
+}

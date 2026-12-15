@@ -742,6 +742,7 @@ fn material_look(key: &str) -> Option<Look> {
             let base = crate::dyes::rgb(i);
             small(dye_container(DYE_CONTAINER, base), base)
         }
+        "orvale:hearth_mark" => small(forge::coin(), GOLD),
         "orvale:iron_ingot" => ingot_look(3),
         "orvale:gold_ingot" => small(forge::ingot(&forge::GOLD), GOLD),
         "orvale:sunbrass_ingot" => ingot_look(4),

@@ -16,5 +16,6 @@ pub mod sim;
 pub mod sites;
 pub mod stations;
 pub mod talk;
+pub mod trade;
 
 pub use jobs::Job;
