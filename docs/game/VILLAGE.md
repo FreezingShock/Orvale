@@ -123,3 +123,16 @@ the ring road out along each bearing to 50 blocks, with a gate of two timber pos
 The road is straight (not wobbled) so the posts stand square to it. Test: `every_arriving_trail_gets_a_paved_road_and_a_gate`.
 Pictures: `/mnt/project-files/village-overhaul/gate/`. Limit: the road leaves the ring on the bearing measured at 34 blocks, and a trail's last stretch can
 bend away, so the road and the trail can meet at a slight angle.
+
+## Layout table (village overhaul, 15 Dec 2026)
+
+Every position now lives in `crates/orvale_core/src/village_layout.rs`: `SLOTS` (nine building lots with role, centre, largest footprint,
+door turn), `FARMS` (crop plots, orchard, pasture, pond; each with its gate, ring kind and, for crop plots, a `water` channel), `ROADS`, `SPOKES`,
+`FIXED_EXITS` and `WAYMARKS`. `village::HOUSES` reads its centres and turns from `SLOTS`. Other village code builds into these lots and never moves them.
+
+- Farmland: four crop plots (north-west and south-east wheat, south-west and south barley), each tilled dirt with a one-row water channel
+  across it. The crop plot kind (`FarmKind::Wheat/Barley`) tells the farm code what to plant. The orchard, pasture and pond stay.
+- Four marked exits (west, east, south, north-north-west) always run out of the village on every seed, each with a gate and three waymark cairns
+  (cobble, stone, cobble, lantern) so the way out is lit. A world trail arriving within 0.3 rad takes the fixed exit's place; other trails add their own.
+- Test: `layout_slots_match_the_houses_and_stay_inside_the_landmark_radius`. Picture: `/mnt/project-files/village-overhaul/layout_top_seed7.png`.
+- Not seen in the game or on a GPU; checked with `villagesheet` and the core tests only.
