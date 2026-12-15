@@ -483,16 +483,18 @@ fn vox(out: &mut Vec<Voxel>, x: i32, y: i32, z: i32, rgb: Rgb) {
     }
 }
 
-/// The post: four voxels square, the full height of the cell, with a wider cap. Grain runs up its sides, and the
-/// foot is in the seam colour so it reads as standing on the ground.
+/// The post: four voxels square, the full height of the cell, with a thin cap. Grain runs up its sides, the foot is in
+/// the seam colour so it reads as standing on the ground, and a dark band under each rail's height ties the rails to
+/// it. The cap is one voxel thick (a lid one voxel wider than the post, a lighter top inside it), so the top stays slim.
 fn post(pal: [Rgb; 3]) -> Vec<Voxel> {
     let [base, grain, seam] = pal;
     let mut v = Vec::new();
-    for y in 0..G {
+    for y in 0..G - 1 {
         for x in 6..=9 {
             for z in 6..=9 {
                 let edge = x == 6 || x == 9 || z == 6 || z == 9;
-                let c = if y == 0 {
+                let band = y == RAIL_ROWS[0][0] - 1 || y == RAIL_ROWS[1][0] - 1;
+                let c = if y == 0 || band {
                     seam
                 } else if edge && (x + z + y / 3) % 2 == 0 {
                     grain
@@ -503,24 +505,17 @@ fn post(pal: [Rgb; 3]) -> Vec<Voxel> {
             }
         }
     }
-    // The cap: one voxel wider all round, a lighter top.
+    // The cap: one voxel thick, one voxel wider all round.
     for x in 5..=10 {
         for z in 5..=10 {
             let ring = x == 5 || x == 10 || z == 5 || z == 10;
             vox(
                 &mut v,
                 x,
-                G - 2,
-                z,
-                if ring { mix(base, seam, 0.35) } else { base },
-            );
-            vox(
-                &mut v,
-                x,
                 G - 1,
                 z,
                 if ring {
-                    base
+                    mix(base, seam, 0.3)
                 } else {
                     mix(base, [255, 236, 200], 0.28)
                 },
@@ -530,18 +525,21 @@ fn post(pal: [Rgb; 3]) -> Vec<Voxel> {
     v
 }
 
-/// The two heights of a rail, as the y rows each takes (two voxels thick).
-pub(crate) const RAIL_ROWS: [[i32; 2]; 2] = [[11, 12], [5, 6]];
+/// The three y rows of each rail (lower rail first), so a rail is three voxels tall and two thick.
+pub(crate) const RAIL_ROWS: [[i32; 3]; 2] = [[10, 11, 12], [4, 5, 6]];
 
-/// The colour of a rail voxel, `k` along its length from the post: seams every fourth voxel, grain between.
+/// The colour of a rail voxel, `k` along its length from the post: a shaded underside, the board, a lit top edge, and
+/// seams every fourth voxel.
 pub(crate) fn rail_colour(pal: [Rgb; 3], k: i32, row: usize) -> Rgb {
     let [base, grain, seam] = pal;
     if k % 4 == 3 {
         seam
-    } else if row == 1 {
-        grain
     } else {
-        base
+        match row {
+            0 => mix(base, seam, 0.4),
+            1 => base,
+            _ => mix(grain, [255, 236, 200], 0.2),
+        }
     }
 }
 
@@ -920,11 +918,11 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     // corner run, a spruce gate in the cobble wall and an open dark-oak gate in the polished diorite wall.
     let gate = |w: usize, s: usize| crate::fence_gates::gate_id(w, s);
     out.push((at(-6, 1, -8), gate(0, 0)));
-    out.push((at(-4, 1, -8), gate(0, 4)));
+    out.push((at(-4, 1, -8), gate(0, 2)));
     out.push((at(2, 1, -8), gate(1, 0)));
-    out.push((at(-3, 1, -6), gate(0, 2)));
+    out.push((at(-3, 1, -6), gate(0, 1)));
     out.push((at(-5, 1, 5), gate(3, 0)));
-    out.push((at(8, 1, 6), gate(2, 5)));
+    out.push((at(8, 1, 6), gate(2, 3)));
     // A stair: slab, block, slab.
     out.push((at(5, 1, 7), slab("plank", false)));
     out.push((at(6, 1, 7), id("plank")));

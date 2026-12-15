@@ -2250,12 +2250,7 @@ fn place_block_in(
     // A fence gate runs across the way the player looks, hinged at the end the aim fell nearer to. It stands in any
     // open cell like a fence, and a body in its cell walks out (soft collider).
     if let Some((wood, _)) = orvale_core::fence_gates::gate_of(block) {
-        let at = [0, 1, 2].map(|a| eye[a] + dir[a] * hit.distance);
-        let g = orvale_core::fence_gates::place_from_aim(
-            dir,
-            at[0].rem_euclid(1.0),
-            at[2].rem_euclid(1.0),
-        );
+        let g = orvale_core::fence_gates::place_from_aim(dir);
         let placed = orvale_core::fence_gates::gate_id(wood, g.index());
         if cell[1] < 1 || !may_place(world, cell, placed) {
             return None;
