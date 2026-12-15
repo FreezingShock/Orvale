@@ -233,6 +233,9 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         "model_enchanting_table" => crate::enchant_table::table().done(),
         _ if sprite.starts_with("model_barrel") => return crate::barrel::voxels(sprite),
         _ if sprite.starts_with("model_cutting_board") => return crate::cooking::voxels(sprite),
+        _ if crate::villagers::stations::SPRITES.contains(&sprite) => {
+            return crate::villagers::stations::voxels(sprite)
+        }
         _ if sprite.starts_with("model_ladder") => return crate::ladder::voxels(sprite),
         _ if sprite.starts_with("model_chest") => {
             let (_, i) = CHEST
@@ -359,6 +362,11 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                 .iter()
                 .map(|&sprite| (sprite, voxels_of(sprite).expect("board sprite"))),
         )
+        .chain(
+            crate::villagers::stations::SPRITES
+                .iter()
+                .map(|&sprite| (sprite, voxels_of(sprite).expect("job station sprite"))),
+        )
         .collect()
 }
 
@@ -399,7 +407,8 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .find(|(n, _, _)| *n == def.name)
                             .map(|&(_, _, sprite)| sprite)
                     })
-                    .or_else(|| crate::cooking::board_sprite(def.name));
+                    .or_else(|| crate::cooking::board_sprite(def.name))
+                    .or_else(|| crate::villagers::stations::sprite(def.name));
             }
         }
         t
@@ -449,6 +458,8 @@ pub fn register() {
     groups.extend(ladders.iter().map(|g| g.as_slice()));
     let boards = board_groups();
     groups.extend(boards.iter().map(|g| g.as_slice()));
+    let jobs = job_station_groups();
+    groups.extend(jobs.iter().map(|g| g.as_slice()));
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
     // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
     crate::stairs::register_shapes();
@@ -552,6 +563,34 @@ fn barrel_groups() -> Vec<Vec<StateDef>> {
         .iter()
         .map(|&(name, _)| {
             let id = blocks::REGISTRY.id_of(name).expect("barrel block");
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
+/// The villager job blocks (`villagers::stations`): each facing its own group, standing on any floor, solid to the
+/// body within its model's bounds.
+fn job_station_groups() -> Vec<Vec<StateDef>> {
+    use crate::villagers::stations::{FACING_NAMES, SPRITES, STATIONS};
+    FACING_NAMES
+        .iter()
+        .zip(SPRITES)
+        .enumerate()
+        .map(|(i, (name, sprite))| {
+            let id = blocks::REGISTRY.id_of(name).expect("job station block");
+            let base = blocks::REGISTRY
+                .id_of(STATIONS[i / 4].name)
+                .expect("job station block");
+            let b = bounds(&voxels_of(sprite).expect("job station sprite"));
             vec![StateDef {
                 id,
                 attach: Attach::Floor,

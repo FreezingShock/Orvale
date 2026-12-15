@@ -51,6 +51,9 @@ pub fn family_key(key: &str) -> String {
         return "furnace".to_string();
     }
     // A cooking station turned to face another way.
+    if let Some(base) = crate::villagers::stations::base_of(key) {
+        return base.to_string();
+    }
     if let Some(base) = crate::cooking::base_of(key) {
         return base.to_string();
     }

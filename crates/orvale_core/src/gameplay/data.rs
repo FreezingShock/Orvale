@@ -4865,6 +4865,44 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         &[("plank", 2), ("orvale:stick", 1)],
     ),
     makes("smoker", "Smoker", 1, &[("plank", 6), ("furnace", 1)]),
+    // The villager job blocks (15 Dec 2026, `villagers::stations`): a villager claims one as its workplace.
+    makes(
+        "compost_bin",
+        "Compost Bin",
+        1,
+        &[("plank", 5), ("dirt", 2)],
+    ),
+    makes(
+        "whetwheel",
+        "Whetwheel",
+        1,
+        &[("stone", 3), ("plank", 2), ("orvale:stick", 2)],
+    ),
+    makes(
+        "lectern",
+        "Lectern",
+        1,
+        &[("plank", 5), ("orvale:stick", 3)],
+    ),
+    makes("loom", "Loom", 1, &[("plank", 4), ("orvale:wool", 2)]),
+    makes(
+        "fletching_bench",
+        "Fletching Bench",
+        1,
+        &[("plank", 4), ("orvale:stick", 4)],
+    ),
+    makes(
+        "stone_saw",
+        "Stone Saw",
+        1,
+        &[("stone", 3), ("orvale:iron_ingot", 1)],
+    ),
+    makes(
+        "map_table",
+        "Map Table",
+        1,
+        &[("plank", 4), ("glass_pane", 1)],
+    ),
     makes(
         "blast_furnace",
         "Blast Furnace",

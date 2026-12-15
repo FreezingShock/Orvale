@@ -1097,7 +1097,11 @@ fn worker(
                     // canopy is), for finding the drop search's blind spots. L leaves, g grass, d dirt, W wood, # other solid,
                     // . air.
                     if falls == 1 && std::env::var("TERRANE_LEAF_FALL_GRID").is_ok() {
-                        let (ex, ey, ez) = (eye[0].floor() as i32, eye[1].floor() as i32, eye[2].floor() as i32);
+                        let (ex, ey, ez) = (
+                            eye[0].floor() as i32,
+                            eye[1].floor() as i32,
+                            eye[2].floor() as i32,
+                        );
                         for y in ((ey - 4)..=(ey + 20)).rev() {
                             let mut row = String::new();
                             for x in (ex - 10)..=(ex + 10) {
@@ -1116,7 +1120,10 @@ fn worker(
                         }
                     }
                     if std::env::var("TERRANE_LEAF_FALL_LOG").is_ok() && falls % 8 == 0 {
-                        eprintln!("leaf sample eye {:.1} {:.1} {:.1}: {:?}", eye[0], eye[1], eye[2], tally);
+                        eprintln!(
+                            "leaf sample eye {:.1} {:.1} {:.1}: {:?}",
+                            eye[0], eye[1], eye[2], tally
+                        );
                     }
                     if !drops.is_empty() && tx.send(Msg::Drops(drops)).is_err() {
                         return;
@@ -2231,7 +2238,8 @@ fn place_block_in(
     let is_furnace_item = item_name == Some("furnace");
     let is_barrel_item = item_name == Some("barrel");
     // The cooking stations (`cooking`): the south-facing item turns its front to the player.
-    let is_station_item = orvale_core::cooking::is_item(block);
+    let is_station_item =
+        orvale_core::cooking::is_item(block) || orvale_core::villagers::stations::is_item(block);
     if orvale_core::models::is_table(block)
         || orvale_core::models::is_chest(block)
         || is_furnace_item
@@ -2246,7 +2254,11 @@ fn place_block_in(
         } else if is_barrel_item {
             orvale_core::barrel::for_look(dir)
         } else if is_station_item {
-            orvale_core::cooking::for_look(block, dir)
+            if orvale_core::villagers::stations::is_item(block) {
+                orvale_core::villagers::stations::for_look(block, dir)
+            } else {
+                orvale_core::cooking::for_look(block, dir)
+            }
         } else {
             block
         };
