@@ -77,6 +77,35 @@ impl App {
         self.capture.as_ref().is_some_and(|c| c.clean)
     }
 
+    /// Runs the world's slow state forward by `secs` of time spent away: furnaces (quarter-second ticks), then the
+    /// clock and weather in half-minute steps. Creatures and drops are not simulated (they are not worth the CPU).
+    /// Bounded to six hours so a laptop asleep overnight is not a long freeze.
+    fn catch_up(&mut self, secs: f32) {
+        let secs = secs.clamp(0.0, 6.0 * 3600.0);
+        let t = Instant::now();
+        let mut left = secs;
+        // Furnaces: at most 2 minutes of ticks (a furnace finishes its stack in less).
+        let mut f = left.min(120.0);
+        while f > 0.0 {
+            let step = f.min(0.25);
+            orvale_core::containers::furnace::tick_all(&mut self.hud.containers, &mut self.furnace_carry, step);
+            f -= step;
+        }
+        self.furnace_xp();
+        let running = !self.game.menu_open();
+        while left > 0.0 {
+            let step = left.min(30.0);
+            self.sky.step(step, running);
+            let sun_y = self.sky.time.sun_dir(&self.sky.cal)[1];
+            self.weather
+                .step(step, &self.sky.cal, self.seed, self.sky.time, sun_y, running);
+            left -= step;
+        }
+        if secs > 5.0 {
+            eprintln!("caught up {secs:.0} s of away time in {:.1} ms", t.elapsed().as_secs_f32() * 1e3);
+        }
+    }
+
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         let mut lap = crate::frame_stats::Lap::start();
@@ -104,7 +133,14 @@ impl App {
         // The raw time between frames feeds the FPS counter; the pacer's step moves the camera.
         self.fps.tick((now - self.last).as_secs_f32());
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
-        let dt = self.pacer.step((now - self.last).as_secs_f32());
+        let raw_gap = (now - self.last).as_secs_f32();
+        let dt = self.pacer.step(raw_gap);
+        // Time the camera step could not cover (a window kept at 1 frame a second, or minimized) still happened in
+        // the world: furnaces, the clock and the weather catch up below, in bounded steps.
+        if self.was_away && raw_gap > crate::pacing::MAX_STEP * 1.5 {
+            self.catch_up(raw_gap - dt);
+        }
+        self.was_away = !self.focused;
         // The HUD's hide move eases with the frame time, so a hold or a repaint never skips the middle of it.
         self.ui_shown.step(dt);
         self.last = now;

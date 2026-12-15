@@ -243,9 +243,37 @@ const DEFS: &[Def] = &[
         words: "fps limit 30 60",
         tip: "Stops the game drawing faster than this. Saves power on a laptop.",
         draw: |ui, s| {
-            if let Some(i) = choice(ui, "Frame cap", &["Off", "30 FPS", "60 FPS"], s.frame_cap.min(2) as usize) {
+            // Stored order keeps the old values (0 off, 1 = 30, 2 = 60); the new caps follow.
+            if let Some(i) = choice(
+                ui,
+                "Frame cap",
+                &["Unlimited", "30", "60", "75", "90", "120", "144", "165", "240", "Match monitor"],
+                s.frame_cap.min(9) as usize,
+            ) {
                 s.frame_cap = i as u8;
             }
+        },
+    },
+    Def {
+        tab: Tab::Performance,
+        group: "Frame rate",
+        label: "Unfocused cap",
+        words: "background minimized unfocused fps limit idle",
+        tip: "Frame cap while the window is in the background (1 is the lightest). Minimized draws nothing. Furnaces, time and weather catch up when you return.",
+        draw: |ui, s| {
+            if let Some(i) = choice(ui, "Unfocused cap", &["Same", "30", "15", "5", "1"], s.bg_frame_cap.min(4) as usize) {
+                s.bg_frame_cap = i as u8;
+            }
+        },
+    },
+    Def {
+        tab: Tab::Performance,
+        group: "Frame rate",
+        label: "V-sync",
+        words: "vsync tearing sync",
+        tip: "Waits for the screen before each frame. Stops tearing, adds a little delay.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "V-sync", &mut s.vsync, None);
         },
     },
     Def {
