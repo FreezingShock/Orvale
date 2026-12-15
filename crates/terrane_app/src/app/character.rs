@@ -4189,6 +4189,10 @@ impl App {
             f.pixels(&mut cubes);
         }
         self.leaf_pool.extend(cubes);
+        // `TERRANE_LEAF_FALL_LOG=1` prints the live flake count with each look, so a run can check that flakes exist.
+        if self.fall_in == LOOK_EVERY && std::env::var("TERRANE_LEAF_FALL_LOG").is_ok() {
+            eprintln!("leaf fall: flakes {} cubes {}", self.leaf_flakes.len(), self.leaf_pool.len());
+        }
     }
 }
 
