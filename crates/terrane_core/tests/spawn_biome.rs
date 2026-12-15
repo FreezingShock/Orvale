@@ -53,7 +53,7 @@ fn spawn_biome_covers_the_plaza_and_its_surroundings() {
     }
 }
 
-/// The village stands in its biome's own country: round the plaza the climate already gives the spawn biome, so the
+/// The plaza stands in its biome's own country: round the plaza the climate already gives the spawn biome, so the
 /// stamped zone has almost nothing to paint over (no desert circle in a snow range).
 #[test]
 fn spawn_site_is_natural_ground_for_its_biome() {
@@ -74,7 +74,7 @@ fn spawn_site_is_natural_ground_for_its_biome() {
                 let above = (lm_ground as i32 - terrane_core::SEA).max(0);
                 let nat = climate_biome(seed, x, z, above);
                 total += 1;
-                // A wet meadow hosts a marsh village.
+                // A wet meadow hosts a marsh plaza.
                 if nat == c.biome
                     || (c.biome == terrane_core::terrain::Biome::Marsh
                         && nat == terrane_core::terrain::Biome::Meadow)
