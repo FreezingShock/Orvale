@@ -273,6 +273,8 @@ pub enum Fleece {
     Grey,
     Brown,
     Dusk,
+    /// A fox's coat in the maple woods: deep russet with plum stockings. Foxes only, so it is not in `ALL`.
+    Maple,
 }
 
 impl Fleece {
@@ -442,9 +444,9 @@ impl Creature {
         if self.kind.hostile() {
             return LookKey::of(self.kind);
         }
-        // A fox is red (Cream) or grey (Grey); any other fleece means red.
+        // A fox is red (Cream), grey (Grey) or maple russet (Maple); any other fleece means red.
         let fleece = match self.kind {
-            Kind::Fox if self.fleece != Fleece::Grey => Fleece::Cream,
+            Kind::Fox if !matches!(self.fleece, Fleece::Grey | Fleece::Maple) => Fleece::Cream,
             _ => self.fleece,
         };
         LookKey {
@@ -1834,12 +1836,17 @@ fn fox_share(biome: Biome) -> u32 {
         Biome::Autumn => 40,
         Biome::Highland => 20,
         Biome::Steppe => 10,
+        Biome::MapleSpruce => 40,
         _ => 0,
     }
 }
 
-/// A fox herd's coat: grey in the high and dry country, mostly red in the woods; the whole herd matches.
+/// A fox herd's coat: the maple woods get russet foxes; grey in the high and dry country, mostly red in the woods.
+/// The whole herd matches.
 fn fox_coat(slot: &spawn::Slot, biome: Biome) -> Fleece {
+    if biome == Biome::MapleSpruce {
+        return Fleece::Maple;
+    }
     let grey = match biome {
         Biome::Highland | Biome::Steppe => 70,
         _ => 25,
@@ -1865,6 +1872,7 @@ pub fn grassy(b: Biome) -> bool {
             | Biome::Steppe
             | Biome::Highland
             | Biome::PineForest
+            | Biome::MapleSpruce
     )
 }
 

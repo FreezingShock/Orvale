@@ -3119,7 +3119,7 @@ impl App {
             }
             return;
         }
-        if name == "mob_poses" || name == "mob_wild" || name == "mob_fox" {
+        if name == "mob_poses" || name == "mob_wild" || name == "mob_fox" || name == "mob_fox_maple" {
             // The motion poses side by side: a sheep at a run, a zombie and a skeleton flinching, the bow kick, and both
             // hostiles halfway through their fall. (kind, across, hurt, shot, fleeing, dying)
             // `mob_wild`: hares and deer standing, bounding, hurt and fallen, with a sheep for scale.
@@ -3143,8 +3143,20 @@ impl App {
                 (Kind::Fox, 3.6, 0.7, 0.0, false, 0.0),
                 (Kind::Fox, 5.0, 0.0, 0.0, false, 0.6),
             ];
+            // `mob_fox_maple`: the regular red fox on the left (across < -2) beside the maple-wood russet one, standing,
+            // bounding, hurt and fallen, so the two coats sit side by side at the same scale.
+            let maple: &[(Kind, f32, f32, f32, bool, f32)] = &[
+                (Kind::Fox, -4.0, 0.0, 0.0, false, 0.0),
+                (Kind::Fox, -2.6, 0.0, 0.0, true, 0.0),
+                (Kind::Fox, -1.2, 0.0, 0.0, false, 0.0),
+                (Kind::Fox, 0.2, 0.0, 0.0, true, 0.0),
+                (Kind::Fox, 1.6, 0.7, 0.0, false, 0.0),
+                (Kind::Fox, 3.0, 0.0, 0.0, false, 0.6),
+            ];
             let scene: &[(Kind, f32, f32, f32, bool, f32)] = if name == "mob_fox" {
                 foxes
+            } else if name == "mob_fox_maple" {
+                maple
             } else if name == "mob_wild" {
                 wild
             } else {
@@ -3159,8 +3171,15 @@ impl App {
             };
             for &(kind, across, hurt, shot, fleeing, dying) in scene {
                 let feet = floor_of(&self.collision, eye + fwd * 7.0 + right * across);
-                // In `mob_fox` the foxes from the middle on are the grey kind.
-                let fleece = if kind == Kind::Fox && across > 0.0 {
+                // In `mob_fox` the foxes from the middle on are the grey kind; in `mob_fox_maple` the ones from
+                // across -2 on are the maple russet kind.
+                let fleece = if kind == Kind::Fox && name == "mob_fox_maple" {
+                    if across >= -2.0 {
+                        Fleece::Maple
+                    } else {
+                        Fleece::Cream
+                    }
+                } else if kind == Kind::Fox && across > 0.0 {
                     Fleece::Grey
                 } else {
                     Fleece::Cream
