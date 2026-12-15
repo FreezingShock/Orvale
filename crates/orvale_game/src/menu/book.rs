@@ -2746,7 +2746,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         + if t.counts.is_empty() {
             0.0
         } else {
-            4.0 + 22.0 * t.counts.len() as f32
+            8.0 + 22.0 * t.counts.len() as f32
         }
         + rewards_height(&t.rewards)
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
@@ -2960,11 +2960,9 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     }
     if !t.counts.is_empty() {
         let right = full.right() - 22.0;
-        p.line_segment(
-            [Pos2::new(x0, cy), Pos2::new(right, cy)],
-            Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
-        );
-        cy += 4.0;
+        // The rule above the icon rows is the dividers' rule: faded either side of a bare `[ ]`.
+        crate::hud_tip_bar::heading_divider(&p, x0, right, cy - 13.0, "", acc, a);
+        cy += 8.0;
         for (code, name, value) in &t.counts {
             use orvale_core::chat_palette::Chat;
             let c = if *code == "E026" { Chat::Red } else { Chat::Gray }.rgb();
