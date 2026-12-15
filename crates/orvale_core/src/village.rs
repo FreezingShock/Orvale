@@ -1102,6 +1102,10 @@ fn crop_ring(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
                 fence: crate::carpentry::fence_id(wood),
                 log: wood_ids(wood).1,
                 lantern: lantern_id(Attach::Floor),
+                gate: [
+                    crate::fence_gates::gate_id(wood, 0),
+                    crate::fence_gates::gate_id(wood, 1),
+                ],
             };
             // A tree or anything else already standing in the cell keeps it.
             return ring(&farm, f.gate, dx, dy, dz, blocks)

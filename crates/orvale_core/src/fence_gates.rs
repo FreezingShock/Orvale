@@ -87,10 +87,17 @@ impl Gate {
         let (u, w) = if !self.open {
             ((0, G), (6, 10))
         } else {
-            let hu = if self.hinge_high { (G - POST_W, G) } else { (0, POST_W) };
+            let hu = if self.hinge_high {
+                (G - POST_W, G)
+            } else {
+                (0, POST_W)
+            };
             let across = if self.side_low { (0, 10) } else { (6, G) };
             // The aim covers the whole gate; the body is stopped by the hinge post and the leaf only.
-            return (map_box(self, (0, G), across, 1.0, f), map_box(self, hu, across, 1.5, f));
+            return (
+                map_box(self, (0, G), across, 1.0, f),
+                map_box(self, hu, across, 1.5, f),
+            );
         };
         (map_box(self, u, w, 1.0, f), map_box(self, u, w, 1.5, f))
     }
@@ -228,7 +235,13 @@ fn closed_parts(wood: usize) -> (Vec<Voxel>, Vec<Voxel>) {
         for (row, &y) in rows.iter().enumerate() {
             for u in LEAF.end..G - POST_W {
                 for w in 7..=8 {
-                    vox(&mut fixed, u, y, w, crate::carpentry::rail_colour(pal, u, row));
+                    vox(
+                        &mut fixed,
+                        u,
+                        y,
+                        w,
+                        crate::carpentry::rail_colour(pal, u, row),
+                    );
                 }
             }
         }
@@ -246,7 +259,13 @@ fn closed_parts(wood: usize) -> (Vec<Voxel>, Vec<Voxel>) {
         for (row, &y) in rows.iter().enumerate() {
             for u in LEAF {
                 for w in 7..=8 {
-                    vox(&mut leaf, u, y, w, crate::carpentry::rail_colour(pal, u, row));
+                    vox(
+                        &mut leaf,
+                        u,
+                        y,
+                        w,
+                        crate::carpentry::rail_colour(pal, u, row),
+                    );
                 }
             }
         }
@@ -288,8 +307,16 @@ fn turned(leaf: &[Voxel]) -> Vec<Voxel> {
 
 /// A part's local voxel (u, w) on the world grid of gate `g`.
 fn to_world(g: Gate, v: &Voxel) -> Voxel {
-    let u = if g.hinge_high { G - 1 - v.x as i32 } else { v.x as i32 };
-    let w = if g.side_low { G - 1 - v.z as i32 } else { v.z as i32 };
+    let u = if g.hinge_high {
+        G - 1 - v.x as i32
+    } else {
+        v.x as i32
+    };
+    let w = if g.side_low {
+        G - 1 - v.z as i32
+    } else {
+        v.z as i32
+    };
     let (x, z) = if g.z_axis { (w, u) } else { (u, w) };
     Voxel {
         x: x as u8,
@@ -375,7 +402,11 @@ pub fn item_voxels(wood: usize) -> Vec<Voxel> {
 
 /// The direction (x, z) from the hinge toward the leaf's free end in state `g`.
 fn leaf_dir(g: Gate) -> [i32; 2] {
-    let (along, across) = if g.z_axis { ([0, 1], [1, 0]) } else { ([1, 0], [0, 1]) };
+    let (along, across) = if g.z_axis {
+        ([0, 1], [1, 0])
+    } else {
+        ([1, 0], [0, 1])
+    };
     if g.open {
         let t = if g.side_low { -1 } else { 1 };
         [across[0] * t, across[1] * t]
@@ -426,7 +457,12 @@ pub fn swing(cell: [i32; 3], wood: usize, old: Gate, new: Gate) -> Vec<Swing> {
             .collect()
     };
     // The hinge post's middle: two voxels in from the axis' end, half way across.
-    let pu = (if old.hinge_high { G - POST_W / 2 } else { POST_W / 2 }) as f32 * u;
+    let pu = (if old.hinge_high {
+        G - POST_W / 2
+    } else {
+        POST_W / 2
+    }) as f32
+        * u;
     let pivot = if old.z_axis { [0.5, pu] } else { [pu, 0.5] };
     // A quarter turn about +y takes (x, z) to (z, -x).
     let (d, e) = (leaf_dir(old), leaf_dir(new));
@@ -512,7 +548,10 @@ mod tests {
                 // The leaf stands on its side of the cell, to the cell's edge.
                 let far = v.iter().map(across).max().unwrap();
                 let near = v.iter().map(across).min().unwrap();
-                assert_eq!(if g.side_low { near } else { far }, if g.side_low { 0 } else { 15 });
+                assert_eq!(
+                    if g.side_low { near } else { far },
+                    if g.side_low { 0 } else { 15 }
+                );
             }
         }
     }
@@ -538,8 +577,15 @@ mod tests {
                 let (rx, rz) = (mid[0] - leaf.pivot[0], mid[2] - leaf.pivot[1]);
                 let x = leaf.pivot[0] + rx * c + rz * s_;
                 let z = leaf.pivot[1] - rx * s_ + rz * c;
-                let cell = [(x * 16.0).floor() as i32, (mid[1] * 16.0).floor() as i32, (z * 16.0).floor() as i32];
-                assert!(want.contains(&cell), "state {s}->{open}: {cell:?} off the open leaf");
+                let cell = [
+                    (x * 16.0).floor() as i32,
+                    (mid[1] * 16.0).floor() as i32,
+                    (z * 16.0).floor() as i32,
+                ];
+                assert!(
+                    want.contains(&cell),
+                    "state {s}->{open}: {cell:?} off the open leaf"
+                );
             }
         }
     }
