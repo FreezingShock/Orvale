@@ -90,6 +90,49 @@ pub fn cell(p: &Plot, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     }
 }
 
+/// The blocks a plot's ring is built from: the village wood's fence, its log for the corner posts, and the lantern
+/// on each post.
+#[derive(Clone, Copy)]
+pub struct RingBlocks {
+    pub fence: BlockId,
+    pub log: BlockId,
+    pub lantern: BlockId,
+}
+
+/// The block at a cell of a plot's ring and the posts' tops: a fence all round, a two-high log post at each corner
+/// with a lantern on top. The gate's cell is left to `gate_cell`. `None` anywhere else.
+pub fn ring(
+    p: &Plot,
+    gate: (i32, i32),
+    dx: i32,
+    dy: i32,
+    dz: i32,
+    b: RingBlocks,
+) -> Option<BlockId> {
+    let on_x = dx == p.x0 - 1 || dx == p.x1 + 1;
+    let on_z = dz == p.z0 - 1 || dz == p.z1 + 1;
+    let inside_x = (p.x0 - 1..=p.x1 + 1).contains(&dx);
+    let inside_z = (p.z0 - 1..=p.z1 + 1).contains(&dz);
+    if !(inside_x && inside_z && (on_x || on_z)) || !(1..=3).contains(&dy) {
+        return None;
+    }
+    if (dx, dz) == gate {
+        return gate_cell(dy);
+    }
+    if on_x && on_z {
+        return match dy {
+            1 | 2 => Some(b.log),
+            _ => Some(b.lantern),
+        };
+    }
+    (dy == 1).then_some(b.fence)
+}
+
+/// The entrance's cell at height `dy`. Fence gates are not in the game yet, so the entrance is an open gap.
+fn gate_cell(_dy: i32) -> Option<BlockId> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

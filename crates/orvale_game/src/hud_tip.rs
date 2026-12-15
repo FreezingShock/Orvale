@@ -135,7 +135,13 @@ pub fn item_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
 
 /// An item's tooltip with `extra` lines (chat colour codes) added under its description, such as a price and what a
 /// click does.
-pub fn item_tip_with(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>, extra: &[String]) {
+pub fn item_tip_with(
+    ctx: &Context,
+    stack: &Stack,
+    pointer: Pos2,
+    profile: Option<&Profile>,
+    extra: &[String],
+) {
     let Some(mut c) = tip::content_for(stack, profile) else {
         return;
     };

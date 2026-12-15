@@ -4274,7 +4274,8 @@ impl App {
         }
         // Capture aid: headless walks are too slow to reach a claim, so TERRANE_TRADE_HIRE=1 hires the one spoken to.
         if std::env::var("TERRANE_TRADE_HIRE").as_deref() == Ok("1") {
-            self.villagers.hire(id, orvale_core::villagers::jobs::Job::Smelter);
+            self.villagers
+                .hire(id, orvale_core::villagers::jobs::Job::Smelter);
         }
         // A villager with a trade opens their catalogue in the Pack.
         if let Some(view) = self.villagers.trade_view(id, &self.profile.inventory) {
@@ -4325,7 +4326,11 @@ impl App {
             let outcome = if done > 0 { Ok(()) } else { last };
             match outcome {
                 Ok(()) => {
-                    let note = if done > 1 { format!("Traded ×{done}") } else { "Traded".to_string() };
+                    let note = if done > 1 {
+                        format!("Traded ×{done}")
+                    } else {
+                        "Traded".to_string()
+                    };
                     self.hud.trade_note = Some((note, true, 0.0));
                     self.hud.trade_flash = 0.0;
                     self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
@@ -4386,7 +4391,11 @@ impl App {
         if self.hud.pack_open {
             return Vec::new();
         }
-        let me = if staged.is_some() { self.camera_eye() } else { Vec3::from(self.player.body.feet) };
+        let me = if staged.is_some() {
+            self.camera_eye()
+        } else {
+            Vec3::from(self.player.body.feet)
+        };
         let eye = self.camera_eye();
         // A plate shows only when nothing opaque stands between the eye and the head (a quarter-block march).
         let seen = |head: Vec3| {
@@ -4394,7 +4403,11 @@ impl App {
             let n = (d.length() / 0.25).ceil().max(1.0) as i32;
             (1..n).all(|i| {
                 let q = eye + d * (i as f32 / n as f32);
-                !self.collision.occludes_at(q.x.floor() as i32, q.y.floor() as i32, q.z.floor() as i32)
+                !self.collision.occludes_at(
+                    q.x.floor() as i32,
+                    q.y.floor() as i32,
+                    q.z.floor() as i32,
+                )
             })
         };
         let near = if staged.is_some() { 12.0 } else { NEAR };

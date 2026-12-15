@@ -1056,7 +1056,11 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
             }
             if *left <= 0.0 || v.watched > 2.5 {
                 v.mind = Mind::Idle {
-                    left: if v.tend.is_some() { 0.4 } else { 2.0 + next(&mut v.rng) * 3.0 },
+                    left: if v.tend.is_some() {
+                        0.4
+                    } else {
+                        2.0 + next(&mut v.rng) * 3.0
+                    },
                     gesture: None,
                 };
                 // Along the row: the next cell east, or home to the bin when the round is done.
@@ -1065,7 +1069,10 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                     if more > 0 && v.watched <= 2.5 {
                         let next_cell = [c[0] + 1, c[2]];
                         let cells = field_cells();
-                        let rel = [next_cell[0] - s.plaza[0].floor() as i32, next_cell[1] - s.plaza[1].floor() as i32];
+                        let rel = [
+                            next_cell[0] - s.plaza[0].floor() as i32,
+                            next_cell[1] - s.plaza[1].floor() as i32,
+                        ];
                         if cells.contains(&rel) {
                             if let Some(y) = w.top(next_cell[0], next_cell[1], c[1] + 3) {
                                 let nc = [next_cell[0], y, next_cell[1]];
@@ -1728,12 +1735,19 @@ mod tests {
         for _ in 0..12000 {
             for e in vs.update(&mut w, &s, 0.05) {
                 if let Event::Reap { cell } = e {
-                    assert!(field_cells().contains(&[cell[0], cell[2]]), "reaped off the field at {cell:?}");
+                    assert!(
+                        field_cells().contains(&[cell[0], cell[2]]),
+                        "reaped off the field at {cell:?}"
+                    );
                     reaps.insert(cell);
                 }
             }
         }
-        assert!(reaps.len() >= 3, "worked only {} crop cells in 600 s", reaps.len());
+        assert!(
+            reaps.len() >= 3,
+            "worked only {} crop cells in 600 s",
+            reaps.len()
+        );
     }
 
     #[test]
