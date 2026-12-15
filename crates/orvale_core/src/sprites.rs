@@ -1963,6 +1963,7 @@ mod tests {
                 + crate::barrel::BARREL.len()
                 + crate::ladder::LADDER.len()
                 + crate::cooking::BOARD_SPRITES.len() // the cutting board's four facings
+                + crate::villagers::stations::SPRITES.len() // the villager job blocks' facings
                 // The crop models (`crop_models`) replace the seven old wheat stage sprites.
                 + crate::crop_models::all().len()
                 - 7

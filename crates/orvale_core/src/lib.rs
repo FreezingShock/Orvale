@@ -32,6 +32,7 @@ pub mod character_fx;
 pub use orvale_shell::chat_palette;
 pub mod barrel;
 pub mod cooking;
+pub mod villagers;
 pub mod chest_model;
 pub mod combat_feel;
 pub mod combat_moves;
