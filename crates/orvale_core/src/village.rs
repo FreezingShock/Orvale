@@ -1002,6 +1002,10 @@ fn field(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         if f.kind == FarmKind::Pond {
             continue;
         }
+        if f.is_crop() && f.rect.ring(dx, dz) {
+            // Crop plots are fenced with state blocks (`crop_ring`).
+            continue;
+        }
         if f.rect.ring(dx, dz) && dy >= 1 && (dx, dz) != f.gate {
             if f.hedge {
                 return if dy <= 2 {
@@ -1073,6 +1077,35 @@ fn crop_fields(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
                 },
             };
             return cell(&farm, dx, dy, dz, seed);
+        }
+    }
+    None
+}
+
+/// The fence round each crop plot, in the village's wood, with a log post and a lantern at every corner
+/// (`village_farm::ring`).
+fn crop_ring(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
+    use crate::village_farm::{ring, Plot as Farm, RingBlocks, Sowing};
+    for f in FARMS.iter().filter(|f| f.is_crop()) {
+        let r = &f.rect;
+        if (r.x0 - 1..=r.x1 + 1).contains(&dx) && (r.z0 - 1..=r.z1 + 1).contains(&dz) {
+            let wood = wood_for(terrane_core::terrain::spawn_biome(seed));
+            let farm = Farm {
+                x0: r.x0,
+                x1: r.x1,
+                z0: r.z0,
+                z1: r.z1,
+                gate_z: f.gate.1,
+                sowing: Sowing::Wheat,
+            };
+            let blocks = RingBlocks {
+                fence: crate::carpentry::fence_id(wood),
+                log: wood_ids(wood).1,
+                lantern: lantern_id(Attach::Floor),
+            };
+            // A tree or anything else already standing in the cell keeps it.
+            return ring(&farm, f.gate, dx, dy, dz, blocks)
+                .filter(|_| block(dx, dy, dz, seed).is_none());
         }
     }
     None
@@ -1419,6 +1452,11 @@ fn dir_of(x: i32, z: i32) -> Dir {
 /// is clear in `block`. Standing lanterns (the cairn, the bell tower tip, the forge) are plain `Block::Lantern`,
 /// which is the lantern's floor state.
 pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
+    if (1..=3).contains(&dy) {
+        if let Some(b) = crop_ring(dx, dy, dz, seed) {
+            return Some(b);
+        }
+    }
     if dy <= 1 {
         if let Some(b) = crop_fields(dx, dy, dz, seed) {
             return Some(b);

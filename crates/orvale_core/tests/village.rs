@@ -428,7 +428,11 @@ fn layout_slots_match_the_houses_and_stay_inside_the_landmark_radius() {
         }
         if f.is_crop() {
             // The gate row sits inside the plot with its water rows (3 north, 2 south of it) inside too.
-            assert!(f.gate.1 - 3 >= f.rect.z0 && f.gate.1 + 2 <= f.rect.z1, "gate row of {:?} plot", f.kind);
+            assert!(
+                f.gate.1 - 3 >= f.rect.z0 && f.gate.1 + 2 <= f.rect.z1,
+                "gate row of {:?} plot",
+                f.kind
+            );
         }
     }
 }

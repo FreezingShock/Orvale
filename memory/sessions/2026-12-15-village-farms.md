@@ -16,3 +16,7 @@
 - Farmers tending crops: Grower job exists but has no field work. Needs the villager thread.
 - Layout thread may move rects; `crop_fields` reads `FIELDS`, so it follows. A field deeper than 8 rows needs more channels.
 - Capture preset and PC GPU A/B for frame cost.
+
+## Round 2 (fences)
+- `village_farm::ring`: fence in the village wood all round each crop plot, a two-high log post at each corner with a lantern on top. State blocks, so full detail only (like lampposts). Cells already holding a tree keep it. The old plank/birch ring is skipped for crop plots.
+- The gate cell is an open gap until fence gates exist (`village_farm::gate_cell`). Verified: orvale_core tests pass. Not seen running.

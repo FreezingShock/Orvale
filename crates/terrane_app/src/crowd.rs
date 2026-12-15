@@ -594,7 +594,11 @@ pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
             Pos2::new(p.x - w / 2.0, name_at.y - nsize - 3.0 * k),
             Pos2::new(p.x + w / 2.0, role_at.y + 2.0 * k),
         );
-        painter.add(Shape::convex_polygon(chamfer(tag.min, tag.max, 3.0 * k), rgba(INK, a * 0.42), Stroke::NONE));
+        painter.add(Shape::convex_polygon(
+            chamfer(tag.min, tag.max, 3.0 * k),
+            rgba(INK, a * 0.42),
+            Stroke::NONE,
+        ));
         taken.push(tag);
         for (text, at, font, col) in [
             (&b.name, name_at, display_font(nsize), WHITE),
@@ -643,10 +647,15 @@ pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
         let pad = Vec2::new(8.0 * k, 5.0 * k);
         let size = full.size() + pad * 2.0;
         let bottom = name_at.y - nsize - 8.0 * k;
-        let mut card = egui::Rect::from_min_size(Pos2::new(p.x - size.x / 2.0, bottom - size.y), size);
+        let mut card =
+            egui::Rect::from_min_size(Pos2::new(p.x - size.x / 2.0, bottom - size.y), size);
         // Lift it above anything it would cover (a few passes settle a short stack).
         for _ in 0..8 {
-            let Some(hit) = taken.iter().filter(|r| r.intersects(card.expand(2.0 * k))).map(|r| r.top()).reduce(f32::min)
+            let Some(hit) = taken
+                .iter()
+                .filter(|r| r.intersects(card.expand(2.0 * k)))
+                .map(|r| r.top())
+                .reduce(f32::min)
             else {
                 break;
             };

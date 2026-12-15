@@ -1074,8 +1074,11 @@ fn worker(
                     let [x, y, z] = cell;
                     let at = [x, y + 1, z];
                     let id = world.get_block(at[0], at[1], at[2]);
-                    let ripe = orvale_core::farming::crop_of(id).is_some_and(|(_, stage)| stage >= orvale_core::crops::RIPE);
-                    if let Some(seedling) = orvale_core::farming::crop_at_stage(id, 0).filter(|_| ripe) {
+                    let ripe = orvale_core::farming::crop_of(id)
+                        .is_some_and(|(_, stage)| stage >= orvale_core::crops::RIPE);
+                    if let Some(seedling) =
+                        orvale_core::farming::crop_at_stage(id, 0).filter(|_| ripe)
+                    {
                         world.set_block(at[0], at[1], at[2], seedling);
                         remesh(&mut sent, at);
                         dirty = true;
