@@ -5,6 +5,7 @@
 ## Verified
 - `cargo test -p orvale_core` bestiary + step_tests pass.
 ## Not verified
-- orvale_game (book.rs StatStep drawing) not compiled here (no alsa); no capture. Needs CI and a GPU look: does E061 render inside the amount run, and is the amount column wide enough.
+- orvale_game builds on Linux; headless capture shows the arrow in stat rows and the XP line.
 ## Next
-- Capture a Zombie IV tooltip once built.
+- Capture: bestiary_arrows.input (Zombie Tier II tooltip, lavapipe), in /mnt/project-files/bestiary-arrows/. Arrow is glyph E061 drawn as a sprite (the text font has no glyph).
+- GPU look still wanted.

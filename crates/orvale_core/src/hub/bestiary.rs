@@ -105,7 +105,7 @@ fn step_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
             to: b2 * b::STRENGTH_PER_TIER,
         },
         SlotReward::Line(format!(
-            "&8+&3{}% &8\u{E061} &8+&3{}% &7Combat XP from {name}s",
+            "&8+&3{}% &8\u{E061} &8+&3{}% &7{name} Combat XP",
             a * b::XP_PERCENT_PER_TIER,
             b2 * b::XP_PERCENT_PER_TIER
         )),

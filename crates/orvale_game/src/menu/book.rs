@@ -2925,6 +2925,24 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     cy += 26.0;
                     continue;
                 }
+                SlotReward::Line(text) if text.contains('\u{E061}') => {
+                    // "before -> after": the arrow is a pixel glyph, drawn between two tagged runs.
+                    let (a, b) = text.split_once('\u{E061}').unwrap_or((text, ""));
+                    let size = terrane_app::menu::tooltip::LINE_SIZE;
+                    let ga = crate::hud_tip::tagged_galley(&p, a.trim_end(), size, f32::INFINITY, theme::CREAM);
+                    let wa = ga.size().x;
+                    p.galley(Pos2::new(x0 + 22.0, cy + 2.0), ga, Color32::WHITE);
+                    let ax = x0 + 22.0 + wa + 4.0;
+                    terrane_app::menu::sprite::draw_mono(
+                        &p,
+                        orvale_core::glyphs::glyph("E061"),
+                        [150, 150, 160],
+                        Pos2::new(ax, cy + 4.0),
+                        0.6,
+                    );
+                    let gb = crate::hud_tip::tagged_galley(&p, b.trim_start(), size, f32::INFINITY, theme::CREAM);
+                    p.galley(Pos2::new(ax + 8.4 + 4.0, cy + 2.0), gb, Color32::WHITE);
+                }
                 SlotReward::Line(text) => {
                     let g = crate::hud_tip::tagged_galley(
                         &p,
@@ -2975,10 +2993,22 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         col,
                         &[
                             (from.to_string(), col),
-                            (" \u{E061} ".to_string(), dark_plus),
+                            ("   ".to_string(), dark_plus),
                             (to.to_string(), col),
                         ],
                         right,
+                    );
+                    let to_w = terrane_app::menu::look::digit_runs_width(
+                        &p,
+                        &[(to.to_string(), col)],
+                        terrane_app::menu::tooltip::AMOUNT_SIZE,
+                    );
+                    terrane_app::menu::sprite::draw_mono(
+                        &p,
+                        orvale_core::glyphs::glyph("E061"),
+                        [150, 150, 160],
+                        Pos2::new((right - to_w - 15.0).round(), cy + 4.0),
+                        0.6,
                     );
                 }
                 SlotReward::Recipe(name) => {
