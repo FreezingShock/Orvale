@@ -226,7 +226,9 @@ mod tests {
         for k in KNIVES {
             assert!(is_knife(k));
             assert!(
-                crate::gameplay::data::BLOCK_RECIPES.iter().any(|r| r.key == k),
+                crate::gameplay::data::BLOCK_RECIPES
+                    .iter()
+                    .any(|r| r.key == k),
                 "{k}"
             );
         }

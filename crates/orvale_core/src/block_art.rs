@@ -759,8 +759,10 @@ pub fn stone_lab_cells() -> Vec<([i32; 3], BlockId)> {
     let mut out = Vec::new();
     let base = blocks::REGISTRY.id_of("stone").unwrap_or(0);
     let rows = STONE_LAB.len().div_ceil(STONE_LAB_ROW) as i32;
-    for x in -2..STONE_LAB_ROW as i32 * STONE_LAB_XSTEP + 2 {
-        for z in -2..rows * STONE_LAB_ZSTEP + 2 {
+    // The platform runs well past the stones on every side, and 12 blocks in front of the first row, where the
+    // capture cameras stand: a camera off the edge shows the platform's side and the landscape below it.
+    for x in -12..STONE_LAB_ROW as i32 * STONE_LAB_XSTEP + 12 {
+        for z in -14..rows * STONE_LAB_ZSTEP + 8 {
             out.push((at(x, -1, z), base));
         }
     }

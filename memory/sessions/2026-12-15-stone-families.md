@@ -24,3 +24,6 @@
 - Generate basalt, deepslate, tuff and red sand in the world (underground parked, no mesa biome).
 - Bench sprite table size and chunk mesh time before and after on the PC.
 - Wall collision to match the new arm width; Nate's open note on gravel bricks and sandstone tops.
+
+## Follow-up (15 Dec, PC capture of stone_lab on main 0125bf96)
+- Row 0 showed a strip of landscape and a dark band: the camera stood off the platform edge (z -6, platform began at -2). Not a hole. The lab platform now starts 14 blocks in front of the first row and runs 12 past the stones at the sides. Verified with a headless `stone_lab` capture; not re-run on the PC.

@@ -90,8 +90,14 @@ pub fn paint_step_row(
 ) {
     let size = AMOUNT_SIZE;
     // The room between the numbers is blank spaces (an invisible run), measured in the number face.
-    let space = digit_runs_width(p, &[(" ".to_string(), Color32::WHITE), ("0".to_string(), Color32::WHITE)], size)
-        - digit_runs_width(p, &[("0".to_string(), Color32::WHITE)], size);
+    let space = digit_runs_width(
+        p,
+        &[
+            (" ".to_string(), Color32::WHITE),
+            ("0".to_string(), Color32::WHITE),
+        ],
+        size,
+    ) - digit_runs_width(p, &[("0".to_string(), Color32::WHITE)], size);
     let space = space.max(1.0);
     let slots = ((ARROW + 6.0) / space).ceil().max(1.0);
     let gap = slots * space;
@@ -125,7 +131,26 @@ pub fn paint_hearth_xp_row(p: &Painter, x: f32, y: f32, name_x: f32, n: u32, rig
 }
 
 /// Hearth XP that stacks on the tier before: the same row as `paint_hearth_xp_row`, `+from` then the arrow then `+to`.
-pub fn paint_hearth_xp_step_row(p: &Painter, x: f32, y: f32, name_x: f32, from: u32, to: u32, right: f32) {
+pub fn paint_hearth_xp_step_row(
+    p: &Painter,
+    x: f32,
+    y: f32,
+    name_x: f32,
+    from: u32,
+    to: u32,
+    right: f32,
+) {
     let c = Chat::Aqua.rgb();
-    paint_step_row(p, x, y, glyph("E03D"), name_x, "Hearth XP", Color32::from_rgb(c[0], c[1], c[2]), from, to, right);
+    paint_step_row(
+        p,
+        x,
+        y,
+        glyph("E03D"),
+        name_x,
+        "Hearth XP",
+        Color32::from_rgb(c[0], c[1], c[2]),
+        from,
+        to,
+        right,
+    );
 }

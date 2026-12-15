@@ -211,7 +211,10 @@ pub enum Act {
         pitch: f32,
     },
     /// Stands `dist` blocks from the nearest crowd figure whose role is `role` ("any" for every one), facing it.
-    FaceCrowd { dist: f32, role: String },
+    FaceCrowd {
+        dist: f32,
+        role: String,
+    },
     Give {
         item: String,
         n: u32,

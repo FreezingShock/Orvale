@@ -110,6 +110,7 @@ pub mod variants;
 pub use orvale_shell::version;
 pub mod village;
 pub mod village_layout;
+pub mod village_farm;
 pub mod waypoint;
 
 /// The world border: the world ends this many blocks from spawn (the origin) on x and on z. The square is

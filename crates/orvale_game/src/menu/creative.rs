@@ -260,7 +260,9 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
     let target_id = Id::unique("creative_tab_offset");
     let seen_id = Id::unique("creative_tab_seen");
     let mut target: i32 = ctx.data(|d| d.get_temp::<i32>(target_id)).unwrap_or(0);
-    let seen: usize = ctx.data(|d| d.get_temp::<usize>(seen_id)).unwrap_or(usize::MAX);
+    let seen: usize = ctx
+        .data(|d| d.get_temp::<usize>(seen_id))
+        .unwrap_or(usize::MAX);
     if seen != sel {
         if sel >= 1 {
             let k = sel as i32 - 1;
@@ -273,11 +275,19 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
     }
     let max_off = (TABS.len() - 1 - SHOWN) as i32;
     if live {
-        target += scroll::wheel_rows(&ctx, Id::unique("creative_tab_wheel"), ui.rect_contains_pointer(widest));
+        target += scroll::wheel_rows(
+            &ctx,
+            Id::unique("creative_tab_wheel"),
+            ui.rect_contains_pointer(widest),
+        );
     }
     let target = target.clamp(0, max_off);
     ctx.data_mut(|d| d.insert_temp(target_id, target));
-    let off = ctx.animate_value_with_time(Id::unique("creative_tab_shown"), target as f32, motion::BASE);
+    let off = ctx.animate_value_with_time(
+        Id::unique("creative_tab_shown"),
+        target as f32,
+        motion::BASE,
+    );
     // The left edge of category `k` (0 is the first after All), and the tab's centre.
     // A half tab shows at an end only while there is another tab past it, so the strip never has a gap at its start or
     // its end: it is five whole tabs plus half a tab on each side that has more. The search box takes the rest.
@@ -303,7 +313,11 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
         .enumerate()
         .map(|(i, r)| if i == 0 { *r } else { r.intersect(strip) })
         .collect();
-    let clicked_tab = if live { tab_click(&ctx, &visible) } else { None };
+    let clicked_tab = if live {
+        tab_click(&ctx, &visible)
+    } else {
+        None
+    };
     for (i, tab) in TABS.iter().enumerate() {
         let vis = visible[i];
         if vis.width() <= 0.5 {
@@ -327,7 +341,11 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
             r.translate(rise),
             feel(ui, resp.id, &resp),
             selected,
-            if selected { theme::EMBER } else { theme::STROKE },
+            if selected {
+                theme::EMBER
+            } else {
+                theme::STROKE
+            },
         );
         draw_tab_icon(&q, face.center(), *tab, ICON_PX);
         if resp.hovered() && live {
@@ -353,7 +371,8 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
     }
     // The gold bar under the selected tab is the strip's scroll mark: it glides from tab to tab, through the pinned
     // All and into the strip, moving with the strip as it scrolls.
-    let s = ctx.animate_value_with_time(Id::unique("creative_tab_bar_pos"), sel as f32, motion::BASE);
+    let s =
+        ctx.animate_value_with_time(Id::unique("creative_tab_bar_pos"), sel as f32, motion::BASE);
     let centre = |f: f32| -> f32 {
         let all_c = all_left + TAB / 2.0;
         let cat_c = |k: f32| cat_left(k) + TAB / 2.0;
@@ -366,9 +385,18 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
         }
     };
     let (q, rise) = beat_painter(p, cas, sel);
-    let q = q.with_clip_rect(Rect::from_min_max(pos2(all_left - 2.0, top), pos2(strip.right() + 2.0, top + TAB + 12.0)).intersect(q.clip_rect()));
+    let q = q.with_clip_rect(
+        Rect::from_min_max(
+            pos2(all_left - 2.0, top),
+            pos2(strip.right() + 2.0, top + TAB + 12.0),
+        )
+        .intersect(q.clip_rect()),
+    );
     q.rect_filled(
-        Rect::from_center_size(pos2(centre(s), top + TAB + 5.0) + rise, vec2(TAB - 12.0, 3.0)),
+        Rect::from_center_size(
+            pos2(centre(s), top + TAB + 5.0) + rise,
+            vec2(TAB - 12.0, 3.0),
+        ),
         0.0,
         colour(theme::GLOW),
     );
@@ -414,7 +442,15 @@ fn switch_tab(hud: &mut Hud, tab: usize) {
 
 /// The search box beside the tabs, as tall as a tab, with the count of what it shows at its right. Letters go to it
 /// while the face is open (the input path lets them through).
-fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, tabs_end: f32, hud: &mut Hud, cas: &Cascade, live: bool) {
+fn search(
+    ui: &mut Ui,
+    p: &Painter,
+    o: egui::Pos2,
+    tabs_end: f32,
+    hud: &mut Hud,
+    cas: &Cascade,
+    live: bool,
+) {
     // The box starts where the tab strip ends and runs to the grid's right edge, so it grows into any room the strip frees.
     let left = tabs_end + SEARCH_GAP;
     let r = Rect::from_min_max(

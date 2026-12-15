@@ -574,17 +574,28 @@ pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
         .collect();
     // Far ones first, so the nearest draws over them.
     order.sort_by(|a, b| b.2.total_cmp(&a.2));
-    for (b, p, depth) in order {
+    // Pass 1: every name tag, on a soft glass backing so a pale sky or wall behind cannot wash it out. Their boxes
+    // are kept so no speech bubble is laid over a tag (pass 2).
+    let mut taken: Vec<egui::Rect> = Vec::new();
+    for (b, p, depth) in &order {
         let k = (9.0 / depth.max(1.0)).clamp(0.6, 1.0);
         let a = b.alpha.clamp(0.0, 1.0);
         if a <= 0.01 {
             continue;
         }
-        // The name and role.
         let nsize = (13.0 * k).round().max(10.0);
         let rsize = (10.0 * k).round().max(8.0);
         let role_at = Pos2::new(p.x, p.y);
         let name_at = Pos2::new(p.x, p.y - rsize - 2.0 * k);
+        let name_g = painter.layout_no_wrap(b.name.clone(), display_font(nsize), rgba(WHITE, a));
+        let role_g = painter.layout_no_wrap(b.role.clone(), display_font(rsize), rgba(GOLD, a));
+        let w = name_g.size().x.max(role_g.size().x) + 10.0 * k;
+        let tag = egui::Rect::from_min_max(
+            Pos2::new(p.x - w / 2.0, name_at.y - nsize - 3.0 * k),
+            Pos2::new(p.x + w / 2.0, role_at.y + 2.0 * k),
+        );
+        painter.add(Shape::convex_polygon(chamfer(tag.min, tag.max, 3.0 * k), rgba(INK, a * 0.42), Stroke::NONE));
+        taken.push(tag);
         for (text, at, font, col) in [
             (&b.name, name_at, display_font(nsize), WHITE),
             (&b.role, role_at, display_font(rsize), GOLD),
@@ -592,9 +603,26 @@ pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
             if text.is_empty() {
                 continue;
             }
-            painter.text(at + Vec2::new(1.0, 1.0), Align2::CENTER_BOTTOM, text, font.clone(), rgba(SHADE, a * 0.85));
+            painter.text(
+                at + Vec2::new(1.0, 1.0),
+                Align2::CENTER_BOTTOM,
+                text,
+                font.clone(),
+                rgba(SHADE, a * 0.85),
+            );
             painter.text(at, Align2::CENTER_BOTTOM, text, font, rgba(col, a));
         }
+    }
+    // Pass 2: the speech bubbles, nearest last, each lifted clear of every tag and bubble already placed.
+    for (b, p, depth) in order {
+        let k = (9.0 / depth.max(1.0)).clamp(0.6, 1.0);
+        let a = b.alpha.clamp(0.0, 1.0);
+        if a <= 0.01 {
+            continue;
+        }
+        let nsize = (13.0 * k).round().max(10.0);
+        let rsize = (10.0 * k).round().max(8.0);
+        let name_at = Pos2::new(p.x, p.y - rsize - 2.0 * k);
         let Some((words, u)) = &b.speech else {
             continue;
         };
@@ -615,16 +643,37 @@ pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
         let pad = Vec2::new(8.0 * k, 5.0 * k);
         let size = full.size() + pad * 2.0;
         let bottom = name_at.y - nsize - 8.0 * k;
-        let card = egui::Rect::from_min_size(Pos2::new(p.x - size.x / 2.0, bottom - size.y), size);
+        let mut card = egui::Rect::from_min_size(Pos2::new(p.x - size.x / 2.0, bottom - size.y), size);
+        // Lift it above anything it would cover (a few passes settle a short stack).
+        for _ in 0..8 {
+            let Some(hit) = taken.iter().filter(|r| r.intersects(card.expand(2.0 * k))).map(|r| r.top()).reduce(f32::min)
+            else {
+                break;
+            };
+            card = card.translate(Vec2::new(0.0, hit - 4.0 * k - card.bottom()));
+        }
+        taken.push(card);
         let cut = 4.0 * k;
         painter.add(Shape::convex_polygon(
-            chamfer(card.min + Vec2::splat(2.0), card.max + Vec2::splat(2.0), cut),
+            chamfer(
+                card.min + Vec2::splat(2.0),
+                card.max + Vec2::splat(2.0),
+                cut,
+            ),
             rgba(SHADE, fade * 0.45),
             Stroke::NONE,
         ));
-        painter.add(Shape::convex_polygon(chamfer(card.min, card.max, cut), rgba(GOLD, fade), Stroke::NONE));
         painter.add(Shape::convex_polygon(
-            chamfer(card.min + Vec2::splat(1.5), card.max - Vec2::splat(1.5), (cut - 1.0).max(1.0)),
+            chamfer(card.min, card.max, cut),
+            rgba(GOLD, fade),
+            Stroke::NONE,
+        ));
+        painter.add(Shape::convex_polygon(
+            chamfer(
+                card.min + Vec2::splat(1.5),
+                card.max - Vec2::splat(1.5),
+                (cut - 1.0).max(1.0),
+            ),
             rgba(PAPER, fade),
             Stroke::NONE,
         ));

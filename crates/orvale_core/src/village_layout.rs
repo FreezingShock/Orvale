@@ -139,7 +139,7 @@ pub const SLOTS: [BuildingSlot; 9] = [
     },
 ];
 
-/// What a farm lot holds. Crop plots are tilled dirt with a water channel; the farm code plants them.
+/// What a farm lot holds. Crop plots are tilled dirt with water channels; `village_farm` plants them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FarmKind {
     Wheat,
@@ -150,15 +150,14 @@ pub enum FarmKind {
 }
 
 /// A farm lot: its rectangle, the one gap in its ring where the road comes in, what it holds, whether its ring is a
-/// hedge (true) or a fence (false), and for crop plots the water channel inside it (a row the tilled rows lie beside;
-/// water hydrates the dirt within four blocks, so every row of the plot is wet).
+/// hedge (true) or a fence (false). A crop plot's gate row decides where its water channels run (`village_farm::row_of`:
+/// three rows north and two south of the gate row), so the gate must open on a side with those rows inside the plot.
 #[derive(Clone, Copy)]
 pub struct Farm {
     pub rect: Rect,
     pub gate: (i32, i32),
     pub kind: FarmKind,
     pub hedge: bool,
-    pub water: Option<Rect>,
 }
 
 impl Farm {
@@ -171,7 +170,7 @@ const fn r(x0: i32, x1: i32, z0: i32, z1: i32) -> Rect {
     Rect { x0, x1, z0, z1 }
 }
 
-/// The farmland. Crop plots are 9 wide and 7 or 8 deep with their water channel across the middle.
+/// The farmland. Crop plots are 9 wide and 7 or 8 deep with the gate on a side row.
 pub const FARMS: [Farm; 7] = [
     // North-west wheat, gate on its east side.
     Farm {
@@ -179,7 +178,6 @@ pub const FARMS: [Farm; 7] = [
         gate: (-18, -26),
         kind: FarmKind::Wheat,
         hedge: false,
-        water: Some(r(-27, -19, -26, -26)),
     },
     // North-east orchard.
     Farm {
@@ -187,7 +185,6 @@ pub const FARMS: [Farm; 7] = [
         gate: (13, -29),
         kind: FarmKind::Orchard,
         hedge: false,
-        water: None,
     },
     // South-east wheat, hedged, gate on its west side.
     Farm {
@@ -195,7 +192,6 @@ pub const FARMS: [Farm; 7] = [
         gate: (19, 24),
         kind: FarmKind::Wheat,
         hedge: true,
-        water: Some(r(20, 30, 23, 24)),
     },
     // South-west barley, gate on its east side.
     Farm {
@@ -203,7 +199,6 @@ pub const FARMS: [Farm; 7] = [
         gate: (-21, 24),
         kind: FarmKind::Barley,
         hedge: false,
-        water: Some(r(-30, -22, 24, 24)),
     },
     // East pasture.
     Farm {
@@ -211,7 +206,6 @@ pub const FARMS: [Farm; 7] = [
         gate: (30, -5),
         kind: FarmKind::Pasture,
         hedge: false,
-        water: None,
     },
     // Pond north of the smithy.
     Farm {
@@ -219,15 +213,13 @@ pub const FARMS: [Farm; 7] = [
         gate: (0, -35),
         kind: FarmKind::Pond,
         hedge: false,
-        water: None,
     },
     // South barley, off the south spoke.
     Farm {
         rect: r(-8, 2, 30, 36),
-        gate: (-3, 29),
+        gate: (-9, 33),
         kind: FarmKind::Barley,
         hedge: false,
-        water: Some(r(-8, 2, 33, 33)),
     },
 ];
 
@@ -249,7 +241,7 @@ pub const ROADS: [Road; 7] = [
     (&[(13.0, -2.0), (22.0, -5.0), (29.0, -5.0)], false),
     (&[(0.0, -13.0), (0.0, -22.0), (0.0, -34.0)], true),
     // South lane: from the south spoke's end to the south barley's gate.
-    (&[(0.0, 21.0), (-2.0, 26.0), (-3.0, 29.0)], false),
+    (&[(0.0, 21.0), (-5.0, 28.0), (-9.0, 33.0)], false),
 ];
 
 /// Short cobbled spokes from the plaza's edge to the ring.

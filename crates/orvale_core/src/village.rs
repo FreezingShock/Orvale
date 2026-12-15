@@ -60,6 +60,7 @@ impl SpawnContent for Spawn {
         concat!(
             include_str!("village.rs"),
             include_str!("village_layout.rs"),
+            include_str!("village_farm.rs"),
             include_str!("buttons/layout.rs")
         )
     }
@@ -1036,6 +1037,30 @@ fn field(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     None
 }
 
+/// The sown fields: tilled rows, water channels and growing crops (`village_farm`). Each crop plot in
+/// `village_layout::FARMS` is sown with its own crop.
+fn crop_fields(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
+    use crate::village_farm::{cell, Plot as Farm, Sowing};
+    for f in FARMS.iter().filter(|f| f.is_crop()) {
+        if f.rect.has(dx, dz) {
+            let farm = Farm {
+                x0: f.rect.x0,
+                x1: f.rect.x1,
+                z0: f.rect.z0,
+                z1: f.rect.z1,
+                gate_z: f.gate.1,
+                sowing: if f.kind == FarmKind::Wheat {
+                    Sowing::Wheat
+                } else {
+                    Sowing::Barley
+                },
+            };
+            return cell(&farm, dx, dy, dz, seed);
+        }
+    }
+    None
+}
+
 /// A fence on the ring round a rectangle: plank rails at dy 1, birch posts at dy 1 and 2 at each corner and
 /// every three blocks along each side.
 fn fence_block(r: Rect, dx: i32, dy: i32, dz: i32) -> Option<B> {
@@ -1084,14 +1109,8 @@ fn field_ground(dx: i32, dz: i32) -> Option<B> {
     for f in FARMS.iter() {
         if f.rect.has(dx, dz) {
             return match f.kind {
-                FarmKind::Wheat | FarmKind::Barley => {
-                    // The water channel across the plot hydrates every row beside it.
-                    if f.water.is_some_and(|w| w.has(dx, dz)) {
-                        Some(B::Water)
-                    } else {
-                        Some(B::Dirt)
-                    }
-                }
+                // The crop module lays the water rows and crops on top of this dirt (`village_farm`).
+                FarmKind::Wheat | FarmKind::Barley => Some(B::Dirt),
                 FarmKind::Pond => Some(B::Water),
                 FarmKind::Orchard | FarmKind::Pasture => None,
             };
@@ -1383,6 +1402,11 @@ fn dir_of(x: i32, z: i32) -> Dir {
 /// is clear in `block`. Standing lanterns (the cairn, the bell tower tip, the forge) are plain `Block::Lantern`,
 /// which is the lantern's floor state.
 pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
+    if dy <= 1 {
+        if let Some(b) = crop_fields(dx, dy, dz, seed) {
+            return Some(b);
+        }
+    }
     if (0..=HEIGHT).contains(&dy) {
         for (i, h) in HOUSES.iter().enumerate() {
             if let Some(b) = house_state(h, i, dx, dy, dz, seed) {

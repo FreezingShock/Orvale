@@ -1325,7 +1325,8 @@ impl ApplicationHandler for App {
                 let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(fps));
                 let due = self.last_draw.map_or(now, |d| d + interval);
                 if due > now + SPIN {
-                    event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(due - SPIN));
+                    event_loop
+                        .set_control_flow(winit::event_loop::ControlFlow::WaitUntil(due - SPIN));
                     return;
                 }
                 while std::time::Instant::now() < due {

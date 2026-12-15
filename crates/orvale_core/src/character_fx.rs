@@ -92,10 +92,18 @@ pub fn chips(pool: &mut Pool, at: V3, rgb: [u8; 3], n: usize) {
 /// A slow curl of `n` smoke puffs rising from `at`: soft blue-grey, growing as it climbs (a smoker, a furnace's flue).
 pub fn smoke(pool: &mut Pool, at: V3, n: usize) {
     for (i, d) in pool.ring(n).into_iter().enumerate() {
-        let rgb = if i % 2 == 0 { [0x9A, 0x96, 0xA8] } else { [0xB8, 0xB2, 0xC2] };
+        let rgb = if i % 2 == 0 {
+            [0x9A, 0x96, 0xA8]
+        } else {
+            [0xB8, 0xB2, 0xC2]
+        };
         pool.add(
             Particle::new(
-                [at[0] + d[0] * 0.12, at[1] + 0.1 * (i % 3) as f32, at[2] + d[2] * 0.12],
+                [
+                    at[0] + d[0] * 0.12,
+                    at[1] + 0.1 * (i % 3) as f32,
+                    at[2] + d[2] * 0.12,
+                ],
                 [d[0] * 0.15, 0.7 + 0.15 * (i % 3) as f32, d[2] * 0.15],
                 1.6,
                 0.16,

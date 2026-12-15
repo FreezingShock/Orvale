@@ -427,10 +427,8 @@ fn layout_slots_match_the_houses_and_stay_inside_the_landmark_radius() {
             assert!(r <= LAYOUT_RADIUS + 3.0, "farm corner ({x},{z}) is {r} out");
         }
         if f.is_crop() {
-            let w = f.water.expect("a crop plot has water");
-            assert!(
-                w.x0 >= f.rect.x0 && w.x1 <= f.rect.x1 && w.z0 >= f.rect.z0 && w.z1 <= f.rect.z1
-            );
+            // The gate row sits inside the plot with its water rows (3 north, 2 south of it) inside too.
+            assert!(f.gate.1 - 3 >= f.rect.z0 && f.gate.1 + 2 <= f.rect.z1, "gate row of {:?} plot", f.kind);
         }
     }
 }

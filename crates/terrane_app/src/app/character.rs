@@ -4148,7 +4148,9 @@ impl App {
         self.fall_in -= dt;
         if self.fall_in <= 0.0 {
             self.fall_in = LOOK_EVERY;
-            let _ = self.to_world.send(Cmd::Fall(self.player.pos.to_array(), self.player.yaw));
+            let _ = self
+                .to_world
+                .send(Cmd::Fall(self.player.pos.to_array(), self.player.yaw));
         }
         // The same drift the ambient life uses: the real wind's direction, and its strength.
         let w = self.wind.pack(&[]).wind;
@@ -4165,7 +4167,11 @@ impl App {
         // A capture-only look at the silhouettes: flakes set in front of the camera, re-spawned every 0.3 s for the
         // whole capture hold, so a shot always finds some in view.
         self.leaf_demo_in -= dt;
-        if self.capture.is_some() && self.leaf_demo_in <= 0.0 && self.leaf_flakes.len() < 40 && std::env::var("TERRANE_LEAF_FALL_DEMO").is_ok() {
+        if self.capture.is_some()
+            && self.leaf_demo_in <= 0.0
+            && self.leaf_flakes.len() < 40
+            && std::env::var("TERRANE_LEAF_FALL_DEMO").is_ok()
+        {
             self.leaf_demo_in = 0.3;
             self.leaf_demo_round = self.leaf_demo_round.wrapping_add(1);
             let eye = self.player.pos;
@@ -4178,19 +4184,19 @@ impl App {
             ];
             for (i, species) in (0..6).zip(kinds.iter().cycle()) {
                 let s = i as f32;
-                let at = [0, 1, 2].map(|k| {
-                    eye[k] + fwd[k] * (1.6 + 0.2 * s) + right[k] * (s - 2.5) * 0.45
-                });
+                let at = [0, 1, 2]
+                    .map(|k| eye[k] + fwd[k] * (1.6 + 0.2 * s) + right[k] * (s - 2.5) * 0.45);
                 let d = orvale_core::leaf_fall::Drop {
                     pos: [at[0], at[1] - 0.6 + 0.3 * s, at[2]],
                     rgb: [226, 110, 150],
                     species: *species,
                     ground: None,
                 };
-                self.leaf_flakes.push(orvale_core::leaf_fall::Flake::from_drop(
-                    &d,
-                    self.leaf_demo_round.wrapping_mul(8).wrapping_add(i as u32),
-                ));
+                self.leaf_flakes
+                    .push(orvale_core::leaf_fall::Flake::from_drop(
+                        &d,
+                        self.leaf_demo_round.wrapping_mul(8).wrapping_add(i as u32),
+                    ));
             }
         }
         for f in &mut self.leaf_flakes {
@@ -4206,7 +4212,11 @@ impl App {
         self.leaf_pool.extend(cubes);
         // `TERRANE_LEAF_FALL_LOG=1` prints the live flake count with each look, so a run can check that flakes exist.
         if self.fall_in == LOOK_EVERY && std::env::var("TERRANE_LEAF_FALL_LOG").is_ok() {
-            eprintln!("leaf fall: flakes {} cubes {}", self.leaf_flakes.len(), self.leaf_pool.len());
+            eprintln!(
+                "leaf fall: flakes {} cubes {}",
+                self.leaf_flakes.len(),
+                self.leaf_pool.len()
+            );
         }
     }
 }

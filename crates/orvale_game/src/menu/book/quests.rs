@@ -192,10 +192,10 @@ fn quest_tip(v: &QuestView) -> Tip {
         lines.push(("Opens".into(), v.why.clone()));
     }
     Tip {
-            tag2: None,
-            counts: Vec::new(),
-            bar2: None,
-            bar_rgb: None,
+        tag2: None,
+        counts: Vec::new(),
+        bar2: None,
+        bar_rgb: None,
         sprite: v.sprite(),
         name: v.quest.name.into(),
         tag: v.state.label().into(),
