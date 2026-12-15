@@ -34,6 +34,29 @@ pub enum Act {
     OpenBook,
 }
 
+/// One figure of a staged scene: which of the game's bodies it wears (an index into the game's own list of bodies), where
+/// its feet stand, its pose, a colour pulled over it (`tint` by `tint_amount`, 0 to 1), and an item key held in the right
+/// hand, if any.
+#[derive(Clone, Debug)]
+pub struct SceneFigure {
+    pub body: usize,
+    pub at: [f32; 3],
+    pub pose: terrane_core::anim::Pose,
+    pub tint: [u8; 3],
+    pub tint_amount: f32,
+    pub holds: Option<String>,
+}
+
+/// A scene the game stages with the world's own renderer: where the camera is and which way it looks, and the figures
+/// standing in front of it. While a scene is on, the window shows it in place of the player's view and the player's body.
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    pub eye: [f32; 3],
+    /// The point the camera looks at.
+    pub look: [f32; 3],
+    pub figures: Vec<SceneFigure>,
+}
+
 /// Where the Pack lends the game room for its book (the second face of the Pack, beside Gear), for one frame.
 #[derive(Clone, Copy, Debug)]
 pub struct BookFrame {
@@ -95,6 +118,13 @@ pub trait Game {
     fn menu_open(&self) -> bool;
     /// Whether the title screen is the open page.
     fn title_showing(&self) -> bool;
+    /// The staged scene for this frame, if the game has one on (a character screen in a hall far from the map).
+    /// Default: none.
+    fn scene(&self) -> Option<&Scene> {
+        None
+    }
+    /// A world was chosen (from the world list): the game moves on to its next screen. Default: nothing.
+    fn world_chosen(&mut self, _world: &str) {}
     /// Draw the book inside the Pack (see `BookFrame`). The game keeps the book's page and motion itself.
     fn book(
         &self,
