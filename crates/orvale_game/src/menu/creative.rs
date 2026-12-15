@@ -27,6 +27,13 @@ const PAD: f32 = 12.0;
 const TAB: f32 = 36.0;
 const TAB_GAP: f32 = 4.0;
 const SEARCH_GAP: f32 = 10.0;
+/// How many category tabs show whole at once; the next and the previous show half.
+const SHOWN: usize = 5;
+/// The strip beside the pinned All tab ends where the old tab row ended (seven tabs and six gaps wide).
+const STRIP_W: f32 = (8 - 1) as f32 * (TAB + TAB_GAP) - TAB_GAP;
+/// The distance between two category tabs in the strip: the strip holds six pitches (five whole tabs, half a pitch at
+/// each end).
+const TAB_PITCH: f32 = STRIP_W / (SHOWN as f32 + 1.0);
 /// The search text's inset from the box's left edge, for the typed text and the hint alike.
 const SEARCH_INSET: f32 = 16.0;
 /// The gap between the tab row and the grid.
@@ -238,18 +245,67 @@ fn pointer(ctx: &Context) -> Option<egui::Pos2> {
 /// switches the grid with a short turn.
 fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, live: bool) {
     let ctx = ui.ctx().clone();
-    let rects: Vec<Rect> = (0..TABS.len())
-        .map(|i| {
-            let x = o.x + PAD + i as f32 * (TAB + TAB_GAP);
-            Rect::from_min_size(pos2(x, o.y + PAD), vec2(TAB, TAB))
-        })
+    // All is pinned at the row's left. The categories scroll in a strip beside it that ends where the old row ended,
+    // so the search box and every other element stay where they were: five tabs show whole, and the next and the
+    // previous show half when there are more.
+    let top = o.y + PAD;
+    let all_left = o.x + PAD;
+    let strip = Rect::from_min_size(pos2(all_left + TAB + TAB_GAP, top), vec2(STRIP_W, TAB));
+    let sel = hud.creative_tab.min(TABS.len() - 1);
+    // The offset (in tabs) the strip is scrolled to. A new selection brings its tab fully into view; the wheel over
+    // the strip moves it one tab a notch. The shown offset eases to it.
+    let target_id = Id::unique("creative_tab_offset");
+    let seen_id = Id::unique("creative_tab_seen");
+    let mut target: i32 = ctx.data(|d| d.get_temp::<i32>(target_id)).unwrap_or(0);
+    let seen: usize = ctx.data(|d| d.get_temp::<usize>(seen_id)).unwrap_or(usize::MAX);
+    if seen != sel {
+        if sel >= 1 {
+            let k = sel as i32 - 1;
+            target = target.clamp(k - (SHOWN as i32 - 1), k);
+        } else {
+            // Back on All, the strip returns to its start.
+            target = 0;
+        }
+        ctx.data_mut(|d| d.insert_temp(seen_id, sel));
+    }
+    let max_off = (TABS.len() - 1 - SHOWN) as i32;
+    if live {
+        target += scroll::wheel_rows(&ctx, Id::unique("creative_tab_wheel"), ui.rect_contains_pointer(strip));
+    }
+    let target = target.clamp(0, max_off);
+    ctx.data_mut(|d| d.insert_temp(target_id, target));
+    let off = ctx.animate_value_with_time(Id::unique("creative_tab_shown"), target as f32, motion::BASE);
+    // The left edge of category `k` (0 is the first after All), and the tab's centre.
+    let cat_left = |k: f32| strip.left() + TAB_PITCH / 2.0 + (k - off) * TAB_PITCH;
+    let rect_of = |i: usize| -> Rect {
+        if i == 0 {
+            Rect::from_min_size(pos2(all_left, top), vec2(TAB, TAB))
+        } else {
+            Rect::from_min_size(pos2(cat_left((i - 1) as f32), top), vec2(TAB, TAB))
+        }
+    };
+    let rects: Vec<Rect> = (0..TABS.len()).map(rect_of).collect();
+    // What of each tab shows: All always whole; a category is cut to the strip.
+    let visible: Vec<Rect> = rects
+        .iter()
+        .enumerate()
+        .map(|(i, r)| if i == 0 { *r } else { r.intersect(strip) })
         .collect();
-    let clicked_tab = if live { tab_click(&ctx, &rects) } else { None };
+    let clicked_tab = if live { tab_click(&ctx, &visible) } else { None };
     for (i, tab) in TABS.iter().enumerate() {
-        let (q, rise) = beat_painter(p, cas, i);
+        let vis = visible[i];
+        if vis.width() <= 0.5 {
+            continue;
+        }
+        let (mut q, rise) = beat_painter(p, cas, i);
+        if i != 0 {
+            q = q.with_clip_rect(strip.intersect(q.clip_rect()));
+            // A tab only half in view is dimmer, so the whole ones read first.
+            q.multiply_opacity(0.45 + 0.55 * (vis.width() / TAB).clamp(0.0, 1.0));
+        }
         let r = rects[i];
         let sense = if live { Sense::click() } else { Sense::hover() };
-        let resp = ui.interact(r, Id::unique(("creative_tab", i)), sense);
+        let resp = ui.interact(vis, Id::unique(("creative_tab", i)), sense);
         if live && (resp.clicked() || clicked_tab == Some(i)) && hud.creative_tab != i {
             switch_tab(hud, i);
         }
@@ -259,11 +315,7 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
             r.translate(rise),
             feel(ui, resp.id, &resp),
             selected,
-            if selected {
-                theme::EMBER
-            } else {
-                theme::STROKE
-            },
+            if selected { theme::EMBER } else { theme::STROKE },
         );
         draw_tab_icon(&q, face.center(), *tab, ICON_PX);
         if resp.hovered() && live {
@@ -287,12 +339,24 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
             }
         }
     }
-    // The gold bar under the selected tab eases to each new tab.
-    let target = rects[hud.creative_tab.min(TABS.len() - 1)].center().x;
-    let x = ctx.animate_value_with_time(Id::unique("creative_tab_bar"), target, motion::BASE);
-    let (q, rise) = beat_painter(p, cas, hud.creative_tab.min(TABS.len() - 1));
+    // The gold bar under the selected tab is the strip's scroll mark: it glides from tab to tab, through the pinned
+    // All and into the strip, moving with the strip as it scrolls.
+    let s = ctx.animate_value_with_time(Id::unique("creative_tab_bar_pos"), sel as f32, motion::BASE);
+    let centre = |f: f32| -> f32 {
+        let all_c = all_left + TAB / 2.0;
+        let cat_c = |k: f32| cat_left(k) + TAB / 2.0;
+        if f <= 0.0 {
+            all_c
+        } else if f < 1.0 {
+            all_c + (cat_c(0.0) - all_c) * f
+        } else {
+            cat_c(f - 1.0)
+        }
+    };
+    let (q, rise) = beat_painter(p, cas, sel);
+    let q = q.with_clip_rect(Rect::from_min_max(pos2(all_left - 2.0, top), pos2(strip.right() + 2.0, top + TAB + 12.0)).intersect(q.clip_rect()));
     q.rect_filled(
-        Rect::from_center_size(pos2(x, o.y + PAD + TAB + 5.0) + rise, vec2(TAB - 12.0, 3.0)),
+        Rect::from_center_size(pos2(centre(s), top + TAB + 5.0) + rise, vec2(TAB - 12.0, 3.0)),
         0.0,
         colour(theme::GLOW),
     );

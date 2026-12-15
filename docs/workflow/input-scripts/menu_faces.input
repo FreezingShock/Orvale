@@ -102,7 +102,7 @@ wait 12
 expect pack open
 expect creative tab 0
 shot mo_13_creative
-mouse move 489 142
+mouse move 518 142
 wait 3
 mouse down left
 mouse up left

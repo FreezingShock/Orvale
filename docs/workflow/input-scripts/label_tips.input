@@ -31,9 +31,9 @@ key tap KeyE
 wait 10
 wait_ms 2000
 expect pack open
-mouse move 449 142
+mouse move 472 142
 wait 4
-mouse move 451 145
+mouse move 474 145
 wait 10
 shot tip_tab_blocks
 mouse move 867 88
