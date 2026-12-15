@@ -31,20 +31,20 @@ pub struct Drop {
 }
 
 /// Candidate cells tried per call. Each is a random spot in a ring round the eye.
-pub const TRIES: u32 = 48;
+pub const TRIES: u32 = 256;
 /// Most drops one call may return.
-pub const MAX_DROPS: usize = 2;
+pub const MAX_DROPS: usize = 3;
 /// Most flakes in the air at once; a new drop past this waits for an old one to land.
 pub const MAX_FLAKES: usize = 32;
 /// Chance that a dense canopy cell drops a flake when it is tried.
-pub const CHANCE: f32 = 0.12;
+pub const CHANCE: f32 = 0.25;
 /// Leaf neighbours (of 26) a cell needs to count as a dense cluster rather than the rim of a crown. A flake from
 /// inside a crown falls out through its underside, so the rim is not needed.
-pub const DENSE: u32 = 10;
-/// The ring a candidate is picked in, in blocks from the eye: nearest and furthest. Drops land 3 to 8 blocks out, in
+pub const DENSE: u32 = 6;
+/// The ring a candidate is picked in, in blocks from the eye: nearest and furthest. Drops land 3 to 18 blocks out, in
 /// front of the player (within about 35 degrees either side of the view), so they are seen and not only behind.
 const NEAR: f32 = 3.0;
-const FAR: f32 = 10.0;
+const FAR: f32 = 18.0;
 /// Half the width of the view cone the candidates are picked in, radians.
 const VIEW: f32 = 0.6;
 
@@ -349,7 +349,8 @@ mod tests {
         sample(|_, _, _| AIR, [0.5, 62.0, 0.5], 0.0, 3, &mut out);
         assert!(out.is_empty());
         sample(
-            |x, y, z| if (x + y + z).rem_euclid(9) == 0 { leaf } else { AIR },
+            // Lone leaves three blocks apart on every axis: no leaf has a leaf neighbour.
+            |x, y, z| if x.rem_euclid(3) == 0 && y.rem_euclid(3) == 0 && z.rem_euclid(3) == 0 { leaf } else { AIR },
             [0.5, 62.0, 0.5],
             0.0,
             3,

@@ -1093,6 +1093,28 @@ fn worker(
                         &mut drops,
                         &mut tally,
                     );
+                    // `TERRANE_LEAF_FALL_GRID=1`: once, print the block names in an x-y slice through the eye (a map of where
+                    // canopy is), for finding the drop search's blind spots. L leaves, g grass, d dirt, W wood, # other solid,
+                    // . air.
+                    if falls == 1 && std::env::var("TERRANE_LEAF_FALL_GRID").is_ok() {
+                        let (ex, ey, ez) = (eye[0].floor() as i32, eye[1].floor() as i32, eye[2].floor() as i32);
+                        for y in ((ey - 4)..=(ey + 20)).rev() {
+                            let mut row = String::new();
+                            for x in (ex - 10)..=(ex + 10) {
+                                let id = world.get_block(x, y, ez);
+                                let name = orvale_core::blocks::def(id).map_or("?", |d| d.name);
+                                row.push(match name {
+                                    "air" => '.',
+                                    n if n.contains("leaf") => 'L',
+                                    n if n.contains("grass") => 'g',
+                                    n if n.contains("dirt") => 'd',
+                                    n if n.contains("log") || n.contains("wood") => 'W',
+                                    _ => '#',
+                                });
+                            }
+                            eprintln!("grid y{:>4} {}", y, row);
+                        }
+                    }
                     if std::env::var("TERRANE_LEAF_FALL_LOG").is_ok() && falls % 8 == 0 {
                         eprintln!("leaf sample eye {:.1} {:.1} {:.1}: {:?}", eye[0], eye[1], eye[2], tally);
                     }
