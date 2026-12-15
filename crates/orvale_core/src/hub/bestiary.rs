@@ -70,17 +70,17 @@ fn status(reached: bool, next: bool) -> crate::theme::Rgb {
 fn stat_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
     let name = e.kind.name();
     vec![
-        SlotReward::Stat {
+        SlotReward::StatGain {
             stat: Stat::MagicFind,
             name: format!("{name} Magic Find"),
             amount: t * b::MAGIC_FIND_PER_TIER,
         },
-        SlotReward::Stat {
+        SlotReward::StatGain {
             stat: Stat::Strength,
             name: format!("{name} Strength"),
             amount: t * b::STRENGTH_PER_TIER,
         },
-        SlotReward::Stat {
+        SlotReward::StatGain {
             stat: Stat::WisdomCombat,
             name: "Combat Wisdom".into(),
             amount: t * b::XP_PERCENT_PER_TIER,
@@ -291,7 +291,12 @@ pub fn mob(p: &Profile, kind: Kind) -> PageView {
                 e.sprite,
                 format!("{} {}", kind.name(), roman(u32::from(t))),
                 status_tag(done, t == tier + 1),
-                format!("Defeat {} {}s.", count(need), kind.name()),
+                format!(
+                    "Defeat &{}{} {}s&f.",
+                    e.colour.code(),
+                    count(need),
+                    kind.name()
+                ),
             )
             .progress("", u64::from(kills.min(need)), u64::from(need))
             .badge(u32::from(t))
@@ -538,7 +543,7 @@ mod step_tests {
     #[test]
     fn tier_two_and_up_show_running_totals() {
         let e = crate::gameplay::bestiary::entry(Kind::Zombie);
-        assert!(matches!(tier_rewards(e, 1)[0], SlotReward::Stat { amount: 1, .. }));
+        assert!(matches!(tier_rewards(e, 1)[0], SlotReward::StatGain { amount: 1, .. }));
         assert!(matches!(
             tier_rewards(e, 4)[0],
             SlotReward::StatStep { from: 3, to: 4, .. }

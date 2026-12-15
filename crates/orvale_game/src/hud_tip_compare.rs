@@ -97,12 +97,12 @@ pub fn paint_step_row(
     let gap = slots * space;
     let blank = " ".repeat(slots as usize);
     let runs = [
-        (from.to_string(), name_colour),
+        (format!("+{from}"), name_colour),
         (blank, name_colour),
-        (to.to_string(), name_colour),
+        (format!("+{to}"), name_colour),
     ];
     terrane_app::menu::tooltip::stat_row(p, x, y, icon, name_x, name, name_colour, &runs, right);
-    let to_w = digit_runs_width(p, &[(to.to_string(), name_colour)], size);
+    let to_w = digit_runs_width(p, &[(format!("+{to}"), name_colour)], size);
     let ax = (right - to_w - gap / 2.0 - ARROW / 2.0).round();
     draw_mono(p, glyph("E062"), tone(1.0), pos2(ax, y + 3.0), 1.0);
 }
@@ -119,7 +119,7 @@ pub fn paint_hearth_xp_row(p: &Painter, x: f32, y: f32, name_x: f32, n: u32, rig
         name_x,
         "Hearth XP",
         col,
-        &[("+".to_string(), Color32::from_rgb(0x55, 0x55, 0x55)), (n.to_string(), col)],
+        &[(format!("+{n}"), col)],
         right,
     );
 }

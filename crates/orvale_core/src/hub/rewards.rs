@@ -69,6 +69,12 @@ pub enum Row {
         name: String,
     },
     HearthXp(u32),
+    /// A stat boost with the "+" in the value's colour.
+    StatGain {
+        stat: crate::stats::Stat,
+        name: String,
+        amount: u32,
+    },
     /// A stat that stacks on the tier before: the running total `from` then `to`, with the gain arrow.
     StatStep {
         stat: crate::stats::Stat,
@@ -143,6 +149,7 @@ fn row_of(r: super::SlotReward, sprite: &'static str) -> Row {
     use super::SlotReward as R;
     match r {
         R::Stat { stat, name, amount } => Row::Stat { stat, name, amount },
+        R::StatGain { stat, name, amount } => Row::StatGain { stat, name, amount },
         R::StatStep {
             stat,
             name,
@@ -184,7 +191,11 @@ pub fn view(of: Of, p: &Profile) -> Option<View> {
                 sprite: e.sprite,
                 status,
                 bar: ("Kills".into(), u64::from(kills.min(need)), u64::from(need)),
-                blurb: format!("Defeat {need} {}s over the whole save.", kind.name()),
+                blurb: format!(
+                    "Defeat &{}{need} {}s&7 over the whole save.",
+                    e.colour.code(),
+                    kind.name()
+                ),
                 rows: super::bestiary::tier_rewards(e, u32::from(t))
                     .into_iter()
                     .map(|r| row_of(r, "skill_combat"))

@@ -83,12 +83,13 @@ fn collection_bar<'a>(
     need: u64,
     footer: &'a str,
     second: Option<&'a (String, u64, u64)>,
+    rgb: Rgb,
 ) -> terrane_app::hud::TipBar<'a> {
     terrane_app::hud::TipBar {
         label: (!label.is_empty()).then_some(label),
         have,
         need,
-        rgb: theme::GLOW,
+        rgb,
         percent: false,
         footer: (!footer.is_empty()).then_some(footer),
         second: second.map(|(l, h, n)| (l.as_str(), *h, *n)),
@@ -2712,12 +2713,13 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         Order::Tooltip,
         Id::unique("hub_tip_layer"),
     ));
-    let blurb = lay.layout(
-        t.blurb.clone(),
-        body_font(14.5),
-        Color32::WHITE,
-        TIP_W - 44.0,
-    );
+    // A blurb with chat colour codes (a creature's "&a15 Zombies&f") is drawn tagged, the rest plain.
+    let tagged_blurb = t.blurb.contains('&');
+    let blurb = if tagged_blurb {
+        crate::hud_tip::tagged_galley(&lay, &t.blurb, 14.5, TIP_W - 44.0, theme::CREAM)
+    } else {
+        lay.layout(t.blurb.clone(), body_font(14.5), Color32::WHITE, TIP_W - 44.0)
+    };
     let rows = t.lines.len() as f32;
     let h = 20.0
         + FRAME
@@ -2732,7 +2734,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         }
         + rewards_height(&t.rewards)
         + t.bar.as_ref().map_or(0.0, |(l, h, n)| {
-            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint, t.bar2.as_ref()))
+            crate::hud_tip_bar::tip_progress_height(&collection_bar(l, *h, *n, &t.hint, t.bar2.as_ref(), theme::GLOW))
         })
         + if t.bar.is_some() {
             0.0
@@ -2873,7 +2875,11 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     terrane_app::menu::tooltip::rule(&p, x0, cy, theme::ORNAMENT_RULE_W, col(theme::EMBER, a));
     cy += 12.0;
     let bh = blurb.size().y;
-    p.galley_with_override_text_color(Pos2::new(x0, cy), blurb, col(theme::CREAM, a));
+    if tagged_blurb {
+        p.galley(Pos2::new(x0, cy), blurb, Color32::WHITE);
+    } else {
+        p.galley_with_override_text_color(Pos2::new(x0, cy), blurb, col(theme::CREAM, a));
+    }
     cy += bh + 8.0;
     for (k_, v) in &t.lines {
         if !k_.is_empty() {
@@ -3051,6 +3057,21 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         right,
                     );
                 }
+                SlotReward::StatGain { stat, name, amount } => {
+                    let rgb = orvale_core::profile_page::tint(stat.info().name);
+                    let c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                    terrane_app::menu::tooltip::stat_row(
+                        &p,
+                        x0,
+                        cy,
+                        stat.icon(),
+                        x0 + 22.0,
+                        name,
+                        c,
+                        &[(format!("+{amount}"), c)],
+                        right,
+                    );
+                }
                 SlotReward::StatStep {
                     stat,
                     name,
@@ -3140,7 +3161,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         }
     }
     if let Some((label, have, need)) = &t.bar {
-        let bar = collection_bar(label, *have, *need, &t.hint, t.bar2.as_ref());
+        let bar = collection_bar(label, *have, *need, &t.hint, t.bar2.as_ref(), theme::GLOW);
         let id = Id::unique(("collection_bar", &t.name));
         cy += crate::hud_tip_bar::tip_progress(
             &p,

@@ -239,6 +239,21 @@ fn reward_list(
                     r.right(),
                 );
             }
+            Row::StatGain { stat, name, amount } => {
+                let rgb = orvale_core::profile_page::tint(stat.info().name);
+                let c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                tip::stat_row(
+                    &p,
+                    r.left(),
+                    y,
+                    stat.icon(),
+                    r.left() + tip::ICON_BOX + tip::ICON_GAP,
+                    name,
+                    c,
+                    &[(format!("+{amount}"), c)],
+                    r.right(),
+                );
+            }
             Row::StatStep {
                 stat,
                 name,
