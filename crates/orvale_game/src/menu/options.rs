@@ -269,16 +269,6 @@ const DEFS: &[Def] = &[
     Def {
         tab: Tab::Performance,
         group: "Frame rate",
-        label: "V-sync",
-        words: "vsync tearing sync",
-        tip: "Waits for the screen before each frame. Stops tearing, adds a little delay.",
-        draw: |ui, s| {
-            widgets::toggle(ui, "V-sync", &mut s.vsync, None);
-        },
-    },
-    Def {
-        tab: Tab::Performance,
-        group: "Frame rate",
         label: "Battery saver",
         words: "power laptop",
         tip: "30 FPS, no cloud shadows, fast leaves. Your own values come back when it is off.",
