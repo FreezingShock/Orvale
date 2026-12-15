@@ -4134,7 +4134,7 @@ impl App {
         self.fall_in -= dt;
         if self.fall_in <= 0.0 {
             self.fall_in = LOOK_EVERY;
-            let _ = self.to_world.send(Cmd::Fall(self.player.pos.to_array()));
+            let _ = self.to_world.send(Cmd::Fall(self.player.pos.to_array(), self.player.yaw));
         }
         // The same drift the ambient life uses: the real wind's direction, and its strength.
         let w = self.wind.pack(&[]).wind;
