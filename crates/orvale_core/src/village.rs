@@ -393,7 +393,12 @@ fn gate_post(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         for side in [-2.6f32, 2.6] {
             let (px, pz) = (GATE_R * c - side * s, GATE_R * s + side * c);
             if (px.round() as i32, pz.round() as i32) == (dx, dz) {
-                hit = Some(if dy == 4 { B::Lantern } else { B::Trunk });
+                // A stone cap under the lantern: a floor lantern never stands on a log (test `no_lantern_sits_on_top_of_a_log`).
+                hit = Some(match dy {
+                    4 => B::Lantern,
+                    3 => B::Stone,
+                    _ => B::Trunk,
+                });
             }
         }
     });
