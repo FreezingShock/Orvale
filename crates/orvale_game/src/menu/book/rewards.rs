@@ -239,6 +239,36 @@ fn reward_list(
                     r.right(),
                 );
             }
+            Row::StatStep {
+                stat,
+                name,
+                from,
+                to,
+            } => {
+                let rgb = orvale_core::profile_page::tint(stat.info().name);
+                crate::hud_tip_compare::paint_step_row(
+                    &p,
+                    r.left(),
+                    y,
+                    stat.icon(),
+                    r.left() + tip::ICON_BOX + tip::ICON_GAP,
+                    name,
+                    Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                    *from,
+                    *to,
+                    r.right(),
+                );
+            }
+            Row::HearthXpRow(n) => {
+                crate::hud_tip_compare::paint_hearth_xp_row(
+                    &p,
+                    r.left(),
+                    y,
+                    r.left() + tip::ICON_BOX + tip::ICON_GAP,
+                    *n,
+                    r.right(),
+                );
+            }
             Row::Recipe { key, name } => {
                 let line = Rect::from_min_size(
                     Pos2::new(r.left() - 3.0, y - 1.0),

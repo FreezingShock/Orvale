@@ -3058,33 +3058,17 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     to,
                 } => {
                     let rgb = orvale_core::profile_page::tint(stat.info().name);
-                    let col = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-                    terrane_app::menu::tooltip::stat_row(
+                    crate::hud_tip_compare::paint_step_row(
                         &p,
                         x0,
                         cy,
                         stat.icon(),
                         x0 + 22.0,
                         name,
-                        col,
-                        &[
-                            (from.to_string(), col),
-                            ("     ".to_string(), dark_plus),
-                            (to.to_string(), col),
-                        ],
+                        Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                        *from,
+                        *to,
                         right,
-                    );
-                    let to_w = terrane_app::menu::look::digit_runs_width(
-                        &p,
-                        &[(to.to_string(), col)],
-                        terrane_app::menu::tooltip::AMOUNT_SIZE,
-                    );
-                    terrane_app::menu::sprite::draw_mono(
-                        &p,
-                        orvale_core::glyphs::glyph("E062"),
-                        crate::hud_tip_compare::tone(1.0),
-                        Pos2::new((right - to_w - 17.0).round(), cy + 3.0),
-                        1.0,
                     );
                 }
                 SlotReward::Recipe(name) => {
@@ -3098,20 +3082,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                     p.galley(Pos2::new(x0 + 22.0, cy + 2.0), g, Color32::WHITE);
                 }
                 SlotReward::HearthXpRow(n) => {
-                    use orvale_core::chat_palette::Chat;
-                    let c = Chat::Aqua.rgb();
-                    let col = Color32::from_rgb(c[0], c[1], c[2]);
-                    terrane_app::menu::tooltip::stat_row(
-                        &p,
-                        x0,
-                        cy,
-                        orvale_core::glyphs::glyph("E03D"),
-                        x0 + 22.0,
-                        "Hearth XP",
-                        col,
-                        &[("+".to_string(), dark_plus), (n.to_string(), col)],
-                        right,
-                    );
+                    crate::hud_tip_compare::paint_hearth_xp_row(&p, x0, cy, x0 + 22.0, *n, right);
                 }
                 SlotReward::HeadCentre(text) => {
                     // A divider with the heading in the middle, in green: the rules fade out toward the card's edges.
