@@ -56,10 +56,9 @@ pub fn is_lit(id: BlockId) -> bool {
     blocks::def(id).is_some_and(|d| d.name.starts_with("furnace_lit"))
 }
 
-/// The shut furnace a player places while looking along `look`: its front turns to the player, as the chest's clasp
-/// does (`models::chest_for_look`).
-pub fn for_look(look: [f32; 3]) -> BlockId {
-    let q = if look[0].abs() >= look[2].abs() {
+/// The quarter a block placed while looking along `look` faces: its front turns to the player (the chest's rule).
+pub fn quarter_for_look(look: [f32; 3]) -> u8 {
+    if look[0].abs() >= look[2].abs() {
         if look[0] > 0.0 {
             1
         } else {
@@ -69,8 +68,13 @@ pub fn for_look(look: [f32; 3]) -> BlockId {
         2
     } else {
         0
-    };
-    state(q, false)
+    }
+}
+
+/// The shut furnace a player places while looking along `look`: its front turns to the player, as the chest's clasp
+/// does (`models::chest_for_look`).
+pub fn for_look(look: [f32; 3]) -> BlockId {
+    state(quarter_for_look(look), false)
 }
 
 #[cfg(test)]

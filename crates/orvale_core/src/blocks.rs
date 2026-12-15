@@ -984,7 +984,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + STORAGE.len() // the ore and ingot storage blocks
     + FURNACE_FACE_NAMES.len() // the furnace turned to face each way
     + crate::barrel::BARREL.len() // the barrel and its open states
-    + crate::ladder::LADDER.len(); // the ladder on each wall, last of all
+    + crate::ladder::LADDER.len() // the ladder on each wall
+    + crate::cooking::FACING_NAMES.len(); // the cooking stations in four facings, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1365,7 +1366,28 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         ls += 1;
     }
+    let mut cs = 0;
+    while cs < crate::cooking::FACING_NAMES.len() {
+        out[at] = cooking_def(cs);
+        at += 1;
+        cs += 1;
+    }
     out
+}
+
+/// The cooking stations (15 Dec 2026), twelve ids last of all: the blast furnace and the smoker are cubes, the cutting
+/// board is a fine-voxel model (`cooking.rs`).
+const fn cooking_def(i: usize) -> BlockDef {
+    let s = &crate::cooking::STATIONS[i / 4];
+    let name = crate::cooking::FACING_NAMES[i];
+    match s.shape {
+        crate::cooking::Shape::Cube => BlockDef::cube(name, s.color, 3.0, Material::Stone),
+        crate::cooking::Shape::Model => BlockDef {
+            shape: Shape::Model,
+            solid: false,
+            ..BlockDef::cube(name, s.color, 0.8, Material::Wood)
+        },
+    }
 }
 
 /// Storage blocks for the ores and ingots (15 Dec 2026), appended after the bales: nine of an item pack into one block
@@ -1996,7 +2018,8 @@ mod tests {
         const NEW_TAIL: usize = STORAGE.len()
             + FURNACE_FACE_NAMES.len()
             + crate::barrel::BARREL.len()
-            + crate::ladder::LADDER.len();
+            + crate::ladder::LADDER.len()
+            + crate::cooking::FACING_NAMES.len();
         let end = DEFS.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
@@ -2037,9 +2060,11 @@ mod tests {
             DEFS[DEFS.len() - NEW_TAIL - 1].name,
             HARVEST_DEFS[h - 1].name
         );
-        assert_eq!(DEFS[DEFS.len() - 1].name, crate::ladder::LADDER[3].0);
+        let c = crate::cooking::FACING_NAMES.len();
+        assert_eq!(DEFS[DEFS.len() - 1].name, "cutting_board_e");
+        assert_eq!(DEFS[DEFS.len() - c - 1].name, crate::ladder::LADDER[3].0);
         assert_eq!(
-            DEFS[DEFS.len() - crate::ladder::LADDER.len() - 1].name,
+            DEFS[DEFS.len() - c - crate::ladder::LADDER.len() - 1].name,
             crate::barrel::BARREL[7].0
         );
         assert_eq!(
@@ -2054,7 +2079,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

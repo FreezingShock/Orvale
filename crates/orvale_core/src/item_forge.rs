@@ -2640,3 +2640,55 @@ pub fn flask(liquid: [Rgb; 4]) -> Vec<Piece> {
     }
     finish(v)
 }
+
+/// The colours of a knife blade by its item key (`cooking::KNIVES`), and the glow its icon spills. Iron is the tier-3
+/// metal; gold and diamond have swatches of their own.
+pub fn knife_swatch(key: &str) -> (Swatch, Rgb) {
+    let iron = *swatch(3);
+    match key {
+        "orvale:gold_knife" => (
+            Swatch {
+                deep: [0xA0, 0x70, 0x30],
+                base: [0xE0, 0xB0, 0x44],
+                light: [0xF2, 0xD0, 0x70],
+                shine: [0xFF, 0xEC, 0xA8],
+                dark: [0x7A, 0x58, 0x58],
+                ..iron
+            },
+            [0xF0, 0xC4, 0x46],
+        ),
+        "orvale:diamond_knife" => (
+            Swatch {
+                deep: [0x30, 0x8C, 0xA8],
+                base: [0x60, 0xD6, 0xD6],
+                light: [0x9A, 0xEE, 0xEC],
+                shine: [0xE0, 0xFF, 0xFA],
+                dark: [0x38, 0x6C, 0xA0],
+                ..iron
+            },
+            [0x60, 0xE0, 0xE0],
+        ),
+        _ => (iron, [0xC6, 0xCD, 0xD9]),
+    }
+}
+
+/// A kitchen knife: a broad blade with a straight dark spine and a curved belly, a small bolster, and a wooden handle
+/// angled to the lower left like the other tools.
+pub fn knife(sw: &Swatch) -> Vec<Piece> {
+    extrude(KNIFE, sw)
+}
+
+const KNIFE: &[&str] = &[
+    "...........MM...",
+    "..........MMMK..",
+    ".........MMMMK..",
+    "........MMMMMK..",
+    ".......MMMMMK...",
+    "......SMMMMK....",
+    ".....SMMMMK.....",
+    "....SMMMK.......",
+    "...AAMK.........",
+    "..HAA...........",
+    ".HH.............",
+    ".H..............",
+];

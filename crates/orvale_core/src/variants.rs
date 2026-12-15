@@ -50,6 +50,10 @@ pub fn family_key(key: &str) -> String {
     if key.starts_with("furnace_") {
         return "furnace".to_string();
     }
+    // A cooking station turned to face another way.
+    if let Some(base) = crate::cooking::base_of(key) {
+        return base.to_string();
+    }
     // A barrel turned or open, a ladder on another wall.
     if key.starts_with("barrel_") {
         return "barrel".to_string();

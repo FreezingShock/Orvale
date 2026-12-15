@@ -2183,10 +2183,13 @@ fn place_block_in(
     let item_name = orvale_core::blocks::def(block).map(|d| d.name);
     let is_furnace_item = item_name == Some("furnace");
     let is_barrel_item = item_name == Some("barrel");
+    // The cooking stations (`cooking`): the south-facing item turns its front to the player.
+    let is_station_item = orvale_core::cooking::is_item(block);
     if orvale_core::models::is_table(block)
         || orvale_core::models::is_chest(block)
         || is_furnace_item
         || is_barrel_item
+        || is_station_item
     {
         // A chest turns its clasp toward the player, a furnace its front (`furnace_face`), a barrel its hatch (`barrel`).
         let block = if orvale_core::models::is_chest(block) {
@@ -2195,6 +2198,8 @@ fn place_block_in(
             orvale_core::furnace_face::for_look(dir)
         } else if is_barrel_item {
             orvale_core::barrel::for_look(dir)
+        } else if is_station_item {
+            orvale_core::cooking::for_look(block, dir)
         } else {
             block
         };
