@@ -357,7 +357,7 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
     y = draw_bar(p, at.x, width, y, bar.label, bar.have, bar.need, rgb, k);
     if let Some((label, have, need)) = bar.second {
         y += SECOND_PAD;
-        y = draw_bar(p, at.x, width, y, Some(label), have, need, rgb, k);
+        y = draw_bar(p, at.x, width, y, Some(label), have, need, bar.second_rgb.unwrap_or(rgb), k);
     }
     if let Some(text) = bar.footer {
         divider(p, pos2(at.x, y + BAR_GAP), width, rgb);
@@ -384,4 +384,50 @@ mod tests {
         assert_eq!(compact(5_000), "5,000");
         assert_eq!(compact(2_000_000_000), "2B");
     }
+}
+
+/// A section heading drawn as a divider with the text in the middle: `[ text ]`, a bracket at each end of the text and a rule
+/// either side that fades out toward the edges (the progress dividers' look, text in place of the diamond). `src` is the
+/// heading in chat colour codes; `left` and `right` are the card's content edges, `top` the row top (the row is 26 high).
+pub fn heading_divider(
+    p: &Painter,
+    left: f32,
+    right: f32,
+    top: f32,
+    src: &str,
+    rgb: [u8; 3],
+    alpha: f32,
+) {
+    let galley = crate::hud_tip::tagged_galley(
+        p,
+        src,
+        terrane_app::menu::tooltip::LINE_SIZE,
+        f32::INFINITY,
+        theme::CREAM,
+    );
+    let (tw, th) = (galley.size().x, galley.size().y);
+    let mid = ((left + right) / 2.0).floor();
+    let y = (top + 13.0).floor() + 0.5;
+    let rule = mix(rgb, theme::RULE, 0.3);
+    let gap = tw / 2.0 + 10.0;
+    let reach = (right - left) / 2.0 - gap;
+    let steps = 24;
+    for side in [-1.0_f32, 1.0] {
+        for i in 0..steps {
+            let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
+            p.line_segment(
+                [pos2(mid + side * (gap + reach * t0), y), pos2(mid + side * (gap + reach * t1), y)],
+                Stroke::new(1.0_f32, colour(rule).gamma_multiply(alpha * (1.0 - t0).powf(1.3))),
+            );
+        }
+    }
+    let ink = Stroke::new(1.0_f32, colour(rgb).gamma_multiply(alpha));
+    for side in [-1.0_f32, 1.0] {
+        let bx = mid + side * gap;
+        p.line_segment([pos2(bx, y - 4.0), pos2(bx, y + 4.0)], ink);
+        for dy in [-4.0_f32, 4.0] {
+            p.line_segment([pos2(bx, y + dy), pos2(bx - side * 3.0, y + dy)], ink);
+        }
+    }
+    p.galley(pos2(mid - tw / 2.0, y - th / 2.0 - 0.5), galley, Color32::WHITE);
 }

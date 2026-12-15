@@ -195,6 +195,7 @@ fn quest_tip(v: &QuestView) -> Tip {
             tag2: None,
             counts: Vec::new(),
             bar2: None,
+            bar_rgb: None,
         sprite: v.sprite(),
         name: v.quest.name.into(),
         tag: v.state.label().into(),

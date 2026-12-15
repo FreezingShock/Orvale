@@ -1941,6 +1941,7 @@ pub fn show(
                     percent: true,
                     footer: Some("Click to view!"),
                     second: None,
+                    second_rgb: None,
                 }),
             },
             at,
@@ -3177,6 +3178,8 @@ pub struct TipBar<'a> {
     pub footer: Option<&'a str>,
     /// A second bar in the same divider, with padding between: label, amount held, amount for the end.
     pub second: Option<(&'a str, u64, u64)>,
+    /// The second bar's colour, when it differs from the first's (None keeps `rgb`).
+    pub second_rgb: Option<[u8; 3]>,
 }
 
 /// The game's painter for label tooltips; registered once at start (`set_label_tips`).

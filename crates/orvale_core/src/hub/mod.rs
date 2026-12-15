@@ -307,6 +307,12 @@ pub enum SlotReward {
         from: u32,
         to: u32,
     },
+    /// A stat boost whose "+" wears the value's colour (the Bestiary's rows).
+    StatGain {
+        stat: crate::stats::Stat,
+        name: String,
+        amount: u32,
+    },
     /// Hearth XP as a stat row: its glyph, "Hearth XP", a dotted leader and the amount on the right.
     HearthXpRow(u32),
     /// A section heading drawn as a divider with the text in the middle, in green.

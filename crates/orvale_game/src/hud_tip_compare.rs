@@ -12,7 +12,7 @@ use terrane_app::menu::sprite::draw_mono;
 use terrane_app::menu::tooltip::{mix, AMOUNT_SIZE};
 
 /// The gap between a row's amount and its delta arrow, and between the arrow and the delta's number.
-const GAP_AMOUNT: f32 = 4.0;
+const GAP_AMOUNT: f32 = 1.0;
 const GAP_ARROW: f32 = 3.0;
 /// The arrow glyph's width.
 const ARROW: f32 = 14.0;
@@ -70,4 +70,56 @@ pub fn paint_delta(p: &Painter, left: f32, y: f32, d: &Delta, flash: f32) {
 pub fn vs_line(p: &Painter, at: Pos2, k: &Compare) {
     let src = format!("&8vs &7{} &f{}", k.place.word(), k.against);
     crate::hud_tip::paint_tagged(p, at, &src, terrane_app::menu::tooltip::LINE_SIZE);
+}
+
+/// A reward row that stacks on the tier before it, `from` then the green gain arrow then `to`, drawn like a stat row:
+/// the stat's glyph, its name, a dotted leader and the values on the right. The arrow sits tight between the two numbers
+/// (one blank digit slot or two of room, no more), as in the compare tooltips.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_step_row(
+    p: &Painter,
+    x: f32,
+    y: f32,
+    icon: &terrane_app::menu::sprite::Mono,
+    name_x: f32,
+    name: &str,
+    name_colour: Color32,
+    from: u32,
+    to: u32,
+    right: f32,
+) {
+    let size = AMOUNT_SIZE;
+    // The room between the numbers is blank spaces (an invisible run), measured in the number face.
+    let space = digit_runs_width(p, &[(" ".to_string(), Color32::WHITE), ("0".to_string(), Color32::WHITE)], size)
+        - digit_runs_width(p, &[("0".to_string(), Color32::WHITE)], size);
+    let space = space.max(1.0);
+    let slots = ((ARROW + 6.0) / space).ceil().max(1.0);
+    let gap = slots * space;
+    let blank = " ".repeat(slots as usize);
+    let runs = [
+        (format!("+{from}"), name_colour),
+        (blank, name_colour),
+        (format!("+{to}"), name_colour),
+    ];
+    terrane_app::menu::tooltip::stat_row(p, x, y, icon, name_x, name, name_colour, &runs, right);
+    let to_w = digit_runs_width(p, &[(format!("+{to}"), name_colour)], size);
+    let ax = (right - to_w - gap / 2.0 - ARROW / 2.0).round();
+    draw_mono(p, glyph("E062"), tone(1.0), pos2(ax, y + 3.0), 1.0);
+}
+
+/// Hearth XP as a stat row: its glyph, "Hearth XP" in aqua, a dotted leader and "+5" on the right.
+pub fn paint_hearth_xp_row(p: &Painter, x: f32, y: f32, name_x: f32, n: u32, right: f32) {
+    let c = Chat::Aqua.rgb();
+    let col = Color32::from_rgb(c[0], c[1], c[2]);
+    terrane_app::menu::tooltip::stat_row(
+        p,
+        x,
+        y,
+        glyph("E03D"),
+        name_x,
+        "Hearth XP",
+        col,
+        &[(format!("+{n}"), col)],
+        right,
+    );
 }
