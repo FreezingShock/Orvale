@@ -48,6 +48,7 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud, profile: &mut Profil
             let inner = r.shrink(PAD);
             let heading = match container.kind {
                 Kind::Chest => "Storage",
+                Kind::Barrel => "Barrel",
                 Kind::Furnace => "Smelting",
             };
             section_title(&p, inner.min, inner.width(), heading, a);
@@ -56,7 +57,9 @@ pub fn show(ctx: &Context, frame: BookFrame, hud: &mut Hud, profile: &mut Profil
                 inner.max,
             );
             let taken = match container.kind {
-                Kind::Chest => chest(ui, &p, body_rect, &container, profile, hud, a, frame.live),
+                Kind::Chest | Kind::Barrel => {
+                    chest(ui, &p, body_rect, &container, profile, hud, a, frame.live)
+                }
                 Kind::Furnace => {
                     furnace(ui, &p, body_rect, &container, profile, hud, a, frame.live)
                 }

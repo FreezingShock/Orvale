@@ -104,6 +104,9 @@ pub struct Art {
     pub glow: u8,
     /// Shifts the pattern's hash, so two blocks that share a pattern do not repeat each other.
     pub seed: u8,
+    /// A side face that wears the furnace mouth instead of `side`: 0 for none, else the face index (0 +x ... 5 -z,
+    /// the shader's order) plus one. Only the furnace uses it (`furnace_face`). Packed in bits 26-28 of word 3.
+    pub front: u8,
 }
 
 impl Art {
@@ -131,6 +134,7 @@ impl Art {
             contrast: 128,
             glow: 0,
             seed: 0,
+            front: 0,
         }
     }
 
@@ -153,6 +157,11 @@ impl Art {
         self.seed = s;
         self
     }
+    /// The side face `face` (0 +x ... 5 -z) wears the furnace mouth (`pattern` `Furnace`), the others `side`.
+    pub const fn front(mut self, face: u8) -> Self {
+        self.front = face + 1;
+        self
+    }
 
     /// The four words the shader reads (see the module comment for the layout).
     pub const fn pack(&self) -> [u32; 4] {
@@ -163,7 +172,10 @@ impl Art {
             rgb(self.base) | (self.top as u32) << 24,
             rgb(self.accent) | (self.side as u32) << 24,
             rgb(self.accent2) | (self.bottom as u32) << 24,
-            self.contrast as u32 | (self.glow as u32) << 8 | (self.seed as u32) << 16,
+            self.contrast as u32
+                | (self.glow as u32) << 8
+                | (self.seed as u32) << 16
+                | ((self.front & 7) as u32) << 26,
         ]
     }
 }

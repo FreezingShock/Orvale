@@ -50,12 +50,13 @@ pub fn category(r: &Recipe) -> Cat {
                 Cat::Farming
             }
             k if k.ends_with("_ingot") => Cat::Mining,
+            k if crate::blocks::STORAGE.iter().any(|b| b.0 == k) => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
             | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
             "orvale:fishing_rod" => Cat::Fishing,
             "orvale:bucket" | "orvale:shears" => Cat::General,
             "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
-            | "crafting_table" => Cat::Carpentry,
+            | "crafting_table" | "barrel" | "ladder" => Cat::Carpentry,
             k if k.ends_with("_plank")
                 || k.ends_with("_slab")
                 || k.ends_with("_fence")

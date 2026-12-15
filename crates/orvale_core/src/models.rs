@@ -231,6 +231,8 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         "model_anvil_x" => anvil().done(),
         "model_anvil_z" => anvil().turned(1).done(),
         "model_enchanting_table" => crate::enchant_table::table().done(),
+        _ if sprite.starts_with("model_barrel") => return crate::barrel::voxels(sprite),
+        _ if sprite.starts_with("model_ladder") => return crate::ladder::voxels(sprite),
         _ if sprite.starts_with("model_chest") => {
             let (_, i) = CHEST
                 .iter()
@@ -341,6 +343,16 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                 .iter()
                 .map(|&(_, sprite)| (sprite, voxels_of(sprite).expect("chest sprite"))),
         )
+        .chain(
+            crate::barrel::BARREL
+                .iter()
+                .map(|&(_, sprite)| (sprite, voxels_of(sprite).expect("barrel sprite"))),
+        )
+        .chain(
+            crate::ladder::LADDER
+                .iter()
+                .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("ladder sprite"))),
+        )
         .collect()
 }
 
@@ -368,6 +380,18 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .iter()
                             .find(|(n, _)| *n == def.name)
                             .map(|&(_, sprite)| sprite)
+                    })
+                    .or_else(|| {
+                        crate::barrel::BARREL
+                            .iter()
+                            .find(|(n, _)| *n == def.name)
+                            .map(|&(_, sprite)| sprite)
+                    })
+                    .or_else(|| {
+                        crate::ladder::LADDER
+                            .iter()
+                            .find(|(n, _, _)| *n == def.name)
+                            .map(|&(_, _, sprite)| sprite)
                     });
             }
         }
@@ -412,6 +436,10 @@ pub fn register() {
     groups.push(&table);
     let chests = chest_groups();
     groups.extend(chests.iter().map(|g| g.as_slice()));
+    let barrels = barrel_groups();
+    groups.extend(barrels.iter().map(|g| g.as_slice()));
+    let ladders = ladder_groups();
+    groups.extend(ladders.iter().map(|g| g.as_slice()));
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
     // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
     crate::stairs::register_shapes();
@@ -505,12 +533,63 @@ fn chest_groups() -> Vec<Vec<StateDef>> {
         .collect()
 }
 
+/// The barrel's eight states: each its own group, like the chest's (the whole barrel is one model on the floor).
+fn barrel_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY
+        .id_of(crate::barrel::BARREL[0].0)
+        .expect("barrel block");
+    let b = bounds(&voxels_of(crate::barrel::BARREL[0].1).expect("barrel sprite"));
+    crate::barrel::BARREL
+        .iter()
+        .map(|&(name, _)| {
+            let id = blocks::REGISTRY.id_of(name).expect("barrel block");
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
+/// The ladder on each wall: a held wall model the body walks through. Its states are marked as climb blocks, so the
+/// body climbs in them (`terrane_core::player`).
+fn ladder_groups() -> Vec<Vec<StateDef>> {
+    // One group for all four walls: `model::choose` picks the wall the player clicks, as it does for the lantern.
+    let base = blocks::REGISTRY
+        .id_of(crate::ladder::LADDER[0].0)
+        .expect("ladder block");
+    let group = crate::ladder::LADDER
+        .iter()
+        .map(|&(name, attach, sprite)| {
+            let id = blocks::REGISTRY.id_of(name).expect("ladder block");
+            terrane_core::block::mark_climb_block(id);
+            StateDef {
+                base_override: (id != base).then_some(base),
+                ..StateDef::held(
+                    id,
+                    attach,
+                    bounds(&voxels_of(sprite).expect("ladder sprite")),
+                )
+            }
+        })
+        .collect();
+    vec![group]
+}
+
 /// Whether `id` is only a state of another block: a chest turned or open, the anvil's second orientation, a burning
 /// furnace. Such a block is what a placement or the app's swap makes, never an item of its own.
 pub fn is_variant(id: BlockId) -> bool {
     blocks::def(id).is_some_and(|d| {
         d.name == "anvil_z"
-            || d.name == "furnace_lit"
+            || (crate::furnace_face::is_furnace(id) && d.name != "furnace")
+            || (crate::barrel::is_barrel(id) && d.name != "barrel")
+            || (crate::ladder::is_ladder(id) && d.name != "ladder")
             || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)
     })
 }

@@ -34,6 +34,22 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out.push((at(-5, 1, -3), id("chest")));
     out.push((at(-3, 1, -3), id("chest_open")));
     out.push((at(3, 1, -3), id("chest_w")));
+    // The furnace turned each way (15 Dec): west, north and east, then one lit facing west.
+    out.push((at(-6, 1, -6), id("furnace_w")));
+    out.push((at(-4, 1, -6), id("furnace_n")));
+    out.push((at(4, 1, -6), id("furnace_e")));
+    out.push((at(6, 1, -6), id("furnace_lit_w")));
+    // The barrels: one shut, one open facing west.
+    out.push((at(6, 1, -3), id("barrel")));
+    out.push((at(7, 1, -3), id("barrel_open_w")));
+    // A ladder on the back wall, four blocks tall (its wall is the cobble at z = -10).
+    for y in 1..=4 {
+        out.push((at(6, y, -9), id("ladder")));
+    }
+    // The ore and ingot storage blocks, all fourteen in one row at the front, in `blocks::STORAGE` order.
+    for (i, (name, _)) in crate::blocks::STORAGE.iter().enumerate() {
+        out.push((at(-7 + i as i32, 1, 3), id(name)));
+    }
     out
 }
 
@@ -54,6 +70,18 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("container_lab_row", [0.5, 3.0, 1.5], [0.5, 1.6, -4.5]),
         // The chests.
         look("container_lab_chests", [-2.0, 2.6, -0.2], [-3.5, 1.6, -2.5]),
+        // The furnaces turned: their fronts face the camera, the mouths shut and lit.
+        look(
+            "container_lab_furnace_faces",
+            [-2.5, 2.4, 1.5],
+            [0.0, 1.6, -6.0],
+        ),
+        // The barrels, one open.
+        look("container_lab_barrels", [4.0, 2.4, 1.0], [6.5, 1.4, -3.0]),
+        // The ladder on the back wall.
+        look("container_lab_ladder", [3.0, 2.6, -4.0], [6.0, 2.4, -9.0]),
+        // The fourteen storage blocks in a row.
+        look("container_lab_storage", [-0.5, 2.6, 7.0], [-0.5, 1.0, 3.0]),
     ]
 }
 

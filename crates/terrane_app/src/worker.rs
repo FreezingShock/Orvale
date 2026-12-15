@@ -2179,11 +2179,22 @@ fn place_block_in(
         remesh(sent, cell);
         return Some(cell);
     }
-    // The enchanting table and the chest stand in any open cell, like the anvil.
-    if orvale_core::models::is_table(block) || orvale_core::models::is_chest(block) {
-        // A chest turns its clasp toward the player.
+    // The enchanting table, the chest and the furnace stand in any open cell, like the anvil.
+    let item_name = orvale_core::blocks::def(block).map(|d| d.name);
+    let is_furnace_item = item_name == Some("furnace");
+    let is_barrel_item = item_name == Some("barrel");
+    if orvale_core::models::is_table(block)
+        || orvale_core::models::is_chest(block)
+        || is_furnace_item
+        || is_barrel_item
+    {
+        // A chest turns its clasp toward the player, a furnace its front (`furnace_face`), a barrel its hatch (`barrel`).
         let block = if orvale_core::models::is_chest(block) {
             orvale_core::models::chest_for_look(dir)
+        } else if is_furnace_item {
+            orvale_core::furnace_face::for_look(dir)
+        } else if is_barrel_item {
+            orvale_core::barrel::for_look(dir)
         } else {
             block
         };

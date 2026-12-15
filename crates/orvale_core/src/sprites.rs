@@ -1959,6 +1959,9 @@ mod tests {
                 + trapdoors
                 + signs
                 + banners
+                // The barrel's eight states and the ladder's four (15 Dec 2026, `models::voxels_of`).
+                + crate::barrel::BARREL.len()
+                + crate::ladder::LADDER.len()
                 // The crop models (`crop_models`) replace the seven old wheat stage sprites.
                 + crate::crop_models::all().len()
                 - 7

@@ -134,6 +134,26 @@ pub fn prop_block_marks() -> [u64; ID_WORDS] {
     std::array::from_fn(|i| PROP_BLOCKS[i].load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// Blocks the body climbs while it stands in them (a ladder). A bit per block id, like `PROP_BLOCKS`; nothing is marked
+/// by default, so the engine alone never climbs.
+static CLIMB_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+
+/// Marks block `b` as one the body climbs in (see `CLIMB_BLOCKS`). Air cannot be marked.
+pub fn mark_climb_block(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        CLIMB_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether the body climbs in block `b` (a ladder).
+#[inline]
+pub fn is_climb_block(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    CLIMB_BLOCKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+}
+
 /// Whether block `b` is drawn by the prop layer rather than as a cube.
 #[inline]
 pub fn is_prop_block(b: BlockId) -> bool {
