@@ -117,7 +117,14 @@ fn step_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
 /// What tier `t` gives: Tier I its plain steps, later tiers the running totals, then its one-time Hearth XP.
 pub fn tier_rewards(e: &Entry, t: u32) -> Vec<SlotReward> {
     let mut v = if t <= 1 { stat_rows(e, 1) } else { step_rows(e, t) };
-    v.push(SlotReward::HearthXpRow(HEARTH_XP_PER_TIER));
+    v.push(if t <= 1 {
+        SlotReward::HearthXpRow(HEARTH_XP_PER_TIER)
+    } else {
+        SlotReward::HearthXpStep {
+            from: (t - 1) * HEARTH_XP_PER_TIER,
+            to: t * HEARTH_XP_PER_TIER,
+        }
+    });
     v
 }
 
@@ -174,8 +181,13 @@ pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
         // The hovered level's own rewards (Tier I plain, later tiers previous -> this), never the next tier's.
         s = s.badge(u32::from(tier));
         s.rewards
-            .push(SlotReward::HeadCentre(format!("{name} Bonuses")));
+            .push(SlotReward::HeadCentre("Bonuses".into()));
         s.rewards.extend(tier_rewards(e, u32::from(tier)));
+        // The hover shows what this creature has given in all: the Hearth XP of every tier reached.
+        s.rewards.pop();
+        s.rewards.push(SlotReward::HearthXpRow(
+            u32::from(tier) * HEARTH_XP_PER_TIER,
+        ));
     }
     if let Some(top) = kills_for(MAX_TIER) {
         let pct = u64::from(kills.min(top)) * 100 / u64::from(top);
@@ -489,7 +501,7 @@ mod tests {
         assert_eq!(z.progress, Some(("Progress to Tier V".into(), 61, 100)));
         assert!(z
             .rewards
-            .contains(&SlotReward::HeadCentre("Zombie Bonuses".into())));
+            .contains(&SlotReward::HeadCentre("Bonuses".into())));
         let sk = &v.slots[1];
         assert!(sk.locked);
         assert_eq!(sk.tag, "Unmet");
@@ -548,6 +560,6 @@ mod step_tests {
             tier_rewards(e, 4)[0],
             SlotReward::StatStep { from: 3, to: 4, .. }
         ));
-        assert!(matches!(tier_rewards(e, 4).last(), Some(SlotReward::HearthXpRow(_))));
+        assert!(matches!(tier_rewards(e, 4).last(), Some(SlotReward::HearthXpStep { from: 15, to: 20 })));
     }
 }

@@ -326,7 +326,10 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
     };
 
     let cx = at.x + width / 2.0;
-    divider(p, at, width, rgb);
+    match bar.heading {
+        Some(text) => heading_divider(p, at.x, at.x + width, at.y - 7.0, text, rgb, 1.0),
+        None => divider(p, at, width, rgb),
+    }
     let mut y = at.y + DIVIDER_H;
 
     if bar.percent {

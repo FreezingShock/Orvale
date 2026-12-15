@@ -84,6 +84,7 @@ pub enum Row {
     },
     /// Hearth XP as a stat row (glyph, dotted leader, value on the right).
     HearthXpRow(u32),
+    HearthXpStep { from: u32, to: u32 },
     /// A named unlock ("Gilded crops unlock").
     Unlock(&'static str),
     /// What every level of a skill adds ("+4% Mining Wisdom").
@@ -167,6 +168,7 @@ fn row_of(r: super::SlotReward, sprite: &'static str) -> Row {
         },
         R::HearthXp(n) => Row::HearthXp(n),
         R::HearthXpRow(n) => Row::HearthXpRow(n),
+        R::HearthXpStep { from, to } => Row::HearthXpStep { from, to },
         R::Head(text) | R::HeadCentre(text) | R::Line(text) => Row::Line { sprite, text },
     }
 }
@@ -369,7 +371,10 @@ mod tests {
         let v = view(Of::Tier(Kind::Skeleton, 2), &p).unwrap();
         assert_eq!(v.title, "Skeleton II");
         assert_eq!(v.status, Status::Reached);
-        assert_eq!(v.rows.last(), Some(&Row::HearthXpRow(5)));
+        assert_eq!(
+            v.rows.last(),
+            Some(&Row::HearthXpStep { from: 5, to: 10 })
+        );
         assert_eq!(
             view(Of::Tier(Kind::Skeleton, 3), &p).unwrap().status,
             Status::Next
