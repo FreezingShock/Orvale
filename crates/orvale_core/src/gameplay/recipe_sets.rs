@@ -98,12 +98,26 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(base, 6)]),
         });
     }
-    // Four of a rock make four polished; four stone make four stone bricks.
+    // Four of a rock make four polished; four stone make four stone bricks; the dressed stones make tiles and bricks the
+    // same way (four for four).
     for (base, made) in [
         ("andesite", "polished_andesite"),
         ("granite", "polished_granite"),
         ("diorite", "polished_diorite"),
         ("stone", "stone_brick"),
+        ("basalt", "smooth_basalt"),
+        ("deepslate", "smooth_deepslate"),
+        ("smooth_deepslate", "deepslate_bricks"),
+        ("deepslate_bricks", "deepslate_tiles"),
+        ("tuff", "polished_tuff"),
+        ("polished_tuff", "tuff_bricks"),
+        ("gravel", "gravel_bricks"),
+        ("sandstone", "smooth_sandstone"),
+        ("smooth_sandstone", "sandstone_bricks"),
+        ("sandstone_bricks", "sandstone_tiles"),
+        ("red_sandstone", "smooth_red_sandstone"),
+        ("smooth_red_sandstone", "red_sandstone_bricks"),
+        ("red_sandstone_bricks", "red_sandstone_tiles"),
     ] {
         push(Recipe {
             key: made,
@@ -115,6 +129,16 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(base, 4)]),
         });
     }
+    // A stone brick and a mossy cobble make two mossy stone bricks.
+    push(Recipe {
+        key: "mossy_stone_brick",
+        name: keep(title("mossy_stone_brick")),
+        makes: Makes::Items {
+            key: "mossy_stone_brick",
+            count: 2,
+        },
+        ingredients: keep_costs(vec![("stone_brick", 1), ("mossy_cobble", 1)]),
+    });
     // Five blocks make six walls (five, so a wall is told apart from the stairs' six and the slabs' three).
     for &(base, wall) in WALLS.iter() {
         if ids::is_retired(base) {

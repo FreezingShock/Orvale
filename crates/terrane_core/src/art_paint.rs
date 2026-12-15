@@ -156,7 +156,11 @@ fn smoker_frame(x: i32, y: i32, a1: [f32; 3], s: u32) -> Option<[f32; 3]> {
     if !(post || y <= 1 || y >= 14 || y == 7 || y == 8) {
         return None;
     }
-    let h = if post { th(x, y / 5, s + 281) } else { th(x / 5, y, s + 282) };
+    let h = if post {
+        th(x, y / 5, s + 281)
+    } else {
+        th(x / 5, y, s + 282)
+    };
     let mut c = mul(a1, lean(steps(h, 3.0, 0.88, 1.08)));
     if x == 0 || y == 15 {
         c = scale(c, 1.15);
@@ -168,7 +172,10 @@ fn smoker_frame(x: i32, y: i32, a1: [f32; 3], s: u32) -> Option<[f32; 3]> {
 
 /// The stone panel inside a smoker's frame, shaded along the frame's inner edge.
 fn smoker_panel(x: i32, y: i32, base: [f32; 3], s: u32) -> [f32; 3] {
-    let c = mul(base, lean(steps(th(x / 2, y / 2, s + 283), 3.0, 0.90, 1.08)));
+    let c = mul(
+        base,
+        lean(steps(th(x / 2, y / 2, s + 283), 3.0, 0.90, 1.08)),
+    );
     if x == 2 || x == 13 || y == 2 || y == 6 || y == 9 || y == 13 {
         scale(c, 0.84)
     } else {
@@ -178,7 +185,10 @@ fn smoker_panel(x: i32, y: i32, base: [f32; 3], s: u32) -> [f32; 3] {
 
 /// A blast furnace's body: dark blotched metal, a pale stone band along the foot, brackets on the top corners.
 fn blast_body(x: i32, y: i32, base: [f32; 3], a1: [f32; 3], s: u32) -> [f32; 3] {
-    let mut c = mul(base, lean(steps(th(x / 2, y / 2, s + 291), 3.0, 0.90, 1.08)));
+    let mut c = mul(
+        base,
+        lean(steps(th(x / 2, y / 2, s + 291), 3.0, 0.90, 1.08)),
+    );
     if y <= 5 {
         let course = y / 3;
         let off = if course % 2 == 0 { 0 } else { 4 };
@@ -197,6 +207,118 @@ fn blast_body(x: i32, y: i32, base: [f32; 3], a1: [f32; 3], s: u32) -> [f32; 3] 
         if x == 0 || y == 15 {
             c = scale(c, 1.2);
         }
+    }
+    c
+}
+
+/// The body of polished stone: soft blotches at three scales, a faint sheen, thin veins and the odd fleck.
+fn polished_body(t: [i32; 2], base: [f32; 3], a1: [f32; 3], a2: [f32; 3], s: u32) -> [f32; 3] {
+    let n = blot(t, 8, s + 301) * 0.4 + blot(t, 4, s + 304) * 0.35 + blot(t, 2, s + 305) * 0.25;
+    let sheen = (t[0].rem_euclid(16) + t[1].rem_euclid(16) - 15).abs() < 2;
+    let mut c = mul(
+        base,
+        lean(steps(n, 5.0, 0.94, 1.06) * if sheen { 1.03 } else { 1.0 }),
+    );
+    let w = t[0] as f32 + t[1] as f32 * 0.6 + 4.0 * blot(t, 5, s + 306);
+    if (((w / 13.0).fract()) - 0.5).abs() < 0.03 {
+        c = mix(c, a1, 0.3);
+    }
+    let f = th(t[0], t[1], s + 303);
+    if f > 0.975 {
+        c = mix(c, a2, 0.45);
+    } else if f < 0.02 {
+        c = mix(c, a1, 0.4);
+    }
+    c
+}
+
+/// The frame of dressed stone: a one-texel outline (accent) and a lit bevel (second accent) on the upper and left edges.
+fn frame(c: [f32; 3], lt: [i32; 2], t: [i32; 2], a1: [f32; 3], a2: [f32; 3], s: u32) -> [f32; 3] {
+    let (x, y) = (lt[0], lt[1]);
+    let e = x.min(y).min(15 - x).min(15 - y);
+    if e == 0 {
+        return mul(a1, lean(0.96 + 0.06 * th(t[0], t[1], s + 302)));
+    }
+    let c = if e == 1 {
+        if y == 14 || x == 1 {
+            mix(c, a2, 0.55)
+        } else {
+            mix(c, a1, 0.22)
+        }
+    } else {
+        c
+    };
+    scale(c, 0.99 + 0.02 * th(t[0], t[1], s + 303))
+}
+
+/// Sand: low diagonal ripples, fine grain, light and dark grains and the odd shell-bit.
+fn dune(t: [i32; 2], base: [f32; 3], a1: [f32; 3], a2: [f32; 3], s: u32) -> [f32; 3] {
+    let w = t[0] as f32 + t[1] as f32 * 0.5 + 4.0 * blot(t, 6, s + 351);
+    let r = (w / 6.0).fract();
+    let k = if r < 0.3 {
+        1.045
+    } else if r < 0.65 {
+        1.0
+    } else {
+        0.955
+    };
+    let mut c = mul(
+        base,
+        lean(k * steps(th(t[0], t[1], s + 352), 3.0, 0.975, 1.025)),
+    );
+    let f = th(t[0], t[1], s + 353);
+    if f > 0.94 {
+        c = mix(c, a1, 0.6);
+    } else if f < 0.05 {
+        c = mix(c, a2, 0.6);
+    }
+    if th(t[0].div_euclid(2), t[1].div_euclid(2), s + 354) > 0.985 {
+        c = mix(c, a2, 0.45);
+    }
+    c
+}
+
+/// Tuff: soft blotches in five shades with a greener dark patch, pale streaks and small pits.
+fn tuff(t: [i32; 2], base: [f32; 3], a1: [f32; 3], a2: [f32; 3], s: u32) -> [f32; 3] {
+    let b = blot(t, 6, s + 361) * 0.5 + blot([t[0] + 3, t[1] + 2], 3, s + 362) * 0.5;
+    let lvl = steps(b, 5.0, 0.86, 1.08);
+    let mut c = mul(base, lean(lvl));
+    if lvl < 0.93 {
+        c = mix(c, a1, 0.35);
+    }
+    let v =
+        (t[0] * 3 + t[1] * 2 + (th(t[0].div_euclid(6), t[1].div_euclid(6), s + 363) * 11.0) as i32)
+            .rem_euclid(11);
+    if v == 0 && th(t[0].div_euclid(5), t[1].div_euclid(5), s + 364) > 0.55 {
+        c = mix(c, a2, 0.55);
+    }
+    let f = th(t[0], t[1], s + 365);
+    if f < 0.04 {
+        c = mix(c, a1, 0.8);
+    } else if f > 0.96 {
+        c = mix(c, a2, 0.4);
+    }
+    c
+}
+
+/// Dark rough rock: blotches at four scales, mineral flecks, two families of cracks and pits.
+fn crag(t: [i32; 2], base: [f32; 3], a1: [f32; 3], a2: [f32; 3], s: u32) -> [f32; 3] {
+    let b = blot(t, 8, s + 401) * 0.28
+        + blot(t, 4, s + 402) * 0.30
+        + blot([t[0] + 1, t[1] + 2], 2, s + 403) * 0.22
+        + th(t[0], t[1], s + 404) * 0.20;
+    let mut c = mul(base, lean(steps(b, 6.0, 0.80, 1.14)));
+    let f = th(t[0], t[1], s + 405);
+    if f > 0.95 {
+        c = mix(c, a2, 0.6);
+    } else if f < 0.035 {
+        c = mix(c, a1, 0.7);
+    }
+    let cr = th(t[0].div_euclid(5), t[1].div_euclid(6), s + 406);
+    if (cr > 0.80 && (t[0] * 2 + t[1]).rem_euclid(5) == 0)
+        || (cr < 0.12 && (t[0] - t[1] * 2).rem_euclid(7) == 0)
+    {
+        c = a1;
     }
     c
 }
@@ -611,7 +733,10 @@ fn pattern(
         }
         Pattern::SmokerTop => {
             let (x, y) = (lt[0], lt[1]);
-            out.rgb = mul(base, lean(steps(th(x / 2, y / 2, s + 286), 3.0, 0.92, 1.08)));
+            out.rgb = mul(
+                base,
+                lean(steps(th(x / 2, y / 2, s + 286), 3.0, 0.92, 1.08)),
+            );
             if (3..=12).contains(&x) && (3..=12).contains(&y) {
                 out.rgb = scale(base, 1.2);
             }
@@ -647,6 +772,220 @@ fn pattern(
                 }
             }
         }
+        Pattern::Polished => {
+            let c = polished_body(t, base, a1, a2, s);
+            out.rgb = frame(c, lt, [tx, ty], a1, a2, s);
+        }
+        Pattern::PolishedTuff => {
+            let c = mix(base, tuff(t, base, a1, a2, s + 40), 0.6);
+            let c = mix(c, polished_body(t, base, a1, a2, s), 0.35);
+            let mut c = frame(c, lt, [tx, ty], a1, a2, s);
+            // A second, inner frame: a dark groove four texels in and a lit lip inside it, so the face reads as a
+            // carved panel.
+            let e = lt[0].min(lt[1]).min(15 - lt[0]).min(15 - lt[1]);
+            if e == 3 {
+                c = mix(c, a1, 0.5);
+            } else if e == 4 && (lt[1] == 11 || lt[0] == 4) {
+                c = mix(c, a2, 0.45);
+            }
+            out.rgb = c;
+        }
+        Pattern::SandTop => {
+            // Wind-smoothed sand: soft broad bands over the ripples, a carved rim with a shadowed groove inside it.
+            let band = steps(blot(t, 8, s + 55), 4.0, 0.95, 1.05);
+            let c = scale(mix(base, dune(t, base, a1, a2, s + 50), 0.6), band);
+            let mut c = frame(c, lt, [tx, ty], a1, a2, s);
+            let e = lt[0].min(lt[1]).min(15 - lt[0]).min(15 - lt[1]);
+            if e == 3 {
+                c = mix(c, a1, 0.28);
+            } else if e == 4 && (lt[1] == 11 || lt[0] == 4) {
+                c = mix(c, a2, 0.3);
+            }
+            out.rgb = c;
+        }
+        Pattern::Tile => {
+            let (x, y) = (lt[0] % 8, lt[1] % 8);
+            let h = th(tx.div_euclid(8), ty.div_euclid(8), s + 311);
+            if x == 0 || y == 0 {
+                out.rgb = mul(a1, lean(0.94 + 0.08 * th(tx, ty, s + 312)));
+            } else {
+                let mut c = mul(base, lean(steps(h, 3.0, 0.94, 1.05)));
+                if y == 7 || x == 1 {
+                    c = mix(c, a2, 0.5);
+                } else if y == 1 || x == 7 {
+                    c = scale(c, 0.9);
+                }
+                out.rgb = scale(c, 0.97 + 0.06 * th(tx, ty, s + 313));
+            }
+        }
+        Pattern::Columns => {
+            if top != 0 {
+                let c = cells(t, 5.0, 0.7, s + 321);
+                if c[1] - c[0] < 0.9 {
+                    out.rgb = mul(a1, lean(0.94 + 0.1 * th(tx, ty, s + 322)));
+                } else {
+                    out.rgb = mul(base, lean(steps(c[2], 4.0, 0.9, 1.08)));
+                }
+            } else {
+                let cx = tx.div_euclid(3);
+                let shade = steps(th(cx, 0, s + 323), 4.0, 0.88, 1.08);
+                out.rgb = mul(base, lean(shade));
+                if tx.rem_euclid(3) == 0 && th(tx, ty / 5, s + 324) > 0.22 {
+                    out.rgb = mul(a1, lean(0.96 + 0.08 * th(tx, ty, s + 325)));
+                }
+            }
+            let f = th(tx, ty, s + 326);
+            if f > 0.955 {
+                out.rgb = mix(out.rgb, a2, 0.6);
+            } else if f < 0.035 {
+                out.rgb = mix(out.rgb, a1, 0.7);
+            }
+        }
+        Pattern::Strata => {
+            if top != 0 {
+                out.rgb = crag(t, base, a1, a2, s + 331);
+            } else {
+                // Wavy strata, each band its own shade, soft blotches across them, pale mineral bands, hairline
+                // cracks and violet flecks.
+                let wob = (th(tx.div_euclid(4), 0, s + 332) * 3.0) as i32;
+                let yb = ty + wob;
+                let band = yb.div_euclid(3);
+                let tone = steps(th(band, 0, s + 333), 5.0, 0.82, 1.10);
+                let mut c = mul(base, lean(tone * (0.94 + 0.12 * blot(t, 5, s + 338))));
+                if th(band, 1, s + 339) > 0.88 {
+                    c = mix(c, a2, 0.22);
+                }
+                if yb.rem_euclid(3) == 0 && th(tx.div_euclid(3), band, s + 334) > 0.3 {
+                    c = mul(a1, lean(0.94 + 0.1 * th(tx, ty, s + 335)));
+                }
+                let f = th(tx, ty, s + 336);
+                if f > 0.96 {
+                    c = mix(c, a2, 0.6);
+                } else if f < 0.03 {
+                    c = mix(c, a1, 0.7);
+                }
+                if th(tx / 5, ty / 8, s + 337) > 0.86 && (tx * 2 + ty * 5).rem_euclid(11) == 0 {
+                    c = a1;
+                }
+                out.rgb = c;
+            }
+        }
+        Pattern::PebbleBrick => {
+            // The bevelled-brick layout filled with small stones: each stone its own shade with a dark rim.
+            let row = ty.div_euclid(8);
+            let off = if row & 1 == 0 { 8 } else { 0 };
+            let ry = ty.rem_euclid(8);
+            let rx = (tx + off).rem_euclid(16);
+            if ry == 0 || rx == 0 {
+                out.rgb = mul(a1, lean(0.92 + 0.1 * th(tx, ty, s + 341)));
+            } else {
+                let c = cells(t, 3.0, 0.9, s + 342);
+                let mut k = steps(c[2], 5.0, 0.84, 1.14);
+                if c[1] - c[0] < 0.6 {
+                    k *= 0.80;
+                }
+                let mut col = mul(base, lean(k));
+                if c[2] > 0.78 {
+                    col = mul(a2, lean(k));
+                }
+                if ry == 7 || rx == 1 {
+                    col = mix(col, scale(a2, 1.12), 0.3);
+                } else if ry == 1 || rx == 15 {
+                    col = scale(col, 0.86);
+                }
+                out.rgb = col;
+            }
+        }
+        Pattern::Granite => {
+            // Reddish rock: broad mottling, clusters of pale feldspar crystals two texels wide, and small dark-violet
+            // mica flecks (never black).
+            let b = blot(t, 6, s + 411) * 0.5 + blot(t, 3, s + 412) * 0.5;
+            let mut c = mul(base, lean(steps(b, 5.0, 0.88, 1.10)));
+            let cl = blot(t, 5, s + 413);
+            let cx = tx.div_euclid(2);
+            let cy = ty.div_euclid(2);
+            if th(cx, cy, s + 414) > 0.80 - 0.18 * cl {
+                c = mix(c, a2, 0.7);
+                if (tx.rem_euclid(2) == 0) && (ty.rem_euclid(2) == 1) {
+                    c = scale(c, 1.08);
+                }
+            }
+            if th(tx, ty, s + 415) < 0.05 + 0.04 * cl {
+                c = mix(c, a1, 0.75);
+            }
+            out.rgb = c;
+        }
+        Pattern::Dune => out.rgb = dune(t, base, a1, a2, s),
+        Pattern::Tuff => out.rgb = tuff(t, base, a1, a2, s),
+        Pattern::BevelBrick | Pattern::MossyBrick => {
+            // Large bevelled bricks in running bond: on a side the upper course is one big brick and the lower
+            // course two (the big brick sits on top); mortar in the accent, a lit top and left bevel.
+            let mossy = kind == Pattern::MossyBrick;
+            let row = ty.div_euclid(8);
+            let off = if row & 1 == 0 { 8 } else { 0 };
+            let ry = ty.rem_euclid(8);
+            let rx = (tx + off).rem_euclid(16);
+            if ry == 0 || rx == 0 {
+                out.rgb = mul(a1, lean(0.94 + 0.1 * th(tx, ty, s + 371)));
+            } else {
+                let h = th((tx + off).div_euclid(16), row, s + 372);
+                let mut c = mul(base, lean(steps(h, 4.0, 0.92, 1.06)));
+                if ry == 7 || rx == 1 {
+                    c = mix(c, if mossy { scale(base, 1.18) } else { a2 }, 0.5);
+                } else if ry == 1 || rx == 15 {
+                    c = scale(c, 0.88);
+                }
+                let m = blot(t, 3, s + 373);
+                out.rgb = scale(
+                    c,
+                    steps(m, 3.0, 0.97, 1.03) * (0.98 + 0.04 * th(tx, ty, s + 374)),
+                );
+            }
+            if mossy {
+                // Moss creeps over the upper edge of each brick and into the mortar.
+                let upper = if ry >= 5 || ry == 0 { 0.30 } else { 0.0 };
+                let m = blot(t, 3, s + 375) * 0.6 + th(tx, ty, s + 376) * 0.4 + upper;
+                if m > 0.82 {
+                    out.rgb = mul(a2, lean(steps(th(tx, ty, s + 377), 3.0, 0.88, 1.10)));
+                }
+            }
+        }
+        Pattern::TileSmall => {
+            let (x, y) = (lt[0] % 4, lt[1] % 4);
+            let h = th(tx.div_euclid(4), ty.div_euclid(4), s + 381);
+            if x == 0 || y == 0 {
+                out.rgb = mul(a1, lean(0.94 + 0.08 * th(tx, ty, s + 382)));
+            } else {
+                let mut c = mul(base, lean(steps(h, 4.0, 0.90, 1.08)));
+                if y == 3 {
+                    c = mix(c, a2, 0.45);
+                }
+                out.rgb = scale(c, 0.97 + 0.06 * th(tx, ty, s + 383));
+            }
+        }
+        Pattern::Slate => {
+            // Plates two texels thick that tilt one texel every six across; a dark seam under a lit edge.
+            let plate = (ty + tx.div_euclid(6)).div_euclid(2);
+            let r = (ty + tx.div_euclid(6)).rem_euclid(2);
+            let h = th(plate, tx.div_euclid(9), s + 391);
+            let mut c = mul(base, lean(steps(h, 5.0, 0.84, 1.10)));
+            if r == 0 && th(plate, 5, s + 392) > 0.25 {
+                c = mul(a1, lean(0.92 + 0.1 * th(tx, ty, s + 393)));
+            } else if r == 1 {
+                c = mix(c, a2, 0.25);
+            }
+            let f = th(tx, ty, s + 394);
+            if f > 0.97 {
+                c = mix(c, a2, 0.7);
+            } else if f < 0.03 {
+                c = mix(c, a1, 0.7);
+            }
+            if th(tx.div_euclid(4), ty.div_euclid(6), s + 395) > 0.88 && tx.rem_euclid(4) == 1 {
+                c = mul(a1, lean(0.9));
+            }
+            out.rgb = c;
+        }
+        Pattern::Crag => out.rgb = crag(t, base, a1, a2, s),
         Pattern::Bale => {
             // Packed strands up the face, a darker gap now and then, a shaded fold at the two side edges, and the
             // two twines (two texels wide, lit on their left texel) at a quarter and three quarters across.

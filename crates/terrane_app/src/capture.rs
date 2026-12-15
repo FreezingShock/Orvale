@@ -382,6 +382,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The stone lab: one shot per row of stones. Run with TERRANE_STONE_LAB=1.
+        if base == "stone_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::block_art::stone_lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         if base == "terrain_lab" {
             let rest = &name[base.len()..];
             for (view, eye, yaw, pitch) in orvale_core::block_art::terrain_lab_views() {

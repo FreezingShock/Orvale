@@ -106,6 +106,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "grass" | "forest_grass" | "pine_grass" => "Dig grass",
         "dirt" | "peat" | "packed_earth" => "Dig earth",
         "snow" | "gravel" | "path" => "Dig it up",
+        "red_sand" => "Found in red sand lands (not generated yet)",
         "mossy_cobble" | "dark_stone" | "sandstone" => "Break the stone",
         "clay" => "Dig the riverbank",
         // Alloys: smelted in the furnace from the ore plan's tiers 4 to 6 (`gameplay/smelting.rs`).
@@ -122,6 +123,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:iron_ingot" | "orvale:gold_ingot" => "Forge bars with coal",
         "orvale:diamond" => "Rare bonus from gravel and dark stone (Deepdelve floor)",
         "granite" | "andesite" | "slate" | "diorite" | "calcite" => "Break the stone",
+        "basalt" | "deepslate" | "tuff" => "Found deep underground (not generated yet)",
         "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
         "pebble" => "Pick up pebbles",
         "orvale:wool" => "Shear a sheep, or hunt one",

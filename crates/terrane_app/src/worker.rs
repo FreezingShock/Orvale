@@ -382,6 +382,8 @@ fn worker(
     let carpentry = std::env::var_os("TERRANE_CARPENTRY_LAB").is_some();
     // The terrain lab (TERRANE_TERRAIN_LAB): the five terrain blocks and their slabs on a platform (`block_art`).
     let terrain = std::env::var_os("TERRANE_TERRAIN_LAB").is_some();
+    // The stone lab (TERRANE_STONE_LAB): every stone, sand and sandstone with its slab, stair and a wall run.
+    let stone_lab = std::env::var_os("TERRANE_STONE_LAB").is_some();
     // The door lab (TERRANE_DOOR_LAB): all eight woods, a double door and an open door on a platform.
     let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
     // The bed lab (TERRANE_BED_LAB): all sixteen beds, a wall of every wool and a bed in a small room.
@@ -415,6 +417,7 @@ fn worker(
         || logs
         || farm
         || terrain
+        || stone_lab
         || stair_lab
         || pane_lab
     {
@@ -505,6 +508,11 @@ fn worker(
     }
     if terrain {
         for ([x, y, z], id) in orvale_core::block_art::terrain_lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if stone_lab {
+        for ([x, y, z], id) in orvale_core::block_art::stone_lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -1064,11 +1072,18 @@ fn worker(
                     if !orvale_core::doors::is_door(world.get_block(cell[0], cell[1], cell[2])) {
                         continue;
                     }
-                    if orvale_core::door_edits::toggle(&mut world, &mut |c| remesh(&mut sent, c), cell).is_some() {
+                    if orvale_core::door_edits::toggle(
+                        &mut world,
+                        &mut |c| remesh(&mut sent, c),
+                        cell,
+                    )
+                    .is_some()
+                    {
                         dirty = true;
                         aim_moved = true;
                         let swings = orvale_core::door_edits::take_swings();
-                        let at = Instant::now() + Duration::from_secs_f32(terrane_core::swing::SECS - 0.06);
+                        let at = Instant::now()
+                            + Duration::from_secs_f32(terrane_core::swing::SECS - 0.06);
                         for c in orvale_core::door_edits::take_held() {
                             held.retain(|(_, h)| *h != c);
                             held.push((at, c));
