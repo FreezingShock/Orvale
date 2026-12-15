@@ -60,6 +60,9 @@ pub const HARE_CAP: usize = 10;
 pub const DEER_CAP: usize = 10;
 /// Most foxes alive at once.
 pub const FOX_CAP: usize = 6;
+/// Most chickens and most pigs alive at once.
+pub const CHICKEN_CAP: usize = 10;
+pub const PIG_CAP: usize = 8;
 /// A fox stalks a hare this close, and pounces from this close, in blocks.
 pub const STALK_RANGE: f32 = 9.0;
 pub const POUNCE_RANGE: f32 = 1.7;
@@ -156,6 +159,8 @@ pub enum Kind {
     Hare,
     Deer,
     Fox,
+    Chicken,
+    Pig,
 }
 
 /// A kind's fixed numbers.
@@ -260,14 +265,44 @@ const FOX: Def = Def {
     hit_height: 0.95,
 };
 
+/// A chicken: tiny, fragile and flighty, but it does not run far.
+const CHICKEN: Def = Def {
+    name: "Chicken",
+    health: 6.0,
+    half: 0.15,
+    height: 0.5,
+    walk: 1.0,
+    run: 4.0,
+    xp: 1,
+    skittish: 6.0,
+    hit_half: 0.42,
+    hit_height: 0.8,
+};
+
+/// A pig: stout and slow, and not much afraid of a player.
+const PIG: Def = Def {
+    name: "Pig",
+    health: 20.0,
+    half: 0.38,
+    height: 0.85,
+    walk: 0.9,
+    run: 3.4,
+    xp: 2,
+    skittish: 5.0,
+    hit_half: 0.58,
+    hit_height: 1.15,
+};
+
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Sheep,
         Kind::Zombie,
         Kind::Skeleton,
         Kind::Hare,
         Kind::Deer,
         Kind::Fox,
+        Kind::Chicken,
+        Kind::Pig,
     ];
 
     pub fn def(self) -> &'static Def {
@@ -278,6 +313,8 @@ impl Kind {
             Kind::Hare => &HARE,
             Kind::Deer => &DEER,
             Kind::Fox => &FOX,
+            Kind::Chicken => &CHICKEN,
+            Kind::Pig => &PIG,
         }
     }
 
@@ -475,6 +512,8 @@ impl Creature {
         // A fox is red (Cream), grey (Grey) or maple russet (Maple); any other fleece means red.
         let fleece = match self.kind {
             Kind::Fox if !matches!(self.fleece, Fleece::Grey | Fleece::Maple) => Fleece::Cream,
+            // A hen is white (Cream), brown (Brown) or speckled grey (Grey).
+            Kind::Chicken if !matches!(self.fleece, Fleece::Grey | Fleece::Brown) => Fleece::Cream,
             _ => self.fleece,
         };
         LookKey {
@@ -914,7 +953,7 @@ impl Creatures {
                         .herd
                         .and_then(|h| centres.iter().find(|e| e.0 == h).map(|e| e.1));
                     c.drive = match c.kind {
-                        Kind::Sheep | Kind::Hare | Kind::Deer => {
+                        Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Chicken | Kind::Pig => {
                             sheep::think(c, w, s, herd, step, events)
                         }
                         Kind::Fox => {
@@ -1208,6 +1247,8 @@ impl Creatures {
             Kind::Hare => slot.size.min(2),
             Kind::Deer => slot.size.min(3),
             Kind::Fox => slot.size.min(2),
+            Kind::Chicken => slot.size.min(4),
+            Kind::Pig => slot.size.min(3),
             _ => slot.size,
         };
         let lost = self
@@ -1626,7 +1667,12 @@ impl Creatures {
         c.stagger = match c.kind {
             Kind::Zombie => STAGGER_ZOMBIE,
             Kind::Skeleton => STAGGER_SKELETON,
-            Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox => 0.0,
+            Kind::Sheep
+            | Kind::Hare
+            | Kind::Deer
+            | Kind::Fox
+            | Kind::Chicken
+            | Kind::Pig => 0.0,
         };
         if knock > 0.0 {
             let dir = [c.body.feet[0] - from[0], c.body.feet[2] - from[2]];
@@ -1655,6 +1701,8 @@ impl Creatures {
             Kind::Hare => [0xA8, 0x84, 0x60],
             Kind::Deer => [0x9C, 0x70, 0x52],
             Kind::Fox => [0xD0, 0x74, 0x3A],
+            Kind::Chicken => [0xF0, 0xE8, 0xDA],
+            Kind::Pig => [0xE8, 0xA8, 0xA4],
         };
         let killed = c.health <= 0.0;
         let mut wool = 0;
@@ -1832,6 +1880,8 @@ pub fn cap_of(kind: Kind) -> usize {
         Kind::Hare => HARE_CAP,
         Kind::Deer => DEER_CAP,
         Kind::Fox => FOX_CAP,
+        Kind::Chicken => CHICKEN_CAP,
+        Kind::Pig => PIG_CAP,
         _ => SHEEP_CAP,
     }
 }
@@ -1863,7 +1913,29 @@ pub fn species(slot: &spawn::Slot, biome: Biome) -> Kind {
         // Foxes take over some of the flock slots in wooded country; deer and hare slots stay as they were.
         Kind::Fox
     } else {
-        Kind::Sheep
+        // Farm animals take some of the remaining flock slots in the gentler country.
+        let (pig, hen) = farm_share(biome);
+        let farm = (spawn::mix(slot.salt ^ 0xFA23_0A11) % 100) as u32;
+        if farm < pig {
+            Kind::Pig
+        } else if farm < pig + hen {
+            Kind::Chicken
+        } else {
+            Kind::Sheep
+        }
+    }
+}
+
+/// Percent of a biome's remaining sheep slots that hold pigs, and that hold chickens.
+fn farm_share(biome: Biome) -> (u32, u32) {
+    match biome {
+        Biome::Meadow => (20, 25),
+        Biome::Forest => (20, 10),
+        Biome::Autumn => (15, 10),
+        Biome::MapleSpruce => (10, 5),
+        Biome::PineForest => (5, 0),
+        Biome::Steppe => (5, 15),
+        _ => (0, 0),
     }
 }
 

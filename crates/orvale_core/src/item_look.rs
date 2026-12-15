@@ -1092,6 +1092,21 @@ fn material_look(key: &str) -> Option<Look> {
         "orvale:cooked_venison" => meat([0x9A, 0x62, 0x3E], [0xD8, 0xBE, 0x92], [0x6E, 0x42, 0x32]),
         "orvale:raw_rabbit" => meat([0xE0, 0x8C, 0x8C], [0xF0, 0xE4, 0xD8], [0xB8, 0x66, 0x72]),
         "orvale:cooked_rabbit" => meat([0xC8, 0x92, 0x58], [0xEC, 0xD4, 0xA4], [0x92, 0x62, 0x44]),
+        "orvale:raw_chicken" => meat([0xEC, 0xB4, 0xA6], [0xF4, 0xEA, 0xDC], [0xC8, 0x82, 0x84]),
+        "orvale:cooked_chicken" => meat([0xD8, 0xA4, 0x62], [0xF0, 0xDC, 0xB0], [0xA2, 0x6E, 0x46]),
+        "orvale:raw_pork" => meat([0xEC, 0x9A, 0xA0], [0xF6, 0xE6, 0xDC], [0xC8, 0x6E, 0x80]),
+        "orvale:cooked_pork" => meat([0xC0, 0x84, 0x5A], [0xE8, 0xC8, 0xA0], [0x8E, 0x58, 0x44]),
+        // An egg: an oval shell, paler at the top, with a soft shade down one side.
+        "orvale:egg" => small(
+            vec![
+                boxed([0.0, -0.16, 0.0], [0.2, 0.1, 0.2], [0xC4, 0xA6, 0x8E]),
+                boxed([0.0, -0.06, 0.0], [0.3, 0.14, 0.3], [0xE0, 0xC4, 0xA8]),
+                boxed([0.0, 0.08, 0.0], [0.34, 0.16, 0.34], [0xF0, 0xDA, 0xBE]),
+                boxed([0.0, 0.2, 0.0], [0.28, 0.1, 0.28], [0xF8, 0xE8, 0xD0]),
+                boxed([0.0, 0.29, 0.0], [0.16, 0.06, 0.16], [0xFC, 0xF0, 0xDC]),
+            ],
+            [0xF0, 0xDA, 0xBE],
+        ),
         "orvale:ember" => small(forge::ember(), EMBER_HOT),
         _ => return None,
     })
@@ -1607,6 +1622,11 @@ mod tests {
             "orvale:cooked_venison",
             "orvale:raw_rabbit",
             "orvale:cooked_rabbit",
+            "orvale:raw_chicken",
+            "orvale:cooked_chicken",
+            "orvale:raw_pork",
+            "orvale:cooked_pork",
+            "orvale:egg",
             "orvale:shears",
             "orvale:iron_knife",
             "orvale:gold_knife",

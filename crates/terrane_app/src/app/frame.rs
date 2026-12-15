@@ -2721,6 +2721,8 @@ impl App {
                         Kind::Hare => [0xA8, 0x84, 0x60],
                         Kind::Deer => [0x9C, 0x70, 0x52],
                         Kind::Fox => [0xD0, 0x74, 0x3A],
+                        Kind::Chicken => [0xF0, 0xE8, 0xDA],
+                        Kind::Pig => [0xE8, 0xA8, 0xA4],
                     };
                     self.character.break_burst(Vec3::from(at), rgb);
                 }
@@ -2746,6 +2748,8 @@ impl App {
                         Kind::Sheep => Some(C::SheepCall),
                         Kind::Deer => Some(C::DeerCall),
                         Kind::Fox => Some(C::FoxCall),
+                        Kind::Chicken => Some(C::ChickenCall),
+                        Kind::Pig => Some(C::PigCall),
                         Kind::Zombie => Some(C::ZombieGroan),
                         Kind::Skeleton => Some(C::SkeletonRattle),
                         Kind::Hare => {
@@ -3144,7 +3148,7 @@ impl App {
             }
             return;
         }
-        if name == "mob_poses" || name == "mob_wild" || name == "mob_fox" || name == "mob_fox_maple" {
+        if name == "mob_poses" || name == "mob_wild" || name == "mob_fox" || name == "mob_fox_maple" || name == "mob_farm" {
             // The motion poses side by side: a sheep at a run, a zombie and a skeleton flinching, the bow kick, and both
             // hostiles halfway through their fall. (kind, across, hurt, shot, fleeing, dying)
             // `mob_wild`: hares and deer standing, bounding, hurt and fallen, with a sheep for scale.
@@ -3178,7 +3182,23 @@ impl App {
                 (Kind::Fox, 1.6, 0.7, 0.0, false, 0.0),
                 (Kind::Fox, 3.0, 0.0, 0.0, false, 0.6),
             ];
-            let scene: &[(Kind, f32, f32, f32, bool, f32)] = if name == "mob_fox" {
+            // `mob_farm`: chickens (white, brown, grey) and pigs standing, running, hurt and fallen, with a sheep for scale.
+            let farm: &[(Kind, f32, f32, f32, bool, f32)] = &[
+                (Kind::Chicken, -5.2, 0.0, 0.0, false, 0.0),
+                (Kind::Chicken, -4.2, 0.0, 0.0, false, 0.0),
+                (Kind::Chicken, -3.2, 0.0, 0.0, false, 0.0),
+                (Kind::Chicken, -2.2, 0.0, 0.0, true, 0.0),
+                (Kind::Chicken, -1.2, 0.7, 0.0, false, 0.0),
+                (Kind::Chicken, -0.2, 0.0, 0.0, false, 0.6),
+                (Kind::Sheep, 1.4, 0.0, 0.0, false, 0.0),
+                (Kind::Pig, 3.2, 0.0, 0.0, false, 0.0),
+                (Kind::Pig, 4.8, 0.0, 0.0, true, 0.0),
+                (Kind::Pig, 6.2, 0.7, 0.0, false, 0.0),
+                (Kind::Pig, 7.8, 0.0, 0.0, false, 0.6),
+            ];
+            let scene: &[(Kind, f32, f32, f32, bool, f32)] = if name == "mob_farm" {
+                farm
+            } else if name == "mob_fox" {
                 foxes
             } else if name == "mob_fox_maple" {
                 maple
@@ -3206,6 +3226,8 @@ impl App {
                     }
                 } else if kind == Kind::Fox && across > 0.0 {
                     Fleece::Grey
+                } else if kind == Kind::Chicken && name == "mob_farm" {
+                    [Fleece::Cream, Fleece::Brown, Fleece::Grey][(across.abs() as usize) % 3]
                 } else {
                     Fleece::Cream
                 };
@@ -3572,6 +3594,10 @@ impl App {
             (Kind::Deer, true) => C::DeerDeath,
             (Kind::Fox, false) => C::FoxHurt,
             (Kind::Fox, true) => C::FoxDeath,
+            (Kind::Chicken, false) => C::ChickenHurt,
+            (Kind::Chicken, true) => C::ChickenDeath,
+            (Kind::Pig, false) => C::PigHurt,
+            (Kind::Pig, true) => C::PigDeath,
             (Kind::Zombie, false) => C::ZombieHurt,
             (Kind::Zombie, true) => C::ZombieDeath,
             (Kind::Skeleton, false) => C::SkeletonHurt,
@@ -3640,7 +3666,8 @@ impl App {
         }
         {
             let health = match s.kind {
-                Kind::Sheep | Kind::Hare => 8,
+                Kind::Sheep | Kind::Hare | Kind::Chicken => 8,
+                Kind::Pig => 10,
                 Kind::Fox => 10,
                 Kind::Deer => 12,
                 Kind::Zombie | Kind::Skeleton => {

@@ -439,6 +439,31 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:raw_chicken",
+        name: "Raw Chicken",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_chicken",
+        name: "Cooked Chicken",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_pork",
+        name: "Raw Pork",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_pork",
+        name: "Cooked Pork",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:egg",
+        name: "Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
         key: "orvale:fishing_rod",
         name: "Fishing Rod",
         family: Family::Oak,

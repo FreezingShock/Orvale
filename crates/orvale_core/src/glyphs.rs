@@ -1,7 +1,7 @@
 //! Nate's icon set (Custom Icons, Dec 2026): 112 pixel glyphs, 14 by 14, one character per pixel. `X` is a set pixel,
 //! `.` is clear. They are drawn in one colour with a hard drop shadow (`terrane_app::menu::sprite::draw_mono`), so each
 //! takes the colour of the thing it marks. The codes follow the font's own layout: `E000` to `E02E` attributes, `E02F` to `E046` slots, XP and Hearthbook
-//! tiles (11 Dec, source `tools/glyphs/new_glyphs.g7`), `E050` to `E05B` skills, `E060` to `E068` arrows and marks, `E070` to `E088` mob types, `E090` onward weather, `E0A0` to `E0A5` Bestiary creatures and `E0A6` the Bestiary's paw (13 Dec),
+//! tiles (11 Dec, source `tools/glyphs/new_glyphs.g7`), `E050` to `E05B` skills, `E060` to `E068` arrows and marks, `E070` to `E088` mob types, `E090` onward weather, `E0A0` to `E0A5`, `E0A7` and `E0A8` Bestiary creatures and `E0A6` the Bestiary's paw (13-15 Dec),
 //! `2714` check, `2716` cross. The names in `NAME` are a reading of that layout and the shapes, not the font's own.
 //! The font's pixels were read straight from its outlines (every outline sits on a 128 unit grid), so no pixel moved.
 
@@ -3160,6 +3160,46 @@ pub const GLYPHS: &[(&str, &str, Glyph)] = &[
         ],
     ),
     (
+        "E0A7",
+        "mob_chicken",
+        [
+            "....XXXX......",
+            "....XXXX......",
+            "....XXXXXX....",
+            "....XXXXXX....",
+            "....XXXX......",
+            "....XXXX......",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "....XX..XX....",
+            "....XX..XX....",
+        ],
+    ),
+    (
+        "E0A8",
+        "mob_pig",
+        [
+            "XX..........XX",
+            "XX..........XX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XX..XXXXXX..XX",
+            "XX..XXXXXX..XX",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "XXXX..XX..XXXX",
+            "XXXX..XX..XXXX",
+            "..XXXXXXXXXX..",
+            "..XXXXXXXXXX..",
+            "..XX......XX..",
+            "..XX......XX..",
+        ],
+    ),
+    (
         "E0A6",
         "bestiary",
         [
@@ -3216,6 +3256,8 @@ pub fn bestiary_code(key: &str) -> Option<&'static str> {
         "mob_hare" => "E0A3",
         "mob_deer" => "E0A4",
         "mob_fox" => "E0A5",
+        "mob_chicken" => "E0A7",
+        "mob_pig" => "E0A8",
         _ => return None,
     })
 }

@@ -64,6 +64,16 @@ pub const SMELTS: &[Smelt] = &[
         output: "orvale:cooked_rabbit",
         ticks: 100,
     },
+    Smelt {
+        input: "orvale:raw_chicken",
+        output: "orvale:cooked_chicken",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_pork",
+        output: "orvale:cooked_pork",
+        ticks: 120,
+    },
     // Tanning: a hide cooks into leather, the cover of a book.
     Smelt {
         input: "orvale:hide",

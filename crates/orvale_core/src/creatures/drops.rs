@@ -106,6 +106,16 @@ const DEER: &[Rule] = &[
     Rule::sometimes(ANTLER, 0.2),
     Rule::always(RAW_VENISON, 1, 3),
 ];
+pub const FEATHER: &str = "orvale:feather";
+pub const EGG: &str = "orvale:egg";
+pub const RAW_CHICKEN: &str = "orvale:raw_chicken";
+pub const RAW_PORK: &str = "orvale:raw_pork";
+const CHICKEN: &[Rule] = &[
+    Rule::always(RAW_CHICKEN, 1, 1),
+    Rule::always(FEATHER, 1, 2),
+    Rule::sometimes(EGG, 0.4),
+];
+const PIG: &[Rule] = &[Rule::always(RAW_PORK, 1, 3), Rule::sometimes(HIDE, 0.3)];
 const FOX: &[Rule] = &[Rule::sometimes(HIDE, 0.6), Rule::sometimes(FOX_TAIL, 0.5)];
 const HARE: &[Rule] = &[Rule::sometimes(HIDE, 0.5), Rule::always(RAW_RABBIT, 1, 2)];
 pub const ROTTING_FLESH: &str = "orvale:rotting_flesh";
@@ -151,6 +161,8 @@ pub fn table(kind: Kind) -> &'static [Rule] {
         Kind::Deer => DEER,
         Kind::Hare => HARE,
         Kind::Fox => FOX,
+        Kind::Chicken => CHICKEN,
+        Kind::Pig => PIG,
         Kind::Zombie => ZOMBIE,
         Kind::Skeleton => SKELETON,
     }
