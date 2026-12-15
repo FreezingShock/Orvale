@@ -758,6 +758,8 @@ const P_FURNACE: u32 = 27u;
 const P_FURNACE_TOP: u32 = 28u;
 const P_BALE: u32 = 29u;
 const P_BALE_END: u32 = 30u;
+const P_SMOKER_SIDE: u32 = 31u;
+const P_BLAST_SIDE: u32 = 34u;
 
 fn art_rgb(w: u32) -> vec3<f32> {
     return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
@@ -1112,6 +1114,59 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                 }
             }
         }
+        case 31u: { // smoker side: wood frame round stone panels (CPU twin: art_paint.rs)
+            let x = lt.x;
+            let y = lt.y;
+            let f = smoker_frame(x, y, a1, s);
+            out.rgb = select(smoker_panel(x, y, base, s), f.xyz, f.w > 0.5);
+        }
+        case 32u: { // smoker front: a window over a firebox
+            let x = lt.x;
+            let y = lt.y;
+            let f = smoker_frame(x, y, a1, s);
+            out.rgb = select(smoker_panel(x, y, base, s), f.xyz, f.w > 0.5);
+            if (x >= 3 && x <= 12 && y >= 9 && y <= 13) { out.rgb = base * 1.3; }
+            if (x >= 4 && x <= 11 && y >= 10 && y <= 12) {
+                out.rgb = base * 0.28;
+                if (y == 12 && x >= 5 && x <= 8) { out.rgb = base * 0.6; }
+            }
+            if (x >= 3 && x <= 12 && y >= 2 && y <= 6) { out.rgb = base * 1.2; }
+            if (x >= 4 && x <= 11 && y >= 3 && y <= 6) {
+                out.rgb = a1 * 0.3;
+                if (y == 3 || (y == 4 && th(x, 0, s + 284u) > 0.45)) {
+                    out.rgb = a2 * lean(0.85 + 0.3 * th(x, y, s + 285u));
+                    out.glow = 1.0;
+                }
+            }
+        }
+        case 33u: { // smoker top: a stone rim round a dark hopper, wood corners
+            let x = lt.x;
+            let y = lt.y;
+            out.rgb = base * lean(steps(th(x / 2, y / 2, s + 286u), 3.0, 0.92, 1.08));
+            if (x >= 3 && x <= 12 && y >= 3 && y <= 12) { out.rgb = base * 1.2; }
+            if (x >= 4 && x <= 11 && y >= 4 && y <= 11) { out.rgb = base * 0.45; }
+            if (x >= 5 && x <= 10 && y >= 5 && y <= 10) { out.rgb = base * 0.18; }
+            if ((x <= 2 || x >= 13) && (y <= 2 || y >= 13)) {
+                out.rgb = a1 * lean(steps(th(x, y, s + 287u), 3.0, 0.9, 1.08));
+            }
+        }
+        case 34u: { // blast furnace side: dark body, pale foot band, corner brackets
+            out.rgb = blast_body(lt.x, lt.y, base, a1, s);
+        }
+        case 35u: { // blast furnace front: a grille of three bars that glow when lit
+            let x = lt.x;
+            let y = lt.y;
+            out.rgb = blast_body(x, y, base, a1, s);
+            if (x >= 2 && x <= 13 && y >= 7 && y <= 12) { out.rgb = a1 * 1.05; }
+            if (x >= 3 && x <= 12 && y >= 8 && y <= 11) {
+                out.rgb = base * 0.3;
+                if (x == 4 || x == 5 || x == 7 || x == 8 || x == 10 || x == 11) {
+                    out.rgb = a2 * lean(0.85 + 0.3 * th(x, y, s + 293u));
+                    if (y == 11) { out.rgb = out.rgb * 1.15; }
+                    out.glow = 1.0;
+                }
+            }
+        }
         case 29u: { // bale side: packed strands bound by two twines up the face (CPU twin: art_paint.rs)
             let x = lt.x;
             let h = th(t.x, (t.y + t.x * 3) / 3, s + 261u);
@@ -1233,6 +1288,40 @@ fn pattern_mean(kind: u32, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>) -> Sur
     return Surf(base, 0.0, 1.0);
 }
 
+// A smoker's wood frame (posts at the sides, rails at the foot, middle and top): x, y in 0..15. w is 0 outside it.
+fn smoker_frame(x: i32, y: i32, a1: vec3<f32>, s: u32) -> vec4<f32> {
+    let post = x <= 1 || x >= 14;
+    if (!(post || y <= 1 || y >= 14 || y == 7 || y == 8)) { return vec4<f32>(0.0); }
+    var h = th(x / 5, y, s + 282u);
+    if (post) { h = th(x, y / 5, s + 281u); }
+    var c = a1 * lean(steps(h, 3.0, 0.88, 1.08));
+    if (x == 0 || y == 15) { c = c * 1.15; } else if (x == 15 || y == 0) { c = c * 0.82; }
+    return vec4<f32>(c, 1.0);
+}
+fn smoker_panel(x: i32, y: i32, base: vec3<f32>, s: u32) -> vec3<f32> {
+    let c = base * lean(steps(th(x / 2, y / 2, s + 283u), 3.0, 0.90, 1.08));
+    if (x == 2 || x == 13 || y == 2 || y == 6 || y == 9 || y == 13) { return c * 0.84; }
+    return c;
+}
+fn blast_body(x: i32, y: i32, base: vec3<f32>, a1: vec3<f32>, s: u32) -> vec3<f32> {
+    var c = base * lean(steps(th(x / 2, y / 2, s + 291u), 3.0, 0.90, 1.08));
+    if (y <= 5) {
+        let course = y / 3;
+        var off = 0;
+        if (course % 2 != 0) { off = 4; }
+        c = a1 * lean(0.96 + 0.08 * th((x + off) / 8, course, s + 292u));
+        if (y % 3 == 0 || (x + off) % 8 == 0) { c = c * 0.86; }
+        if (y == 5) { c = c * 1.2; }
+    } else if (y == 6) {
+        c = base * 0.7;
+    }
+    if (y >= 12 && (x <= 3 || x >= 12) && (x <= 1 || x >= 14 || y >= 14)) {
+        c = a1 * lean(1.0);
+        if (x == 0 || y == 15) { c = c * 1.2; }
+    }
+    return c;
+}
+
 // The colour, glow and turf share of one fragment of a block face, from the art table. `art_id` is the block id in
 // the low 16 bits, with bit 16 set for tint mode (the vertex colour is the base). `turf` is how much of the texel is
 // grass, which is the part the seasons recolour (soil under the fringe keeps its colour).
@@ -1262,6 +1351,8 @@ fn surface(in: VOut, face: u32, low: bool) -> Surf {
     let front = (w.w >> 26u) & 7u;
     if (front != 0u && axis != 1u && face == front - 1u) {
         kind = 27u;
+        if (w.y >> 24u == P_SMOKER_SIDE) { kind = 32u; }
+        if (w.y >> 24u == P_BLAST_SIDE) { kind = 35u; }
         top = 0;
     }
     let a1 = art_rgb(w.y) * select(in.bake, vec3<f32>(1.0), tint);
