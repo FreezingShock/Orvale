@@ -553,15 +553,19 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
     if lz == -1 && (h.wall - 1..=h.wall).contains(&dy) && banner_columns(h).contains(&lx) {
         return Some(banner_block(h, i, seed));
     }
-    // A shutter folded back beside each front window (not on the open smithy front or the tower).
-    if !h.smithy && lz == -1 && dy == 2 && (lx == 0 || lx == w - 1) && h.wall >= 3 {
-        let side = if lx == 0 { (1, 0) } else { (-1, 0) };
-        let trap = crate::trapdoors::Trap {
-            open: true,
-            top: false,
-            side: world_dir(h, side.0, side.1),
-        };
-        return Some(crate::trapdoors::trapdoor_id(wood, trap.index()));
+    // Shutters lie open flat against the front wall, one each side of each front window where nothing else stands.
+    if !h.smithy && lz == -1 && dy == 2 && h.wall >= 3 && w >= 5 {
+        let door = w / 2;
+        let beside = |win: i32| lx == win - 1 || lx == win + 1;
+        let free = (lx - door).abs() > 1 || !h.lit;
+        if free && lx != door && (beside(1) || beside(w - 2)) {
+            let trap = crate::trapdoors::Trap {
+                open: true,
+                top: false,
+                side: world_dir(h, 0, 1),
+            };
+            return Some(crate::trapdoors::trapdoor_id(wood, trap.index()));
+        }
     }
     // A chimney breast outside the back wall of the houses with a hearth.
     if matches!(use_of(h), Use::Cottage | Use::Tavern | Use::Barn) {

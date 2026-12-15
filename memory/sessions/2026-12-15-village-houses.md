@@ -20,3 +20,7 @@
 ## Next
 - Banner designs of a broken village banner come back on the next load (or_insert).
 - Smithy and the small cottage (wall 3) have no banners; side walls could carry them.
+
+## Follow-up (Nate's comments on house_corner and village_tavern)
+- Shutters now lie flat on the front wall beside each window (were swung out and blocked the way).
+- Lampposts: stone-brick footing, taller fence post (dy 2-5), slab cap, arm at dy 5, lantern at dy 4. A post needs two blocks of air round it at floor, eave and roof height, so none stands against a house; a post with no clear spot is left out. Test `village_lanterns` updated.

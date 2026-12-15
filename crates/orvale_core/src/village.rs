@@ -1210,17 +1210,36 @@ fn lamppost_arm(x: i32, z: i32) -> (i32, i32) {
 /// (`lamppost_lantern`). Fences are state blocks, so they exist at full detail only, like the lanterns.
 fn lamppost_fence(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     let fence = crate::carpentry::fence_id(0);
-    if (dx, dz) == (x, z) && (1..=4).contains(&dy) {
-        return Some(fence);
+    if (dx, dz) == (x, z) {
+        return match dy {
+            // A stone footing, a tall fence post and a slab cap.
+            1 => Some(lamp_stone("stone_brick")),
+            2..=5 => Some(fence),
+            6 => Some(lamp_stone("stone_brick_slab")),
+            _ => None,
+        };
     }
     let (ax, az) = lamppost_arm(x, z);
-    ((dx, dz) == (x + ax, z + az) && dy == 4).then_some(fence)
+    ((dx, dz) == (x + ax, z + az) && dy == 5).then_some(fence)
+}
+
+fn lamp_stone(name: &str) -> BlockId {
+    static IDS: std::sync::OnceLock<[BlockId; 2]> = std::sync::OnceLock::new();
+    let ids = IDS.get_or_init(|| {
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect("lamp stone");
+        [id("stone_brick"), id("stone_brick_slab")]
+    });
+    if name == "stone_brick" {
+        ids[0]
+    } else {
+        ids[1]
+    }
 }
 
 /// The lantern under the arm of the lamppost at (`x`, `z`), if (`dx`, `dy`, `dz`) is its cell.
 fn lamppost_lantern(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     let (ax, az) = lamppost_arm(x, z);
-    ((dx, dz) == (x + ax, z + az) && dy == 3).then_some(lantern_id(Attach::Ceiling))
+    ((dx, dz) == (x + ax, z + az) && dy == 4).then_some(lantern_id(Attach::Ceiling))
 }
 
 /// How far a lamppost may move off a walkway, in blocks.
@@ -1266,7 +1285,12 @@ fn lamp_fits(seed: u64, x: i32, z: i32) -> bool {
         }
     }
     let (ax, az) = lamppost_arm(x, z);
-    (1..=4).all(|dy| block(x, dy, z, seed).is_none() && block(x + ax, dy, z + az, seed).is_none())
+    let clear = (1..=6).all(|dy| block(x, dy, z, seed).is_none() && block(x + ax, dy, z + az, seed).is_none());
+    // And never against a building: two blocks of air round the post at floor, eave and roof height.
+    clear
+        && (-2..=2).all(|i| {
+            (-2..=2).all(|j| [1, 3, 6].iter().all(|&dy| block(x + i, dy, z + j, seed).is_none()))
+        })
 }
 
 fn lamp_spot(seed: u64, x: i32, z: i32) -> (i32, i32) {
@@ -1287,7 +1311,8 @@ fn lamp_spot(seed: u64, x: i32, z: i32) -> (i32, i32) {
             }
         }
     }
-    (x, z)
+    // Nowhere clear of the buildings and trees: this post is left out.
+    (1_000_000, 1_000_000)
 }
 
 /// The market's lantern: hung from the ridge beam (at dy 3) behind the counter.
