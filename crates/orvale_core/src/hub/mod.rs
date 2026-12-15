@@ -307,6 +307,14 @@ pub enum SlotReward {
         from: u32,
         to: u32,
     },
+    /// A stat boost drawn with the green up-arrow beside its value (a gain).
+    StatUp {
+        stat: crate::stats::Stat,
+        name: String,
+        amount: u32,
+    },
+    /// Hearth XP with the green up-arrow in the icon column.
+    HearthXpUp(u32),
     /// A recipe it unlocks, by name.
     Recipe(String),
     /// Hearth XP (aqua, with a dark gray "+").
