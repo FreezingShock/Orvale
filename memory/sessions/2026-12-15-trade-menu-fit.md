@@ -13,3 +13,7 @@
 
 ## Next
 - The Pack header reads "Creative" over the trade menu; the Station face title should show instead.
+
+## Also in this PR: Growers farm
+- Growers walk the village crop rows, strokes reap ripe crops and resow (Event::Reap -> Cmd::Reap). Test a_grower_walks_the_field_rows_and_reaps. Not seen running (headless walks too slow).
+- Pack header reads "Trade" over the trade menu.

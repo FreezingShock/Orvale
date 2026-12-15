@@ -1125,6 +1125,23 @@ fn field(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     None
 }
 
+/// Every sown crop cell of the village's fields, as (x, z) from the plaza centre, in row order (west to east along
+/// each row). The village's Growers walk these rows to harvest and resow.
+pub fn crop_cells() -> Vec<[i32; 2]> {
+    let mut out = Vec::new();
+    for f in FIELDS.iter().filter(|f| f.plot == Plot::Furrows) {
+        for dz in f.rect.z0..=f.rect.z1 {
+            for dx in f.rect.x0..=f.rect.x1 {
+                // A crop row's ground is wet tilled dirt (a channel is water, the path is left alone).
+                if crop_fields(dx, 0, dz, 0) == Some(crate::farming::tilled_for(true)) {
+                    out.push([dx, dz]);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The sown fields: tilled rows, water channels and growing crops (`village_farm`). The first furrow field is wheat,
 /// the second barley, the third half of each.
 fn crop_fields(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {

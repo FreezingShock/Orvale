@@ -4180,6 +4180,9 @@ impl App {
                 orvale_core::villagers::sim::Event::Door { cell } => {
                     let _ = self.to_world.send(crate::worker::Cmd::SwingDoor(cell));
                 }
+                orvale_core::villagers::sim::Event::Reap { cell } => {
+                    let _ = self.to_world.send(crate::worker::Cmd::Reap(cell));
+                }
             }
         }
     }

@@ -132,6 +132,8 @@ pub(crate) enum Cmd {
     /// A figure walking through swings the door in `cell` (with its other half and double-door partner), as a use
     /// would: the swing, its sound and the held mesh are the same.
     SwingDoor([i32; 3]),
+    /// A figure tending a field: the crop above tilled cell `cell` is cut and resown at its first stage if it is ripe.
+    Reap([i32; 3]),
     /// Snow weather near the player: lay a burst of snow layers (or, in a warm spell, thaw some) in one loaded chunk
     /// within a few chunks of `eye`. `snow` is how hard it snows (0 to 1), `cold` whether the season is cold enough
     /// for snow to lie, and `local` what each biome allows to fall (the game's table). `seed` varies the dice.
@@ -1066,6 +1068,17 @@ fn worker(
                             }
                         }
                         let _ = tx.send(Msg::Used(kind, cell, slot));
+                    }
+                }
+                Cmd::Reap(cell) => {
+                    let [x, y, z] = cell;
+                    let at = [x, y + 1, z];
+                    let id = world.get_block(at[0], at[1], at[2]);
+                    let ripe = orvale_core::farming::crop_of(id).is_some_and(|(_, stage)| stage >= orvale_core::crops::RIPE);
+                    if let Some(seedling) = orvale_core::farming::crop_at_stage(id, 0).filter(|_| ripe) {
+                        world.set_block(at[0], at[1], at[2], seedling);
+                        remesh(&mut sent, at);
+                        dirty = true;
                     }
                 }
                 Cmd::SwingDoor(cell) => {

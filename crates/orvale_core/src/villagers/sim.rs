@@ -78,6 +78,8 @@ pub enum Event {
     Work { id: u32, at: [f32; 3], job: Job },
     /// A villager swings the door in this cell: open on the way through, shut again once past.
     Door { cell: Cell },
+    /// A Grower's stroke at a crop: the crop above tilled cell `cell` is cut and resown if it is ripe.
+    Reap { cell: Cell },
 }
 
 /// What the villagers know this frame.
@@ -150,6 +152,9 @@ pub struct Villager {
     rng: u32,
     /// The job block this villager holds: no other villager may claim it.
     pub claim: Option<Cell>,
+    /// A Grower out in the fields: the tilled cell under the crop it is working, and how many more cells of the row
+    /// it means to work before going back to its bin.
+    tend: Option<(Cell, u8)>,
     /// Seconds until a Wanderer looks for a free block again.
     seek: f32,
     /// The bed this villager sleeps in (head cell, foot-to-head step): no other villager may claim it.
@@ -305,6 +310,7 @@ impl Villagers {
                 startle: 0.0,
                 rng: h | 1,
                 claim: None,
+                tend: None,
                 seek: 1.0 + (h % 7) as f32,
                 bed: None,
                 home_seek: 0.0,
@@ -642,6 +648,50 @@ impl Villagers {
                 }
             })
             .collect()
+    }
+}
+
+/// The village's crop cells from the plaza centre (`village::crop_cells`), worked out once.
+fn field_cells() -> &'static [[i32; 2]] {
+    static CELLS: std::sync::OnceLock<Vec<[i32; 2]>> = std::sync::OnceLock::new();
+    CELLS.get_or_init(crate::village::crop_cells)
+}
+
+/// How far from its bin a Grower walks to a field, and how many cells along a row it works in one round.
+const TEND_RANGE: f32 = 48.0;
+const TEND_ROW: u8 = 5;
+
+/// Sends a Grower to a crop cell near its bin: a random one of the nearer half. False when no field is in reach or
+/// there is no way there.
+fn go_tend(v: &mut Villager, w: &mut impl World, s: &Senses) -> bool {
+    let Some(home) = v.claim else {
+        return false;
+    };
+    let ox = s.plaza[0].floor() as i32;
+    let oz = s.plaza[1].floor() as i32;
+    let mut near: Vec<[i32; 2]> = field_cells()
+        .iter()
+        .map(|c| [c[0] + ox, c[1] + oz])
+        .filter(|c| {
+            let (dx, dz) = ((c[0] - home[0]) as f32, (c[1] - home[2]) as f32);
+            dx * dx + dz * dz < TEND_RANGE * TEND_RANGE
+        })
+        .collect();
+    if near.is_empty() {
+        return false;
+    }
+    near.sort_by_key(|c| (c[0] - home[0]).pow(2) + (c[1] - home[2]).pow(2));
+    near.truncate(near.len().div_ceil(2));
+    let pick = near[((next(&mut v.rng) * near.len() as f32) as usize).min(near.len() - 1)];
+    let Some(y) = w.top(pick[0], pick[1], home[1] + 6) else {
+        return false;
+    };
+    let c = [pick[0], y, pick[1]];
+    if walk_to(v, w, c, 1) {
+        v.tend = Some((c, TEND_ROW));
+        true
+    } else {
+        false
     }
 }
 
@@ -985,7 +1035,8 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                 v.stock.clear();
             }
             *beat -= TICK;
-            if let Some(c) = v.claim {
+            let target = v.tend.map(|(c, _)| c).or(v.claim);
+            if let Some(c) = target {
                 let at = cell_centre(c);
                 let want = (at[2] - feet[2]).atan2(at[0] - feet[0]);
                 v.facing += angle_to(v.facing, want) * (1.0 - (-TICK * 6.0f32).exp());
@@ -997,14 +1048,34 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                             at: [at[0], c[1] as f32 + 1.05, at[2]],
                             job: v.key.job,
                         });
+                        if v.tend.is_some() {
+                            events.push(Event::Reap { cell: c });
+                        }
                     }
                 }
             }
             if *left <= 0.0 || v.watched > 2.5 {
                 v.mind = Mind::Idle {
-                    left: 2.0 + next(&mut v.rng) * 3.0,
+                    left: if v.tend.is_some() { 0.4 } else { 2.0 + next(&mut v.rng) * 3.0 },
                     gesture: None,
                 };
+                // Along the row: the next cell east, or home to the bin when the round is done.
+                if let Some((c, more)) = v.tend {
+                    v.tend = None;
+                    if more > 0 && v.watched <= 2.5 {
+                        let next_cell = [c[0] + 1, c[2]];
+                        let cells = field_cells();
+                        let rel = [next_cell[0] - s.plaza[0].floor() as i32, next_cell[1] - s.plaza[1].floor() as i32];
+                        if cells.contains(&rel) {
+                            if let Some(y) = w.top(next_cell[0], next_cell[1], c[1] + 3) {
+                                let nc = [next_cell[0], y, next_cell[1]];
+                                if walk_to(v, w, nc, 1) {
+                                    v.tend = Some((nc, more - 1));
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         Mind::Wave { t } => {
@@ -1030,11 +1101,26 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
             if v.watched > 1.5 {
                 v.facing += angle_to(v.facing, to_player) * (1.0 - (-TICK * 3.0f32).exp());
             }
+            // A Grower that reached its crop starts work there.
+            if let Some((c, _)) = v.tend {
+                if flat(cell_centre(c), feet) < 2.2 && s.daylight >= DUSK {
+                    v.mind = Mind::Work {
+                        left: 2.5 + next(&mut v.rng) * 2.0,
+                        beat: 0.3,
+                    };
+                    return;
+                }
+                if *left <= 0.0 {
+                    // Could not get there: back to the bin.
+                    v.tend = None;
+                }
+            }
+            let done = *left <= 0.0;
             let at_claim = v.claim.is_some_and(|c| flat(cell_centre(c), feet) < 2.2);
             if at_claim {
                 v.tries = 0;
             }
-            if *left <= 0.0 && at_claim && v.key.job == Job::Wanderer {
+            if done && at_claim && v.key.job == Job::Wanderer {
                 // Arrived at a free block: take the trade.
                 let to = v
                     .claim
@@ -1045,12 +1131,20 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                     to,
                     swapped: false,
                 };
-            } else if *left <= 0.0 && at_claim && s.daylight >= DUSK && next(&mut v.rng) < 0.85 {
+            } else if done
+                && at_claim
+                && v.key.job == Job::Grower
+                && s.daylight >= DUSK
+                && next(&mut v.rng) < 0.6
+                && go_tend(v, w, s)
+            {
+                // Out to the fields (go_tend set the walk).
+            } else if done && at_claim && s.daylight >= DUSK && next(&mut v.rng) < 0.85 {
                 v.mind = Mind::Work {
                     left: 14.0 + next(&mut v.rng) * 22.0,
                     beat: 0.5,
                 };
-            } else if *left <= 0.0
+            } else if done
                 && v.claim.is_some()
                 && !at_claim
                 && next(&mut v.rng) < if s.daylight > 0.5 { 0.8 } else { 0.4 }
@@ -1077,13 +1171,13 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                         gesture: None,
                     };
                 }
-            } else if *left <= 0.0 && s.daylight < DUSK {
+            } else if done && s.daylight < DUSK {
                 // Night with nowhere to go: stand, look about now and then.
                 v.mind = Mind::Idle {
                     left: 4.0,
                     gesture: Some((Gesture::LookAbout, 0.0)),
                 };
-            } else if *left <= 0.0 {
+            } else if done {
                 if v.watched > 0.0 || next(&mut v.rng) < 0.35 {
                     let g = Gesture::ALL[(next(&mut v.rng) * Gesture::ALL.len() as f32) as usize
                         % Gesture::ALL.len()];
@@ -1617,6 +1711,29 @@ mod tests {
             }
         }
         assert!(strokes >= 20, "only {strokes} strokes in 200 s");
+    }
+
+    #[test]
+    fn a_grower_walks_the_field_rows_and_reaps() {
+        let mut w = Flat {
+            walls: HashSet::new(),
+        };
+        // A compost bin beside the first field's first crop cell.
+        let first = field_cells()[0];
+        let bin = [first[0] - 2, 1, first[1]];
+        let mut vs = Villagers::new(11);
+        let mut s = senses([0.0, 1.0, 80.0]);
+        s.stations = vec![(bin, Job::Grower)];
+        let mut reaps = HashSet::new();
+        for _ in 0..12000 {
+            for e in vs.update(&mut w, &s, 0.05) {
+                if let Event::Reap { cell } = e {
+                    assert!(field_cells().contains(&[cell[0], cell[2]]), "reaped off the field at {cell:?}");
+                    reaps.insert(cell);
+                }
+            }
+        }
+        assert!(reaps.len() >= 3, "worked only {} crop cells in 600 s", reaps.len());
     }
 
     #[test]

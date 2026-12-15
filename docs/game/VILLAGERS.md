@@ -97,3 +97,8 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 ## Climbing (15 Dec 2026)
 
 - `creatures::blocks_mobs`: stairs, slabs and fences count as solid to walkers, so the 1-block step-up climbs staircases and steps. Fence tops are not walkable. Doors are walls to creatures and open for villagers (`MobWorld::opens_doors`). Before this, doors were solid to every path, so villagers never routed through them.
+
+## Growers in the fields (15 Dec 2026)
+
+- A Grower at its bin by day goes out to the village fields 60% of the time (`sim::go_tend`): a random crop cell in the nearer half of `village::crop_cells` within 48 blocks of the bin. It works there with the usual strokes and particles, then steps east along the row, up to 5 cells, and goes home.
+- Each stroke sends `Event::Reap`; the world (`Cmd::Reap`) cuts a ripe crop and resows it at stage 0. Unripe crops are only tended. No drops go anywhere yet.
