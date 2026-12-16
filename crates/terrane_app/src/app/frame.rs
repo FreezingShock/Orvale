@@ -4187,6 +4187,11 @@ impl App {
                 SITE_RANGE + 12.0,
             ),
         };
+        // Capture aid (TERRANE_GROWER_RIPE=1): start work at once and keep a line of state for a script's log.
+        if std::env::var("TERRANE_GROWER_RIPE").as_deref() == Ok("1") {
+            self.villagers.no_homebody();
+            *CROWD_REPORT.lock().unwrap() = self.villagers.grower_report(&senses);
+        }
         let air = self.collision.unloaded_air;
         self.collision.unloaded_air = false;
         let events = {
@@ -4441,6 +4446,11 @@ impl App {
         self.villagers.hold_talk(id);
     }
 
+    /// The crowd's state for a script's log (empty unless the capture aid is on).
+    pub(super) fn crowd_report(&self) -> String {
+        CROWD_REPORT.lock().unwrap().clone()
+    }
+
     /// How many of `item` the world's barrels hold in all (a script check).
     pub(super) fn barrel_total(&self, item: &str) -> u32 {
         self.hud
@@ -4599,6 +4609,9 @@ impl App {
             .collect()
     }
 }
+
+/// The Growers' state line, kept while the capture aid is on (`App::crowd_report`).
+static CROWD_REPORT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// How many of `key` a container holds.
 pub(super) fn barrel_count(c: &orvale_core::containers::Container, key: &str) -> u32 {

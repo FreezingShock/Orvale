@@ -219,7 +219,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1} particles {}/{} dropped {} seed {} ground {} creatures {}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1} particles {}/{} dropped {} seed {} ground {} creatures {} crowd {}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.hud.book_open),
@@ -258,6 +258,7 @@ impl App {
                             kinds.iter().map(|e| format!("{}:{}", e.0, e.1)).collect();
                         format!("{} {}", self.creatures.len(), parts.join(" "))
                     },
+                    self.crowd_report(),
                 );
                 let text = if label.is_empty() {
                     line

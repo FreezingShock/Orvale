@@ -149,6 +149,21 @@ enum Mind {
     Talk { left: f32 },
 }
 
+impl Mind {
+    fn name(&self) -> &'static str {
+        match self {
+            Mind::Idle { .. } => "idle",
+            Mind::Walk { .. } => "walk",
+            Mind::Wave { .. } => "wave",
+            Mind::Flee { .. } => "flee",
+            Mind::Change { .. } => "change",
+            Mind::Work { .. } => "work",
+            Mind::Sleep => "sleep",
+            Mind::Talk { .. } => "talk",
+        }
+    }
+}
+
 /// One villager.
 #[derive(Clone, Debug)]
 pub struct Villager {
@@ -629,6 +644,54 @@ impl Villagers {
             Some((_, c)) => *c += n,
             None => v.hand.push((key, n)),
         }
+    }
+
+    /// Capture aid (TERRANE_GROWER_RIPE=1): nobody potters at home first, so work starts at once.
+    pub fn no_homebody(&mut self) {
+        for v in &mut self.list {
+            v.homebody = 0.0;
+        }
+    }
+
+    /// One line for a script's log: the village's job blocks, barrels, crops and gaps this frame, then each Grower's
+    /// claim, position, doing, hands, the barrel it would use and the ripe crops it could reach.
+    pub fn grower_report(&self, s: &Senses) -> String {
+        let ripe = s.crops.iter().filter(|(_, r)| *r).count();
+        let mut out = format!(
+            "stations {} barrels {:?} crops {} ripe {} gaps {} |",
+            s.stations.len(),
+            s.barrels,
+            s.crops.len(),
+            ripe,
+            s.gaps.len()
+        );
+        for v in self.list.iter().filter(|v| v.key.job == Job::Grower) {
+            let (barrel, reach) = match v.claim.and_then(|h| barrel_for(s, h)) {
+                Some((b, centre)) => (
+                    Some(b),
+                    s.crops
+                        .iter()
+                        .filter(|(c, r)| *r && near_flat(*c, centre, FIELD_RADIUS))
+                        .count(),
+                ),
+                None => (None, 0),
+            };
+            out.push_str(&format!(
+                " grower#{} claim {:?} at {:.0},{:.0},{:.0} {} tend {:?} deposit {:?} hand {:?} barrel {:?} ripe_in_reach {} |",
+                v.id,
+                v.claim,
+                v.body.feet[0],
+                v.body.feet[1],
+                v.body.feet[2],
+                v.mind.name(),
+                v.tend,
+                v.deposit,
+                v.hand,
+                barrel,
+                reach
+            ));
+        }
+        out
     }
 
     /// The barrel Grower `id` fills, from `barrels` (the ones near the village), or None.

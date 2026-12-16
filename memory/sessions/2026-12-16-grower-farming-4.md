@@ -12,3 +12,6 @@
 
 ## Next
 - PC run of grower_harvest.input; fetch bone meal with empty hands; look check of the menu rows.
+
+## Follow-up (PC run failed, diagnosis)
+- PC run of grower_harvest.input failed (barrel_min 0). Added a Grower state line to every script `log` (TERRANE_GROWER_RIPE=1). A headless run showed `barrels []` with 189 ripe crops: the barrel is the Angler's job block, so `sites::note_chunk` filed it only as a station and never as a barrel. Fixed (a barrel is noted as both) with a unit test of a built chunk; before this fix no Grower had a barrel, so none farmed.
