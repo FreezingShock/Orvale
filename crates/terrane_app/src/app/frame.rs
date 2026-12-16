@@ -554,6 +554,22 @@ impl App {
                         }
                     }
                 }
+                Ok(Msg::Reaped(id, block, cell)) => {
+                    // A Grower cut this crop: the crop's normal loot (one set, no player perks) goes in its hands.
+                    let nonce =
+                        (self.started.elapsed().as_nanos() as u32) ^ id.wrapping_mul(0x9E37_79B9);
+                    let rolled = orvale_core::gameplay::loot::salted(cell, nonce);
+                    if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
+                    {
+                        let n = orvale_core::gameplay::loot::main_drop_count(block, rolled, 1);
+                        self.villagers.give(id, key, n);
+                    }
+                    if let Some((key, n)) =
+                        orvale_core::gameplay::loot::seeds_for_block(block, rolled, 1)
+                    {
+                        self.villagers.give(id, key, u32::from(n));
+                    }
+                }
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     // Breaking the respawn bed (either half) forgets it, with the save news next frame.
@@ -4145,6 +4161,14 @@ impl App {
                 SITE_RANGE,
             ),
             expect_homes: true,
+            crops: orvale_core::villagers::sites::crops_near(
+                [plaza[0], self.player.body.feet[1], plaza[1]],
+                SITE_RANGE + 12.0,
+            ),
+            barrels: orvale_core::villagers::sites::barrels_near(
+                [plaza[0], self.player.body.feet[1], plaza[1]],
+                SITE_RANGE + 12.0,
+            ),
         };
         let air = self.collision.unloaded_air;
         self.collision.unloaded_air = false;
@@ -4195,8 +4219,25 @@ impl App {
                 orvale_core::villagers::sim::Event::Door { cell } => {
                     let _ = self.to_world.send(crate::worker::Cmd::SwingDoor(cell));
                 }
-                orvale_core::villagers::sim::Event::Reap { cell } => {
-                    let _ = self.to_world.send(crate::worker::Cmd::Reap(cell));
+                orvale_core::villagers::sim::Event::Reap { id, cell } => {
+                    let _ = self.to_world.send(crate::worker::Cmd::Reap { id, cell });
+                }
+                // A Grower's harvest goes into the barrel it walked to (a barrel that is full keeps what fits).
+                orvale_core::villagers::sim::Event::Deposit { id, cell } => {
+                    use orvale_core::containers::{Container, Kind};
+                    use terrane_core::player::Blocks;
+                    let held = self.villagers.take_hand(id);
+                    let here = self.collision.block(cell[0], cell[1], cell[2]);
+                    if !held.is_empty() && Kind::of_block(here) == Some(Kind::Barrel) {
+                        let barrel = self
+                            .hud
+                            .containers
+                            .entry(cell)
+                            .or_insert_with(|| Container::new(Kind::Barrel));
+                        for (key, n) in held {
+                            barrel.shift_in(key, n);
+                        }
+                    }
                 }
             }
         }

@@ -98,10 +98,12 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 
 - `creatures::blocks_mobs`: stairs, slabs and fences count as solid to walkers, so the 1-block step-up climbs staircases and steps. Fence tops are not walkable. Doors are walls to creatures and open for villagers (`MobWorld::opens_doors`). Before this, doors were solid to every path, so villagers never routed through them.
 
-## Growers in the fields (15 Dec 2026)
+## Growers in the fields (16 Dec 2026, replaces the 15 Dec rows)
 
-- A Grower at its bin by day goes out to the village fields 60% of the time (`sim::go_tend`): a random crop cell in the nearer half of `village::crop_cells` within 48 blocks of the bin. It works there with the usual strokes and particles, then steps east along the row, up to 5 cells, and goes home.
-- Each stroke sends `Event::Reap`; the world (`Cmd::Reap`) cuts a ripe crop and resows it at stage 0. Unripe crops are only tended. No drops go anywhere yet.
+- A Grower works every ripe crop within `FIELD_RADIUS` (12 blocks) of its compost bin: village plots and player farms alike (`sites::crops_near`, noted by the mesher the way job blocks are). It needs a barrel within 12 blocks of the bin (`sites::barrels_near`); without one it does no field work.
+- Loop (`sim::go_tend`): walk (at 2x pace, `HURRY`) to the nearest ripe crop, one quick stroke (`Event::Reap`), the world replants it at stage 0 for free (no seeds needed), and the app rolls the crop's normal loot (`loot::material_for_block`, `main_drop_count`, `seeds_for_block`, one set) into the Grower's hands (`Villagers::give`). Hands hold 16 items (`HAND`). When another crop would not fit, or none is ripe, it walks to the barrel and `Event::Deposit` moves the hands into it (`Villagers::take_hand`, `Container::shift_in`). A full barrel keeps what fits and the rest is lost.
+- Cut crops are skipped for 15 s (`CUT_WAIT`) while the sprout's block reaches the registry. Runs only while the village is awake (player within 128 blocks).
+- Not yet: re-tilling dry land and bone meal (next PR), the Grower's trade stock backed by the barrel.
 
 ## Starting at home (15 Dec 2026)
 

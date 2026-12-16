@@ -82,8 +82,11 @@ pub enum Event {
     Work { id: u32, at: [f32; 3], job: Job },
     /// A villager swings the door in this cell: open on the way through, shut again once past.
     Door { cell: Cell },
-    /// A Grower's stroke at a crop: the crop above tilled cell `cell` is cut and resown if it is ripe.
-    Reap { cell: Cell },
+    /// A Grower's stroke at a crop: the crop above tilled cell `cell` is cut and resown if it is ripe. The app rolls
+    /// the crop's normal loot and hands it to villager `id` (`Villagers::give`).
+    Reap { id: u32, cell: Cell },
+    /// A Grower emptied its hands into the barrel at `cell` (`Villagers::take_hand` gives what it carried).
+    Deposit { id: u32, cell: Cell },
 }
 
 /// What the villagers know this frame.
@@ -106,6 +109,10 @@ pub struct Senses {
     /// The village has houses with job blocks that may still be loading: an empty `stations` waits a moment
     /// (`HOME_WAIT`) before filling the village without them.
     pub expect_homes: bool,
+    /// Every crop block near the village: its cell and whether it is ripe (`sites::crops_near`).
+    pub crops: Vec<(Cell, bool)>,
+    /// Every barrel near the village (`sites::barrels_near`): where a Grower puts its harvest.
+    pub barrels: Vec<Cell>,
 }
 
 #[derive(Clone, Debug)]
@@ -165,6 +172,13 @@ pub struct Villager {
     /// A Grower out in the fields: the tilled cell under the crop it is working, and how many more cells of the row
     /// it means to work before going back to its bin.
     tend: Option<(Cell, u8)>,
+    /// What a Grower carries from the field: item key and count, at most `HAND` items in all.
+    pub hand: Vec<(&'static str, u32)>,
+    /// The barrel a Grower is walking to with its hands full (or the round done).
+    deposit: Option<Cell>,
+    /// Crop cells it cut lately and the seconds before it looks at them again (the sprout that replaced a crop may
+    /// still read ripe for a moment).
+    cut: Vec<(Cell, f32)>,
     /// Seconds until a Wanderer looks for a free block again.
     seek: f32,
     /// The bed this villager sleeps in (head cell, foot-to-head step): no other villager may claim it.
@@ -370,6 +384,9 @@ impl Villagers {
                 rng: h | 1,
                 claim: home.map(|(c, _)| c),
                 tend: None,
+                hand: Vec::new(),
+                deposit: None,
+                cut: Vec::new(),
                 seek: 1.0 + (h % 7) as f32,
                 bed,
                 homebody: 40.0 + (h % 80) as f32,
@@ -588,7 +605,31 @@ impl Villagers {
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
-    /// Keeps villager `id` facing the player and talking while the trade menu is open.
+    /// Puts `n` of `key` in Grower `id`'s hands, up to `HAND` items in all (what a cut crop gives).
+    pub fn give(&mut self, id: u32, key: &'static str, n: u32) {
+        let Some(v) = self.list.iter_mut().find(|v| v.id == id) else {
+            return;
+        };
+        let held: u32 = v.hand.iter().map(|(_, c)| c).sum();
+        let n = n.min(HAND.saturating_sub(held));
+        if n == 0 {
+            return;
+        }
+        match v.hand.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, c)) => *c += n,
+            None => v.hand.push((key, n)),
+        }
+    }
+
+    /// Empties villager `id`'s hands and returns what they held.
+    pub fn take_hand(&mut self, id: u32) -> Vec<(&'static str, u32)> {
+        self.list
+            .iter_mut()
+            .find(|v| v.id == id)
+            .map(|v| std::mem::take(&mut v.hand))
+            .unwrap_or_default()
+    }
+
     /// Capture aid: give villager `id` trade `job` at once, with no block or walk (TERRANE_TRADE_HIRE).
     pub fn hire(&mut self, id: u32, job: Job) {
         if let Some(v) = self.list.iter_mut().find(|v| v.id == id) {
@@ -596,6 +637,7 @@ impl Villagers {
         }
     }
 
+    /// Keeps villager `id` facing the player and talking while the trade menu is open.
     pub fn hold_talk(&mut self, id: u32) {
         if let Some(v) = self.list.iter_mut().find(|v| v.id == id) {
             if let Mind::Talk { left } = &mut v.mind {
@@ -722,41 +764,74 @@ fn field_cells() -> &'static [[i32; 2]] {
     CELLS.get_or_init(crate::village::crop_cells)
 }
 
-/// How far from its bin a Grower walks to a field, and how many cells along a row it works in one round.
-const TEND_RANGE: f32 = 48.0;
-const TEND_ROW: u8 = 5;
+/// How far from its bin (and its barrel) a Grower looks for crops, and how many items its hands hold.
+pub const FIELD_RADIUS: f32 = 12.0;
+pub const HAND: u32 = 16;
+/// A Grower hurries in the field: its walking pace is this many times the usual.
+const HURRY: f32 = 2.0;
+/// Seconds a crop it just cut is left alone.
+const CUT_WAIT: f32 = 15.0;
 
-/// Sends a Grower to a crop cell near its bin: a random one of the nearer half. False when no field is in reach or
-/// there is no way there.
+fn near_flat(a: Cell, b: Cell, r: f32) -> bool {
+    let (dx, dz) = ((a[0] - b[0]) as f32, (a[2] - b[2]) as f32);
+    dx * dx + dz * dz <= r * r
+}
+
+/// The barrel a Grower with the bin `home` fills: the nearest within `FIELD_RADIUS` of the bin.
+fn barrel_for(s: &Senses, home: Cell) -> Option<Cell> {
+    s.barrels
+        .iter()
+        .copied()
+        .filter(|b| near_flat(*b, home, FIELD_RADIUS) && (b[1] - home[1]).abs() <= 4)
+        .min_by_key(|b| (b[0] - home[0]).pow(2) + (b[2] - home[2]).pow(2))
+}
+
+/// Sends a Grower to the next ripe crop within reach of its bin, or to its barrel when its hands are full or no ripe
+/// crop is left and it carries something. A bin with no barrel beside it does no field work. False when there is
+/// nothing to do or no way there.
 fn go_tend(v: &mut Villager, w: &mut impl World, s: &Senses) -> bool {
     let Some(home) = v.claim else {
         return false;
     };
-    let ox = s.plaza[0].floor() as i32;
-    let oz = s.plaza[1].floor() as i32;
-    let mut near: Vec<[i32; 2]> = field_cells()
-        .iter()
-        .map(|c| [c[0] + ox, c[1] + oz])
-        .filter(|c| {
-            let (dx, dz) = ((c[0] - home[0]) as f32, (c[1] - home[2]) as f32);
-            dx * dx + dz * dz < TEND_RANGE * TEND_RANGE
-        })
-        .collect();
-    if near.is_empty() {
-        return false;
-    }
-    near.sort_by_key(|c| (c[0] - home[0]).pow(2) + (c[1] - home[2]).pow(2));
-    near.truncate(near.len().div_ceil(2));
-    let pick = near[((next(&mut v.rng) * near.len() as f32) as usize).min(near.len() - 1)];
-    let Some(y) = w.top(pick[0], pick[1], home[1] + 6) else {
+    let Some(barrel) = barrel_for(s, home) else {
         return false;
     };
-    let c = [pick[0], y, pick[1]];
-    if walk_to(v, w, c, 1) {
-        v.tend = Some((c, TEND_ROW));
-        true
-    } else {
-        false
+    let feet = v.body.feet;
+    let held: u32 = v.hand.iter().map(|(_, n)| n).sum();
+    let pick = s
+        .crops
+        .iter()
+        .filter(|(c, ripe)| {
+            *ripe
+                && near_flat(*c, home, FIELD_RADIUS)
+                && (c[1] - home[1]).abs() <= 4
+                && !v.cut.iter().any(|(k, _)| k == c)
+        })
+        .map(|(c, _)| *c)
+        .min_by(|a, b| {
+            let d = |c: &Cell| flat(cell_centre(*c), feet);
+            d(a).total_cmp(&d(b))
+        });
+    match pick {
+        Some(c) if held + 4 <= HAND => {
+            // Stand on the tilled cell under the crop.
+            let t = [c[0], c[1] - 1, c[2]];
+            if walk_to(v, w, t, 1) {
+                v.tend = Some((t, 0));
+                v.cut.push((c, CUT_WAIT));
+                return true;
+            }
+            false
+        }
+        _ if held > 0 => {
+            if walk_to(v, w, barrel, 1) {
+                v.deposit = Some(barrel);
+                true
+            } else {
+                false
+            }
+        }
+        _ => false,
     }
 }
 
@@ -1116,7 +1191,7 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                             job: v.key.job,
                         });
                         if v.tend.is_some() {
-                            events.push(Event::Reap { cell: c });
+                            events.push(Event::Reap { id: v.id, cell: c });
                         }
                     }
                 }
@@ -1130,24 +1205,11 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                     },
                     gesture: None,
                 };
-                // Along the row: the next cell east, or home to the bin when the round is done.
-                if let Some((c, more)) = v.tend {
+                // On to the next ripe crop, or to the barrel when the hands are full or the field is cut.
+                if v.tend.is_some() {
                     v.tend = None;
-                    if more > 0 && v.watched <= 2.5 {
-                        let next_cell = [c[0] + 1, c[2]];
-                        let cells = field_cells();
-                        let rel = [
-                            next_cell[0] - s.plaza[0].floor() as i32,
-                            next_cell[1] - s.plaza[1].floor() as i32,
-                        ];
-                        if cells.contains(&rel) {
-                            if let Some(y) = w.top(next_cell[0], next_cell[1], c[1] + 3) {
-                                let nc = [next_cell[0], y, next_cell[1]];
-                                if walk_to(v, w, nc, 1) {
-                                    v.tend = Some((nc, more - 1));
-                                }
-                            }
-                        }
+                    if v.watched <= 2.5 {
+                        go_tend(v, w, s);
                     }
                 }
             }
@@ -1178,15 +1240,32 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
             // A Grower that reached its crop starts work there.
             if let Some((c, _)) = v.tend {
                 if flat(cell_centre(c), feet) < 2.2 && s.daylight >= DUSK {
+                    // One quick stroke: the crop is cut as soon as the villager arrives.
                     v.mind = Mind::Work {
-                        left: 2.5 + next(&mut v.rng) * 2.0,
-                        beat: 0.3,
+                        left: 0.55,
+                        beat: 0.12,
                     };
                     return;
                 }
                 if *left <= 0.0 {
                     // Could not get there: back to the bin.
                     v.tend = None;
+                }
+            }
+            // A Grower that reached its barrel empties its hands into it, then goes back to the field.
+            if let Some(b) = v.deposit {
+                if flat(cell_centre(b), feet) < 2.4 {
+                    events.push(Event::Deposit { id: v.id, cell: b });
+                    v.deposit = None;
+                    v.mind = Mind::Idle {
+                        left: 0.2,
+                        gesture: None,
+                    };
+                    go_tend(v, w, s);
+                    return;
+                }
+                if *left <= 0.0 {
+                    v.deposit = None;
                 }
             }
             let done = *left <= 0.0;
@@ -1209,7 +1288,7 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                 && at_claim
                 && v.key.job == Job::Grower
                 && s.daylight >= DUSK
-                && next(&mut v.rng) < 0.6
+                && next(&mut v.rng) < 0.95
                 && go_tend(v, w, s)
             {
                 // Out to the fields (go_tend set the walk).
@@ -1477,6 +1556,16 @@ fn move_body(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
     let feet = v.body.feet;
     let mut wish = [0.0f32, 0.0];
     let mut finished = false;
+    // A Grower on the field round hurries; the cut crops it left are forgotten after a while.
+    let pace = if v.tend.is_some() || v.deposit.is_some() {
+        HURRY
+    } else {
+        1.0
+    };
+    v.cut.retain_mut(|(_, t)| {
+        *t -= TICK;
+        *t > 0.0
+    });
     match &mut v.mind {
         Mind::Walk { path, at, stuck } => {
             if let Some(c) = path.get(*at) {
@@ -1485,7 +1574,7 @@ fn move_body(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
                 if d < 0.3 {
                     *at += 1;
                 } else {
-                    wish = [to[0] / d * anim::WALK, to[1] / d * anim::WALK];
+                    wish = [to[0] / d * anim::WALK * pace, to[1] / d * anim::WALK * pace];
                 }
                 let speed = (v.body.vel[0].powi(2) + v.body.vel[2].powi(2)).sqrt();
                 *stuck = if speed < 0.2 { *stuck + TICK } else { 0.0 };
@@ -1610,6 +1699,8 @@ mod tests {
             stations: vec![],
             beds: vec![],
             expect_homes: false,
+            crops: Vec::new(),
+            barrels: Vec::new(),
         }
     }
 
@@ -1850,33 +1941,70 @@ mod tests {
     }
 
     #[test]
-    fn a_grower_walks_the_field_rows_and_reaps() {
+    fn a_grower_cuts_ripe_crops_carries_at_most_16_and_fills_the_barrel() {
         let mut w = Flat {
             walls: HashSet::new(),
         };
-        // A compost bin beside the first field's first crop cell.
-        let first = field_cells()[0];
-        let bin = [first[0] - 2, 1, first[1]];
+        // A bin, a barrel beside it, and a field of ripe crops 4 to 9 blocks off.
+        let bin = [0, 1, 0];
+        let barrel = [2, 1, 0];
         let mut vs = Villagers::new(11);
         let mut s = senses([0.0, 1.0, 80.0]);
         s.stations = vec![(bin, Job::Grower)];
-        let mut reaps = HashSet::new();
-        for _ in 0..12000 {
-            for e in vs.update(&mut w, &s, 0.05) {
-                if let Event::Reap { cell } = e {
-                    assert!(
-                        field_cells().contains(&[cell[0], cell[2]]),
-                        "reaped off the field at {cell:?}"
-                    );
-                    reaps.insert(cell);
-                }
+        s.barrels = vec![barrel];
+        for x in 4..10 {
+            for z in 0..3 {
+                s.crops.push(([x, 1, z], true));
             }
         }
-        assert!(
-            reaps.len() >= 3,
-            "worked only {} crop cells in 600 s",
-            reaps.len()
-        );
+        let total = s.crops.len();
+        let (mut reaps, mut deposits, mut delivered, mut given) = (0, 0, 0, 0);
+        for _ in 0..4000 {
+            for e in vs.update(&mut w, &s, 0.05) {
+                match e {
+                    Event::Reap { id, cell } => {
+                        let at = [cell[0], cell[1] + 1, cell[2]];
+                        if let Some(c) = s.crops.iter_mut().find(|(c, _)| *c == at) {
+                            assert!(c.1, "cut a crop that was not ripe");
+                            c.1 = false;
+                            reaps += 1;
+                            vs.give(id, "orvale:wheat", 4);
+                            given += 4;
+                        }
+                    }
+                    Event::Deposit { id, cell } => {
+                        assert_eq!(cell, barrel);
+                        deposits += 1;
+                        delivered += vs.take_hand(id).iter().map(|(_, n)| n).sum::<u32>();
+                    }
+                    _ => {}
+                }
+            }
+            for v in &vs.list {
+                let held: u32 = v.hand.iter().map(|(_, n)| n).sum();
+                assert!(held <= HAND, "carries {held}");
+            }
+        }
+        assert_eq!(reaps, total, "every ripe crop is cut once in 200 s");
+        assert!(deposits >= 2, "only {deposits} trips to the barrel");
+        let left: u32 = vs.list.iter().flat_map(|v| &v.hand).map(|(_, n)| n).sum();
+        assert_eq!(delivered + left, given, "nothing is lost on the way");
+    }
+
+    #[test]
+    fn a_grower_with_no_barrel_does_no_field_work() {
+        let mut w = Flat {
+            walls: HashSet::new(),
+        };
+        let mut vs = Villagers::new(11);
+        let mut s = senses([0.0, 1.0, 80.0]);
+        s.stations = vec![([0, 1, 0], Job::Grower)];
+        s.crops = vec![([5, 1, 0], true)];
+        for _ in 0..1500 {
+            for e in vs.update(&mut w, &s, 0.05) {
+                assert!(!matches!(e, Event::Reap { .. }));
+            }
+        }
     }
 
     #[test]
