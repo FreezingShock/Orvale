@@ -61,6 +61,42 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out.push((at(3, 1, 0), id("blast_furnace_w")));
     out.push((at(5, 1, 0), id("smoker_e")));
     out.push((at(7, 1, 0), id("cutting_board_n")));
+    // The chains (16 Dec), east of the platform: its floor and back wall continue, then chains hang from a beam,
+    // run east from a pillar and run north from the back wall, each with lanterns hung flush underneath.
+    for x in 9..=17 {
+        for z in -10..=4 {
+            out.push((at(x, 0, z), if (x + z) % 2 == 0 { stone } else { cobble }));
+        }
+        for y in 1..=5 {
+            out.push((at(x, y, -10), cobble));
+        }
+    }
+    // Upright: a beam at y 5; one, two and three chains down with a lantern under each run.
+    for x in 10..=12 {
+        out.push((at(x, 5, -3), cobble));
+        let links = 13 - x; // x 10: 3, x 11: 2, x 12: 1
+        for k in 0..links {
+            out.push((at(x, 4 - k, -3), id("chain")));
+        }
+        out.push((at(x, 4 - links, -3), id("lantern_hanging")));
+    }
+    // East-west: a pillar at x 14 and chains running east from its top, lanterns under each.
+    for y in 1..=5 {
+        out.push((at(14, y, -6), cobble));
+    }
+    for x in 15..=17 {
+        out.push((at(x, 5, -6), id("chain_wall_w")));
+        out.push((at(x, 4, -6), id("lantern_hanging")));
+    }
+    // North-south: chains running out from the back wall (the block at z -10), lanterns under each.
+    for z in -9..=-7 {
+        out.push((at(13, 4, z), id("chain_wall_n")));
+        out.push((at(13, 3, z), id("lantern_hanging")));
+    }
+    // One standing chain on the platform with a lantern on its top, for the other state.
+    out.push((at(16, 1, 0), id("chain_floor")));
+    out.push((at(16, 2, 0), id("chain_floor")));
+    out.push((at(16, 3, 0), id("lantern")));
     out
 }
 
@@ -91,6 +127,11 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("container_lab_barrels", [4.0, 2.4, 1.0], [6.5, 1.4, -3.0]),
         // The ladder on the back wall.
         look("container_lab_ladder", [3.0, 2.6, -4.0], [6.0, 2.4, -9.0]),
+        // The chains: upright runs, the east-west run, the north-south run, and all three together.
+        look("container_lab_chains_up", [11.0, 3.0, 1.5], [11.0, 3.0, -3.0]),
+        look("container_lab_chains_east", [14.5, 4.2, -2.5], [16.0, 4.6, -6.0]),
+        look("container_lab_chains_north", [11.9, 3.7, -4.6], [13.3, 3.4, -8.5]),
+        look("container_lab_chains", [13.5, 4.8, 3.5], [13.5, 3.2, -6.0]),
         // The cooking stations from the front, then from above and the side.
         look("container_lab_stations", [0.5, 4.4, 2.8], [0.5, 1.0, 0.0]),
         look(

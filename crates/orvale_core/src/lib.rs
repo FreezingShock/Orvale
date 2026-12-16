@@ -45,6 +45,7 @@ pub mod container_lab;
 pub mod containers;
 pub mod cooking;
 pub mod furnace_face;
+pub mod chains;
 pub mod ladder;
 pub mod villagers;
 pub use orvale_shell::crash_report;
