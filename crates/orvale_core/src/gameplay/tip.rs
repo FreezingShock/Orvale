@@ -288,7 +288,7 @@ fn material_tag(key: &str, family: super::stat::Family) -> String {
     let k = key.strip_prefix("orvale:").unwrap_or(key);
     let tag = if k.ends_with("_dye") {
         "DYE"
-    } else if k.starts_with("raw_") || k.starts_with("cooked_") {
+    } else if k.starts_with("raw_") || k.starts_with("cooked_") || k.ends_with("_bread") {
         "FOOD"
     } else if matches!(k, "hide" | "antler") {
         "DROP"

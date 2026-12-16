@@ -42,6 +42,10 @@ pub fn category(r: &Recipe) -> Cat {
             | "orvale:barley_seeds"
             | "orvale:wheat"
             | "orvale:barley"
+            | "orvale:wheat_flour"
+            | "orvale:barley_flour"
+            | "orvale:wheat_bread"
+            | "orvale:barley_bread"
             | "hay_bale"
             | "barley_bale"
             | "thatch" => Cat::Farming,
@@ -145,6 +149,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         | "orvale:cooked_rabbit"
         | "orvale:cooked_chicken"
         | "orvale:cooked_pork" => "Cook the raw meat in a furnace",
+        "orvale:wheat_flour" | "orvale:barley_flour" => "Cook wheat or barley in a furnace",
         "orvale:fishing_rod" => "Craft it from sticks, wool and an iron bar",
         "orvale:water_bucket" => "Fill a Bucket from still water",
         "orvale:xp_bottle" => "Bottle your own experience at the Enchanting Table",

@@ -1453,7 +1453,9 @@ fn doors(v: &mut Villager, w: &mut impl World, events: &mut Vec<Event>) {
             return d < 12.0;
         }
         if *shape == GATE {
-            if w.gate(c[0], c[1], c[2]).is_some_and(|(state, _)| state >= 2) {
+            if w.gate(c[0], c[1], c[2])
+                .is_some_and(|(state, _)| state >= 2)
+            {
                 events.push(Event::Door { cell: *c });
             }
             return false;

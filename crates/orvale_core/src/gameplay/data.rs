@@ -88,6 +88,26 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:wheat_flour",
+        name: "Wheat Flour",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:barley_flour",
+        name: "Barley Flour",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:wheat_bread",
+        name: "Wheat Bread",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:barley_bread",
+        name: "Barley Bread",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:fertilizer",
         name: "Fertilizer",
         family: Family::Oak,
@@ -4842,6 +4862,19 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         "Barley Seeds",
         2,
         &[("orvale:barley", 1)],
+    ),
+    // Bread (16 Dec 2026): three flour of one kind bake into that loaf at the grid.
+    makes(
+        "orvale:wheat_bread",
+        "Wheat Bread",
+        1,
+        &[("orvale:wheat_flour", 3)],
+    ),
+    makes(
+        "orvale:barley_bread",
+        "Barley Bread",
+        1,
+        &[("orvale:barley_flour", 3)],
     ),
     // Bales (14 Dec 2026): nine sheaves pack into a bale, and a bale breaks back into nine. Barley straw thatches too.
     makes("hay_bale", "Hay Bale", 1, &[("orvale:wheat", 9)]),
