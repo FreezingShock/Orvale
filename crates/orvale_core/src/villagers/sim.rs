@@ -198,6 +198,8 @@ pub struct Villager {
     pub hand: Vec<(&'static str, u32)>,
     /// Bone meal a Grower carries, taken from its barrel (`Villagers::give_meal`); the hands' 16 items are only harvest.
     pub meal: u32,
+    /// Walks to a field cell that found no path (for a script's log; the cell is left alone a while).
+    tend_fail: u32,
     /// The barrel a Grower is walking to with its hands full (or the round done).
     deposit: Option<Cell>,
     /// Crop cells it cut lately and the seconds before it looks at them again (the sprout that replaced a crop may
@@ -410,6 +412,7 @@ impl Villagers {
                 tend: None,
                 hand: Vec::new(),
                 meal: 0,
+                tend_fail: 0,
                 deposit: None,
                 cut: Vec::new(),
                 seek: 1.0 + (h % 7) as f32,
@@ -677,7 +680,7 @@ impl Villagers {
                 None => (None, 0),
             };
             out.push_str(&format!(
-                " grower#{} claim {:?} at {:.0},{:.0},{:.0} {} tend {:?} deposit {:?} hand {:?} barrel {:?} ripe_in_reach {} |",
+                " grower#{} claim {:?} at {:.0},{:.0},{:.0} {} tend {:?} deposit {:?} hand {:?} barrel {:?} ripe_in_reach {} no_path {} |",
                 v.id,
                 v.claim,
                 v.body.feet[0],
@@ -688,7 +691,8 @@ impl Villagers {
                 v.deposit,
                 v.hand,
                 barrel,
-                reach
+                reach,
+                v.tend_fail
             ));
         }
         out
@@ -945,6 +949,9 @@ fn go_tend(v: &mut Villager, w: &mut impl World, s: &Senses) -> bool {
             v.cut.push((c, wait));
             return true;
         }
+        // No way there (a fence, a ditch): leave that cell for a while and try another next time.
+        v.tend_fail += 1;
+        v.cut.push((c, 30.0));
         return false;
     }
     if held > 0 && walk_to(v, w, barrel, 1) {

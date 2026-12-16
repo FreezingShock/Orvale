@@ -549,7 +549,8 @@ pub fn blocks_mobs(
         || crate::stairs::stair_of(id).is_some()
         || crate::carpentry::is_fence(id)
         || crate::carpentry::is_fence(below)
-        || crate::fence_gates::is_gate(below)
+        // The cell over a gate is shut to creatures that cannot open it; a villager walking through an open gate needs it.
+        || (!opens_doors && crate::fence_gates::is_gate(below))
 }
 
 pub trait World: Ground {
