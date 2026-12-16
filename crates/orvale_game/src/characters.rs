@@ -136,6 +136,8 @@ impl Select {
 
     /// The egui over the scene. Returns the acts it asks for (`Resume` when the player goes in).
     pub fn ui(&mut self, ctx: &Context, profile: &mut Profile) -> Vec<Act> {
+        // Solid stone plates, never glass: over the lit floor a glass button washes out and reads as disabled.
+        terrane_app::menu::liquid::begin(ctx, false);
         let mut acts = Vec::new();
         let screen = ctx.content_rect();
         let creating = self.creating();
@@ -666,6 +668,7 @@ pub fn preset(name: &str) -> Option<Select> {
     ];
     let mut s = Select::new(sample);
     match name {
+        "characters_empty" => s = Select::new(Vec::new()),
         "characters_pick" => {}
         "characters_pick_2" => s.stage.select_card(2),
         "characters_new" => {
