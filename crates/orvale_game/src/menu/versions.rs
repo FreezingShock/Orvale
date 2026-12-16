@@ -65,7 +65,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
 /// by default, the rest start folded. Same behaviour as the launcher's Update log.
 fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
     let accent = color(group.theme.accent);
-    let id = ui.make_persistent_id(("milestone", group.minor));
+    let id = ui.make_persistent_id(("milestone", group.milestone.clone()));
     let w = ui.available_width();
     look::panel_frame(ui, w, 12.0, |ui| {
         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)

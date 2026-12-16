@@ -3,7 +3,9 @@
 //! bundled snapshot in the game); the milestone headlines come from `changelog`.
 //!
 //! A milestone is a minor version, such as 0.2 (its card is `0.2.0`). Every patch tag under it (`v0.2.1` to `v0.2.10`)
-//! is one group entry. Commits after the newest tag are `Unreleased`, shown first.
+//! is one group entry. From `BATCHED_FROM` on, releases are batches of about 25 merges (`.github/workflows/tag-main.yml`),
+//! so each tag is its own group with its own name; a milestone would otherwise pile 100+ changes into one card.
+//! Commits after the newest tag are `Unreleased`, shown first.
 use crate::changelog;
 use crate::chat_palette::Chat;
 use crate::history::Commit;
@@ -92,6 +94,23 @@ pub fn theme_for(minor: (u32, u32)) -> Theme {
     THEMES[index]
 }
 
+/// The first release made by the batching workflow. Every tag from here on is its own group and takes the next name in
+/// the rotation. Older tags keep grouping by minor version, as the one-tag-per-merge era needs.
+pub const BATCHED_FROM: (u32, u32, u32) = (0, 28, 0);
+
+fn triple(version: &str) -> Option<(u32, u32, u32)> {
+    let mut p = version.split('.').map(|n| n.parse::<u32>().ok());
+    Some((p.next()??, p.next()??, p.next()??))
+}
+
+/// The theme for one batched release: the minor's theme stepped by three per patch, so a release keeps its name
+/// and neighbours differ. Patch 0 is the minor's own theme.
+pub fn theme_for_release(version: (u32, u32, u32)) -> Theme {
+    let index =
+        (version.0 as usize * 7 + version.1 as usize * 5 + version.2 as usize * 3) % THEMES.len();
+    THEMES[index]
+}
+
 /// Group commits (newest first, as `git log` lists them) into milestones. Each tag closes the changes since the one
 /// before it, so a patch holds the commits that came with that tag.
 pub fn groups(commits: &[Commit]) -> Vec<Group> {
@@ -131,6 +150,15 @@ pub fn groups(commits: &[Commit]) -> Vec<Group> {
     }
     for patch in tagged {
         let minor = patch.version.as_deref().and_then(minor_of);
+        let batched = patch
+            .version
+            .as_deref()
+            .and_then(triple)
+            .filter(|t| *t >= BATCHED_FROM);
+        if batched.is_some() {
+            out.push(new_group(minor, patch));
+            continue;
+        }
         match out.last_mut() {
             Some(group) if group.minor == minor && minor.is_some() => group.patches.push(patch),
             _ => out.push(new_group(minor, patch)),
@@ -154,7 +182,15 @@ pub fn latest(groups: &[Group]) -> Option<&Commit> {
 /// A group started by its newest patch. The milestone card supplies the headline and date when it exists.
 fn new_group(minor: Option<(u32, u32)>, patch: Patch) -> Group {
     let (major, minor_no) = minor.unwrap_or((0, 0));
-    let milestone = format!("{major}.{minor_no}.0");
+    let release = patch
+        .version
+        .as_deref()
+        .and_then(triple)
+        .filter(|t| *t >= BATCHED_FROM);
+    let milestone = match release {
+        Some((a, b, c)) => format!("{a}.{b}.{c}"),
+        None => format!("{major}.{minor_no}.0"),
+    };
     let card = changelog::releases()
         .iter()
         .find(|r| r.version == milestone);
@@ -167,7 +203,7 @@ fn new_group(minor: Option<(u32, u32)>, patch: Patch) -> Group {
         milestone: Some(milestone),
         headline,
         date,
-        theme: theme_for((major, minor_no)),
+        theme: release.map_or_else(|| theme_for((major, minor_no)), theme_for_release),
         patches: vec![patch],
     }
 }
@@ -219,6 +255,28 @@ mod tests {
         let g = groups(&log);
         assert_eq!(g[0].headline, "Patch releases");
         assert_eq!(g[0].milestone.as_deref(), Some("0.9.0"));
+    }
+
+    #[test]
+    fn batched_releases_are_each_their_own_group() {
+        let log = vec![
+            commit("e", "e", Some("v0.28.2")),
+            commit("d", "d", Some("v0.28.1")),
+            commit("c", "c", Some("v0.28.0")),
+            commit("b", "b", Some("v0.27.3")),
+            commit("a", "a", Some("v0.27.2")),
+        ];
+        let g = groups(&log);
+        assert_eq!(
+            g.len(),
+            4,
+            "0.28.2, 0.28.1, 0.28.0 and the older 0.27 group"
+        );
+        assert_eq!(g[0].milestone.as_deref(), Some("0.28.2"));
+        assert_eq!(g[3].patches.len(), 2);
+        assert_ne!(g[0].theme, g[1].theme);
+        assert_ne!(g[1].theme, g[2].theme);
+        assert_eq!(g[2].theme, theme_for((0, 28)));
     }
 
     #[test]
