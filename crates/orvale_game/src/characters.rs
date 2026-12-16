@@ -44,6 +44,8 @@ const HALL_LIGHT: SceneLight = SceneLight {
 
 /// The colour a greyed figure is pulled towards.
 const GREY: [u8; 3] = [120, 116, 135];
+/// The colour the chosen figure is warmed towards: firelight.
+const WARM: [u8; 3] = [255, 226, 170];
 
 pub struct Select {
     stage: Stage,
@@ -87,6 +89,7 @@ impl Select {
                 kind: m.kind,
                 level: m.level,
             })
+            .take(orvale_core::character_stage::MAX_CARDS)
             .collect();
         let mut s = Select::new(cards);
         s.root = Some(root.to_path_buf());
@@ -169,8 +172,17 @@ impl Select {
                 body: Kind::ALL.iter().position(|&k| k == f.kind).unwrap_or(0),
                 at: f.at,
                 pose: character_pose::idle(f.kind, self.t + f.phase, f.facing, f.size),
-                tint: GREY,
-                tint_amount: f.grey,
+                // The chosen figure is warmed towards firelight; the others are pulled towards grey.
+                tint: {
+                    let t = (f.grey / 0.15).clamp(0.0, 1.0);
+                    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
+                    [
+                        mix(WARM[0], GREY[0]),
+                        mix(WARM[1], GREY[1]),
+                        mix(WARM[2], GREY[2]),
+                    ]
+                },
+                tint_amount: f.grey.max(0.07 * (1.0 - (f.grey / 0.15).clamp(0.0, 1.0))),
                 holds: Some(character_pose::held_key(f.kind).to_string()),
             })
             .collect();
@@ -250,7 +262,7 @@ impl Select {
                         if self.cards.is_empty() {
                             "Nobody yet. Press New to make the first."
                         } else {
-                            "Each one keeps its own skills and pack."
+                            "Each one keeps its own skills and pack. The hall holds eight."
                         },
                     )
                 };
@@ -600,6 +612,17 @@ impl Select {
         let up = cross(right, fwd);
         let tan_y = (fov_deg.to_radians() / 2.0).tan();
         let aspect = screen.width() / screen.height().max(1.0);
+        let project = |w: V| -> Option<Pos2> {
+            let v = sub(w, eye);
+            let z = dot(v, fwd);
+            if z < 0.5 {
+                return None;
+            }
+            Some(Pos2::new(
+                screen.center().x + dot(v, right) / (z * tan_y * aspect) * screen.width() / 2.0,
+                screen.center().y - dot(v, up) / (z * tan_y) * screen.height() / 2.0,
+            ))
+        };
         let p = ui.painter();
         // The back figures first, so a near plate lies over a far one.
         let mut order: Vec<&(usize, [f32; 3], f32, f32)> = self.plates.iter().collect();
@@ -619,14 +642,31 @@ impl Select {
                 continue;
             };
             let head = [at[0], at[1] + 1.95 * size + 0.35, at[2]];
-            let v = sub(head, eye);
-            let z = dot(v, fwd);
-            if z < 0.5 {
+            let Some(top) = project(head) else {
                 continue;
+            };
+            let (sx, sy) = (top.x, top.y);
+            if size > 0.95 {
+                // The chosen figure stands in a pool of warm light on the floor.
+                let ground = unit([fwd[0], 0.0, fwd[2]]);
+                let at_r = [at[0] + right[0] * 1.1, at[1], at[2] + right[2] * 1.1];
+                let at_f = [at[0] + ground[0] * 1.1, at[1], at[2] + ground[2] * 1.1];
+                if let (Some(c), Some(pr), Some(pf)) = (project(at), project(at_r), project(at_f)) {
+                    let (rx, ry) = (
+                        (pr.x - c.x).abs(),
+                        (pf.y - c.y).abs().max(rx_floor(pr.x - c.x)),
+                    );
+                    let n = 16;
+                    for i in 0..n {
+                        let k = 1.0 - i as f32 / n as f32;
+                        p.add(egui::Shape::ellipse_filled(
+                            c,
+                            Vec2::new(rx * k, ry * k),
+                            Color32::from_rgba_unmultiplied(255, 206, 128, (3.0 * fade) as u8),
+                        ));
+                    }
+                }
             }
-            let sx =
-                screen.center().x + dot(v, right) / (z * tan_y * aspect) * screen.width() / 2.0;
-            let sy = screen.center().y - dot(v, up) / (z * tan_y) * screen.height() / 2.0;
             // The chosen plate is full size, the neighbours' smaller and dimmer.
             let chosen = size > 0.95;
             let k = if chosen { 1.0 } else { 0.86 };
@@ -831,7 +871,9 @@ impl Select {
         let mut x = screen.center().x - total / 2.0;
         for (label, tone) in labels {
             let slot = Rect::from_min_size(Pos2::new(x, base_y), Vec2::new(w, 56.0));
-            let enabled = *label != "Create" || !self.name.trim().is_empty();
+            let full =
+                *label == "New" && self.cards.len() >= orvale_core::character_stage::MAX_CARDS;
+            let enabled = (*label != "Create" || !self.name.trim().is_empty()) && !full;
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(slot)
@@ -886,6 +928,9 @@ impl Select {
 
     /// Make a character of the race in front, with its kit, and go in.
     fn create(&mut self, _acts: &mut Vec<Act>, profile: &mut Profile) {
+        if self.cards.len() >= orvale_core::character_stage::MAX_CARDS {
+            return;
+        }
         let kind = Kind::ALL[self.stage.race().min(Kind::ALL.len() - 1)];
         let name = self.name.trim().to_string();
         if name.is_empty() {
@@ -932,6 +977,11 @@ fn item_name(key: &str) -> String {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
         None => bare,
     }
+}
+
+/// A floor pool seen from a low camera is flat; keep at least a third of its width in height.
+fn rx_floor(rx: f32) -> f32 {
+    rx.abs() * 0.33
 }
 
 fn ease(t: f32) -> f32 {
@@ -1012,6 +1062,24 @@ pub fn preset(name: &str) -> Option<Select> {
     match name {
         "characters_empty" => s = Select::new(Vec::new()),
         "characters_pick" => {}
+        // The hall full: eight characters on eight points round the fire.
+        "characters_eight" => {
+            let mut cards = s.cards.clone();
+            for (name, kind, level) in [
+                ("Ivo", Kind::Warden, 31),
+                ("Lune", Kind::Elder, 3),
+                ("Garr", Kind::Delver, 48),
+            ] {
+                cards.push(Card {
+                    id: 0,
+                    name: name.into(),
+                    kind,
+                    level,
+                });
+            }
+            s = Select::new(cards);
+            s.stage.select_card(1);
+        }
         // From beyond the hall's east end: looking away over empty space, and looking back at the hall standing alone.
         "characters_outside" => {
             s.fixed = Some((
