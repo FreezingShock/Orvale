@@ -181,6 +181,9 @@ pub(crate) enum Cmd {
     /// Write the blocks of a named structure (`orvale_core::structure`) to its file in the saves, edits included, and
     /// answer with `Msg::Structure`.
     SaveStructure(String, String),
+    /// Keep the ground round this block loaded and meshed as well as the camera's, or stop (`None`). The character
+    /// select looks at a hall deep under the world, and the spawn it will return to stays ready.
+    Preload(Option<[i32; 3]>),
     /// Stream only the authored zones (a staged scene stands alone), or the whole world again.
     ZonesOnly(bool),
     /// Write every changed chunk to the saves now, keep the world running, and answer on `reply` with the result.
@@ -258,7 +261,7 @@ fn save_structure(world: &mut World, name: &str, extras: &str) -> Result<(String
     if name != hall::NAME {
         return Err(format!("No structure called {name}."));
     }
-    let mut text = structure::encode(name, hall::MIN, hall::DIMS, &mut |c| {
+    let mut text = structure::encode(name, hall::MIN, hall::DIMS, hall::ORIGIN, &mut |c| {
         world.chunk(structure::chunk_pos(c)).clone()
     });
     text.push_str(extras);
@@ -713,6 +716,8 @@ fn worker(
     let mut trampled: u64 = 0;
     let mut falls: u32 = 0;
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
+    // A second place whose full-detail ground is kept loaded (`Cmd::Preload`).
+    let mut preload: Option<[i32; 3]> = None;
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
     let mut rings_due: Option<(Vec<lod::Bounds>, Instant)> = None;
@@ -988,6 +993,12 @@ fn worker(
                 Cmd::View(v) => {
                     view = v;
                     dirty = true;
+                }
+                Cmd::Preload(p) => {
+                    if p != preload {
+                        preload = p;
+                        dirty = true;
+                    }
                 }
                 Cmd::SaveStructure(name, extras) => {
                     let _ = tx.send(Msg::Structure(save_structure(&mut world, &name, &extras)));
@@ -1439,7 +1450,7 @@ fn worker(
             let limit = world_limit();
             // In a fast descent the rings centre a little below the camera (`Motion::lead`), so the ground it dives
             // towards is wanted, and built, before it arrives.
-            let selection: Vec<ChunkPos> = hold
+            let mut selection: Vec<ChunkPos> = hold
                 .select(
                     (cam[0] + lead[0], cam[1] + lead[1], cam[2] + lead[2]),
                     view.0,
@@ -1448,6 +1459,16 @@ fn worker(
                 .into_iter()
                 .filter(|p| limit.contains_chunk(*p))
                 .collect();
+            if let Some(p) = preload {
+                // The finest ring round the preload point, on top of the camera's own: the camera's chunks come
+                // first in the build order (they are nearer), and these stay once built.
+                let have: std::collections::HashSet<ChunkPos> = selection.iter().copied().collect();
+                selection.extend(
+                    lod::select((p[0], p[1], p[2]), lod::MIN_RADIUS, 1)
+                        .into_iter()
+                        .filter(|c| limit.contains_chunk(*c) && !have.contains(c)),
+                );
+            }
             let bounds = hold.bounds(view.0);
             sel_bounds = bounds.clone();
             // A jump: the new finest ring barely meets the one on screen. Nothing on screen stands for the new ground,

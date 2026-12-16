@@ -1188,13 +1188,14 @@ impl App {
         };
         // Sent before the view and the camera, so the thread never streams the world round a scene (or the scene's
         // empty world round the player) in between.
+        // The hall stands under the world, so nothing of the world shows round it: the world keeps streaming (and
+        // `sync_stream_centre` keeps the spawn ready) instead of being switched off for the scene.
         let staged = self.game.scene().is_some();
         if staged != self.zones_only {
             self.zones_only = staged;
             if !staged {
                 self.scene_tail = 240;
             }
-            let _ = self.to_world.send(Cmd::ZonesOnly(staged));
         }
         if want != self.world_view {
             self.world_view = want;
@@ -1971,6 +1972,15 @@ impl App {
         if centre != self.sent_centre {
             self.sent_centre = centre;
             let _ = self.to_world.send(Cmd::Camera(centre));
+        }
+        // In a scene the player's own ground stays loaded too, so Play finds the spawn already built.
+        let preload = self.game.scene().filter(|_| preload_on()).map(|_| {
+            let p = self.player.pos;
+            [p.x as i32, p.y as i32, p.z as i32]
+        });
+        if preload != self.sent_preload {
+            self.sent_preload = preload;
+            let _ = self.to_world.send(Cmd::Preload(preload));
         }
     }
 
@@ -4702,4 +4712,9 @@ pub(super) fn barrel_take(c: &mut orvale_core::containers::Container, key: &str,
         }
     }
     n - want
+}
+
+/// `TERRANE_PRELOAD=0` turns off the scene's spawn preload, for A/B runs.
+fn preload_on() -> bool {
+    std::env::var("TERRANE_PRELOAD").as_deref() != Ok("0")
 }

@@ -173,6 +173,8 @@ struct App {
     hz: f32,
     /// The stream centre last sent to the world thread (see `sync_stream_centre`). `i32::MAX` forces a send.
     sent_centre: [i32; 3],
+    /// The preload point last sent to the world (`Cmd::Preload`).
+    sent_preload: Option<[i32; 3]>,
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -498,6 +500,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
         sent_centre: [i32::MAX; 3],
+        sent_preload: None,
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
@@ -810,7 +813,7 @@ impl App {
         let _ = std::thread::Builder::new()
             .name("switch-plan".into())
             .spawn(move || {
-                let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
+                let plan = crate::worker::plan_for(seed);
                 let _ = tx.send((seed, plan));
             });
         self.pending_switch = Some(rx);
@@ -836,7 +839,7 @@ impl App {
         }
         // A synchronous switch (capture, same seed, fast path off) wins over anything still being built.
         self.switch_gate.cancel();
-        let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
+        let plan = crate::worker::plan_for(seed);
         self.drop_staged();
         self.finish_switch(seed, plan, true, None);
     }
@@ -1047,6 +1050,7 @@ impl App {
         self.backlog = backlog;
         self.world_thread = Some(thread);
         self.sent_centre = [i32::MAX; 3];
+        self.sent_preload = None;
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
             // The new chunks reveal from the spawn outwards in the switch's mode (see `render::SwitchMode`).
@@ -1500,6 +1504,7 @@ impl App {
             seed::saves_dir(),
             orvale_core::character_hall::NAME,
             orvale_core::character_hall::bounds(),
+            orvale_core::character_hall::ORIGIN,
             &mut self.sign_texts,
             &mut self.hud.banner_designs,
             &mut self.hud.containers,

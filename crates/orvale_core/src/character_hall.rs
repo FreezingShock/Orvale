@@ -11,13 +11,14 @@ use std::sync::Arc;
 use terrane_core::block::BlockId;
 use terrane_core::zone::{LazyZone, Zone};
 
-/// The corner chunk of the zone and its size in chunks. The box starts at y -416, deep under the natural floor (-64), so
-/// the hall is out of sight from the world above. The hall fills 4 x 3 x 4 of them (128 x 96 x 128 blocks); the
-/// rest of the box is empty air, so no terrain of the world shows round the hall: it stands in the middle of nowhere.
-pub const MIN: [i32; 3] = [-781, -13, -781];
-pub const DIMS: [i32; 3] = [9, 10, 9];
-/// The block at the zone's lowest corner.
-pub const ORIGIN: [i32; 3] = [MIN[0] * 32, MIN[1] * 32, MIN[2] * 32];
+/// The hall's own corner block: local (x, y, z) in the build code is world (ORIGIN + local). The hall stands under the
+/// spawn, deep below the natural floor (-64), with the middle of its two rooms (local 73, 64) at x 0, z 0 and its floor
+/// at y -408. The chunks it needs sit in the same columns as the spawn plaza, so the one stream serves both.
+pub const ORIGIN: [i32; 3] = [-73, -416, -64];
+/// The corner chunk of the zone and its size in chunks. The hall fills 128 x 96 x 128 blocks; the zone adds one chunk of
+/// empty air all round, so no terrain of the world touches it: it stands in the middle of nowhere.
+pub const MIN: [i32; 3] = [-4, -14, -3];
+pub const DIMS: [i32; 3] = [7, 5, 6];
 /// The floor level (the top of the floor blocks is at this y).
 pub const FLOOR: i32 = 8;
 /// The rotunda's middle and inner radius, local.
@@ -62,7 +63,7 @@ pub fn lazy_zone(root: Option<&Path>) -> Arc<LazyZone> {
         if let Some(f) = file.as_ref().filter(|f| f.is_file()) {
             match std::fs::read_to_string(f)
                 .map_err(|e| e.to_string())
-                .and_then(|t| structure::decode(&t, MIN, DIMS))
+                .and_then(|t| structure::decode(&t, MIN, DIMS, ORIGIN))
             {
                 Ok(l) => {
                     eprintln!(
@@ -784,10 +785,10 @@ mod tests {
     #[test]
     fn the_built_hall_saves_and_loads_back_block_for_block() {
         let z = default_zone();
-        let text = structure::encode(NAME, MIN, DIMS, &mut |c| {
+        let text = structure::encode(NAME, MIN, DIMS, ORIGIN, &mut |c| {
             z.chunk(structure::chunk_pos(c)).unwrap()
         });
-        let l = structure::decode(&text, MIN, DIMS).unwrap();
+        let l = structure::decode(&text, MIN, DIMS, ORIGIN).unwrap();
         assert!(l.unknown.is_empty());
         let o = ORIGIN;
         for (x, y, zz) in [

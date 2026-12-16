@@ -351,7 +351,9 @@ impl Stage {
         // Both rooms lie within a few chunks of the hall's middle, so streaming round it needs no re-pick in flight.
         let anchor = world([
             (ROTUNDA[0] + CHAMBER[0]) as f32 / 2.0,
-            FLOOR as f32 + 2.0,
+            // Half the hall's height: the stream's rings reach two chunks up and down from here, which covers the
+            // whole 96-block-high hall (dome included).
+            48.0,
             ROTUNDA[1] as f32 + 0.5,
         ]);
         View {
