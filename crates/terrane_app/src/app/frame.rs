@@ -4441,6 +4441,16 @@ impl App {
         self.villagers.hold_talk(id);
     }
 
+    /// How many of `item` the world's barrels hold in all (a script check).
+    pub(super) fn barrel_total(&self, item: &str) -> u32 {
+        self.hud
+            .containers
+            .values()
+            .filter(|c| c.kind == orvale_core::containers::Kind::Barrel)
+            .map(|c| barrel_count(c, item))
+            .sum()
+    }
+
     /// One trade of offer `i` with villager `id`. A Grower's crops and seeds move through its barrel: it sells only what
     /// the barrel holds, and what the player sells it goes in.
     fn trade_once(

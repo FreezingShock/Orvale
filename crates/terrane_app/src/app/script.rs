@@ -309,13 +309,7 @@ impl App {
                 )
             }
             Check::BarrelMin { item, n } => {
-                let got: u32 = self
-                    .hud
-                    .containers
-                    .values()
-                    .filter(|c| c.kind == orvale_core::containers::Kind::Barrel)
-                    .map(|c| super::frame::barrel_count(c, item))
-                    .sum();
+                let got = self.barrel_total(item);
                 (
                     got >= *n,
                     format!("expect barrel_min {item} {n} (got {got})"),
