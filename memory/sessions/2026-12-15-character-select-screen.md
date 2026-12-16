@@ -28,3 +28,9 @@
 - While a scene is up the world thread streams only the authored zones (`Generator.only_zones`, `Cmd::ZonesOnly`, sent from `sync_world_view`): everything else reads as air, so no terrain, trees, sea or far rings show. The zone box is 9 x 10 x 9 chunks (the hall is 4 x 3 x 4, the rest is air margin). Zones grow no ground plants or seabed props; wall/lantern props are still found.
 - `Scene.light` (`SceneLight`): fixed night sky, soft moon ambient, lanterns at full glow, no weather, whatever the world clock says. Zone chunks always bake block light (warm glow), `TERRANE_BLOCK_LIGHT` not needed.
 - Proof captures: `hall_rotunda+characters_outside` (looking away: empty night) and `_outside_back` (the hall alone on its slab). Not seen on a real GPU.
+
+## Update: /admin structure character_select (16 Dec)
+- Made: `orvale_core/src/structure.rs` (text file format by block name: header, origin, size, `p` palette lines, run-length `row y z` lines; encode/decode), `character_hall::lazy_zone(root)` loads `<saves>/structures/character_select.txt` over the built-in hall, `Action::Structure` (`/admin structure character_select [visit|save|reset]`, needs cheats), `Cmd::SaveStructure`/`Msg::Structure` in the worker, `terrane_core::world` no longer loads or saves edits inside a zone, so hall edits never reach a world file.
+- Verified: unit tests (round trip of the real hall, override replaces built-in, bad files refused), scripted run `docs/workflow/input-scripts/admin_structure.input` on lavapipe (command parsed, landed in the hall at -24951/11/-24927, wrote a 171 KB file), relaunch log "character hall: 128413 blocks from ... (0 unknown names)".
+- Not verified: editing by hand with the block tools and loading the edited file on a real GPU; the file loads from the next launch, not live; non-block data (signs, banner designs, container contents) is not saved.
+- Next: hot reload without a restart; the hall detail pass; more lighting options.

@@ -141,6 +141,46 @@ const ENCHANT_ARGS: &[ArgSpec] = &[
     },
 ];
 
+const ADMIN_SUBS: &[Choice] = &[Choice {
+    value: "structure",
+    blurb: "Fly into a hand-built structure, change it, save it",
+}];
+const STRUCTURE_NAMES: &[Choice] = &[Choice {
+    value: "character_select",
+    blurb: "The forge hall behind the character select",
+}];
+const STRUCTURE_VERBS: &[Choice] = &[
+    Choice {
+        value: "visit",
+        blurb: "Fly there in creative mode (default)",
+    },
+    Choice {
+        value: "save",
+        blurb: "Write what stands there to its file; the game loads that file from the next launch",
+    },
+    Choice {
+        value: "reset",
+        blurb: "Delete the saved file so the built-in version is used again from the next launch",
+    },
+];
+const ADMIN_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "area",
+        kind: Arg::Choice(ADMIN_SUBS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "name",
+        kind: Arg::Choice(STRUCTURE_NAMES),
+        optional: false,
+    },
+    ArgSpec {
+        name: "verb",
+        kind: Arg::Choice(STRUCTURE_VERBS),
+        optional: true,
+    },
+];
+
 const GIVE_ARGS: &[ArgSpec] = &[
     ArgSpec {
         name: "item",
@@ -470,6 +510,11 @@ pub const SPECS: &[Spec] = &[
         args: ENCHANT_ARGS,
     },
     Spec {
+        name: "admin",
+        summary: "Admin tools: /admin structure character_select [visit|save|reset]",
+        args: ADMIN_ARGS,
+    },
+    Spec {
         name: "attribute",
         summary: "Cheat any attribute: give, set, clear (one or all), list. Feeds the real totals, not saved",
         args: ATTRIBUTE_ARGS,
@@ -584,6 +629,11 @@ pub enum Action {
         level: Option<u8>,
     },
     ClearEnchants,
+    /// `/admin structure <name> [verb]`: `name` is one of `structure::NAMES`.
+    Structure {
+        name: String,
+        verb: StructureVerb,
+    },
     /// `/attribute`: `stat` None means all (clear) and is ignored by list (`op` Xp stands for list).
     Attribute {
         op: Op,
@@ -617,6 +667,14 @@ pub enum Action {
     Clear,
 }
 
+/// What `/admin structure` does with a structure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StructureVerb {
+    Visit,
+    Save,
+    Reset,
+}
+
 /// The line the chat shows when a cheat command is typed with Allow cheats off.
 pub const CHEATS_OFF: &str =
     "Cheats are off. Turn on Allow cheats in the launcher's Settings to use this command.";
@@ -639,6 +697,7 @@ impl Action {
                 | Action::Give { .. }
                 | Action::Enchant { .. }
                 | Action::ClearEnchants
+                | Action::Structure { .. }
                 | Action::XpLevel(_)
                 | Action::Attribute { .. }
                 | Action::AttributeList
@@ -728,6 +787,20 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             amount: *n,
         },
         ("enchant", [Value::Choice("clear")]) => Action::ClearEnchants,
+        ("admin", [Value::Choice("structure"), Value::Choice(name)]) => Action::Structure {
+            name: name.to_string(),
+            verb: StructureVerb::Visit,
+        },
+        ("admin", [Value::Choice("structure"), Value::Choice(name), Value::Choice(verb)]) => {
+            Action::Structure {
+                name: name.to_string(),
+                verb: match *verb {
+                    "save" => StructureVerb::Save,
+                    "reset" => StructureVerb::Reset,
+                    _ => StructureVerb::Visit,
+                },
+            }
+        }
         ("xp", [Value::Whole(n)]) if (0..=1000).contains(n) => Action::XpLevel(*n as u32),
         ("enchant", [Value::Choice(e)]) => Action::Enchant {
             enchant: e.to_string(),

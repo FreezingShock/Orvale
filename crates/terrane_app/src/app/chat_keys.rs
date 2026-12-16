@@ -361,6 +361,7 @@ impl App {
                 Ok(line) => self.say(now, line),
                 Err(e) => self.chat.log.push(Kind::Error, e, now),
             },
+            Action::Structure { name, verb } => self.structure_command(&name, verb, now),
             Action::ClearEnchants => match self.enchant_held("", Some(0)) {
                 Ok(line) => self.say(now, line),
                 Err(e) => self.chat.log.push(Kind::Error, e, now),
@@ -479,7 +480,57 @@ impl App {
         ]));
     }
 
-    fn say(&mut self, now: f32, text: impl Into<String>) {
+    /// `/admin structure <name> [visit|save|reset]`.
+    fn structure_command(&mut self, name: &str, verb: orvale_core::commands::StructureVerb, now: f32) {
+        use orvale_core::commands::StructureVerb;
+        use orvale_core::{character_hall as hall, structure};
+        if name != hall::NAME {
+            self.chat
+                .log
+                .push(Kind::Error, format!("No structure called {name}."), now);
+            return;
+        }
+        match verb {
+            StructureVerb::Visit => {
+                // Creative mode and flight: the structure is edited with the ordinary block tools.
+                self.set_mode(orvale_core::mode::GameMode::Creative);
+                if !self.player.flying() {
+                    self.player.toggle_fly();
+                }
+                let at = hall::visit_spot();
+                self.move_feet([f64::from(at[0]), f64::from(at[1]), f64::from(at[2])]);
+                self.say(
+                    now,
+                    "In the character hall (creative, flying). Build with the normal tools, then /admin structure character_select save. /back returns. Changes here are never kept in your world.",
+                );
+            }
+            StructureVerb::Save => {
+                let _ = self
+                    .to_world
+                    .send(crate::worker::Cmd::SaveStructure(name.to_string()));
+                self.say(now, "Saving the hall…");
+            }
+            StructureVerb::Reset => {
+                let file = structure::path(crate::seed::saves_dir(), name);
+                match std::fs::remove_file(&file) {
+                    Ok(()) => self.say(
+                        now,
+                        "Deleted the saved hall. The built-in hall is used from the next launch.",
+                    ),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        self.say(now, "No saved hall; the built-in one is already in use.")
+                    }
+                    Err(e) => self.chat.log.push(
+                        Kind::Error,
+                        format!("Could not delete {}: {e}", file.display()),
+                        now,
+                    ),
+                }
+            }
+        }
+    }
+
+    pub(super) fn say(&mut self, now: f32, text: impl Into<String>) {
         self.chat.log.push(Kind::System, text, now);
     }
 

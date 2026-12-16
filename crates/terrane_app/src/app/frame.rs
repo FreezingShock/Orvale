@@ -390,6 +390,13 @@ impl App {
                     gpu.pool.set_rings(&gpu.queue, &bounds);
                 }
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
+                Ok(Msg::Structure(r)) => {
+                    let now = self.started.elapsed().as_secs_f32();
+                    match r {
+                        Ok(line) => self.chat.log.push(terrane_core::chat::Kind::System, line, now),
+                        Err(e) => self.chat.log.push(terrane_core::chat::Kind::Error, e, now),
+                    }
+                }
                 Ok(Msg::Synced(id)) => {
                     if let Some((want, done)) = self.settle_sync.as_mut() {
                         if *want == id {
