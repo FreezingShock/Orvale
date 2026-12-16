@@ -10,6 +10,7 @@
 //!
 //! This is Orvale content: the spawn plaza that the engine gives its ground. The engine receives it through
 //! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
+mod detail;
 use crate::models::lantern_id;
 use crate::village_layout::{self as layout, FarmKind, Rect, FARMS, HAY, ROADS, SLOTS, SPOKES};
 use terrane_core::block::BlockId;
@@ -59,6 +60,7 @@ impl SpawnContent for Spawn {
         // The button pad's paving and plinths are generated here too, so its layout is part of the hash.
         concat!(
             include_str!("village.rs"),
+            include_str!("village/detail.rs"),
             include_str!("village_layout.rs"),
             include_str!("village_farm.rs"),
             include_str!("buttons/layout.rs")
@@ -670,7 +672,17 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
     }
     let inside = lx >= 0 && lx < h.w && lz >= 0 && lz < h.d;
     if dy == 0 {
-        return if inside { Some(h.floor) } else { None };
+        // Stone floors lay in a checker: slate and cobble in the smithy, marble and cobble in the chapel.
+        let checker = (lx + lz) % 2 == 0;
+        return if !inside {
+            None
+        } else if h.smithy {
+            Some(if checker { B::Cobble } else { B::Stone })
+        } else if h.tower {
+            Some(if checker { B::Marble } else { B::Cobble })
+        } else {
+            Some(h.floor)
+        };
     }
     // The roof is one block thick, stepping up from the eaves to the ridge.
     let t = if h.gable {
@@ -755,66 +767,9 @@ fn use_of(h: &House) -> Use {
 /// (1 up to the wall top, above the floor at 0, and above the upper floor at 4 in a two-storey house). Blocks only
 /// until slabs and stairs are placed here (see docs/game/VILLAGE.md); each piece is a plain block so a later pass can
 /// swap it for a model. The way in from the door (the column `lx == w / 2`, two cells deep) is always clear.
-fn interior(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
-    let (w, d) = (h.w, h.d);
-    let mid = w / 2;
-    if lx == mid && lz <= 2 {
-        return None;
-    }
-    // The floor level this block stands on: 1 on the ground floor, 5 on the upper floor.
-    let level = if h.two && dy >= 5 { dy - 4 } else { dy };
-    if h.two && dy == 4 {
-        return None;
-    }
-    let (ex, ez) = (w - 2, d - 2); // the far inside corner
-    match use_of(h) {
-        Use::Cottage => match (level, lx, lz) {
-            // The bed (back corner), crafting table (far corner), furnace (by the front wall) and chest are state
-            // blocks (`furnishing`). Here: a table with a lantern on it, a shelf over the crafting table, and the
-            // chimney breast over the furnace.
-            (1, x, 2) if x == mid - 1 => Some(B::Plank),
-            (2, x, 2) if x == mid - 1 && h.lit => Some(B::Lantern),
-            (2, x, z) if x == ex && z == ez => Some(B::Plank),
-            (2, x, 1) if x == ex => Some(B::Cobble),
-            _ => None,
-        },
-        Use::Tavern => match (level, lx, lz) {
-            // Upstairs: two beds against the back wall. Downstairs: a long bar across the room, two tables and stools.
-            // (The two beds are state blocks, `furnishing`; a lantern stands between them.)
-            (1, x, z) if dy >= 5 && z == ez && x == mid => Some(B::Plank),
-            (2, x, z) if dy >= 5 && z == ez && x == mid && h.lit => Some(B::Lantern),
-            (1, x, z) if dy < 4 && z == ez - 1 && (1..=ex - 2).contains(&x) => Some(B::Plank),
-            (2, x, z) if dy < 4 && z == ez - 1 && (x == 1 || x == ex - 2) => Some(B::Lantern),
-            (1, x, 2) if dy < 4 && (x == 2 || x == ex - 1) => Some(B::Plank),
-            (1, 1, 3) if dy < 4 => Some(B::Trunk),
-            _ => None,
-        },
-        Use::Smithy => match (level, lx, lz) {
-            // The hearth and anvil are placed in `house`; the crafting table and furnace are state blocks.
-            (2, 1, z) if z == ez => Some(B::Lantern),
-            // A tool bench along the side wall and a stump for hammering.
-            (1, 1, z) if z == ez - 1 || z == ez - 2 => Some(B::Plank),
-            (1, x, 1) if x == ex - 2 => Some(B::Trunk),
-            _ => None,
-        },
-        Use::Barn => match (level, lx, lz) {
-            // Hay bales stacked in the back corners and plank stall rails down one side.
-            (1 | 2, 1, z) | (1 | 2, 2, z) if z == ez => Some(B::Thatch),
-            (1, 1, z) if z == ez - 1 => Some(B::Thatch),
-            (1, x, z) if x == ex - 1 && (2..=ez - 1).contains(&z) && z % 2 == 0 => Some(B::Plank),
-            _ => None,
-        },
-        Use::Chapel => match (level, lx, lz) {
-            // Pews in rows either side of a clear aisle, and an altar with a lantern at the back.
-            (1, x, z) if x != mid && z >= 2 && z <= ez - 2 && z % 2 == 0 && x != 0 => {
-                Some(B::Plank)
-            }
-            // The altar is the enchanting table (`furnishing`), between two standing lanterns.
-            (1, x, z) if (x == mid - 1 || x == mid + 1) && z == ez => Some(B::Marble),
-            (2, x, z) if (x == mid - 1 || x == mid + 1) && z == ez => Some(B::Lantern),
-            _ => None,
-        },
-    }
+fn interior(_h: &House, _lx: i32, _lz: i32, _dy: i32) -> Option<B> {
+    // All furniture is a state block now (`detail`), so the plain-block layer stays empty.
+    None
 }
 
 /// One wall block at height `dy` (1 to the wall top). Door, windows, plinth, timber and belts.
@@ -1247,17 +1202,36 @@ fn lamppost_arm(x: i32, z: i32) -> (i32, i32) {
 /// (`lamppost_lantern`). Fences are state blocks, so they exist at full detail only, like the lanterns.
 fn lamppost_fence(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     let fence = crate::carpentry::fence_id(0);
-    if (dx, dz) == (x, z) && (1..=4).contains(&dy) {
-        return Some(fence);
+    if (dx, dz) == (x, z) {
+        return match dy {
+            // A stone footing, a tall fence post and a slab cap.
+            1 => Some(lamp_stone("stone_brick")),
+            2..=5 => Some(fence),
+            6 => Some(lamp_stone("stone_brick_slab")),
+            _ => None,
+        };
     }
     let (ax, az) = lamppost_arm(x, z);
-    ((dx, dz) == (x + ax, z + az) && dy == 4).then_some(fence)
+    ((dx, dz) == (x + ax, z + az) && dy == 5).then_some(fence)
+}
+
+fn lamp_stone(name: &str) -> BlockId {
+    static IDS: std::sync::OnceLock<[BlockId; 2]> = std::sync::OnceLock::new();
+    let ids = IDS.get_or_init(|| {
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect("lamp stone");
+        [id("stone_brick"), id("stone_brick_slab")]
+    });
+    if name == "stone_brick" {
+        ids[0]
+    } else {
+        ids[1]
+    }
 }
 
 /// The lantern under the arm of the lamppost at (`x`, `z`), if (`dx`, `dy`, `dz`) is its cell.
 fn lamppost_lantern(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     let (ax, az) = lamppost_arm(x, z);
-    ((dx, dz) == (x + ax, z + az) && dy == 3).then_some(lantern_id(Attach::Ceiling))
+    ((dx, dz) == (x + ax, z + az) && dy == 4).then_some(lantern_id(Attach::Ceiling))
 }
 
 /// How far a lamppost may move off a walkway, in blocks.
@@ -1303,7 +1277,12 @@ fn lamp_fits(seed: u64, x: i32, z: i32) -> bool {
         }
     }
     let (ax, az) = lamppost_arm(x, z);
-    (1..=4).all(|dy| block(x, dy, z, seed).is_none() && block(x + ax, dy, z + az, seed).is_none())
+    let clear = (1..=6).all(|dy| block(x, dy, z, seed).is_none() && block(x + ax, dy, z + az, seed).is_none());
+    // And never against a building: two blocks of air round the post at floor, eave and roof height.
+    clear
+        && (-2..=2).all(|i| {
+            (-2..=2).all(|j| [1, 3, 6].iter().all(|&dy| block(x + i, dy, z + j, seed).is_none()))
+        })
 }
 
 fn lamp_spot(seed: u64, x: i32, z: i32) -> (i32, i32) {
@@ -1324,7 +1303,8 @@ fn lamp_spot(seed: u64, x: i32, z: i32) -> (i32, i32) {
             }
         }
     }
-    (x, z)
+    // Nowhere clear of the buildings and trees: this post is left out.
+    (1_000_000, 1_000_000)
 }
 
 /// The market's lantern: hung from the ridge beam (at dy 3) behind the counter.
@@ -1839,32 +1819,50 @@ fn furnishing(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -> Opti
             stair,
         ));
     }
-    let colour = bed_colour(seed, i);
-    match (use_of(h), dy) {
-        (Use::Cottage, 1) => {
-            if let Some(b) = bed_cell(h, colour, (1, ez), (-1, 0), lx, lz) {
-                return Some(b);
-            }
-            match (lx, lz) {
-                (x, z) if x == ex && z == ez => Some(station("crafting_table")),
-                (x, 1) if x == ex => Some(station("furnace")),
-                (1, 1) => Some(station("chest")),
-                _ => None,
-            }
+    let _ = (i, dy, lx, lz, mid, ex, ez, w, d);
+    None
+}
+
+/// Whether a banner column at world offset (`dx`, `dz`) has both its cells clear (a tree may stand in front of it).
+fn banner_clear(h: &House, dx: i32, dz: i32, seed: u64) -> bool {
+    (h.wall - 1..=h.wall).all(|dy| block(dx, dy, dz, seed).is_none())
+}
+
+/// The painted designs of the village's banners, by lower cell, for a plaza at `centre` (x, z) on ground `ground` (the
+/// top block of the ground at the plaza). A world keeps designs by absolute cell, so the app adds these when it opens
+/// a seed, without replacing a design the player has saved.
+pub fn banner_designs(
+    seed: u64,
+    centre: [i32; 2],
+    ground: i32,
+) -> Vec<([i32; 3], crate::banner_designs::Design)> {
+    let mut out = Vec::new();
+    for (i, h) in HOUSES.iter().enumerate() {
+        let (code, _, ink) = detail::banner_look(h, i, seed);
+        let Some(glyph) = crate::banner_designs::known_glyph(code) else {
+            continue;
+        };
+        let state = crate::banners::Banner {
+            wall: true,
+            side: world_dir(h, 0, 1),
         }
-        (Use::Tavern, 5) => bed_cell(h, colour, (1, ez), (0, 1), lx, lz)
-            .or_else(|| bed_cell(h, bed_colour(seed, i + 50), (ex - 2, ez), (0, 1), lx, lz)),
-        (Use::Tavern, 1) => ((lx, lz) == (1, 1)).then(|| station("chest")),
-        (Use::Smithy, 1) => match (lx, lz) {
-            (1, z) if z == ez => Some(station("crafting_table")),
-            (x, z) if x == ex - 1 && z == ez => Some(station("furnace")),
-            (2, 2) => Some(station("anvil")),
-            _ => None,
-        },
-        (Use::Chapel, 1) => (lx == mid && lz == ez).then(|| station("enchanting_table")),
-        (Use::Barn, 1) => ((lx, lz) == (1, 1)).then(|| station("chest")),
-        _ => None,
+        .index();
+        for lx in detail::banner_columns(h) {
+            let (u, v) = turn(lx - h.w / 2, -1 - h.d / 2, h.rot);
+            if !banner_clear(h, h.cx + u, h.cz + v, seed) {
+                continue;
+            }
+            out.push((
+                [
+                    centre[0] + h.cx + u,
+                    ground + h.wall - 1,
+                    centre[1] + h.cz + v,
+                ],
+                crate::banner_designs::Design { glyph, ink, state },
+            ));
+        }
     }
+    out
 }
 
 /// The state-block layer of house `i`: its wood (planks and logs for the authored oak), a door in its doorway, and its
@@ -1872,7 +1870,7 @@ fn furnishing(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -> Opti
 fn house_state(h: &House, i: usize, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     let (u, v) = turn(dx - h.cx, dz - h.cz, (4 - h.rot) % 4);
     let (lx, lz) = (u + h.w / 2, v + h.d / 2);
-    if lx < -1 || lx > h.w + 3 || lz < -1 || lz > h.d {
+    if lx < -1 || lx > h.w + 3 || lz < -1 || lz > h.d + 1 {
         return None;
     }
     let wood = wood_for(terrane_core::terrain::spawn_biome(seed));
@@ -1880,6 +1878,25 @@ fn house_state(h: &House, i: usize, dx: i32, dy: i32, dz: i32, seed: u64) -> Opt
     if inside && dy >= 1 && dy <= h.wall {
         if let Some(b) = furnishing(h, i, lx, lz, dy, seed) {
             return Some(b);
+        }
+    }
+    let is_door = !h.smithy && lz == 0 && lx == h.w / 2 && (1..=2).contains(&dy);
+    if !is_door {
+        if let Some(b) = detail::state(h, i, lx, lz, dy, seed) {
+            // Outside the walls a detail never cuts into a tree or a prop standing there.
+            let outside = lx < 0 || lx >= h.w || lz < 0 || lz >= h.d;
+            let clear = if crate::banners::is_banner(b) {
+                banner_clear(h, dx, dz, seed)
+            } else {
+                !outside
+                    || matches!(
+                        block(dx, dy, dz, seed),
+                        None | Some(B::Thatch | B::Tile | B::DarkStone)
+                    )
+            };
+            if clear {
+                return Some(b);
+            }
         }
     }
     // The door: closed, flush with the front wall's outer face, handle toward local +x. Both halves share the shape.
@@ -1905,30 +1922,28 @@ mod interior_tests {
     #[test]
     fn every_house_has_furniture_and_a_clear_way_in() {
         for (i, h) in HOUSES.iter().enumerate() {
-            let mid = h.w / 2;
-            for lz in 1..=2 {
-                for dy in 1..=2 {
-                    assert!(
-                        interior(h, mid, lz, dy).is_none()
-                            && furnishing(h, i, mid, lz, dy, 7).is_none(),
-                        "house {i}: the way in is blocked at lz {lz}, dy {dy}"
-                    );
-                }
-            }
-            let mut n = 0;
-            for lx in 1..h.w - 1 {
-                for lz in 1..h.d - 1 {
-                    for dy in 1..=h.wall {
-                        if h.two && dy == 4 {
-                            continue;
-                        }
-                        n += (interior(h, lx, lz, dy).is_some()
-                            || furnishing(h, i, lx, lz, dy, 7).is_some())
-                            as i32;
-                    }
-                }
-            }
+            let pieces = detail::pieces(h, i, 7);
+            let beams = h.wall;
+            let n = pieces.iter().filter(|p| p.2 != beams).count();
             assert!(n >= 4, "house {i} has only {n} pieces of furniture");
+            assert!(pieces
+                .iter()
+                .all(|p| !(p.0 == h.w / 2 && p.1 <= 2 && p.2 <= 2)));
+        }
+    }
+
+    #[test]
+    fn every_banner_design_sits_on_a_banner_block() {
+        for seed in [7u64, 1, 2026] {
+            let designs = banner_designs(seed, [0, 0], 0);
+            assert!(designs.len() >= 8, "seed {seed}: {} banners", designs.len());
+            for (cell, d) in designs {
+                let id = state_block(cell[0], cell[1], cell[2], seed).expect("banner cell");
+                let (_, b) = crate::banners::banner_of(id).expect("a banner block");
+                assert_eq!(b.index(), d.state, "seed {seed} at {cell:?}");
+                let up = state_block(cell[0], cell[1] + 1, cell[2], seed).expect("upper cell");
+                assert_eq!(up, id);
+            }
         }
     }
 

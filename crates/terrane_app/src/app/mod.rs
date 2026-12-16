@@ -1411,6 +1411,19 @@ impl App {
 /// every `AUTOSAVE_EVERY`. A capture run never reads or writes a save, so its presets stay the same whatever the
 /// player has saved. (Kept in this file, a known break of the engine rule: see `KNOWN_BREAKS` in the boundaries test.)
 impl App {
+    /// Adds the spawn village's painted banners (a world's own saved designs win). The plaza's centre and ground come
+    /// from the seed's plan, the same one the world thread builds.
+    fn add_village_banners(&mut self, seed: u64) {
+        let plan = crate::worker::plan_for(seed);
+        let at = orvale_core::village::plaza_centre(&plan);
+        let ground = plan.landmarks[0].ground as i32;
+        for (cell, design) in
+            orvale_core::village::banner_designs(seed, [at[0] as i32, at[1] as i32], ground)
+        {
+            self.hud.banner_designs.entry(cell).or_insert(design);
+        }
+    }
+
     /// Reads the player for `seed` into the window and says what was recovered in the chat. A world with no save
     /// starts a new player where the caller put the camera. Each world has its own bag and progress.
     pub(super) fn load_player(&mut self, seed: u64) {
@@ -1442,6 +1455,8 @@ impl App {
                 .banner_designs
                 .extend(orvale_core::doors::lab_banner_designs());
         }
+        // The village's banners hang painted: its designs are added where the world has none of its own.
+        self.add_village_banners(seed);
         if self.headless() {
             self.save.open(false);
             return;
@@ -1467,6 +1482,7 @@ impl App {
             }
             Err(e) => eprintln!("banners not loaded: {e}"),
         }
+        self.add_village_banners(seed);
         match orvale_core::signs_text::read(&folder) {
             Ok(found) => {
                 self.sign_texts = found;
