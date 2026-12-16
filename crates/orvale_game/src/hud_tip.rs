@@ -210,7 +210,7 @@ fn draw_tip(
         .map_or(0.0, |k| crate::hud_tip_compare::column_w(&p, k));
     let width = cached_tip_width(ctx, &p, stack, c) + delta_w;
     let vs_h = if cmp.is_some() { TIP_LINE_H } else { 0.0 };
-    let rows = c.stat_lines.len() + lost.len();
+    let rows = c.stat_lines.len() + lost.len() + usize::from(c.duration.is_some());
 
     let stats_h = if rows == 0 {
         0.0
@@ -280,6 +280,26 @@ fn draw_tip(
         );
         y += 8.0;
     }
+    // A food's length: the hourglass icon, "Duration" and the time, all in green, as the first stat row.
+    if let Some(minutes) = c.duration {
+        let k = anim.row(0, rows);
+        let mut rp = p.clone();
+        rp.multiply_opacity(k);
+        let rx = x - (1.0 - k) * 8.0;
+        let green = orvale_core::chat_palette::Chat::Green.rgb();
+        stat_row(
+            &rp,
+            rx,
+            y,
+            orvale_core::glyphs::glyph("E020"),
+            rx + 22.0,
+            "Duration",
+            colour(green),
+            &[(orvale_core::food::minutes_text(minutes), colour(green))],
+            x + stat_w - delta_w,
+        );
+        y += STAT_ROW_H;
+    }
     // The stats section: one row per stat, its pixel icon, its name in its colour, a dotted leader, and the amount.
     for (i, (stat, value)) in c.stat_lines.iter().enumerate() {
         let info = stat.info();
@@ -291,7 +311,7 @@ fn draw_tip(
         let max = c.stat_max.iter().find(|(s, _)| s == stat).map(|(_, v)| *v);
         let amount = amount_segments(*stat, *value, &parts, max);
         // Each row slides in from the left and fades up, one after another.
-        let k = anim.row(i, rows);
+        let k = anim.row(i + usize::from(c.duration.is_some()), rows);
         let mut rp = p.clone();
         rp.multiply_opacity(k);
         let rx = x - (1.0 - k) * 8.0;
@@ -320,7 +340,10 @@ fn draw_tip(
     // A stat the compared piece has and this one lacks: shown at nothing, with the loss.
     for (j, d) in lost.iter().enumerate() {
         let info = d.stat.info();
-        let k = anim.row(c.stat_lines.len() + j, rows);
+        let k = anim.row(
+            c.stat_lines.len() + j + usize::from(c.duration.is_some()),
+            rows,
+        );
         let mut rp = p.clone();
         rp.multiply_opacity(k);
         let rx = x - (1.0 - k) * 8.0;
