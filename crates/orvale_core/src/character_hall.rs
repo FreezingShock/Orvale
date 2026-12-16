@@ -703,6 +703,8 @@ impl<'a> Hall<'a> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn the_hall_builds_with_a_floor_and_open_air_above_it() {
         let z = default_zone();
