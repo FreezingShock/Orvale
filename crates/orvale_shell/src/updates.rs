@@ -35,16 +35,16 @@ const fn mat(name: &'static str, glyph: &'static str, accent: Rgb) -> Theme {
 const THEMES: [Theme; 12] = [
     mat("Ember", "E012", theme::EMBER_SOFT),
     mat("Rime", "E006", Chat::Aqua.rgb()),
-    mat("Timber", "E02E", theme::EMBER_PRESSED),
+    mat("Timber", "E054", theme::EMBER_PRESSED),
     mat("Anvil", "E047", theme::STONE_LIGHT),
-    mat("Flint", "E053", Chat::Blue.rgb()),
-    mat("Prism", "E00F", Chat::LightPurple.rgb()),
-    mat("Pearl", "E01C", theme::CREAM),
-    mat("Bloom", "E02B", theme::ROSE),
-    mat("Moss", "E054", Chat::Green.rgb()),
-    mat("Steel", "E008", Chat::Gray.rgb()),
+    mat("Flint", "E053", theme::EMBER),
+    mat("Prism", "E01C", Chat::LightPurple.rgb()),
+    mat("Pearl", "E030", theme::CREAM),
+    mat("Bloom", "E02B", Chat::Red.rgb()),
+    mat("Moss", "E013", Chat::Green.rgb()),
+    mat("Steel", "E008", theme::MUTED),
     mat("Lantern", "E029", theme::GLOW),
-    mat("Tide", "E052", Chat::DarkAqua.rgb()),
+    mat("Tide", "E021", Chat::Blue.rgb()),
 ];
 
 /// The look of the Unreleased group: pale gold with an hourglass, so new work reads as not yet tagged.
