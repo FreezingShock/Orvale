@@ -269,6 +269,8 @@ pub struct Hud {
     /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
     /// plays them, so the Hud itself never touches audio.
     pub cues: Vec<orvale_core::sound::Event>,
+    /// A food in the Pack was right-clicked: the bag slot to eat. The app takes it each frame (`app/eating.rs`).
+    pub eat_request: Option<usize>,
     /// Enchant bursts the Hud asks for this frame: the shimmer colour and whether it was a surge. The app drains them
     /// each frame and throws them round the player (`orvale_core::enchant_fx`).
     pub enchant_bursts: Vec<([u8; 3], bool)>,
@@ -1652,6 +1654,116 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
         });
 }
 
+/// The side of a food diamond's bounding square, in points.
+const MEAL_SIZE: f32 = 64.0;
+/// The space between food diamonds, in points.
+const MEAL_GAP: f32 = 6.0;
+
+/// Where the food diamonds sit: one row on the free side of the hotbar's glass panel (the left; the button row is on the
+/// right), the first starting a little beyond its edge and the rest toward the screen edge, centred on the cells. The
+/// diamond for food `k` is the returned rectangle's square.
+pub fn meal_rect(screen: Rect, k: usize) -> Rect {
+    let bar = hotbar_rect(screen);
+    let x = bar.left() - 14.0 - MEAL_SIZE - k as f32 * (MEAL_SIZE + MEAL_GAP);
+    let cy = bar.center().y - 6.0;
+    Rect::from_min_size(pos2(x, cy - MEAL_SIZE / 2.0), vec2(MEAL_SIZE, MEAL_SIZE))
+}
+
+/// The four corners of the diamond (a square on its point) that fills `r`.
+fn diamond(r: Rect) -> Vec<Pos2> {
+    vec![
+        r.center_top(),
+        r.right_center(),
+        r.center_bottom(),
+        r.left_center(),
+    ]
+}
+
+/// The foods eaten and still running, as diamonds beside the hotbar (16 Dec 2026): the hotbar's plate colours
+/// and bevel line, the food's icon, a shade that sinks as the time runs out, and the time left under it. Hovering one
+/// (with the Pack open) shows the food's own tooltip.
+pub fn show_meals(ctx: &Context, hud: &mut Hud, profile: &Profile) {
+    let active = profile.meals.active();
+    if active.is_empty() {
+        return;
+    }
+    let screen = ctx.content_rect();
+    let pointer = ctx.input(|i| i.pointer.latest_pos());
+    egui::Area::new(Id::unique("hud_meals"))
+        .fixed_pos(pos2(0.0, 0.0))
+        .interactable(false)
+        .fade_in(false)
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            let p = ui.painter().clone();
+            for (k, a) in active.iter().enumerate() {
+                let r = meal_rect(screen, k);
+                let low = a.left < 30.0;
+                // A food about to end blinks its rim.
+                let blink = low && (ctx.input(|i| i.time) * 3.0).fract() < 0.5;
+                p.add(egui::Shape::convex_polygon(
+                    diamond(r),
+                    colour_a(theme::SHADE, 215),
+                    egui::Stroke::new(
+                        2.0,
+                        if blink {
+                            colour(theme::EMBER)
+                        } else {
+                            colour(theme::STROKE)
+                        },
+                    ),
+                ));
+                p.add(egui::Shape::convex_polygon(
+                    diamond(r.shrink(5.0)),
+                    Color32::TRANSPARENT,
+                    egui::Stroke::new(1.0, colour(theme::RULE)),
+                ));
+                // The time gone sinks from the top: the shade covers the share already used.
+                let used = 1.0 - a.fraction();
+                if used > 0.0 {
+                    let clip =
+                        Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + r.height() * used));
+                    p.with_clip_rect(clip).add(egui::Shape::convex_polygon(
+                        diamond(r.shrink(6.0)),
+                        colour_a(theme::NIGHT, 170),
+                        egui::Stroke::NONE,
+                    ));
+                }
+                let stack = Stack::Material {
+                    key: a.key,
+                    count: 1,
+                };
+                model::paint_icon(
+                    &p,
+                    Rect::from_center_size(r.center(), vec2(32.0, 32.0)).expand(2.0),
+                    &stack,
+                );
+                look::paint_digits(
+                    &p,
+                    pos2(r.center().x, r.bottom() + 1.0),
+                    Align2::CENTER_TOP,
+                    &orvale_core::food::clock_text(a.left),
+                    13.0,
+                    colour(if low { theme::EMBER } else { theme::CREAM }),
+                );
+                if pointer.is_some_and(|q| in_diamond(r, q)) {
+                    hud.tip = Some(stack.clone());
+                }
+            }
+        });
+}
+
+/// Whether `q` is inside the diamond that fills `r`.
+fn in_diamond(r: Rect, q: Pos2) -> bool {
+    let d = q - r.center();
+    d.x.abs() / (r.width() / 2.0) + d.y.abs() / (r.height() / 2.0) <= 1.0
+}
+
+/// A palette colour at an alpha.
+fn colour_a(rgb: Rgb, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], alpha)
+}
+
 /// An item still on an ability cooldown: its cell shaded from the bottom in the blue-purple shade (never black) by
 /// the share of the cooldown left, as Minecraft shades an ender pearl.
 fn cooldown_shade(p: &Painter, r: Rect, stack: &Stack, cooldowns: &[(&'static str, f32)]) {
@@ -1827,6 +1939,7 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
+        show_meals(ctx, hud, profile);
         // Health and mana are the app's Vitals; mana is spent by sword abilities and comes back over time.
         use orvale_core::stats::{colour as stat_colour, totals, Stat};
         let t = totals(profile);

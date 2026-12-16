@@ -19,3 +19,7 @@
 - `orvale_core::save::characters`: `saves/characters/char_<id>/character.txt` (plain-text card: id, name, race, Hearth level, xp, skill levels, created, played) and `profile.sav` (profile in the save codec, seed 0). Select reads the list, Play loads the character's profile into the world, Create makes a fresh profile with the race kit. `Game::profile_saved` writes the active character on every player save (only when it changed).
 - Both carousels loop (unbounded target, shortest-way wrap). Hall: floor slab 8 layers to 2 (226k to about 128k blocks); build stays about 35 ms.
 - Not verified: real GPU, the Back/Play buttons in glass mode on his build.
+
+## Update 16 Dec 01:00: flight hitches
+- PC round 2: 250-330 ms CPU frames during the hall-to-chamber flight. Suspect: `sync_stream_centre` re-sent `Cmd::Camera` as the flying eye crossed chunk borders. `Scene.anchor` now fixes the stream centre at the hall's middle for the whole scene. Not measured (needs the PC). If hitches stay, run with TERRANE_FRAME_LOG and read the lap marks.
+- TERRANE_SAVES_DIR now also turns saving on in headless/scripted runs.

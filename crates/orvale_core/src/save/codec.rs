@@ -25,6 +25,7 @@
 //! - `companion <item> <prefix|->` (one per companion in the pen), `companion_room <n>`, `companion_xp <item> <xp>`,
 //!   `companion_active <item>` (after the companions, so the one at your side is already in the pen)
 //! - `bestiary <creature> <kills> <deaths>`: the Bestiary's counts, one line per creature met (`gameplay/bestiary.rs`)
+//! - `meal <food key> <seconds left>`: a food still running (`food.rs`), one line each (older builds skip it)
 //! - `race <kind>` and `character <name>`: the character's body and its name (older builds skip both)
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: what the crafting cell really holds (v6; before, a cell was a copy of a
@@ -320,6 +321,10 @@ pub fn encode_body(s: &Snapshot) -> String {
             "bestiary {} {kills} {deaths}",
             kind.name().to_ascii_lowercase()
         );
+    }
+    // Foods still running. Older builds skip the unknown first word, so no version bump.
+    for a in s.profile.meals.active() {
+        let _ = writeln!(o, "meal {} {:.1}", a.key, a.left);
     }
     for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
         if *milli != 0 {
@@ -798,6 +803,13 @@ impl Reader {
                     _ => false,
                 }
             }
+            ["meal", key, left] => match left.parse::<f32>() {
+                Ok(left) => {
+                    self.profile.meals.restore(key, left);
+                    true
+                }
+                Err(_) => false,
+            },
             ["companion_active", item] => {
                 self.profile.companions.set_active(item);
                 true
@@ -1128,6 +1140,20 @@ pub(crate) mod tests {
         let read = decode(&encode(&s, 0)).expect("a fresh save reads back");
         assert_eq!(read.snapshot.profile.race, s.profile.race);
         assert_eq!(read.snapshot.profile.name, "Mara of the Reeds");
+    }
+
+    #[test]
+    fn active_foods_survive_a_save() {
+        let mut s = sample();
+        s.profile.meals.eat("orvale:cooked_cod").unwrap();
+        s.profile.meals.eat("orvale:cherry").unwrap();
+        s.profile.meals.tick(100.0);
+        let read = decode(&encode(&s, 0)).expect("decodes");
+        let m = &read.snapshot.profile.meals;
+        assert_eq!(m.active().len(), 2);
+        assert_eq!(m.active()[0].key, "orvale:cooked_cod");
+        assert!((m.active()[0].left - 1100.0).abs() < 0.2);
+        assert!((m.active()[1].left - 200.0).abs() < 0.2);
     }
 
     #[test]

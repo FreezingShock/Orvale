@@ -1868,6 +1868,9 @@ impl App {
         } else if feel.hovered && self.hud.cues.is_empty() {
             self.hud.cues.push(orvale_core::sound::Event::ButtonHover);
         }
+        if let Some(slot) = self.hud.eat_request.take() {
+            self.eat_now(slot);
+        }
         for event in std::mem::take(&mut self.hud.cues) {
             self.play_event(event);
         }
@@ -1901,7 +1904,10 @@ impl App {
     /// The world is streamed round the title's cairn on the title screen, so going back to the title from far away
     /// loads the spawn plaza, and the player's far chunks leave the view.
     pub(super) fn sync_stream_centre(&mut self) {
-        let eye = self.camera_eye();
+        let eye = match self.game.scene().and_then(|s| s.anchor) {
+            Some(a) => Vec3::from_array(a),
+            None => self.camera_eye(),
+        };
         let centre = [eye.x as i32, eye.y as i32, eye.z as i32];
         if centre != self.sent_centre {
             self.sent_centre = centre;
@@ -2078,7 +2084,7 @@ impl App {
                 .filter(|(cell, _)| near(cell, NEAR))
                 .map(|(cell, c)| {
                     let busy = match c.kind {
-                        Kind::Furnace => c.burning(),
+                        Kind::Furnace | Kind::Smoker => c.burning(),
                         Kind::Chest => lids.get(cell).is_some_and(|l| l.block_open()),
                         // A barrel has no lid rig: it is open while its menu is.
                         Kind::Barrel => self.hud.container_at == Some(*cell),
