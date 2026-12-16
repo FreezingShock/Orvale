@@ -1098,7 +1098,11 @@ fn worker(
                     block,
                     slot,
                 } => {
-                    if let Some(cell) = place_block(&mut world, &mut sent, eye, dir, block, reach) {
+                    let placed = place_block(&mut world, &mut sent, eye, dir, block, reach);
+                    if place_log() {
+                        eprintln!("place: block {block} eye {eye:?} dir {dir:?} -> {placed:?}");
+                    }
+                    if let Some(cell) = placed {
                         fluid.touch(cell);
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
@@ -2287,7 +2291,18 @@ fn place_block_in(
     block: BlockId,
     reach: f32,
 ) -> Option<[i32; 3]> {
-    let hit = edit_hit(world, eye, dir, reach)?;
+    let Some(hit) = edit_hit(world, eye, dir, reach) else {
+        if place_log() {
+            eprintln!("place: no editable block under the aim (reach {reach})");
+        }
+        return None;
+    };
+    if place_log() {
+        eprintln!(
+            "place: aim hit block {:?} id {} normal {:?} dist {:.2}",
+            hit.block, hit.id, hit.normal, hit.distance
+        );
+    }
     // A carpet (petals, leaf litter) placed on a carpet of its kind adds a layer to that cell instead.
     if let Some(thicker) = orvale_core::carpets::thicken(hit.id, block) {
         world.set_block(hit.block[0], hit.block[1], hit.block[2], thicker);
@@ -2533,11 +2548,26 @@ fn place_block_in(
         || (!walk_through && overlaps_player(cell, eye))
         || !may_place(world, cell, placed)
     {
+        if place_log() {
+            eprintln!(
+                "place: refused at {cell:?}: floor {} overlap {} may_place {} (cell holds {})",
+                cell[1] < LOWEST_EDIT_Y,
+                !walk_through && overlaps_player(cell, eye),
+                may_place(world, cell, placed),
+                world.get_block(cell[0], cell[1], cell[2])
+            );
+        }
         return None;
     }
     world.set_block(cell[0], cell[1], cell[2], placed);
     remesh(sent, cell);
     Some(cell)
+}
+
+/// `TERRANE_PLACE_LOG=1` prints what each place click did on the world thread (and why it was refused).
+fn place_log() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_PLACE_LOG").as_deref() == Ok("1"))
 }
 
 /// Does what a held tool or bucket does to the cell the eye's ray meets. Returns the cell that changed, or `None` when
