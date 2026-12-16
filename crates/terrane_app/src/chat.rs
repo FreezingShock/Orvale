@@ -124,9 +124,14 @@ fn rest_rect(screen: Rect) -> Rect {
     }
 }
 
+/// The colour of a line that points to a file: aqua, which no other chat line uses.
+const LINK_COLOUR: Rgb = orvale_core::chat_palette::Chat::Aqua.rgb();
+
 /// Draw the chat for this frame. `now` is the app's clock, the same one the lines were written on.
 /// `instant` skips the open and close motion, so a capture shows the settled state.
-pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
+/// Returns the link of a line that was clicked this frame (only while the box is open, when the pointer is free).
+pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<String> {
+    let mut clicked = None;
     let target = chat.open;
     let secs = if instant {
         0.0
@@ -188,12 +193,23 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
             let mut job = egui::text::LayoutJob::default();
             job.wrap.max_width = text_w;
             for run in orvale_core::chat_palette::parse(body_text) {
+                let linked = line.link.is_some();
+                let rgb = if linked {
+                    LINK_COLOUR
+                } else {
+                    run.colour.map_or(theme::CREAM, |k| k.rgb())
+                };
                 job.append(
                     &run.text,
                     0.0,
                     egui::text::TextFormat {
                         font_id: body_font(BODY_SIZE),
-                        color: col(run.colour.map_or(theme::CREAM, |k| k.rgb()), a),
+                        color: col(rgb, a),
+                        underline: if linked {
+                            egui::Stroke::new(1.0, col(LINK_COLOUR, a))
+                        } else {
+                            egui::Stroke::NONE
+                        },
                         ..Default::default()
                     },
                 );
@@ -235,6 +251,15 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
                 col(theme::ROSE, a),
             );
         }
+        if let (Some(link), true) = (&line.link, chat.open) {
+            let hover = ctx.input(|i| i.pointer.hover_pos());
+            if hover.is_some_and(|p| plate_rect.contains(p)) {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                if ctx.input(|i| i.pointer.primary_clicked()) {
+                    clicked = Some(link.clone());
+                }
+            }
+        }
         let text_pos = Pos2::new(
             plate_rect.left() + 10.0 + tag.size().x + TAG_GAP + icon_w,
             plate_rect.top() - top_rel,
@@ -260,6 +285,7 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
     if e > 0.0 {
         draw_box(&painter, box_rect, &chat.typing, &suggestions, e);
     }
+    clicked
 }
 
 /// The tag shown before a line, in Marcellus capitals.
@@ -540,7 +566,7 @@ mod bench {
                     ..Default::default()
                 };
                 let t0 = Instant::now();
-                let out = ctx.run_ui(input, |ui| show(ui.ctx(), &chat, now, true));
+                let out = ctx.run_ui(input, |ui| { show(ui.ctx(), &chat, now, true); });
                 let t1 = Instant::now();
                 let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
                 let t2 = Instant::now();

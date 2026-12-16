@@ -152,15 +152,19 @@ const STRUCTURE_NAMES: &[Choice] = &[Choice {
 const STRUCTURE_VERBS: &[Choice] = &[
     Choice {
         value: "visit",
-        blurb: "Fly there in creative mode (default)",
+        blurb: "Fly there in creative mode to look or build (the default)",
     },
     Choice {
-        value: "save",
-        blurb: "Write what stands there to its file; the game loads that file from the next launch",
+        value: "export",
+        blurb: "Write it to one file you can send back, and show where the file is",
+    },
+    Choice {
+        value: "folder",
+        blurb: "Show the exported file in Explorer or Finder",
     },
     Choice {
         value: "reset",
-        blurb: "Delete the saved file so the built-in version is used again from the next launch",
+        blurb: "Delete the exported file so the built-in version is used again",
     },
 ];
 const ADMIN_ARGS: &[ArgSpec] = &[
@@ -511,7 +515,7 @@ pub const SPECS: &[Spec] = &[
     },
     Spec {
         name: "admin",
-        summary: "Admin tools: /admin structure character_select [visit|save|reset]",
+        summary: "Admin tools: /admin structure character_select [visit|export|folder|reset]",
         args: ADMIN_ARGS,
     },
     Spec {
@@ -671,7 +675,10 @@ pub enum Action {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StructureVerb {
     Visit,
-    Save,
+    /// Write the structure to its one file (`save` is the old name for it).
+    Export,
+    /// Show the exported file in the file manager.
+    Folder,
     Reset,
 }
 
@@ -795,7 +802,8 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             Action::Structure {
                 name: name.to_string(),
                 verb: match *verb {
-                    "save" => StructureVerb::Save,
+                    "export" => StructureVerb::Export,
+                    "folder" => StructureVerb::Folder,
                     "reset" => StructureVerb::Reset,
                     _ => StructureVerb::Visit,
                 },

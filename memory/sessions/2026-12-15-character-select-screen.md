@@ -37,3 +37,13 @@
 
 ## Update: laps for the hall-opening stall (16 Dec)
 - PC round 4: nothing over 50 ms in the flight or carousel; the `menu` span is 400 ms (once 1.9 s) on the frame that opens the hall. `Select::open` only reads small card files, so the suspect is `open_world`'s `finish_switch` (synchronous old-world save and retire) running in the same menu step. `open_world` now logs `open_world: switch X ms, world_chosen Y ms` beside the existing `switch:` marks. Next: read the PC log; if the switch dominates, move the old-world save off the menu frame.
+
+## Update: the hall saves its sign text, banner paintings and chest contents (16 Dec)
+- Nate (16 Dec 04:28 UTC): save orientation, all data and lantern lighting too. Orientation and block state are separate block ids, so they were already saved by name; lantern light is baked from the blocks. The block data outside ids (sign text, banner designs, container contents) is now saved by `/admin structure character_select save` as `<name>.signs.dat`, `.banners.dat`, `.containers.dat` beside the hall file (same formats as a world's, world cells), and `App::merge_structures` puts them over every world's own inside the hall box at world load (and clears the world's own there).
+- Verified: unit test of save plus merge; build. Not run in game: placing a sign or chest in the hall and seeing it after a relaunch. Not saved: door open state, bed colour data held outside ids, anything stored per world elsewhere.
+
+## Update: one export file, clearer commands, clickable path (16 Dec)
+- Nate (16 Dec 04:39 UTC): save to one file he can send back, intuitive commands, path in chat coloured and clickable.
+- Made: `/admin structure character_select [visit|export|folder|reset]` (old `save` is now `export`, one file `<saves>/exports/character_select.orvale-structure.txt` with the blocks and `section signs|banners|containers` blocks, replacing the sibling files), `folder` shows it in Explorer/Finder, the export line in chat is aqua, underlined, and a click while the chat box is open reveals the file (`Line.link`, `Log::push_link`, `chat::show` returns the clicked link). Tests: round trip, sections merge into a world.
+- Not verified: the click itself and Explorer/Finder opening (needs a real window); on Windows the path is shown without the `\\?\` prefix.
+- Next: when Nate sends the file back, embed it as the built-in hall (not done: the loader reads only the saves folder).

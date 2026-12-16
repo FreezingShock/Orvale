@@ -393,7 +393,14 @@ impl App {
                 Ok(Msg::Structure(r)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     match r {
-                        Ok(line) => self.chat.log.push(terrane_core::chat::Kind::System, line, now),
+                        Ok((size, path)) => self.chat.log.push_link(
+                            terrane_core::chat::Kind::System,
+                            format!(
+                                "Exported the hall ({size}). Send me this file; the game also loads it from the next launch. Click to show it: {path}"
+                            ),
+                            path,
+                            now,
+                        ),
                         Err(e) => self.chat.log.push(terrane_core::chat::Kind::Error, e, now),
                     }
                 }
