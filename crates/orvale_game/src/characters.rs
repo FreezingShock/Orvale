@@ -25,6 +25,10 @@ pub struct Card {
     pub level: u32,
 }
 
+/// Seconds the cover holds, then fades.
+const COVER_HOLD: f32 = 0.5;
+const COVER_FADE: f32 = 0.45;
+
 /// The longest a character's name may be.
 const NAME_MAX: usize = 16;
 
@@ -42,6 +46,8 @@ pub struct Select {
     name: String,
     /// When Play was pressed (clock time): the screen leaves once the push-in has finished.
     play_at: Option<f32>,
+    /// Seconds since the screen opened: a black cover hides the first frames, before the hall has meshed.
+    age: f32,
     /// A fade in from black the first frames, and the screen's own entrance, 0 to 1.
     shown: f32,
     /// Where the characters folder lives (the saves folder). None in a capture: nothing is read or written.
@@ -88,6 +94,7 @@ impl Select {
             name: String::new(),
             play_at: None,
             shown: 0.0,
+            age: 0.0,
             back: false,
             root: None,
             active: None,
@@ -100,6 +107,7 @@ impl Select {
     pub fn settle(&mut self) {
         self.stage.settle();
         self.shown = 1.0;
+        self.age = 9.0;
         self.t = 1.7;
         self.rebuild();
     }
@@ -128,6 +136,7 @@ impl Select {
             .map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
         self.last = Some(now);
         self.t += dt;
+        self.age += dt;
         self.shown = (self.shown + dt / 0.6).min(1.0);
         self.stage.step(dt);
         self.rebuild();
@@ -241,6 +250,20 @@ impl Select {
                 };
                 band(screen.min.y, 130.0, true);
                 band(screen.max.y - 200.0, 200.0, false);
+                // The cover: black while the hall's first chunks mesh, then a fade out. The UI fades in behind it.
+                let cover = (1.0 - ((self.age - COVER_HOLD) / COVER_FADE).clamp(0.0, 1.0)).powi(2);
+                if cover > 0.0 {
+                    ui.ctx()
+                        .layer_painter(egui::LayerId::new(
+                            egui::Order::Background,
+                            egui::Id::new("char_cover"),
+                        ))
+                        .rect_filled(
+                            screen,
+                            0.0,
+                            Color32::from_black_alpha((255.0 * cover) as u8),
+                        );
+                }
                 let slide = (1.0 - fade) * 18.0;
                 p.text(
                     Pos2::new(screen.center().x, screen.min.y + 46.0 - slide),
