@@ -12,3 +12,8 @@
 
 ## Next
 - PC run of grower_harvest.input; fetch bone meal with empty hands; look check of the menu rows.
+
+## Follow-up (PC run failed, diagnosis)
+- PC run of grower_harvest.input failed (barrel_min 0). Added a Grower state line to every script `log` (TERRANE_GROWER_RIPE=1). A headless run showed `barrels []` with 189 ripe crops: the barrel is the Angler's job block, so `sites::note_chunk` filed it only as a station and never as a barrel. Fixed (a barrel is noted as both) with a unit test of a built chunk; before this fix no Grower had a barrel, so none farmed.
+- Second cause: villagers could not walk through farm gates. `blocks_mobs` treated the cell above a gate as solid for everyone, so the gate cell was never standable and every fenced plot was unreachable (model of the NW plot: 0 of 36 crops reachable, 36 of 36 after the fix; test `village_farm_paths.rs`). A failed path now skips that cell for 30 s.
+- Verified: orvale_core tests pass; headless run showed barrels found and no_path rising before the gate fix. Not run after the gate fix (the headless renderer is too slow for a full harvest). PC run still needed.

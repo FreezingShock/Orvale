@@ -149,6 +149,21 @@ enum Mind {
     Talk { left: f32 },
 }
 
+impl Mind {
+    fn name(&self) -> &'static str {
+        match self {
+            Mind::Idle { .. } => "idle",
+            Mind::Walk { .. } => "walk",
+            Mind::Wave { .. } => "wave",
+            Mind::Flee { .. } => "flee",
+            Mind::Change { .. } => "change",
+            Mind::Work { .. } => "work",
+            Mind::Sleep => "sleep",
+            Mind::Talk { .. } => "talk",
+        }
+    }
+}
+
 /// One villager.
 #[derive(Clone, Debug)]
 pub struct Villager {
@@ -183,6 +198,8 @@ pub struct Villager {
     pub hand: Vec<(&'static str, u32)>,
     /// Bone meal a Grower carries, taken from its barrel (`Villagers::give_meal`); the hands' 16 items are only harvest.
     pub meal: u32,
+    /// Walks to a field cell that found no path (for a script's log; the cell is left alone a while).
+    tend_fail: u32,
     /// The barrel a Grower is walking to with its hands full (or the round done).
     deposit: Option<Cell>,
     /// Crop cells it cut lately and the seconds before it looks at them again (the sprout that replaced a crop may
@@ -395,6 +412,7 @@ impl Villagers {
                 tend: None,
                 hand: Vec::new(),
                 meal: 0,
+                tend_fail: 0,
                 deposit: None,
                 cut: Vec::new(),
                 seek: 1.0 + (h % 7) as f32,
@@ -629,6 +647,55 @@ impl Villagers {
             Some((_, c)) => *c += n,
             None => v.hand.push((key, n)),
         }
+    }
+
+    /// Capture aid (TERRANE_GROWER_RIPE=1): nobody potters at home first, so work starts at once.
+    pub fn no_homebody(&mut self) {
+        for v in &mut self.list {
+            v.homebody = 0.0;
+        }
+    }
+
+    /// One line for a script's log: the village's job blocks, barrels, crops and gaps this frame, then each Grower's
+    /// claim, position, doing, hands, the barrel it would use and the ripe crops it could reach.
+    pub fn grower_report(&self, s: &Senses) -> String {
+        let ripe = s.crops.iter().filter(|(_, r)| *r).count();
+        let mut out = format!(
+            "stations {} barrels {:?} crops {} ripe {} gaps {} |",
+            s.stations.len(),
+            s.barrels,
+            s.crops.len(),
+            ripe,
+            s.gaps.len()
+        );
+        for v in self.list.iter().filter(|v| v.key.job == Job::Grower) {
+            let (barrel, reach) = match v.claim.and_then(|h| barrel_for(s, h)) {
+                Some((b, centre)) => (
+                    Some(b),
+                    s.crops
+                        .iter()
+                        .filter(|(c, r)| *r && near_flat(*c, centre, FIELD_RADIUS))
+                        .count(),
+                ),
+                None => (None, 0),
+            };
+            out.push_str(&format!(
+                " grower#{} claim {:?} at {:.0},{:.0},{:.0} {} tend {:?} deposit {:?} hand {:?} barrel {:?} ripe_in_reach {} no_path {} |",
+                v.id,
+                v.claim,
+                v.body.feet[0],
+                v.body.feet[1],
+                v.body.feet[2],
+                v.mind.name(),
+                v.tend,
+                v.deposit,
+                v.hand,
+                barrel,
+                reach,
+                v.tend_fail
+            ));
+        }
+        out
     }
 
     /// The barrel Grower `id` fills, from `barrels` (the ones near the village), or None.
@@ -882,6 +949,9 @@ fn go_tend(v: &mut Villager, w: &mut impl World, s: &Senses) -> bool {
             v.cut.push((c, wait));
             return true;
         }
+        // No way there (a fence, a ditch): leave that cell for a while and try another next time.
+        v.tend_fail += 1;
+        v.cut.push((c, 30.0));
         return false;
     }
     if held > 0 && walk_to(v, w, barrel, 1) {

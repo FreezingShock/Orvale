@@ -160,9 +160,11 @@ pub fn note_chunk(lo: [i32; 3], chunk: &terrane_core::chunk::Chunk) {
                     continue;
                 }
                 let cell = [lo[0] + lx as i32, lo[1] + ly as i32, lo[2] + lz as i32];
+                // A barrel is both: the Angler's job block and the Growers' store.
                 if is_station(b) {
                     note(b, cell);
-                } else {
+                }
+                if is_field_block(b) {
                     note_field(b, cell);
                 }
             }
@@ -353,5 +355,28 @@ mod tests {
         note(loom, [91002, 5, 91000]);
         forget([91002, 5, 91000]);
         assert!(near([91000.0, 5.0, 91000.0], 4.0).is_empty());
+    }
+
+    #[test]
+    fn a_built_chunk_notes_its_crops_barrels_and_gaps() {
+        use terrane_core::chunk::{idx, Chunk};
+        let air = terrane_core::block::AIR;
+        let barrel = crate::blocks::REGISTRY.id_of("barrel_e").unwrap();
+        let wheat = crate::farming::crop_block(crate::crops::Crop::Wheat, 7).unwrap();
+        let wet = crate::farming::tilled_for(true);
+        let mut c = Chunk::uniform(air);
+        c.set(idx(2, 5, 2), barrel);
+        for x in [6, 8] {
+            c.set(idx(x, 4, 2), wet);
+            c.set(idx(x, 5, 2), wheat);
+        }
+        // A tilled but bare cell between the two crops: a gap.
+        c.set(idx(7, 4, 2), wet);
+        let lo = [96000, 0, 96000];
+        note_chunk(lo, &c);
+        let at = [96000.0, 5.0, 96000.0];
+        assert_eq!(barrels_near(at, 40.0), vec![[96002, 5, 96002]]);
+        assert_eq!(crops_near(at, 40.0).len(), 2);
+        assert_eq!(gaps_near(at, 40.0), vec![[96007, 5, 96002]]);
     }
 }
