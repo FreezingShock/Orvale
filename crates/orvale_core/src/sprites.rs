@@ -1975,6 +1975,7 @@ mod tests {
                 // The barrel's eight states and the ladder's four (15 Dec 2026, `models::voxels_of`).
                 + crate::barrel::BARREL.len()
                 + crate::ladder::LADDER.len()
+                + crate::chains::CHAIN.len() // the chain's six states
                 + crate::cooking::BOARD_SPRITES.len() // the cutting board's four facings
                 + crate::villagers::stations::SPRITES.len() // the villager job blocks' facings
                 // The crop models (`crop_models`) replace the seven old wheat stage sprites.

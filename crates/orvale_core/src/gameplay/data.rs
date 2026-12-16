@@ -4841,6 +4841,8 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         2,
         &[("orvale:iron_bars", 1), ("orvale:coal", 1), ("glass", 1)],
     ),
+    // The chain (16 Dec 2026): iron links that hang a lantern (`chains.rs`).
+    makes("chain", "Chain", 3, &[("orvale:iron_ingot", 1)]),
     // Farming.
     makes(
         "orvale:wheat_seeds",

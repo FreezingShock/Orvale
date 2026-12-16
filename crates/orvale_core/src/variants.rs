@@ -65,6 +65,9 @@ pub fn family_key(key: &str) -> String {
     if key.starts_with("barrel_") {
         return "barrel".to_string();
     }
+    if key.starts_with("chain_") {
+        return "chain".to_string();
+    }
     if key.starts_with("ladder_wall_") {
         return "ladder".to_string();
     }

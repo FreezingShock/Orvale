@@ -236,6 +236,7 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         _ if crate::villagers::stations::SPRITES.contains(&sprite) => {
             return crate::villagers::stations::voxels(sprite)
         }
+        _ if sprite.starts_with("model_chain") => return crate::chains::voxels(sprite),
         _ if sprite.starts_with("model_ladder") => return crate::ladder::voxels(sprite),
         _ if sprite.starts_with("model_chest") => {
             let (_, i) = CHEST
@@ -358,6 +359,11 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                 .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("ladder sprite"))),
         )
         .chain(
+            crate::chains::CHAIN
+                .iter()
+                .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("chain sprite"))),
+        )
+        .chain(
             crate::cooking::BOARD_SPRITES
                 .iter()
                 .map(|&sprite| (sprite, voxels_of(sprite).expect("board sprite"))),
@@ -407,12 +413,24 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .find(|(n, _, _)| *n == def.name)
                             .map(|&(_, _, sprite)| sprite)
                     })
+                    .or_else(|| {
+                        crate::chains::CHAIN
+                            .iter()
+                            .find(|(n, _, _)| *n == def.name)
+                            .map(|&(_, _, sprite)| sprite)
+                    })
                     .or_else(|| crate::cooking::board_sprite(def.name))
                     .or_else(|| crate::villagers::stations::sprite(def.name));
             }
         }
         t
     })[block as usize]
+}
+
+/// The box of a sprite's voxels (tests).
+#[cfg(test)]
+pub(crate) fn bounds_of_sprite(sprite: &str) -> [f32; 6] {
+    bounds(&voxels_of(sprite).expect("sprite"))
 }
 
 /// The box of a model's voxels in block units from the cell corner: what the aim hits.
@@ -456,6 +474,8 @@ pub fn register() {
     groups.extend(barrels.iter().map(|g| g.as_slice()));
     let ladders = ladder_groups();
     groups.extend(ladders.iter().map(|g| g.as_slice()));
+    let chains = chain_groups();
+    groups.extend(chains.iter().map(|g| g.as_slice()));
     let boards = board_groups();
     groups.extend(boards.iter().map(|g| g.as_slice()));
     let jobs = job_station_groups();
@@ -658,6 +678,29 @@ fn ladder_groups() -> Vec<Vec<StateDef>> {
     vec![group]
 }
 
+/// The chain's six states as one group: `model::choose` takes the clicked face's state, so the top of a block asks for
+/// a chain standing on it, the underside for one hanging from it, and a side for a chain running out from that wall.
+fn chain_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY
+        .id_of(crate::chains::CHAIN[0].0)
+        .expect("chain block");
+    let group = crate::chains::CHAIN
+        .iter()
+        .map(|&(name, attach, sprite)| {
+            let id = blocks::REGISTRY.id_of(name).expect("chain block");
+            StateDef {
+                base_override: (id != base).then_some(base),
+                ..StateDef::held(
+                    id,
+                    attach,
+                    bounds(&voxels_of(sprite).expect("chain sprite")),
+                )
+            }
+        })
+        .collect();
+    vec![group]
+}
+
 /// Whether `id` is only a state of another block: a chest turned or open, the anvil's second orientation, a burning
 /// furnace. Such a block is what a placement or the app's swap makes, never an item of its own.
 pub fn is_variant(id: BlockId) -> bool {
@@ -666,6 +709,7 @@ pub fn is_variant(id: BlockId) -> bool {
             || (crate::furnace_face::is_furnace(id) && d.name != "furnace")
             || (crate::barrel::is_barrel(id) && d.name != "barrel")
             || (crate::ladder::is_ladder(id) && d.name != "ladder")
+            || (crate::chains::is_chain(id) && d.name != "chain")
             || crate::cooking::is_variant(id)
             || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)
     })
@@ -719,6 +763,18 @@ pub fn supports(support: BlockId, attach: Attach) -> bool {
             (Attach::Ceiling, crate::stairs::Half::Bottom)
                 | (Attach::Floor, crate::stairs::Half::Top)
         );
+    }
+    // A chain holds what touches its ends: a lantern or another chain hangs from the underside of any chain (a
+    // horizontal one is drawn along the bottom of its cell, a standing one reaches the bottom of the cell above), a
+    // standing chain or lantern rests on the top of an upright one, and a chain runs on from the end of one that
+    // points the same way.
+    if let Some(a) = crate::chains::attach_of(support) {
+        let upright = matches!(a, Attach::Floor | Attach::Ceiling);
+        return match attach {
+            Attach::Ceiling => true,
+            Attach::Floor => upright,
+            Attach::Wall(d) => !upright && crate::chains::same_axis(a, d),
+        };
     }
     // A cactus grows on a cactus: a stem stands on its own kind.
     if attach == Attach::Floor && crate::cactus::is_cactus(support) {

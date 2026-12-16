@@ -1,0 +1,167 @@
+//! The chain (16 Dec 2026): a model block that hangs a lantern. Iron links alternate, each turned a quarter turn from
+//! the one before (one lies in the north-south plane, the next in the east-west plane), and thread through each
+//! other the way real links do. One group of six states, picked by the face a click lands on (`model::choose`):
+//!
+//! - `chain` (the item) hangs from the block above: click the underside of a block;
+//! - `chain_floor` stands on the block below: click the top of a block;
+//! - `chain_wall_e`/`_w` run east-west and `chain_wall_s`/`_n` run north-south, held by the block at that end: click
+//!   the side of a block and the chain reaches out from it, drawn along the BOTTOM of its cell, so a lantern hung
+//!   from it (`models::supports`) sits flush under it.
+//!
+//! An upright chain is four voxels across and fills the cell from bottom to top, so a lantern's handle meets its
+//! lower end exactly, and a chain hangs from the bottom of another. The links are one pattern that repeats every four
+//! voxels, so a stack of chains has no seam.
+use crate::models::Canvas;
+use terrane_core::block::BlockId;
+use terrane_core::fine::Voxel;
+use terrane_core::model::{Attach, Dir};
+
+type Rgb = [u8; 3];
+
+/// The link facing the camera from north and south, its lit upper bar, and the link turned a quarter. Blue-slate
+/// iron (the lantern's frame family, a step lighter so it reads against dark wall); never black.
+const LINK_A: Rgb = [0x4A, 0x57, 0x82];
+const LINK_A_HI: Rgb = [0x6A, 0x78, 0xAA];
+const LINK_B: Rgb = [0x34, 0x3E, 0x60];
+const LINK_B_HI: Rgb = [0x4C, 0x58, 0x7E];
+
+/// The chain's states: block name, how it is held, sprite name. The first is the base: the id the item places.
+pub const CHAIN: [(&str, Attach, &str); 6] = [
+    ("chain", Attach::Ceiling, "model_chain_hanging"),
+    ("chain_floor", Attach::Floor, "model_chain_floor"),
+    ("chain_wall_e", Attach::Wall(Dir::East), "model_chain_wall_e"),
+    ("chain_wall_w", Attach::Wall(Dir::West), "model_chain_wall_w"),
+    ("chain_wall_s", Attach::Wall(Dir::South), "model_chain_wall_s"),
+    ("chain_wall_n", Attach::Wall(Dir::North), "model_chain_wall_n"),
+];
+
+/// The upright chain (`phase` slides the link pattern, so the standing chain's links differ from the hanging one's): 4 across (cells 6 to 9), the whole cell tall. Link A lies in the plane z = 7 with bars on rows
+/// y = 1 and 2 (mod 4), link B in the plane x = 7 with bars on rows y = 0 and 3 (mod 4), so each bar passes through
+/// the hole of the links on either side of it.
+fn upright(phase: i32) -> Canvas {
+    let mut c = Canvas::default();
+    for y in 0..16 {
+        let r = (y + phase) % 4;
+        match r {
+            // Link A: the lower bar at 2, sides at 3 and 0, the upper bar at 1 (the next link's lower bar is at 2).
+            2 => c.fill((6, 9), (y, y), (7, 7), LINK_A),
+            1 => c.fill((6, 9), (y, y), (7, 7), LINK_A_HI),
+            _ => {
+                for x in [6, 9] {
+                    c.set(x, y, 7, LINK_A);
+                }
+            }
+        }
+        match r {
+            0 => c.fill((7, 7), (y, y), (6, 9), LINK_B),
+            3 => c.fill((7, 7), (y, y), (6, 9), LINK_B_HI),
+            _ => {
+                for z in [6, 9] {
+                    c.set(7, y, z, LINK_B);
+                }
+            }
+        }
+    }
+    c
+}
+
+/// The upright chain laid along an axis, at the bottom of its cell: (x, y, z) -> along, across, across.
+fn lying(along_x: bool, phase: i32) -> Canvas {
+    let up = upright(phase).done();
+    let mut c = Canvas::default();
+    for v in up {
+        let (x, y, z) = (v.x as i32, v.y as i32, v.z as i32);
+        let (nx, ny, nz) = if along_x {
+            (y, x - 6, z)
+        } else {
+            (x, z - 6, y)
+        };
+        c.set(nx, ny, nz, v.rgb);
+    }
+    c
+}
+
+/// The model of one chain state, by sprite name (`models::voxels_of` calls this for the chain's sprites).
+pub fn voxels(sprite: &str) -> Option<Vec<Voxel>> {
+    let (_, attach, _) = CHAIN.iter().find(|(_, _, s)| *s == sprite)?;
+    Some(match attach {
+        Attach::Ceiling => upright(0),
+        Attach::Floor => upright(2),
+        Attach::Wall(Dir::East) => lying(true, 0),
+        Attach::Wall(Dir::West) => lying(true, 2),
+        Attach::Wall(Dir::South) => lying(false, 0),
+        Attach::Wall(Dir::North) => lying(false, 2),
+    }
+    .done())
+}
+
+/// How a chain state is held, if the block is one.
+pub fn attach_of(id: BlockId) -> Option<Attach> {
+    let name = crate::blocks::def(id)?.name;
+    CHAIN.iter().find(|(n, _, _)| *n == name).map(|&(_, a, _)| a)
+}
+
+/// Whether a block is a chain state.
+pub fn is_chain(id: BlockId) -> bool {
+    attach_of(id).is_some()
+}
+
+/// Whether a chain held as `held` runs the same way as one that a wall toward `d` would hold (both along x, or both
+/// along z).
+pub fn same_axis(held: Attach, d: Dir) -> bool {
+    let along_x = |dir: Dir| matches!(dir, Dir::East | Dir::West);
+    matches!(held, Attach::Wall(h) if along_x(h) == along_x(d))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_state_has_a_model_inside_the_grid() {
+        for (_, _, sprite) in CHAIN {
+            let v = voxels(sprite).expect("chain sprite");
+            assert!(!v.is_empty());
+            assert!(v.iter().all(|p| p.x < 16 && p.y < 16 && p.z < 16));
+        }
+    }
+
+    #[test]
+    fn the_states_are_blocks() {
+        for (name, _, _) in CHAIN {
+            assert!(crate::blocks::REGISTRY.id_of(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_upright_chain_fills_the_cell_so_a_lantern_meets_it_flush() {
+        let b = crate::models::bounds_of_sprite("model_chain_hanging");
+        assert_eq!((b[1], b[4]), (0.0, 1.0));
+        // A lying chain runs the cell's length and sits on the bottom of the cell.
+        let b = crate::models::bounds_of_sprite("model_chain_wall_e");
+        assert_eq!((b[0], b[3], b[1]), (0.0, 1.0, 0.0));
+        assert!(b[4] <= 0.25 + 1e-6);
+    }
+
+    #[test]
+    fn links_alternate_planes() {
+        let v = voxels("model_chain_hanging").unwrap();
+        let in_a = v.iter().filter(|p| p.rgb == LINK_A || p.rgb == LINK_A_HI).count();
+        let in_b = v.iter().filter(|p| p.rgb == LINK_B || p.rgb == LINK_B_HI).count();
+        assert!(in_a > 0 && in_b > 0);
+        assert!(v.iter().any(|p| p.z != 7) && v.iter().any(|p| p.x != 7));
+    }
+
+    #[test]
+    fn a_chain_holds_a_hanging_lantern_and_the_next_chain() {
+        use crate::models::supports;
+        let id = |n| crate::blocks::REGISTRY.id_of(n).unwrap();
+        for n in ["chain", "chain_floor", "chain_wall_e", "chain_wall_n"] {
+            assert!(supports(id(n), Attach::Ceiling), "{n}");
+        }
+        assert!(supports(id("chain"), Attach::Floor));
+        assert!(!supports(id("chain_wall_e"), Attach::Floor));
+        assert!(supports(id("chain_wall_e"), Attach::Wall(Dir::West)));
+        assert!(!supports(id("chain_wall_e"), Attach::Wall(Dir::South)));
+    }
+}

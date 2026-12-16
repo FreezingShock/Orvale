@@ -62,7 +62,7 @@ pub fn category(r: &Recipe) -> Cat {
             "orvale:bucket" | "orvale:shears" => Cat::General,
             k if crate::cooking::is_knife(k) => Cat::Farming,
             "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
-            | "crafting_table" | "barrel" | "ladder" | "cutting_board" | "compost_bin"
+            | "crafting_table" | "barrel" | "ladder" | "chain" | "cutting_board" | "compost_bin"
             | "lectern" | "loom" | "fletching_bench" | "map_table" => Cat::Carpentry,
             "whetwheel" | "stone_saw" => Cat::Mining,
             k if k.ends_with("_plank")
