@@ -1084,6 +1084,29 @@ fn crop_ring(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     None
 }
 
+/// A compost bin and a hay stack outside each crop plot's gate (`village_farm::yard`).
+fn crop_yard(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
+    use crate::village_farm::{yard, Plot as Farm, Sowing};
+    for f in FARMS.iter().filter(|f| f.is_crop()) {
+        let r = &f.rect;
+        let side_x = if f.gate.0 < r.x0 { r.x0 - 3 } else { r.x1 + 3 };
+        if (dx - side_x).abs() == 0 && (r.z0 - 4..=r.z1 + 4).contains(&dz) {
+            let farm = Farm {
+                x0: r.x0,
+                x1: r.x1,
+                z0: r.z0,
+                z1: r.z1,
+                gate_z: f.gate.1,
+                sowing: Sowing::Wheat,
+            };
+            let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect("yard block");
+            let b = yard(&farm, side_x, dx, dy, dz, id("compost_bin"), id("hay_bale"))?;
+            return block(dx, dy, dz, seed).is_none().then_some(b);
+        }
+    }
+    None
+}
+
 /// A fence on the ring round a rectangle: plank rails at dy 1, birch posts at dy 1 and 2 at each corner and
 /// every three blocks along each side.
 fn fence_block(r: Rect, dx: i32, dy: i32, dz: i32) -> Option<B> {
@@ -1291,11 +1314,16 @@ fn lamp_fits(seed: u64, x: i32, z: i32) -> bool {
         }
     }
     let (ax, az) = lamppost_arm(x, z);
-    let clear = (1..=6).all(|dy| block(x, dy, z, seed).is_none() && block(x + ax, dy, z + az, seed).is_none());
+    let clear = (1..=6)
+        .all(|dy| block(x, dy, z, seed).is_none() && block(x + ax, dy, z + az, seed).is_none());
     // And never against a building: two blocks of air round the post at floor, eave and roof height.
     clear
         && (-2..=2).all(|i| {
-            (-2..=2).all(|j| [1, 3, 6].iter().all(|&dy| block(x + i, dy, z + j, seed).is_none()))
+            (-2..=2).all(|j| {
+                [1, 3, 6]
+                    .iter()
+                    .all(|&dy| block(x + i, dy, z + j, seed).is_none())
+            })
         })
 }
 
@@ -1452,6 +1480,11 @@ fn dir_of(x: i32, z: i32) -> Dir {
 pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     if (1..=3).contains(&dy) {
         if let Some(b) = crop_ring(dx, dy, dz, seed) {
+            return Some(b);
+        }
+    }
+    if (1..=2).contains(&dy) {
+        if let Some(b) = crop_yard(dx, dy, dz, seed) {
             return Some(b);
         }
     }
