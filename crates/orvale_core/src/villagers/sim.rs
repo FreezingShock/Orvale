@@ -85,6 +85,11 @@ pub enum Event {
     /// A Grower's stroke at a crop: the crop above tilled cell `cell` is cut and resown if it is ripe. The app rolls
     /// the crop's normal loot and hands it to villager `id` (`Villagers::give`).
     Reap { id: u32, cell: Cell },
+    /// A Grower re-tills the bare ground in `cell` (a gap in a crop row) and sows it: the world checks the ground, the
+    /// water and the neighbours, then sets wet tilled dirt and a sprout of the neighbours' crop.
+    Till { id: u32, cell: Cell },
+    /// A Grower spends a bone meal on the unripe crop at `cell`.
+    Fertilize { id: u32, cell: Cell },
     /// A Grower emptied its hands into the barrel at `cell` (`Villagers::take_hand` gives what it carried).
     Deposit { id: u32, cell: Cell },
 }
@@ -113,6 +118,8 @@ pub struct Senses {
     pub crops: Vec<(Cell, bool)>,
     /// Every barrel near the village (`sites::barrels_near`): where a Grower puts its harvest.
     pub barrels: Vec<Cell>,
+    /// Bare cells in crop rows (`sites::gaps_near`): where a Grower tills and sows.
+    pub gaps: Vec<Cell>,
 }
 
 #[derive(Clone, Debug)]
@@ -169,11 +176,13 @@ pub struct Villager {
     /// Seconds left of keeping close to home after the village fills: they potter round their house first, then
     /// range as far as anyone (`ROAM`).
     homebody: f32,
-    /// A Grower out in the fields: the tilled cell under the crop it is working, and how many more cells of the row
-    /// it means to work before going back to its bin.
+    /// A Grower out in the fields: the ground cell it stands at and what it does there (`TEND_REAP`, `TEND_TILL`,
+    /// `TEND_MEAL`).
     tend: Option<(Cell, u8)>,
     /// What a Grower carries from the field: item key and count, at most `HAND` items in all.
     pub hand: Vec<(&'static str, u32)>,
+    /// Bone meal a Grower carries, taken from its barrel (`Villagers::give_meal`); the hands' 16 items are only harvest.
+    pub meal: u32,
     /// The barrel a Grower is walking to with its hands full (or the round done).
     deposit: Option<Cell>,
     /// Crop cells it cut lately and the seconds before it looks at them again (the sprout that replaced a crop may
@@ -385,6 +394,7 @@ impl Villagers {
                 claim: home.map(|(c, _)| c),
                 tend: None,
                 hand: Vec::new(),
+                meal: 0,
                 deposit: None,
                 cut: Vec::new(),
                 seek: 1.0 + (h % 7) as f32,
@@ -621,6 +631,13 @@ impl Villagers {
         }
     }
 
+    /// Gives Grower `id` `n` bone meal from its barrel.
+    pub fn give_meal(&mut self, id: u32, n: u32) {
+        if let Some(v) = self.list.iter_mut().find(|v| v.id == id) {
+            v.meal += n;
+        }
+    }
+
     /// Empties villager `id`'s hands and returns what they held.
     pub fn take_hand(&mut self, id: u32) -> Vec<(&'static str, u32)> {
         self.list
@@ -769,6 +786,12 @@ pub const FIELD_RADIUS: f32 = 12.0;
 pub const HAND: u32 = 16;
 /// A Grower hurries in the field: its walking pace is this many times the usual.
 const HURRY: f32 = 2.0;
+/// What a Grower does at its field cell: cut the ripe crop above, till and sow the gap above, or feed the crop above.
+const TEND_REAP: u8 = 0;
+const TEND_TILL: u8 = 1;
+const TEND_MEAL: u8 = 2;
+/// Bone meal a Grower takes from its barrel at a time.
+pub const MEAL_CARRY: u32 = 4;
 /// Seconds a crop it just cut is left alone.
 const CUT_WAIT: f32 = 15.0;
 
@@ -798,41 +821,47 @@ fn go_tend(v: &mut Villager, w: &mut impl World, s: &Senses) -> bool {
     };
     let feet = v.body.feet;
     let held: u32 = v.hand.iter().map(|(_, n)| n).sum();
-    let pick = s
-        .crops
-        .iter()
-        .filter(|(c, ripe)| {
-            *ripe
-                && near_flat(*c, home, FIELD_RADIUS)
+    let nearest = |v: &Villager, list: &mut dyn Iterator<Item = Cell>| {
+        list.filter(|c| {
+            near_flat(*c, home, FIELD_RADIUS)
                 && (c[1] - home[1]).abs() <= 4
                 && !v.cut.iter().any(|(k, _)| k == c)
         })
-        .map(|(c, _)| *c)
         .min_by(|a, b| {
             let d = |c: &Cell| flat(cell_centre(*c), feet);
             d(a).total_cmp(&d(b))
-        });
-    match pick {
-        Some(c) if held + 4 <= HAND => {
-            // Stand on the tilled cell under the crop.
-            let t = [c[0], c[1] - 1, c[2]];
-            if walk_to(v, w, t, 1) {
-                v.tend = Some((t, 0));
-                v.cut.push((c, CUT_WAIT));
-                return true;
-            }
-            false
-        }
-        _ if held > 0 => {
-            if walk_to(v, w, barrel, 1) {
-                v.deposit = Some(barrel);
-                true
-            } else {
-                false
+        })
+    };
+    // Ripe crops first, then gaps in the rows, then (with bone meal) crops still growing.
+    let mut job = None;
+    if held + 4 <= HAND {
+        let ripe = nearest(v, &mut s.crops.iter().filter(|(_, r)| *r).map(|(c, _)| *c));
+        if let Some(c) = ripe {
+            job = Some((c, TEND_REAP));
+        } else if let Some(c) = nearest(v, &mut s.gaps.iter().copied()) {
+            job = Some((c, TEND_TILL));
+        } else if v.meal > 0 {
+            if let Some(c) = nearest(v, &mut s.crops.iter().filter(|(_, r)| !*r).map(|(c, _)| *c)) {
+                job = Some((c, TEND_MEAL));
             }
         }
-        _ => false,
     }
+    if let Some((c, kind)) = job {
+        // Stand on the ground cell under the crop or gap.
+        let t = [c[0], c[1] - 1, c[2]];
+        if walk_to(v, w, t, 1) {
+            v.tend = Some((t, kind));
+            let wait = if kind == TEND_REAP { CUT_WAIT } else { 40.0 };
+            v.cut.push((c, wait));
+            return true;
+        }
+        return false;
+    }
+    if held > 0 && walk_to(v, w, barrel, 1) {
+        v.deposit = Some(barrel);
+        return true;
+    }
+    false
 }
 
 /// Villagers look this far (blocks) for a free job block.
@@ -1190,8 +1219,22 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                             at: [at[0], c[1] as f32 + 1.05, at[2]],
                             job: v.key.job,
                         });
-                        if v.tend.is_some() {
-                            events.push(Event::Reap { id: v.id, cell: c });
+                        match v.tend {
+                            Some((_, TEND_TILL)) => events.push(Event::Till {
+                                id: v.id,
+                                cell: [c[0], c[1] + 1, c[2]],
+                            }),
+                            Some((_, TEND_MEAL)) => {
+                                if v.meal > 0 {
+                                    v.meal -= 1;
+                                    events.push(Event::Fertilize {
+                                        id: v.id,
+                                        cell: [c[0], c[1] + 1, c[2]],
+                                    });
+                                }
+                            }
+                            Some(_) => events.push(Event::Reap { id: v.id, cell: c }),
+                            None => {}
                         }
                     }
                 }
@@ -1701,6 +1744,7 @@ mod tests {
             expect_homes: false,
             crops: Vec::new(),
             barrels: Vec::new(),
+            gaps: Vec::new(),
         }
     }
 
@@ -1989,6 +2033,45 @@ mod tests {
         assert!(deposits >= 2, "only {deposits} trips to the barrel");
         let left: u32 = vs.list.iter().flat_map(|v| &v.hand).map(|(_, n)| n).sum();
         assert_eq!(delivered + left, given, "nothing is lost on the way");
+    }
+
+    #[test]
+    fn a_grower_tills_gaps_and_feeds_growing_crops_with_bone_meal() {
+        let mut w = Flat {
+            walls: HashSet::new(),
+        };
+        let mut vs = Villagers::new(11);
+        let mut s = senses([0.0, 1.0, 80.0]);
+        s.stations = vec![([0, 1, 0], Job::Grower)];
+        s.barrels = vec![[2, 1, 0]];
+        s.crops = vec![([6, 1, 0], false), ([8, 1, 0], false)];
+        s.gaps = vec![[7, 1, 0]];
+        vs.update(&mut w, &s, 0.0);
+        let id = vs.list[0].id;
+        vs.give_meal(id, 2);
+        let (mut tills, mut meals, mut gaps_filled) = (0, 0, false);
+        for _ in 0..2400 {
+            if gaps_filled {
+                s.gaps.clear();
+            }
+            for e in vs.update(&mut w, &s, 0.05) {
+                match e {
+                    Event::Till { cell, .. } => {
+                        assert_eq!(cell, [7, 1, 0]);
+                        tills += 1;
+                        // The world sows it, so it is a crop now and no longer a gap.
+                        gaps_filled = true;
+                    }
+                    Event::Fertilize { cell, .. } => {
+                        assert!(cell == [6, 1, 0] || cell == [8, 1, 0]);
+                        meals += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(tills, 1, "the gap is tilled once");
+        assert_eq!(meals, 2, "one bone meal per stroke, two in hand");
     }
 
     #[test]

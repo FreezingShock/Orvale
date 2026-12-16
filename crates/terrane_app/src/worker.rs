@@ -137,6 +137,10 @@ pub(crate) enum Cmd {
         id: u32,
         cell: [i32; 3],
     },
+    /// A Grower re-tills the bare ground under the air cell and sows it with its neighbours' crop.
+    Till([i32; 3]),
+    /// A Grower's bone meal on the crop at the cell.
+    Feed([i32; 3]),
     /// Snow weather near the player: lay a burst of snow layers (or, in a warm spell, thaw some) in one loaded chunk
     /// within a few chunks of `eye`. `snow` is how hard it snows (0 to 1), `cold` whether the season is cold enough
     /// for snow to lie, and `local` what each biome allows to fall (the game's table). `seed` varies the dice.
@@ -1091,6 +1095,56 @@ fn worker(
                         dirty = true;
                         // The cut crop goes back so the app can roll its normal loot for the villager.
                         let _ = tx.send(Msg::Reaped(id, id_cut, at));
+                    }
+                }
+                Cmd::Till(cell) => {
+                    let [x, y, z] = cell;
+                    let ground = world.get_block(x, y - 1, z);
+                    let tillable = orvale_core::farming::is_tilled(ground)
+                        || orvale_core::blocks::def(ground)
+                            .is_some_and(|d| orvale_core::farming::tillable(d.name));
+                    // The crop of the neighbours; a gap needs two crops beside it.
+                    let beside: Vec<_> = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .filter_map(|(dx, dz)| {
+                            orvale_core::farming::crop_of(world.get_block(x + dx, y, z + dz))
+                        })
+                        .collect();
+                    let wet = orvale_core::farming::hydrated([x, y - 1, z], |c| {
+                        orvale_core::farming::water(world.get_block(c[0], c[1], c[2]))
+                    });
+                    if let (true, true, true, Some((crop, _))) = (
+                        tillable && world.get_block(x, y, z) == AIR,
+                        beside.len() >= 2,
+                        wet,
+                        beside.first().copied(),
+                    ) {
+                        if let Some(sprout) = orvale_core::farming::crop_block(crop, 0) {
+                            world.set_block(x, y - 1, z, orvale_core::farming::tilled_for(true));
+                            world.set_block(x, y, z, sprout);
+                            remesh(&mut sent, [x, y - 1, z]);
+                            remesh(&mut sent, cell);
+                            dirty = true;
+                        }
+                    }
+                }
+                Cmd::Feed(cell) => {
+                    let [x, y, z] = cell;
+                    let here = world.get_block(x, y, z);
+                    if let Some(stage) = orvale_core::farming::crop_stage(here) {
+                        let (new, moved) = orvale_core::crops::fertilize(
+                            stage,
+                            cell,
+                            now_tick(clock),
+                            u64::from(x as u32) ^ u64::from(z as u32).rotate_left(20),
+                        );
+                        if let Some(id) =
+                            orvale_core::farming::crop_at_stage(here, new).filter(|_| moved > 0)
+                        {
+                            world.set_block(x, y, z, id);
+                            remesh(&mut sent, cell);
+                            dirty = true;
+                        }
                     }
                 }
                 Cmd::SwingDoor(cell) => {

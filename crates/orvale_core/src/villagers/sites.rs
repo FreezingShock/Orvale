@@ -15,6 +15,8 @@ static COUNT: AtomicUsize = AtomicUsize::new(0);
 /// Crop blocks (cell and whether ripe) and barrels, for the Growers (`crops_near`, `barrels_near`).
 static CROPS: Mutex<Option<HashMap<[i32; 3], bool>>> = Mutex::new(None);
 static BARRELS: Mutex<Option<std::collections::HashSet<[i32; 3]>>> = Mutex::new(None);
+/// Gaps in a crop row: a bare tillable or tilled cell with air above and crops on two or more sides, in the same chunk.
+static GAPS: Mutex<Option<std::collections::HashSet<[i32; 3]>>> = Mutex::new(None);
 static FIELD_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether `block` is a crop (any stage) or a barrel: what the Growers read.
@@ -125,6 +127,9 @@ pub fn forget_box(lo: [i32; 3], size: i32) {
         m.retain(outside);
         left += m.len();
     }
+    if let Some(m) = GAPS.lock().unwrap().as_mut() {
+        m.retain(outside);
+    }
     FIELD_COUNT.store(left, Ordering::Relaxed);
 }
 
@@ -163,6 +168,66 @@ pub fn note_chunk(lo: [i32; 3], chunk: &terrane_core::chunk::Chunk) {
             }
         }
     }
+    note_gaps(lo, chunk);
+}
+
+/// Finds the gaps of a crop row in `chunk`: the cells beside crops where a crop is missing. A chunk with no crop
+/// has none.
+fn note_gaps(lo: [i32; 3], chunk: &terrane_core::chunk::Chunk) {
+    use terrane_core::chunk::idx;
+    use terrane_core::CS;
+    let crops: Vec<[i32; 3]> = CROPS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|m| {
+            m.keys()
+                .copied()
+                .filter(|c| (0..3).all(|i| c[i] >= lo[i] && c[i] < lo[i] + CS as i32))
+                .collect()
+        })
+        .unwrap_or_default();
+    if crops.is_empty() {
+        return;
+    }
+    let local = |c: [i32; 3]| {
+        let l = [c[0] - lo[0], c[1] - lo[1], c[2] - lo[2]];
+        (0..3)
+            .all(|i| l[i] >= 0 && l[i] < CS as i32)
+            .then(|| [l[0] as usize, l[1] as usize, l[2] as usize])
+    };
+    let mut found = Vec::new();
+    for c in &crops {
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let n = [c[0] + dx, c[1], c[2] + dz];
+            if crops.contains(&n) || found.contains(&n) {
+                continue;
+            }
+            let (Some(l), Some(g)) = (local(n), local([n[0], n[1] - 1, n[2]])) else {
+                continue;
+            };
+            if chunk.get(idx(l[0], l[1], l[2])) != terrane_core::block::AIR {
+                continue;
+            }
+            let ground = chunk.get(idx(g[0], g[1], g[2]));
+            let ok = crate::farming::is_tilled(ground)
+                || crate::blocks::def(ground).is_some_and(|d| crate::farming::tillable(d.name));
+            let sides = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .filter(|(ax, az)| crops.contains(&[n[0] + ax, n[1], n[2] + az]))
+                .count();
+            if ok && sides >= 2 {
+                found.push(n);
+            }
+        }
+    }
+    if !found.is_empty() {
+        GAPS.lock()
+            .unwrap()
+            .get_or_insert_with(Default::default)
+            .extend(found);
+        FIELD_COUNT.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 /// Forgets `cell` (its block broke).
@@ -172,6 +237,9 @@ pub fn forget(cell: [i32; 3]) {
             m.remove(&cell);
         }
         if let Some(m) = BARRELS.lock().unwrap().as_mut() {
+            m.remove(&cell);
+        }
+        if let Some(m) = GAPS.lock().unwrap().as_mut() {
             m.remove(&cell);
         }
     }
@@ -191,6 +259,7 @@ pub fn clear() {
     *g = None;
     *BEDS.lock().unwrap() = None;
     *CROPS.lock().unwrap() = None;
+    *GAPS.lock().unwrap() = None;
     *BARRELS.lock().unwrap() = None;
     FIELD_COUNT.store(0, Ordering::Relaxed);
     COUNT.store(0, Ordering::Relaxed);
@@ -225,6 +294,22 @@ pub fn crops_near(at: [f32; 3], radius: f32) -> Vec<([i32; 3], bool)> {
             m.iter()
                 .filter(|(c, _)| within(c, at, radius))
                 .map(|(c, r)| (*c, *r))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The gaps in crop rows within `radius` blocks (horizontally) of `at`: where a Grower tills and replants.
+pub fn gaps_near(at: [f32; 3], radius: f32) -> Vec<[i32; 3]> {
+    if FIELD_COUNT.load(Ordering::Relaxed) == 0 {
+        return Vec::new();
+    }
+    let g = GAPS.lock().unwrap();
+    g.as_ref()
+        .map(|m| {
+            m.iter()
+                .filter(|c| within(c, at, radius))
+                .copied()
                 .collect()
         })
         .unwrap_or_default()
