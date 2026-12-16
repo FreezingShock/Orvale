@@ -1904,7 +1904,10 @@ impl App {
     /// The world is streamed round the title's cairn on the title screen, so going back to the title from far away
     /// loads the spawn plaza, and the player's far chunks leave the view.
     pub(super) fn sync_stream_centre(&mut self) {
-        let eye = self.camera_eye();
+        let eye = match self.game.scene().and_then(|s| s.anchor) {
+            Some(a) => Vec3::from_array(a),
+            None => self.camera_eye(),
+        };
         let centre = [eye.x as i32, eye.y as i32, eye.z as i32];
         if centre != self.sent_centre {
             self.sent_centre = centre;

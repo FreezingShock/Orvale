@@ -57,6 +57,9 @@ pub struct Scene {
     pub eye: [f32; 3],
     /// The point the camera looks at.
     pub look: [f32; 3],
+    /// The point the world streams round. Fixed for a whole scene, so a camera flight never makes the world thread
+    /// re-pick chunks mid-flight. None streams round the eye.
+    pub anchor: Option<[f32; 3]>,
     pub figures: Vec<SceneFigure>,
 }
 
