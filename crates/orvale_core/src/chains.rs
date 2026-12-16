@@ -20,12 +20,7 @@ type Rgb = [u8; 3];
 
 /// The link facing the camera from north and south, its lit upper bar, and the link turned a quarter. Blue-slate
 /// iron (the lantern's frame family, a step lighter so it reads against dark wall); never black.
-const LINK_A: Rgb = [0x4A, 0x57, 0x82];
-const LINK_A_HI: Rgb = [0x6A, 0x78, 0xAA];
-const LINK_B: Rgb = [0x34, 0x3E, 0x60];
-const LINK_B_HI: Rgb = [0x4C, 0x58, 0x7E];
-/// The short pin between links, a shade darker than either.
-const PIN: Rgb = [0x26, 0x2E, 0x4A];
+const IRON: Rgb = [0x2C, 0x35, 0x54];
 
 /// The chain's states: block name, how it is held, sprite name. The first is the base: the id the item places.
 pub const CHAIN: [(&str, Attach, &str); 6] = [
@@ -37,7 +32,7 @@ pub const CHAIN: [(&str, Attach, &str); 6] = [
     ("chain_wall_n", Attach::Wall(Dir::North), "model_chain_wall_n"),
 ];
 
-/// The upright chain: separate square links, each a quarter turn from the last, a one-voxel gap between them with a short pin (`phase` slides the pattern, so the standing chain differs from the hanging one). 4 across (cells 6 to 9, two voxels thick on cells 7 and 8, so it is centred on the cell). Eight rows repeat: ring A (bar, sides, bar), gap, ring B, gap.
+/// The upright chain: separate square links, each a quarter turn from the last, a one-voxel gap between them (`phase` slides the pattern, so the standing chain differs from the hanging one). 4 across (cells 6 to 9, two voxels thick on cells 7 and 8, so it is centred on the cell). Eight rows repeat: ring A (bar, sides, bar), gap, ring B, gap.
 /// y = 1 and 2 (mod 4), link B in the plane x = 7 with bars on rows y = 0 and 3 (mod 4), so each bar passes through
 /// the hole of the links on either side of it.
 fn upright(phase: i32) -> Canvas {
@@ -46,30 +41,25 @@ fn upright(phase: i32) -> Canvas {
         let r = (y + phase) % 8;
         let (a_link, q) = (r < 4, r % 4);
         if q == 3 {
-            // The gap between two links: only a short pin joins them.
-            c.fill((7, 8), (y, y), (7, 8), PIN);
+            // The gap between two links: nothing is drawn.
         } else if a_link {
             match q {
                 1 => {
-                    // The sides of the ring, with the pin showing through its hole.
-                    c.fill((7, 8), (y, y), (7, 8), PIN);
+                    // The sides of the ring.
                     for x in [6, 9] {
-                        c.fill((x, x), (y, y), (7, 8), LINK_A);
+                        c.fill((x, x), (y, y), (7, 8), IRON);
                     }
                 }
-                2 => c.fill((6, 9), (y, y), (7, 8), LINK_A_HI),
-                _ => c.fill((6, 9), (y, y), (7, 8), LINK_A),
+                _ => c.fill((6, 9), (y, y), (7, 8), IRON),
             }
         } else {
             match q {
                 1 => {
-                    c.fill((7, 8), (y, y), (7, 8), PIN);
                     for z in [6, 9] {
-                        c.fill((7, 8), (y, y), (z, z), LINK_B);
+                        c.fill((7, 8), (y, y), (z, z), IRON);
                     }
                 }
-                2 => c.fill((7, 8), (y, y), (6, 9), LINK_B_HI),
-                _ => c.fill((7, 8), (y, y), (6, 9), LINK_B),
+                _ => c.fill((7, 8), (y, y), (6, 9), IRON),
             }
         }
     }
@@ -147,19 +137,20 @@ mod tests {
     #[test]
     fn an_upright_chain_fills_the_cell_so_a_lantern_meets_it_flush() {
         let b = crate::models::bounds_of_sprite("model_chain_hanging");
-        assert_eq!((b[1], b[4]), (0.0, 1.0));
+        // The lower end meets the lantern; the top row is a gap that the next chain's first link follows.
+        assert_eq!((b[1], b[4]), (0.0, 15.0 / 16.0));
         // A lying chain runs the cell's length and sits on the bottom of the cell.
         let b = crate::models::bounds_of_sprite("model_chain_wall_e");
-        assert_eq!((b[0], b[3], b[1]), (0.0, 1.0, 0.0));
+        assert_eq!((b[0], b[1]), (0.0, 0.0));
+        assert!(b[3] >= 15.0 / 16.0);
         assert!(b[4] <= 0.25 + 1e-6);
     }
 
     #[test]
     fn links_alternate_planes() {
         let v = voxels("model_chain_hanging").unwrap();
-        let in_a = v.iter().filter(|p| p.rgb == LINK_A || p.rgb == LINK_A_HI).count();
-        let in_b = v.iter().filter(|p| p.rgb == LINK_B || p.rgb == LINK_B_HI).count();
-        assert!(in_a > 0 && in_b > 0);
+        // A gap row between links is empty.
+        assert!((0..16u8).any(|y| v.iter().all(|p| p.y != y)));
         assert!(v.iter().any(|p| p.z < 7) && v.iter().any(|p| p.x < 7));
     }
 
