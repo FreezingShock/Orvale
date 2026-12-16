@@ -1852,6 +1852,9 @@ impl App {
         } else if feel.hovered && self.hud.cues.is_empty() {
             self.hud.cues.push(orvale_core::sound::Event::ButtonHover);
         }
+        if let Some(slot) = self.hud.eat_request.take() {
+            self.eat_now(slot);
+        }
         for event in std::mem::take(&mut self.hud.cues) {
             self.play_event(event);
         }
@@ -2677,7 +2680,8 @@ impl orvale_core::creatures::World for MobWorld<'_> {
     }
     fn gate(&mut self, x: i32, y: i32, z: i32) -> Option<(usize, bool)> {
         use terrane_core::player::Blocks;
-        orvale_core::fence_gates::gate_of(self.collision.block(x, y, z)).map(|(_, g)| (g.index(), g.z_axis))
+        orvale_core::fence_gates::gate_of(self.collision.block(x, y, z))
+            .map(|(_, g)| (g.index(), g.z_axis))
     }
     fn top(&mut self, x: i32, z: i32, from: i32) -> Option<i32> {
         let highest = terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32 - 1;

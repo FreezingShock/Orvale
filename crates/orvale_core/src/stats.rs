@@ -487,6 +487,8 @@ pub enum Source {
     Collections,
     /// The character's race (`race.rs`): its inherent buffs.
     Race,
+    /// Foods eaten and still running (`food.rs`).
+    Food,
     /// The `/attribute` cheat command.
     Cheat,
 }
@@ -660,6 +662,14 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if race != 0.0 {
         parts.push((Source::Race, race));
     }
+    let food: f32 = food_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if food != 0.0 {
+        parts.push((Source::Food, food));
+    }
     let cheat: f32 = profile
         .cheat_stats
         .iter()
@@ -686,6 +696,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Bestiary => [220, 90, 90],
         Source::Collections => [130, 214, 230],
         Source::Race => [255, 214, 120],
+        Source::Food => [255, 190, 110],
         Source::Cheat => [255, 255, 255],
     }
 }
@@ -1242,6 +1253,25 @@ pub fn race_parts(profile: &Profile) -> Vec<Part> {
     profile.race.map(crate::race::parts).unwrap_or_default()
 }
 
+/// The parts the foods running add, each labelled with its food's name, as `Source::Food`.
+pub fn food_parts(profile: &Profile) -> Vec<Part> {
+    profile
+        .meals
+        .active()
+        .iter()
+        .flat_map(|a| {
+            let food = a.food();
+            let name = crate::gameplay::data::material(food.key).map_or(food.key, |m| m.name);
+            food.buffs.iter().map(move |&(stat, value)| Part {
+                stat,
+                source: Source::Food,
+                value,
+                label: name.to_string(),
+            })
+        })
+        .collect()
+}
+
 /// The parts the Bestiary's milestones add: their Health, as `Source::Bestiary`.
 pub fn bestiary_parts(profile: &Profile) -> Vec<Part> {
     let health = profile.bestiary.health();
@@ -1328,6 +1358,7 @@ pub fn totals(profile: &Profile) -> Totals {
         .chain(hearth_parts(profile))
         .chain(bestiary_parts(profile))
         .chain(race_parts(profile))
+        .chain(food_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;

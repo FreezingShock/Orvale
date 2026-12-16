@@ -1233,6 +1233,9 @@ fn bag_grid_with(
                         super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, true);
                     } else if profile.equip(i).is_ok() {
                         hud.cues.push(orvale_core::sound::Event::Equip);
+                    } else if matches!(profile.inventory.get(i), Some(Stack::Material { key, .. }) if orvale_core::food::of(key).is_some())
+                    {
+                        hud.eat_request = Some(i);
                     } else if g.drag {
                         super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, true);
                     }

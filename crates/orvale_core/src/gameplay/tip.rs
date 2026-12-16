@@ -89,7 +89,9 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 } else {
                     lines
                 },
-                stat_lines: Vec::new(),
+                stat_lines: crate::food::of(key)
+                    .map(|f| f.buffs.to_vec())
+                    .unwrap_or_default(),
                 stat_parts: Vec::new(),
                 enchants: Vec::new(),
                 set: None,
@@ -288,7 +290,7 @@ fn material_tag(key: &str, family: super::stat::Family) -> String {
     let k = key.strip_prefix("orvale:").unwrap_or(key);
     let tag = if k.ends_with("_dye") {
         "DYE"
-    } else if k.starts_with("raw_") || k.starts_with("cooked_") {
+    } else if k.starts_with("raw_") || k.starts_with("cooked_") || crate::food::of(key).is_some() {
         "FOOD"
     } else if matches!(k, "hide" | "antler") {
         "DROP"
@@ -335,8 +337,14 @@ fn material_lines(key: &str) -> Vec<String> {
     if k.starts_with("raw_") {
         return vec!["&7Smelt it in a furnace to cook it.".to_string()];
     }
-    if k.starts_with("cooked_") {
-        return vec!["&7Cooked through. Nothing eats it yet.".to_string()];
+    if let Some(food) = crate::food::of(key) {
+        return vec![
+            format!(
+                "&7Lasts &f{}&7 after you eat it.",
+                crate::food::minutes_text(food.minutes)
+            ),
+            "&7Hold right click to eat. Three foods at once.".to_string(),
+        ];
     }
     Vec::new()
 }
@@ -703,6 +711,7 @@ mod food_tests {
         })
         .unwrap();
         assert_eq!(raw.lines.len(), 1);
-        assert_eq!(cooked.lines.len(), 1);
+        assert_eq!(cooked.lines.len(), 2);
+        assert!(!cooked.stat_lines.is_empty());
     }
 }

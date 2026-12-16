@@ -877,6 +877,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
             stats::Source::Enchant => "Enchants",
             stats::Source::Hearth => "Hearth Level",
             stats::Source::Collections => "Collections",
+            stats::Source::Food => "Food",
             stats::Source::Cheat => "Cheat",
         };
         let c = plate::col(stats::source_colour(source), 1.0);

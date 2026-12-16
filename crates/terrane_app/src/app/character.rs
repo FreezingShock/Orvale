@@ -84,6 +84,8 @@ pub(crate) struct Character {
     pub(crate) bow: Draw,
     /// The player's fishing line (see "The player's fishing").
     pub(crate) fishing: Fishing,
+    /// The meal being eaten (`app/eating.rs`).
+    pub(crate) eating: Eating,
 }
 
 impl Character {
@@ -116,6 +118,7 @@ impl Character {
             speed: 1.0,
             bow: Default::default(),
             fishing: Default::default(),
+            eating: Default::default(),
         }
     }
 
@@ -713,7 +716,7 @@ impl App {
             self.creature_slam_hits();
             self.player.bump(0.6);
         }
-        let beat = self.character.attack.beat();
+        let beat = self.character.eating.pose(self.character.attack.beat());
         self.player.act_beat = beat;
         let empty = self
             .profile
@@ -743,6 +746,7 @@ impl App {
         self.attack_frame(dt, digging);
         self.bow_frame(dt);
         self.fishing_frame(dt);
+        self.eat_frame(dt);
         // Falling: how far the ground is, for the landing brace (only worked out while falling).
         self.player.ground_gap = if !b.on_ground && !b.fly && b.vel[1] < -4.0 {
             self.collision
@@ -4826,5 +4830,209 @@ impl App {
                 open: h.lock.is_none(),
             })
             .collect()
+    }
+}
+
+// ---- Eating (16 Dec 2026) ----------------------------------------------------------------------------------------------
+// Hold the right button on a food in the hand and it is shoved at the face four times, with crumbs; the last bite
+// finishes the meal. A right-click on a food in the Pack eats it at once. The rules, the table of foods and the pose
+// are `orvale_core::food`; the buffs reach the stats as `Source::Food`.
+use orvale_core::food::{self, BITES, EAT_SECONDS};
+use orvale_core::notice::Kind as NoticeKind;
+use terrane_core::moves::Beat;
+
+/// The meal being eaten.
+#[derive(Default)]
+pub(crate) struct Eating {
+    /// Seconds into the meal, while the button is held on a food.
+    t: Option<f32>,
+    /// How much of the eating pose shows, 0 to 1, eased so a start or a cancel does not pop.
+    blend: f32,
+    /// The pose's own clock: it keeps running while the pose eases out.
+    pose_t: f32,
+    /// Bites whose crumbs have flown.
+    bites: u32,
+    /// Seconds before the "too many foods" notice may show again.
+    nag: f32,
+}
+
+impl Eating {
+    /// The beat to show: the eating pose while there is one, else `rest` (the arm's own keyed move).
+    pub(crate) fn pose(&self, rest: Beat) -> Beat {
+        if self.blend > 0.001 {
+            food::eat_beat(self.pose_t, self.blend)
+        } else {
+            rest
+        }
+    }
+
+    /// True while a meal is under way.
+    pub(crate) fn busy(&self) -> bool {
+        self.t.is_some()
+    }
+}
+
+impl App {
+    /// The food key in the selected hotbar slot, if it holds one.
+    fn held_food(&self) -> Option<&'static str> {
+        match self
+            .profile
+            .hotbar
+            .selected_stack(&self.profile.inventory)?
+        {
+            Stack::Material { key, .. } if food::of(key).is_some() => Some(*key),
+            _ => None,
+        }
+    }
+
+    /// Right-click with a food in the hand: start eating it. True when the click was the food's (a meal starts, is
+    /// refused, or is already under way).
+    pub(super) fn eat_press(&mut self) -> bool {
+        let Some(key) = self.held_food() else {
+            return false;
+        };
+        if !self.mode.mode().can_interact() {
+            return false;
+        }
+        if self.character.eating.busy() {
+            return true;
+        }
+        if self.profile.meals.can_eat(key).is_err() {
+            if self.character.eating.nag <= 0.0 {
+                self.character.eating.nag = 2.0;
+                self.notify(
+                    NoticeKind::Announcement,
+                    "Three foods at once",
+                    Some("You can keep three different foods active. Eat one of those again to refresh it."),
+                );
+            }
+            return true;
+        }
+        let e = &mut self.character.eating;
+        e.t = Some(0.0);
+        e.pose_t = 0.0;
+        e.bites = 0;
+        self.character.attack.cancel();
+        true
+    }
+
+    /// The right button went up: the meal stops where it is and nothing is eaten.
+    pub(super) fn eat_cancel(&mut self) {
+        self.character.eating.t = None;
+    }
+
+    /// One frame of eating: the pose eases in or out, a bite throws crumbs, and the last bite finishes the meal.
+    pub(super) fn eat_frame(&mut self, dt: f32) {
+        let e = &mut self.character.eating;
+        e.nag = (e.nag - dt).max(0.0);
+        let want = if e.t.is_some() { 1.0 } else { 0.0 };
+        e.blend += (want - e.blend) * (1.0 - (-dt * 14.0).exp());
+        if e.blend < 0.002 && want == 0.0 {
+            e.blend = 0.0;
+        }
+        if e.blend > 0.0 {
+            e.pose_t += dt;
+        }
+        let Some(t) = e.t else {
+            return;
+        };
+        let busy = self.game.menu_open()
+            || self.chat.open
+            || self.hud.pack_open
+            || !self.input.grabbed
+            || !self.mode.mode().can_interact()
+            || self.vitals.dead;
+        let Some(key) = self.held_food().filter(|_| !busy) else {
+            self.character.eating.t = None;
+            return;
+        };
+        let t = t + dt;
+        self.character.eating.t = Some(t);
+        // A bite lands a little past the middle of each push.
+        let landed = ((t / EAT_SECONDS * BITES as f32) - 0.55).floor() as i64 + 1;
+        let landed = landed.clamp(0, BITES as i64) as u32;
+        while self.character.eating.bites < landed {
+            self.character.eating.bites += 1;
+            self.bite(key);
+        }
+        if t >= EAT_SECONDS {
+            self.character.eating.t = None;
+            let slot = self.profile.hotbar.selected();
+            self.finish_meal(slot);
+        }
+    }
+
+    /// One bite: crumbs at the mouth and a small sound.
+    fn bite(&mut self, key: &'static str) {
+        let (eye, dir) = self.aim();
+        let (eye, dir) = (Vec3::from_array(eye), Vec3::from_array(dir));
+        let at = eye + dir * 0.5 - Vec3::Y * 0.18;
+        let rgb = if key == "orvale:cherry" {
+            [0xB4, 0x2C, 0x4C]
+        } else {
+            [0xC4, 0x92, 0x5E]
+        };
+        orvale_core::character_fx::crumbs(&mut self.character.particles, at.to_array(), rgb);
+        self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
+    }
+
+    /// The Pack right-clicked a food slot (`Hud::eat_request`): eat it at once.
+    pub(super) fn eat_now(&mut self, slot: usize) {
+        let Some(Stack::Material { key, .. }) = self.profile.inventory.get(slot) else {
+            return;
+        };
+        let key: &'static str = key;
+        if food::of(key).is_none() {
+            return;
+        }
+        if self.profile.meals.can_eat(key).is_err() {
+            self.notify(
+                NoticeKind::Announcement,
+                "Three foods at once",
+                Some("You can keep three different foods active. Eat one of those again to refresh it."),
+            );
+            return;
+        }
+        self.finish_meal(slot);
+    }
+
+    /// The meal is done: one item is used up (not in Creative), the food's timer starts and a toast lists its buffs.
+    fn finish_meal(&mut self, slot: usize) {
+        let Some(Stack::Material { key, .. }) = self.profile.inventory.get(slot) else {
+            return;
+        };
+        let key: &'static str = key;
+        let Some(food) = food::of(key) else {
+            return;
+        };
+        if self.profile.meals.eat(key).is_err() {
+            return;
+        }
+        if self.mode.mode().stocks_blocks() {
+            self.profile.inventory.take_one(slot);
+        }
+        let name = orvale_core::gameplay::data::material(key).map_or(key, |m| m.name);
+        let now = self.wave_clock();
+        let chips = food
+            .buffs
+            .iter()
+            .take(4)
+            .map(|&(stat, value)| terrane_core::toast::Chip {
+                icon: orvale_core::stats::ICONS
+                    .iter()
+                    .find(|(s, _)| *s == stat)
+                    .map(|(_, code)| code.to_string())
+                    .unwrap_or_default(),
+                icon_rgb: orvale_core::stats::colour(stat),
+                text: orvale_core::stats::amount_text(stat, value),
+                text_rgb: orvale_core::chat_palette::Chat::Green.rgb(),
+            })
+            .collect();
+        let detail = format!("{name}: buffs for {}.", food::minutes_text(food.minutes));
+        self.toasts
+            .push_chips("ATE", name, NoticeKind::Equipped.tone(), true, chips, now);
+        self.chat
+            .log
+            .push(terrane_core::chat::Kind::System, &detail, now);
     }
 }
