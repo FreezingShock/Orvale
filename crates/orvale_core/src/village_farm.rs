@@ -120,14 +120,15 @@ pub fn yard(
     dx: i32,
     dy: i32,
     dz: i32,
-    bin: BlockId,
-    hay: BlockId,
+    [bin, hay, barrel]: [BlockId; 3],
 ) -> Option<BlockId> {
     if dx != side_x {
         return None;
     }
     match (dz - p.gate_z, dy) {
         (-3, 1) => Some(bin),
+        // The Growers' barrel, one row further from the gate, facing the field.
+        (-4, 1) => Some(barrel),
         (3, 1) | (4, 1) | (3, 2) => Some(hay),
         _ => None,
     }
