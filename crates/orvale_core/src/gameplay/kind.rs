@@ -50,6 +50,15 @@ pub fn material_kind(stack: &Stack) -> &'static str {
     }
 }
 
+/// Whether the stack is an ingredient of any recipe, so its tooltip carries a yellow MATERIAL label. Blocks, foods
+/// and resources all count; derived from the recipe tables (`recipe::is_ingredient`).
+pub fn is_ingredient(stack: &Stack) -> bool {
+    match stack {
+        Stack::Material { key, .. } => super::recipe::is_ingredient(crate::banner_designs::base_key(key)),
+        Stack::Gear(g) => super::recipe::is_ingredient(g.item),
+    }
+}
+
 /// The tool a break tool is, for its class of block.
 pub const fn break_kind(class: Tool) -> &'static str {
     match class {
@@ -106,6 +115,21 @@ mod tests {
     use super::*;
     use crate::gameplay::data;
     use crate::gameplay::item::Gear;
+
+    #[test]
+    fn ingredients_come_from_the_recipe_tables() {
+        let log = Stack::Material { key: "orvale:oak_log", count: 1 };
+        assert!(is_ingredient(&log));
+        let cooked = Stack::Material { key: "orvale:cooked_venison", count: 1 };
+        assert!(!is_ingredient(&cooked) || kind(&cooked) == "FOOD");
+        for r in super::super::recipe::list() {
+            for &(k, _) in r.ingredients {
+                if k != super::super::inventory::ANY_LOG {
+                    assert!(super::super::recipe::is_ingredient(k), "{k}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn gem_dust_is_a_rare_material_and_a_log_is_a_block() {

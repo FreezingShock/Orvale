@@ -1,0 +1,15 @@
+# 2026-12-16 MATERIAL tooltip label
+
+## Made
+- `recipe::is_ingredient(key)` (derived once from crafting recipes, SMELTS, ALLOYS, TOP_ALLOYS; ANY_LOG expands to every log) and `kind::is_ingredient(stack)`.
+- Header pills (`hud_tip.rs`): an ingredient gets a yellow (chat Yellow FF FF 55) MATERIAL pill after its kind pill; if its kind is already MATERIAL, that pill turns yellow instead. Width and set pill position follow.
+- Presets `hud_tip_material` (log) and `hud_tip_material_dust`.
+
+## Verified
+- `cargo test -p orvale_core kind` passes; release build of orvale_game; headless lavapipe captures in /mnt/project-files/material-tag/.
+
+## Not verified
+- Real GPU look; Mac. Anvil and enchanting have no recipe table, so they are not counted. Pill fill reads olive-yellow (pill darkens its base).
+
+## Next
+- Retune pill fill if Nate wants it brighter; add anvil/enchant inputs if tables appear.
