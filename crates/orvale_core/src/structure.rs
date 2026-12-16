@@ -31,8 +31,20 @@ pub const NAMES: &[&str] = &["character_select"];
 /// The one file that holds a structure's saved version, under the saves folder: its blocks and the block data
 /// beside them. It is what an admin sends back to be made the built-in structure, and what the game loads in its place.
 pub fn path(root: &Path, name: &str) -> PathBuf {
+    root.join("exports").join(format!("{name}.orv"))
+}
+
+/// Where the first version of the export lived (`.orvale-structure.txt`). Such a file is still read.
+pub fn legacy_path(root: &Path, name: &str) -> PathBuf {
     root.join("exports")
         .join(format!("{name}.orvale-structure.txt"))
+}
+
+/// The saved file to read: the `.orv` one, else an old `.orvale-structure.txt`, else none.
+pub fn find(root: &Path, name: &str) -> Option<PathBuf> {
+    [path(root, name), legacy_path(root, name)]
+        .into_iter()
+        .find(|f| f.is_file())
 }
 
 /// Turn the blocks of a box of chunks into the file text. `chunk_at` gives the chunk at a chunk position.
@@ -383,7 +395,10 @@ pub fn merge_extras(
     banners: &mut banner_designs::Designs,
     containers: &mut containers::Containers,
 ) {
-    let Ok(text) = std::fs::read_to_string(path(root, name)) else {
+    let Some(file) = find(root, name) else {
+        return;
+    };
+    let Ok(text) = std::fs::read_to_string(file) else {
         return;
     };
     let (found, bad) = read_extras(&text, anchor);

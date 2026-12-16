@@ -58,7 +58,7 @@ pub fn ring_spot(i: usize, n: usize) -> ([f32; 3], f32) {
 /// `root`, see `structure.rs`) is served instead of the one built in code; a file that cannot be read is said so on
 /// stderr and the built-in hall is used.
 pub fn lazy_zone(root: Option<&Path>) -> Arc<LazyZone> {
-    let file = root.map(|r| structure::path(r, NAME));
+    let file = root.and_then(|r| structure::find(r, NAME));
     Arc::new(LazyZone::new(MIN, DIMS, move || {
         if let Some(f) = file.as_ref().filter(|f| f.is_file()) {
             match std::fs::read_to_string(f)
@@ -80,9 +80,19 @@ pub fn lazy_zone(root: Option<&Path>) -> Arc<LazyZone> {
                 ),
             }
         }
-        default_zone()
+        match structure::decode(BUILT_IN, MIN, DIMS, ORIGIN) {
+            Ok(l) => l.zone,
+            Err(e) => {
+                eprintln!("character hall: the hall file in the repo is unreadable ({e}), using the code-built one");
+                default_zone()
+            }
+        }
     }))
 }
+
+/// The hall as Nate built it with `/admin structure character_select export` (16 Dec), kept in the repo. A file in
+/// the saves folder still wins, so an export can be tried before it is committed.
+const BUILT_IN: &str = include_str!("../assets/character_select.orv");
 
 /// The structure name `/admin structure` uses for the hall.
 pub const NAME: &str = "character_select";
@@ -823,6 +833,30 @@ mod tests {
             0
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_hall_file_in_the_repo_loads_whole() {
+        let l = structure::decode(BUILT_IN, MIN, DIMS, ORIGIN).expect("decodes");
+        assert!(l.blocks > 10_000, "only {} blocks", l.blocks);
+        assert!(l.unknown.is_empty(), "unknown names {:?}", l.unknown);
+    }
+
+    #[test]
+    fn an_old_txt_export_is_still_found_and_orv_wins() {
+        let dir = std::env::temp_dir().join(format!("hall_legacy_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("exports")).unwrap();
+        assert!(structure::find(&dir, NAME).is_none());
+        std::fs::write(structure::legacy_path(&dir, NAME), "x").unwrap();
+        assert_eq!(
+            structure::find(&dir, NAME),
+            Some(structure::legacy_path(&dir, NAME))
+        );
+        std::fs::write(structure::path(&dir, NAME), "x").unwrap();
+        assert_eq!(
+            structure::find(&dir, NAME),
+            Some(structure::path(&dir, NAME))
+        );
     }
 }
 

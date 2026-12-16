@@ -1,0 +1,56 @@
+%YAML 1.2
+---
+# Sublime Text syntax for Orvale structure files (.orv), the export of `/admin structure <name> export`.
+# Install: copy this file to Sublime's Packages/User folder (Preferences > Browse Packages...) and restart.
+name: Orvale Structure
+file_extensions: [orv]
+scope: source.orv
+
+contexts:
+  main:
+    - match: '^(orvale-structure)\s+(\d+)\s*$'
+      captures:
+        1: keyword.control.orv
+        2: constant.numeric.orv
+    - match: '^(name)\s+(\S+)'
+      captures:
+        1: keyword.other.orv
+        2: entity.name.orv
+    - match: '^(origin|anchor|size)\b'
+      scope: keyword.other.orv
+      push: numbers
+    - match: '^(p)\s+(\d+)\s+(\S+)'
+      captures:
+        1: keyword.other.palette.orv
+        2: constant.numeric.orv
+        3: string.unquoted.block-name.orv
+    - match: '^(row)\s+(-?\d+)\s+(-?\d+)'
+      captures:
+        1: keyword.other.row.orv
+        2: constant.numeric.orv
+        3: constant.numeric.orv
+      push: run
+    - match: '^(section)\s+(signs|banners|containers)\b'
+      captures:
+        1: keyword.control.section.orv
+        2: entity.name.section.orv
+    - match: '^ORVALE-[A-Z]+\s+\d+'
+      scope: markup.heading.orv
+    - match: '^end\b'
+      scope: keyword.control.section.orv
+
+  numbers:
+    - match: '-?\d+'
+      scope: constant.numeric.orv
+    - match: '$'
+      pop: true
+
+  run:
+    # A run is `palette-index*count`, e.g. 0*55 1*128.
+    - match: '(\d+)(\*)(\d+)'
+      captures:
+        1: variable.other.palette-index.orv
+        2: keyword.operator.orv
+        3: constant.numeric.count.orv
+    - match: '$'
+      pop: true
