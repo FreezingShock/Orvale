@@ -4161,10 +4161,17 @@ impl App {
                 SITE_RANGE,
             ),
             expect_homes: true,
-            crops: orvale_core::villagers::sites::crops_near(
-                [plaza[0], self.player.body.feet[1], plaza[1]],
-                SITE_RANGE + 12.0,
-            ),
+            crops: {
+                // Capture aid (TERRANE_GROWER_RIPE=1): every crop counts as ripe, so a run shows the harvest at once.
+                let all_ripe = std::env::var("TERRANE_GROWER_RIPE").as_deref() == Ok("1");
+                orvale_core::villagers::sites::crops_near(
+                    [plaza[0], self.player.body.feet[1], plaza[1]],
+                    SITE_RANGE + 12.0,
+                )
+                .into_iter()
+                .map(|(c, ripe)| (c, ripe || all_ripe))
+                .collect()
+            },
             gaps: orvale_core::villagers::sites::gaps_near(
                 [plaza[0], self.player.body.feet[1], plaza[1]],
                 SITE_RANGE + 12.0,
@@ -4396,7 +4403,7 @@ impl App {
         if let Some((i, all)) = self.hud.trade_request.take() {
             let mut done = 0u32;
             let last = loop {
-                let r = self.villagers.trade(id, i, &mut self.profile.inventory);
+                let r = self.trade_once(id, i);
                 if r.is_err() {
                     break r;
                 }
@@ -4426,6 +4433,66 @@ impl App {
         }
         self.hud.trade = self.villagers.trade_view(id, &self.profile.inventory);
         self.villagers.hold_talk(id);
+    }
+
+    /// One trade of offer `i` with villager `id`. A Grower's crops and seeds move through its barrel: it sells only what
+    /// the barrel holds, and what the player sells it goes in.
+    fn trade_once(
+        &mut self,
+        id: u32,
+        i: usize,
+    ) -> Result<(), orvale_core::villagers::trade::Refused> {
+        use orvale_core::containers::{Container, Kind};
+        use orvale_core::villagers::trade::{self, Refused};
+        let job = self.villagers.job_of(id);
+        let offer = job.and_then(|j| trade::offers(j).get(i).copied());
+        let (Some(job), Some(o)) = (job, offer) else {
+            return self.villagers.trade(id, i, &mut self.profile.inventory);
+        };
+        let (sells, takes) = (
+            trade::barrel_backed(job, o.get.0),
+            trade::barrel_backed(job, o.give.0),
+        );
+        let barrel = if sells || takes {
+            let plaza = orvale_core::village::plaza_centre(&self.terrain.plan);
+            let near = orvale_core::villagers::sites::barrels_near(
+                [plaza[0], self.player.body.feet[1], plaza[1]],
+                SITE_RANGE + 12.0,
+            );
+            self.villagers.grower_barrel(id, &near)
+        } else {
+            None
+        };
+        if sells {
+            let held = barrel
+                .and_then(|b| self.hud.containers.get(&b))
+                .map_or(0, |c| barrel_count(c, o.get.0));
+            if held < o.get.1 {
+                return Err(Refused::BarrelEmpty);
+            }
+        }
+        self.villagers.trade(id, i, &mut self.profile.inventory)?;
+        if let Some(b) = barrel {
+            if sells {
+                if let Some(c) = self.hud.containers.get_mut(&b) {
+                    barrel_take(c, o.get.0, o.get.1);
+                }
+            }
+            if takes {
+                if let Some(key) = orvale_core::crops::Crop::ALL
+                    .iter()
+                    .flat_map(|c| [c.item(), c.seeds()])
+                    .find(|k| *k == o.give.0)
+                {
+                    self.hud
+                        .containers
+                        .entry(b)
+                        .or_insert_with(|| Container::new(Kind::Barrel))
+                        .shift_in(key, o.give.1);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// For scripts: stand `dist` blocks from the nearest villager of trade `role` ("any" for all), looking at its chest; "job" picks any villager with a trade.
@@ -4515,4 +4582,36 @@ impl App {
             })
             .collect()
     }
+}
+
+/// How many of `key` a container holds.
+pub(super) fn barrel_count(c: &orvale_core::containers::Container, key: &str) -> u32 {
+    use orvale_core::gameplay::inventory::Stack;
+    c.slots
+        .iter()
+        .flatten()
+        .map(|s| match s {
+            Stack::Material { key: k, count } if *k == key => *count,
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Takes up to `n` of `key` out of a container; returns how many came out.
+pub(super) fn barrel_take(c: &mut orvale_core::containers::Container, key: &str, n: u32) -> u32 {
+    use orvale_core::gameplay::inventory::Stack;
+    let mut want = n;
+    for slot in c.slots.iter_mut() {
+        if let Some(Stack::Material { key: k, count }) = slot {
+            if *k == key && want > 0 {
+                let t = (*count).min(want);
+                *count -= t;
+                want -= t;
+                if *count == 0 {
+                    *slot = None;
+                }
+            }
+        }
+    }
+    n - want
 }

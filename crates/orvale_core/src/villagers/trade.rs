@@ -51,6 +51,10 @@ pub fn offers(job: Job) -> &'static [Offer] {
             const O: &[Offer] = &[
                 buy("orvale:wheat", 16, 1),
                 buy("orvale:barley", 16, 1),
+                // Wheat, barley and seeds come out of the Grower's barrel (`barrel_backed`).
+                sell(2, "orvale:wheat", 4),
+                sell(2, "orvale:barley", 4),
+                sell(1, "orvale:wheat_seeds", 6),
                 sell(1, "orvale:bone_meal", 6),
                 sell(2, "orvale:cherry", 4),
                 deep(sell(3, "orvale:fertilizer", 8)),
@@ -198,6 +202,14 @@ pub fn offers(job: Job) -> &'static [Offer] {
     }
 }
 
+/// Whether `item`, bought from or sold to a Grower, moves in and out of the Grower's barrel: its crops and seeds.
+pub fn barrel_backed(job: Job, item: &str) -> bool {
+    job == Job::Grower
+        && crate::crops::Crop::ALL
+            .iter()
+            .any(|c| c.item() == item || c.seeds() == item)
+}
+
 /// How one offer stands for one villager and one player, for the menu.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
@@ -218,6 +230,8 @@ pub enum Refused {
     SoldOut,
     CannotPay,
     BagFull,
+    /// The Grower's barrel has none of what the offer sells.
+    BarrelEmpty,
 }
 
 impl Refused {
@@ -229,6 +243,7 @@ impl Refused {
             Refused::SoldOut => "Sold out until they work again.",
             Refused::CannotPay => "You can't pay that.",
             Refused::BagFull => "No room in your bag.",
+            Refused::BarrelEmpty => "Their barrel is empty.",
         }
     }
 }

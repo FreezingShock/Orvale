@@ -308,6 +308,19 @@ impl App {
                     format!("expect count_min {item} {n} (got {got})"),
                 )
             }
+            Check::BarrelMin { item, n } => {
+                let got: u32 = self
+                    .hud
+                    .containers
+                    .values()
+                    .filter(|c| c.kind == orvale_core::containers::Kind::Barrel)
+                    .map(|c| super::frame::barrel_count(c, item))
+                    .sum();
+                (
+                    got >= *n,
+                    format!("expect barrel_min {item} {n} (got {got})"),
+                )
+            }
             Check::Kills { creature, min } => {
                 let got = self.profile.creature_kills(creature);
                 (
