@@ -30,21 +30,24 @@ const fn mat(name: &'static str, glyph: &'static str, accent: Rgb) -> Theme {
     }
 }
 
-/// The release names: materials from the game, each with the glyph that reads as it and a palette colour. A minor
-/// version picks one by a fixed scramble (`theme_for`), so a version always keeps its name and neighbours differ.
-const THEMES: [Theme; 12] = [
-    mat("Ember", "E012", theme::EMBER_SOFT),
+/// The release names: game materials, one for each readable colour of the 16-colour chat palette (the Codex's
+/// palette), each with the glyph that reads as it. Black, Dark Blue and Dark Gray are left out: they vanish on the
+/// dark panel. A minor version picks one by a fixed scramble (`theme_for`), so a version always keeps its name and
+/// neighbouring versions differ.
+const THEMES: [Theme; 13] = [
+    mat("Kelp", "E052", Chat::DarkAqua.rgb()),
+    mat("Timber", "E054", Chat::DarkGreen.rgb()),
+    mat("Forge", "E043", Chat::DarkRed.rgb()),
+    mat("Dusk", "E031", Chat::DarkPurple.rgb()),
+    mat("Sunbrass", "E005", Chat::Gold.rgb()),
+    mat("Steel", "E050", Chat::Gray.rgb()),
+    mat("Azure", "E01D", Chat::Blue.rgb()),
+    mat("Verdant", "E051", Chat::Green.rgb()),
     mat("Rime", "E006", Chat::Aqua.rgb()),
-    mat("Timber", "E02E", theme::EMBER_PRESSED),
-    mat("Anvil", "E047", theme::STONE_LIGHT),
-    mat("Flint", "E053", Chat::Blue.rgb()),
-    mat("Prism", "E00F", Chat::LightPurple.rgb()),
-    mat("Pearl", "E01C", theme::CREAM),
-    mat("Bloom", "E02B", theme::ROSE),
-    mat("Moss", "E054", Chat::Green.rgb()),
-    mat("Steel", "E008", Chat::Gray.rgb()),
-    mat("Lantern", "E029", theme::GLOW),
-    mat("Tide", "E052", Chat::DarkAqua.rgb()),
+    mat("Ember", "E012", Chat::Red.rgb()),
+    mat("Amethyst", "E01C", Chat::LightPurple.rgb()),
+    mat("Citrine", "E029", Chat::Yellow.rgb()),
+    mat("Pearl", "E030", Chat::White.rgb()),
 ];
 
 /// The look of the Unreleased group: pale gold with an hourglass, so new work reads as not yet tagged.
@@ -85,7 +88,7 @@ pub fn minor_of(version: &str) -> Option<(u32, u32)> {
 
 /// The theme for a minor version. Neighbouring milestones get neighbouring entries in `THEMES`.
 pub fn theme_for(minor: (u32, u32)) -> Theme {
-    let index = (minor.0 as usize * 7 + minor.1 as usize * 5 + 2) % THEMES.len();
+    let index = (minor.0 as usize * 7 + minor.1 as usize * 5) % THEMES.len();
     THEMES[index]
 }
 
@@ -225,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn every_theme_glyph_exists_and_v0_28_is_lantern() {
+    fn every_theme_glyph_exists_and_neighbours_differ() {
         for t in THEMES.iter().chain([&UNRELEASED]) {
             assert!(
                 crate::glyph_set::GLYPHS.iter().any(|g| g.0 == t.glyph),
@@ -233,7 +236,9 @@ mod tests {
                 t.name
             );
         }
-        assert_eq!(theme_for((0, 28)).name, "Lantern");
+        for m in 0..40 {
+            assert_ne!(theme_for((0, m)), theme_for((0, m + 1)));
+        }
     }
 
     #[test]
