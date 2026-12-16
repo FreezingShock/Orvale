@@ -27,6 +27,9 @@ pub(crate) struct Input {
     pub(crate) door_held: bool,
     /// A modifier pressed alone on the Controls tab, waiting to see whether a key follows it.
     pub(crate) pending_mod: Option<KeyCode>,
+    /// The Pack or Hearthbook key whose press was kept from egui, and when: its auto-repeat and any text an input
+    /// method commits for it are kept from egui too, so the letter that opens a window never lands in its search box.
+    pub(crate) hidden_press: Option<(KeyCode, std::time::Instant)>,
     pub(crate) map: Map,
 }
 
@@ -147,6 +150,31 @@ impl App {
         self.map.full.open = false;
         self.map.hide(1);
         self.grab(true);
+    }
+
+    /// Whether egui must not see this key event: the press that opens or turns the Pack (see `pack_key_press`), the
+    /// repeats while that key is held, and nothing else. A release clears the hold.
+    pub(super) fn hide_key_from_egui(&mut self, event: &KeyEvent) -> bool {
+        let PhysicalKey::Code(code) = event.physical_key else {
+            return false;
+        };
+        if event.state == ElementState::Released {
+            if self.input.hidden_press.map(|h| h.0) == Some(code) {
+                self.input.hidden_press = None;
+            }
+            return false;
+        }
+        if self.pack_key_press(event) {
+            self.input.hidden_press = Some((code, std::time::Instant::now()));
+            return true;
+        }
+        event.repeat
+            && matches!(self.input.hidden_press, Some((c, at)) if c == code && at.elapsed().as_secs_f32() < 10.0)
+    }
+
+    /// Text an input method commits just after a hidden Pack key press belongs to that press: kept from egui too.
+    pub(super) fn hide_ime_from_egui(&self) -> bool {
+        matches!(self.input.hidden_press, Some((_, at)) if at.elapsed().as_secs_f32() < 0.6)
     }
 
     /// A key went down (`pressed`) or up. `repeat` is the OS auto-repeat of a held key.

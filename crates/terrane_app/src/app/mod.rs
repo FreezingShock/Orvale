@@ -1293,7 +1293,8 @@ impl ApplicationHandler for App {
         // egui sees every event first. While the pause menu is open it takes the pointer and keys. The press that
         // opens the Pack by its key is kept from egui, so its letter is not typed into the creative search (10 Dec).
         let hide_from_egui = match &event {
-            WindowEvent::KeyboardInput { event: key, .. } => self.pack_key_press(key),
+            WindowEvent::KeyboardInput { event: key, .. } => self.hide_key_from_egui(key),
+            WindowEvent::Ime(winit::event::Ime::Commit(_)) => self.hide_ime_from_egui(),
             _ => false,
         };
         if let Some(gpu) = self.gpu.as_mut().filter(|_| !hide_from_egui) {
