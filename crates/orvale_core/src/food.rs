@@ -35,6 +35,16 @@ pub const FOODS: &[Food] = &[
         ],
     },
     Food {
+        key: "orvale:wheat_bread",
+        minutes: 15,
+        buffs: &[(Stat::Health, 20.0), (Stat::Regeneration, 1.0), (Stat::FarmingFortune, 10.0)],
+    },
+    Food {
+        key: "orvale:barley_bread",
+        minutes: 20,
+        buffs: &[(Stat::Health, 25.0), (Stat::Defense, 5.0), (Stat::FarmingFortune, 15.0), (Stat::WisdomFarming, 5.0)],
+    },
+    Food {
         key: "orvale:cooked_rabbit",
         minutes: 10,
         buffs: &[
@@ -311,7 +321,7 @@ mod tests {
         let mut m = Meals::default();
         m.eat("orvale:cooked_cod").unwrap();
         m.tick(100.0);
-        assert!(m.active()[0].left < FOODS[11].seconds());
+        assert!(m.active()[0].left < of("orvale:cooked_cod").unwrap().seconds());
         m.eat("orvale:cooked_cod").unwrap();
         assert_eq!(m.active().len(), 1);
         assert_eq!(m.active()[0].left, 20.0 * 60.0);

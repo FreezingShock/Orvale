@@ -2420,7 +2420,10 @@ mod tests {
         assert_eq!(DEFS[DEFS.len() - gates - 1].name, "map_table_e");
         assert_eq!(DEFS[DEFS.len() - gates - j - 1].name, "cutting_board_e");
         let c = crate::cooking::FACING_NAMES.len() + j;
-        assert_eq!(DEFS[DEFS.len() - gates - c - 1].name, crate::ladder::LADDER[3].0);
+        assert_eq!(
+            DEFS[DEFS.len() - gates - c - 1].name,
+            crate::ladder::LADDER[3].0
+        );
         assert_eq!(
             DEFS[DEFS.len() - gates - c - crate::ladder::LADDER.len() - 1].name,
             crate::barrel::BARREL[7].0

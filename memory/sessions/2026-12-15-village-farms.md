@@ -23,3 +23,9 @@
 
 ## Round 3 (gates)
 - Each crop plot's entrance is now a closed fence gate in the village wood, set along the fence line (`village_farm::gate_cell`). Fence posts stand either side. Verified: orvale_core tests pass. Not seen running; gate wood index assumed equal to the fence wood index.
+
+## Round 4 (scarecrows)
+- One scarecrow per crop plot on the middle of its path row: fence post two high, fence arms at the top, hay bale head. Orvale tests pass. Not seen running. Still open: compost bins, Growers harvesting and replanting (needs a capture), hay stacks by the barns.
+
+## Round 5 (yard)
+- Outside each crop plot's gate side, 3 blocks off the ring: a compost bin (Grower job block) three rows north of the gate row and a three-bale hay stack three rows south (`village_farm::yard`). Tests pass; not seen running. The Grower thread owns what Growers do there; barrels it adds should avoid these cells.

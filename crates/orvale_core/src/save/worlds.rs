@@ -67,6 +67,8 @@ pub struct World {
     pub created: u64,
     /// Unix seconds of the last Play; 0 if never.
     pub played: u64,
+    /// Seconds spent playing this world (menus and pauses not counted).
+    pub playtime: u64,
     /// The folder name inside the saves folder.
     pub folder: String,
 }
@@ -95,20 +97,21 @@ pub fn clean_name(raw: &str) -> String {
 
 fn encode(w: &World) -> String {
     format!(
-        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
         w.id,
         w.seed,
         w.size.key(),
         w.favorite as u8,
         w.created,
         w.played,
+        w.playtime,
         w.folder,
         w.name
     )
 }
 
 fn decode(line: &str) -> Option<World> {
-    let mut f = line.splitn(8, '\t');
+    let mut f = line.splitn(9, '\t');
     Some(World {
         id: f.next()?.parse().ok()?,
         seed: f.next()?.parse().ok()?,
@@ -116,6 +119,7 @@ fn decode(line: &str) -> Option<World> {
         favorite: f.next()? == "1",
         created: f.next()?.parse().ok()?,
         played: f.next()?.parse().ok()?,
+        playtime: f.next()?.parse().ok()?,
         folder: f.next()?.to_owned(),
         name: clean_name(f.next()?),
     })
@@ -155,6 +159,7 @@ pub fn load(root: &Path) -> Vec<World> {
                 favorite: false,
                 created: t,
                 played: t,
+                playtime: 0,
                 folder,
             });
         }
@@ -187,6 +192,7 @@ pub fn create(root: &Path, name: &str, seed: u64, size: Size) -> io::Result<Worl
         favorite: false,
         created: now(),
         played: 0,
+        playtime: 0,
         folder: format!("world_{id}"),
     };
     list.push(w.clone());
@@ -212,6 +218,16 @@ pub fn touch(root: &Path, id: u64) -> io::Result<()> {
     let mut list = load(root);
     if let Some(w) = list.iter_mut().find(|w| w.id == id) {
         w.played = now();
+        save(root, &list)?;
+    }
+    Ok(())
+}
+
+/// Adds `secs` of play to world `id`.
+pub fn add_playtime(root: &Path, id: u64, secs: u64) -> io::Result<()> {
+    let mut list = load(root);
+    if let Some(w) = list.iter_mut().find(|w| w.id == id) {
+        w.playtime += secs;
         save(root, &list)?;
     }
     Ok(())
@@ -275,6 +291,16 @@ mod tests {
         assert_eq!(l.len(), 1);
         assert_eq!((l[0].seed, l[0].folder.as_str()), (7, "seed_7"));
         assert_eq!(l[0].name, "World 7");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn playtime_adds_up_and_persists() {
+        let d = scratch("time");
+        let a = create(&d, "A", 1, Size::Small).unwrap();
+        add_playtime(&d, a.id, 90).unwrap();
+        add_playtime(&d, a.id, 30).unwrap();
+        assert_eq!(load(&d)[0].playtime, 120);
         let _ = fs::remove_dir_all(&d);
     }
 

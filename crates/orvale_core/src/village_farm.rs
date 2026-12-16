@@ -90,6 +90,49 @@ pub fn cell(p: &Plot, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     }
 }
 
+/// A scarecrow in the middle of each plot's path row: a fence post two high, fence arms out to each side at the
+/// top, a hay bale for the head. The fence joins its own arms, so it reads as a cross.
+pub fn scarecrow(
+    p: &Plot,
+    dx: i32,
+    dy: i32,
+    dz: i32,
+    fence: BlockId,
+    head: BlockId,
+) -> Option<BlockId> {
+    let cx = (p.x0 + p.x1) / 2;
+    if dz != p.gate_z || (dx - cx).abs() > 1 {
+        return None;
+    }
+    match (dx == cx, dy) {
+        (true, 1) | (_, 2) => Some(fence),
+        (true, 3) => Some(head),
+        _ => None,
+    }
+}
+
+/// A compost bin and a small hay stack just outside a plot's gate side, off the road: the bin three rows north of
+/// the gate row, a stack of three bales (two below, one on top) three rows south. `side_x` is the column outside the
+/// ring on the gate's side.
+pub fn yard(
+    p: &Plot,
+    side_x: i32,
+    dx: i32,
+    dy: i32,
+    dz: i32,
+    bin: BlockId,
+    hay: BlockId,
+) -> Option<BlockId> {
+    if dx != side_x {
+        return None;
+    }
+    match (dz - p.gate_z, dy) {
+        (-3, 1) => Some(bin),
+        (3, 1) | (4, 1) | (3, 2) => Some(hay),
+        _ => None,
+    }
+}
+
 /// The blocks a plot's ring is built from: the village wood's fence, its log for the corner posts, and the lantern
 /// on each post.
 #[derive(Clone, Copy)]

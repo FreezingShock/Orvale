@@ -12,6 +12,32 @@ static CELLS: Mutex<Option<HashMap<[i32; 3], Job>>> = Mutex::new(None);
 /// Bed heads: the cell of the pillow end and the step (x, z) from the foot to the head.
 static BEDS: Mutex<Option<HashMap<[i32; 3], [i32; 2]>>> = Mutex::new(None);
 static COUNT: AtomicUsize = AtomicUsize::new(0);
+/// Crop blocks (cell and whether ripe) and barrels, for the Growers (`crops_near`, `barrels_near`).
+static CROPS: Mutex<Option<HashMap<[i32; 3], bool>>> = Mutex::new(None);
+static BARRELS: Mutex<Option<std::collections::HashSet<[i32; 3]>>> = Mutex::new(None);
+static FIELD_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether `block` is a crop (any stage) or a barrel: what the Growers read.
+fn is_field_block(block: BlockId) -> bool {
+    crate::farming::crop_stage(block).is_some() || crate::barrel::is_barrel(block)
+}
+
+fn note_field(block: BlockId, cell: [i32; 3]) {
+    if let Some(stage) = crate::farming::crop_stage(block) {
+        CROPS
+            .lock()
+            .unwrap()
+            .get_or_insert_with(HashMap::new)
+            .insert(cell, stage >= crate::crops::RIPE);
+    } else if crate::barrel::is_barrel(block) {
+        BARRELS
+            .lock()
+            .unwrap()
+            .get_or_insert_with(Default::default)
+            .insert(cell);
+    }
+    FIELD_COUNT.fetch_add(1, Ordering::Relaxed);
+}
 
 /// Notes `cell` when `block` is a workstation or a bed's head; forgets it when another block stands there now.
 pub fn note(block: BlockId, cell: [i32; 3]) {
@@ -89,6 +115,17 @@ pub fn forget_box(lo: [i32; 3], size: i32) {
     if let Some(beds) = BEDS.lock().unwrap().as_mut() {
         beds.retain(|c, _| (0..3).any(|i| c[i] < lo[i] || c[i] >= lo[i] + size));
     }
+    let outside = |c: &[i32; 3]| (0..3).any(|i| c[i] < lo[i] || c[i] >= lo[i] + size);
+    let mut left = 0;
+    if let Some(m) = CROPS.lock().unwrap().as_mut() {
+        m.retain(|c, _| outside(c));
+        left += m.len();
+    }
+    if let Some(m) = BARRELS.lock().unwrap().as_mut() {
+        m.retain(outside);
+        left += m.len();
+    }
+    FIELD_COUNT.store(left, Ordering::Relaxed);
 }
 
 /// Notes the job blocks of a freshly built chunk whose lowest corner is `lo`. A chunk with no job block in its palette
@@ -97,8 +134,14 @@ pub fn note_chunk(lo: [i32; 3], chunk: &terrane_core::chunk::Chunk) {
     use terrane_core::chunk::idx;
     use terrane_core::CS;
     let cs = CS as i32;
-    if !chunk.palette.iter().any(|&b| is_station(b)) {
-        if any() {
+    let interesting: Vec<BlockId> = chunk
+        .palette
+        .iter()
+        .copied()
+        .filter(|&b| is_station(b) || is_field_block(b))
+        .collect();
+    if interesting.is_empty() {
+        if any() || FIELD_COUNT.load(Ordering::Relaxed) > 0 {
             forget_box(lo, cs);
         }
         return;
@@ -108,8 +151,14 @@ pub fn note_chunk(lo: [i32; 3], chunk: &terrane_core::chunk::Chunk) {
         for lz in 0..CS {
             for lx in 0..CS {
                 let b = chunk.get(idx(lx, ly, lz));
+                if !interesting.contains(&b) {
+                    continue;
+                }
+                let cell = [lo[0] + lx as i32, lo[1] + ly as i32, lo[2] + lz as i32];
                 if is_station(b) {
-                    note(b, [lo[0] + lx as i32, lo[1] + ly as i32, lo[2] + lz as i32]);
+                    note(b, cell);
+                } else {
+                    note_field(b, cell);
                 }
             }
         }
@@ -118,6 +167,14 @@ pub fn note_chunk(lo: [i32; 3], chunk: &terrane_core::chunk::Chunk) {
 
 /// Forgets `cell` (its block broke).
 pub fn forget(cell: [i32; 3]) {
+    if FIELD_COUNT.load(Ordering::Relaxed) > 0 {
+        if let Some(m) = CROPS.lock().unwrap().as_mut() {
+            m.remove(&cell);
+        }
+        if let Some(m) = BARRELS.lock().unwrap().as_mut() {
+            m.remove(&cell);
+        }
+    }
     if let Some(beds) = BEDS.lock().unwrap().as_mut() {
         beds.remove(&cell);
     }
@@ -133,6 +190,9 @@ pub fn clear() {
     let mut g = CELLS.lock().unwrap();
     *g = None;
     *BEDS.lock().unwrap() = None;
+    *CROPS.lock().unwrap() = None;
+    *BARRELS.lock().unwrap() = None;
+    FIELD_COUNT.store(0, Ordering::Relaxed);
     COUNT.store(0, Ordering::Relaxed);
 }
 
@@ -152,6 +212,43 @@ pub fn near(at: [f32; 3], radius: f32) -> Vec<([i32; 3], Job)> {
         })
         .map(|(c, j)| (*c, *j))
         .collect()
+}
+
+/// The crop blocks within `radius` blocks (horizontally) of `at`, each with whether it is ripe.
+pub fn crops_near(at: [f32; 3], radius: f32) -> Vec<([i32; 3], bool)> {
+    if FIELD_COUNT.load(Ordering::Relaxed) == 0 {
+        return Vec::new();
+    }
+    let g = CROPS.lock().unwrap();
+    g.as_ref()
+        .map(|m| {
+            m.iter()
+                .filter(|(c, _)| within(c, at, radius))
+                .map(|(c, r)| (*c, *r))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The barrels within `radius` blocks (horizontally) of `at`.
+pub fn barrels_near(at: [f32; 3], radius: f32) -> Vec<[i32; 3]> {
+    if FIELD_COUNT.load(Ordering::Relaxed) == 0 {
+        return Vec::new();
+    }
+    let g = BARRELS.lock().unwrap();
+    g.as_ref()
+        .map(|m| {
+            m.iter()
+                .filter(|c| within(c, at, radius))
+                .copied()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn within(c: &[i32; 3], at: [f32; 3], radius: f32) -> bool {
+    let (dx, dz) = (c[0] as f32 + 0.5 - at[0], c[2] as f32 + 0.5 - at[2]);
+    dx * dx + dz * dz <= radius * radius
 }
 
 #[cfg(test)]

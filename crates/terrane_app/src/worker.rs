@@ -133,7 +133,10 @@ pub(crate) enum Cmd {
     /// would: the swing, its sound and the held mesh are the same.
     SwingDoor([i32; 3]),
     /// A figure tending a field: the crop above tilled cell `cell` is cut and resown at its first stage if it is ripe.
-    Reap([i32; 3]),
+    Reap {
+        id: u32,
+        cell: [i32; 3],
+    },
     /// Snow weather near the player: lay a burst of snow layers (or, in a warm spell, thaw some) in one loaded chunk
     /// within a few chunks of `eye`. `snow` is how hard it snows (0 to 1), `cold` whether the season is cold enough
     /// for snow to lie, and `local` what each biome allows to fall (the game's table). `seed` varies the dice.
@@ -183,6 +186,8 @@ pub(crate) enum Cmd {
 pub(crate) const MESH_BACKLOG: usize = 256;
 
 pub(crate) enum Msg {
+    /// A Grower villager (id) cut this ripe crop block at the cell: the app rolls its loot for the villager's hands.
+    Reaped(u32, BlockId, [i32; 3]),
     /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
     Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
     Drop(ChunkPos),
@@ -1071,18 +1076,21 @@ fn worker(
                         let _ = tx.send(Msg::Used(kind, cell, slot));
                     }
                 }
-                Cmd::Reap(cell) => {
+                Cmd::Reap { id, cell } => {
                     let [x, y, z] = cell;
                     let at = [x, y + 1, z];
-                    let id = world.get_block(at[0], at[1], at[2]);
-                    let ripe = orvale_core::farming::crop_of(id)
+                    let block_here = world.get_block(at[0], at[1], at[2]);
+                    let id_cut = block_here;
+                    let ripe = orvale_core::farming::crop_of(block_here)
                         .is_some_and(|(_, stage)| stage >= orvale_core::crops::RIPE);
                     if let Some(seedling) =
-                        orvale_core::farming::crop_at_stage(id, 0).filter(|_| ripe)
+                        orvale_core::farming::crop_at_stage(block_here, 0).filter(|_| ripe)
                     {
                         world.set_block(at[0], at[1], at[2], seedling);
                         remesh(&mut sent, at);
                         dirty = true;
+                        // The cut crop goes back so the app can roll its normal loot for the villager.
+                        let _ = tx.send(Msg::Reaped(id, id_cut, at));
                     }
                 }
                 Cmd::SwingDoor(cell) => {

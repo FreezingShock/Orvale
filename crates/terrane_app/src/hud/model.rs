@@ -108,6 +108,16 @@ pub fn icon_pixels(stack: &Stack) -> Vec<u8> {
             };
         }
     }
+    // Flour sacks and loaves lie on a surface, so they read best from nearly above (Nate, 16 Dec).
+    if matches!(
+        key(stack).as_str(),
+        "m:orvale:wheat_flour"
+            | "m:orvale:barley_flour"
+            | "m:orvale:wheat_bread"
+            | "m:orvale:barley_bread"
+    ) {
+        v.pitch = 1.0;
+    }
     icon_bake::bake(&boxes(&look), ICON_PX, v, Some(theme::NIGHT))
 }
 
@@ -1517,6 +1527,10 @@ mod tests {
             "orvale:wheat_seeds",
             "orvale:barley",
             "orvale:barley_seeds",
+            "orvale:wheat_flour",
+            "orvale:barley_flour",
+            "orvale:wheat_bread",
+            "orvale:barley_bread",
         ] {
             forged.push(mat(k));
         }

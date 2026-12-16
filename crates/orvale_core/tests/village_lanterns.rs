@@ -152,7 +152,11 @@ fn a_lamppost_is_a_fence_post_an_arm_and_a_hanging_lantern() {
             "post at {dy}"
         );
     }
-    assert_ne!(village::state_block(-4, 1, -10, SEED), None, "the stone footing");
+    assert_ne!(
+        village::state_block(-4, 1, -10, SEED),
+        None,
+        "the stone footing"
+    );
     assert_ne!(village::state_block(-4, 6, -10, SEED), None, "the slab cap");
     assert_eq!(village::state_block(-4, 5, -9, SEED), fence, "the arm");
     assert_eq!(

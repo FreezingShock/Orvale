@@ -11,6 +11,10 @@
 - `Menu::close` clears the stale glass panels, so the character select no longer sits on a ghost of the closed page.
 - Nate chose "size is a label": terrain stays endless; size is saved and shown only.
 
+- Round 2 (Nate, 15 Dec): each world counts playtime (flushed on every save, menus and pauses not counted) and shows it in the row
+  subtitle; each row wears a stable pseudo-random attribute or skill glyph (E000 to E054) in one ember colour at 2 pt a cell;
+  placeholders "World Name" and "Seed (Blank is Random)"; a hairline after the SIZE label fades out to the right.
+
 ## Verified (and how)
 - `cargo test -p orvale_core save::` (69 pass, includes 5 new worlds tests), `-p orvale_game` (38 pass), boundary guard passes.
 - Headless captures `preset:worlds`, `preset:new_world` (lavapipe) and script `worlds_create_flow.input`: Play, New, Create ends on the
