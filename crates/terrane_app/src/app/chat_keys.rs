@@ -807,8 +807,10 @@ impl App {
                 );
                 side_col = crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
+                hud.map_rect = side_col.is_positive().then_some(side_col);
             } else {
                 map.hide(0);
+                hud.map_rect = None;
             }
             let map_panels = crate::menu::liquid::end(ctx);
             {

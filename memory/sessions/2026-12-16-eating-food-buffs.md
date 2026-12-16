@@ -13,5 +13,5 @@
 - Real GPU look; the first-person pose and third-person arm (angles are guesses); no eating sound (bite uses the pickup cue)
 
 ## Next
-- Swap the diamonds to the right if Nate wants them there.
+- Diamonds moved top right beside the minimap (Nate, 16 Dec).
 - `check_drift.sh` reports a painter in `orvale_game/src/menu/book.rs` on main already; not from this change.

@@ -271,6 +271,8 @@ pub struct Hud {
     pub cues: Vec<orvale_core::sound::Event>,
     /// A food in the Pack was right-clicked: the bag slot to eat. The app takes it each frame (`app/eating.rs`).
     pub eat_request: Option<usize>,
+    /// The space the minimap took last frame (frame and plate), set by the app; the food diamonds sit left of it.
+    pub map_rect: Option<Rect>,
     /// Enchant bursts the Hud asks for this frame: the shimmer colour and whether it was a surge. The app drains them
     /// each frame and throws them round the player (`orvale_core::enchant_fx`).
     pub enchant_bursts: Vec<([u8; 3], bool)>,
@@ -1659,14 +1661,13 @@ const MEAL_SIZE: f32 = 64.0;
 /// The space between food diamonds, in points.
 const MEAL_GAP: f32 = 6.0;
 
-/// Where the food diamonds sit: one row on the free side of the hotbar's glass panel (the left; the button row is on the
-/// right), the first starting a little beyond its edge and the rest toward the screen edge, centred on the cells. The
-/// diamond for food `k` is the returned rectangle's square.
-pub fn meal_rect(screen: Rect, k: usize) -> Rect {
-    let bar = hotbar_rect(screen);
-    let x = bar.left() - 14.0 - MEAL_SIZE - k as f32 * (MEAL_SIZE + MEAL_GAP);
-    let cy = bar.center().y - 6.0;
-    Rect::from_min_size(pos2(x, cy - MEAL_SIZE / 2.0), vec2(MEAL_SIZE, MEAL_SIZE))
+/// Where the food diamonds sit: a row in the top right, just left of the minimap (`Hud::map_rect`, its frame and plate),
+/// the first beside the map and the rest toward the screen's middle, level with the map's top. Without a minimap the
+/// row ends where the map would start. The diamond for food `k` is the returned rectangle's square.
+pub fn meal_rect(screen: Rect, map: Option<Rect>, k: usize) -> Rect {
+    let (left, top) = map.map_or((screen.right() - 16.0 - 200.0, screen.top() + 16.0), |m| (m.left(), m.top()));
+    let x = left - 14.0 - MEAL_SIZE - k as f32 * (MEAL_SIZE + MEAL_GAP);
+    Rect::from_min_size(pos2(x, top + 10.0), vec2(MEAL_SIZE, MEAL_SIZE))
 }
 
 /// The four corners of the diamond (a square on its point) that fills `r`.
@@ -1697,7 +1698,7 @@ pub fn show_meals(ctx: &Context, hud: &mut Hud, profile: &Profile) {
         .show(ctx, |ui| {
             let p = ui.painter().clone();
             for (k, a) in active.iter().enumerate() {
-                let r = meal_rect(screen, k);
+                let r = meal_rect(screen, hud.map_rect, k);
                 let low = a.left < 30.0;
                 // A food about to end blinks its rim.
                 let blink = low && (ctx.input(|i| i.time) * 3.0).fract() < 0.5;
