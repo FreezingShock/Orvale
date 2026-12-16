@@ -85,6 +85,11 @@ pub fn lazy_zone(root: Option<&Path>) -> Arc<LazyZone> {
 /// The structure name `/admin structure` uses for the hall.
 pub const NAME: &str = "character_select";
 
+/// The hall's box in blocks.
+pub fn bounds() -> structure::Bounds {
+    structure::Bounds::of_chunks(MIN, DIMS)
+}
+
 /// Where an admin lands: the middle of the rotunda, standing on the floor.
 pub fn visit_spot() -> [f32; 3] {
     world([

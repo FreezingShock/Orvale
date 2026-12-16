@@ -1476,6 +1476,19 @@ impl App {
         }
     }
 
+    /// Puts the saved sign text, banner paintings and chest contents of the character hall over the world's own, so
+    /// the hall is the same in every world (`orvale_core::structure`).
+    fn merge_structures(&mut self) {
+        orvale_core::structure::merge_extras(
+            seed::saves_dir(),
+            orvale_core::character_hall::NAME,
+            orvale_core::character_hall::bounds(),
+            &mut self.sign_texts,
+            &mut self.hud.banner_designs,
+            &mut self.hud.containers,
+        );
+    }
+
     /// Reads the player for `seed` into the window and says what was recovered in the chat. A world with no save
     /// starts a new player where the caller put the camera. Each world has its own bag and progress.
     pub(super) fn load_player(&mut self, seed: u64) {
@@ -1512,6 +1525,7 @@ impl App {
         // A scripted run saves too when it names its own saves folder (`TERRANE_SAVES_DIR`), to test relaunching.
         if self.headless() && std::env::var_os("TERRANE_SAVES_DIR").is_none() {
             self.save.open(false);
+            self.merge_structures();
             return;
         }
         self.home = orvale_core::save::home::read(crate::seed::saves_dir(), seed);
@@ -1543,6 +1557,7 @@ impl App {
             }
             Err(e) => eprintln!("signs not loaded: {e}"),
         }
+        self.merge_structures();
         // A world with no player save yet may still have an old buttons file (from before player saves).
         let legacy_new = if matches!(start, Start::New) {
             orvale_core::buttons::save::load_legacy(seed)

@@ -508,10 +508,21 @@ impl App {
                 let _ = self
                     .to_world
                     .send(crate::worker::Cmd::SaveStructure(name.to_string()));
-                self.say(now, "Saving the hall…");
+                match structure::save_extras(
+                    crate::seed::saves_dir(),
+                    name,
+                    hall::bounds(),
+                    &self.sign_texts,
+                    &self.hud.banner_designs,
+                    &self.hud.containers,
+                ) {
+                    Ok(what) => self.say(now, format!("Saving the hall with its {what}…")),
+                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                }
             }
             StructureVerb::Reset => {
                 let file = structure::path(crate::seed::saves_dir(), name);
+                structure::remove_extras(crate::seed::saves_dir(), name);
                 match std::fs::remove_file(&file) {
                     Ok(()) => self.say(
                         now,

@@ -18,6 +18,7 @@
 //! `index` or `index*count` tokens that together cover the whole size in x. Rows that are all air are left out.
 
 use crate::blocks::REGISTRY;
+use crate::{banner_designs, containers, signs_text};
 use std::path::{Path, PathBuf};
 use terrane_core::block::BlockId;
 use terrane_core::chunk::{idx, Chunk};
@@ -213,6 +214,138 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
     })
 }
 
+/// A structure's box in blocks: the corner with the lowest x, y and z, and the size.
+#[derive(Clone, Copy, Debug)]
+pub struct Bounds {
+    pub origin: [i32; 3],
+    pub size: [i32; 3],
+}
+
+impl Bounds {
+    pub fn of_chunks(min: [i32; 3], dims: [i32; 3]) -> Self {
+        Self {
+            origin: min.map(|m| m * CS as i32),
+            size: dims.map(|d| d * CS as i32),
+        }
+    }
+
+    pub fn contains(&self, p: [i32; 3]) -> bool {
+        (0..3).all(|a| p[a] >= self.origin[a] && p[a] < self.origin[a] + self.size[a])
+    }
+}
+
+/// The block data that lives outside the block ids: sign text, banner paintings and what chests and furnaces hold.
+/// Each is saved beside the structure file as `<name>.signs.dat`, `<name>.banners.dat` and `<name>.containers.dat`,
+/// in the same text formats as a world's own files, with the cells counted in the world.
+#[derive(Default)]
+pub struct Extras {
+    pub signs: signs_text::SignTexts,
+    pub banners: banner_designs::Designs,
+    pub containers: containers::Containers,
+}
+
+fn extra_path(root: &Path, name: &str, kind: &str) -> PathBuf {
+    root.join("structures").join(format!("{name}.{kind}.dat"))
+}
+
+/// Writes the part of the world's block data that lies inside `b` next to the structure file.
+pub fn save_extras(
+    root: &Path,
+    name: &str,
+    b: Bounds,
+    signs: &signs_text::SignTexts,
+    banners: &banner_designs::Designs,
+    containers: &containers::Containers,
+) -> Result<String, String> {
+    let signs: signs_text::SignTexts = signs
+        .iter()
+        .filter(|(p, _)| b.contains(**p))
+        .map(|(p, t)| (*p, t.clone()))
+        .collect();
+    let banners: banner_designs::Designs = banners
+        .iter()
+        .filter(|(p, _)| b.contains(**p))
+        .map(|(p, d)| (*p, d.clone()))
+        .collect();
+    let containers: containers::Containers = containers
+        .iter()
+        .filter(|(p, _)| b.contains(**p))
+        .map(|(p, c)| (*p, c.clone()))
+        .collect();
+    let files = [
+        ("signs", signs_text::encode(&signs)),
+        ("banners", banner_designs::encode(&banners)),
+        ("containers", containers::store::encode(&containers)),
+    ];
+    for (kind, text) in &files {
+        let f = extra_path(root, name, kind);
+        let tmp = f.with_extension("tmp");
+        std::fs::write(&tmp, text)
+            .map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, &f).map_err(|e| format!("Could not save {}: {e}", f.display()))?;
+    }
+    Ok(format!(
+        "{} signs, {} banners, {} containers",
+        signs.len(),
+        banners.len(),
+        containers.len()
+    ))
+}
+
+/// Deletes the data files of a structure (a missing file is fine).
+pub fn remove_extras(root: &Path, name: &str) {
+    for kind in ["signs", "banners", "containers"] {
+        let _ = std::fs::remove_file(extra_path(root, name, kind));
+    }
+}
+
+/// Puts a structure's saved block data into a world's: whatever the world holds inside `b` is dropped first, so the
+/// structure is the same in every world. Missing files change nothing but that clearing; a file that cannot be read
+/// is said on stderr and its kind is left as the world had it.
+pub fn merge_extras(
+    root: &Path,
+    name: &str,
+    b: Bounds,
+    signs: &mut signs_text::SignTexts,
+    banners: &mut banner_designs::Designs,
+    containers: &mut containers::Containers,
+) {
+    fn read(root: &Path, name: &str, kind: &str) -> Option<Option<String>> {
+        match std::fs::read_to_string(extra_path(root, name, kind)) {
+            Ok(t) => Some(Some(t)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
+            Err(e) => {
+                eprintln!("structure {name} {kind}: {e}");
+                None
+            }
+        }
+    }
+    if let Some(text) = read(root, name, "signs") {
+        signs.retain(|p, _| !b.contains(*p));
+        match text.map(|t| signs_text::decode(&t)) {
+            Some(Ok(found)) => signs.extend(found),
+            Some(Err(e)) => eprintln!("structure {name} signs: {e}"),
+            None => {}
+        }
+    }
+    if let Some(text) = read(root, name, "banners") {
+        banners.retain(|p, _| !b.contains(*p));
+        match text.map(|t| banner_designs::decode(&t)) {
+            Some(Ok(found)) => banners.extend(found),
+            Some(Err(e)) => eprintln!("structure {name} banners: {e}"),
+            None => {}
+        }
+    }
+    if let Some(text) = read(root, name, "containers") {
+        containers.retain(|p, _| !b.contains(*p));
+        match text.map(|t| containers::store::decode(&t)) {
+            Some(Ok(found)) => containers.extend(found),
+            Some(Err(e)) => eprintln!("structure {name} containers: {e}"),
+            None => {}
+        }
+    }
+}
+
 /// Chunk positions of a box, for a caller that reads them from a world.
 pub fn chunk_pos(c: [i32; 3]) -> ChunkPos {
     ChunkPos::new(0, c[0], c[1], c[2])
@@ -242,6 +375,35 @@ mod tests {
         }
         assert_eq!(back.zone.get(-290, 31, -290), stone);
         assert_eq!(back.zone.get(-310, 4, -315), 0);
+    }
+
+    #[test]
+    fn block_data_inside_the_box_is_saved_and_replaces_a_worlds_own() {
+        let dir = std::env::temp_dir().join(format!("structure_extras_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("structures")).unwrap();
+        let b = Bounds::of_chunks([-10, 0, -10], [2, 1, 2]);
+        let mut signs = signs_text::SignTexts::new();
+        let mut text = signs_text::SignText::default();
+        text.lines[0] = "Forge".into();
+        text.block = "oak_sign".into();
+        signs.insert([-315, 5, -315], text.clone());
+        signs.insert([100, 5, 100], text.clone());
+        let mut banners = banner_designs::Designs::new();
+        let mut chests = containers::Containers::new();
+        let msg = save_extras(&dir, "t", b, &signs, &banners, &chests).unwrap();
+        assert!(msg.starts_with("1 signs"), "{msg}");
+        // A world with its own sign in the box and one outside: the box takes the structure's.
+        let mut world = signs_text::SignTexts::new();
+        let mut other = text.clone();
+        other.lines[0] = "World".into();
+        world.insert([-315, 5, -315], other.clone());
+        world.insert([-300, 5, -300], other);
+        world.insert([100, 5, 100], text);
+        merge_extras(&dir, "t", b, &mut world, &mut banners, &mut chests);
+        assert_eq!(world[&[-315, 5, -315]].lines[0], "Forge");
+        assert!(!world.contains_key(&[-300, 5, -300]));
+        assert!(world.contains_key(&[100, 5, 100]));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
