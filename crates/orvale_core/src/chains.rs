@@ -32,34 +32,35 @@ pub const CHAIN: [(&str, Attach, &str); 6] = [
     ("chain_wall_n", Attach::Wall(Dir::North), "model_chain_wall_n"),
 ];
 
-/// The upright chain: separate square links, each a quarter turn from the last, a one-voxel gap between them (`phase` slides the pattern, so the standing chain differs from the hanging one). 4 across (cells 6 to 9, two voxels thick on cells 7 and 8, so it is centred on the cell). Eight rows repeat: ring A (bar, sides, bar), gap, ring B, gap.
-/// y = 1 and 2 (mod 4), link B in the plane x = 7 with bars on rows y = 0 and 3 (mod 4), so each bar passes through
-/// the hole of the links on either side of it.
+/// The upright chain, drawn the way a real chain hangs: open rectangular links, seven rows tall and six across (a
+/// bar one voxel thick and two deep, so the chain is centred on the cell like the lantern), each turned a quarter turn
+/// from the last. A link's bottom bar passes through the hole of the next link and never touches it: the hole is
+/// four wide and five tall and the bar two deep and one tall, with a voxel to spare on every side.
+///
+/// Links start every four rows and alternate: A (a ring in the plane z = 7..8) at rows 0 and 8, B (a ring in the
+/// plane x = 7..8) at rows 4 and 12. The pattern repeats every 16 rows and wraps, so a stack of chains is seamless
+/// and the lowest link of a hanging chain starts on the cell's bottom edge, where the lantern's handle is. `phase`
+/// slides it by whole links, so the standing chain differs from the hanging one.
 fn upright(phase: i32) -> Canvas {
     let mut c = Canvas::default();
-    for y in 0..16 {
-        let r = (y + phase) % 8;
-        let (a_link, q) = (r < 4, r % 4);
-        if q == 3 {
-            // The gap between two links: nothing is drawn.
-        } else if a_link {
-            match q {
-                1 => {
-                    // The sides of the ring.
-                    for x in [6, 9] {
+    for (base, a_link) in [(0, true), (4, false), (8, true), (12, false)] {
+        for k in 0..7 {
+            let y = (base + k - phase).rem_euclid(16);
+            let bar = k == 0 || k == 6;
+            if a_link {
+                if bar {
+                    c.fill((5, 10), (y, y), (7, 8), IRON);
+                } else {
+                    for x in [5, 10] {
                         c.fill((x, x), (y, y), (7, 8), IRON);
                     }
                 }
-                _ => c.fill((6, 9), (y, y), (7, 8), IRON),
-            }
-        } else {
-            match q {
-                1 => {
-                    for z in [6, 9] {
-                        c.fill((7, 8), (y, y), (z, z), IRON);
-                    }
+            } else if bar {
+                c.fill((7, 8), (y, y), (5, 10), IRON);
+            } else {
+                for z in [5, 10] {
+                    c.fill((7, 8), (y, y), (z, z), IRON);
                 }
-                _ => c.fill((7, 8), (y, y), (6, 9), IRON),
             }
         }
     }
@@ -73,9 +74,9 @@ fn lying(along_x: bool, phase: i32) -> Canvas {
     for v in up {
         let (x, y, z) = (v.x as i32, v.y as i32, v.z as i32);
         let (nx, ny, nz) = if along_x {
-            (y, x - 6, z)
+            (y, x - 5, z)
         } else {
-            (x, z - 6, y)
+            (x, z - 5, y)
         };
         c.set(nx, ny, nz, v.rgb);
     }
@@ -137,20 +138,21 @@ mod tests {
     #[test]
     fn an_upright_chain_fills_the_cell_so_a_lantern_meets_it_flush() {
         let b = crate::models::bounds_of_sprite("model_chain_hanging");
-        // The lower end meets the lantern; the top row is a gap that the next chain's first link follows.
-        assert_eq!((b[1], b[4]), (0.0, 15.0 / 16.0));
+        assert_eq!((b[1], b[4]), (0.0, 1.0));
         // A lying chain runs the cell's length and sits on the bottom of the cell.
         let b = crate::models::bounds_of_sprite("model_chain_wall_e");
-        assert_eq!((b[0], b[1]), (0.0, 0.0));
-        assert!(b[3] >= 15.0 / 16.0);
-        assert!(b[4] <= 0.25 + 1e-6);
+        assert_eq!((b[0], b[3], b[1]), (0.0, 1.0, 0.0));
+        assert!(b[4] <= 0.4);
     }
 
     #[test]
     fn links_alternate_planes() {
         let v = voxels("model_chain_hanging").unwrap();
-        // A gap row between links is empty.
-        assert!((0..16u8).any(|y| v.iter().all(|p| p.y != y)));
+        // Links never touch: no two voxels of different links share a face (the two planes meet only at bars' ends
+        // that are a row apart).
+        let at = |x: u8, y: u8, z: u8| v.iter().any(|p| (p.x, p.y, p.z) == (x, y, z));
+        // A's bar at row 6 passes through B's hole: B's sides stand at z = 5 and 10, the bar spans z 7..8.
+        assert!(at(7, 6, 7) && !at(7, 6, 6) && !at(7, 6, 9));
         assert!(v.iter().any(|p| p.z < 7) && v.iter().any(|p| p.x < 7));
     }
 
