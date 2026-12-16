@@ -115,23 +115,27 @@ pub fn smoke(pool: &mut Pool, at: V3, n: usize) {
     }
 }
 
-/// Crumbs when food is shoved at the face: a dozen small flecks in the food's colours, flung a little down and out
-/// from the mouth and falling short (16 Dec 2026, eating).
-pub fn crumbs(pool: &mut Pool, at: V3, rgb: [u8; 3]) {
-    let (dark, light) = (shade(rgb, 3), shade(rgb, 5));
-    for (i, d) in pool.ring(12).into_iter().enumerate() {
-        let k = 0.5 + 0.5 * ((i * 5 % 4) as f32 / 3.0);
-        let tone = match i % 3 {
-            0 => dark,
-            1 => rgb,
-            _ => light,
+/// Crumbs when food is shoved at the face: flecks flung down and out from the mouth and falling short, each in one of
+/// the food's own colours (`palette`, from its model's pieces) with a darker and a lighter shade among them. `n` is how
+/// many (a last bite throws more).
+pub fn crumbs(pool: &mut Pool, at: V3, palette: &[[u8; 3]], n: usize) {
+    if palette.is_empty() {
+        return;
+    }
+    for (i, d) in pool.ring(n).into_iter().enumerate() {
+        let rgb = palette[i % palette.len()];
+        let tone = match (i / palette.len()) % 3 {
+            0 => rgb,
+            1 => shade(rgb, 3),
+            _ => shade(rgb, 5),
         };
+        let k = 0.5 + 0.5 * ((i * 5 % 4) as f32 / 3.0);
         pool.add(
             Particle::new(
                 [at[0] + d[0] * 0.05, at[1], at[2] + d[2] * 0.05],
-                [d[0] * 0.9 * k, 0.6 + 0.5 * k, d[2] * 0.9 * k],
-                0.5 + 0.2 * k,
-                [0.05, 0.07][i % 2],
+                [d[0] * 1.1 * k, 0.8 + 0.6 * k, d[2] * 1.1 * k],
+                0.55 + 0.25 * k,
+                [0.05, 0.07, 0.09][i % 3],
                 tone,
             )
             .gravity(9.0)

@@ -274,30 +274,46 @@ pub fn minutes_text(minutes: u32) -> String {
     format!("{minutes} min")
 }
 
-/// The pose of eating `t` seconds in, in the beat the held item and the arm both read. The item rises to the face,
-/// then is shoved at it [`BITES`] times (a quick push and a pull back each), and `blend` (0 to 1) eases the whole
-/// pose in and out so a start or a cancel does not pop.
+/// How far into bite `i` (0 to 1) the food is at time `t`, and which bite it is.
+fn bite_phase(t: f32) -> (u32, f32) {
+    let x = (t.max(0.0) * BITES as f32 / EAT_SECONDS).min(BITES as f32 - 1e-3);
+    (x.floor() as u32, x.fract())
+}
+
+/// The pose of eating `t` seconds in, in the beat the held item and the arm both read. In first person only the food
+/// shows (no hand): it comes up to the middle of the view and tips toward the player, then for each of [`BITES`]
+/// bites it is pulled back a little, shoved in at the face with a quick jolt, and drops back while a bite's worth of it
+/// is gone (`view_scale` steps down), with a small chew wobble between. `blend` (0 to 1) eases the pose in and out.
 pub fn eat_beat(t: f32, blend: f32) -> Beat {
     let rise = (t / 0.25).clamp(0.0, 1.0);
     let rise = rise * rise * (3.0 - 2.0 * rise);
-    let bite = (t * BITES as f32 / EAT_SECONDS).fract();
-    // Pull back for the first half, then shove at the mouth: a sharp push and a slower return.
-    let push = if bite < 0.55 {
-        let k = bite / 0.55;
-        1.0 - 0.45 * k * k * (3.0 - 2.0 * k)
+    let (i, ph) = bite_phase(t);
+    // Wind up for the first 45% of a bite, shove (fast), then settle back (slower).
+    let push = if ph < 0.45 {
+        let k = ph / 0.45;
+        -0.35 * k * (2.0 - k)
+    } else if ph < 0.6 {
+        let k = (ph - 0.45) / 0.15;
+        -0.35 + 1.35 * k * k
     } else {
-        let k = (bite - 0.55) / 0.45;
-        0.55 + 0.45 * (k * k)
+        let k = (ph - 0.6) / 0.4;
+        1.0 * (1.0 - k * k * (3.0 - 2.0 * k))
     };
-    let s = rise * push;
+    // The bite lands as the shove ends (a bit past 55%); the food is smaller from then on, eased over a tenth.
+    let landed = i as f32 + ((ph - 0.55) / 0.12).clamp(0.0, 1.0);
+    // It is held a little smaller than at rest, and loses a bite's worth each bite.
+    let shrink = 0.4 + (landed / BITES as f32) * 0.35;
+    let chew = (t * 34.0).sin() * 0.02 * (1.0 - (ph - 0.6).abs().min(0.4) / 0.4) * rise;
     let mut b = REST;
-    // First person: the item moves from the lower right to under the eye, and grows toward the face.
-    b.view_pos = [-0.2 * rise, 0.3 * rise, -0.08 * s];
-    b.view_rot = [0.5 * s, 0.25 * rise, -0.15 * rise];
+    // First person: the food sits at the middle of the view (the material rest place is low right), nearer the
+    // player, tipped up toward the face; the shove carries it up and in, and tips it further.
+    b.view_pos = [-0.45 * rise + chew, 0.42 * rise + 0.07 * push, -0.04 * rise - 0.1 * push];
+    b.view_rot = [0.35 * rise + 0.45 * push, 0.0, -0.1 * rise + chew * 3.0];
+    b.view_scale = -shrink * rise;
     // Third person: the arm comes up to the mouth with the elbow folded.
-    b.arm = joint(1.0 + 0.6 * s, 0.0, 0.0);
+    b.arm = joint(1.0 + 0.6 * push.max(0.0), 0.0, 0.0);
     b.elbow = 1.5 * rise;
-    b.head = joint(0.1 * s, 0.0, 0.0);
+    b.head = joint(0.1 * push.max(0.0), 0.0, 0.0);
     b.wrist = 0.6 * rise;
     b.scaled(blend.clamp(0.0, 1.0))
 }

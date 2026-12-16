@@ -1117,19 +1117,21 @@ fn held_grip(held: &HeldMesh, first: Option<Mat4>, arc: f32, beat: &Beat) -> Mat
             let g = grip_first(held, to_arm);
             let turn = to_arm * view_turn(beat) * swing_turn(held, arc) * to_arm.inverse();
             let moved = Vec3::from_array(beat.view_pos);
+            // A food being eaten shrinks bite by bite (`view_scale`); never to nothing.
+            let size = (1.0 + beat.view_scale).max(0.05);
             if held.form == Form::Tool {
                 // No arm is drawn (as in Minecraft): the tool is a little larger and sits low and to the right, its
                 // handle running off the bottom of the screen where the hand would be.
                 let off = to_arm
                     * Mat4::from_translation(TOOL_OFFSET + TOOL_LIFT * arc + moved)
                     * to_arm.inverse();
-                off * turn * Mat4::from_scale(Vec3::splat(TOOL_SCALE)) * g
+                off * turn * Mat4::from_scale(Vec3::splat(TOOL_SCALE * size)) * g
             } else {
                 // A block or material floats low at the right, as it does in Minecraft.
                 let off = to_arm
                     * Mat4::from_translation(Vec3::new(0.22, -0.1, 0.0) + moved)
                     * to_arm.inverse();
-                off * turn * g
+                off * turn * Mat4::from_scale(Vec3::splat(size)) * g
             }
         }
         // The wrist tips the item from pointing out of the fist toward lying along the arm (about the fist's x), then

@@ -961,7 +961,9 @@ impl App {
                 to_arm,
                 kind.hand_rgb(),
                 arc,
-                &pinned.unwrap_or_else(|| self.character.attack.beat()),
+                &pinned.unwrap_or_else(|| {
+                    self.character.eating.pose(self.character.attack.beat())
+                }),
             );
             if let Some(nock) = self.nock_pieces(pinned_share) {
                 crate::hud::model::draw_nock(frame, m, true, &nock);
@@ -4948,33 +4950,42 @@ impl App {
             self.character.eating.t = None;
             return;
         };
-        let t = t + dt;
+        // Capture only: TERRANE_EAT_PIN freezes the meal at that many seconds, so a shot shows one pose.
+        let pin = std::env::var("TERRANE_EAT_PIN").ok().and_then(|v| v.parse::<f32>().ok());
+        let t = pin.unwrap_or(t + dt);
         self.character.eating.t = Some(t);
+        if pin.is_some() {
+            self.character.eating.pose_t = t;
+        }
         // A bite lands a little past the middle of each push.
         let landed = ((t / EAT_SECONDS * BITES as f32) - 0.55).floor() as i64 + 1;
         let landed = landed.clamp(0, BITES as i64) as u32;
         while self.character.eating.bites < landed {
             self.character.eating.bites += 1;
-            self.bite(key);
+            let last = self.character.eating.bites >= BITES;
+            self.bite(key, last);
         }
-        if t >= EAT_SECONDS {
+        if t >= EAT_SECONDS && pin.is_none() {
             self.character.eating.t = None;
             let slot = self.profile.hotbar.selected();
             self.finish_meal(slot);
         }
     }
 
-    /// One bite: crumbs at the mouth and a small sound.
-    fn bite(&mut self, key: &'static str) {
+    /// One bite: crumbs in the food's own colours (its model's pieces) flung from the food toward the mouth, and a
+    /// small sound. The last bite throws more.
+    fn bite(&mut self, key: &'static str, last: bool) {
         let (eye, dir) = self.aim();
         let (eye, dir) = (Vec3::from_array(eye), Vec3::from_array(dir));
-        let at = eye + dir * 0.5 - Vec3::Y * 0.18;
-        let rgb = if key == "orvale:cherry" {
-            [0xB4, 0x2C, 0x4C]
-        } else {
-            [0xC4, 0x92, 0x5E]
-        };
-        orvale_core::character_fx::crumbs(&mut self.character.particles, at.to_array(), rgb);
+        let at = eye + dir * 0.55 - Vec3::Y * 0.2;
+        let mut palette: Vec<[u8; 3]> = Vec::new();
+        for piece in orvale_core::item_look::of_key(key).pieces.iter().filter(|p| !p.glow) {
+            if !palette.contains(&piece.rgb) && palette.len() < 6 {
+                palette.push(piece.rgb);
+            }
+        }
+        let n = if last { 22 } else { 12 };
+        orvale_core::character_fx::crumbs(&mut self.character.particles, at.to_array(), &palette, n);
         self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
     }
 
