@@ -29,3 +29,6 @@
 
 ## Round 5 (yard)
 - Outside each crop plot's gate side, 3 blocks off the ring: a compost bin (Grower job block) three rows north of the gate row and a three-bale hay stack three rows south (`village_farm::yard`). Tests pass; not seen running. The Grower thread owns what Growers do there; barrels it adds should avoid these cells.
+
+## Round 6 (barrels)
+- A barrel stands beside each compost bin, one row further from the gate, facing the field (for the Growers' deposit). Tests pass; not seen running.

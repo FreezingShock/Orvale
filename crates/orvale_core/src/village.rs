@@ -1100,7 +1100,20 @@ fn crop_yard(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
                 sowing: Sowing::Wheat,
             };
             let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect("yard block");
-            let b = yard(&farm, side_x, dx, dy, dz, id("compost_bin"), id("hay_bale"))?;
+            // The barrel faces the field: east when the yard is west of it, west when east.
+            let barrel = id(if side_x < r.x0 {
+                "barrel_e"
+            } else {
+                "barrel_w"
+            });
+            let b = yard(
+                &farm,
+                side_x,
+                dx,
+                dy,
+                dz,
+                [id("compost_bin"), id("hay_bale"), barrel],
+            )?;
             return block(dx, dy, dz, seed).is_none().then_some(b);
         }
     }
