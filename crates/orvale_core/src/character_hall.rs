@@ -825,3 +825,22 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 }
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+    use terrane_core::world::World;
+
+    #[test]
+    fn a_block_can_be_placed_and_broken_in_the_hall() {
+        let mut w = World::new(7, 64 << 20, None).with_zones(vec![lazy_zone(None)]);
+        let (x, z) = (ROTUNDA[0] + ORIGIN[0] + 5, ROTUNDA[1] + ORIGIN[2] + 5);
+        let y = ORIGIN[1] + FLOOR;
+        assert_eq!(w.get_block(x, y, z), 0, "air above the floor");
+        let stone = terrane_core::block::Block::Stone as u16;
+        w.set_block(x, y, z, stone);
+        assert_eq!(w.get_block(x, y, z), stone);
+        w.set_block(x, y, z, 0);
+        assert_eq!(w.get_block(x, y, z), 0);
+    }
+}
