@@ -315,8 +315,16 @@ impl Select {
                 }
                 self.buttons(ui, screen, creating, profile, &mut acts, fade);
             });
-        if enter && !typing && !busy && !creating && !self.cards.is_empty() {
-            self.play(&mut acts, profile);
+        // Enter is Play on the carousel, and Create (with a name typed) in the creation view. The name field does not
+        // take Enter on the carousel, so a stale text focus never blocks it.
+        if enter && !busy {
+            if creating {
+                if !self.name.trim().is_empty() {
+                    self.create(&mut acts, profile);
+                }
+            } else if !self.cards.is_empty() {
+                self.play(&mut acts, profile);
+            }
         }
         // Going in: once the push-in has finished the screen hands over to the world.
         if let Some(at) = self.play_at {

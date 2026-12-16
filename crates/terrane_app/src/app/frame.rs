@@ -1108,14 +1108,27 @@ impl App {
                     .filter(|(_, ms)| **ms >= 1.0)
                     .map(|(i, ms)| format!("{}={ms:.0}", crate::frame_stats::SPAN_NAMES[i]))
                     .collect();
-                crate::pool::log_mark(&format!(
-                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} (open {}) aim {:.0} mining {:.0} [{}]",
+                let staged = self.zones_only;
+                let tail = self.scene_tail > 0;
+                let line = format!(
+                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} (open {}) aim {:.0} mining {:.0} scene {} [{}]",
                     self.game.menu_open(),
                     aim_split.0,
                     aim_split.1,
+                    if staged { "on" } else if tail { "after" } else { "off" },
                     shown.join(" ")
-                ));
+                );
+                crate::pool::log_mark(&line);
+                // A slow frame in a scene, or just after one, also goes into the frame log with its clock, so the
+                // character screen's flights can be read frame by frame.
+                if staged || tail {
+                    let wall = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0.0, |d| d.as_secs_f64() % 1000.0);
+                    fs.note(&format!("[{wall:.2}] {line}\n"));
+                }
             }
+            self.scene_tail = self.scene_tail.saturating_sub(1);
             let parts = crate::frame_stats::Parts {
                 cpu: (total - acquire - present).max(0.0),
                 recv: recv_ms,
@@ -1164,6 +1177,9 @@ impl App {
         let staged = self.game.scene().is_some();
         if staged != self.zones_only {
             self.zones_only = staged;
+            if !staged {
+                self.scene_tail = 240;
+            }
             let _ = self.to_world.send(Cmd::ZonesOnly(staged));
         }
         if want != self.world_view {
