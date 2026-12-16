@@ -52,3 +52,5 @@
 - PC marks (hall open = world switch): `map reset` step 13-1400 ms was `map::start` reading the saved map tiles on the menu frame; `load_player` ~250 ms was `add_village_banners` building a second full WorldPlan (twice per load).
 - Made: map tiles load on the map thread (store starts empty, filled by the thread); `add_village_banners` reuses `self.terrain.plan` when the seed matches. Look-neutral.
 - Verified: build, map tests, scripted admin run still passes. Not measured: needs the PC marks again (`switch: map reset`, `switch: load_player`).
+## Update: export line kept short (16 Dec)
+- PC check of #1494: export, `folder` and the click work, but with the chat open the long wrapped path ran under the input box and could not be clicked. The line is now short (file name only, full path is the link).
