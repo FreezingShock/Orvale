@@ -3307,12 +3307,12 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
 /// switcher (G, showing the current mode's glyph). Each is a raised
 /// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
 /// button's action; the window does what its key does. Returns the one clicked this frame.
-pub fn hud_buttons(ctx: &Context, keys: [&str; 5], mode_glyph: &str) -> Option<HudAct> {
-    // Five plates a little smaller than the old four (52), so the row still clears the XP panel beside the hotbar.
-    const SIZE: f32 = 44.0;
-    const GAP: f32 = 8.0;
+pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<HudAct> {
+    // Six plates, 38 each, so the row still clears the XP panel beside the hotbar (the left edge stays at 1004 on 1280).
+    const SIZE: f32 = 38.0;
+    const GAP: f32 = 4.8;
     let screen = ctx.content_rect();
-    let total = 5.0 * SIZE + 4.0 * GAP;
+    let total = 6.0 * SIZE + 5.0 * GAP;
     let left = screen.right() - total - 24.0;
     let top = screen.bottom() - SIZE - DROP_BIG - 28.0 - 24.0;
     let buttons = [
@@ -3321,6 +3321,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 5], mode_glyph: &str) -> Option<H
         (HudAct::Pack, keys[2]),
         (HudAct::Pause, keys[3]),
         (HudAct::Mode, keys[4]),
+        (HudAct::Conjure, keys[5]),
     ];
     let mut clicked = None;
     for (i, (act, key)) in buttons.into_iter().enumerate() {
@@ -3353,7 +3354,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 5], mode_glyph: &str) -> Option<H
                 // A darker well behind the glyph, so the colour sits on a calm ground.
                 plate::fill_bevel(
                     p,
-                    face.shrink(6.0),
+                    face.shrink(5.0),
                     3.0,
                     Color32::from_rgba_unmultiplied(22, 26, 44, 128),
                 );
@@ -3362,6 +3363,8 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 5], mode_glyph: &str) -> Option<H
                     HudAct::Pack => hud_glyph(p, face.center(), "E05E"),
                     HudAct::Pause => hud_glyph(p, face.center(), "E05F"),
                     HudAct::Map => hud_glyph(p, face.center(), "E05D"),
+                    // Conjure shows the Sweep glyph in dark purple (`face_hue`).
+                    HudAct::Conjure => hud_glyph(p, face.center(), "E023"),
                     // The mode button shows the glyph of the mode you are in, in that mode's colour.
                     HudAct::Mode => hud_glyph(p, face.center(), mode_glyph),
                 }
@@ -3371,6 +3374,35 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 5], mode_glyph: &str) -> Option<H
                     key,
                     1.0,
                 );
+                if resp.hovered() {
+                    let (code, title, line) = match act {
+                        HudAct::Map => ("E05D", "Map", "Open the world map."),
+                        HudAct::Hub => ("E05C", "Hearthbook", "Skills, quests, recipes and more."),
+                        HudAct::Pack => ("E05E", "Pack", "Your bag, gear and crafting."),
+                        HudAct::Pause => ("E05F", "Pause", "Options, saving and quitting."),
+                        HudAct::Mode => (mode_glyph, "Game mode", "Switch between the game modes."),
+                        HudAct::Conjure => (
+                            "E023",
+                            "Conjure",
+                            "Open the portal wheel. Pick a Hold, then press the key.",
+                        ),
+                    };
+                    let hue = orvale_core::glyphs::face_hue(code);
+                    if let Some(at) = ui.ctx().input(|i| i.pointer.hover_pos()) {
+                        terrane_app::hud::show_label_tip(
+                            ui.ctx(),
+                            &terrane_app::hud::LabelTip {
+                                title,
+                                title_rgb: hue,
+                                key: Some(key),
+                                lines: &[line],
+                                accent: hue,
+                                bar: None,
+                            },
+                            at,
+                        );
+                    }
+                }
                 if resp.clicked() {
                     clicked = Some(act);
                 }

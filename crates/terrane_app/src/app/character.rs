@@ -4749,7 +4749,12 @@ impl App {
         if blocked && g.wheel.open {
             g.wheel.cancel();
         }
-        let down = !blocked && self.input.map.held(Action::Gateway, &self.input.keys);
+        let key = !blocked && self.input.map.held(Action::Gateway, &self.input.keys);
+        if blocked || key {
+            // A real key press takes over from a click on the HUD button; letting go of it then picks.
+            g.latched = false;
+        }
+        let down = key || g.latched;
         let event = g.wheel.step(dt, down, HOLDS.len(), WHEEL_RADIUS);
         let target = if g.wheel.open { 1.0 } else { 0.0 };
         g.shown += (target - g.shown) * (1.0 - (-16.0 * dt).exp());

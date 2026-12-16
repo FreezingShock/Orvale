@@ -37,6 +37,8 @@ pub(crate) struct GatewayState {
     pub(crate) sparks: Pool,
     pub(crate) shape: Pool,
     pub(crate) cooldown: f32,
+    /// The HUD Conjure button was clicked: the wheel counts as held until the key is pressed and let go (or it is blocked).
+    pub(crate) latched: bool,
     /// Seconds into the walk-through wash, and its colour.
     pub(crate) wash: Option<(f32, [u8; 3])>,
 }
@@ -50,6 +52,7 @@ impl Default for GatewayState {
             sparks: Pool::with_cap(1200),
             shape: Pool::with_cap(1600),
             cooldown: 0.0,
+            latched: false,
             wash: None,
         }
     }
