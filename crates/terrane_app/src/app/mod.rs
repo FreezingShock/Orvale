@@ -666,10 +666,19 @@ impl App {
             &orvale_core::village::SPAWN,
         ));
         self.next_world = Some(world.clone());
+        let t0 = Instant::now();
         self.finish_switch(world.seed, plan, true, None);
+        let switched = t0.elapsed().as_secs_f32() * 1e3;
         // A failed save leaves the old world open and the switch undone.
         if self.next_world.take().is_none() {
+            let t1 = Instant::now();
             self.game.world_chosen(&id.to_string());
+            // Laps for the hall's opening stall: the world switch (its own `switch:` marks split it) and the
+            // character list that follows it.
+            crate::pool::log_mark(&format!(
+                "open_world: switch {switched:.1} ms, world_chosen {:.1} ms",
+                t1.elapsed().as_secs_f32() * 1e3
+            ));
         }
     }
 

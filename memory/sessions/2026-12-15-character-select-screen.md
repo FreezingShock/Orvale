@@ -34,3 +34,6 @@
 - Verified: unit tests (round trip of the real hall, override replaces built-in, bad files refused), scripted run `docs/workflow/input-scripts/admin_structure.input` on lavapipe (command parsed, landed in the hall at -24951/11/-24927, wrote a 171 KB file), relaunch log "character hall: 128413 blocks from ... (0 unknown names)".
 - Not verified: editing by hand with the block tools and loading the edited file on a real GPU; the file loads from the next launch, not live; non-block data (signs, banner designs, container contents) is not saved.
 - Next: hot reload without a restart; the hall detail pass; more lighting options.
+
+## Update: laps for the hall-opening stall (16 Dec)
+- PC round 4: nothing over 50 ms in the flight or carousel; the `menu` span is 400 ms (once 1.9 s) on the frame that opens the hall. `Select::open` only reads small card files, so the suspect is `open_world`'s `finish_switch` (synchronous old-world save and retire) running in the same menu step. `open_world` now logs `open_world: switch X ms, world_chosen Y ms` beside the existing `switch:` marks. Next: read the PC log; if the switch dominates, move the old-world save off the menu frame.
