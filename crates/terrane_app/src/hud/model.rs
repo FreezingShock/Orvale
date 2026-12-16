@@ -1517,6 +1517,10 @@ mod tests {
             "orvale:wheat_seeds",
             "orvale:barley",
             "orvale:barley_seeds",
+            "orvale:wheat_flour",
+            "orvale:barley_flour",
+            "orvale:wheat_bread",
+            "orvale:barley_bread",
         ] {
             forged.push(mat(k));
         }

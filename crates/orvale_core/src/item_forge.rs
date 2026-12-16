@@ -1865,6 +1865,79 @@ pub fn barley_seed_pouch() -> Vec<Piece> {
     )
 }
 
+/// Wheat flour: the same burlap sack, filled and tied with red twine, with a pale cream heap at the mouth.
+pub fn wheat_flour_sack() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x8A, 0x70, 0x4A], [0xB8, 0x9C, 0x6C], [0xD8, 0xC0, 0x8C]],
+        [0x8A, 0x2E, 0x2E],
+        [[0xD8, 0xC8, 0xA0], [0xF4, 0xE8, 0xC8], [0xFF, 0xFA, 0xEA]],
+    )
+}
+
+/// Barley flour: a greyer sack tied with the dusk-blue cord, with a darker, greyer heap, so the two flours tell apart.
+pub fn barley_flour_sack() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x5E, 0x5C, 0x58], [0x86, 0x82, 0x78], [0xAC, 0xA8, 0x98]],
+        [0x4A, 0x50, 0x7A],
+        [[0xA8, 0x9C, 0x84], [0xCC, 0xC2, 0xAA], [0xE6, 0xDE, 0xCA]],
+    )
+}
+
+/// Wheat bread: a golden domed loaf with a pale crumb at the base, shaded light on top and deep below, with three
+/// diagonal scoring cuts across the crown.
+pub fn wheat_bread() -> Vec<Piece> {
+    loaf(
+        [[0x9C, 0x5A, 0x24], [0xD0, 0x86, 0x3A], [0xEE, 0xB0, 0x5C]],
+        [0xF6, 0xDC, 0xA4],
+    )
+}
+
+/// Barley bread: the same loaf in a darker, greyer-brown crust with a tan crumb.
+pub fn barley_bread() -> Vec<Piece> {
+    loaf(
+        [[0x5E, 0x42, 0x2C], [0x8A, 0x66, 0x42], [0xB0, 0x8A, 0x5C]],
+        [0xC8, 0xAE, 0x82],
+    )
+}
+
+/// A loaf lying lengthwise: a rounded dome (crust deep, base, light) over a flat crumb-coloured cut at the front.
+fn loaf(crust: [Rgb; 3], crumb: Rgb) -> Vec<Piece> {
+    let mut v = Vec::new();
+    for x in -6..=6i32 {
+        for y in -3..=3i32 {
+            for z in -4..=4i32 {
+                let d =
+                    (x as f32 / 6.4).powi(2) + (y as f32 / 3.6).powi(2) + (z as f32 / 4.4).powi(2);
+                if d > 1.0 || (y < -2) {
+                    continue;
+                }
+                let edge = d > 0.72;
+                let mut rgb = if y >= 2 || (x < -2 && y >= 1) {
+                    crust[2]
+                } else if y <= -1 || x > 3 {
+                    crust[0]
+                } else {
+                    crust[1]
+                };
+                // Scoring: three diagonal cuts across the top, in the deep crust colour.
+                if y >= 2 && (x + z).rem_euclid(4) == 0 && z.abs() <= 2 {
+                    rgb = crust[0];
+                }
+                // The cut end shows the crumb, ringed by crust.
+                if z == 4 && !edge {
+                    rgb = crumb;
+                }
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
 /// The seed pouch in its colours: cloth deep, base and light; the cord; the grain deep, base and light.
 fn seed_pouch_in(cloth: [Rgb; 3], cord: Rgb, grain: [Rgb; 3]) -> Vec<Piece> {
     let mut v = Vec::new();

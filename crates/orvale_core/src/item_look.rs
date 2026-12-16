@@ -902,6 +902,10 @@ fn material_look(key: &str) -> Option<Look> {
         // Barley: a nodding, bearded sheaf bound in dusk blue, and its seeds in a grey linen pouch.
         "orvale:barley" => small(forge::barley_sheaf(), [0xE8, 0xA6, 0x48]),
         "orvale:barley_seeds" => small(forge::barley_seed_pouch(), [0xDE, 0xC4, 0x7A]),
+        "orvale:wheat_flour" => small(forge::wheat_flour_sack(), [0xF2, 0xDC, 0xA8]),
+        "orvale:barley_flour" => small(forge::barley_flour_sack(), [0xDC, 0xCE, 0xB4]),
+        "orvale:wheat_bread" => small(forge::wheat_bread(), [0xE8, 0xAE, 0x58]),
+        "orvale:barley_bread" => small(forge::barley_bread(), [0xB8, 0x8A, 0x58]),
         // Two dark red cherries on stalks that meet at a leaf, in fine voxels like the bush they grow on.
         "orvale:cherry" => small(
             voxel_pieces(&crate::cherry_bush::cherry_voxels(), crate::models::GRID),
@@ -1623,6 +1627,10 @@ mod tests {
             "orvale:wheat_seeds",
             "orvale:barley",
             "orvale:barley_seeds",
+            "orvale:wheat_flour",
+            "orvale:barley_flour",
+            "orvale:wheat_bread",
+            "orvale:barley_bread",
             "orvale:fertilizer",
             "orvale:sap",
             "orvale:gem_dust",

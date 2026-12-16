@@ -53,6 +53,17 @@ pub const SMELTS: &[Smelt] = &[
         output: "stone",
         ticks: 160,
     },
+    // Milling by fire (16 Dec 2026): any wheat or barley smelts to flour.
+    Smelt {
+        input: "orvale:wheat",
+        output: "orvale:wheat_flour",
+        ticks: 80,
+    },
+    Smelt {
+        input: "orvale:barley",
+        output: "orvale:barley_flour",
+        ticks: 80,
+    },
     // Cooking: raw meat to cooked, quicker than ore.
     Smelt {
         input: "orvale:raw_venison",
