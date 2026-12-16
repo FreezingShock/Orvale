@@ -166,9 +166,16 @@ impl App {
         {
             return false;
         }
+        // A text field with the keyboard (the character name, a world name, any menu box) takes every letter, the
+        // Pack and Hearthbook keys included: E must type an E there.
+        let field = self
+            .gpu
+            .as_ref()
+            .is_some_and(|g| self.game.menu_open() && g.ui.ctx().egui_wants_keyboard_input());
         let typing = self.hud.craft_open
             || (self.hud.creative_open && !self.hud.creative_search.is_empty())
-            || (self.hud.book_open && self.hud.menu_typing);
+            || (self.hud.book_open && self.hud.menu_typing)
+            || field;
         if typing {
             return false;
         }
