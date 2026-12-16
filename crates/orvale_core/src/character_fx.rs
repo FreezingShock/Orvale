@@ -115,6 +115,32 @@ pub fn smoke(pool: &mut Pool, at: V3, n: usize) {
     }
 }
 
+/// Crumbs when food is shoved at the face: a dozen small flecks in the food's colours, flung a little down and out
+/// from the mouth and falling short (16 Dec 2026, eating).
+pub fn crumbs(pool: &mut Pool, at: V3, rgb: [u8; 3]) {
+    let (dark, light) = (shade(rgb, 3), shade(rgb, 5));
+    for (i, d) in pool.ring(12).into_iter().enumerate() {
+        let k = 0.5 + 0.5 * ((i * 5 % 4) as f32 / 3.0);
+        let tone = match i % 3 {
+            0 => dark,
+            1 => rgb,
+            _ => light,
+        };
+        pool.add(
+            Particle::new(
+                [at[0] + d[0] * 0.05, at[1], at[2] + d[2] * 0.05],
+                [d[0] * 0.9 * k, 0.6 + 0.5 * k, d[2] * 0.9 * k],
+                0.5 + 0.2 * k,
+                [0.05, 0.07][i % 2],
+                tone,
+            )
+            .gravity(9.0)
+            .drag(1.5)
+            .curve(terrane_core::particles::Curve::Hold),
+        );
+    }
+}
+
 /// A shade of `rgb` scaled by `num / 4` (3 darker, 5 lighter), kept off black and clear of overflow.
 fn shade(rgb: [u8; 3], num: u16) -> [u8; 3] {
     rgb.map(|c| (c as u16 * num / 4).clamp(24, 255) as u8)

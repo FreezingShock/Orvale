@@ -117,6 +117,9 @@ pub struct Profile {
     /// Amounts the `/attribute` cheat added per stat. Added to the totals as `Source::Cheat`. Not saved: a load
     /// starts clean.
     pub cheat_stats: Vec<(crate::stats::Stat, f32)>,
+    /// The foods eaten and still running (`food.rs`). Added to the totals as `Source::Food`. Saved as `meal` lines
+    /// (`save/codec.rs`).
+    pub meals: crate::food::Meals,
     /// The character's race (`race.rs`): its body, colour and inherent buffs. `None` on a save from before races.
     pub race: Option<crate::character::Kind>,
     /// The character's name, shown on the character screen. Empty on a save from before characters.
@@ -332,6 +335,7 @@ impl Profile {
             bestiary: super::bestiary::Bestiary::default(),
             pouch: Pouch::default(),
             cheat_stats: Vec::new(),
+            meals: crate::food::Meals::default(),
             race: None,
             name: String::new(),
         }

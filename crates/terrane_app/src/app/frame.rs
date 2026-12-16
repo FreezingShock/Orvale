@@ -1868,6 +1868,9 @@ impl App {
         } else if feel.hovered && self.hud.cues.is_empty() {
             self.hud.cues.push(orvale_core::sound::Event::ButtonHover);
         }
+        if let Some(slot) = self.hud.eat_request.take() {
+            self.eat_now(slot);
+        }
         for event in std::mem::take(&mut self.hud.cues) {
             self.play_event(event);
         }

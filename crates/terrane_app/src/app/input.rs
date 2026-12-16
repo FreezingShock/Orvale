@@ -519,6 +519,7 @@ impl App {
             self.buttons.right_held = false;
             self.character.attack.release_guard();
             self.bow_release();
+            self.eat_cancel();
         }
     }
 
@@ -665,6 +666,10 @@ impl App {
         }
         // An XP bottle shatters a few blocks ahead and lets its orbs out.
         if self.bottle_use() {
+            return;
+        }
+        // Food is eaten while the button is held.
+        if self.eat_press() {
             return;
         }
         // A bow is drawn while the button is held, and looses on release.

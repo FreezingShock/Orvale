@@ -60,6 +60,7 @@ pub mod equipment_wear;
 pub mod farming;
 pub mod fishing;
 pub mod fishing_fx;
+pub mod food;
 pub mod gameplay;
 pub mod glyphs;
 pub use orvale_shell::graphics_preset;
