@@ -187,7 +187,8 @@ pub fn block_category(name: &str) -> Category {
 /// The category of a material by its shown name. Grain is edible; a sapling is a plant, so it is Decor.
 pub fn material_category(name: &str) -> Category {
     match name {
-        "Grain" | "Wheat" | "Wheat Seeds" => Category::Food,
+        "Grain" | "Wheat" | "Wheat Seeds" | "Barley" | "Barley Seeds" | "Wheat Flour"
+        | "Barley Flour" | "Wheat Bread" | "Barley Bread" | "Cherry" | "Egg" => Category::Food,
         n if n.starts_with("Raw ") || n.starts_with("Cooked ") => Category::Food,
         "Sapling" => Category::Decor,
         // The bow's ammunition and the hand tools sit with the bow and the other tools.
@@ -612,6 +613,16 @@ mod order_tests {
             "cooked_cod",
             "raw_venison",
             "wheat_seeds",
+            "barley",
+            "barley_seeds",
+            "wheat_flour",
+            "barley_flour",
+            "wheat_bread",
+            "barley_bread",
+            "cherry",
+            "egg",
+            "raw_chicken",
+            "cooked_pork",
         ] {
             assert!(food.contains(&n.to_string()), "{n}");
         }

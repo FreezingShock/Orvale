@@ -41,6 +41,8 @@ pub struct Content {
     pub set_blocks: Vec<Block>,
     /// A dim "[max +60]" beside a stat's amount: companions show what levelling buys.
     pub stat_max: Vec<(crate::stats::Stat, f32)>,
+    /// A food's length in minutes: drawn as a green Duration row under the stats. None for everything else.
+    pub duration: Option<u32>,
 }
 
 /// An item ability: a name with its trigger, a description, and an optional cooldown, mana cost and damage. Text uses
@@ -104,6 +106,7 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 blocks: material_blocks(key),
                 set_blocks: Vec::new(),
                 stat_max: Vec::new(),
+                duration: crate::food::of(key).map(|f| f.minutes),
             })
         }
         Stack::Gear(gear) => gear_content(gear, footer),
@@ -281,6 +284,7 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         blocks,
         set_blocks: set_blocks_for(def.key, set_ref.as_ref(), 0),
         stat_max: Vec::new(),
+        duration: None,
     })
 }
 
@@ -342,13 +346,8 @@ fn material_lines(key: &str) -> Vec<String> {
         return vec!["&7Smelt it in a furnace to cook it.".to_string()];
     }
     if let Some(food) = crate::food::of(key) {
-        return vec![
-            format!(
-                "&7Lasts &f{}&7 after you eat it.",
-                crate::food::minutes_text(food.minutes)
-            ),
-            "&7Hold right click to eat. Three foods at once.".to_string(),
-        ];
+        let _ = food;
+        return vec!["&e&lRight click to eat.".to_string()];
     }
     Vec::new()
 }
@@ -591,6 +590,7 @@ pub fn sample_content() -> Content {
         blocks: Vec::new(),
         set_blocks: Vec::new(),
         stat_max: Vec::new(),
+        duration: None,
     }
 }
 
@@ -715,7 +715,10 @@ mod food_tests {
         })
         .unwrap();
         assert_eq!(raw.lines.len(), 1);
-        assert_eq!(cooked.lines.len(), 2);
+        assert_eq!(cooked.lines.len(), 1);
+        assert!(cooked.lines[0].contains("Right click to eat."));
         assert!(!cooked.stat_lines.is_empty());
+        assert_eq!(cooked.duration, Some(5));
+        assert_eq!(raw.duration, None);
     }
 }
