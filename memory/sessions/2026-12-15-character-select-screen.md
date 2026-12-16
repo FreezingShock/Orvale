@@ -95,3 +95,8 @@
 - Made: the carousel ring spaces characters evenly (58 degrees, closing to 45 with eight) at one radius round the fire, so up to eight stand on eight equal points; the hall holds at most eight (`character_stage::MAX_CARDS`; `Select::open` takes the first eight, New is greyed when full, `create` refuses). The ring now shows every card, not just three. The chosen figure is warmed towards firelight and stands in a soft warm pool on the floor (egui overlay, projected from its feet). Preset `characters_eight`.
 - Verified: stage tests including a new one (eight points, equal radius, 45 degrees apart), release build, headless captures ring_characters_eight.png and ring_characters_pick_2.png.
 - Not verified: a real GPU; the pool is an overlay on the picture, not a light in the world (the renderer has no per-figure light). Characters behind the fire are seen across it.
+
+## Update: starting gear as a row of slots (16 Dec)
+- Made: the creation view's "Starts with" line is now one horizontal row of real slots (`paint_slot`, up to 46 px, shrinking to fit): the gear in order, then the pouch with its counts. Hovering a slot shows that item's own tooltip (`show_tip` with the new character's profile). The panel takes clicks over it (`char_panel_absorb`, registered before the slots). `kit_stacks` in `orvale_game/src/characters.rs`.
+- Verified: release build, characters tests, headless capture kit_characters_new_2.png (Elder: six slots).
+- Not verified: the hover tooltip itself (a capture has no pointer), a real GPU. The kits still hold stone tools; Nate's example named a wooden sword plus the skill's tool and 16 bread and seeds, which is a data change not made.
