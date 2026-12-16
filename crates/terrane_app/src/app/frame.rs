@@ -4165,6 +4165,10 @@ impl App {
                 [plaza[0], self.player.body.feet[1], plaza[1]],
                 SITE_RANGE + 12.0,
             ),
+            gaps: orvale_core::villagers::sites::gaps_near(
+                [plaza[0], self.player.body.feet[1], plaza[1]],
+                SITE_RANGE + 12.0,
+            ),
             barrels: orvale_core::villagers::sites::barrels_near(
                 [plaza[0], self.player.body.feet[1], plaza[1]],
                 SITE_RANGE + 12.0,
@@ -4222,6 +4226,12 @@ impl App {
                 orvale_core::villagers::sim::Event::Reap { id, cell } => {
                     let _ = self.to_world.send(crate::worker::Cmd::Reap { id, cell });
                 }
+                orvale_core::villagers::sim::Event::Till { cell, .. } => {
+                    let _ = self.to_world.send(crate::worker::Cmd::Till(cell));
+                }
+                orvale_core::villagers::sim::Event::Fertilize { cell, .. } => {
+                    let _ = self.to_world.send(crate::worker::Cmd::Feed(cell));
+                }
                 // A Grower's harvest goes into the barrel it walked to (a barrel that is full keeps what fits).
                 orvale_core::villagers::sim::Event::Deposit { id, cell } => {
                     use orvale_core::containers::{Container, Kind};
@@ -4237,6 +4247,23 @@ impl App {
                         for (key, n) in held {
                             barrel.shift_in(key, n);
                         }
+                        // It takes a few bone meal from the barrel for the crops still growing.
+                        let mut want = orvale_core::villagers::sim::MEAL_CARRY;
+                        for slot in barrel.slots.iter_mut() {
+                            use orvale_core::gameplay::inventory::Stack;
+                            if let Some(Stack::Material { key, count }) = slot {
+                                if orvale_core::farming::is_bone_meal(key) && want > 0 {
+                                    let take = (*count).min(want);
+                                    *count -= take;
+                                    want -= take;
+                                    if *count == 0 {
+                                        *slot = None;
+                                    }
+                                }
+                            }
+                        }
+                        let got = orvale_core::villagers::sim::MEAL_CARRY - want;
+                        self.villagers.give_meal(id, got);
                     }
                 }
             }
