@@ -2010,7 +2010,8 @@ fn eta_text(ui: &egui::Ui, run: &Running, root: &std::path::Path) -> Option<Stri
         smooth: eta::Smoother,
         history: Arc<eta::History>,
     }
-    let id = Id::from("update_eta");
+    #[allow(deprecated)]
+    let id = Id::new("update_eta");
     let now = Instant::now();
     let mut st = ui.ctx().data_mut(|d| {
         d.get_temp::<State>(id).unwrap_or_else(|| State {
