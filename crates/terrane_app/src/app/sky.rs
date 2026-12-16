@@ -47,7 +47,7 @@ const SAVE_EVERY: f32 = 10.0;
 
 /// The world time's save file, next to the world's region files.
 fn time_file(seed: u64) -> std::path::PathBuf {
-    crate::seed::saves_dir().join(format!("seed_{seed}/time.txt"))
+    orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed).join("time.txt")
 }
 
 impl Sky {

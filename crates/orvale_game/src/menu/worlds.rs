@@ -1,0 +1,686 @@
+//! The world list and the New World screen, opened from the title's Play. Two pause-family pages: they fade and
+//! slide with the rest. A row has a play button, a star to favourite it, and plays on a double click anywhere on it.
+//! Picking or creating a world asks the window to open it (`Act::OpenWorld`); the screens after that are not here.
+use super::icons::{self, Icon};
+use super::look::{self, alpha, color, display, mix};
+use super::pause;
+use super::widgets::{self, Tone};
+use super::{Menu, Page};
+use egui::{Context, Id, Rect, RichText, Sense, Ui, Vec2};
+use orvale_core::save::worlds::{self, Size, World};
+use orvale_core::theme;
+use terrane_app::game::Act;
+use terrane_ui::reveal::{self, Cascade, RISE};
+
+const LIST_WIDTH: f32 = 600.0;
+const NEW_WIDTH: f32 = 540.0;
+/// The height of one world row, and of the list before it scrolls.
+const ROW_H: f32 = 68.0;
+const LIST_H: f32 = 340.0;
+const SIDE: f32 = 40.0;
+
+/// What the two pages remember between frames.
+pub struct State {
+    /// The worlds on disk, read when the list opens.
+    pub list: Vec<World>,
+    pub name: String,
+    pub seed: String,
+    pub size: Size,
+    focus_name: bool,
+    /// Whether `list` has been read since the list page was opened.
+    loaded: bool,
+    /// Why the last Create failed, shown under the fields.
+    error: Option<String>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            list: Vec::new(),
+            name: String::new(),
+            seed: String::new(),
+            size: Size::Medium,
+            focus_name: false,
+            loaded: false,
+            error: None,
+        }
+    }
+}
+
+impl State {
+    /// Reads the saved worlds again.
+    pub fn reload(&mut self) {
+        let root = terrane_app::seed::saves_dir();
+        // ORVALE_DEMO_WORLDS=1 fills an empty saves folder with a few worlds, so a capture can show the list.
+        if std::env::var_os("ORVALE_DEMO_WORLDS").is_some()
+            && !root.join(worlds::LIST_FILE).exists()
+        {
+            for (name, seed, size) in [
+                ("Hearthfall", 7, Size::Medium),
+                ("Cairn Valley", 2026, Size::Large),
+                ("Quiet Isle", 41, Size::Small),
+                ("Embermoor", 1, Size::Medium),
+            ] {
+                let _ = worlds::create(root, name, seed, size);
+            }
+            if let Some(w) = worlds::load(root).first() {
+                let _ = worlds::toggle_favorite(root, w.id);
+                let _ = worlds::touch(root, w.id);
+            }
+        }
+        self.list = worlds::load(root);
+        self.loaded = true;
+    }
+    /// Clears the New World form for a fresh visit.
+    pub fn reset_form(&mut self) {
+        self.name.clear();
+        self.seed.clear();
+        self.size = Size::Medium;
+        self.focus_name = true;
+        self.error = None;
+    }
+}
+
+fn ago(unix: u64) -> String {
+    if unix == 0 {
+        return "never played".to_owned();
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    match now.saturating_sub(unix) {
+        0..=59 => "played just now".to_owned(),
+        s @ 60..=3599 => format!("played {} min ago", s / 60),
+        s @ 3600..=86_399 => format!("played {} h ago", s / 3600),
+        s => match s / 86_400 {
+            1 => "played 1 day ago".to_owned(),
+            d => format!("played {d} days ago"),
+        },
+    }
+}
+
+fn rgb(c: egui::Color32) -> theme::Rgb {
+    [c.r(), c.g(), c.b()]
+}
+
+fn thousands(n: u32) -> String {
+    let s = n.to_string();
+    if s.len() > 3 {
+        format!("{},{}", &s[..s.len() - 3], &s[s.len() - 3..])
+    } else {
+        s
+    }
+}
+
+/// An eased 0..1 that follows `on`.
+fn ease(ctx: &Context, id: Id, on: bool, secs: f32) -> f32 {
+    ctx.animate_bool_with_time_and_easing(id, on, secs, egui::emath::easing::cubic_out)
+}
+
+/// A small square stone button drawn here: a face that lifts on hover and sinks on press, with its glyph.
+/// `tone_hot` is the glyph colour when lit. Returns the click.
+fn glyph_button(
+    ui: &mut Ui,
+    rect: Rect,
+    id: Id,
+    hot_ink: theme::Rgb,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, f32, egui::Color32),
+) -> bool {
+    let resp = ui.interact(rect, id, Sense::click());
+    let hot = ease(ui.ctx(), id.with("hot"), resp.hovered(), 0.12);
+    let down = ease(
+        ui.ctx(),
+        id.with("down"),
+        resp.is_pointer_button_down_on(),
+        0.06,
+    );
+    let face = rect.translate(Vec2::new(
+        0.0,
+        -theme::LIFT * hot + theme::BUTTON_PRESS_DROP * down,
+    ));
+    let p = ui.painter();
+    look::chamfer_fill(
+        p,
+        rect.translate(Vec2::new(0.0, theme::LIFT.max(2.0))),
+        theme::BUTTON_CHAMFER,
+        alpha(theme::SHADE, 0.9),
+    );
+    look::chamfer_fill(
+        p,
+        face,
+        theme::BUTTON_CHAMFER,
+        mix(theme::PANEL, theme::PANEL_HI, hot),
+    );
+    look::bevel(
+        p,
+        face,
+        theme::BUTTON_CHAMFER,
+        color(theme::STROKE),
+        0.22 + 0.3 * hot,
+    );
+    let ink = mix(theme::MUTED, hot_ink, hot);
+    draw(p, face.center(), 1.0 + 0.08 * hot - 0.06 * down, ink);
+    resp.clicked()
+}
+
+/// One world: a bevelled card with its glyph, name, details, star and play button.
+fn row(ui: &mut Ui, w: &World, opened: &mut Option<u64>, starred: &mut Option<u64>) {
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
+    let id = Id::new(("world_row", w.id));
+    let hot = ease(ui.ctx(), id.with("hot"), resp.hovered(), 0.14);
+    let face = rect
+        .shrink2(Vec2::new(0.0, 3.0))
+        .translate(Vec2::new(0.0, -1.5 * hot));
+    let p = ui.painter();
+    look::chamfer_fill(
+        p,
+        face.translate(Vec2::new(0.0, 3.0)),
+        theme::BUTTON_CHAMFER,
+        alpha(theme::SHADE, 0.9),
+    );
+    look::chamfer_fill(
+        p,
+        face,
+        theme::BUTTON_CHAMFER,
+        mix(theme::PANEL, theme::PANEL_HI, hot),
+    );
+    look::bevel(
+        p,
+        face,
+        theme::BUTTON_CHAMFER,
+        color(theme::STROKE),
+        0.2 + 0.3 * hot,
+    );
+    // An ember edge grows down the left side on hover, the card's own mark of "this one".
+    let edge = Rect::from_min_size(
+        face.left_top() + Vec2::new(0.0, 4.0),
+        Vec2::new(3.0, (face.height() - 8.0) * hot),
+    );
+    p.rect_filled(edge, 0.0, alpha(theme::EMBER, hot));
+    // The glyph tile.
+    let tile = Rect::from_center_size(
+        face.left_center() + Vec2::new(14.0 + SIDE * 0.5, 0.0),
+        Vec2::splat(SIDE),
+    );
+    look::chamfer_fill(p, tile, theme::BUTTON_CHAMFER, alpha(theme::SHADE, 0.85));
+    icons::draw_icon(
+        p,
+        tile.center(),
+        Icon::World,
+        rgb(mix(theme::EMBER_SOFT, theme::GLOW, hot)),
+        1.0,
+    );
+    // Name and details.
+    let text_x = tile.right() + 14.0;
+    p.text(
+        egui::pos2(text_x, face.center().y - 11.0),
+        egui::Align2::LEFT_CENTER,
+        &w.name,
+        look::display_font(theme::SIZE_BODY + 2.0),
+        color(theme::CREAM),
+    );
+    let sub = format!(
+        "Seed {}  ·  {}  ·  {}",
+        w.seed,
+        w.size.label(),
+        ago(w.played)
+    );
+    p.text(
+        egui::pos2(text_x, face.center().y + 12.0),
+        egui::Align2::LEFT_CENTER,
+        sub,
+        look::body_font(theme::SIZE_LABEL),
+        color(theme::MUTED),
+    );
+    // Play and star, on the right. They sit above the card, so a click on them is theirs and not the card's.
+    let play = Rect::from_center_size(
+        egui::pos2(face.right() - 14.0 - SIDE * 0.5, face.center().y),
+        Vec2::splat(SIDE),
+    );
+    let star = play.translate(Vec2::new(-(SIDE + 8.0), 0.0));
+    if glyph_button(ui, play, id.with("play"), theme::EMBER, |p, at, k, ink| {
+        icons::draw_icon(p, at, Icon::Play, [ink.r(), ink.g(), ink.b()], k)
+    }) {
+        *opened = Some(w.id);
+    }
+    let fav = ease(ui.ctx(), id.with("fav"), w.favorite, 0.3);
+    if glyph_button(ui, star, id.with("star"), theme::GLOW, |p, at, k, ink| {
+        // A little pop while the star fills or empties.
+        let pop = 1.0 + 0.45 * (std::f32::consts::PI * fav).sin();
+        let lit = mix(theme::MUTED, theme::EMBER, fav);
+        let c = if fav > 0.0 { lit } else { ink };
+        icons::star(p, at, 10.0 * k * pop, fav, [c.r(), c.g(), c.b()]);
+    }) {
+        *starred = Some(w.id);
+    }
+    if resp.double_clicked() {
+        *opened = Some(w.id);
+    }
+}
+
+/// The world list: every world, Back and New at the bottom.
+pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &mut Vec<Act>) {
+    if !menu.worlds.loaded {
+        menu.worlds.reload();
+    }
+    let n = menu.worlds.list.len();
+    // Header (0), the list (1), the buttons (2).
+    let cas = Cascade::new(menu.page_reveal, 3, RISE);
+    let mut opened = None;
+    let mut starred = None;
+    let (mut back, mut new) = (false, false);
+    pause::panel(ctx, "worlds_panel", LIST_WIDTH, opacity, active, |ui| {
+        reveal::element(ui, cas.at(0), |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(display(
+                    "Your worlds",
+                    theme::SIZE_HEADING + 4.0,
+                    theme::CREAM,
+                ));
+                ui.label(
+                    RichText::new(match n {
+                        0 => "No worlds yet.".to_owned(),
+                        1 => "1 world".to_owned(),
+                        n => format!("{n} worlds"),
+                    })
+                    .size(theme::SIZE_CAPTION)
+                    .color(color(theme::MUTED)),
+                );
+            });
+        });
+        ui.add_space(theme::SPACE_S);
+        look::rule(ui, theme::RULE);
+        ui.add_space(theme::SPACE_S);
+        reveal::element(ui, cas.at(1), |ui| {
+            if n == 0 {
+                ui.allocate_ui(Vec2::new(ui.available_width(), 120.0), |ui| {
+                    ui.centered_and_justified(|ui| {
+                        ui.label(
+                            RichText::new("Press New to make your first world.")
+                                .size(theme::SIZE_BODY)
+                                .color(color(theme::FAINT)),
+                        );
+                    });
+                });
+                return;
+            }
+            egui::ScrollArea::vertical()
+                .max_height(LIST_H)
+                .auto_shrink([false, true])
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
+                    let list = menu.worlds.list.clone();
+                    for w in &list {
+                        row(ui, w, &mut opened, &mut starred);
+                    }
+                });
+        });
+        ui.add_space(theme::SPACE_M);
+        reveal::element(ui, cas.at(2), |ui| {
+            let half = (ui.available_width() - theme::SPACE_S) * 0.5;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+                let b = widgets::button_lead(
+                    ui,
+                    "Back",
+                    Tone::Stone,
+                    half,
+                    true,
+                    None,
+                    widgets::ICON_LEAD,
+                );
+                icons::draw_icon(
+                    ui.painter(),
+                    widgets::face_rect(&b).left_center() + Vec2::new(icons::ICON_X, 0.0),
+                    Icon::Back,
+                    theme::EMBER,
+                    1.0,
+                );
+                back = b.clicked();
+                let w = widgets::button_lead(
+                    ui,
+                    "New",
+                    Tone::Primary,
+                    half,
+                    true,
+                    None,
+                    widgets::ICON_LEAD,
+                );
+                icons::draw_icon(
+                    ui.painter(),
+                    widgets::face_rect(&w).left_center() + Vec2::new(icons::ICON_X, 0.0),
+                    Icon::Plus,
+                    theme::SHADE,
+                    1.0,
+                );
+                new = w.clicked();
+            });
+        });
+    });
+    if let Some(id) = starred {
+        let _ = worlds::toggle_favorite(terrane_app::seed::saves_dir(), id);
+        // Reorder after the star has had its moment: favourites float to the top on the next open and after a beat.
+        if let Some(w) = menu.worlds.list.iter_mut().find(|w| w.id == id) {
+            w.favorite = !w.favorite;
+        }
+    }
+    if let Some(id) = opened {
+        acts.push(Act::OpenWorld(id));
+    }
+    if back {
+        menu.escape();
+    }
+    if new {
+        menu.open_new_world();
+    }
+}
+
+/// A carved text well with a glyph at its left. Lights its edge while it has the keyboard.
+fn field(
+    ui: &mut Ui,
+    id: Id,
+    text: &mut String,
+    hint: &str,
+    icon: Icon,
+    width: f32,
+    max: usize,
+) -> egui::Response {
+    let focused = ui.ctx().memory(|m| m.has_focus(id));
+    let slot = Vec2::new(width, theme::LIFT + icons::ICON_SIDE + theme::SHADOW_STEP);
+    let (slot_rect, _) = ui.allocate_exact_size(slot, Sense::hover());
+    let well = Rect::from_min_size(
+        slot_rect.min + Vec2::new(0.0, theme::LIFT),
+        Vec2::new(width, icons::ICON_SIDE),
+    );
+    let lit = ease(ui.ctx(), id.with("lit"), focused, 0.15);
+    let p = ui.painter();
+    look::chamfer_fill(p, well, theme::BUTTON_CHAMFER, alpha(theme::SHADE, 0.85));
+    look::bevel(
+        p,
+        well,
+        theme::BUTTON_CHAMFER,
+        mix(theme::STROKE, theme::EMBER, lit),
+        0.22 + 0.28 * lit,
+    );
+    icons::draw_icon(
+        p,
+        well.left_center() + Vec2::new(24.0, 0.0),
+        icon,
+        rgb(mix(theme::STROKE, theme::EMBER, lit)),
+        0.85,
+    );
+    let out = ui.put(
+        Rect::from_min_max(
+            well.min + Vec2::new(48.0, 0.0),
+            well.max - Vec2::new(12.0, 0.0),
+        ),
+        egui::TextEdit::singleline(text)
+            .id(id)
+            .char_limit(max)
+            .hint_text(RichText::new(hint).color(color(theme::FAINT)))
+            .font(egui::FontId::proportional(theme::SIZE_BODY + 2.0))
+            .text_color(color(theme::CREAM))
+            .vertical_align(egui::Align::Center)
+            .frame(egui::Frame::NONE),
+    );
+    out
+}
+
+/// One size choice: a card with its name and block count that fills with ember when chosen.
+fn size_chip(ui: &mut Ui, size: Size, chosen: bool, width: f32) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::click());
+    let id = Id::new(("size_chip", size.label()));
+    let on = ease(ui.ctx(), id.with("on"), chosen, 0.2);
+    let hot = ease(ui.ctx(), id.with("hot"), resp.hovered(), 0.12);
+    let down = ease(
+        ui.ctx(),
+        id.with("down"),
+        resp.is_pointer_button_down_on(),
+        0.06,
+    );
+    let face = rect
+        .shrink2(Vec2::new(0.0, 3.0))
+        .translate(Vec2::new(0.0, -1.5 * hot + 2.0 * down));
+    let p = ui.painter();
+    look::chamfer_fill(
+        p,
+        face.translate(Vec2::new(0.0, 3.0)),
+        theme::BUTTON_CHAMFER,
+        alpha(theme::SHADE, 0.9),
+    );
+    let rest = if hot > 0.5 {
+        theme::PANEL_HI
+    } else {
+        theme::PANEL
+    };
+    let fill = mix(rest, theme::EMBER_PRESSED, on * 0.55);
+    look::chamfer_fill(p, face, theme::BUTTON_CHAMFER, fill);
+    look::bevel(
+        p,
+        face,
+        theme::BUTTON_CHAMFER,
+        mix(theme::STROKE, theme::EMBER, on),
+        0.22 + 0.3 * on,
+    );
+    let ink = mix(theme::MUTED, theme::CREAM, on.max(hot * 0.6));
+    p.text(
+        face.center() - Vec2::new(0.0, 9.0),
+        egui::Align2::CENTER_CENTER,
+        size.label(),
+        look::display_font(theme::SIZE_BODY + 1.0),
+        ink,
+    );
+    p.text(
+        face.center() + Vec2::new(0.0, 11.0),
+        egui::Align2::CENTER_CENTER,
+        format!("{} blocks", thousands(size.blocks())),
+        look::body_font(theme::SIZE_LABEL),
+        mix(theme::FAINT, theme::GLOW, on),
+    );
+    resp.clicked()
+}
+
+/// The New World screen: name, seed and size, then Back and Create.
+pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &mut Vec<Act>) {
+    // Header (0), name (1), seed (2), size (3), the room kept for later options (4), the buttons (5).
+    let cas = Cascade::new(menu.page_reveal, 6, RISE);
+    let (mut back, mut create) = (false, false);
+    pause::panel(ctx, "new_world_panel", NEW_WIDTH, opacity, active, |ui| {
+        reveal::element(ui, cas.at(0), |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(display(
+                    "New world",
+                    theme::SIZE_HEADING + 4.0,
+                    theme::CREAM,
+                ));
+                ui.label(
+                    RichText::new("Name it, pick a seed and a size.")
+                        .size(theme::SIZE_CAPTION)
+                        .color(color(theme::MUTED)),
+                );
+            });
+        });
+        ui.add_space(theme::SPACE_S);
+        look::rule(ui, theme::RULE);
+        ui.add_space(theme::SPACE_M);
+        let full = ui.available_width();
+        let name_id = Id::new("new_world_name");
+        reveal::element(ui, cas.at(1), |ui| {
+            let r = field(
+                ui,
+                name_id,
+                &mut menu.worlds.name,
+                "New World",
+                Icon::Scroll,
+                full,
+                worlds::NAME_MAX,
+            );
+            if std::mem::take(&mut menu.worlds.focus_name) {
+                r.request_focus();
+            }
+        });
+        ui.add_space(theme::SPACE_S);
+        let seed_id = Id::new("new_world_seed");
+        let mut seed_resp = None;
+        reveal::element(ui, cas.at(2), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+                let fw = full - icons::ICON_SIDE - theme::SPACE_S;
+                seed_resp = Some(field(
+                    ui,
+                    seed_id,
+                    &mut menu.worlds.seed,
+                    "Random",
+                    Icon::Sliders,
+                    fw,
+                    20,
+                ));
+                let at = Rect::from_min_size(
+                    egui::pos2(
+                        ui.max_rect().right() - icons::ICON_SIDE,
+                        ui.min_rect().top(),
+                    ),
+                    Vec2::new(
+                        icons::ICON_SIDE,
+                        theme::LIFT + icons::ICON_SIDE + theme::SHADOW_STEP,
+                    ),
+                );
+                let dice = ui
+                    .scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
+                        icons::icon_button(ui, Icon::Dice).on_hover_text("A random seed")
+                    })
+                    .inner;
+                if dice.clicked() {
+                    menu.worlds.seed = terrane_app::seed::random().to_string();
+                }
+            });
+        });
+        ui.add_space(theme::SPACE_XS);
+        let seed_hint = {
+            let t = menu.worlds.seed.trim();
+            if t.is_empty() {
+                "Empty picks a random seed.".to_owned()
+            } else if t.bytes().all(|b| b.is_ascii_digit()) {
+                format!("Seed {t}.")
+            } else {
+                "Words are turned into a number seed.".to_owned()
+            }
+        };
+        ui.label(
+            RichText::new(seed_hint)
+                .size(theme::SIZE_CAPTION)
+                .color(color(theme::FAINT)),
+        );
+        ui.add_space(theme::SPACE_M);
+        reveal::element(ui, cas.at(3), |ui| {
+            ui.label(
+                RichText::new("SIZE")
+                    .size(theme::SIZE_LABEL)
+                    .color(color(theme::EMBER)),
+            );
+            ui.add_space(theme::SPACE_XS);
+            let gap = theme::SPACE_S;
+            let w = (full - 2.0 * gap) / 3.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for s in Size::ALL {
+                    if size_chip(ui, s, menu.worlds.size == s, w) {
+                        menu.worlds.size = s;
+                    }
+                }
+            });
+        });
+        // Difficulty and one more option come later; this is the room they will take.
+        reveal::element(ui, cas.at(4), |ui| {
+            ui.add_space(theme::SPACE_M);
+            if let Some(why) = &menu.worlds.error {
+                ui.label(
+                    RichText::new(why)
+                        .size(theme::SIZE_CAPTION)
+                        .color(color(theme::EMBER)),
+                );
+            }
+        });
+        ui.add_space(theme::SPACE_M);
+        reveal::element(ui, cas.at(5), |ui| {
+            let half = (ui.available_width() - theme::SPACE_S) * 0.5;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+                let b = widgets::button_lead(
+                    ui,
+                    "Back",
+                    Tone::Stone,
+                    half,
+                    true,
+                    None,
+                    widgets::ICON_LEAD,
+                );
+                icons::draw_icon(
+                    ui.painter(),
+                    widgets::face_rect(&b).left_center() + Vec2::new(icons::ICON_X, 0.0),
+                    Icon::Back,
+                    theme::EMBER,
+                    1.0,
+                );
+                back = b.clicked();
+                let c = widgets::button_lead(
+                    ui,
+                    "Create",
+                    Tone::Primary,
+                    half,
+                    true,
+                    None,
+                    widgets::ICON_LEAD,
+                );
+                icons::draw_icon(
+                    ui.painter(),
+                    widgets::face_rect(&c).left_center() + Vec2::new(icons::ICON_X, 0.0),
+                    Icon::Plus,
+                    theme::SHADE,
+                    1.0,
+                );
+                create = c.clicked();
+            });
+        });
+        if let Some(r) = seed_resp {
+            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                create = true;
+            }
+        }
+    });
+    if back {
+        menu.escape();
+    }
+    if create {
+        let seed = terrane_app::seed::from_text(&menu.worlds.seed);
+        match worlds::create(
+            terrane_app::seed::saves_dir(),
+            &menu.worlds.name,
+            seed,
+            menu.worlds.size,
+        ) {
+            Ok(w) => {
+                menu.worlds.error = None;
+                acts.push(Act::OpenWorld(w.id));
+            }
+            Err(e) => menu.worlds.error = Some(format!("Could not save the new world: {e}")),
+        }
+    }
+}
+
+impl Menu {
+    /// Open the world list from the title's Play.
+    pub fn open_worlds(&mut self) {
+        self.worlds.loaded = false;
+        self.go(Page::Worlds);
+    }
+
+    /// Open the New World screen from the list.
+    pub fn open_new_world(&mut self) {
+        self.worlds.reset_form();
+        self.go(Page::NewWorld);
+    }
+}

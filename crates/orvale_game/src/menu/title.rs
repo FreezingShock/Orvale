@@ -192,7 +192,15 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 play
             });
             if play.clicked() {
-                acts.push(Act::Resume);
+                // Scripted runs keep the old straight-in Play (the GPU check scripts click it to start a world);
+                // TERRANE_PLAY_WORLDS=1 brings the world list back for a script that tests it.
+                let scripted = std::env::var_os("TERRANE_INPUT").is_some()
+                    && std::env::var_os("TERRANE_PLAY_WORLDS").is_none();
+                if scripted {
+                    acts.push(Act::Resume);
+                } else {
+                    menu.open_worlds();
+                }
             }
             ui.add_space(theme::SPACE_S);
             let force = (menu.hover_button == Some("Options")).then_some(widgets::State::Hover);

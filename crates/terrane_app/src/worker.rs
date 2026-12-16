@@ -293,7 +293,7 @@ pub(crate) fn start_world(
     let backlog = Arc::new(AtomicUsize::new(0));
     let world_backlog = backlog.clone();
     let (link, map_thread) = crate::map::start(
-        Some(crate::seed::saves_dir().join(format!("seed_{seed}/map"))),
+        Some(orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed).join("map")),
         crate::map::Palette {
             color: orvale_core::blocks::color,
             water: Block::Water as BlockId,
@@ -426,7 +426,7 @@ fn worker(
         None
     } else {
         RegionStore::open_with(
-            crate::seed::saves_dir().join(format!("seed_{seed}")),
+            orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed),
             orvale_core::ids::BLOCK_IDS,
         )
         .ok()
@@ -1103,8 +1103,7 @@ fn worker(
                     } else {
                         continue;
                     };
-                    if turned.is_some()
-                    {
+                    if turned.is_some() {
                         dirty = true;
                         aim_moved = true;
                         let swings = orvale_core::door_edits::take_swings();

@@ -13,6 +13,7 @@ pub mod codec;
 pub mod home;
 pub mod store;
 pub mod waypoints;
+pub mod worlds;
 
 use crate::gameplay::inventory::Stack;
 use crate::gameplay::profile::Profile;

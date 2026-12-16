@@ -18,6 +18,9 @@ use terrane_ui::glass::Panel;
 pub enum Act {
     /// Close the menus and take the mouse (Play on the title, Resume in the pause menu).
     Resume,
+    /// Open the saved world with this id (the world list's Play, or a world just made): the window switches to its
+    /// folder and seed, then hands over to the game's next screen (`Game::world_chosen`).
+    OpenWorld(u64),
     /// Use the typed text as the seed (blank means random).
     UseSeed(String),
     RandomSeed,
