@@ -47,3 +47,8 @@
 - Made: `/admin structure character_select [visit|export|folder|reset]` (old `save` is now `export`, one file `<saves>/exports/character_select.orvale-structure.txt` with the blocks and `section signs|banners|containers` blocks, replacing the sibling files), `folder` shows it in Explorer/Finder, the export line in chat is aqua, underlined, and a click while the chat box is open reveals the file (`Line.link`, `Log::push_link`, `chat::show` returns the clicked link). Tests: round trip, sections merge into a world.
 - Not verified: the click itself and Explorer/Finder opening (needs a real window); on Windows the path is shown without the `\\?\` prefix.
 - Next: when Nate sends the file back, embed it as the built-in hall (not done: the loader reads only the saves folder).
+
+## Update: world-open stalls (16 Dec)
+- PC marks (hall open = world switch): `map reset` step 13-1400 ms was `map::start` reading the saved map tiles on the menu frame; `load_player` ~250 ms was `add_village_banners` building a second full WorldPlan (twice per load).
+- Made: map tiles load on the map thread (store starts empty, filled by the thread); `add_village_banners` reuses `self.terrain.plan` when the seed matches. Look-neutral.
+- Verified: build, map tests, scripted admin run still passes. Not measured: needs the PC marks again (`switch: map reset`, `switch: load_player`).
