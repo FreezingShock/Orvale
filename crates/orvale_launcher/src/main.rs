@@ -946,12 +946,6 @@ impl Launcher {
             WORLDS_ROOM_FULL
         };
         let rows = (((room - fixed) / WORLD_ROW).floor().max(1.0) as usize).min(WORLDS_MAX);
-        let total = if self.show_characters {
-            self.worlds.characters.len()
-        } else {
-            self.worlds.worlds.len()
-        };
-        let shown = total.min(rows);
         let can_play = self.running.is_none() && !self.update.locks_play();
         let mut continue_seed = None;
         let mut tab = self.show_characters;
@@ -982,15 +976,6 @@ impl Launcher {
                     }
                     ui.add_space(8.0);
                 }
-                if total > shown {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("{} more", total - shown))
-                                .size(14.0)
-                                .color(color(theme::FAINT)),
-                        );
-                    });
-                }
             });
             ui.add_space(8.0);
             let Some(newest) = self.worlds.worlds.first().map(|w| w.seed) else {
@@ -1001,22 +986,29 @@ impl Launcher {
                 );
                 return;
             };
-            if tab {
-                if self.worlds.characters.is_empty() {
-                    ui.label(
-                        RichText::new("No characters yet. Pick a race in the game.")
-                            .size(15.0)
-                            .color(color(theme::MUTED)),
-                    );
-                }
-                for c in self.worlds.characters.iter().take(shown) {
-                    character_row(ui, c);
-                }
-            } else {
-                for world in self.worlds.worlds.iter().take(shown) {
-                    world_row(ui, world);
-                }
-            }
+            // The rows scroll inside the room the column has, so every world and character can be reached.
+            egui::ScrollArea::vertical()
+                .id_salt("saves_scroll")
+                .max_height(rows as f32 * WORLD_ROW)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if tab {
+                        if self.worlds.characters.is_empty() {
+                            ui.label(
+                                RichText::new("No characters yet. Pick a race in the game.")
+                                    .size(15.0)
+                                    .color(color(theme::MUTED)),
+                            );
+                        }
+                        for c in &self.worlds.characters {
+                            character_row(ui, c);
+                        }
+                    } else {
+                        for world in &self.worlds.worlds {
+                            world_row(ui, world);
+                        }
+                    }
+                });
             ui.add_space(6.0);
             // The one primary action on the screen. It is off while an update is behind.
             let response = ui::bevel_button(
