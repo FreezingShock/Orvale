@@ -266,6 +266,23 @@ pub fn encode_body(s: &Snapshot) -> String {
     if s.profile.xp.total != 0 {
         let _ = writeln!(o, "player_xp {}", s.profile.xp.total);
     }
+    // A read-only peek for the launcher, which cannot compute levels: the seven skill levels (HubSkill::ALL order),
+    // then the Hearth Level and its fill in thousandths. Never read back. Older builds skip the unknown first word.
+    {
+        use crate::hub::{hearth_level, skills};
+        let levels: Vec<String> = skills::HubSkill::ALL
+            .iter()
+            .map(|&k| skills::level(&s.profile, k).to_string())
+            .collect();
+        let h = hearth_level(&s.profile);
+        let _ = writeln!(
+            o,
+            "peek {} {} {}",
+            levels.join(","),
+            h.level,
+            (h.fill().clamp(0.0, 1.0) * 1000.0) as u32
+        );
+    }
     // Hearth Level's first-time finds (the level itself is derived). Older builds skip the unknown first word.
     for (kind, key) in s.profile.hearth.finds() {
         let _ = writeln!(o, "hearth_find {} {}", kind.word(), key.replace(' ', "~"));
