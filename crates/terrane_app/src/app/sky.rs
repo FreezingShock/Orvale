@@ -34,7 +34,7 @@ pub(crate) struct Sky {
     /// Real seconds, wrapped, for twinkle, wind and aurora ripples.
     clock: f32,
     /// The quantised light direction the shadow map was last drawn for.
-    light_step: Option<[i32; 3]>,
+    pub(super) light_step: Option<[i32; 3]>,
     /// Capture runs hold a fixed time and a fixed wind, so a shot is the same picture on every run.
     pub(crate) frozen: bool,
     /// The seed whose saved time `time` belongs to, and real seconds since the time was last written.

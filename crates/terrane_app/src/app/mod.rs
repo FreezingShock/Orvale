@@ -324,6 +324,10 @@ struct App {
     toasts: terrane_core::toast::Stack,
     /// The view the world thread was last told to stream (see `sync_world_view`).
     world_view: (i32, u8),
+    /// Whether the world thread was told to stream only the authored zones (a staged scene is up).
+    zones_only: bool,
+    /// Frames left in which a slow frame is still tagged as just after a scene (the return to the world).
+    scene_tail: u32,
     /// The skill buttons beside the plaza: ledger, press clock and effects (see `character.rs`).
     buttons: character::ButtonLine,
     /// Whether the launch timeline was written after the first frame, and after the window first settled.
@@ -593,6 +597,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sky: Default::default(),
         toasts: Default::default(),
         world_view: view,
+        zones_only: false,
+        scene_tail: 0,
         buttons: Default::default(),
         startup_logged: false,
         startup_settled: false,

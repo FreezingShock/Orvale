@@ -38,6 +38,12 @@ pub fn kind(stack: &Stack) -> &'static str {
 /// A material stack is a BLOCK when the bag puts it down as a block (a log, a stone). A resource such as Gem
 /// Dust, Ruby or Grain has no block form, so it is a MATERIAL.
 pub fn material_kind(stack: &Stack) -> &'static str {
+    // Anything that can be eaten reads as FOOD, even when the bag could also put it down (a cherry).
+    if let Stack::Material { key, .. } = stack {
+        if crate::food::of(key).is_some() {
+            return "FOOD";
+        }
+    }
     match placed_block(stack) {
         Some(_) => "BLOCK",
         None => "MATERIAL",
@@ -124,7 +130,9 @@ mod tests {
             };
             let placed = placed_block(&stack).is_some();
             let label = line(&stack);
-            if placed {
+            if crate::food::of(m.key).is_some() {
+                assert!(label.ends_with(" FOOD"), "{} says {label}", m.key);
+            } else if placed {
                 assert!(label.ends_with(" BLOCK"), "{} says {label}", m.key);
             } else {
                 assert!(label.ends_with(" MATERIAL"), "{} says {label}", m.key);
@@ -160,7 +168,7 @@ mod tests {
             };
             let kind = kind(&stack);
             assert!(
-                kind == "MATERIAL" || kind == "BLOCK",
+                kind == "MATERIAL" || kind == "BLOCK" || kind == "FOOD",
                 "{} has no type: {kind}",
                 def.key
             );

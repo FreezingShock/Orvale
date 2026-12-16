@@ -304,7 +304,8 @@ impl World {
 
     /// Loads the saved edits of a level-0 chunk into memory, if it has any and they are not loaded yet.
     fn load_edits_for(&mut self, pos: ChunkPos) {
-        if pos.lod != 0 || self.edits.contains_key(&pos) {
+        // A zone's blocks come from its author, so a world file never holds an edit there (see `flush`).
+        if pos.lod != 0 || self.edits.contains_key(&pos) || self.gen.in_zone(pos) {
             return;
         }
         if let Some(ov) = self.store.as_mut().and_then(|s| s.load_edits(pos)) {
@@ -700,6 +701,10 @@ impl World {
             return Ok(cached);
         };
         for p in &self.edit_dirty {
+            // Changes inside a zone last for this run only; the zone's author saves them (an admin's `save`).
+            if self.gen.in_zone(*p) {
+                continue;
+            }
             if let Some(ov) = self.edits.get(p) {
                 st.save_edits(*p, ov);
             }

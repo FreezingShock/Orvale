@@ -30,6 +30,7 @@ pub use orvale_shell::changelog;
 pub mod character;
 pub mod character_fx;
 pub mod character_hall;
+pub mod structure;
 pub mod character_pose;
 pub mod character_stage;
 pub use orvale_shell::chat_palette;

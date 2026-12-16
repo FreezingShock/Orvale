@@ -5,13 +5,16 @@
 //! y from 0 to 95). The floor of both rooms is at y = 8. A saved copy (see `structure`) replaces this build.
 
 use crate::blocks::REGISTRY;
+use crate::structure;
+use std::path::Path;
 use std::sync::Arc;
 use terrane_core::block::BlockId;
 use terrane_core::zone::{LazyZone, Zone};
 
-/// The corner chunk of the zone and its size in chunks (128 x 96 x 128 blocks).
+/// The corner chunk of the zone and its size in chunks. The hall fills 4 x 3 x 4 of them (128 x 96 x 128 blocks); the
+/// rest of the box is empty air, so no terrain of the world shows round the hall: it stands in the middle of nowhere.
 pub const MIN: [i32; 3] = [-781, 0, -781];
-pub const DIMS: [i32; 3] = [4, 3, 4];
+pub const DIMS: [i32; 3] = [9, 10, 9];
 /// The block at the zone's lowest corner.
 pub const ORIGIN: [i32; 3] = [MIN[0] * 32, 0, MIN[2] * 32];
 /// The floor level (the top of the floor blocks is at this y).
@@ -49,9 +52,46 @@ pub fn ring_spot(i: usize, n: usize) -> ([f32; 3], f32) {
     )
 }
 
-/// The lazily built zone the world serves.
-pub fn lazy_zone() -> Arc<LazyZone> {
-    Arc::new(LazyZone::new(MIN, DIMS, default_zone))
+/// The lazily built zone the world serves. A hall saved with `/admin structure character_select save` (a file under
+/// `root`, see `structure.rs`) is served instead of the one built in code; a file that cannot be read is said so on
+/// stderr and the built-in hall is used.
+pub fn lazy_zone(root: Option<&Path>) -> Arc<LazyZone> {
+    let file = root.map(|r| structure::path(r, NAME));
+    Arc::new(LazyZone::new(MIN, DIMS, move || {
+        if let Some(f) = file.as_ref().filter(|f| f.is_file()) {
+            match std::fs::read_to_string(f)
+                .map_err(|e| e.to_string())
+                .and_then(|t| structure::decode(&t, MIN, DIMS))
+            {
+                Ok(l) => {
+                    eprintln!(
+                        "character hall: {} blocks from {} ({} unknown names)",
+                        l.blocks,
+                        f.display(),
+                        l.unknown.len()
+                    );
+                    return l.zone;
+                }
+                Err(e) => eprintln!(
+                    "character hall: {} unreadable ({e}), using the built-in",
+                    f.display()
+                ),
+            }
+        }
+        default_zone()
+    }))
+}
+
+/// The structure name `/admin structure` uses for the hall.
+pub const NAME: &str = "character_select";
+
+/// Where an admin lands: the middle of the rotunda, standing on the floor.
+pub fn visit_spot() -> [f32; 3] {
+    world([
+        ROTUNDA[0] as f32 + 0.5,
+        FLOOR as f32 + 1.0,
+        ROTUNDA[1] as f32 + 0.5,
+    ])
 }
 
 fn id(name: &str) -> BlockId {
@@ -733,5 +773,44 @@ mod tests {
                 assert!(d < ROTUNDA_R - 4.0);
             }
         }
+    }
+
+    #[test]
+    fn the_built_hall_saves_and_loads_back_block_for_block() {
+        let z = default_zone();
+        let text = structure::encode(NAME, MIN, DIMS, &mut |c| {
+            z.chunk(structure::chunk_pos(c)).unwrap()
+        });
+        let l = structure::decode(&text, MIN, DIMS).unwrap();
+        assert!(l.unknown.is_empty());
+        let o = ORIGIN;
+        for (x, y, zz) in [
+            (40, FLOOR - 1, 64),
+            (40, FLOOR + 3, 64),
+            (106, FLOOR - 1, 64),
+            (5, 20, 5),
+        ] {
+            assert_eq!(
+                l.zone.get(o[0] + x, o[1] + y, o[2] + zz),
+                z.get(o[0] + x, o[1] + y, o[2] + zz)
+            );
+        }
+        assert!(l.blocks > 50_000, "{} blocks", l.blocks);
+    }
+
+    #[test]
+    fn a_saved_hall_file_replaces_the_built_in_one() {
+        let dir = std::env::temp_dir().join(format!("hall_override_{}", std::process::id()));
+        let file = structure::path(&dir, NAME);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let text = "orvale-structure 1\nname character_select\norigin -24992 0 -24992\nsize 288 320 288\np 1 stone_brick\nrow 5 7 1*3 0*285\n";
+        std::fs::write(&file, text).unwrap();
+        let lz = lazy_zone(Some(&dir));
+        assert_eq!(
+            lz.zone().get(ORIGIN[0], 5, ORIGIN[2] + 7),
+            id("stone_brick")
+        );
+        assert_eq!(lz.zone().get(ORIGIN[0] + 40, FLOOR - 1, ORIGIN[2] + 64), 0);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

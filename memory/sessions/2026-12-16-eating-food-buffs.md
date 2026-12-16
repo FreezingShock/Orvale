@@ -19,3 +19,6 @@
 ## Added (16 Dec, first-person eating)
 - Food only, no hand: the food comes to the middle of the view, is shoved at the face for 4 bites, and shrinks each bite (`Beat::view_scale`, new engine field, 0 = no change); crumbs take the colours of the food model's pieces (`character_fx::crumbs`, palette). `TERRANE_EAT_PIN=<seconds>` freezes a meal for captures.
 - Seen: headless first person (press R twice) at bites 1 and 4. Not seen: crumbs in flight (software frames are ~0.7 s, crumbs live 0.5 s), motion, real GPU. Cod model reads dark and large; sizes are first guesses.
+## Added (16 Dec, tooltips and creative Food tab)
+- Food tooltip: green hourglass "Duration" row (`Content.duration`, drawn in `hud_tip.rs`), "Right click to eat." in yellow bold, no "Three foods" line; edible items read FOOD (cherry said BLOCK).
+- Creative Food tab now also holds barley, barley seeds, both flours, both breads, cherry and egg (`creative.rs material_category`, order in `creative_order.rs`). Honeycomb left out (a crafting material).
