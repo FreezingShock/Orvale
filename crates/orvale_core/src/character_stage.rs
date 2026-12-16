@@ -105,9 +105,9 @@ pub struct Stage {
     cards: Vec<Kind>,
     /// The carousel positions, eased towards their targets: the card in front, and the race in front.
     card_pos: f32,
-    card_target: usize,
+    card_target: isize,
     race_pos: f32,
-    race_target: usize,
+    race_target: isize,
     /// 0 in the rotunda, 1 in the chamber; moves towards `travel_to`.
     travel: f32,
     travel_to: f32,
@@ -134,11 +134,16 @@ impl Stage {
     pub fn cards(&self) -> &[Kind] {
         &self.cards
     }
+    /// The card in front, as an index into the list.
     pub fn card(&self) -> usize {
-        self.card_target
+        match self.cards.len() {
+            0 => 0,
+            n => self.card_target.rem_euclid(n as isize) as usize,
+        }
     }
+    /// The race in front, as an index into `Kind::ALL`.
     pub fn race(&self) -> usize {
-        self.race_target
+        self.race_target.rem_euclid(Kind::ALL.len() as isize) as usize
     }
     pub fn in_chamber(&self) -> bool {
         self.travel_to >= 1.0
@@ -152,23 +157,28 @@ impl Stage {
         self.push
     }
 
-    /// Choose a card (clamped to the list).
+    /// Choose a card, turning the short way round the ring.
     pub fn select_card(&mut self, i: usize) {
-        self.card_target = i.min(self.cards.len().saturating_sub(1));
-    }
-    pub fn step_card(&mut self, d: isize) {
         let n = self.cards.len() as isize;
         if n > 0 {
-            self.card_target = (self.card_target as isize + d).clamp(0, n - 1) as usize;
+            let d = (i as isize - self.card_target).rem_euclid(n);
+            self.card_target += if d * 2 > n { d - n } else { d };
         }
     }
-    /// Choose a race in the chamber, wrapping.
+    /// Turn the carousel by `d` places. It loops: past the last card is the first, with no snap back.
+    pub fn step_card(&mut self, d: isize) {
+        if !self.cards.is_empty() {
+            self.card_target += d;
+        }
+    }
+    /// Choose a race in the chamber, looping.
     pub fn step_race(&mut self, d: isize) {
-        let n = Kind::ALL.len() as isize;
-        self.race_target = (self.race_target as isize + d).rem_euclid(n) as usize;
+        self.race_target += d;
     }
     pub fn select_race(&mut self, i: usize) {
-        self.race_target = i % Kind::ALL.len();
+        let n = Kind::ALL.len() as isize;
+        let d = (i as isize - self.race_target).rem_euclid(n);
+        self.race_target += if d * 2 > n { d - n } else { d };
     }
     pub fn go_create(&mut self) {
         self.travel_to = 1.0;
@@ -187,13 +197,16 @@ impl Stage {
     pub fn add_card(&mut self, kind: Kind, at: usize) {
         let at = at.min(self.cards.len());
         self.cards.insert(at, kind);
-        self.card_target = at;
+        self.card_target = at as isize;
         self.card_pos = at as f32 - 1.0;
     }
     pub fn remove_card(&mut self, i: usize) {
         if i < self.cards.len() {
             self.cards.remove(i);
-            self.card_target = self.card_target.min(self.cards.len().saturating_sub(1));
+            self.card_target = self
+                .card_target
+                .rem_euclid(self.cards.len().max(1) as isize);
+            self.card_pos = self.card_target as f32;
         }
     }
 
@@ -233,8 +246,11 @@ impl Stage {
         clock_phase: f32,
     ) -> Vec<Fig> {
         let mut out = Vec::new();
+        let n = kinds.len() as f32;
         for (i, &kind) in kinds.iter().enumerate() {
-            let d = i as f32 - pos;
+            // The shortest way round the ring, so the last card sits beside the first and the loop never snaps.
+            let raw = i as f32 - pos;
+            let d = raw - n * (raw / n).round();
             if d.abs() > 2.7 {
                 continue;
             }
@@ -374,6 +390,36 @@ mod tests {
         assert!((s.card_pos - 1.0).abs() < 0.05);
         s.step_card(10);
         assert_eq!(s.card(), 2);
+    }
+
+    #[test]
+    fn the_carousels_loop_without_snapping_back() {
+        let mut s = stage();
+        // Past the last card is the first, and the clock never runs backwards through the list.
+        s.step_card(3);
+        assert_eq!(s.card(), 0);
+        let before = s.card_pos;
+        s.step_card(-1);
+        assert_eq!(s.card(), 2);
+        assert!(s.card_target < before as isize + 3);
+        // Five races, six steps right: back to the second, still moving one way.
+        for _ in 0..6 {
+            s.step_race(1);
+        }
+        assert_eq!(s.race(), 1);
+        assert_eq!(s.race_target, 6);
+        // The front figure is always the one in the middle of the ring, even mid-turn at the seam.
+        for k in 0..30 {
+            s.card_pos = 2.0 + k as f32 * 0.05;
+            let v = s.view(0.0);
+            let near = v
+                .figs
+                .iter()
+                .filter(|f| f.at[0] < ORIGIN[0] as f32 + 80.0)
+                .min_by(|a, b| a.grey.partial_cmp(&b.grey).unwrap())
+                .unwrap();
+            assert!(near.size > 0.85);
+        }
     }
 
     #[test]

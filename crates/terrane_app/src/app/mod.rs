@@ -1629,6 +1629,7 @@ impl App {
         self.save_signs();
         self.save_banners();
         let snapshot = self.player_snapshot();
+        self.game.profile_saved(&snapshot.profile);
         let was_failing = self.save.failing();
         if let Err(e) = self.save.save(&snapshot) {
             eprintln!("player not saved: {e}");

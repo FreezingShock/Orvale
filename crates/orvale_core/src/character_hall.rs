@@ -148,7 +148,7 @@ impl<'a> Hall<'a> {
 
     fn build(&mut self) {
         // The plinth under everything: a plaza of smooth basalt, so the hall stands on something from the windows.
-        self.fill([0, 0, 0], [127, FLOOR - 1, 127], "smooth_basalt");
+        self.fill([0, FLOOR - 2, 0], [127, FLOOR - 1, 127], "smooth_basalt");
         self.rotunda();
         self.back_wall();
         self.chamber();
@@ -703,8 +703,6 @@ impl<'a> Hall<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn the_hall_builds_with_a_floor_and_open_air_above_it() {
         let z = default_zone();

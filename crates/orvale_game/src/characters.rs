@@ -18,6 +18,8 @@ use terrane_app::menu::widgets::{self, Tone};
 /// A character as the list shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
+    /// The character's id in the characters folder (0 for a sample).
+    pub id: u64,
     pub name: String,
     pub kind: Kind,
     pub level: u32,
@@ -42,6 +44,10 @@ pub struct Select {
     play_at: Option<f32>,
     /// A fade in from black the first frames, and the screen's own entrance, 0 to 1.
     shown: f32,
+    /// Where the characters folder lives (the saves folder). None in a capture: nothing is read or written.
+    root: Option<std::path::PathBuf>,
+    /// The character chosen to play, once Play or Create was pressed.
+    pub active: Option<u64>,
     /// Back was pressed on the carousel: the caller closes the screen.
     pub back: bool,
 }
@@ -51,6 +57,22 @@ fn skill_key(skill: orvale_core::hub::skills::HubSkill) -> String {
 }
 
 impl Select {
+    /// The screen for the characters saved under `root`.
+    pub fn open(root: &std::path::Path) -> Select {
+        let cards = orvale_core::save::characters::list(root)
+            .into_iter()
+            .map(|m| Card {
+                id: m.id,
+                name: m.name,
+                kind: m.kind,
+                level: m.level,
+            })
+            .collect();
+        let mut s = Select::new(cards);
+        s.root = Some(root.to_path_buf());
+        s
+    }
+
     pub fn new(cards: Vec<Card>) -> Select {
         let stage = Stage::new(cards.iter().map(|c| c.kind).collect());
         let mut s = Select {
@@ -67,6 +89,8 @@ impl Select {
             play_at: None,
             shown: 0.0,
             back: false,
+            root: None,
+            active: None,
         };
         s.rebuild();
         s
@@ -557,8 +581,18 @@ impl Select {
         let Some(card) = self.cards.get(self.stage.card()) else {
             return;
         };
-        profile.race = Some(card.kind);
-        profile.name = card.name.clone();
+        let (id, kind, name) = (card.id, card.kind, card.name.clone());
+        // The character brings its own skills and pack into whichever world was chosen.
+        if let Some(saved) = self
+            .root
+            .as_deref()
+            .and_then(|r| orvale_core::save::characters::read_profile(r, id))
+        {
+            *profile = saved;
+        }
+        profile.race = Some(kind);
+        profile.name = name;
+        self.active = Some(id);
         self.stage.push_in();
         self.play_at = Some(self.t);
     }
@@ -570,11 +604,23 @@ impl Select {
         if name.is_empty() {
             return;
         }
-        race::give_kit(profile, kind);
-        profile.race = Some(kind);
-        profile.name = name.clone();
+        // A new character starts clean, with its race's kit and pouch.
+        let mut fresh = Profile::default();
+        race::give_kit(&mut fresh, kind);
+        fresh.race = Some(kind);
+        fresh.name = name.clone();
+        let mut id = 0;
+        if let Some(root) = self.root.as_deref() {
+            match orvale_core::save::characters::create(root, &fresh) {
+                Ok(new) => id = new,
+                Err(e) => eprintln!("character not saved: {e}"),
+            }
+        }
+        *profile = fresh;
+        self.active = Some(id);
         let at = self.cards.len();
         self.cards.push(Card {
+            id,
             name,
             kind,
             level: 1,
@@ -641,26 +687,31 @@ fn panel(p: &egui::Painter, r: Rect, accent: [u8; 3]) {
 pub fn preset(name: &str) -> Option<Select> {
     let sample = vec![
         Card {
+            id: 0,
             name: "Brann".into(),
             kind: Kind::Delver,
             level: 14,
         },
         Card {
+            id: 0,
             name: "Hild".into(),
             kind: Kind::Warden,
             level: 9,
         },
         Card {
+            id: 0,
             name: "Odo".into(),
             kind: Kind::Elder,
             level: 22,
         },
         Card {
+            id: 0,
             name: "Marrow".into(),
             kind: Kind::Tidewalker,
             level: 5,
         },
         Card {
+            id: 0,
             name: "Tess".into(),
             kind: Kind::Forgewright,
             level: 11,
@@ -670,6 +721,10 @@ pub fn preset(name: &str) -> Option<Select> {
     match name {
         "characters_empty" => s = Select::new(Vec::new()),
         "characters_pick" => {}
+        "characters_loop" => {
+            // The last card in front: the first stands beside it, the list loops.
+            s.stage.select_card(4);
+        }
         "characters_pick_2" => s.stage.select_card(2),
         "characters_new" => {
             s.stage.go_create();
