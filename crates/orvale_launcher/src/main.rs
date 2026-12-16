@@ -51,7 +51,7 @@ const GRIP_CORNER: f32 = 14.0;
 /// past what the column has room for are counted in the card's heading as "N more".
 const WORLDS_ROOM_TIGHT: f32 = 408.0;
 const WORLDS_ROOM_FULL: f32 = 448.0;
-const WORLD_ROW: f32 = 42.0;
+const WORLD_ROW: f32 = 62.0;
 const WORLDS_MAX: usize = 8;
 const WORLDS_REFRESH: Duration = Duration::from_secs(10);
 /// How long an update's restart may take before the old window gives up. A rebuild can take several minutes.
@@ -424,7 +424,9 @@ struct Launcher {
     /// The app icon, drawn as the brand mark in the top strip.
     brand: egui::TextureHandle,
     /// The saved worlds, newest first, read from the saves folder and refreshed every `WORLDS_REFRESH`.
-    worlds: Vec<worlds::World>,
+    worlds: worlds::Saves,
+    /// The saves card shows characters instead of worlds.
+    show_characters: bool,
     worlds_at: Instant,
     /// The single-instance lock (see `single.rs`). Dropped just before an update restarts the launcher, so the new
     /// one can take it at once.
@@ -498,6 +500,8 @@ impl Launcher {
                 egui::TextureOptions::LINEAR,
             ),
             worlds: worlds::load(),
+            // Capture hook: ORVALE_LAUNCHER_TAB=characters opens the saves card on its characters tab.
+            show_characters: std::env::var("ORVALE_LAUNCHER_TAB").is_ok_and(|v| v == "characters"),
             worlds_at: Instant::now(),
             lock,
             handover: None,
@@ -930,9 +934,10 @@ impl Launcher {
         self.help_button(ui);
     }
 
-    /// The "Your worlds" card: the saved worlds, newest first, each with its seed, when it was last played and its
-    /// clock, and a Continue button for the most recent one. As many worlds show as the column has room for. With no
-    /// saves it says so instead. Continue is locked while an update is behind, the same as Play.
+    /// The saves card: a tab for the saved worlds (glyph, name, size, playtime, last played, Hearth Level) and one for
+    /// the characters (race glyph in its skill's colour, name, Hearth Level and the seven skill levels), and a
+    /// Continue button for the most recent world. As many rows show as the column has room for. With no saves it
+    /// says so instead. Continue is locked while an update is behind, the same as Play.
     fn worlds_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tight: bool, room: f32) {
         let margin = if tight { 12 } else { 16 };
         let fixed = if tight {
@@ -941,28 +946,39 @@ impl Launcher {
             WORLDS_ROOM_FULL
         };
         let rows = (((room - fixed) / WORLD_ROW).floor().max(1.0) as usize).min(WORLDS_MAX);
-        let shown = self.worlds.len().min(rows);
         let can_play = self.running.is_none() && !self.update.locks_play();
         let mut continue_seed = None;
+        let mut tab = self.show_characters;
         let ((), _card) = ui::plate_card(ui, margin as f32, theme::STROKE, |ui| {
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("YOUR WORLDS")
-                        .size(14.0)
-                        .color(color(theme::FAINT)),
-                );
-                if self.worlds.len() > shown {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("{} more", self.worlds.len() - shown))
+                for (label, characters, n) in [
+                    ("WORLDS", false, self.worlds.worlds.len()),
+                    ("CHARACTERS", true, self.worlds.characters.len()),
+                ] {
+                    let on = tab == characters;
+                    let r = ui.add(
+                        egui::Label::new(
+                            RichText::new(format!("{label} {n}"))
                                 .size(14.0)
-                                .color(color(theme::FAINT)),
+                                .color(color(if on { theme::EMBER } else { theme::FAINT })),
+                        )
+                        .sense(Sense::click()),
+                    );
+                    if on {
+                        ui.painter().hline(
+                            r.rect.x_range(),
+                            r.rect.bottom() + 1.0,
+                            Stroke::new(2.0, color(theme::EMBER)),
                         );
-                    });
+                    }
+                    if r.clicked() {
+                        tab = characters;
+                    }
+                    ui.add_space(8.0);
                 }
             });
-            ui.add_space(6.0);
-            let Some(newest) = self.worlds.first().map(|w| w.seed) else {
+            ui.add_space(8.0);
+            let Some(newest) = self.worlds.worlds.first().map(|w| w.seed) else {
                 ui.label(
                     RichText::new("No worlds yet. Press Play to make the first one.")
                         .size(15.0)
@@ -970,10 +986,30 @@ impl Launcher {
                 );
                 return;
             };
-            for world in self.worlds.iter().take(shown) {
-                world_row(ui, world);
-            }
-            ui.add_space(10.0);
+            // The rows scroll inside the room the column has, so every world and character can be reached.
+            egui::ScrollArea::vertical()
+                .id_salt("saves_scroll")
+                .max_height(rows as f32 * WORLD_ROW)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if tab {
+                        if self.worlds.characters.is_empty() {
+                            ui.label(
+                                RichText::new("No characters yet. Pick a race in the game.")
+                                    .size(15.0)
+                                    .color(color(theme::MUTED)),
+                            );
+                        }
+                        for c in &self.worlds.characters {
+                            character_row(ui, c);
+                        }
+                    } else {
+                        for world in &self.worlds.worlds {
+                            world_row(ui, world);
+                        }
+                    }
+                });
+            ui.add_space(6.0);
             // The one primary action on the screen. It is off while an update is behind.
             let response = ui::bevel_button(
                 ui,
@@ -987,6 +1023,7 @@ impl Launcher {
                 continue_seed = Some(newest);
             }
         });
+        self.show_characters = tab;
         if let Some(seed) = continue_seed {
             self.play(ctx, Some(seed));
         }
@@ -1652,25 +1689,117 @@ fn key_row(ui: &mut egui::Ui, key: &str, action: &str) {
     });
 }
 
-/// One saved world in the "Your worlds" card: its seed and when it was last played, then its clock.
+/// A 40 point tile with a glyph in it: chamfer-less dark plate, one-colour glyph with the game's hard shade.
+fn glyph_tile(ui: &mut egui::Ui, code: &str, c: theme::Rgb) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, 3.0, ui::with_alpha(theme::SHADE, 0.85));
+    paint_glyph(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), Vec2::splat(28.0)),
+        code,
+        color(c),
+    );
+}
+
+/// A thin fill bar, `fill` 0 to 1, in `c`.
+fn thin_bar(ui: &mut egui::Ui, width: f32, fill: f32, c: theme::Rgb) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 4.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, 0.0, ui::with_alpha(theme::SHADE, 0.9));
+    let mut f = rect;
+    f.set_width(width * fill.clamp(0.0, 1.0));
+    ui.painter().rect_filled(f, 0.0, color(c));
+}
+
+/// One saved world: its glyph in ember, name (star if favourite), size, seed, playtime, when it was last played and
+/// its Hearth Level with the fill toward the next.
 fn world_row(ui: &mut egui::Ui, world: &worlds::World) {
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(format!("Seed {}", world.seed))
-                .family(FontFamily::Name("text-bold".into()))
-                .size(15.0)
-                .color(color(theme::CREAM)),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        glyph_tile(ui, world.glyph, theme::EMBER);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                let star = if world.favorite { "* " } else { "" };
+                ui.label(
+                    RichText::new(format!("{star}{}", world.name))
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(15.0)
+                        .color(color(theme::CREAM)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(worlds::ago_unix(world.played))
+                            .size(13.0)
+                            .color(color(theme::FAINT)),
+                    );
+                });
+            });
+            let size = if world.size.is_empty() {
+                String::new()
+            } else {
+                format!("{}  ·  ", world.size)
+            };
             ui.label(
-                RichText::new(worlds::ago(world.played))
-                    .size(13.0)
-                    .color(color(theme::FAINT)),
+                RichText::new(format!(
+                    "{size}Seed {}  ·  {} played",
+                    world.seed,
+                    worlds::playtime(world.playtime)
+                ))
+                .size(13.0)
+                .color(color(theme::MUTED)),
             );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("Hearth Lv {}", world.peek.hearth))
+                        .size(12.0)
+                        .color(color(theme::EMBER_SOFT)),
+                );
+                thin_bar(ui, 90.0, world.peek.fill, theme::EMBER);
+            });
         });
     });
-    let clock = world.when.as_deref().unwrap_or("No clock saved yet");
-    ui.label(RichText::new(clock).size(14.0).color(color(theme::MUTED)));
+    ui.add_space(4.0);
+}
+
+/// One character: its race glyph in the race's skill colour, name, race, Hearth Level, and the seven skill levels
+/// each under its own glyph and colour.
+fn character_row(ui: &mut egui::Ui, c: &worlds::Character) {
+    let (code, accent) = worlds::race_mark(c);
+    ui.horizontal(|ui| {
+        glyph_tile(ui, code, accent);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(&c.name)
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(15.0)
+                        .color(color(theme::CREAM)),
+                );
+                ui.label(RichText::new(c.race).size(13.0).color(color(accent)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("Hearth Lv {}", c.peek.hearth))
+                            .size(13.0)
+                            .color(color(theme::EMBER_SOFT)),
+                    );
+                });
+            });
+            thin_bar(ui, ui.available_width().min(220.0), c.peek.fill, accent);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for (i, (_, glyph, tint)) in worlds::SKILLS.iter().enumerate() {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                    paint_glyph(ui.painter(), rect, glyph, color(*tint));
+                    ui.label(
+                        RichText::new(c.peek.skills[i].to_string())
+                            .size(12.0)
+                            .color(color(theme::MUTED)),
+                    );
+                    ui.add_space(5.0);
+                }
+            });
+        });
+    });
     ui.add_space(4.0);
 }
 
