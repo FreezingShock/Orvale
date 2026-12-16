@@ -2201,6 +2201,9 @@ pub enum Demo {
     TipStats,
     /// The Verdant helmet in bag slot 6: a set row whose name and value must not run together.
     TipVerdant,
+    /// An ingredient block (bag slot 6) and an ingredient resource (slot 7): the yellow MATERIAL label.
+    TipMaterial,
+    TipMaterialDust,
     /// A label tooltip carrying a gold progress bar (and a second one, filled to the brim).
     TipBar,
 }
@@ -2846,6 +2849,15 @@ pub fn verdant_demo(profile: &mut Profile) {
         .set_slot(6, Some(Stack::Gear(Gear::new("orvale:verdant_helmet"))));
 }
 
+/// Puts a log (a BLOCK that is an ingredient) in bag slot 6 and gem dust (a MATERIAL) in slot 7.
+pub fn material_demo(profile: &mut Profile) {
+    for (slot, key) in [(6, "orvale:oak_log"), (7, "orvale:gem_dust")] {
+        profile
+            .inventory
+            .set_slot(slot, Some(Stack::Material { key, count: 8 }));
+    }
+}
+
 /// Clears the bag and fills it with one set of items for an icon sheet: `hud_icons_ore` shows the ore chain's
 /// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8, `hud_icons_hoe`
 /// every hoe from wood to tier 8, `hud_icons_drops` every creature drop.
@@ -3049,6 +3061,8 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         }
         Some(Demo::TipChest) => show_demo_tip(hud, profile, screen, 4),
         Some(Demo::TipVerdant) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipMaterial) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipMaterialDust) => show_demo_tip(hud, profile, screen, 7),
         _ => {}
     }
 }

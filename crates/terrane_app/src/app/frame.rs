@@ -1435,6 +1435,9 @@ impl App {
                     if let Some(kind) = p.name.strip_prefix("hud_tip_rich_") {
                         crate::hud::rich_demo(&mut self.profile, kind);
                     }
+                    if p.name.starts_with("hud_tip_material") {
+                        crate::hud::material_demo(&mut self.profile);
+                    }
                     if p.name == "hud_tip_verdant" {
                         crate::hud::verdant_demo(&mut self.profile);
                     }
@@ -1515,6 +1518,8 @@ impl App {
                                 | "hud_tip_bar"
                                 | "hud_tip_stats"
                                 | "hud_tip_verdant"
+                                | "hud_tip_material"
+                                | "hud_tip_material_dust"
                                 | "hud_tip_enchant"
                                 | "hud_tip_enchant_helmet"
                                 | "hud_tip_enchant_book"
@@ -1588,6 +1593,8 @@ impl App {
                         "hud_tip_bar" => Some(crate::hud::Demo::TipBar),
                         "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
                         "hud_tip_verdant" => Some(crate::hud::Demo::TipVerdant),
+                        "hud_tip_material" => Some(crate::hud::Demo::TipMaterial),
+                        "hud_tip_material_dust" => Some(crate::hud::Demo::TipMaterialDust),
                         "hud_tip_enchant" => Some(crate::hud::Demo::TipSword),
                         "hud_tip_enchant_helmet" => Some(crate::hud::Demo::TipPrefixHelmet),
                         "hud_tip_enchant_book" => Some(crate::hud::Demo::TipSword),

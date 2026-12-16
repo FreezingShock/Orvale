@@ -840,18 +840,32 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     let kind = orvale_core::gameplay::kind::kind(stack);
     let kind_w = pill_width(p, kind, false);
     let kind_rect = Rect::from_min_size(pos2(rarity_rect.right() + 6.0, py), vec2(kind_w, pill_h));
-    pill(
-        p,
-        kind_rect,
-        kind,
-        [44, 46, 58],
-        [232, 234, 242],
-        [58, 61, 76],
-    );
+    // An ingredient reads MATERIAL in chat Yellow. A stack whose own kind is MATERIAL turns that pill yellow; any
+    // other kind (BLOCK, FOOD) gets a second yellow pill beside it.
+    let ingredient = orvale_core::gameplay::kind::is_ingredient(stack);
+    if ingredient && kind == "MATERIAL" {
+        pill(p, kind_rect, kind, MATERIAL_BASE, MATERIAL_INK, MATERIAL_DARK);
+    } else {
+        pill(
+            p,
+            kind_rect,
+            kind,
+            [44, 46, 58],
+            [232, 234, 242],
+            [58, 61, 76],
+        );
+    }
+    let mut after = kind_rect.right();
+    if ingredient && kind != "MATERIAL" {
+        let w = pill_width(p, "MATERIAL", false);
+        let r = Rect::from_min_size(pos2(after + 6.0, py), vec2(w, pill_h));
+        pill(p, r, "MATERIAL", MATERIAL_BASE, MATERIAL_INK, MATERIAL_DARK);
+        after = r.right();
+    }
     // Armour in a set gets a third pill, themed to the set: the set's own colour for border, fill and ink.
     if let Some((set_label, set_rgb)) = set_pill(stack) {
         let set_w = pill_width(p, &set_label, false);
-        let set_rect = Rect::from_min_size(pos2(kind_rect.right() + 6.0, py), vec2(set_w, pill_h));
+        let set_rect = Rect::from_min_size(pos2(after + 6.0, py), vec2(set_w, pill_h));
         pill(
             p,
             set_rect,
@@ -862,6 +876,11 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         );
     }
 }
+
+/// The MATERIAL pill: chat Yellow (`&e`, FF FF 55) for the fill, with its own dark edge.
+const MATERIAL_BASE: [u8; 3] = [0xFF, 0xFF, 0x55];
+const MATERIAL_INK: [u8; 3] = [0x3A, 0x30, 0x00];
+const MATERIAL_DARK: [u8; 3] = [0x8A, 0x7A, 0x1A];
 
 /// The set pill's label ("GLOW STEEL SET") and colour for a piece of armour, or None for anything outside a set.
 fn set_pill(stack: &Stack) -> Option<(String, [u8; 3])> {
@@ -929,7 +948,12 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
         .size()
         .x;
     let set_w = set_pill(stack).map_or(0.0, |(l, _)| 6.0 + pill_width(p, &l, false));
-    let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false) + set_w;
+    let mat_w = if orvale_core::gameplay::kind::is_ingredient(stack) && kind != "MATERIAL" {
+        6.0 + pill_width(p, "MATERIAL", false)
+    } else {
+        0.0
+    };
+    let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false) + mat_w + set_w;
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
     // Four or more enchants get a wider plate, so their chips sit about three to a row instead of one or two.

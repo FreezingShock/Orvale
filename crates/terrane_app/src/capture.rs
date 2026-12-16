@@ -1093,6 +1093,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_bar"
             | "hud_tip_stats"
             | "hud_tip_verdant"
+            | "hud_tip_material"
+            | "hud_tip_material_dust"
             | "hud_tip_enchant"
             | "hud_tip_enchant_helmet"
             | "hud_tip_enchant_book"

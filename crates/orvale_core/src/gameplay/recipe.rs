@@ -51,6 +51,33 @@ pub fn accepts(ingredient: &str, held: &str) -> bool {
     ingredient == held || (ingredient == ANY_LOG && LOG_KINDS.contains(&held))
 }
 
+/// Whether `key` is an ingredient anywhere: a crafting recipe, a single smelt or an alloy. Derived from the tables
+/// once, so a new recipe makes its ingredients read MATERIAL in the tooltip with nothing else to edit. `ANY_LOG`
+/// stands for every log kind.
+pub fn is_ingredient(key: &str) -> bool {
+    use super::smelting::{ALLOYS, SMELTS, TOP_ALLOYS};
+    static SET: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    SET.get_or_init(|| {
+        let mut set = std::collections::HashSet::new();
+        for r in list() {
+            for &(k, _) in r.ingredients {
+                if k == ANY_LOG {
+                    set.extend(LOG_KINDS.iter().copied());
+                } else {
+                    set.insert(k);
+                }
+            }
+        }
+        set.extend(SMELTS.iter().map(|s| s.input));
+        for a in ALLOYS.iter().chain(TOP_ALLOYS.iter()) {
+            set.extend(a.inputs.iter().map(|&(k, _)| k));
+        }
+        set
+    })
+    .contains(key)
+}
+
 /// Every recipe: the gear recipes first, in item order, then the hand-written item recipes, then the families built
 /// from the block tables (`recipe_sets`: slabs, stairs, doors, sticks and chests for every wood and stone). Built once.
 /// The Pack's book, the Workbench, the Hearthbook's Recipe Book and its recipe viewer all read this list.
