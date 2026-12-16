@@ -2081,7 +2081,7 @@ impl App {
                 .filter(|(cell, _)| near(cell, NEAR))
                 .map(|(cell, c)| {
                     let busy = match c.kind {
-                        Kind::Furnace => c.burning(),
+                        Kind::Furnace | Kind::Smoker => c.burning(),
                         Kind::Chest => lids.get(cell).is_some_and(|l| l.block_open()),
                         // A barrel has no lid rig: it is open while its menu is.
                         Kind::Barrel => self.hud.container_at == Some(*cell),
