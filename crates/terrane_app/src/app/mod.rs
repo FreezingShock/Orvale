@@ -1660,7 +1660,10 @@ impl App {
         for drop in s.drops {
             self.hud.spawn(drop.stack, Vec3::from(drop.at), now);
         }
-        if let Some(pose) = s.pose {
+        // A pose inside the character hall (an admin visit left it) is never restored: the player spawns on the
+        // surface as a new one does.
+        let pose = s.pose.filter(|p| !in_hall(p.eye));
+        if let Some(pose) = pose {
             self.player.set_eye(Vec3::from(pose.eye));
             self.player.yaw = pose.yaw;
             self.player.pitch = pose.pitch;
@@ -1689,7 +1692,8 @@ impl App {
         Snapshot {
             seed: self.seed,
             mode: self.mode.mode(),
-            pose: Some(Pose {
+            // The hall is never a place to wake up in, so a save made there keeps no pose.
+            pose: (!in_hall(p.pos.to_array())).then(|| Pose {
                 eye: p.pos.to_array(),
                 yaw: p.yaw,
                 pitch: p.pitch,
@@ -1954,4 +1958,13 @@ impl App {
             .filter(|p| p.lod == 0 && crate::pool::chunk_dist2(p, cam) <= r2)
             .count()
     }
+}
+
+/// Whether a position (eye or feet, in blocks) is inside the character hall's box.
+fn in_hall(p: [f32; 3]) -> bool {
+    orvale_core::character_hall::bounds().contains([
+        p[0].floor() as i32,
+        p[1].floor() as i32,
+        p[2].floor() as i32,
+    ])
 }
