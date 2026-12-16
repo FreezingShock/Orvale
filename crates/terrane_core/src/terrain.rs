@@ -977,19 +977,51 @@ pub fn is_spawn_biome(b: Biome) -> bool {
 /// has the seed's biome. `tests/spawn_biome.rs` checks it against the real columns, so the two cannot drift apart.
 pub fn climate_biome(seed: u64, x: f32, z: f32, above: i32) -> Biome {
     let clim = landform::climate(seed, x, z);
-    let temp = clim.temp - above.max(0) as f32 / 400.0;
-    let moist = clim.moist;
+    let temp = clim.temp - above.max(0) as f32 / ALTITUDE_COOLING;
+    land_biome(seed, x, z, temp, clim.moist, above, 0, false)
+}
+
+/// Where wet, flat lowland is open meadow: patches (clearings) among its woods, so the lowlands are not one grass
+/// plain. Share of that ground that is clear is `1 - GLADE_AT` roughly.
+const GLADE_AT: f32 = 0.44;
+
+/// Blocks of height that cool the air by 1.0 on the temperature scale (so 0.1 cooler per 50 blocks up).
+const ALTITUDE_COOLING: f32 = 500.0;
+
+/// The land biome of a dry column from climate and ground: the one place that chooses it, read by both
+/// `Terrane::column_full` and `climate_biome`. `temp` already has the altitude cooling taken off. `pond` is true where
+/// river, lake or pond water stands over the ground above the sea. Roughly Whittaker's diagram: cold gives snow
+/// (high ground and the cold belts), hot and dry gives desert with steppe at its edge, wet ground is wooded, and
+/// meadow is the temperate dry grassland between them plus the clearings in the wet lowland.
+fn land_biome(
+    seed: u64,
+    x: f32,
+    z: f32,
+    temp: f32,
+    moist: f32,
+    above: i32,
+    slope: i32,
+    pond: bool,
+) -> Biome {
+    let wet_flat = above < 12 && moist > 0.52 && slope < 2;
     if temp < 0.26 {
         Biome::Snow
     } else if above > 70 && moist < 0.45 {
+        // Only dry high ground is bare: wet hills keep their forest.
         Biome::Highland
     } else if temp > 0.60 && moist < 0.42 {
         Biome::Desert
-    } else if above < 12 && moist > 0.52 {
+    } else if wet_flat && pond {
+        // Marsh is kept for ground with a river, lake or pond standing over it (10 Dec 2026).
+        Biome::Marsh
+    } else if wet_flat && fbm(seed ^ salt::MEADOW_GLADE, x * 0.0025, z * 0.0025, 2) > GLADE_AT {
         Biome::Meadow
-    } else if cherry_here(seed, x, z, temp, moist, above, 0) {
+    } else if cherry_here(seed, x, z, temp, moist, above, slope) {
         Biome::Cherry
-    } else if moist > 0.45 {
+    } else if moist > 0.45 || (temp < 0.37 && moist > 0.40) {
+        // Boreal forest also grows on drier ground than the broadleaf woods do.
+        // The maple-spruce belt sits on the warm edge of the pine forest. Its edges wander with a slow warp, so
+        // the belt widens and narrows instead of running as a stripe.
         let warp = 0.03 * (fbm(seed ^ salt::MAPLE_BELT, x * 0.004, z * 0.004, 2) - 0.5) * 2.0;
         if temp < 0.37 + warp {
             if old_growth_field(seed, x, z) > OLD_GROWTH_AT {
@@ -998,6 +1030,7 @@ pub fn climate_biome(seed: u64, x: f32, z: f32, above: i32) -> Biome {
                 Biome::PineForest
             }
         } else if temp < 0.46 + warp || fbm(seed ^ salt::AUTUMN, x * 0.003, z * 0.003, 2) > 0.63 {
+            // The old autumn woods' patches are maple-spruce wood too (Nate, 13 Dec 2026: it replaces them).
             Biome::MapleSpruce
         } else {
             Biome::Forest
@@ -1686,10 +1719,9 @@ impl Terrain {
         // Height over the water: negative on a river or lake bed and on the sea floor alike.
         let dry = height - water;
         let clim = landform::climate(seed, xf, zf);
-        let temp = clim.temp - above.max(0) as f32 / 400.0;
+        let temp = clim.temp - above.max(0) as f32 / ALTITUDE_COOLING;
         let moist = clim.moist;
         let autumn_f = fbm(seed ^ salt::AUTUMN, xf * 0.003, zf * 0.003, 2);
-        let autumn = autumn_f > 0.63;
         // Low ground is beach only on a real coast: a river bank sits low too, but the land it was cut from is
         // high, so it keeps the biome of the country round it.
         // Ocean is the sea's own ground. A lake or river bed sunk under the sea's level keeps the land biome round it.
@@ -1702,43 +1734,8 @@ impl Terrain {
             // Beach is the strip where the real ocean is a few blocks away, not any low ground at the sea's level
             // (10 Dec 2026): the flat inland plain near spawn was labelled beach by its height alone.
             Biome::Beach
-        } else if temp < 0.26 {
-            Biome::Snow
-        } else if above > 70 && moist < 0.45 {
-            // Only dry high ground is bare: wet hills keep their forest.
-            Biome::Highland
-        } else if temp > 0.60 && moist < 0.42 {
-            Biome::Desert
-        } else if above < 12 && moist > 0.52 && slope < 2 && water <= SEA {
-            // Low, wet, flat ground with no standing water above the sea is meadow. Marsh is kept for ground with a
-            // river, lake or pond standing over it (10 Dec 2026).
-            Biome::Meadow
-        } else if above < 12 && moist > 0.52 && slope < 2 {
-            Biome::Marsh
-        } else if cherry_here(seed, xf, zf, temp, moist, above, slope) {
-            Biome::Cherry
-        } else if moist > 0.45 {
-            // The maple-spruce belt sits on the warm edge of the pine forest. Its edges wander with a slow warp, so
-            // the belt widens and narrows instead of running as a stripe.
-            let warp = 0.03 * (fbm(seed ^ salt::MAPLE_BELT, xf * 0.004, zf * 0.004, 2) - 0.5) * 2.0;
-            if temp < 0.37 + warp {
-                if old_growth_field(seed, xf, zf) > OLD_GROWTH_AT {
-                    Biome::OldGrowth
-                } else {
-                    Biome::PineForest
-                }
-            } else if temp < 0.46 + warp {
-                Biome::MapleSpruce
-            } else if autumn {
-                // The old autumn woods' patches are maple-spruce wood too (Nate, 13 Dec 2026: it replaces them).
-                Biome::MapleSpruce
-            } else {
-                Biome::Forest
-            }
-        } else if temp > 0.48 {
-            Biome::Steppe
         } else {
-            Biome::Meadow
+            land_biome(seed, xf, zf, temp, moist, above, slope, water > SEA)
         };
         // The spawn biome: the seed's pick covers the village and the ground round it. Shore and sea keep their own
         // biome. Past the full zone a dither, from the seed and the column, gives the feather its edge.
@@ -2133,7 +2130,10 @@ impl Terrain {
                 0.36,
                 0.76,
                 fbm(seed ^ salt::DESERT_PATCH, xf * 0.012, zf * 0.012, 1),
-            ) * f32::from(biome == Biome::Desert);
+            ) * f32::from(biome == Biome::Desert)
+                // Zero at the biome's own edge (temp 0.60 or moist 0.42), full 0.06 inside it, so the patches never
+                // step against the steppe's olive across the border.
+                * smoothstep(0.0, 0.06, (temp - 0.60).min(0.42 - moist));
             for (m, &v) in mix.iter_mut().zip(DRY_GRASS.iter()) {
                 *m += w * (v as f32 - *m);
             }
@@ -2199,8 +2199,9 @@ mod tests {
                 land += 1;
                 // Desert sand is the one inland sand: the shore rule covers every other biome.
                 if c.top == Block::Sand {
-                    sand += 1;
                     let desert = c.biome == Biome::Desert;
+                    // The cap below is for shore sand: a big desert in the sample must not trip it.
+                    sand += usize::from(!desert);
                     assert!(
                         desert || t.water_within(x, z, 6.75, &|_, _| None),
                         "sand at {x},{z} is too far from water"
@@ -2208,7 +2209,7 @@ mod tests {
                 }
             }
         }
-        assert!(sand > 0, "no sand found in the sample");
+        assert!(sand > 0, "no shore sand found in the sample");
         // Sand is a band, not the whole shore country.
         assert!(sand * 4 < land, "sand covers {sand} of {land} land samples");
     }
