@@ -178,6 +178,8 @@ pub(crate) enum Cmd {
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
     View((i32, u8)),
+    /// Stream only the authored zones (a staged scene stands alone), or the whole world again.
+    ZonesOnly(bool),
     /// Write every changed chunk to the saves now, keep the world running, and answer on `reply` with the result.
     /// The app waits for the answer before it quits or drops the world, so a failed save can stop either.
     Save(mpsc::Sender<Result<(), String>>),
@@ -920,6 +922,10 @@ fn worker(
                 Cmd::Sync(id) => sync = Some(id),
                 Cmd::View(v) => {
                     view = v;
+                    dirty = true;
+                }
+                Cmd::ZonesOnly(on) => {
+                    world.gen.set_only_zones(on);
                     dirty = true;
                 }
                 Cmd::Leaf(q) if q == leaf => {}

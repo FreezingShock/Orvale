@@ -9,9 +9,10 @@ use std::sync::Arc;
 use terrane_core::block::BlockId;
 use terrane_core::zone::{LazyZone, Zone};
 
-/// The corner chunk of the zone and its size in chunks (128 x 96 x 128 blocks).
+/// The corner chunk of the zone and its size in chunks. The hall fills 4 x 3 x 4 of them (128 x 96 x 128 blocks); the
+/// rest of the box is empty air, so no terrain of the world shows round the hall: it stands in the middle of nowhere.
 pub const MIN: [i32; 3] = [-781, 0, -781];
-pub const DIMS: [i32; 3] = [4, 3, 4];
+pub const DIMS: [i32; 3] = [9, 10, 9];
 /// The block at the zone's lowest corner.
 pub const ORIGIN: [i32; 3] = [MIN[0] * 32, 0, MIN[2] * 32];
 /// The floor level (the top of the floor blocks is at this y).

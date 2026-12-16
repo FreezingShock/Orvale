@@ -92,8 +92,8 @@ pub(crate) fn start(
         .flat_map(|&(p, open)| World::padding_positions(p, open))
         .collect();
     // Block light reads the 26 neighbours of each finest chunk (`block_light`), so their edits must be in the view too.
-    if block_light_on() {
-        for &(p, _) in &jobs {
+    for &(p, _) in &jobs {
+        if lit_chunk(&world.gen, p) {
             if p.lod == 0 {
                 for dy in -1..=1 {
                     for dz in -1..=1 {
@@ -136,6 +136,12 @@ pub(crate) fn start(
 
 /// The padded block light of a chunk (`PADDED_LEN`, the mesher's layout). The finest level reads its 26 neighbours
 /// so a lantern across a border lights this chunk; coarser levels flood their own padding.
+/// Whether a chunk bakes block light: always with `TERRANE_BLOCK_LIGHT=1`, and always inside an authored zone (the
+/// character hall), whose warm fire-lit look needs it.
+fn lit_chunk(gen: &terrane_core::gen::Generator, pos: ChunkPos) -> bool {
+    block_light_on() || gen.in_zone(pos)
+}
+
 fn block_light(world: &Shared, pos: ChunkPos, padded: &[BlockId]) -> Vec<u8> {
     use terrane_core::light::{crop, flood, flood_n, REACH};
     if pos.lod != 0 {
@@ -220,7 +226,7 @@ fn build_one(
 ) -> Built {
     // The padded blocks are read once: the mesh and, when block light is on, the flood fill both use them.
     let padded = world.padded(pos, open);
-    let light = block_light_on().then(|| block_light(world, pos, &padded));
+    let light = lit_chunk(world.gen(), pos).then(|| block_light(world, pos, &padded));
     let mesh = world.mesh_from(pos, open, &padded);
     let seed = world.gen().terrain.plan.seed;
     let river_flow = |x: f32, z: f32| terrane_core::terrain::river_current(seed, x, z);
@@ -287,7 +293,10 @@ fn build_one(
         plants.chunk_built([pos.x * cs, pos.y * cs, pos.z * cs], &chunk);
         let mut props = ground_props(world, pos, &chunk, plants, &padded);
         // The seabed's rocks and seagrass are drawn by the prop layer too, after the plants.
-        props.extend(plants.seabed(&seabed::props(world.gen(), pos)));
+        // Nothing of the sea grows in an authored zone either.
+        if !world.gen().in_zone(pos) {
+            props.extend(plants.seabed(&seabed::props(world.gen(), pos)));
+        }
         let prop_light = prop_tags(pos, &props, &padded, light.as_deref());
         (
             Some(player::Bits::from_chunk(&chunk)),
@@ -358,7 +367,13 @@ fn ground_props(
     let cols = gen.columns(0, p.x, p.z);
     let (y0, y1) = (p.y * cs, p.y * cs + cs);
     let plan = &gen.terrain.plan;
-    let mut props = plants.candidates(plan, p, cols.as_slice(), y0, y1);
+    // An authored zone (the character hall) grows nothing: the world's plants are not its. Blocks the game draws as
+    // props (walls, lanterns, stairs) are still found by the scan below.
+    let mut props = if gen.in_zone(p) {
+        Vec::new()
+    } else {
+        plants.candidates(plan, p, cols.as_slice(), y0, y1)
+    };
     props.retain(|pr| {
         let (lx, ly, lz) = (
             (pr.x - p.x * cs) as usize,

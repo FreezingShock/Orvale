@@ -11,7 +11,7 @@ use orvale_core::character_stage::{Stage, PUSH_SECONDS};
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::race::{self, Race};
 use orvale_core::stats;
-use terrane_app::game::{Act, Scene, SceneFigure};
+use terrane_app::game::{Act, Scene, SceneFigure, SceneLight};
 use terrane_app::menu::look;
 use terrane_app::menu::widgets::{self, Tone};
 
@@ -31,6 +31,16 @@ const COVER_FADE: f32 = 0.45;
 
 /// The longest a character's name may be.
 const NAME_MAX: usize = 16;
+
+/// The hall's own light, whatever the world's hour or weather: a deep night sky through the oculus, a soft high moon
+/// for ambient, and lanterns at full glow, so the fire and braziers are the warm light of the room.
+const HALL_LIGHT: SceneLight = SceneLight {
+    hour: 22.0,
+    direction: [-0.35, 0.82, 0.3],
+    strength: 0.2,
+    moon: 0.7,
+    night: 1.0,
+};
 
 /// The colour a greyed figure is pulled towards.
 const GREY: [u8; 3] = [120, 116, 135];
@@ -54,6 +64,8 @@ pub struct Select {
     root: Option<std::path::PathBuf>,
     /// The character chosen to play, once Play or Create was pressed.
     pub active: Option<u64>,
+    /// A fixed camera (eye, look) instead of the stage's, for captures that prove what lies outside the hall.
+    fixed: Option<([f32; 3], [f32; 3])>,
     /// Back was pressed on the carousel: the caller closes the screen.
     pub back: bool,
 }
@@ -90,6 +102,7 @@ impl Select {
                 eye: [0.0; 3],
                 look: [0.0; 3],
                 anchor: None,
+                light: Some(HALL_LIGHT),
                 figures: Vec::new(),
             },
             name: String::new(),
@@ -97,6 +110,7 @@ impl Select {
             shown: 0.0,
             age: 0.0,
             back: false,
+            fixed: None,
             root: None,
             active: None,
         };
@@ -157,10 +171,12 @@ impl Select {
                 holds: Some(character_pose::held_key(f.kind).to_string()),
             })
             .collect();
+        let (eye, look) = self.fixed.unwrap_or((v.eye, v.look));
         self.scene = Scene {
-            eye: v.eye,
-            look: v.look,
+            eye,
+            look,
             anchor: Some(v.anchor),
+            light: Some(HALL_LIGHT),
             figures,
         };
     }
@@ -707,6 +723,10 @@ fn panel(p: &egui::Painter, r: Rect, accent: [u8; 3]) {
     p.rect_filled(strip, 1.5, look::color(accent));
 }
 
+fn hall_point(local: [f32; 3]) -> [f32; 3] {
+    orvale_core::character_hall::world(local)
+}
+
 /// The capture presets: `characters_pick` (the carousel, with sample characters), `characters_pick_2` (the third in
 /// front), `characters_new` (the creation view) and `characters_new_2` (a different race in front).
 pub fn preset(name: &str) -> Option<Select> {
@@ -746,6 +766,19 @@ pub fn preset(name: &str) -> Option<Select> {
     match name {
         "characters_empty" => s = Select::new(Vec::new()),
         "characters_pick" => {}
+        // From beyond the hall's east end: looking away over empty space, and looking back at the hall standing alone.
+        "characters_outside" => {
+            s.fixed = Some((
+                hall_point([150.0, 30.0, 64.0]),
+                hall_point([200.0, 28.0, 64.0]),
+            ));
+        }
+        "characters_outside_back" => {
+            s.fixed = Some((
+                hall_point([190.0, 45.0, 120.0]),
+                hall_point([70.0, 25.0, 64.0]),
+            ));
+        }
         "characters_loop" => {
             // The last card in front: the first stands beside it, the list loops.
             s.stage.select_card(4);

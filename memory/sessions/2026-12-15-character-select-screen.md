@@ -23,3 +23,8 @@
 ## Update 16 Dec 01:00: flight hitches
 - PC round 2: 250-330 ms CPU frames during the hall-to-chamber flight. Suspect: `sync_stream_centre` re-sent `Cmd::Camera` as the flying eye crossed chunk borders. `Scene.anchor` now fixes the stream centre at the hall's middle for the whole scene. Not measured (needs the PC). If hitches stay, run with TERRANE_FRAME_LOG and read the lap marks.
 - TERRANE_SAVES_DIR now also turns saving on in headless/scripted runs.
+
+## Update 16 Dec 01:50: the hall alone, with its own light
+- While a scene is up the world thread streams only the authored zones (`Generator.only_zones`, `Cmd::ZonesOnly`, sent from `sync_world_view`): everything else reads as air, so no terrain, trees, sea or far rings show. The zone box is 9 x 10 x 9 chunks (the hall is 4 x 3 x 4, the rest is air margin). Zones grow no ground plants or seabed props; wall/lantern props are still found.
+- `Scene.light` (`SceneLight`): fixed night sky, soft moon ambient, lanterns at full glow, no weather, whatever the world clock says. Zone chunks always bake block light (warm glow), `TERRANE_BLOCK_LIGHT` not needed.
+- Proof captures: `hall_rotunda+characters_outside` (looking away: empty night) and `_outside_back` (the hall alone on its slab). Not seen on a real GPU.

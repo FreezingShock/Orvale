@@ -775,11 +775,27 @@ impl App {
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         // The light comes from the sun by day and the moon by night (see app/sky.rs).
-        let sky = self.sky.uniforms(
+        let mut sky = self.sky.uniforms(
             self.settings
                 .effective_cloud_quality(self.settings.saver_on(self.on_battery)),
             self.seed,
         );
+        // A scene with its own light (the character hall) ignores the world's clock and weather.
+        let scene_light = self.game.scene().and_then(|s| s.light);
+        if let Some(l) = scene_light {
+            let dir = Vec3::from_array(l.direction).normalize_or(Vec3::Y);
+            let step = [i32::MAX, 0, 0];
+            sky.light_moved = self.sky.light_step != Some(step);
+            self.sky.light_step = Some(step);
+            sky.light = dir;
+            sky.light_strength = l.strength;
+            sky.moon_light = l.moon;
+            // The sun is held well below the horizon (deep night) and the moon high, so the sky through the
+            // oculus is the same night whatever the world's hour.
+            sky.sky_sun = [0.25, -0.55, 0.3, sky.sky_sun[3]];
+            sky.sky_time[0] = l.hour;
+            sky.moon = [dir.x, dir.y, dir.z, 0.5];
+        }
         let sun_override = self.capture.as_ref().and_then(|c| c.sun());
         if sky.light_moved || sun_override.is_some() {
             gpu.shadow_dirty = true;
@@ -791,6 +807,7 @@ impl App {
             .capture
             .as_ref()
             .and_then(|c| c.night())
+            .or(scene_light.map(|l| l.night))
             .unwrap_or(1.0 - self.sky.time.daylight(&self.sky.cal));
         // z: smooth lighting on (1) or off (0). `TERRANE_AO=off` forces the flat look for an A/B check.
         static AO_OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -882,7 +899,11 @@ impl App {
             v
         };
         let packed = self.wind.pack(&wind_bodies);
-        let wx = self.weather.uniforms();
+        let wx = if scene_light.is_some() {
+            [[0.0; 4]; 3]
+        } else {
+            self.weather.uniforms()
+        };
         gpu.weather_falling =
             crate::app::weather::weather_on() && wx[0][0] + wx[0][1] > 0.005 && !rain_columns_off();
         let g = Globals {
@@ -1133,10 +1154,18 @@ impl App {
     fn sync_world_view(&mut self) {
         let (distance, detail) = (self.settings.view_distance, self.settings.detail_levels);
         let want = if self.title_showing() || self.game.scene().is_some() {
-            (TITLE_VIEW_CHUNKS.min(distance), detail)
+            // A scene shows its own stage and nothing of the world round it: no far terrain rings.
+            (TITLE_VIEW_CHUNKS.min(distance), if self.game.scene().is_some() { 1 } else { detail })
         } else {
             (distance, detail)
         };
+        // Sent before the view and the camera, so the thread never streams the world round a scene (or the scene's
+        // empty world round the player) in between.
+        let staged = self.game.scene().is_some();
+        if staged != self.zones_only {
+            self.zones_only = staged;
+            let _ = self.to_world.send(Cmd::ZonesOnly(staged));
+        }
         if want != self.world_view {
             self.world_view = want;
             let _ = self.to_world.send(Cmd::View(want));
