@@ -89,6 +89,9 @@ impl Gpu {
                 if pos.lod > 1 || e.hidden || !chunk_in_light(&light, pos) {
                     continue;
                 }
+                if self.shadow_near_only && pos.origin().1 as f32 > g.cam[1] + 128.0 {
+                    continue;
+                }
                 pass.set_vertex_buffer(0, self.pool.pages[e.page].vertices.slice(..));
                 self.pool.draw_shadow(&mut pass, e);
             }

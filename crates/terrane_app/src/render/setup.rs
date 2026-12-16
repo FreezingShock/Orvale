@@ -612,6 +612,7 @@ impl Gpu {
             ring,
             shadow_key: None,
             shadow_dirty: true,
+            shadow_near_only: false,
             shadow_light: None,
             rings: [[0.0; 4]; super::RING_SLOTS * 2],
             outline,
