@@ -699,7 +699,7 @@ impl terrane_app::game::Game for Builtin {
             self.menu.glass = false;
         }
         if let Some(sel) = self.characters.as_mut() {
-            let mut acts = sel.ui(ctx, io.profile);
+            let mut acts = sel.ui(ctx, io.profile, io.settings.fov_deg);
             if sel.back {
                 self.characters = None;
                 self.menu.open(Page::Title);
