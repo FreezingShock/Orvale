@@ -200,6 +200,8 @@ pub struct Villager {
     pub meal: u32,
     /// Walks to a field cell that found no path (for a script's log; the cell is left alone a while).
     tend_fail: u32,
+    /// What the last failed walk to a field cell looked like (for a script's log).
+    fail_note: String,
     /// The barrel a Grower is walking to with its hands full (or the round done).
     deposit: Option<Cell>,
     /// Crop cells it cut lately and the seconds before it looks at them again (the sprout that replaced a crop may
@@ -413,6 +415,7 @@ impl Villagers {
                 hand: Vec::new(),
                 meal: 0,
                 tend_fail: 0,
+                fail_note: String::new(),
                 deposit: None,
                 cut: Vec::new(),
                 seek: 1.0 + (h % 7) as f32,
@@ -680,7 +683,7 @@ impl Villagers {
                 None => (None, 0),
             };
             out.push_str(&format!(
-                " grower#{} claim {:?} at {:.0},{:.0},{:.0} {} tend {:?} deposit {:?} hand {:?} barrel {:?} ripe_in_reach {} no_path {} |",
+                " grower#{} claim {:?} at {:.0},{:.0},{:.0} {} tend {:?} deposit {:?} hand {:?} barrel {:?} ripe_in_reach {} no_path {} last_fail [{}] |",
                 v.id,
                 v.claim,
                 v.body.feet[0],
@@ -692,7 +695,8 @@ impl Villagers {
                 v.hand,
                 barrel,
                 reach,
-                v.tend_fail
+                v.tend_fail,
+                v.fail_note
             ));
         }
         out
@@ -943,7 +947,7 @@ fn go_tend(v: &mut Villager, w: &mut impl World, s: &Senses) -> bool {
     if let Some((c, kind)) = job {
         // Stand on the ground cell under the crop or gap.
         let t = [c[0], c[1] - 1, c[2]];
-        if walk_to(v, w, t, 1) {
+        if walk_to(v, w, t, 1) || reach_over(v, w, t) {
             v.tend = Some((t, kind));
             let wait = if kind == TEND_REAP { CUT_WAIT } else { 40.0 };
             v.cut.push((c, wait));
@@ -952,6 +956,22 @@ fn go_tend(v: &mut Villager, w: &mut impl World, s: &Senses) -> bool {
         // No way there (a fence, a ditch): leave that cell for a while and try another next time.
         v.tend_fail += 1;
         v.cut.push((c, 30.0));
+        let from = feet_cell(v, w);
+        let ok_from = from.is_some_and(|f| path::standable(w, f));
+        let mut near_stand = 0;
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                for dy in -2..=2 {
+                    if path::standable(w, [t[0] + dx, t[1] + 1 + dy, t[2] + dz]) {
+                        near_stand += 1;
+                    }
+                }
+            }
+        }
+        let big = from.map(|f| path::find_with(w, f, t, 1, 60000).map(|p| p.len()));
+        v.fail_note = format!(
+            "crop {c:?} from {from:?} from_standable {ok_from} within_1 {near_stand} big_budget {big:?}"
+        );
         return false;
     }
     if held > 0 && walk_to(v, w, barrel, 1) {
@@ -985,6 +1005,48 @@ fn feet_cell(v: &Villager, w: &mut impl World) -> Option<Cell> {
 }
 
 /// Sets the villager walking to a standing cell within `near` blocks of `c`. False when there is no way.
+/// How far (blocks, flat) from a crop's cell a Grower may stand and still cut it: one row over a water channel.
+const TEND_REACH: f32 = 3.0;
+
+/// The way to a cell two blocks from the crop ground `t` (straight along x or z) when the cell between is open to the
+/// arm (a water channel between crop rows, not a fence): the rows behind a channel cannot be reached on foot.
+pub fn path_over(
+    w: &mut impl terrane_core::entity::Ground,
+    from: Cell,
+    t: Cell,
+) -> Option<Vec<Cell>> {
+    for (dx, dz) in [(2, 0), (-2, 0), (0, 2), (0, -2)] {
+        let Some(stand) = path::settle(w, [t[0] + dx, t[1] + 1, t[2] + dz]) else {
+            continue;
+        };
+        let mid = [t[0] + dx / 2, stand[1], t[2] + dz / 2];
+        if w.solid(mid[0], mid[1], mid[2]) || w.solid(mid[0], mid[1] + 1, mid[2]) {
+            continue; // a fence or wall between
+        }
+        if let Some(p) = path::find(w, from, stand, 0) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn reach_over(v: &mut Villager, w: &mut impl World, t: Cell) -> bool {
+    let Some(from) = feet_cell(v, w) else {
+        return false;
+    };
+    match path_over(w, from, t) {
+        Some(p) => {
+            v.mind = Mind::Walk {
+                path: p,
+                at: 0,
+                stuck: 0.0,
+            };
+            true
+        }
+        None => false,
+    }
+}
+
 fn walk_to(v: &mut Villager, w: &mut impl World, c: Cell, near: i32) -> bool {
     let Some(from) = feet_cell(v, w) else {
         return false;
@@ -1379,7 +1441,7 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
             }
             // A Grower that reached its crop starts work there.
             if let Some((c, _)) = v.tend {
-                if flat(cell_centre(c), feet) < 2.2 && s.daylight >= DUSK {
+                if flat(cell_centre(c), feet) < TEND_REACH && s.daylight >= DUSK {
                     // One quick stroke: the crop is cut as soon as the villager arrives.
                     v.mind = Mind::Work {
                         left: 0.55,

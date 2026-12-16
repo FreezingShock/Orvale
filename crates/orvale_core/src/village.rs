@@ -436,6 +436,9 @@ fn waymark(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if !(23.0 * 23.0..40.0 * 40.0).contains(&r2) {
         return None;
     }
+    if in_front_of_a_gate(dx, dz) {
+        return None;
+    }
     let mut hit = None;
     for_exits(seed, |a| {
         let (c, s) = (a.cos(), a.sin());
@@ -452,6 +455,14 @@ fn waymark(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         }
     });
     hit
+}
+
+/// Whether (dx, dz) is one of the two cells straight out from a crop plot's gate: a villager has to walk through them.
+fn in_front_of_a_gate(dx: i32, dz: i32) -> bool {
+    FARMS.iter().filter(|f| f.is_crop()).any(|f| {
+        let out = if f.gate.0 < f.rect.x0 { -1 } else { 1 };
+        dz == f.gate.1 && (1..=2).any(|k| dx == f.gate.0 + out * k)
+    })
 }
 
 /// How far south the avenue's mouth reaches past the pad's last row.
