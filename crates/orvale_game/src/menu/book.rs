@@ -3374,6 +3374,35 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                     key,
                     1.0,
                 );
+                if resp.hovered() {
+                    let (code, title, line) = match act {
+                        HudAct::Map => ("E05D", "Map", "Open the world map."),
+                        HudAct::Hub => ("E05C", "Hearthbook", "Skills, quests, recipes and more."),
+                        HudAct::Pack => ("E05E", "Pack", "Your bag, gear and crafting."),
+                        HudAct::Pause => ("E05F", "Pause", "Options, saving and quitting."),
+                        HudAct::Mode => (mode_glyph, "Game mode", "Switch between the game modes."),
+                        HudAct::Conjure => (
+                            "E023",
+                            "Conjure",
+                            "Open the portal wheel. Pick a Hold, then press the key.",
+                        ),
+                    };
+                    let hue = orvale_core::glyphs::face_hue(code);
+                    if let Some(at) = ui.ctx().input(|i| i.pointer.hover_pos()) {
+                        terrane_app::hud::show_label_tip(
+                            ui.ctx(),
+                            &terrane_app::hud::LabelTip {
+                                title,
+                                title_rgb: hue,
+                                key: Some(key),
+                                lines: &[line],
+                                accent: hue,
+                                bar: None,
+                            },
+                            at,
+                        );
+                    }
+                }
                 if resp.clicked() {
                     clicked = Some(act);
                 }
