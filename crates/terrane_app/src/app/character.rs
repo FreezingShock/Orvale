@@ -961,7 +961,9 @@ impl App {
                 to_arm,
                 kind.hand_rgb(),
                 arc,
-                &pinned.unwrap_or_else(|| self.character.attack.beat()),
+                &pinned.unwrap_or_else(|| {
+                    self.character.eating.pose(self.character.attack.beat())
+                }),
             );
             if let Some(nock) = self.nock_pieces(pinned_share) {
                 crate::hud::model::draw_nock(frame, m, true, &nock);

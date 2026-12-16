@@ -301,12 +301,13 @@ pub fn eat_beat(t: f32, blend: f32) -> Beat {
     };
     // The bite lands as the shove ends (a bit past 55%); the food is smaller from then on, eased over a tenth.
     let landed = i as f32 + ((ph - 0.55) / 0.12).clamp(0.0, 1.0);
-    let shrink = (landed / BITES as f32) * 0.62;
+    // It is held a little smaller than at rest, and loses a bite's worth each bite.
+    let shrink = 0.4 + (landed / BITES as f32) * 0.35;
     let chew = (t * 34.0).sin() * 0.02 * (1.0 - (ph - 0.6).abs().min(0.4) / 0.4) * rise;
     let mut b = REST;
     // First person: the food sits at the middle of the view (the material rest place is low right), nearer the
     // player, tipped up toward the face; the shove carries it up and in, and tips it further.
-    b.view_pos = [-0.2 * rise + chew, 0.1 * rise + 0.07 * push, -0.04 * rise - 0.1 * push];
+    b.view_pos = [-0.45 * rise + chew, 0.42 * rise + 0.07 * push, -0.04 * rise - 0.1 * push];
     b.view_rot = [0.35 * rise + 0.45 * push, 0.0, -0.1 * rise + chew * 3.0];
     b.view_scale = -shrink * rise;
     // Third person: the arm comes up to the mouth with the elbow folded.

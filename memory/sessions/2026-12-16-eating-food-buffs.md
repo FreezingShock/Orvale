@@ -15,3 +15,7 @@
 ## Next
 - Diamonds moved top right beside the minimap (Nate, 16 Dec).
 - `check_drift.sh` reports a painter in `orvale_game/src/menu/book.rs` on main already; not from this change.
+
+## Added (16 Dec, first-person eating)
+- Food only, no hand: the food comes to the middle of the view, is shoved at the face for 4 bites, and shrinks each bite (`Beat::view_scale`, new engine field, 0 = no change); crumbs take the colours of the food model's pieces (`character_fx::crumbs`, palette). `TERRANE_EAT_PIN=<seconds>` freezes a meal for captures.
+- Seen: headless first person (press R twice) at bites 1 and 4. Not seen: crumbs in flight (software frames are ~0.7 s, crumbs live 0.5 s), motion, real GPU. Cod model reads dark and large; sizes are first guesses.
