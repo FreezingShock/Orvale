@@ -5016,14 +5016,22 @@ impl App {
     fn bite(&mut self, key: &'static str, last: bool) {
         let (eye, dir) = self.aim();
         let (eye, dir) = (Vec3::from_array(eye), Vec3::from_array(dir));
-        let at = eye + dir * 0.55 - Vec3::Y * 0.2;
+        // The food is at the bottom of the view during a bite: the crumbs fly from its upper edge, close to the eye.
+        let at = eye + dir * 0.45 - Vec3::Y * 0.22;
+        // The food's own colours, biggest pieces first, so the body of the food leads and a small bone or tip does not.
+        let look = orvale_core::item_look::of_key(key);
+        let mut pieces: Vec<_> = look.pieces.iter().filter(|p| !p.glow).collect();
+        let vol = |p: &&orvale_core::item_look::Piece| {
+            (p.max[0] - p.min[0]) * (p.max[1] - p.min[1]) * (p.max[2] - p.min[2])
+        };
+        pieces.sort_by(|a, b| vol(b).total_cmp(&vol(a)));
         let mut palette: Vec<[u8; 3]> = Vec::new();
-        for piece in orvale_core::item_look::of_key(key).pieces.iter().filter(|p| !p.glow) {
-            if !palette.contains(&piece.rgb) && palette.len() < 6 {
+        for piece in pieces {
+            if !palette.contains(&piece.rgb) && palette.len() < 3 {
                 palette.push(piece.rgb);
             }
         }
-        let n = if last { 22 } else { 12 };
+        let n = if last { 32 } else { 18 };
         orvale_core::character_fx::crumbs(&mut self.character.particles, at.to_array(), &palette, n);
         self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
     }

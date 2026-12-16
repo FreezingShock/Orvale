@@ -133,9 +133,9 @@ pub fn crumbs(pool: &mut Pool, at: V3, palette: &[[u8; 3]], n: usize) {
         pool.add(
             Particle::new(
                 [at[0] + d[0] * 0.05, at[1], at[2] + d[2] * 0.05],
-                [d[0] * 1.1 * k, 0.8 + 0.6 * k, d[2] * 1.1 * k],
-                0.55 + 0.25 * k,
-                [0.05, 0.07, 0.09][i % 3],
+                [d[0] * 1.3 * k, 0.9 + 0.7 * k, d[2] * 1.3 * k],
+                0.7 + 0.3 * k,
+                [0.09, 0.12, 0.16][i % 3],
                 tone,
             )
             .gravity(9.0)

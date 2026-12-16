@@ -307,8 +307,14 @@ pub fn eat_beat(t: f32, blend: f32) -> Beat {
     let mut b = REST;
     // First person: the food sits at the middle of the view (the material rest place is low right), nearer the
     // player, tipped up toward the face; the shove carries it up and in, and tips it further.
-    b.view_pos = [-0.45 * rise + chew, 0.42 * rise + 0.07 * push, -0.04 * rise - 0.1 * push];
-    b.view_rot = [0.35 * rise + 0.45 * push, 0.0, -0.1 * rise + chew * 3.0];
+    // The mouth is below the view's bottom edge and toward the player: each shove carries the food down and in until
+    // it fills the bottom of the screen, and the wind-up lifts it away and up.
+    b.view_pos = [
+        -0.4 * rise + chew,
+        0.24 * rise - 0.32 * push * rise,
+        -0.04 * rise - 0.26 * push * rise,
+    ];
+    b.view_rot = [0.4 * rise + 0.5 * push * rise, 0.0, -0.1 * rise + chew * 3.0];
     b.view_scale = -shrink * rise;
     // Third person: the arm comes up to the mouth with the elbow folded.
     b.arm = joint(1.0 + 0.6 * push.max(0.0), 0.0, 0.0);
@@ -395,7 +401,7 @@ mod tests {
     fn the_pose_is_rest_at_zero_blend_and_moves_with_the_bites() {
         assert_eq!(eat_beat(0.5, 0.0), REST);
         let up = eat_beat(0.3, 1.0);
-        assert!(up.view_pos[1] > 0.1);
+        assert!(up.view_pos != REST.view_pos);
         assert_ne!(eat_beat(0.3, 1.0), eat_beat(0.5, 1.0));
     }
 }

@@ -22,3 +22,8 @@
 ## Added (16 Dec, tooltips and creative Food tab)
 - Food tooltip: green hourglass "Duration" row (`Content.duration`, drawn in `hud_tip.rs`), "Right click to eat." in yellow bold, no "Three foods" line; edible items read FOOD (cherry said BLOCK).
 - Creative Food tab now also holds barley, barley seeds, both flours, both breads, cherry and egg (`creative.rs material_category`, order in `creative_order.rs`). Honeycomb left out (a crafting material).
+
+## Added: eating motion v2 (after PC check)
+- Food now winds up away from the mouth, then shoves down and in toward the bottom edge on each bite (food.rs `eat_beat`).
+- Crumbs are bigger (0.09-0.16), launched from the bitten edge, coloured from the item's top 3 model colours; the last bite throws more.
+- Verified: headless capture at a pinned time shows the food at the bottom edge; unit tests pass. Not seen: crumbs in flight (software frames too slow), real GPU.
