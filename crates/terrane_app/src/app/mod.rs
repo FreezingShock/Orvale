@@ -166,6 +166,8 @@ struct App {
     window_shown: bool,
     /// The launch splash's clock (see `splash.rs`).
     splash: splash::Splash,
+    /// The listed worlds' plans have been asked for since this menu opened (see `worker::prefetch_plans`).
+    plans_prefetched: bool,
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
@@ -492,6 +494,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         started: Instant::now(),
         window_shown: false,
         splash: splash::Splash::from_env(),
+        plans_prefetched: false,
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
         sent_centre: [i32::MAX; 3],
@@ -661,10 +664,7 @@ impl App {
         let _ = orvale_core::save::worlds::touch(root, id);
         self.switch_gate.cancel();
         self.drop_staged();
-        let plan = Arc::new(WorldPlan::with_spawn(
-            world.seed,
-            &orvale_core::village::SPAWN,
-        ));
+        let plan = crate::worker::plan_for(world.seed);
         self.next_world = Some(world.clone());
         let t0 = Instant::now();
         self.finish_switch(world.seed, plan, true, None);
@@ -1114,6 +1114,17 @@ impl App {
             self.splash.look(now, self.started, self.first_drawn, near)
         };
         let open = self.game.menu_open();
+        // A menu is up: build the plans of the most recent worlds in the background, so Play on one does not build it
+        // on the frame that opens it.
+        if !open {
+            self.plans_prefetched = false;
+        } else if !self.plans_prefetched && !self.headless() {
+            self.plans_prefetched = true;
+            let mut worlds = orvale_core::save::worlds::load(seed::saves_dir());
+            worlds.sort_by_key(|w| std::cmp::Reverse(w.played));
+            worlds.truncate(3);
+            crate::worker::prefetch_plans(worlds.iter().map(|w| w.seed).collect());
+        }
         if !open && splash.is_none() {
             return;
         }
