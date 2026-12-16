@@ -1852,6 +1852,7 @@ pub fn seed_pouch() -> Vec<Piece> {
         [[0x7A, 0x58, 0x2E], [0xA8, 0x82, 0x4C], [0xCC, 0xA6, 0x66]],
         [0x5A, 0x3C, 0x24],
         [[0xC8, 0x96, 0x2E], [0xF2, 0xC2, 0x4A], [0xFF, 0xE8, 0x9A]],
+        true,
     )
 }
 
@@ -1862,6 +1863,7 @@ pub fn barley_seed_pouch() -> Vec<Piece> {
         [[0x6A, 0x62, 0x5A], [0x94, 0x8A, 0x78], [0xBC, 0xB2, 0x98]],
         [0x4A, 0x50, 0x7A],
         [[0xB8, 0x9A, 0x4E], [0xDE, 0xC4, 0x7A], [0xF4, 0xE6, 0xB4]],
+        true,
     )
 }
 
@@ -1871,6 +1873,7 @@ pub fn wheat_flour_sack() -> Vec<Piece> {
         [[0x8A, 0x70, 0x4A], [0xB8, 0x9C, 0x6C], [0xD8, 0xC0, 0x8C]],
         [0x8A, 0x2E, 0x2E],
         [[0xD8, 0xC8, 0xA0], [0xF4, 0xE8, 0xC8], [0xFF, 0xFA, 0xEA]],
+        false,
     )
 }
 
@@ -1880,6 +1883,7 @@ pub fn barley_flour_sack() -> Vec<Piece> {
         [[0x5E, 0x5C, 0x58], [0x86, 0x82, 0x78], [0xAC, 0xA8, 0x98]],
         [0x4A, 0x50, 0x7A],
         [[0xA8, 0x9C, 0x84], [0xCC, 0xC2, 0xAA], [0xE6, 0xDE, 0xCA]],
+        false,
     )
 }
 
@@ -1939,7 +1943,7 @@ fn loaf(crust: [Rgb; 3], crumb: Rgb) -> Vec<Piece> {
 }
 
 /// The seed pouch in its colours: cloth deep, base and light; the cord; the grain deep, base and light.
-fn seed_pouch_in(cloth: [Rgb; 3], cord: Rgb, grain: [Rgb; 3]) -> Vec<Piece> {
+fn seed_pouch_in(cloth: [Rgb; 3], cord: Rgb, grain: [Rgb; 3], spill: bool) -> Vec<Piece> {
     let mut v = Vec::new();
     let mut put = |x: i32, y: i32, z: i32, rgb: Rgb, glow: bool| {
         v.push(Vox {
@@ -2001,7 +2005,11 @@ fn seed_pouch_in(cloth: [Rgb; 3], cord: Rgb, grain: [Rgb; 3]) -> Vec<Piece> {
         }
     }
     put(0, 6, 0, grain[2], true);
-    for &(x, z) in &[(-1, 5), (1, 6), (3, 5), (-3, 6)] {
+    for &(x, z) in if spill {
+        &[(-1, 5), (1, 6), (3, 5), (-3, 6)][..]
+    } else {
+        &[][..]
+    } {
         put(x, -5, z, grain[1], false);
         put(x, -4, z, grain[2], false);
     }
