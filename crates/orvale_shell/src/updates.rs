@@ -37,7 +37,7 @@ const fn mat(name: &'static str, glyph: &'static str, accent: Rgb) -> Theme {
 const THEMES: [Theme; 13] = [
     mat("Kelp", "E052", Chat::DarkAqua.rgb()),
     mat("Timber", "E054", Chat::DarkGreen.rgb()),
-    mat("Forge", "E043", Chat::DarkRed.rgb()),
+    mat("Forge", "E057", Chat::DarkRed.rgb()),
     mat("Dusk", "E031", Chat::DarkPurple.rgb()),
     mat("Sunbrass", "E005", Chat::Gold.rgb()),
     mat("Steel", "E050", Chat::Gray.rgb()),
