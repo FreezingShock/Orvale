@@ -24,6 +24,8 @@ const LINK_A: Rgb = [0x4A, 0x57, 0x82];
 const LINK_A_HI: Rgb = [0x6A, 0x78, 0xAA];
 const LINK_B: Rgb = [0x34, 0x3E, 0x60];
 const LINK_B_HI: Rgb = [0x4C, 0x58, 0x7E];
+/// The short pin between links, a shade darker than either.
+const PIN: Rgb = [0x26, 0x2E, 0x4A];
 
 /// The chain's states: block name, how it is held, sprite name. The first is the base: the id the item places.
 pub const CHAIN: [(&str, Attach, &str); 6] = [
@@ -35,30 +37,39 @@ pub const CHAIN: [(&str, Attach, &str); 6] = [
     ("chain_wall_n", Attach::Wall(Dir::North), "model_chain_wall_n"),
 ];
 
-/// The upright chain (`phase` slides the link pattern, so the standing chain's links differ from the hanging one's): 4 across (cells 6 to 9, links two voxels thick on cells 7 and 8, so the chain is centred on the cell), the whole cell tall. Link A lies in the plane z = 7 with bars on rows
+/// The upright chain: separate square links, each a quarter turn from the last, a one-voxel gap between them with a short pin (`phase` slides the pattern, so the standing chain differs from the hanging one). 4 across (cells 6 to 9, two voxels thick on cells 7 and 8, so it is centred on the cell). Eight rows repeat: ring A (bar, sides, bar), gap, ring B, gap.
 /// y = 1 and 2 (mod 4), link B in the plane x = 7 with bars on rows y = 0 and 3 (mod 4), so each bar passes through
 /// the hole of the links on either side of it.
 fn upright(phase: i32) -> Canvas {
     let mut c = Canvas::default();
     for y in 0..16 {
-        let r = (y + phase) % 4;
-        match r {
-            // Link A: the lower bar at 2, sides at 3 and 0, the upper bar at 1 (the next link's lower bar is at 2).
-            2 => c.fill((6, 9), (y, y), (7, 8), LINK_A),
-            1 => c.fill((6, 9), (y, y), (7, 8), LINK_A_HI),
-            _ => {
-                for x in [6, 9] {
-                    c.fill((x, x), (y, y), (7, 8), LINK_A);
+        let r = (y + phase) % 8;
+        let (a_link, q) = (r < 4, r % 4);
+        if q == 3 {
+            // The gap between two links: only a short pin joins them.
+            c.fill((7, 8), (y, y), (7, 8), PIN);
+        } else if a_link {
+            match q {
+                1 => {
+                    // The sides of the ring, with the pin showing through its hole.
+                    c.fill((7, 8), (y, y), (7, 8), PIN);
+                    for x in [6, 9] {
+                        c.fill((x, x), (y, y), (7, 8), LINK_A);
+                    }
                 }
+                2 => c.fill((6, 9), (y, y), (7, 8), LINK_A_HI),
+                _ => c.fill((6, 9), (y, y), (7, 8), LINK_A),
             }
-        }
-        match r {
-            0 => c.fill((7, 8), (y, y), (6, 9), LINK_B),
-            3 => c.fill((7, 8), (y, y), (6, 9), LINK_B_HI),
-            _ => {
-                for z in [6, 9] {
-                    c.fill((7, 8), (y, y), (z, z), LINK_B);
+        } else {
+            match q {
+                1 => {
+                    c.fill((7, 8), (y, y), (7, 8), PIN);
+                    for z in [6, 9] {
+                        c.fill((7, 8), (y, y), (z, z), LINK_B);
+                    }
                 }
+                2 => c.fill((7, 8), (y, y), (6, 9), LINK_B_HI),
+                _ => c.fill((7, 8), (y, y), (6, 9), LINK_B),
             }
         }
     }
@@ -86,11 +97,11 @@ pub fn voxels(sprite: &str) -> Option<Vec<Voxel>> {
     let (_, attach, _) = CHAIN.iter().find(|(_, _, s)| *s == sprite)?;
     Some(match attach {
         Attach::Ceiling => upright(0),
-        Attach::Floor => upright(2),
+        Attach::Floor => upright(4),
         Attach::Wall(Dir::East) => lying(true, 0),
-        Attach::Wall(Dir::West) => lying(true, 2),
+        Attach::Wall(Dir::West) => lying(true, 4),
         Attach::Wall(Dir::South) => lying(false, 0),
-        Attach::Wall(Dir::North) => lying(false, 2),
+        Attach::Wall(Dir::North) => lying(false, 4),
     }
     .done())
 }
