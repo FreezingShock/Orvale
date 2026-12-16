@@ -642,7 +642,7 @@ pub fn progress_button(
     progress: f32,
     stage: &str,
 ) -> Response {
-    let (face, response) = ui.allocate_exact_size(size, Sense::hover());
+    let (face, response) = ui.allocate_exact_size(size, Sense::click());
     // The bar eases toward the reported progress rather than jumping, so the build's steps read as motion. The
     // displayed value only ever moves toward the target and never passes it.
     let id = ui.scope_id().with(("progress_shown", salt));
