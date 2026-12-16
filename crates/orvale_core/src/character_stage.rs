@@ -38,6 +38,8 @@ pub const TRAVEL_SECONDS: f32 = 3.2;
 pub const PUSH_SECONDS: f32 = 0.55;
 /// The carousel's step between neighbours, in degrees round the ring.
 const STEP_DEG: f32 = 58.0;
+/// The most characters the hall holds: eight points round the fire, all the same distance from its centre.
+pub const MAX_CARDS: usize = 8;
 /// The ring radii: round the forge fire, and round the plinth.
 const FIRE_R: f32 = 6.5;
 const PLINTH_R: f32 = 4.2;
@@ -255,14 +257,13 @@ impl Stage {
     ) -> Vec<Fig> {
         let mut out = Vec::new();
         let n = kinds.len() as f32;
+        // The points are spaced evenly on the ring: 58 degrees apart, closing to 45 with eight characters.
+        let step = STEP_DEG.min(360.0 / n.max(1.0));
         for (i, &kind) in kinds.iter().enumerate() {
             // The shortest way round the ring, so the last card sits beside the first and the loop never snaps.
             let raw = i as f32 - pos;
             let d = raw - n * (raw / n).round();
-            if d.abs() > 2.7 {
-                continue;
-            }
-            let a = (front_deg + d * STEP_DEG).to_radians();
+            let a = (front_deg + d * step).to_radians();
             let near = 1.0 - d.abs().min(1.0);
             out.push(Fig {
                 kind,
@@ -475,5 +476,33 @@ mod tests {
             .collect();
         let front = chamber.iter().find(|f| f.grey == 0.0).unwrap();
         assert_eq!(front.kind, Kind::ALL[3]);
+    }
+
+    #[test]
+    fn eight_characters_stand_on_eight_equal_points_round_the_fire() {
+        let s = Stage::new(vec![Kind::Delver; MAX_CARDS]);
+        let v = s.view(0.0);
+        let hall: Vec<&Fig> = v
+            .figs
+            .iter()
+            .filter(|f| f.at[0] < ORIGIN[0] as f32 + 80.0)
+            .collect();
+        assert_eq!(hall.len(), 8);
+        let c = [
+            ORIGIN[0] as f32 + ROTUNDA[0] as f32 + 0.5,
+            ORIGIN[2] as f32 + ROTUNDA[1] as f32 + 0.5,
+        ];
+        let mut angles: Vec<f32> = hall
+            .iter()
+            .map(|f| {
+                let (dx, dz) = (f.at[0] - c[0], f.at[2] - c[1]);
+                assert!(((dx * dx + dz * dz).sqrt() - FIRE_R).abs() < 0.01);
+                dz.atan2(dx).to_degrees().rem_euclid(360.0)
+            })
+            .collect();
+        angles.sort_by(f32::total_cmp);
+        for w in angles.windows(2) {
+            assert!((w[1] - w[0] - 45.0).abs() < 0.1, "{angles:?}");
+        }
     }
 }
