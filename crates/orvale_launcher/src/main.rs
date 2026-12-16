@@ -399,6 +399,8 @@ struct Launcher {
     /// Whether the finished update changed the launcher itself. Only then does the window restart; a game-only
     /// update applies in place, because the launcher reads the version and history at run time.
     restart_needed: bool,
+    /// Play was clicked while the update ran: start the game the moment the update lands.
+    play_queued: bool,
     /// Failure text from the last update, shown under the status line.
     update_error: Option<String>,
     /// The crash card, shown when the game stopped with an error (see `crash.rs`).
@@ -478,6 +480,7 @@ impl Launcher {
             running: None,
             confirmed_at: None,
             restart_needed: false,
+            play_queued: false,
             // A crash the game recorded on its last run, shown once (see `orvale_shell::start_error`).
             update_error: None,
             crash: crash::Crash::leftover(),
@@ -641,8 +644,9 @@ impl Launcher {
     }
 
     /// Apply background events. Called once per frame.
-    fn drain_events(&mut self) {
+    fn drain_events(&mut self) -> bool {
         self.check_game_exit();
+        let mut launch_now = false;
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Checked(status) => {
@@ -693,15 +697,23 @@ impl Launcher {
                     self.restart_needed = launcher_changed;
                     self.update = Status::UpToDate;
                     self.confirmed_at = Some(Instant::now());
+                    // Play was clicked mid-update: the build is finished and swapped in, so launch now. A launcher
+                    // restart would drop the click, so only launch when no restart is needed.
+                    if self.play_queued && !launcher_changed {
+                        launch_now = true;
+                    }
+                    self.play_queued = false;
                 }
                 Event::Failed(message) => {
                     self.running = None;
+                    self.play_queued = false;
                     self.update_error = Some(message);
                     // Still behind, so Play stays locked; ask origin again.
                     self.start_check();
                 }
             }
         }
+        launch_now
     }
 
     /// After the confirmation animation: start the restart script. This window keeps the lock and stays open, showing
@@ -1249,7 +1261,16 @@ impl Launcher {
                         at.elapsed().as_secs_f32(),
                     );
                 } else if let Some(run) = &self.running {
-                    ui::progress_button(ui, "play_button", slot, run.progress, run.label);
+                    let stage = if self.play_queued && !run.restart {
+                        "Starting when ready"
+                    } else {
+                        run.label
+                    };
+                    if ui::progress_button(ui, "play_button", slot, run.progress, stage).clicked()
+                        && !run.restart
+                    {
+                        self.play_queued = !self.play_queued;
+                    }
                 } else if matches!(self.update, Status::Behind(_) | Status::NeedsBuild) {
                     let clicked = ui::bevel_button(
                         ui,
@@ -1445,9 +1466,11 @@ fn pager_arrow(ui: &mut egui::Ui, id: Id, left: bool) -> egui::Response {
 
 impl eframe::App for Launcher {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.drain_events();
-        self.graphics.poll();
         let ctx = ui.ctx().clone();
+        if self.drain_events() {
+            self.play(&ctx, None);
+        }
+        self.graphics.poll();
         self.finish_confirmation();
         self.check_handover(&ctx);
         let now = ctx.input(|i| i.time);
