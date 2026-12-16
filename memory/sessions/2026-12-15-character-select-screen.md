@@ -47,3 +47,6 @@
 - Made: `/admin structure character_select [visit|export|folder|reset]` (old `save` is now `export`, one file `<saves>/exports/character_select.orvale-structure.txt` with the blocks and `section signs|banners|containers` blocks, replacing the sibling files), `folder` shows it in Explorer/Finder, the export line in chat is aqua, underlined, and a click while the chat box is open reveals the file (`Line.link`, `Log::push_link`, `chat::show` returns the clicked link). Tests: round trip, sections merge into a world.
 - Not verified: the click itself and Explorer/Finder opening (needs a real window); on Windows the path is shown without the `\\?\` prefix.
 - Next: when Nate sends the file back, embed it as the built-in hall (not done: the loader reads only the saves folder).
+
+## Update: export line kept short (16 Dec)
+- PC check of #1494: export, `folder` and the click work, but with the chat open the long wrapped path ran under the input box and could not be clicked. The line is now short (file name only, full path is the link).
