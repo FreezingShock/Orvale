@@ -803,21 +803,6 @@ impl Shared {
             };
             let (d, s) = (f / 2, if f & 1 == 0 { -1i32 } else { 1 });
             let n = self.chunk(np);
-            // Under the natural floor the world is empty, but the underside of the stone is never seen from
-            // above, so an untouched empty chunk there reads as solid (no 1024-face sheet per chunk at y = -64).
-            // A chunk that was built in reads as it is.
-            if f == 2
-                && (np.y + 1) * (CS as i32 * pos.cell()) <= crate::NATURAL_FLOOR_Y
-                && n.bits == 0
-                && n.palette.first() == Some(&(crate::block::Block::Air as BlockId))
-            {
-                for a in 0..CS {
-                    for b in 0..CS {
-                        p[pidx(a + 1, 0, b + 1)] = 1;
-                    }
-                }
-                continue;
-            }
             let (from, to) = if s < 0 { (CS - 1, 0) } else { (0, CS + 1) };
             for a in 0..CS {
                 for b in 0..CS {

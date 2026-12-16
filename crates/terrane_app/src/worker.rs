@@ -1957,11 +1957,14 @@ fn send_batch(
     true
 }
 
-/// The block the eye's aim meets, within reach, at or above y = 1 (the bottom layer is not editable).
+/// The lowest cell a player may change: the world floor (`BUILD_MIN_Y`) stays.
+const LOWEST_EDIT_Y: i32 = terrane_core::BUILD_MIN_Y + 1;
+
+/// The block the eye's aim meets, within reach, at or above `LOWEST_EDIT_Y` (the bottom layer is not editable).
 /// Water and air are passed through, so this is a solid block or nothing. An eye that starts inside a block
 /// has no face to aim at, so it is no target: breaking would otherwise remove the block the eye is stuck in.
 fn edit_hit(world: &mut World, eye: [f32; 3], dir: [f32; 3], reach: f32) -> Option<Hit> {
-    ray::cast(world, eye, dir, reach).filter(|h| h.block[1] >= 1 && h.normal != [0; 3])
+    ray::cast(world, eye, dir, reach).filter(|h| h.block[1] >= LOWEST_EDIT_Y && h.normal != [0; 3])
 }
 
 /// What the aim meets, as its cell and registry id: a generated plant in front of the first solid block, else that
@@ -2325,7 +2328,7 @@ fn place_block_in(
     }
     // A cactus needs open air on all four sides: no block and no other cactus beside it.
     if orvale_core::cactus::is_cactus(block) {
-        if cell[1] < 1
+        if cell[1] < LOWEST_EDIT_Y
             || overlaps_player(cell, eye)
             || !may_place(world, cell, block)
             || !orvale_core::cactus::may_stand(cell, &mut |x, y, z| world.get_block(x, y, z))
@@ -2342,7 +2345,7 @@ fn place_block_in(
         let b = orvale_core::banners::place_from_aim(hit.normal, dir)?;
         let placed = orvale_core::banners::banner_id(colour, b.index());
         let [lo, hi] = orvale_core::banners::cells(cell, b);
-        if lo[1] < 1 || !may_place(world, lo, placed) || !may_place(world, hi, placed) {
+        if lo[1] < LOWEST_EDIT_Y || !may_place(world, lo, placed) || !may_place(world, hi, placed) {
             return None;
         }
         world.set_block(lo[0], lo[1], lo[2], placed);
@@ -2353,7 +2356,7 @@ fn place_block_in(
     }
     // A cherry bush goes on grass, dirt or a forest floor.
     if orvale_core::cherry_bush::is_bush(block) {
-        if cell[1] < 1
+        if cell[1] < LOWEST_EDIT_Y
             || !may_place(world, cell, block)
             || !orvale_core::cherry_bush::may_stand_on(world.get_block(
                 cell[0],
@@ -2369,7 +2372,7 @@ fn place_block_in(
     }
     // A sapling goes on grass, dirt or a forest floor (sand for a palm).
     if let Some((k, _)) = orvale_core::saplings::kind_of(block) {
-        if cell[1] < 1
+        if cell[1] < LOWEST_EDIT_Y
             || !may_place(world, cell, block)
             || !orvale_core::saplings::may_stand_on(
                 k,
@@ -2384,7 +2387,7 @@ fn place_block_in(
     }
     // Sugarcane goes on a cane, or on sand, dirt or grass with water beside the ground block.
     if orvale_core::sugarcane::is_cane(block) {
-        if cell[1] < 1
+        if cell[1] < LOWEST_EDIT_Y
             || !may_place(world, cell, block)
             || !orvale_core::sugarcane::may_stand(cell, &mut |x, y, z| world.get_block(x, y, z))
         {
@@ -2398,7 +2401,7 @@ fn place_block_in(
     if let Some((wood, _)) = orvale_core::signs::sign_of(block) {
         let s = orvale_core::signs::place_from_aim(hit.normal, dir)?;
         let placed = orvale_core::signs::sign_id(wood, s.index());
-        if cell[1] < 1 || !may_place(world, cell, placed) {
+        if cell[1] < LOWEST_EDIT_Y || !may_place(world, cell, placed) {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
@@ -2410,7 +2413,7 @@ fn place_block_in(
     if let Some((wood, _)) = orvale_core::fence_gates::gate_of(block) {
         let g = orvale_core::fence_gates::place_from_aim(dir);
         let placed = orvale_core::fence_gates::gate_id(wood, g.index());
-        if cell[1] < 1 || !may_place(world, cell, placed) {
+        if cell[1] < LOWEST_EDIT_Y || !may_place(world, cell, placed) {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
@@ -2422,7 +2425,7 @@ fn place_block_in(
         let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
         let t = orvale_core::trapdoors::place_from_aim(hit.normal, at_y, dir);
         let placed = orvale_core::trapdoors::trapdoor_id(wood, t.index());
-        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
@@ -2449,7 +2452,7 @@ fn place_block_in(
         let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
         let stair = orvale_core::stairs::place_from_aim(hit.normal, at_y, dir);
         let placed = orvale_core::stairs::stair_id(material, stair);
-        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
@@ -2459,7 +2462,7 @@ fn place_block_in(
     // An anvil stands in any open cell and turns its long side across the player's view.
     if orvale_core::models::is_anvil(block) {
         let placed = orvale_core::models::anvil_for_look(dir);
-        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
@@ -2495,7 +2498,7 @@ fn place_block_in(
         } else {
             block
         };
-        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
+        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, block) {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], block);
@@ -2504,7 +2507,7 @@ fn place_block_in(
     }
     // A fence stands in any open cell: it needs nothing under it.
     if orvale_core::carpentry::is_fence(block) {
-        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
+        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, block) {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], block);
@@ -2526,7 +2529,7 @@ fn place_block_in(
     // A model is walked through; so is water, which the player swims in. Only a solid block cannot go into the body.
     let walk_through =
         model::is_model(placed) || orvale_core::blocks::def(placed).is_some_and(|d| !d.solid);
-    if cell[1] < 1
+    if cell[1] < LOWEST_EDIT_Y
         || (!walk_through && overlaps_player(cell, eye))
         || !may_place(world, cell, placed)
     {
@@ -3276,7 +3279,7 @@ fn place_slab(
             .flatten();
     }
     let id = orvale_core::carpentry::slab_id(base, half)?;
-    if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, id) {
+    if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, id) {
         return None;
     }
     world.set_block(cell[0], cell[1], cell[2], id);

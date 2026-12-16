@@ -1654,6 +1654,20 @@ mod tests {
     }
 
     #[test]
+    fn the_underside_of_a_solid_chunk_is_one_quad() {
+        // A whole stone chunk over empty air (the natural floor): its bottom is one merged face, not 1024.
+        let mut p = vec![Block::Stone as BlockId; P * P * P];
+        for z in 0..P {
+            for x in 0..P {
+                p[pidx(x, 0, z)] = Block::Air as BlockId;
+            }
+        }
+        let m = mesh_padded(&p);
+        assert_eq!(m.quads.len(), 1, "{} quads", m.quads.len());
+        assert_eq!(total(&m.quads), (CS * CS) as u64);
+    }
+
+    #[test]
     fn leaf_column_goes_to_cutout_only() {
         let mut p = vec![0 as BlockId; P * P * P];
         for y in 1..=3 {
