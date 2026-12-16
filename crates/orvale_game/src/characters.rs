@@ -452,12 +452,24 @@ impl Select {
                 look::body_font(16.0),
                 look::color([226, 220, 206]),
             );
-            p.text(
+            // The value in the pixel number face and the stat's colour, with the stat's own glyph in front of it.
+            let text = stats::amount_text(*stat, *value);
+            let ink = look::color(col);
+            let width = look::digits_width(p, &text, 33.0, ink);
+            look::paint_digits(
+                p,
                 Pos2::new(r.max.x - 22.0, y + 8.0),
                 Align2::RIGHT_CENTER,
-                stats::amount_text(*stat, *value),
-                look::display_font(17.0),
-                look::color(col),
+                &text,
+                33.0,
+                ink,
+            );
+            terrane_app::menu::sprite::draw_mono_centred(
+                p,
+                stat.icon(),
+                col,
+                Pos2::new(r.max.x - 22.0 - width - 14.0, y + 8.0),
+                1.0,
             );
             y += 26.0;
         }
