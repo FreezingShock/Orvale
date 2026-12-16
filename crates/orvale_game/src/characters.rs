@@ -8,6 +8,7 @@ use egui::{Align2, Color32, Context, CornerRadius, Pos2, Rect, Sense, Stroke, Ve
 use orvale_core::character::Kind;
 use orvale_core::character_pose;
 use orvale_core::character_stage::{Stage, PUSH_SECONDS};
+use orvale_core::gameplay::inventory::Stack;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::race::{self, Race};
 use orvale_core::stats;
@@ -334,10 +335,7 @@ impl Select {
                     self.side_zones(ui, screen, creating);
                 }
                 if settled && self.play_at.is_none() {
-                    let panel = self.stats_panel(ui, screen, accent);
-                    if let Some(r) = panel {
-                        ui.interact(r, egui::Id::new("char_panel_absorb"), Sense::click());
-                    }
+                    let panel = self.stats_panel(ui, screen, accent, profile);
                     if !creating && !self.stage.travelling() {
                         self.nameplates(ui, screen, fov_deg, fade, panel);
                     }
@@ -369,7 +367,13 @@ impl Select {
     }
 
     /// The panel with the figure in front: name, race, level and the buffs.
-    fn stats_panel(&self, ui: &mut egui::Ui, screen: Rect, accent: [u8; 3]) -> Option<Rect> {
+    fn stats_panel(
+        &self,
+        ui: &mut egui::Ui,
+        screen: Rect,
+        accent: [u8; 3],
+        profile: &Profile,
+    ) -> Option<Rect> {
         let p = ui.painter();
         let (race, name, level) = if self.creating() {
             (self.race_in_front(), String::new(), 1)
@@ -387,24 +391,18 @@ impl Select {
             look::color([170, 164, 190]),
             w - 44.0,
         );
-        let kit_text = format!(
-            "Starts with {}",
-            race.gear
-                .iter()
-                .map(|k| item_name(k))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        let kit = p.layout(
-            kit_text,
-            look::body_font(14.0),
-            look::color(accent),
-            w - 44.0,
-        );
-        let kit_h = if self.creating() {
-            kit.size().y + 14.0
+        // The starting kit as a row of real slots: the gear first, then the pouch, in order.
+        let kit = if self.creating() {
+            kit_stacks(race)
         } else {
+            Vec::new()
+        };
+        let slot = KIT_SLOT
+            .min((w - 44.0 - KIT_GAP * (kit.len().max(1) as f32 - 1.0)) / kit.len().max(1) as f32);
+        let kit_h = if kit.is_empty() {
             0.0
+        } else {
+            14.0 + 22.0 + slot + 6.0
         };
         let h = 130.0 + rows * 26.0 + perk.size().y + kit_h;
         let r = Rect::from_min_size(
@@ -412,6 +410,9 @@ impl Select {
             Vec2::new(w, h),
         );
         panel(p, r, accent);
+        // The panel takes the clicks over it, so the side zones behind do not turn the carousel (registered before
+        // the slots, which then still see the pointer).
+        ui.interact(r, egui::Id::new("char_panel_absorb"), Sense::click());
         let x = r.min.x + 22.0;
         let mut y = r.min.y + 28.0;
         let key = skill_key(race.skill);
@@ -510,9 +511,47 @@ impl Select {
         p.galley(Pos2::new(x, y), perk, Color32::WHITE);
         if self.creating() {
             y += perk_h + 14.0;
-            p.galley(Pos2::new(x, y), kit, Color32::WHITE);
+            self.kit_row(ui, x, y, slot, &kit, accent, profile);
         }
         Some(r)
+    }
+
+    /// "Starts with" and the kit's slots in one row, each the size of a bag slot with its count, and the item's own
+    /// tooltip while the pointer is on it.
+    #[allow(clippy::too_many_arguments)]
+    fn kit_row(
+        &self,
+        ui: &mut egui::Ui,
+        x: f32,
+        y: f32,
+        slot: f32,
+        kit: &[Stack],
+        accent: [u8; 3],
+        profile: &Profile,
+    ) {
+        if kit.is_empty() {
+            return;
+        }
+        let p = ui.painter().clone();
+        p.text(
+            Pos2::new(x, y + 8.0),
+            Align2::LEFT_CENTER,
+            "Starts with",
+            look::body_font(14.0),
+            look::color(accent),
+        );
+        let top = y + 22.0;
+        for (i, stack) in kit.iter().enumerate() {
+            let r = Rect::from_min_size(
+                Pos2::new(x + i as f32 * (slot + KIT_GAP), top),
+                Vec2::splat(slot),
+            );
+            let resp = ui.interact(r, egui::Id::new(("char_kit", i)), Sense::hover());
+            terrane_app::hud::paint_slot(&p, r, Some(stack), false, None, resp.hovered());
+            if let (true, Some(at)) = (resp.hovered(), ui.ctx().input(|i| i.pointer.hover_pos())) {
+                terrane_app::hud::show_tip(ui.ctx(), stack, at, Some(profile));
+            }
+        }
     }
 
     /// The two side zones: a click on the left 28% of the screen turns to the previous character, on the right 28%
@@ -969,6 +1008,35 @@ fn look_accent(skill: Option<orvale_core::hub::skills::HubSkill>) -> [u8; 3] {
         .map(orvale_core::hub::accent::of)
         .unwrap_or([236, 228, 206])
 }
+
+/// A race's starting kit as the stacks a bag would hold: each gear piece, then each pouch item with its count.
+fn kit_stacks(race: &Race) -> Vec<Stack> {
+    use orvale_core::gameplay::{data, inventory::find_giveable, item::Gear};
+    let mut out = Vec::new();
+    for key in race.gear {
+        if data::item(key).is_some() {
+            out.push(Stack::Gear(Gear::new(key)));
+        } else if let Some(g) = find_giveable(key) {
+            out.push(Stack::Material {
+                key: g.key,
+                count: 1,
+            });
+        }
+    }
+    for (key, n) in race.loot {
+        if let Some(g) = find_giveable(key) {
+            out.push(Stack::Material {
+                key: g.key,
+                count: *n,
+            });
+        }
+    }
+    out
+}
+
+/// The kit's slot size at most, and the gap between them.
+const KIT_SLOT: f32 = 46.0;
+const KIT_GAP: f32 = 6.0;
 
 fn item_name(key: &str) -> String {
     let bare = key.rsplit(':').next().unwrap_or(key).replace('_', " ");
