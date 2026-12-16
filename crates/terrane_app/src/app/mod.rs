@@ -672,10 +672,6 @@ impl App {
         let (Some(id), Some(mark)) = (self.play_id, self.play_mark) else {
             return;
         };
-        if self.game.menu_open() {
-            self.play_mark = None;
-            return;
-        }
         let secs = mark.elapsed().as_secs();
         if secs > 0 {
             let _ = orvale_core::save::worlds::add_playtime(seed::saves_dir(), id, secs);
@@ -683,8 +679,23 @@ impl App {
         }
     }
 
+    /// Runs the play clock only while no menu is open: it starts on the first frame with the menus closed, and the
+    /// time up to the moment a menu opens is added then, so a save made from the pause menu already has it.
+    fn track_playtime(&mut self) {
+        if self.play_id.is_none() {
+            return;
+        }
+        if self.game.menu_open() {
+            if self.play_mark.is_some() {
+                self.flush_playtime();
+                self.play_mark = None;
+            }
+        } else if self.play_mark.is_none() {
+            self.play_mark = Some(Instant::now());
+        }
+    }
+
     fn resume(&mut self) {
-        self.play_mark = Some(Instant::now());
         // The first Play (or resume) click: the start of the launch-to-playable timing in the frame log.
         crate::startup::mark("play");
         self.game.close();
@@ -1341,6 +1352,7 @@ impl ApplicationHandler for App {
             }
             return;
         }
+        self.track_playtime();
         self.autosave();
         // The window is created hidden (see `resumed`). A hidden window gets no paint events, so until its first frame
         // is drawn, this loop draws from here. If nothing has drawn after 3 seconds, show the window anyway, so a

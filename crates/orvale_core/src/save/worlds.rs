@@ -228,6 +228,7 @@ pub fn add_playtime(root: &Path, id: u64, secs: u64) -> io::Result<()> {
     let mut list = load(root);
     if let Some(w) = list.iter_mut().find(|w| w.id == id) {
         w.playtime += secs;
+        w.played = now();
         save(root, &list)?;
     }
     Ok(())
@@ -301,6 +302,7 @@ mod tests {
         add_playtime(&d, a.id, 90).unwrap();
         add_playtime(&d, a.id, 30).unwrap();
         assert_eq!(load(&d)[0].playtime, 120);
+        assert!(load(&d)[0].played > 0);
         let _ = fs::remove_dir_all(&d);
     }
 

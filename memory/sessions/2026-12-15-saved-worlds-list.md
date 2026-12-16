@@ -29,3 +29,7 @@
 - Scripts that click Play still go straight in (`TERRANE_PLAY_WORLDS=1` turns the list on for a script).
 - The character thread extracts the Profile from `player.sav` after this merges.
 - Rename, delete and copy of a world; sort options; a real world border if Nate wants one; difficulty and the last option.
+
+## Round 3: playtime lost through Back to Title (PC stress test, 16 Dec)
+- Cause: the play clock was dropped whenever a menu was open at save time. Now `track_playtime` (every loop) adds the time up to the
+  moment a menu opens, and `add_playtime` also sets last played. Verified: unit test only. Not seen: the PC repro (Esc, Back to Title).
