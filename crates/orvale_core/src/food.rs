@@ -3,7 +3,7 @@
 //! place. The buffs go into the stat totals as `Source::Food` (`stats::food_parts`).
 //!
 //! One table, [`FOODS`], says what each food is: its item key, its length in minutes (steps of five) and its buffs.
-//! A new food (bread, stew) is one more row. Nothing here is saved: a load starts with no food active.
+//! A new food (bread, stew) is one more row. Active foods are saved with the character as `meal` lines (`save/codec.rs`).
 use crate::stats::Stat;
 use terrane_core::moves::{joint, Beat, REST};
 
@@ -235,6 +235,24 @@ impl Meals {
         self.active.retain(|a| a.left > 0.0);
     }
 
+    /// Put a saved food back with `left` seconds. A key this build does not know, or a time that is not a finite
+    /// number above zero, is dropped; the time is cut to the food's full length and a fourth food is ignored.
+    pub fn restore(&mut self, key: &str, left: f32) {
+        let Some(food) = of(key) else {
+            return;
+        };
+        if !left.is_finite() || left <= 0.0 || self.active.len() >= MAX_FOODS {
+            return;
+        }
+        if self.active.iter().any(|a| a.key == food.key) {
+            return;
+        }
+        self.active.push(Active {
+            key: food.key,
+            left: left.min(food.seconds()),
+        });
+    }
+
     /// Drop every food (a death, a new world).
     pub fn clear(&mut self) {
         self.active.clear();
@@ -335,6 +353,19 @@ mod tests {
         assert_eq!(m.active().len(), 1);
         m.tick(2.0);
         assert!(m.active().is_empty());
+    }
+
+    #[test]
+    fn a_restored_food_keeps_its_time_and_bad_ones_are_dropped() {
+        let mut m = Meals::default();
+        m.restore("orvale:cooked_cod", 600.5);
+        m.restore("orvale:cooked_cod", 5.0);
+        m.restore("orvale:no_such_food", 5.0);
+        m.restore("orvale:cherry", f32::NAN);
+        m.restore("orvale:cooked_pork", 99999.0);
+        assert_eq!(m.active().len(), 2);
+        assert_eq!(m.active()[0].left, 600.5);
+        assert_eq!(m.active()[1].left, 900.0);
     }
 
     #[test]

@@ -10,7 +10,7 @@
 - `cargo test -p orvale_core` (1212 pass) and the boundary guard; headless lavapipe scripted run (eat.input): a cooked cod eaten, diamond with 20:00 drawn.
 
 ## Not verified
-- Real GPU look; the first-person pose and third-person arm (angles are guesses); no eating sound (bite uses the pickup cue); saves do not keep active foods.
+- Real GPU look; the first-person pose and third-person arm (angles are guesses); no eating sound (bite uses the pickup cue)
 
 ## Next
 - Swap the diamonds to the right if Nate wants them there.

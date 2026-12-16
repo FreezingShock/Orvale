@@ -4923,6 +4923,8 @@ impl App {
 
     /// One frame of eating: the pose eases in or out, a bite throws crumbs, and the last bite finishes the meal.
     pub(super) fn eat_frame(&mut self, dt: f32) {
+        // Every running food counts down, whatever the hand is doing.
+        self.profile.meals.tick(dt);
         let e = &mut self.character.eating;
         e.nag = (e.nag - dt).max(0.0);
         let want = if e.t.is_some() { 1.0 } else { 0.0 };
