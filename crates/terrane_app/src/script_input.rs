@@ -67,6 +67,11 @@ pub enum Check {
         item: String,
         n: u32,
     },
+    /// The barrels of the world hold at least n of the item in all (`expect barrel_min`): a Grower's harvest.
+    BarrelMin {
+        item: String,
+        n: u32,
+    },
     /// At least `min` kills of the creature named `creature` are on record (`expect kills zombie 3`).
     Kills {
         creature: String,
@@ -740,6 +745,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             n: num(n)?,
         }))),
         ["expect", "count_min", item, n] => ops.push(Op::Act(Act::Expect(Check::CountMin {
+            item: item.to_string(),
+            n: num(n)?,
+        }))),
+        ["expect", "barrel_min", item, n] => ops.push(Op::Act(Act::Expect(Check::BarrelMin {
             item: item.to_string(),
             n: num(n)?,
         }))),

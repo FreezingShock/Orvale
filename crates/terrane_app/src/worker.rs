@@ -1085,8 +1085,10 @@ fn worker(
                     let at = [x, y + 1, z];
                     let block_here = world.get_block(at[0], at[1], at[2]);
                     let id_cut = block_here;
+                    // TERRANE_GROWER_RIPE=1 (capture aid): any stage is cut, so a run shows the harvest at once.
+                    let any_stage = std::env::var("TERRANE_GROWER_RIPE").as_deref() == Ok("1");
                     let ripe = orvale_core::farming::crop_of(block_here)
-                        .is_some_and(|(_, stage)| stage >= orvale_core::crops::RIPE);
+                        .is_some_and(|(_, stage)| any_stage || stage >= orvale_core::crops::RIPE);
                     if let Some(seedling) =
                         orvale_core::farming::crop_at_stage(block_here, 0).filter(|_| ripe)
                     {

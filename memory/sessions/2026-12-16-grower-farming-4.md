@@ -1,0 +1,14 @@
+# 2026-12-16 Grower farming, part 3 (trade and check)
+
+## Made
+- Grower trade offers for wheat, barley and wheat seeds come out of its barrel; what the player sells it goes in. Empty barrel refuses ("Their barrel is empty."). Offers shifted (fertilizer is now offer 7).
+- `expect barrel_min <item> <n>` script check, `TERRANE_GROWER_RIPE=1` capture aid, `docs/workflow/input-scripts/grower_harvest.input`.
+
+## Verified
+- `cargo test -p orvale_core -p orvale_game` (all pass); `cargo check -p terrane_app`.
+
+## Not verified
+- The harvest script FAILS on the Linux software renderer (0.7 s per frame): the game starts, the title is left, the village wakes with villagers in view, but the sim is too slow to reach a harvest. It needs a real-time PC run. Not seen on a GPU; the trade menu with the new rows not seen.
+
+## Next
+- PC run of grower_harvest.input; fetch bone meal with empty hands; look check of the menu rows.

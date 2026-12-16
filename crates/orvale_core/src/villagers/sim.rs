@@ -631,6 +631,22 @@ impl Villagers {
         }
     }
 
+    /// The barrel Grower `id` fills, from `barrels` (the ones near the village), or None.
+    pub fn grower_barrel(&self, id: u32, barrels: &[Cell]) -> Option<Cell> {
+        let v = self.list.iter().find(|v| v.id == id)?;
+        let home = v.claim?;
+        let s = Senses {
+            barrels: barrels.to_vec(),
+            ..Senses::default()
+        };
+        barrel_for(&s, home).map(|(b, _)| b)
+    }
+
+    /// The trade villager `id` holds.
+    pub fn job_of(&self, id: u32) -> Option<Job> {
+        self.list.iter().find(|v| v.id == id).map(|v| v.key.job)
+    }
+
     /// Gives Grower `id` `n` bone meal from its barrel.
     pub fn give_meal(&mut self, id: u32, n: u32) {
         if let Some(v) = self.list.iter_mut().find(|v| v.id == id) {
@@ -1916,8 +1932,8 @@ mod tests {
         assert_eq!(bag.count(MARK), STOCK as u32);
         // Familiar after six: the fertilizer (deep) opens.
         let view = vs.trade_view(id, &bag).unwrap();
-        assert!(!view.offers[4].locked);
-        assert_eq!(vs.trade(id, 4, &mut bag), Ok(()));
+        assert!(!view.offers[7].locked);
+        assert_eq!(vs.trade(id, 7, &mut bag), Ok(()));
         assert_eq!(bag.count("orvale:fertilizer"), 8);
         // Work brings the stock back.
         vs.list[0].mind = Mind::Work {

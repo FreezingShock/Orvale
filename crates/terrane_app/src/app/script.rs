@@ -308,6 +308,13 @@ impl App {
                     format!("expect count_min {item} {n} (got {got})"),
                 )
             }
+            Check::BarrelMin { item, n } => {
+                let got = self.barrel_total(item);
+                (
+                    got >= *n,
+                    format!("expect barrel_min {item} {n} (got {got})"),
+                )
+            }
             Check::Kills { creature, min } => {
                 let got = self.profile.creature_kills(creature);
                 (

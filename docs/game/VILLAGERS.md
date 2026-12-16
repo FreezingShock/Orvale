@@ -105,7 +105,9 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 - A Grower whose bin has no barrel within 12 blocks (a bin in a house) uses the nearest barrel within 40 blocks and works the crops within 12 blocks of that barrel: the village farm barrels (#1477) put the village's own Growers on the farms (`sim::barrel_for`).
 - Cut crops are skipped for 15 s (`CUT_WAIT`) while the sprout's block reaches the registry. Runs only while the village is awake (player within 128 blocks).
 - Gaps and bone meal (part 2): a gap is a bare tillable or tilled cell with air above and crops on two or more sides (`sites::gaps_near`, found per built chunk). With no ripe crop in reach the Grower goes to the nearest gap; the world (`Cmd::Till`) checks the ground, that water is within 4 blocks and two crop neighbours, then sets wet tilled dirt and a sprout of the neighbours' crop, free. At each barrel visit it takes up to 4 bone meal from the barrel (`MEAL_CARRY`) and, with no ripe crop or gap left, feeds crops that are still growing, one per stroke (`Cmd::Feed`, `crops::fertilize`). Gaps it tried are left alone 40 s. A Grower with no bone meal and a bare field does nothing.
-- Not yet: the Grower's trade stock backed by the barrel; fetching bone meal when the hands are empty (it only visits the barrel to deposit).
+- Trade (part 3): the Grower sells wheat, barley and wheat seeds (offers 2 to 4) only out of its barrel; an empty barrel refuses with "Their barrel is empty." Wheat and barley the player sells it go into the barrel (`trade::barrel_backed`, `App::trade_once`). Bone meal, cherries, fertilizer and hay stay unlimited (stock rules as before).
+- Check for the PC: `docs/workflow/input-scripts/grower_harvest.input` with `TERRANE_GROWER_RIPE=1` (every crop counts as ripe and is cut at any stage) runs `expect barrel_min orvale:wheat 1`.
+- Not yet: fetching bone meal when the hands are empty (it only visits the barrel to deposit).
 
 ## Starting at home (15 Dec 2026)
 
