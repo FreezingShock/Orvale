@@ -517,8 +517,7 @@ impl App {
                 self.say(now, format!("Exporting the hall with {what}…"));
             }
             StructureVerb::Folder => {
-                let file = structure::path(crate::seed::saves_dir(), name);
-                if file.is_file() {
+                if let Some(file) = structure::find(crate::seed::saves_dir(), name) {
                     reveal(&file);
                     self.say(now, "Showing the exported hall in your file manager.");
                 } else {
@@ -530,6 +529,8 @@ impl App {
                 }
             }
             StructureVerb::Reset => {
+                // Both names go, so an old export cannot come back after the reset.
+                let _ = std::fs::remove_file(structure::legacy_path(crate::seed::saves_dir(), name));
                 let file = structure::path(crate::seed::saves_dir(), name);
                 match std::fs::remove_file(&file) {
                     Ok(()) => self.say(

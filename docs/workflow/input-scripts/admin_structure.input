@@ -1,5 +1,5 @@
 # /admin structure character_select: fly into the hall, put a block down, save the file.
-# Needs cheats = true and TERRANE_SAVES_DIR=<folder>. Afterwards <folder>/exports/character_select.orvale-structure.txt exists.
+# Needs cheats = true and TERRANE_SAVES_DIR=<folder>. Afterwards <folder>/exports/character_select.orv exists.
 # Bugs this catches: the command not parsing, the teleport missing the hall, saving writing nothing, edits in the hall
 # reaching the world's own save.
 wait_ms 3000

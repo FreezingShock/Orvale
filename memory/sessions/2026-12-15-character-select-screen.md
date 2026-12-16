@@ -80,3 +80,9 @@
 - Made: Nate spawned inside the hall after Play. An admin visit left the hall position in the player save, and the save's pose is restored on load. `apply_snapshot` now drops a pose whose eye is inside `character_hall::bounds()` (the player spawns on the plaza as a new one does), and `player_snapshot` saves no pose while the player is in the hall (`in_hall` in app/mod.rs).
 - Verified: release build, snapshot tests. Not run in a real world: I did not reproduce the stale save.
 - Not verified: no other path (falling in, other save kinds) puts the player in the hall; respawn uses the plaza.
+
+## Update: Nate's hall built in, `.orv` extension (16 Dec)
+- Made: Nate's exported hall is now the built-in one (`crates/orvale_core/assets/character_select.orv`, `include_str!` in `character_hall.rs`); a file in the saves folder still wins. Exports are named `<name>.orv`; old `.orvale-structure.txt` files are still read (`structure::find`, `legacy_path`) and Reset deletes both. Sublime syntax in `tools/editors/orv.sublime-syntax`. His file had empty signs/banners/containers sections, so nothing extra to merge.
+- Verified: structure and hall tests (the repo file decodes with no unknown names), boundary guard, release build, headless capture of the pick view renders it.
+- Not verified: the syntax file in Sublime Text itself; a real GPU look. The built-in hall's sections are not read when the saves folder has no file (only the blocks are built in).
+- Next: embed the file's extras if a later export has signs, banners or chests.
