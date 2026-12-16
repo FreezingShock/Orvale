@@ -224,6 +224,8 @@ struct Running {
     progress: f32,
     lines: Vec<String>,
     started: Instant,
+    /// Whether the restart step is listed; only when the launcher's own code changed.
+    restart: bool,
 }
 
 /// A restart after an update. The old window stays open, showing "Updating", until the new launcher says it is up.
@@ -529,6 +531,7 @@ impl Launcher {
                 progress: pct / 100.0,
                 lines: Vec::new(),
                 started: Instant::now() - Duration::from_secs_f32(secs),
+                restart: step as usize >= 3,
             });
         }
         // Capture hook: ORVALE_LAUNCHER_OPEN=updates opens the Update log at start.
@@ -632,6 +635,7 @@ impl Launcher {
             progress: 0.0,
             lines: Vec::new(),
             started: Instant::now(),
+            restart: false,
         });
         process::update(root, self.tx.clone());
     }
@@ -677,8 +681,15 @@ impl Launcher {
                         }
                     }
                 }
+                Event::NeedsRestart => {
+                    if let Some(run) = self.running.as_mut() {
+                        run.restart = true;
+                    }
+                }
                 Event::Updated(launcher_changed) => {
                     self.running = None;
+                    // Refresh the update log and notes from the new checkout at once; no launcher restart needed.
+                    self.start_check();
                     self.restart_needed = launcher_changed;
                     self.update = Status::UpToDate;
                     self.confirmed_at = Some(Instant::now());
@@ -718,6 +729,7 @@ impl Launcher {
                         "Orvale is rebuilding. This window closes when the new one opens.".into(),
                     ],
                     started: Instant::now(),
+                    restart: true,
                 });
                 self.handover = Some(Handover {
                     since: Instant::now(),
@@ -1901,7 +1913,8 @@ fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
         .iter()
         .position(|s| *s == run.label)
         .unwrap_or(0);
-    let h = 22.0 + ROW * process::STEPS.len() as f32;
+    let count = if run.restart { process::STEPS.len() } else { process::STEPS.len() - 1 };
+    let h = 22.0 + ROW * count as f32;
     let card = Rect::from_min_size(
         Pos2::new(area.right() - W, area.bottom() - h),
         Vec2::new(W, h),
@@ -1911,7 +1924,7 @@ fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
     let font = egui::FontId::new(16.0, FontFamily::Proportional);
     let small = egui::FontId::new(13.0, FontFamily::Proportional);
     let t = ui.input(|i| i.time) as f32;
-    for (i, step) in process::STEPS.iter().enumerate() {
+    for (i, step) in process::STEPS.iter().take(count).enumerate() {
         let y = card.top() + 11.0 + ROW * (i as f32 + 0.5);
         let mark = Pos2::new(card.left() + 24.0, y);
         let (tone, done) = (
@@ -1941,7 +1954,7 @@ fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
         } else {
             painter.circle_stroke(mark, 6.0, Stroke::new(1.5, color(theme::RULE)));
         }
-        if i + 1 < process::STEPS.len() {
+        if i + 1 < count {
             painter.line_segment(
                 [mark + Vec2::new(0.0, 9.0), mark + Vec2::new(0.0, ROW - 9.0)],
                 Stroke::new(

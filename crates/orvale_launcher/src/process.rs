@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Stop a console child from opening its own window (Windows only; a no-op elsewhere).
 pub fn quiet(cmd: &mut Command) -> &mut Command {
@@ -39,6 +39,8 @@ pub enum Event {
     /// The update finished and the game is built.
     /// `true` when the launcher's own code changed, so the window must restart; `false` for a game-only update.
     Updated(bool),
+    /// The pull showed the launcher's own code changed, so the restart step joins the list. Game-only updates never send it.
+    NeedsRestart,
     /// The update stopped; the message says where.
     Failed(String),
     /// A panorama bake finished: the new set's folder, or why it failed (the last good set stays).
@@ -254,7 +256,20 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             // The commit the last good build was made from, read before the pull moves HEAD.
             let built_before = read_target(&root, update::BUILT_HEAD_FILE);
             stage(&tx, STEPS[1], 0.05);
-            run_streamed(&root, "git", &["pull", "--ff-only"], &tx, 0.05, 0.0)?;
+            let t_pull = Instant::now();
+            // The launcher's own check fetched origin/main moments ago. When that is fresh, fast-forward from it with
+            // no network round trip; otherwise a normal pull.
+            let fresh = std::fs::metadata(root.join(".git").join("FETCH_HEAD"))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age < Duration::from_secs(120));
+            if !(fresh
+                && git(&root, &["merge", "--ff-only", "--quiet", "origin/main"]).is_ok())
+            {
+                run_streamed(&root, "git", &["pull", "--ff-only"], &tx, 0.05, 0.0)?;
+            }
+            let _ = tx.send(Event::Line(format!("Download took {:.1} s", t_pull.elapsed().as_secs_f32())));
             let head = git(&root, &["rev-parse", "HEAD"])?.trim().to_string();
             // The version is read at run time, so it is written before the build decision: a docs-only pull shows
             // its new tag and hash with no rebuild.
@@ -269,7 +284,11 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                     return Ok(false);
                 }
             }
+            if launcher_changed {
+                let _ = tx.send(Event::NeedsRestart);
+            }
             stage(&tx, STEPS[2], 0.1);
+            let t_build = Instant::now();
             run_streamed(
                 &root,
                 "cargo",
@@ -278,6 +297,7 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                 0.1,
                 0.8,
             )?;
+            let _ = tx.send(Event::Line(format!("Build took {:.1} s", t_build.elapsed().as_secs_f32())));
             Ok(launcher_changed)
         })();
         // Record the outcome against the commit now checked out, so a failed build keeps Play locked
