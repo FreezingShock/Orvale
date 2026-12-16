@@ -1203,7 +1203,13 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
             FootSlot::Switch(_, _) => "Switch",
-            FootSlot::Step(d) => if *d < 0 { "Previous page" } else { "Next page" },
+            FootSlot::Step(d) => {
+                if *d < 0 {
+                    "Previous page"
+                } else {
+                    "Next page"
+                }
+            }
         };
         let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
         let face = raised(
@@ -1234,8 +1240,14 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
         }
         if let FootSlot::Step(d) = slot {
             let k = *d as f32;
-            p.line_segment([c + Vec2::new(-4.0 * k, -8.0), c + Vec2::new(4.0 * k, 0.0)], stroke);
-            p.line_segment([c + Vec2::new(4.0 * k, 0.0), c + Vec2::new(-4.0 * k, 8.0)], stroke);
+            p.line_segment(
+                [c + Vec2::new(-4.0 * k, -8.0), c + Vec2::new(4.0 * k, 0.0)],
+                stroke,
+            );
+            p.line_segment(
+                [c + Vec2::new(4.0 * k, 0.0), c + Vec2::new(-4.0 * k, 8.0)],
+                stroke,
+            );
         }
         if matches!(slot, FootSlot::Switch(_, _)) {
             // Two arrows, one pointing each way: switch between the two halves.
@@ -1253,7 +1265,13 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
             FootSlot::Switch(_, l) => l,
-            FootSlot::Step(d) => if *d < 0 { "Previous page" } else { "Next page" },
+            FootSlot::Step(d) => {
+                if *d < 0 {
+                    "Previous page"
+                } else {
+                    "Next page"
+                }
+            }
         };
         if on {
             plate::text(
