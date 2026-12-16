@@ -89,6 +89,7 @@ impl Select {
             scene: Scene {
                 eye: [0.0; 3],
                 look: [0.0; 3],
+                anchor: None,
                 figures: Vec::new(),
             },
             name: String::new(),
@@ -159,6 +160,7 @@ impl Select {
         self.scene = Scene {
             eye: v.eye,
             look: v.look,
+            anchor: Some(v.anchor),
             figures,
         };
     }

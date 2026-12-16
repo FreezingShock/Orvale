@@ -1494,7 +1494,8 @@ impl App {
         }
         // The village's banners hang painted: its designs are added where the world has none of its own.
         self.add_village_banners(seed);
-        if self.headless() {
+        // A scripted run saves too when it names its own saves folder (`TERRANE_SAVES_DIR`), to test relaunching.
+        if self.headless() && std::env::var_os("TERRANE_SAVES_DIR").is_none() {
             self.save.open(false);
             return;
         }

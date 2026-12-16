@@ -27,6 +27,8 @@ pub struct Fig {
 pub struct View {
     pub eye: [f32; 3],
     pub look: [f32; 3],
+    /// The hall's middle: the point to stream chunks round, the same for the whole flight.
+    pub anchor: [f32; 3],
     pub figs: Vec<Fig>,
 }
 
@@ -340,7 +342,18 @@ impl Stage {
             eye = lerp(eye, lerp(eye, target, 0.78), k);
             look = lerp(look, target, k);
         }
-        View { eye, look, figs }
+        // Both rooms lie within a few chunks of the hall's middle, so streaming round it needs no re-pick in flight.
+        let anchor = world([
+            (ROTUNDA[0] + CHAMBER[0]) as f32 / 2.0,
+            FLOOR as f32 + 2.0,
+            ROTUNDA[1] as f32 + 0.5,
+        ]);
+        View {
+            eye,
+            look,
+            anchor,
+            figs,
+        }
     }
 }
 
