@@ -800,13 +800,24 @@ fn near_flat(a: Cell, b: Cell, r: f32) -> bool {
     dx * dx + dz * dz <= r * r
 }
 
-/// The barrel a Grower with the bin `home` fills: the nearest within `FIELD_RADIUS` of the bin.
-fn barrel_for(s: &Senses, home: Cell) -> Option<Cell> {
-    s.barrels
-        .iter()
-        .copied()
-        .filter(|b| near_flat(*b, home, FIELD_RADIUS) && (b[1] - home[1]).abs() <= 4)
-        .min_by_key(|b| (b[0] - home[0]).pow(2) + (b[2] - home[2]).pow(2))
+/// How far from its bin a Grower looks for a barrel when none stands beside the bin (a house bin: the farm's barrel).
+const BARREL_SEARCH: f32 = CLAIM_RANGE;
+
+/// The barrel a Grower with the bin `home` fills and the point it works round: the nearest barrel within
+/// `FIELD_RADIUS` of the bin, working round the bin; else the nearest within `BARREL_SEARCH`, working round that barrel
+/// (a Grower whose bin is in a house farms the field with the barrel in it).
+fn barrel_for(s: &Senses, home: Cell) -> Option<(Cell, Cell)> {
+    let nearest = |r: f32| {
+        s.barrels
+            .iter()
+            .copied()
+            .filter(|b| near_flat(*b, home, r) && (b[1] - home[1]).abs() <= 8)
+            .min_by_key(|b| (b[0] - home[0]).pow(2) + (b[2] - home[2]).pow(2))
+    };
+    if let Some(b) = nearest(FIELD_RADIUS) {
+        return Some((b, home));
+    }
+    nearest(BARREL_SEARCH).map(|b| (b, b))
 }
 
 /// Sends a Grower to the next ripe crop within reach of its bin, or to its barrel when its hands are full or no ripe
@@ -816,15 +827,15 @@ fn go_tend(v: &mut Villager, w: &mut impl World, s: &Senses) -> bool {
     let Some(home) = v.claim else {
         return false;
     };
-    let Some(barrel) = barrel_for(s, home) else {
+    let Some((barrel, centre)) = barrel_for(s, home) else {
         return false;
     };
     let feet = v.body.feet;
     let held: u32 = v.hand.iter().map(|(_, n)| n).sum();
     let nearest = |v: &Villager, list: &mut dyn Iterator<Item = Cell>| {
         list.filter(|c| {
-            near_flat(*c, home, FIELD_RADIUS)
-                && (c[1] - home[1]).abs() <= 4
+            near_flat(*c, centre, FIELD_RADIUS)
+                && (c[1] - centre[1]).abs() <= 4
                 && !v.cut.iter().any(|(k, _)| k == c)
         })
         .min_by(|a, b| {
@@ -2072,6 +2083,27 @@ mod tests {
         }
         assert_eq!(tills, 1, "the gap is tilled once");
         assert_eq!(meals, 2, "one bone meal per stroke, two in hand");
+    }
+
+    #[test]
+    fn a_house_grower_farms_the_field_that_has_the_barrel() {
+        let mut w = Flat {
+            walls: HashSet::new(),
+        };
+        let mut vs = Villagers::new(11);
+        let mut s = senses([0.0, 1.0, 80.0]);
+        s.stations = vec![([0, 1, 0], Job::Grower)];
+        // The barrel and its field are 25 blocks from the bin, far beyond the bin's own 12 blocks.
+        s.barrels = vec![[25, 1, 0]];
+        s.crops = vec![([27, 1, 2], true)];
+        let mut reaped = false;
+        for _ in 0..3000 {
+            reaped |= vs
+                .update(&mut w, &s, 0.05)
+                .iter()
+                .any(|e| matches!(e, Event::Reap { .. }));
+        }
+        assert!(reaped, "the Grower never went out to the farm's field");
     }
 
     #[test]
