@@ -123,6 +123,9 @@ struct App {
     switch_asked: Option<Instant>,
     /// The listed world to make active when the next switch has saved the old one (`open_world`).
     next_world: Option<orvale_core::save::worlds::World>,
+    /// The listed world being played, and since when the play clock has run (None while a menu is open).
+    play_id: Option<u64>,
+    play_mark: Option<Instant>,
     switch_swapped: Option<Instant>,
     /// Where the eye is and which way it looks.
     player: Player,
@@ -452,6 +455,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         staged: None,
         switch_asked: None,
         next_world: None,
+        play_id: None,
+        play_mark: None,
         switch_swapped: None,
         player: Player::new(pos, start_yaw, start_pitch),
         input: Input {
@@ -662,7 +667,24 @@ impl App {
         }
     }
 
+    /// Adds the time played since the last flush to the listed world. Time with a menu open is not counted.
+    fn flush_playtime(&mut self) {
+        let (Some(id), Some(mark)) = (self.play_id, self.play_mark) else {
+            return;
+        };
+        if self.game.menu_open() {
+            self.play_mark = None;
+            return;
+        }
+        let secs = mark.elapsed().as_secs();
+        if secs > 0 {
+            let _ = orvale_core::save::worlds::add_playtime(seed::saves_dir(), id, secs);
+            self.play_mark = Some(mark + std::time::Duration::from_secs(secs));
+        }
+    }
+
     fn resume(&mut self) {
+        self.play_mark = Some(Instant::now());
         // The first Play (or resume) click: the start of the launch-to-playable timing in the frame log.
         crate::startup::mark("play");
         self.game.close();
@@ -918,9 +940,12 @@ impl App {
         ));
         self.retire_world();
         // The old world is saved; from here its files are the new world's folder.
+        self.play_mark = None;
         if let Some(w) = self.next_world.take() {
+            self.play_id = Some(w.id);
             orvale_core::save::worlds::set_active(Some(&w));
         } else {
+            self.play_id = None;
             orvale_core::save::worlds::set_active(None);
         }
         // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
@@ -1606,6 +1631,7 @@ impl App {
     /// Writes the player for the open world if anything changed. A failed write is shown once, and the next
     /// autosave tries again.
     pub(super) fn save_player(&mut self) {
+        self.flush_playtime();
         if !self.save.writable() {
             return;
         }

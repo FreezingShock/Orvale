@@ -63,6 +63,9 @@ impl State {
             ] {
                 let _ = worlds::create(root, name, seed, size);
             }
+            for w in worlds::load(root) {
+                let _ = worlds::add_playtime(root, w.id, w.id * 4_900 + 540);
+            }
             if let Some(w) = worlds::load(root).first() {
                 let _ = worlds::toggle_favorite(root, w.id);
                 let _ = worlds::touch(root, w.id);
@@ -102,6 +105,29 @@ fn ago(unix: u64) -> String {
 
 fn rgb(c: egui::Color32) -> theme::Rgb {
     [c.r(), c.g(), c.b()]
+}
+
+fn playtime(secs: u64) -> String {
+    match secs / 60 {
+        0 => "under 1 min".to_owned(),
+        m @ 1..=59 => format!("{m} min"),
+        m => match m % 60 {
+            0 => format!("{} h", m / 60),
+            r => format!("{} h {r} min", m / 60),
+        },
+    }
+}
+
+/// The glyph a world wears: one of the attribute and skill glyphs, picked from its id, so it never changes.
+fn world_glyph(id: u64) -> &'static orvale_core::glyphs::Glyph {
+    let pool: Vec<_> = orvale_core::glyphs::GLYPHS
+        .iter()
+        .filter(|(code, _, _)| *code >= "E000" && *code <= "E054")
+        .collect();
+    let mut z = id.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    &pool[((z ^ (z >> 31)) % pool.len() as u64) as usize].2
 }
 
 fn thousands(n: u32) -> String {
@@ -205,12 +231,13 @@ fn row(ui: &mut Ui, w: &World, opened: &mut Option<u64>, starred: &mut Option<u6
         Vec2::splat(SIDE),
     );
     look::chamfer_fill(p, tile, theme::BUTTON_CHAMFER, alpha(theme::SHADE, 0.85));
-    icons::draw_icon(
+    // The same ember for every world, two points a cell so the 14 cell glyph fills the tile (28 of 40).
+    terrane_app::menu::sprite::draw_mono_centred(
         p,
+        world_glyph(w.id),
+        rgb(mix(theme::EMBER_SOFT, theme::GLOW, hot * 0.5)),
         tile.center(),
-        Icon::World,
-        rgb(mix(theme::EMBER_SOFT, theme::GLOW, hot)),
-        1.0,
+        2.0,
     );
     // Name and details.
     let text_x = tile.right() + 14.0;
@@ -222,9 +249,10 @@ fn row(ui: &mut Ui, w: &World, opened: &mut Option<u64>, starred: &mut Option<u6
         color(theme::CREAM),
     );
     let sub = format!(
-        "Seed {}  ·  {}  ·  {}",
+        "Seed {}  ·  {}  ·  Playtime {}  ·  {}",
         w.seed,
         w.size.label(),
+        playtime(w.playtime),
         ago(w.played)
     );
     p.text(
@@ -513,7 +541,7 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
                 ui,
                 name_id,
                 &mut menu.worlds.name,
-                "New World",
+                "World Name",
                 Icon::Scroll,
                 full,
                 worlds::NAME_MAX,
@@ -533,7 +561,7 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
                     ui,
                     seed_id,
                     &mut menu.worlds.seed,
-                    "Random",
+                    "Seed (Blank is Random)",
                     Icon::Sliders,
                     fw,
                     20,
@@ -559,15 +587,12 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
             });
         });
         ui.add_space(theme::SPACE_XS);
-        let seed_hint = {
-            let t = menu.worlds.seed.trim();
-            if t.is_empty() {
-                "Empty picks a random seed.".to_owned()
-            } else if t.bytes().all(|b| b.is_ascii_digit()) {
-                format!("Seed {t}.")
-            } else {
-                "Words are turned into a number seed.".to_owned()
-            }
+        // Only words need a note; a number or nothing says it all. The line keeps its height either way.
+        let t = menu.worlds.seed.trim();
+        let seed_hint = if !t.is_empty() && !t.bytes().all(|b| b.is_ascii_digit()) {
+            "Words are turned into a number seed."
+        } else {
+            " "
         };
         ui.label(
             RichText::new(seed_hint)
@@ -576,11 +601,29 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
         );
         ui.add_space(theme::SPACE_M);
         reveal::element(ui, cas.at(3), |ui| {
-            ui.label(
-                RichText::new("SIZE")
-                    .size(theme::SIZE_LABEL)
-                    .color(color(theme::EMBER)),
-            );
+            ui.horizontal(|ui| {
+                let label = ui.label(
+                    RichText::new("SIZE")
+                        .size(theme::SIZE_LABEL)
+                        .color(color(theme::EMBER)),
+                );
+                // A hairline that starts a little past the E and fades to nothing at the panel's right edge.
+                ui.add_space(12.0);
+                let (lane, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), label.rect.height()),
+                    Sense::hover(),
+                );
+                let y = lane.center().y.round();
+                let (left, right) = (alpha(theme::EMBER, 0.85), alpha(theme::EMBER, 0.0));
+                let mut mesh = egui::Mesh::default();
+                mesh.colored_vertex(egui::pos2(lane.left(), y), left);
+                mesh.colored_vertex(egui::pos2(lane.right(), y), right);
+                mesh.colored_vertex(egui::pos2(lane.right(), y + 1.0), right);
+                mesh.colored_vertex(egui::pos2(lane.left(), y + 1.0), left);
+                mesh.add_triangle(0, 1, 2);
+                mesh.add_triangle(0, 2, 3);
+                ui.painter().add(egui::Shape::mesh(mesh));
+            });
             ui.add_space(theme::SPACE_XS);
             let gap = theme::SPACE_S;
             let w = (full - 2.0 * gap) / 3.0;
