@@ -373,6 +373,9 @@ pub(crate) struct Gpu {
     pub(crate) shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves inside the sun's box.
     pub(crate) shadow_dirty: bool,
+    /// A scene with its own light is up: only chunks near the camera cast, so terrain far above (the hall sits
+    /// 400 blocks under the spawn) does not shade it.
+    pub(crate) shadow_near_only: bool,
     /// The sun matrix the depth map was last drawn with, so a chunk outside that box does not force a redraw.
     pub(crate) shadow_light: Option<glam::Mat4>,
     /// The ring footprints for the crossfade, from the last `Msg::Rings`. See `pack_rings`.

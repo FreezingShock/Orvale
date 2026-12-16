@@ -811,6 +811,10 @@ impl App {
             sky.moon = [dir.x, dir.y, dir.z, 0.5];
         }
         let sun_override = self.capture.as_ref().and_then(|c| c.sun());
+        if gpu.shadow_near_only != scene_light.is_some() {
+            gpu.shadow_near_only = scene_light.is_some();
+            gpu.shadow_dirty = true;
+        }
         if sky.light_moved || sun_override.is_some() {
             gpu.shadow_dirty = true;
         }
