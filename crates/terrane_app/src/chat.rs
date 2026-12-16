@@ -566,7 +566,7 @@ mod bench {
                     ..Default::default()
                 };
                 let t0 = Instant::now();
-                let out = ctx.run_ui(input, |ui| show(ui.ctx(), &chat, now, true));
+                let out = ctx.run_ui(input, |ui| { show(ui.ctx(), &chat, now, true); });
                 let t1 = Instant::now();
                 let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
                 let t2 = Instant::now();
