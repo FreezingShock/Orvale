@@ -32,3 +32,8 @@
 - Rest is lower (y 0.13) and the shove travels further (0.47), so the food reaches the bottom edge on each bite.
 - Crumbs: 54 per bite (90 on the last), sizes 0.14-0.24, life 1.1-1.5 s, colours pushed 35% more saturated.
 - Verified: pinned captures show the food low and crossing the bottom edge; core tests pass. Not seen: crumbs in flight, real GPU.
+
+## Added: eating fix 4 (third PC check)
+- Crumbs were invisible because `actor.rs particles` drops particles within 0.7 blocks of the eye and fades them out to 2.2. New `Particle::view` flag (terrane_core) skips both; crumbs use it and are sized for ~0.6 blocks from the eye (0.03-0.06).
+- Pose: the food now HOLDS low through each chew (phase 0.5-0.78), so a 0.2 s sample finds it down; the old shove peak lasted ~0.06 s. Lower travel is limited by the HUD: the hotbar and vitals plate cover the bottom ~130 px, and pushing further moves the item off-screen.
+- Verified: pinned capture shows the food at y 520-620 in the hold. Not seen: crumbs in flight, real GPU.

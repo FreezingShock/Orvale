@@ -5018,7 +5018,7 @@ impl App {
         let (eye, dir) = self.aim();
         let (eye, dir) = (Vec3::from_array(eye), Vec3::from_array(dir));
         // The food is at the bottom of the view during a bite: the crumbs fly from its upper edge, close to the eye.
-        let at = eye + dir * 0.45 - Vec3::Y * 0.22;
+        let at = eye + dir * 0.6 - Vec3::Y * 0.3;
         // The food's own colours, biggest pieces first, so the body of the food leads and a small bone or tip does not.
         let look = orvale_core::item_look::of_key(key);
         let mut pieces: Vec<_> = look.pieces.iter().filter(|p| !p.glow).collect();

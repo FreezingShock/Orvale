@@ -550,10 +550,10 @@ impl Frame {
             let mut l = p.look();
             let at = Vec3::from_array(l.pos);
             let d = at.distance(eye);
-            if d < NEAR_CUT {
+            if d < NEAR_CUT && !l.view {
                 continue;
             }
-            if d < NEAR_FADE {
+            if d < NEAR_FADE && !l.view {
                 let k = (d - NEAR_CUT) / (NEAR_FADE - NEAR_CUT);
                 l.alpha = (l.alpha as f32 * k * k * (3.0 - 2.0 * k)) as u8;
             }

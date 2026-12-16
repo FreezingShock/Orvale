@@ -288,16 +288,19 @@ pub fn eat_beat(t: f32, blend: f32) -> Beat {
     let rise = (t / 0.25).clamp(0.0, 1.0);
     let rise = rise * rise * (3.0 - 2.0 * rise);
     let (i, ph) = bite_phase(t);
-    // Wind up for the first 45% of a bite, shove (fast), then settle back (slower).
-    let push = if ph < 0.45 {
-        let k = ph / 0.45;
+    // Wind up (rising away), shove down fast, then HOLD at the bottom through the chew before settling back, so a
+    // sample at any phase of the cycle often finds the food low in the view.
+    let push = if ph < 0.35 {
+        let k = ph / 0.35;
         -0.35 * k * (2.0 - k)
-    } else if ph < 0.6 {
-        let k = (ph - 0.45) / 0.15;
+    } else if ph < 0.5 {
+        let k = (ph - 0.35) / 0.15;
         -0.35 + 1.35 * k * k
+    } else if ph < 0.78 {
+        1.0
     } else {
-        let k = (ph - 0.6) / 0.4;
-        1.0 * (1.0 - k * k * (3.0 - 2.0 * k))
+        let k = (ph - 0.78) / 0.22;
+        1.0 - k * k * (3.0 - 2.0 * k)
     };
     // The bite lands as the shove ends (a bit past 55%); the food is smaller from then on, eased over a tenth.
     let landed = i as f32 + ((ph - 0.55) / 0.12).clamp(0.0, 1.0);
@@ -311,8 +314,8 @@ pub fn eat_beat(t: f32, blend: f32) -> Beat {
     // it fills the bottom of the screen, and the wind-up lifts it away and up.
     b.view_pos = [
         -0.4 * rise + chew,
-        0.13 * rise - 0.47 * push * rise,
-        -0.04 * rise - 0.3 * push * rise,
+        0.24 * rise - 0.14 * push * rise,
+        -0.04 * rise - 0.06 * push * rise,
     ];
     b.view_rot = [0.4 * rise + 0.5 * push * rise, 0.0, -0.1 * rise + chew * 3.0];
     b.view_scale = -shrink * rise;
