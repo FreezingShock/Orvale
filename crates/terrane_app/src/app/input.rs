@@ -803,6 +803,13 @@ impl App {
                 self.grab(false);
             }
             crate::game::HudAct::Map => self.open_map(),
+            // The wheel opens as if the key were held; the key (or Esc) then lets go and picks.
+            crate::game::HudAct::Conjure => {
+                if self.mode.mode().can_interact() {
+                    self.gateway.latched = true;
+                    self.grab(true);
+                }
+            }
             crate::game::HudAct::Mode => self.switcher.press(self.mode.mode()),
         }
     }

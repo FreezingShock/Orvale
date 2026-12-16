@@ -80,6 +80,7 @@ pub fn face_hue(code: &str) -> crate::theme::Rgb {
         "E064" => Chat::LightPurple,
         "E05F" => Chat::White,
         "E031" => Chat::DarkAqua,
+        "E023" => Chat::DarkPurple,
         "E048" => Chat::Red,
         "E049" => Chat::Yellow,
         "E04A" => Chat::Aqua,

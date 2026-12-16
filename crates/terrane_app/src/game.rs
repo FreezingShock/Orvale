@@ -111,6 +111,8 @@ pub enum HudAct {
     Pause,
     /// The game mode switcher (G).
     Mode,
+    /// The portal wheel (the hold key): opens it, and a second press picks.
+    Conjure,
 }
 
 /// What the window lends the game for one frame of its menus.
@@ -197,7 +199,7 @@ pub trait Game {
         &self,
         ctx: &Context,
         shown: bool,
-        keys: [&str; 5],
+        keys: [&str; 6],
         mode_glyph: &str,
     ) -> Option<HudAct>;
     /// Set the menus' look once the egui context exists.

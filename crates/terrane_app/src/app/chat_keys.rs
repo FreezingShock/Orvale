@@ -761,6 +761,7 @@ impl App {
         let hub_key = bind_text(crate::keys::Action::Hub);
         let pack_key = bind_text(crate::keys::Action::Pack);
         let mode_key = bind_text(crate::keys::Action::Mode);
+        let conjure_key = bind_text(crate::keys::Action::Gateway);
         let mode_glyph = orvale_core::glyphs::mode_code(self.mode.mode().key());
         self.hud.hub_key.clone_from(&hub_key);
         self.hud.pack_key.clone_from(&pack_key);
@@ -966,7 +967,7 @@ impl App {
             hud_click = game.hud_buttons(
                 ctx,
                 hud_on,
-                [&map_key, &hub_key, &pack_key, "Esc", &mode_key],
+                [&map_key, &hub_key, &pack_key, "Esc", &mode_key, &conjure_key],
                 mode_glyph,
             );
             if line_show {
