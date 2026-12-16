@@ -808,16 +808,16 @@ fn cell_box(b: BlockId) -> Option<[f32; 6]> {
 
 /// The box at cell (x, y, z): its own block's, joined with what spills into it from a tall collider in the cell below
 /// (a fence reaches half a block into the cell above, so the body cannot step over it). Everything below the world's
-/// floor is solid.
+/// floor (y = -512) is solid.
 fn box_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> Option<[f32; 6]> {
-    if y < 0 {
+    if y < crate::BUILD_MIN_Y {
         return Some(FULL);
     }
     if crate::block::has_soft_colliders() && FREED.with(|f| f.borrow().contains(&[x, y, z])) {
         return None;
     }
     let own = cell_box(world.block(x, y, z));
-    if y == 0 || !crate::block::has_tall_colliders() {
+    if y <= crate::BUILD_MIN_Y || !crate::block::has_tall_colliders() {
         return own;
     }
     let spill = crate::block::collider(world.block(x, y - 1, z))
@@ -1462,11 +1462,12 @@ mod tests {
 
     #[test]
     fn never_falls_below_the_world_floor() {
-        // No blocks at all: the body still stops at y = 0.
+        // No blocks at all: the body still stops at the bottom of the build range (y = -512).
         let mut w = Grid(|_, _, _| AIR);
-        let mut p = walk(0.5, 5.0, 0.5);
+        let mut p = walk(0.5, -500.0, 0.5);
         run(&mut p, &mut w, Input::default(), 4.0);
-        assert!(p.feet[1].abs() < 1e-3, "feet at {}", p.feet[1]);
+        let floor = crate::BUILD_MIN_Y as f32;
+        assert!((p.feet[1] - floor).abs() < 1e-3, "feet at {}", p.feet[1]);
         assert!(p.on_ground);
     }
 

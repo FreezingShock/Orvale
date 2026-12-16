@@ -6,7 +6,7 @@ use crate::{
     block::{is_water, AIR},
     model,
     world::World,
-    CS, WORLD_CHUNKS_Y,
+    BUILD_MIN_Y, BUILD_TOP_Y,
 };
 
 /// Longest ray the walk takes, in blocks. Keeps a ray that runs parallel to the ground from walking forever.
@@ -124,11 +124,11 @@ pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -
     } else {
         MAX_RAY
     };
-    let top = WORLD_CHUNKS_Y * CS as i32;
+    let top = BUILD_TOP_Y;
 
     // Block at a cell, or None below the world. Above the world the cells are air.
     let at = |w: &mut World, v: [i32; 3]| -> Option<BlockId> {
-        if v[1] < 0 {
+        if v[1] < BUILD_MIN_Y {
             None
         } else if v[1] >= top {
             Some(AIR)

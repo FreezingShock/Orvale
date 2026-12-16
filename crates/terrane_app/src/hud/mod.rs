@@ -163,33 +163,34 @@ impl Flight {
 }
 
 /// The height of the real ground under `pos`: the top of the first solid block below it, found by stepping down the
-/// column. Looks at most `SHADOW_SEARCH` blocks down; past that, or at the world floor, it is y = 0.
+/// column. Looks at most `SHADOW_SEARCH` blocks down; past that, the bottom of the search; the world floor is y = -512.
 fn floor_below(pos: [f32; 3], solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
     let (x, z) = (pos[0].floor() as i32, pos[2].floor() as i32);
     let top = pos[1].floor() as i32;
     for y in (top - SHADOW_SEARCH..=top).rev() {
-        if y < 0 {
-            return 0.0;
+        if y < terrane_core::BUILD_MIN_Y {
+            return terrane_core::BUILD_MIN_Y as f32;
         }
         if solid(x, y, z) {
             return (y + 1) as f32;
         }
     }
-    0.0
+    // Nothing solid within the search: the shadow rests at the bottom of it (it has faded long before that).
+    (top - SHADOW_SEARCH).max(terrane_core::BUILD_MIN_Y) as f32
 }
 
 /// The top of the first solid block at or below cell height `start` in column (`x`, `z`), searching `SHADOW_SEARCH`
-/// cells down; 0 when there is none.
+/// cells down; the bottom of the search when there is none.
 fn floor_from(x: i32, start: i32, z: i32, solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
     for y in (start - SHADOW_SEARCH..=start).rev() {
-        if y < 0 {
-            return 0.0;
+        if y < terrane_core::BUILD_MIN_Y {
+            return terrane_core::BUILD_MIN_Y as f32;
         }
         if solid(x, y, z) {
             return (y + 1) as f32;
         }
     }
-    0.0
+    (start - SHADOW_SEARCH).max(terrane_core::BUILD_MIN_Y) as f32
 }
 
 /// How strong a thrown item's shadow is, by its height above the ground under it (blocks): full on the ground, gone
@@ -4148,8 +4149,11 @@ mod tests {
         let floor = |_: i32, y: i32, _: i32| y <= 4;
         assert_eq!(floor_below([0.5, 9.3, 0.5], &floor), 5.0);
         assert_eq!(floor_below([0.5, 4.2, 0.5], &floor), 5.0);
-        // Open air to the world floor: y 0.
-        assert_eq!(floor_below([0.5, 9.3, 0.5], &|_, _, _| false), 0.0);
+        // Open air under the whole search: the bottom of the search.
+        assert_eq!(
+            floor_below([0.5, 9.3, 0.5], &|_, _, _| false),
+            (9 - SHADOW_SEARCH) as f32
+        );
     }
 
     #[test]

@@ -195,7 +195,7 @@ fn seam_walls_appear_only_where_levels_meet() {
             // Probe the first block just across this face, at the middle of the face.
             let mut q = [o[0] + s / 2, o[1] + s / 2, o[2] + s / 2];
             q[axis] = if step > 0 { o[axis] + s } else { o[axis] - 1 };
-            if axis == 1 && step < 0 && o[1] == 0 {
+            if axis == 1 && step < 0 && o[1] == terrane_core::BUILD_MIN_Y {
                 assert!(!is_open, "world floor must stay closed");
                 continue;
             }

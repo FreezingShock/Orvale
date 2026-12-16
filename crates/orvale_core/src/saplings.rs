@@ -186,7 +186,7 @@ pub fn plan_tree(
     let species = KINDS[k];
     if cell[1] < 2
         || cell[1] + tree::MAX_HEIGHT + 2
-            >= (terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32)
+            >= terrane_core::BUILD_TOP_Y
     {
         return None;
     }
