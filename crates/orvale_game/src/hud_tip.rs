@@ -210,7 +210,7 @@ fn draw_tip(
         .map_or(0.0, |k| crate::hud_tip_compare::column_w(&p, k));
     let width = cached_tip_width(ctx, &p, stack, c) + delta_w;
     let vs_h = if cmp.is_some() { TIP_LINE_H } else { 0.0 };
-    let rows = c.stat_lines.len() + lost.len();
+    let rows = c.stat_lines.len() + lost.len() + usize::from(c.duration.is_some());
 
     let stats_h = if rows == 0 {
         0.0
@@ -341,6 +341,26 @@ fn draw_tip(
             y,
             d,
             (anim.t - 0.35).max(0.0),
+        );
+        y += STAT_ROW_H;
+    }
+    // A food's length: the hourglass icon, "Duration" and the time, all in green, as one more stat row.
+    if let Some(minutes) = c.duration {
+        let k = anim.row(c.stat_lines.len() + lost.len(), rows);
+        let mut rp = p.clone();
+        rp.multiply_opacity(k);
+        let rx = x - (1.0 - k) * 8.0;
+        let green = orvale_core::chat_palette::Chat::Green.rgb();
+        stat_row(
+            &rp,
+            rx,
+            y,
+            orvale_core::glyphs::glyph("E020"),
+            rx + 22.0,
+            "Duration",
+            colour(green),
+            &[(orvale_core::food::minutes_text(minutes), colour(green))],
+            x + stat_w - delta_w,
         );
         y += STAT_ROW_H;
     }
