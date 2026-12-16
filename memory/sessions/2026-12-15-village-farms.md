@@ -23,3 +23,6 @@
 
 ## Round 3 (gates)
 - Each crop plot's entrance is now a closed fence gate in the village wood, set along the fence line (`village_farm::gate_cell`). Fence posts stand either side. Verified: orvale_core tests pass. Not seen running; gate wood index assumed equal to the fence wood index.
+
+## Round 4 (scarecrows)
+- One scarecrow per crop plot on the middle of its path row: fence post two high, fence arms at the top, hay bale head. Orvale tests pass. Not seen running. Still open: compost bins, Growers harvesting and replanting (needs a capture), hay stacks by the barns.

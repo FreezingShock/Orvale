@@ -1031,6 +1031,20 @@ fn crop_fields(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
                     Sowing::Barley
                 },
             };
+            if dy >= 1 {
+                let wood = wood_for(terrane_core::terrain::spawn_biome(seed));
+                let head = crate::blocks::REGISTRY.id_of("hay_bale").expect("hay bale");
+                if let Some(b) = crate::village_farm::scarecrow(
+                    &farm,
+                    dx,
+                    dy,
+                    dz,
+                    crate::carpentry::fence_id(wood),
+                    head,
+                ) {
+                    return Some(b);
+                }
+            }
             return cell(&farm, dx, dy, dz, seed);
         }
     }
@@ -1441,7 +1455,7 @@ pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
             return Some(b);
         }
     }
-    if dy <= 1 {
+    if dy <= 3 {
         if let Some(b) = crop_fields(dx, dy, dz, seed) {
             return Some(b);
         }

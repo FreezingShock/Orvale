@@ -1060,8 +1060,16 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("carpentry_lab_walls", [-1.0, 3.2, 9.0], [-1.0, 1.3, 4.0]),
         look("carpentry_lab_walls_east", [4.0, 3.0, 9.5], [7.5, 1.3, 5.0]),
         look("carpentry_lab_gates", [-5.0, 2.6, -4.0], [-5.0, 1.3, -8.0]),
-        look("carpentry_lab_gate_ring", [3.5, 2.8, -2.5], [2.5, 1.3, -7.5]),
-        look("carpentry_lab_gate_wall", [-5.0, 2.6, 9.0], [-5.0, 1.3, 5.0]),
+        look(
+            "carpentry_lab_gate_ring",
+            [3.5, 2.8, -2.5],
+            [2.5, 1.3, -7.5],
+        ),
+        look(
+            "carpentry_lab_gate_wall",
+            [-5.0, 2.6, 9.0],
+            [-5.0, 1.3, 5.0],
+        ),
         look("carpentry_lab_path", [-11.0, 3.0, 5.0], [-5.0, 1.0, 7.5]),
         look("carpentry_lab_step", [3.5, 2.8, 10.0], [5.5, 1.5, 7.0]),
     ]

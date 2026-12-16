@@ -198,11 +198,20 @@ fn closed_leaf(wood: usize) -> Vec<Voxel> {
         }
     }
     // Between the rails: an upright at the free end, and a brace from the hinge up to it.
-    let (lo, hi) = (crate::carpentry::RAIL_ROWS[1][2] + 1, crate::carpentry::RAIL_ROWS[0][0] - 1);
+    let (lo, hi) = (
+        crate::carpentry::RAIL_ROWS[1][2] + 1,
+        crate::carpentry::RAIL_ROWS[0][0] - 1,
+    );
     for u in [LEAF_LEN - 2, LEAF_LEN - 1] {
         for y in lo..=hi {
             for w in 7..=8 {
-                vox(&mut leaf, u, y, w, if u == LEAF_LEN - 1 { seam } else { base });
+                vox(
+                    &mut leaf,
+                    u,
+                    y,
+                    w,
+                    if u == LEAF_LEN - 1 { seam } else { base },
+                );
             }
         }
     }
@@ -210,7 +219,13 @@ fn closed_leaf(wood: usize) -> Vec<Voxel> {
     for u in 1..LEAF_LEN - 2 {
         let y = lo + (u - 1) * (hi - lo) / (span - 1).max(1);
         for w in 7..=8 {
-            vox(&mut leaf, u, y.min(hi), w, if u % 2 == 0 { grain } else { base });
+            vox(
+                &mut leaf,
+                u,
+                y.min(hi),
+                w,
+                if u % 2 == 0 { grain } else { base },
+            );
         }
     }
     // The brass catch on the free end's upright.
@@ -239,7 +254,11 @@ fn turned(leaf: &[Voxel]) -> Vec<Voxel> {
 /// A part's local voxel (u, w) on the world grid of gate `g`; `far` is the leaf hinged at the other end.
 fn to_world(g: Gate, far: bool, v: &Voxel) -> Voxel {
     let u = if far { G - 1 - v.x as i32 } else { v.x as i32 };
-    let w = if g.side_low { G - 1 - v.z as i32 } else { v.z as i32 };
+    let w = if g.side_low {
+        G - 1 - v.z as i32
+    } else {
+        v.z as i32
+    };
     let (x, z) = if g.z_axis { (w, u) } else { (u, w) };
     Voxel {
         x: x as u8,
@@ -320,7 +339,11 @@ pub fn item_voxels(wood: usize) -> Vec<Voxel> {
 
 /// The direction (x, z) from a hinge toward the leaf's free end in state `g`; `far` is the high-end leaf.
 fn leaf_dir(g: Gate, far: bool) -> [i32; 2] {
-    let (along, across) = if g.z_axis { ([0, 1], [1, 0]) } else { ([1, 0], [0, 1]) };
+    let (along, across) = if g.z_axis {
+        ([0, 1], [1, 0])
+    } else {
+        ([1, 0], [0, 1])
+    };
     if g.open {
         let t = if g.side_low { -1 } else { 1 };
         [across[0] * t, across[1] * t]
@@ -449,8 +472,18 @@ mod tests {
                     v.iter().map(across).min().unwrap(),
                     v.iter().map(across).max().unwrap(),
                 );
-                assert!(if g.side_low { (1, 8) == (lo, hi) } else { (7, 14) == (lo, hi) }, "state {s}: {lo}..{hi}");
-                assert!(v.iter().all(|v| along(v) <= 1 || along(v) >= 14), "state {s}");
+                assert!(
+                    if g.side_low {
+                        (1, 8) == (lo, hi)
+                    } else {
+                        (7, 14) == (lo, hi)
+                    },
+                    "state {s}: {lo}..{hi}"
+                );
+                assert!(
+                    v.iter().all(|v| along(v) <= 1 || along(v) >= 14),
+                    "state {s}"
+                );
             } else {
                 assert!(v.iter().any(|v| along(v) == 0) && v.iter().any(|v| along(v) == 15));
             }
@@ -475,8 +508,15 @@ mod tests {
                     let (rx, rz) = (mid[0] - leaf.pivot[0], mid[2] - leaf.pivot[1]);
                     let x = leaf.pivot[0] + rx * c + rz * s_;
                     let z = leaf.pivot[1] - rx * s_ + rz * c;
-                    let cell = [(x * 16.0).floor() as i32, (mid[1] * 16.0).floor() as i32, (z * 16.0).floor() as i32];
-                    assert!(want.contains(&cell), "{shut:?}->{opened:?} leaf {n}: {cell:?} off the open pose");
+                    let cell = [
+                        (x * 16.0).floor() as i32,
+                        (mid[1] * 16.0).floor() as i32,
+                        (z * 16.0).floor() as i32,
+                    ];
+                    assert!(
+                        want.contains(&cell),
+                        "{shut:?}->{opened:?} leaf {n}: {cell:?} off the open pose"
+                    );
                 }
             }
         }
