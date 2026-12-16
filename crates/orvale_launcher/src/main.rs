@@ -950,25 +950,47 @@ impl Launcher {
         let mut continue_seed = None;
         let mut tab = self.show_characters;
         let ((), _card) = ui::plate_card(ui, margin as f32, theme::STROKE, |ui| {
+            // Nothing in the saves card is selectable text.
+            ui.style_mut().interaction.selectable_labels = false;
             ui.horizontal(|ui| {
                 for (label, characters, n) in [
                     ("WORLDS", false, self.worlds.worlds.len()),
                     ("CHARACTERS", true, self.worlds.characters.len()),
                 ] {
                     let on = tab == characters;
-                    let r = ui.add(
-                        egui::Label::new(
-                            RichText::new(format!("{label} {n}"))
-                                .size(14.0)
-                                .color(color(if on { theme::EMBER } else { theme::FAINT })),
-                        )
-                        .sense(Sense::click()),
+                    // A real button: a pointer cursor, a lighter label under the pointer, and no text selection.
+                    let id = ui.make_persistent_id(("saves_tab", characters));
+                    let galley = ui.painter().layout_no_wrap(
+                        format!("{label} {n}"),
+                        egui::FontId::proportional(14.0),
+                        Color32::WHITE,
                     );
-                    if on {
+                    let (rect, _) =
+                        ui.allocate_exact_size(galley.size() + Vec2::new(4.0, 6.0), Sense::click());
+                    let r = ui.interact(rect, id, Sense::click());
+                    let hot = r.hovered();
+                    if hot {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let tint = if on {
+                        theme::EMBER
+                    } else if hot {
+                        theme::CREAM
+                    } else {
+                        theme::FAINT
+                    };
+                    ui.painter().text(
+                        rect.left_center(),
+                        egui::Align2::LEFT_CENTER,
+                        format!("{label} {n}"),
+                        egui::FontId::proportional(14.0),
+                        color(tint),
+                    );
+                    if on || hot {
                         ui.painter().hline(
-                            r.rect.x_range(),
-                            r.rect.bottom() + 1.0,
-                            Stroke::new(2.0, color(theme::EMBER)),
+                            rect.x_range(),
+                            rect.bottom(),
+                            Stroke::new(2.0, color(if on { theme::EMBER } else { theme::STROKE })),
                         );
                     }
                     if r.clicked() {
