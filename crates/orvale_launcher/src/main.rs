@@ -7,6 +7,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod crash;
+mod eta;
 mod graphics;
 mod panorama;
 mod process;
@@ -1342,7 +1343,7 @@ impl Launcher {
         }
         if let Some(run) = &self.running {
             if self.confirmed_at.is_none() {
-                update_steps(ui, rect, run, self.update_error.is_some());
+                update_steps(ui, rect, run, self.update_error.is_some(), self.root.as_deref());
                 return;
             }
         }
@@ -1929,7 +1930,7 @@ fn status_job(status: &Status) -> egui::text::LayoutJob {
 /// The update's steps in plain words on a stone card above the button: a tick on each step done, a glowing dot on
 /// the current one with how long it has left, and a hollow ring on the rest. It always shows every step, so the end
 /// is easy to see coming.
-fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
+fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool, root: Option<&std::path::Path>) {
     const ROW: f32 = 26.0;
     const W: f32 = 330.0;
     let current = process::STEPS
@@ -1994,7 +1995,7 @@ fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
             color(tone),
         );
         if i == current {
-            if let Some(eta) = eta_text(run) {
+            if let Some(eta) = root.and_then(|r| eta_text(ui, run, r)) {
                 painter.text(
                     Pos2::new(card.right() - 16.0, y),
                     egui::Align2::RIGHT_CENTER,
@@ -2021,20 +2022,46 @@ fn plain_error(error: &str) -> String {
     }
 }
 
-/// How long the update has left, in words, from how fast the bar has moved so far. None until there is enough to
-/// go on (a few seconds and a few percent), so an early guess never shows.
-fn eta_text(run: &Running) -> Option<String> {
-    let spent = run.started.elapsed().as_secs_f32();
-    let p = run.progress.clamp(0.0, 1.0);
-    if spent < 5.0 || !(0.08..0.995).contains(&p) {
-        return None;
+/// The countdown as `m:ss`, from past update timings and how this build is going (see `eta`). Smoothed in egui's
+/// memory so it falls one second per second and never jumps up.
+fn eta_text(ui: &egui::Ui, run: &Running, root: &std::path::Path) -> Option<String> {
+    #[derive(Clone)]
+    struct State {
+        label: &'static str,
+        phase_at: Instant,
+        last: Instant,
+        smooth: eta::Smoother,
+        history: Arc<eta::History>,
     }
-    let left = (spent * (1.0 - p) / p).round() as u32;
-    Some(match left {
-        0..=9 => "almost done".into(),
-        10..=59 => format!("~{} s left", left.div_ceil(5) * 5),
-        _ => format!("~{} min {} s left", left / 60, left % 60 / 10 * 10),
-    })
+    #[allow(deprecated)]
+    let id = Id::new("update_eta");
+    let now = Instant::now();
+    let mut st = ui.ctx().data_mut(|d| {
+        d.get_temp::<State>(id).unwrap_or_else(|| State {
+            label: run.label,
+            phase_at: run.started,
+            last: now,
+            smooth: eta::Smoother::default(),
+            history: Arc::new(eta::History::load(root)),
+        })
+    });
+    if st.label != run.label {
+        st.label = run.label;
+        st.phase_at = now;
+    }
+    let building = run.label == process::STEPS[2];
+    let phase = if building { eta::Phase::Build } else { eta::Phase::Download };
+    let est = eta::estimate(
+        &st.history,
+        phase,
+        st.phase_at.elapsed().as_secs_f32(),
+        eta::crates_from_progress(run.progress),
+    );
+    let shown = st.smooth.step(now.duration_since(st.last).as_secs_f32(), est);
+    st.last = now;
+    ui.ctx().data_mut(|d| d.insert_temp(id, st));
+    ui.ctx().request_repaint_after(Duration::from_millis(250));
+    Some(eta::clock(shown))
 }
 
 /// Where the game program is: in the folder the settings name, or beside the launcher when that is empty.

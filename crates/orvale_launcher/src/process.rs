@@ -289,7 +289,7 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             }
             stage(&tx, STEPS[2], 0.1);
             let t_build = Instant::now();
-            run_streamed(
+            let crates = run_streamed(
                 &root,
                 "cargo",
                 &["build", "--release", "-p", "orvale_game"],
@@ -298,6 +298,15 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                 0.8,
             )?;
             let _ = tx.send(Event::Line(format!("Build took {:.1} s", t_build.elapsed().as_secs_f32())));
+            // Kept for the countdown: the next update's estimate comes from these.
+            crate::eta::History::record(
+                &root,
+                crate::eta::Run {
+                    download: t_pull.elapsed().as_secs_f32() - t_build.elapsed().as_secs_f32(),
+                    build: t_build.elapsed().as_secs_f32(),
+                    crates,
+                },
+            );
             Ok(launcher_changed)
         })();
         // Record the outcome against the commit now checked out, so a failed build keeps Play locked
@@ -424,7 +433,7 @@ fn run_streamed(
     tx: &Sender<Event>,
     start: f32,
     span: f32,
-) -> Result<(), String> {
+) -> Result<u32, String> {
     let mut command = Command::new(tool(program)?);
     command
         .args(args)
@@ -486,7 +495,7 @@ fn run_streamed(
         .map_err(|e| format!("{program} did not finish: {e}"))?;
     if status.success() {
         let _ = tx.send(Event::Progress(start + span));
-        Ok(())
+        Ok(compiled)
     } else {
         Err(format!(
             "{program} {} failed. The last lines:\n{}",
