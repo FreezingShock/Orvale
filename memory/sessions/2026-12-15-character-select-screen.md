@@ -14,3 +14,8 @@
 
 ## Next
 - /admin structure character_select; warm hall lighting; per-character files after the world-list PR merges; detail pass on the hall.
+
+## Update 16 Dec: character files, loops, lighter hall
+- `orvale_core::save::characters`: `saves/characters/char_<id>/character.txt` (plain-text card: id, name, race, Hearth level, xp, skill levels, created, played) and `profile.sav` (profile in the save codec, seed 0). Select reads the list, Play loads the character's profile into the world, Create makes a fresh profile with the race kit. `Game::profile_saved` writes the active character on every player save (only when it changed).
+- Both carousels loop (unbounded target, shortest-way wrap). Hall: floor slab 8 layers to 2 (226k to about 128k blocks); build stays about 35 ms.
+- Not verified: real GPU, the Back/Play buttons in glass mode on his build.

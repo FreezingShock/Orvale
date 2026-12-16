@@ -426,6 +426,10 @@ pub struct Builtin {
     recipe_items: recipe_hits::Items,
     /// The character screen, while it is up (after a world is chosen, before play).
     characters: Option<crate::characters::Select>,
+    /// The character being played: its profile is written to its own file on every save.
+    active_character: Option<u64>,
+    /// The last card text written, so an unchanged character is not rewritten.
+    last_card: Option<String>,
 }
 
 impl Builtin {
@@ -455,6 +459,8 @@ impl Builtin {
             book: Default::default(),
             recipe_items,
             characters: None,
+            active_character: None,
+            last_card: None,
         }
     }
 }
@@ -559,6 +565,21 @@ impl terrane_app::game::Game for Builtin {
         self.menu.open || self.characters.is_some()
     }
 
+    fn profile_saved(&mut self, profile: &Self::Profile) {
+        // Skills and pack belong to the character: write them to its file, only when they changed.
+        let Some(id) = self.active_character.filter(|&id| id != 0) else {
+            return;
+        };
+        let card = format!("{id}{:?}", orvale_core::save::characters::fingerprint(profile));
+        if self.last_card.as_deref() == Some(card.as_str()) {
+            return;
+        }
+        match orvale_core::save::characters::write(terrane_app::seed::saves_dir(), id, profile) {
+            Ok(()) => self.last_card = Some(card),
+            Err(e) => eprintln!("character not saved: {e}"),
+        }
+    }
+
     fn scene(&self) -> Option<&terrane_app::game::Scene> {
         self.characters.as_ref().map(|c| c.scene())
     }
@@ -566,7 +587,8 @@ impl terrane_app::game::Game for Builtin {
     fn world_chosen(&mut self, _world: &str) {
         // Characters live apart from worlds: the list is the same whichever world was chosen.
         self.menu.close();
-        self.characters = Some(crate::characters::Select::new(Vec::new()));
+        self.active_character = None;
+        self.characters = Some(crate::characters::Select::open(terrane_app::seed::saves_dir()));
     }
 
     fn title_showing(&self) -> bool {
@@ -682,6 +704,7 @@ impl terrane_app::game::Game for Builtin {
                 self.characters = None;
                 self.menu.open(Page::Title);
             } else if acts.contains(&Act::Resume) {
+                self.active_character = sel.active;
                 self.characters = None;
             }
             acts.retain(|a| *a != Act::Resume || self.characters.is_none());

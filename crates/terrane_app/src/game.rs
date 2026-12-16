@@ -128,6 +128,8 @@ pub trait Game {
     }
     /// A world was chosen (from the world list): the game moves on to its next screen. Default: nothing.
     fn world_chosen(&mut self, _world: &str) {}
+    /// The window is about to save the player: the game may keep its own copy of the profile (the character file).
+    fn profile_saved(&mut self, _profile: &Self::Profile) {}
     /// Draw the book inside the Pack (see `BookFrame`). The game keeps the book's page and motion itself.
     fn book(
         &self,
