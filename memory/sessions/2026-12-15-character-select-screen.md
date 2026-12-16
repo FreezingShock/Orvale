@@ -110,3 +110,7 @@
 - Made: Nate reported E landing in the creative search when E opens the inventory. The press itself was already hidden from egui (`pack_key_press`), and #1521's menu-field change only applies while a menu or the character select is open, so I could not find a path that types it from a plain tap by reading the code. The remaining leaks are the key's auto-repeat (a slightly held E) and text an input method commits (`Ime::Commit`), neither of which was hidden. Now `hide_key_from_egui` (app/input.rs) remembers a hidden Pack/Hearthbook press (`Input.hidden_press`), hides its repeats until release, and `hide_ime_from_egui` drops an IME commit within 0.6 s of it. Keys pressed after the window is open still type.
 - Verified: release build. Not verified: the real key path (scripted input skips egui; xdotool against a hidden window was not tried), so this is a fix for the two leaks I found, not a reproduction.
 - Next: if E still types, get the exact steps (tap or hold, which keyboard layout or IME) from Nate.
+
+## Update: Create goes back to the rotunda, not into the game (16 Dec)
+- Made: `Select::create` now saves the character, adds its card, selects it and flies the camera back to the rotunda (`go_pick`), clearing the name field. It no longer pushes in or leaves the screen: Play enters the game, reading the new character's file.
+- Verified: release build, characters tests. Not verified: the flight itself in a run (no input script reaches the select), a real GPU.

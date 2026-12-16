@@ -65,7 +65,7 @@ pub struct Select {
     shown: f32,
     /// Where the characters folder lives (the saves folder). None in a capture: nothing is read or written.
     root: Option<std::path::PathBuf>,
-    /// The character chosen to play, once Play or Create was pressed.
+    /// The character chosen to play, once Play was pressed.
     pub active: Option<u64>,
     /// A fixed camera (eye, look) instead of the stage's, for captures that prove what lies outside the hall.
     fixed: Option<([f32; 3], [f32; 3])>,
@@ -987,8 +987,8 @@ impl Select {
                 Err(e) => eprintln!("character not saved: {e}"),
             }
         }
+        // The new character is not played yet: its file holds its kit, and Play reads it from there.
         *profile = fresh;
-        self.active = Some(id);
         let at = self.cards.len();
         self.cards.push(Card {
             id,
@@ -998,8 +998,9 @@ impl Select {
         });
         self.stage.add_card(kind, at);
         self.stage.select_card(at);
-        self.stage.push_in();
-        self.play_at = Some(self.t);
+        // Back through the corridor to the rotunda, where the new character stands in front: Play enters the game.
+        self.name.clear();
+        self.stage.go_pick();
     }
 }
 
