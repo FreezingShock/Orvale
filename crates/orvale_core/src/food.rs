@@ -311,8 +311,8 @@ pub fn eat_beat(t: f32, blend: f32) -> Beat {
     // it fills the bottom of the screen, and the wind-up lifts it away and up.
     b.view_pos = [
         -0.4 * rise + chew,
-        0.24 * rise - 0.32 * push * rise,
-        -0.04 * rise - 0.26 * push * rise,
+        0.13 * rise - 0.47 * push * rise,
+        -0.04 * rise - 0.3 * push * rise,
     ];
     b.view_rot = [0.4 * rise + 0.5 * push * rise, 0.0, -0.1 * rise + chew * 3.0];
     b.view_scale = -shrink * rise;
