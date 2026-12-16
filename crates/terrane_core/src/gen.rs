@@ -151,6 +151,9 @@ pub struct Generator {
     pub limit: Option<crate::bounds::Limit>,
     /// Authored boxes the game hands in (`zone.rs`): where one reaches, its chunks stand in for the terrain.
     pub zones: Vec<Arc<crate::zone::LazyZone>>,
+    /// While set, everything outside the zones reads as air and nothing of the world is generated, so a staged scene
+    /// stands alone (see `set_only_zones`).
+    pub only_zones: std::sync::atomic::AtomicBool,
     /// Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water
     /// (`TERRANE_FINE_WATER=1`). Off by default: terrain stays as it was, and the exact search costs load time.
     pub exact_near_sea: bool,
@@ -166,6 +169,7 @@ impl Generator {
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
             zones: Vec::new(),
+            only_zones: std::sync::atomic::AtomicBool::new(false),
             exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
         }
     }
@@ -203,6 +207,11 @@ impl Generator {
     /// Whether `pos` lies wholly past the world border, so it is not generated and reads as air.
     pub fn outside(&self, pos: ChunkPos) -> bool {
         self.limit.is_some_and(|l| !l.contains_chunk(pos))
+            || (self.only_zones.load(std::sync::atomic::Ordering::Relaxed) && !self.in_zone(pos))
+    }
+    /// Show only the zones: the rest of the world reads as air until this is turned off again.
+    pub fn set_only_zones(&self, on: bool) {
+        self.only_zones.store(on, std::sync::atomic::Ordering::Relaxed);
     }
     /// The 32x32 columns under a chunk. Shared by every chunk stacked above the same ground.
     pub fn columns(&self, lod: u8, cx: i32, cz: i32) -> Arc<Vec<Column>> {
@@ -525,6 +534,10 @@ impl Generator {
         self.put_columns(lod, cx, cz, Arc::new(cols));
     }
     /// The authored chunk for `pos`, if a zone reaches it.
+    /// Whether a zone's box reaches this chunk (at any detail), without building the zone.
+    pub fn in_zone(&self, pos: ChunkPos) -> bool {
+        self.zones.iter().any(|z| z.overlaps(pos))
+    }
     pub fn zone_chunk(&self, pos: ChunkPos) -> Option<Chunk> {
         self.zones.iter().find_map(|z| z.chunk(pos))
     }

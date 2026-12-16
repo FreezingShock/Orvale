@@ -390,6 +390,13 @@ impl App {
                     gpu.pool.set_rings(&gpu.queue, &bounds);
                 }
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
+                Ok(Msg::Structure(r)) => {
+                    let now = self.started.elapsed().as_secs_f32();
+                    match r {
+                        Ok(line) => self.chat.log.push(terrane_core::chat::Kind::System, line, now),
+                        Err(e) => self.chat.log.push(terrane_core::chat::Kind::Error, e, now),
+                    }
+                }
                 Ok(Msg::Synced(id)) => {
                     if let Some((want, done)) = self.settle_sync.as_mut() {
                         if *want == id {
@@ -775,11 +782,27 @@ impl App {
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         // The light comes from the sun by day and the moon by night (see app/sky.rs).
-        let sky = self.sky.uniforms(
+        let mut sky = self.sky.uniforms(
             self.settings
                 .effective_cloud_quality(self.settings.saver_on(self.on_battery)),
             self.seed,
         );
+        // A scene with its own light (the character hall) ignores the world's clock and weather.
+        let scene_light = self.game.scene().and_then(|s| s.light);
+        if let Some(l) = scene_light {
+            let dir = Vec3::from_array(l.direction).normalize_or(Vec3::Y);
+            let step = [i32::MAX, 0, 0];
+            sky.light_moved = self.sky.light_step != Some(step);
+            self.sky.light_step = Some(step);
+            sky.light = dir;
+            sky.light_strength = l.strength;
+            sky.moon_light = l.moon;
+            // The sun is held well below the horizon (deep night) and the moon high, so the sky through the
+            // oculus is the same night whatever the world's hour.
+            sky.sky_sun = [0.25, -0.55, 0.3, sky.sky_sun[3]];
+            sky.sky_time[0] = l.hour;
+            sky.moon = [dir.x, dir.y, dir.z, 0.5];
+        }
         let sun_override = self.capture.as_ref().and_then(|c| c.sun());
         if sky.light_moved || sun_override.is_some() {
             gpu.shadow_dirty = true;
@@ -791,6 +814,7 @@ impl App {
             .capture
             .as_ref()
             .and_then(|c| c.night())
+            .or(scene_light.map(|l| l.night))
             .unwrap_or(1.0 - self.sky.time.daylight(&self.sky.cal));
         // z: smooth lighting on (1) or off (0). `TERRANE_AO=off` forces the flat look for an A/B check.
         static AO_OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -882,7 +906,11 @@ impl App {
             v
         };
         let packed = self.wind.pack(&wind_bodies);
-        let wx = self.weather.uniforms();
+        let wx = if scene_light.is_some() {
+            [[0.0; 4]; 3]
+        } else {
+            self.weather.uniforms()
+        };
         gpu.weather_falling =
             crate::app::weather::weather_on() && wx[0][0] + wx[0][1] > 0.005 && !rain_columns_off();
         let g = Globals {
@@ -1087,14 +1115,27 @@ impl App {
                     .filter(|(_, ms)| **ms >= 1.0)
                     .map(|(i, ms)| format!("{}={ms:.0}", crate::frame_stats::SPAN_NAMES[i]))
                     .collect();
-                crate::pool::log_mark(&format!(
-                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} (open {}) aim {:.0} mining {:.0} [{}]",
+                let staged = self.zones_only;
+                let tail = self.scene_tail > 0;
+                let line = format!(
+                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} (open {}) aim {:.0} mining {:.0} scene {} [{}]",
                     self.game.menu_open(),
                     aim_split.0,
                     aim_split.1,
+                    if staged { "on" } else if tail { "after" } else { "off" },
                     shown.join(" ")
-                ));
+                );
+                crate::pool::log_mark(&line);
+                // A slow frame in a scene, or just after one, also goes into the frame log with its clock, so the
+                // character screen's flights can be read frame by frame.
+                if staged || tail {
+                    let wall = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0.0, |d| d.as_secs_f64() % 1000.0);
+                    fs.note(&format!("[{wall:.2}] {line}\n"));
+                }
             }
+            self.scene_tail = self.scene_tail.saturating_sub(1);
             let parts = crate::frame_stats::Parts {
                 cpu: (total - acquire - present).max(0.0),
                 recv: recv_ms,
@@ -1133,10 +1174,21 @@ impl App {
     fn sync_world_view(&mut self) {
         let (distance, detail) = (self.settings.view_distance, self.settings.detail_levels);
         let want = if self.title_showing() || self.game.scene().is_some() {
-            (TITLE_VIEW_CHUNKS.min(distance), detail)
+            // A scene shows its own stage and nothing of the world round it: no far terrain rings.
+            (TITLE_VIEW_CHUNKS.min(distance), if self.game.scene().is_some() { 1 } else { detail })
         } else {
             (distance, detail)
         };
+        // Sent before the view and the camera, so the thread never streams the world round a scene (or the scene's
+        // empty world round the player) in between.
+        let staged = self.game.scene().is_some();
+        if staged != self.zones_only {
+            self.zones_only = staged;
+            if !staged {
+                self.scene_tail = 240;
+            }
+            let _ = self.to_world.send(Cmd::ZonesOnly(staged));
+        }
         if want != self.world_view {
             self.world_view = want;
             let _ = self.to_world.send(Cmd::View(want));

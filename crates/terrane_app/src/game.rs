@@ -50,6 +50,17 @@ pub struct SceneFigure {
     pub holds: Option<String>,
 }
 
+/// The fixed light of a scene, in place of the world's time and weather: the sky hour (night or day colours), the
+/// direction and strength of the direct light, the moon's ambient, and how far the lanterns glow (0 day, 1 night).
+#[derive(Clone, Copy, Debug)]
+pub struct SceneLight {
+    pub hour: f32,
+    pub direction: [f32; 3],
+    pub strength: f32,
+    pub moon: f32,
+    pub night: f32,
+}
+
 /// A scene the game stages with the world's own renderer: where the camera is and which way it looks, and the figures
 /// standing in front of it. While a scene is on, the window shows it in place of the player's view and the player's body.
 #[derive(Clone, Debug, Default)]
@@ -60,6 +71,8 @@ pub struct Scene {
     /// The point the world streams round. Fixed for a whole scene, so a camera flight never makes the world thread
     /// re-pick chunks mid-flight. None streams round the eye.
     pub anchor: Option<[f32; 3]>,
+    /// A light of its own. None keeps the world's time and weather.
+    pub light: Option<SceneLight>,
     pub figures: Vec<SceneFigure>,
 }
 
