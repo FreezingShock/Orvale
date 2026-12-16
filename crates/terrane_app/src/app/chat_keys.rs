@@ -501,35 +501,43 @@ impl App {
                 self.move_feet([f64::from(at[0]), f64::from(at[1]), f64::from(at[2])]);
                 self.say(
                     now,
-                    "In the character hall (creative, flying). Build with the normal tools, then /admin structure character_select save. /back returns. Changes here are never kept in your world.",
+                    "In the character hall (creative, flying). Build with the normal tools, then /admin structure character_select export. /back returns. Changes here are never kept in your world.",
                 );
             }
-            StructureVerb::Save => {
-                let _ = self
-                    .to_world
-                    .send(crate::worker::Cmd::SaveStructure(name.to_string()));
-                match structure::save_extras(
-                    crate::seed::saves_dir(),
-                    name,
+            StructureVerb::Export => {
+                let (extras, what) = structure::encode_extras(
                     hall::bounds(),
                     &self.sign_texts,
                     &self.hud.banner_designs,
                     &self.hud.containers,
-                ) {
-                    Ok(what) => self.say(now, format!("Saving the hall with its {what}…")),
-                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                );
+                let _ = self
+                    .to_world
+                    .send(crate::worker::Cmd::SaveStructure(name.to_string(), extras));
+                self.say(now, format!("Exporting the hall with {what}…"));
+            }
+            StructureVerb::Folder => {
+                let file = structure::path(crate::seed::saves_dir(), name);
+                if file.is_file() {
+                    reveal(&file);
+                    self.say(now, "Showing the exported hall in your file manager.");
+                } else {
+                    self.chat.log.push(
+                        Kind::Error,
+                        "No exported hall yet. Run /admin structure character_select export first.",
+                        now,
+                    );
                 }
             }
             StructureVerb::Reset => {
                 let file = structure::path(crate::seed::saves_dir(), name);
-                structure::remove_extras(crate::seed::saves_dir(), name);
                 match std::fs::remove_file(&file) {
                     Ok(()) => self.say(
                         now,
-                        "Deleted the saved hall. The built-in hall is used from the next launch.",
+                        "Deleted the exported hall. The built-in hall is used from the next launch.",
                     ),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        self.say(now, "No saved hall; the built-in one is already in use.")
+                        self.say(now, "No exported hall; the built-in one is already in use.")
                     }
                     Err(e) => self.chat.log.push(
                         Kind::Error,
@@ -823,6 +831,7 @@ impl App {
         crate::gpu_ab::record_ui("p pre", __pre.elapsed().as_secs_f32() * 1e3);
         let hud_t = std::time::Instant::now();
         let mut closure_ms = 0.0f32;
+        let mut chat_link: Option<String> = None;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             let __c = std::time::Instant::now();
             ctx.set_zoom_factor(scale);
@@ -877,7 +886,7 @@ impl App {
             let map_panels = crate::menu::liquid::end(ctx);
             {
                 let __t = std::time::Instant::now();
-                crate::chat::show(ctx, chat, now, instant);
+                chat_link = crate::chat::show(ctx, chat, now, instant);
                 crate::gpu_ab::record_ui("p chat", __t.elapsed().as_secs_f32() * 1e3);
             }
             {
@@ -1056,6 +1065,9 @@ impl App {
             closure_ms = __c.elapsed().as_secs_f32() * 1e3;
             panels
         });
+        if let Some(path) = chat_link {
+            reveal(std::path::Path::new(&path));
+        }
         crate::gpu_ab::record_ui("p closure", closure_ms);
         if crate::gpu_ab::ui_timing() {
             let t = gpu.ui.times();
@@ -1430,4 +1442,20 @@ impl App {
             .as_ref()
             .map(|e| (e.text.lines.clone(), e.line))
     }
+}
+
+/// Shows a file in the system's file manager, selected where the manager can: Explorer on Windows, Finder on Mac,
+/// the folder on other systems. A failure to start it is ignored: the chat line still shows the path.
+fn reveal(file: &std::path::Path) {
+    use std::process::Command;
+    #[cfg(target_os = "windows")]
+    let _ = Command::new("explorer")
+        .arg(format!("/select,{}", file.display()))
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg("-R").arg(file).spawn();
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let _ = Command::new("xdg-open")
+        .arg(file.parent().unwrap_or(file))
+        .spawn();
 }

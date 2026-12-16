@@ -180,7 +180,7 @@ pub(crate) enum Cmd {
     View((i32, u8)),
     /// Write the blocks of a named structure (`orvale_core::structure`) to its file in the saves, edits included, and
     /// answer with `Msg::Structure`.
-    SaveStructure(String),
+    SaveStructure(String, String),
     /// Stream only the authored zones (a staged scene stands alone), or the whole world again.
     ZonesOnly(bool),
     /// Write every changed chunk to the saves now, keep the world running, and answer on `reply` with the result.
@@ -244,8 +244,8 @@ pub(crate) enum Msg {
     /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
     /// a one-block ledge is 1). The app plays a splash there.
     Splash([i32; 3], u8),
-    /// What a `Cmd::SaveStructure` did: the line the chat shows, or why it failed.
-    Structure(Result<String, String>),
+    /// What a `Cmd::SaveStructure` did: the line the chat shows and the file it wrote, or why it failed.
+    Structure(Result<(String, String), String>),
     /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
     SaveFailed(String),
     /// A save that had failed has now written. The app says so once.
@@ -253,14 +253,15 @@ pub(crate) enum Msg {
 }
 
 /// Write the blocks now standing in a structure's box, with the edits made there, to its file under the saves.
-fn save_structure(world: &mut World, name: &str) -> Result<String, String> {
+fn save_structure(world: &mut World, name: &str, extras: &str) -> Result<(String, String), String> {
     use orvale_core::{character_hall as hall, structure};
     if name != hall::NAME {
         return Err(format!("No structure called {name}."));
     }
-    let text = structure::encode(name, hall::MIN, hall::DIMS, &mut |c| {
+    let mut text = structure::encode(name, hall::MIN, hall::DIMS, &mut |c| {
         world.chunk(structure::chunk_pos(c)).clone()
     });
+    text.push_str(extras);
     let file = structure::path(crate::seed::saves_dir(), name);
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
@@ -269,11 +270,10 @@ fn save_structure(world: &mut World, name: &str) -> Result<String, String> {
     let tmp = file.with_extension("tmp");
     std::fs::write(&tmp, &text).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, &file).map_err(|e| format!("Could not save {}: {e}", file.display()))?;
-    Ok(format!(
-        "Saved {name} to {} ({} KB). The game loads it from the next launch.",
-        file.display(),
-        text.len() / 1024
-    ))
+    let shown = std::fs::canonicalize(&file).unwrap_or(file).display().to_string();
+    // Windows spells a full path `\\?\C:\...`; the plain form is what Explorer and the chat should show.
+    let shown = shown.strip_prefix(r"\\?\").unwrap_or(&shown).to_string();
+    Ok((format!("{} KB", text.len() / 1024), shown))
 }
 
 /// Write the world's changed chunks. A failure goes to the app as `Msg::SaveFailed`, on every attempt. The app
@@ -955,8 +955,8 @@ fn worker(
                     view = v;
                     dirty = true;
                 }
-                Cmd::SaveStructure(name) => {
-                    let _ = tx.send(Msg::Structure(save_structure(&mut world, &name)));
+                Cmd::SaveStructure(name, extras) => {
+                    let _ = tx.send(Msg::Structure(save_structure(&mut world, &name, &extras)));
                 }
                 Cmd::ZonesOnly(on) => {
                     world.gen.set_only_zones(on);

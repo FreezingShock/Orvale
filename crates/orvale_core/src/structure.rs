@@ -28,9 +28,11 @@ use terrane_core::{ChunkPos, CS};
 /// The structures `/admin structure` knows, by name.
 pub const NAMES: &[&str] = &["character_select"];
 
-/// The file that holds a structure's saved version, under the saves folder.
+/// The one file that holds a structure's saved version, under the saves folder: its blocks and the block data
+/// beside them. It is what an admin sends back to be made the built-in structure, and what the game loads in its place.
 pub fn path(root: &Path, name: &str) -> PathBuf {
-    root.join("structures").join(format!("{name}.txt"))
+    root.join("exports")
+        .join(format!("{name}.orvale-structure.txt"))
 }
 
 /// Turn the blocks of a box of chunks into the file text. `chunk_at` gives the chunk at a chunk position.
@@ -132,8 +134,10 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
     let mut unknown = Vec::new();
     let mut zone = Zone::new(min, dims);
     let mut blocks = 0;
-    for (n, line) in lines.enumerate() {
-        let at = n + 2;
+    let mut n = 0;
+    while let Some(line) = lines.next() {
+        n += 1;
+        let at = n + 1;
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -199,6 +203,14 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
                     ));
                 }
             }
+            // A block-data section runs to its `end` line; `read_extras` reads it.
+            "section" => {
+                for l in lines.by_ref() {
+                    if l.trim() == "end" {
+                        break;
+                    }
+                }
+            }
             other => return Err(format!("line {at}: unknown line {other}")),
         }
     }
@@ -235,8 +247,8 @@ impl Bounds {
 }
 
 /// The block data that lives outside the block ids: sign text, banner paintings and what chests and furnaces hold.
-/// Each is saved beside the structure file as `<name>.signs.dat`, `<name>.banners.dat` and `<name>.containers.dat`,
-/// in the same text formats as a world's own files, with the cells counted in the world.
+/// The file carries each as a `section <kind>` block of the same text a world's own file holds, with the cells counted
+/// in the world, closed by that format's `end` line.
 #[derive(Default)]
 pub struct Extras {
     pub signs: signs_text::SignTexts,
@@ -244,19 +256,14 @@ pub struct Extras {
     pub containers: containers::Containers,
 }
 
-fn extra_path(root: &Path, name: &str, kind: &str) -> PathBuf {
-    root.join("structures").join(format!("{name}.{kind}.dat"))
-}
-
-/// Writes the part of the world's block data that lies inside `b` next to the structure file.
-pub fn save_extras(
-    root: &Path,
-    name: &str,
+/// The sections for the file, from the part of the world's block data that lies inside `b`, and a line saying what
+/// they hold.
+pub fn encode_extras(
     b: Bounds,
     signs: &signs_text::SignTexts,
     banners: &banner_designs::Designs,
     containers: &containers::Containers,
-) -> Result<String, String> {
+) -> (String, String) {
     let signs: signs_text::SignTexts = signs
         .iter()
         .filter(|(p, _)| b.contains(**p))
@@ -272,36 +279,54 @@ pub fn save_extras(
         .filter(|(p, _)| b.contains(**p))
         .map(|(p, c)| (*p, c.clone()))
         .collect();
-    let files = [
-        ("signs", signs_text::encode(&signs)),
-        ("banners", banner_designs::encode(&banners)),
-        ("containers", containers::store::encode(&containers)),
-    ];
-    for (kind, text) in &files {
-        let f = extra_path(root, name, kind);
-        let tmp = f.with_extension("tmp");
-        std::fs::write(&tmp, text)
-            .map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
-        std::fs::rename(&tmp, &f).map_err(|e| format!("Could not save {}: {e}", f.display()))?;
-    }
-    Ok(format!(
-        "{} signs, {} banners, {} containers",
+    let text = format!(
+        "section signs\n{}section banners\n{}section containers\n{}",
+        signs_text::encode(&signs),
+        banner_designs::encode(&banners),
+        containers::store::encode(&containers)
+    );
+    let what = format!(
+        "{} signs, {} banners, {} chests and furnaces",
         signs.len(),
         banners.len(),
         containers.len()
-    ))
+    );
+    (text, what)
 }
 
-/// Deletes the data files of a structure (a missing file is fine).
-pub fn remove_extras(root: &Path, name: &str) {
-    for kind in ["signs", "banners", "containers"] {
-        let _ = std::fs::remove_file(extra_path(root, name, kind));
+/// Reads the sections of a structure file. A section that cannot be read is named in the error list and left empty.
+pub fn read_extras(text: &str) -> (Extras, Vec<String>) {
+    let mut out = Extras::default();
+    let mut bad = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some(kind) = line.strip_prefix("section ") else {
+            continue;
+        };
+        let mut body = String::new();
+        for l in lines.by_ref() {
+            body.push_str(l);
+            body.push('\n');
+            if l.trim() == "end" {
+                break;
+            }
+        }
+        let r = match kind.trim() {
+            "signs" => signs_text::decode(&body).map(|v| out.signs = v),
+            "banners" => banner_designs::decode(&body).map(|v| out.banners = v),
+            "containers" => containers::store::decode(&body).map(|v| out.containers = v),
+            other => Err(format!("unknown section {other}")),
+        };
+        if let Err(e) = r {
+            bad.push(format!("{kind}: {e}"));
+        }
     }
+    (out, bad)
 }
 
-/// Puts a structure's saved block data into a world's: whatever the world holds inside `b` is dropped first, so the
-/// structure is the same in every world. Missing files change nothing but that clearing; a file that cannot be read
-/// is said on stderr and its kind is left as the world had it.
+/// Puts a structure file's block data into a world's: whatever the world holds inside `b` is dropped first, so the
+/// structure is the same in every world. No file changes nothing at all; an unreadable section is said on stderr
+/// and its kind is left as the world had it.
 pub fn merge_extras(
     root: &Path,
     name: &str,
@@ -310,39 +335,25 @@ pub fn merge_extras(
     banners: &mut banner_designs::Designs,
     containers: &mut containers::Containers,
 ) {
-    fn read(root: &Path, name: &str, kind: &str) -> Option<Option<String>> {
-        match std::fs::read_to_string(extra_path(root, name, kind)) {
-            Ok(t) => Some(Some(t)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
-            Err(e) => {
-                eprintln!("structure {name} {kind}: {e}");
-                None
-            }
-        }
+    let Ok(text) = std::fs::read_to_string(path(root, name)) else {
+        return;
+    };
+    let (found, bad) = read_extras(&text);
+    for e in &bad {
+        eprintln!("structure {name}: {e}");
     }
-    if let Some(text) = read(root, name, "signs") {
+    let ok = |kind: &str| !bad.iter().any(|e| e.starts_with(kind));
+    if ok("signs") {
         signs.retain(|p, _| !b.contains(*p));
-        match text.map(|t| signs_text::decode(&t)) {
-            Some(Ok(found)) => signs.extend(found),
-            Some(Err(e)) => eprintln!("structure {name} signs: {e}"),
-            None => {}
-        }
+        signs.extend(found.signs);
     }
-    if let Some(text) = read(root, name, "banners") {
+    if ok("banners") {
         banners.retain(|p, _| !b.contains(*p));
-        match text.map(|t| banner_designs::decode(&t)) {
-            Some(Ok(found)) => banners.extend(found),
-            Some(Err(e)) => eprintln!("structure {name} banners: {e}"),
-            None => {}
-        }
+        banners.extend(found.banners);
     }
-    if let Some(text) = read(root, name, "containers") {
+    if ok("containers") {
         containers.retain(|p, _| !b.contains(*p));
-        match text.map(|t| containers::store::decode(&t)) {
-            Some(Ok(found)) => containers.extend(found),
-            Some(Err(e)) => eprintln!("structure {name} containers: {e}"),
-            None => {}
-        }
+        containers.extend(found.containers);
     }
 }
 
@@ -380,7 +391,7 @@ mod tests {
     #[test]
     fn block_data_inside_the_box_is_saved_and_replaces_a_worlds_own() {
         let dir = std::env::temp_dir().join(format!("structure_extras_{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("structures")).unwrap();
+        std::fs::create_dir_all(dir.join("exports")).unwrap();
         let b = Bounds::of_chunks([-10, 0, -10], [2, 1, 2]);
         let mut signs = signs_text::SignTexts::new();
         let mut text = signs_text::SignText::default();
@@ -390,8 +401,12 @@ mod tests {
         signs.insert([100, 5, 100], text.clone());
         let mut banners = banner_designs::Designs::new();
         let mut chests = containers::Containers::new();
-        let msg = save_extras(&dir, "t", b, &signs, &banners, &chests).unwrap();
+        let (extra, msg) = encode_extras(b, &signs, &banners, &chests);
         assert!(msg.starts_with("1 signs"), "{msg}");
+        // The sections ride in the structure file after the blocks, which skips them.
+        let file = format!("orvale-structure 1\norigin 0 0 0\nsize 32 32 32\n{extra}");
+        assert!(decode(&file, [0; 3], [1; 3]).is_ok());
+        std::fs::write(path(&dir, "t"), file).unwrap();
         // A world with its own sign in the box and one outside: the box takes the structure's.
         let mut world = signs_text::SignTexts::new();
         let mut other = text.clone();
