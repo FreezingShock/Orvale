@@ -212,6 +212,12 @@ pub fn load() -> Saves {
             .then(a.seed.cmp(&b.seed))
     });
     let mut characters: Vec<Character> = characters.into_values().collect();
+    // Characters with their own card (`saves/characters/char_<id>/character.txt`) win over the ones guessed from
+    // world saves. The card is plain "key value" lines; unknown keys are ignored, and only this file is read.
+    let cards = read_cards(&root.join("characters"));
+    if !cards.is_empty() {
+        characters = cards;
+    }
     characters.sort_by(|a, b| b.peek.hearth.cmp(&a.peek.hearth).then(a.name.cmp(&b.name)));
     Saves { worlds, characters }
 }
@@ -259,4 +265,69 @@ pub fn ago(played: Option<SystemTime>) -> String {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs());
     ago_unix(secs)
+}
+
+/// The character cards in `dir`, most recently played first.
+fn read_cards(dir: &Path) -> Vec<Character> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut cards: Vec<(u64, Character)> = Vec::new();
+    for e in entries.flatten() {
+        let Ok(text) = std::fs::read_to_string(e.path().join("character.txt")) else {
+            continue;
+        };
+        if !text.starts_with("orvale-character") {
+            continue;
+        }
+        let (mut name, mut race, mut played) = (String::new(), None, 0u64);
+        let mut peek = Peek {
+            skills: [1; 7],
+            ..Peek::default()
+        };
+        for line in text.lines().skip(1) {
+            let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+            match key {
+                "name" => name = value.trim().to_owned(),
+                "race" => {
+                    race = RACES
+                        .iter()
+                        .find(|r| r.0.eq_ignore_ascii_case(value.trim()))
+                }
+                "level" => peek.hearth = value.trim().parse().unwrap_or(0),
+                "xp" => {
+                    let mut n = value
+                        .split_whitespace()
+                        .map(|v| v.parse::<f32>().unwrap_or(0.0));
+                    let (into, need) = (n.next().unwrap_or(0.0), n.next().unwrap_or(1.0));
+                    peek.fill = (into / need.max(1.0)).clamp(0.0, 1.0);
+                }
+                "skills" => {
+                    for pair in value.split_whitespace() {
+                        let Some((k, v)) = pair.split_once('=') else {
+                            continue;
+                        };
+                        if let Some(i) = SKILLS.iter().position(|s| s.0.eq_ignore_ascii_case(k)) {
+                            peek.skills[i] = v.parse().unwrap_or(1);
+                        }
+                    }
+                }
+                "played" => played = value.trim().parse().unwrap_or(0),
+                _ => {}
+            }
+        }
+        if let (false, Some(r)) = (name.is_empty(), race) {
+            cards.push((
+                played,
+                Character {
+                    name,
+                    race: r.0,
+                    skill: r.1,
+                    peek,
+                },
+            ));
+        }
+    }
+    cards.sort_by(|a, b| b.0.cmp(&a.0));
+    cards.into_iter().map(|c| c.1).collect()
 }
