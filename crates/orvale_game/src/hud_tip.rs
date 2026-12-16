@@ -877,10 +877,10 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     }
 }
 
-/// The MATERIAL pill: chat Yellow (`&e`, FF FF 55) for the fill, with its own dark edge.
+/// The MATERIAL pill: chat Yellow (`&e`, FF FF 55) for the label and border on a dark yellow-brown fill.
 const MATERIAL_BASE: [u8; 3] = [0xFF, 0xFF, 0x55];
-const MATERIAL_INK: [u8; 3] = [0x3A, 0x30, 0x00];
-const MATERIAL_DARK: [u8; 3] = [0x8A, 0x7A, 0x1A];
+const MATERIAL_INK: [u8; 3] = [0xFF, 0xFF, 0x55];
+const MATERIAL_DARK: [u8; 3] = [0x4A, 0x42, 0x08];
 
 /// The set pill's label ("GLOW STEEL SET") and colour for a piece of armour, or None for anything outside a set.
 fn set_pill(stack: &Stack) -> Option<(String, [u8; 3])> {
