@@ -133,6 +133,9 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
     let mut palette: Vec<Option<BlockId>> = vec![Some(0)];
     let mut unknown = Vec::new();
     let mut zone = Zone::new(min, dims);
+    // The file's blocks are counted from its own origin and are put at the zone's corner, so a file exported when the
+    // structure stood somewhere else (the hall moved from y 0 to y -416) still loads in place.
+    let corner = Bounds::of_chunks(min, dims).origin;
     let mut blocks = 0;
     let mut n = 0;
     while let Some(line) = lines.next() {
@@ -162,7 +165,7 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
                 palette[i] = id;
             }
             "row" => {
-                let (Some(o), Some(s)) = (origin, size) else {
+                let (Some(_), Some(s)) = (origin, size) else {
                     return Err(format!("line {at}: row before origin and size"));
                 };
                 let mut it = rest.split_whitespace();
@@ -190,7 +193,7 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
                     }
                     if let Some(id) = id.filter(|&b| b != 0) {
                         for k in 0..count {
-                            zone.set(o[0] + x + k, o[1] + y, o[2] + z, id);
+                            zone.set(corner[0] + x + k, corner[1] + y, corner[2] + z, id);
                         }
                         blocks += count as usize;
                     }
@@ -295,9 +298,18 @@ pub fn encode_extras(
 }
 
 /// Reads the sections of a structure file. A section that cannot be read is named in the error list and left empty.
-pub fn read_extras(text: &str) -> (Extras, Vec<String>) {
+pub fn read_extras(text: &str, corner: [i32; 3]) -> (Extras, Vec<String>) {
     let mut out = Extras::default();
     let mut bad = Vec::new();
+    // Cells in the sections are world cells as of the export; they move with the blocks (see `decode`).
+    let shift = text
+        .lines()
+        .find_map(|l| l.strip_prefix("origin "))
+        .and_then(|r| nums::<3>(r).ok())
+        .map_or([0; 3], |o| {
+            [corner[0] - o[0], corner[1] - o[1], corner[2] - o[2]]
+        });
+    let mv = |p: [i32; 3]| [p[0] + shift[0], p[1] + shift[1], p[2] + shift[2]];
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
         let Some(kind) = line.strip_prefix("section ") else {
@@ -321,6 +333,18 @@ pub fn read_extras(text: &str) -> (Extras, Vec<String>) {
             bad.push(format!("{kind}: {e}"));
         }
     }
+    out.signs = std::mem::take(&mut out.signs)
+        .into_iter()
+        .map(|(p, v)| (mv(p), v))
+        .collect();
+    out.banners = std::mem::take(&mut out.banners)
+        .into_iter()
+        .map(|(p, v)| (mv(p), v))
+        .collect();
+    out.containers = std::mem::take(&mut out.containers)
+        .into_iter()
+        .map(|(p, v)| (mv(p), v))
+        .collect();
     (out, bad)
 }
 
@@ -338,7 +362,7 @@ pub fn merge_extras(
     let Ok(text) = std::fs::read_to_string(path(root, name)) else {
         return;
     };
-    let (found, bad) = read_extras(&text);
+    let (found, bad) = read_extras(&text, b.origin);
     for e in &bad {
         eprintln!("structure {name}: {e}");
     }
@@ -404,7 +428,10 @@ mod tests {
         let (extra, msg) = encode_extras(b, &signs, &banners, &chests);
         assert!(msg.starts_with("1 signs"), "{msg}");
         // The sections ride in the structure file after the blocks, which skips them.
-        let file = format!("orvale-structure 1\norigin 0 0 0\nsize 32 32 32\n{extra}");
+        let file = format!(
+            "orvale-structure 1\norigin {} {} {}\nsize 32 32 32\n{extra}",
+            b.origin[0], b.origin[1], b.origin[2]
+        );
         assert!(decode(&file, [0; 3], [1; 3]).is_ok());
         std::fs::write(path(&dir, "t"), file).unwrap();
         // A world with its own sign in the box and one outside: the box takes the structure's.
