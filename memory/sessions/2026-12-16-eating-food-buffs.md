@@ -27,3 +27,8 @@
 - Food now winds up away from the mouth, then shoves down and in toward the bottom edge on each bite (food.rs `eat_beat`).
 - Crumbs are bigger (0.09-0.16), launched from the bitten edge, coloured from the item's top 3 model colours; the last bite throws more.
 - Verified: headless capture at a pinned time shows the food at the bottom edge; unit tests pass. Not seen: crumbs in flight (software frames too slow), real GPU.
+
+## Added: eating motion v3 (second PC check)
+- Rest is lower (y 0.13) and the shove travels further (0.47), so the food reaches the bottom edge on each bite.
+- Crumbs: 54 per bite (90 on the last), sizes 0.14-0.24, life 1.1-1.5 s, colours pushed 35% more saturated.
+- Verified: pinned captures show the food low and crossing the bottom edge; core tests pass. Not seen: crumbs in flight, real GPU.

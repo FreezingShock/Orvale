@@ -5028,11 +5028,14 @@ impl App {
         pieces.sort_by(|a, b| vol(b).total_cmp(&vol(a)));
         let mut palette: Vec<[u8; 3]> = Vec::new();
         for piece in pieces {
-            if !palette.contains(&piece.rgb) && palette.len() < 3 {
-                palette.push(piece.rgb);
+            // Saturated: pushed away from grey so the crumbs read against the scene.
+            let m = (piece.rgb[0] as f32 + piece.rgb[1] as f32 + piece.rgb[2] as f32) / 3.0;
+            let rgb = piece.rgb.map(|c| (m + (c as f32 - m) * 1.35).clamp(30.0, 255.0) as u8);
+            if !palette.contains(&rgb) && palette.len() < 3 {
+                palette.push(rgb);
             }
         }
-        let n = if last { 32 } else { 18 };
+        let n = if last { 90 } else { 54 };
         orvale_core::character_fx::crumbs(&mut self.character.particles, at.to_array(), &palette, n);
         self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
     }
