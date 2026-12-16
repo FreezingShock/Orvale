@@ -851,9 +851,10 @@ impl App {
                             speed: [0.1, 0.3],
                             push: [0.0, 0.5, 0.0],
                             life: [0.5, 0.8],
-                            size: [0.35, 0.45],
+                            size: [0.5, 0.6],
+                            // Lime for the carousel (the hall's trim is gold) and aqua for the creation view.
                             colors: if i == 0 {
-                                &[theme::GLOW]
+                                &[[0x7C, 0xFF, 0x5A]]
                             } else {
                                 &[[0x6A, 0xE0, 0xE0]]
                             },

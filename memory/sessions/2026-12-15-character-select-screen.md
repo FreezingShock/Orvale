@@ -59,3 +59,8 @@
 - #1496 widened the build range to -512..511. The hall's zone box now starts at chunk y -13 (blocks -416..-96, floor at -408), far under the natural floor. `structure::decode` and `read_extras` place a file at the zone's corner from its own `origin`, so an export made at the old height (y 0) still loads in place (test `a_saved_hall_file_replaces_the_built_in_one` uses an old-origin file).
 - While the player stands in the hall box (only `/admin structure` takes them there), gold motes mark the carousel camera rest position and aqua motes the creation view's, as particle columns (`character_stage::camera_marks`).
 - Verified: tests, scripted run (hall renders and exports at y -405), marker motes seen faintly in a lavapipe shot, then enlarged. Not checked on a GPU.
+
+## Update: PC round 6 follow-ups (16 Dec)
+- Switch marks fell to 29-79 ms; ~200 ms stayed in the menu span: `open_world` built the world plan itself, before the switch marks. `worker::plan_for` now caches the last 4 plans (one build per seed, waiters share it) and `prefetch_plans` builds the 3 most recent worlds' plans on a background thread when a menu opens.
+- Export line is one short row (it wrapped under the input box); carousel marker is lime (gold hid in the trim), bigger motes.
+- Not mine: chat rows drawn over by a toast (level-up and item toasts share the chat area); passed to the coordinator.

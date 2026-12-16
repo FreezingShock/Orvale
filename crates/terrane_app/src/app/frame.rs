@@ -395,9 +395,9 @@ impl App {
                     match r {
                         Ok((size, path)) => self.chat.log.push_link(
                             terrane_core::chat::Kind::System,
-                            // Short, so the line is two rows at most and never wraps under the input box. The
-                            // full path is the link, and `/admin structure character_select folder` shows it too.
-                            format!("Exported the hall ({size}). Click here to show the file, then send it to me: …exports/character_select.orvale-structure.txt"),
+                            // One row, so it never wraps under the input box. The full path is the link, and
+                            // `/admin structure character_select folder` shows the file too.
+                            format!("Exported the hall ({size}). Click to show the file."),
                             path,
                             now,
                         ),

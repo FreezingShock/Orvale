@@ -304,12 +304,46 @@ pub(crate) const MAP_LOOK: terrane_core::map::Look = terrane_core::map::Look {
     cloud: [[0xF6, 0xF1, 0xF2], [0xE5, 0xE0, 0xEC], [0xCC, 0xC6, 0xDC]],
 };
 
-/// The world plan for `seed` with the game's spawn, as `start_world` builds it when it is given none.
+/// The world plan for `seed` with the game's spawn, as `start_world` builds it when it is given none. Built plans are
+/// kept (the last few seeds), and one being built is waited for, not built a second time: opening a world used to
+/// build its plan on the menu frame (about 200 ms), and `prefetch_plans` now builds them while the menu is up.
 pub(crate) fn plan_for(seed: u64) -> Arc<terrane_core::plan::WorldPlan> {
-    Arc::new(terrane_core::plan::WorldPlan::with_spawn(
-        seed,
-        &orvale_core::village::SPAWN,
-    ))
+    use std::sync::{Mutex, OnceLock};
+    type Cell = Arc<OnceLock<Arc<terrane_core::plan::WorldPlan>>>;
+    static PLANS: Mutex<Vec<(u64, Cell)>> = Mutex::new(Vec::new());
+    let cell = {
+        let mut plans = PLANS.lock().unwrap_or_else(|e| e.into_inner());
+        match plans.iter().position(|(s, _)| *s == seed) {
+            Some(i) => plans[i].1.clone(),
+            None => {
+                if plans.len() >= 4 {
+                    plans.remove(0);
+                }
+                let cell: Cell = Arc::default();
+                plans.push((seed, cell.clone()));
+                cell
+            }
+        }
+    };
+    cell.get_or_init(|| {
+        Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+            seed,
+            &orvale_core::village::SPAWN,
+        ))
+    })
+    .clone()
+}
+
+/// Builds the plans of these seeds one after another on a background thread, so opening one of them finds it ready.
+pub(crate) fn prefetch_plans(seeds: Vec<u64>) {
+    let _ = std::thread::Builder::new()
+        .name("plan-prefetch".into())
+        .spawn(move || {
+            crate::thread_priority::lower_if_enabled();
+            for s in seeds {
+                let _ = plan_for(s);
+            }
+        });
 }
 
 /// Start the world thread for `seed`, and the map thread it feeds. Returns the world's channels and handle, and the
