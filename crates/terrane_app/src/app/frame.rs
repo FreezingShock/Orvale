@@ -2762,7 +2762,7 @@ impl orvale_core::creatures::World for MobWorld<'_> {
             .map(|(_, g)| (g.index(), g.z_axis))
     }
     fn top(&mut self, x: i32, z: i32, from: i32) -> Option<i32> {
-        let highest = terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32 - 1;
+        let highest = terrane_core::BUILD_TOP_Y - 1;
         let from = from.min(highest) as f32;
         self.collision
             .ground_under([x as f32 + 0.5, from, z as f32 + 0.5])
@@ -2778,8 +2778,8 @@ impl orvale_core::creatures::World for MobWorld<'_> {
     }
     fn open_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
         // Chunks of open sky are never sent, so one that has not arrived counts as air here.
-        let top = terrane_core::WORLD_CHUNKS_Y * terrane_core::CS as i32;
-        (y.max(0)..top.min(y + 64)).all(|ry| !self.collision.solid_at(x, ry, z))
+        let top = terrane_core::BUILD_TOP_Y;
+        (y.max(terrane_core::BUILD_MIN_Y)..top.min(y + 64)).all(|ry| !self.collision.solid_at(x, ry, z))
     }
     fn dark(&mut self, x: i32, y: i32, z: i32) -> bool {
         // In the dark: three or more blocks under the generated surface (a cave), with a roof of at least three solid

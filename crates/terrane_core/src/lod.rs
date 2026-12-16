@@ -1,6 +1,6 @@
 //! Level of detail as nested rings around the camera. Level 0 is full detail; each level out
 //! doubles the cell size and the distance covered, for about the same number of chunks.
-use crate::{ChunkPos, CS, WORLD_CHUNKS_Y};
+use crate::{ChunkPos, BUILD_MIN_Y, BUILD_TOP_Y, CS};
 use std::collections::HashSet;
 /// The smallest ring radius, in chunks, that `keep` can crossfade correctly. Below it, a band can overlap
 /// the next one, so some fragments are drawn twice and others not at all. Checked by `keep_draws_each_fragment_once`:
@@ -97,8 +97,9 @@ fn rings(centers: &[[i32; 3]], radius: i32, levels: u8) -> Vec<ChunkPos> {
             (c[1] - ry, c[1] + ry + 1),
             (c[2] - radius, c[2] + radius + 1),
         ];
-        let top = (WORLD_CHUNKS_Y * CS as i32 - 1) / size;
-        for y in range[1].0.max(0)..=range[1].1.min(top) {
+        let top = (BUILD_TOP_Y - 1).div_euclid(size);
+        let floor = BUILD_MIN_Y.div_euclid(size);
+        for y in range[1].0.max(floor)..=range[1].1.min(top) {
             for z in range[2].0..=range[2].1 {
                 for x in range[0].0..=range[0].1 {
                     if let Some(f) = finer {
@@ -446,14 +447,14 @@ pub fn teleport_order(
 /// A face is open (walled) unless the chunk beyond it is drawn at the same level, because only
 /// level boundaries can show a crack. Two drawn chunks at the same level have identical data
 /// across their shared face, so their faces stay closed and no wall is built inside the terrain.
-/// The world floor (y below 0) is always solid, so the bottom face is never opened there.
+/// The bottom of the build range (y below -512) is always solid, so the bottom face is never opened there.
 pub fn open_faces(selected: &HashSet<ChunkPos>, pos: ChunkPos) -> [bool; 6] {
     let mut open = [true; 6];
     for (f, o) in open.iter_mut().enumerate() {
         let (axis, step) = (f / 2, if f % 2 == 0 { -1 } else { 1 });
         let mut n = [pos.x, pos.y, pos.z];
         n[axis] += step;
-        if axis == 1 && step < 0 && n[1] < 0 {
+        if axis == 1 && step < 0 && n[1] * (CS as i32 * pos.cell()) < crate::BUILD_MIN_Y {
             *o = false;
             continue;
         }
