@@ -58,6 +58,8 @@ pub(crate) struct Character {
     pub(super) slamming: bool,
     /// Which foot the next footprint is under: +1 right, -1 left.
     foot_side: f32,
+    /// Seconds to the next puff of the admin's camera markers (see `step`).
+    hall_mark: f32,
     /// The sword ability playing: which, its burst timeline, the facing it started with and whether its dash is on.
     ability: Option<Live>,
     /// Seconds left before each ability (by its place in `sword_ability::ABILITIES`) can be used again.
@@ -98,6 +100,7 @@ impl Character {
                 .collect(),
             armoured: Vec::new(),
             particles: Particles::default(),
+            hall_mark: 0.0,
             frame: Frame::default(),
             hand: Hand::new(),
             attack: Attack::new(),
@@ -826,6 +829,42 @@ impl App {
                 ch.foot_side,
             );
             ch.foot_side = -ch.foot_side;
+        }
+        // While the player stands inside the character hall's box (only `/admin structure` takes them there), the two
+        // places the select screen's camera rests glow: gold for the carousel, aqua for the creation view.
+        let cell = [
+            feet.x.floor() as i32,
+            feet.y.floor() as i32,
+            feet.z.floor() as i32,
+        ];
+        if orvale_core::character_hall::bounds().contains(cell) {
+            ch.hall_mark -= dt;
+            if ch.hall_mark <= 0.0 {
+                ch.hall_mark = 0.1;
+                for (i, (eye, _)) in orvale_core::character_stage::camera_marks()
+                    .iter()
+                    .enumerate()
+                {
+                    for drop in [0.0, 0.8, 1.6] {
+                        let burst = terrane_core::particles::Burst {
+                            count: 3,
+                            speed: [0.1, 0.3],
+                            push: [0.0, 0.5, 0.0],
+                            life: [0.5, 0.8],
+                            size: [0.35, 0.45],
+                            colors: if i == 0 {
+                                &[theme::GLOW]
+                            } else {
+                                &[[0x6A, 0xE0, 0xE0]]
+                            },
+                            glow: true,
+                            ..terrane_core::particles::BURST
+                        };
+                        let at = [eye[0], eye[1] - drop, eye[2]];
+                        burst.emit(&mut ch.particles, &Place::yaw(at, 0.0));
+                    }
+                }
+            }
         }
         ch.particles.step(dt);
         if b.stamina >= 1.0 {

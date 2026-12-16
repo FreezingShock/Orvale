@@ -100,6 +100,12 @@ fn create_camera() -> ([f32; 3], [f32; 3]) {
     )
 }
 
+/// Where the camera rests in the rotunda (the character carousel) and in the chamber (the creation view), and the point
+/// it looks at from each. The admin's markers (`/admin structure`) show the first of each pair.
+pub fn camera_marks() -> [([f32; 3], [f32; 3]); 2] {
+    [pick_camera(), create_camera()]
+}
+
 /// What the stage shows and how far its camera has travelled.
 #[derive(Clone, Debug)]
 pub struct Stage {

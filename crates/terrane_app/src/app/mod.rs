@@ -1466,7 +1466,13 @@ impl App {
     /// Adds the spawn village's painted banners (a world's own saved designs win). The plaza's centre and ground come
     /// from the seed's plan, the same one the world thread builds.
     fn add_village_banners(&mut self, seed: u64) {
-        let plan = crate::worker::plan_for(seed);
+        // The window already holds this seed's plan (`self.terrain`). Building it again cost about 250 ms on the menu
+        // frame that opens a world (PC, 16 Dec), and `load_player` calls this twice.
+        let plan = if self.seed == seed {
+            self.terrain.plan.clone()
+        } else {
+            crate::worker::plan_for(seed)
+        };
         let at = orvale_core::village::plaza_centre(&plan);
         let ground = plan.landmarks[0].ground as i32;
         for (cell, design) in

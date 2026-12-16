@@ -11,12 +11,13 @@ use std::sync::Arc;
 use terrane_core::block::BlockId;
 use terrane_core::zone::{LazyZone, Zone};
 
-/// The corner chunk of the zone and its size in chunks. The hall fills 4 x 3 x 4 of them (128 x 96 x 128 blocks); the
+/// The corner chunk of the zone and its size in chunks. The box starts at y -416, deep under the natural floor (-64), so
+/// the hall is out of sight from the world above. The hall fills 4 x 3 x 4 of them (128 x 96 x 128 blocks); the
 /// rest of the box is empty air, so no terrain of the world shows round the hall: it stands in the middle of nowhere.
-pub const MIN: [i32; 3] = [-781, 0, -781];
+pub const MIN: [i32; 3] = [-781, -13, -781];
 pub const DIMS: [i32; 3] = [9, 10, 9];
 /// The block at the zone's lowest corner.
-pub const ORIGIN: [i32; 3] = [MIN[0] * 32, 0, MIN[2] * 32];
+pub const ORIGIN: [i32; 3] = [MIN[0] * 32, MIN[1] * 32, MIN[2] * 32];
 /// The floor level (the top of the floor blocks is at this y).
 pub const FLOOR: i32 = 8;
 /// The rotunda's middle and inner radius, local.
@@ -754,7 +755,7 @@ mod tests {
     fn the_hall_builds_with_a_floor_and_open_air_above_it() {
         let z = default_zone();
         let (ox, oz) = (ORIGIN[0], ORIGIN[2]);
-        let solid = |x: i32, y: i32, zz: i32| z.get(ox + x, y, oz + zz) != 0;
+        let solid = |x: i32, y: i32, zz: i32| z.get(ox + x, ORIGIN[1] + y, oz + zz) != 0;
         // Standing room on the ring in the rotunda and on the plinth in the chamber.
         assert!(solid(ROTUNDA[0] + 5, FLOOR - 1, ROTUNDA[1] + 5));
         assert!(!solid(ROTUNDA[0] + 5, FLOOR, ROTUNDA[1] + 5));
@@ -812,10 +813,14 @@ mod tests {
         std::fs::write(&file, text).unwrap();
         let lz = lazy_zone(Some(&dir));
         assert_eq!(
-            lz.zone().get(ORIGIN[0], 5, ORIGIN[2] + 7),
+            lz.zone().get(ORIGIN[0], ORIGIN[1] + 5, ORIGIN[2] + 7),
             id("stone_brick")
         );
-        assert_eq!(lz.zone().get(ORIGIN[0] + 40, FLOOR - 1, ORIGIN[2] + 64), 0);
+        assert_eq!(
+            lz.zone()
+                .get(ORIGIN[0] + 40, ORIGIN[1] + FLOOR - 1, ORIGIN[2] + 64),
+            0
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

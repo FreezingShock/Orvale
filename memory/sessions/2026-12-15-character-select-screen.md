@@ -47,3 +47,15 @@
 - Made: `/admin structure character_select [visit|export|folder|reset]` (old `save` is now `export`, one file `<saves>/exports/character_select.orvale-structure.txt` with the blocks and `section signs|banners|containers` blocks, replacing the sibling files), `folder` shows it in Explorer/Finder, the export line in chat is aqua, underlined, and a click while the chat box is open reveals the file (`Line.link`, `Log::push_link`, `chat::show` returns the clicked link). Tests: round trip, sections merge into a world.
 - Not verified: the click itself and Explorer/Finder opening (needs a real window); on Windows the path is shown without the `\\?\` prefix.
 - Next: when Nate sends the file back, embed it as the built-in hall (not done: the loader reads only the saves folder).
+
+## Update: world-open stalls (16 Dec)
+- PC marks (hall open = world switch): `map reset` step 13-1400 ms was `map::start` reading the saved map tiles on the menu frame; `load_player` ~250 ms was `add_village_banners` building a second full WorldPlan (twice per load).
+- Made: map tiles load on the map thread (store starts empty, filled by the thread); `add_village_banners` reuses `self.terrain.plan` when the seed matches. Look-neutral.
+- Verified: build, map tests, scripted admin run still passes. Not measured: needs the PC marks again (`switch: map reset`, `switch: load_player`).
+## Update: export line kept short (16 Dec)
+- PC check of #1494: export, `folder` and the click work, but with the chat open the long wrapped path ran under the input box and could not be clicked. The line is now short (file name only, full path is the link).
+
+## Update: hall moved to y -416, camera markers (16 Dec)
+- #1496 widened the build range to -512..511. The hall's zone box now starts at chunk y -13 (blocks -416..-96, floor at -408), far under the natural floor. `structure::decode` and `read_extras` place a file at the zone's corner from its own `origin`, so an export made at the old height (y 0) still loads in place (test `a_saved_hall_file_replaces_the_built_in_one` uses an old-origin file).
+- While the player stands in the hall box (only `/admin structure` takes them there), gold motes mark the carousel camera rest position and aqua motes the creation view's, as particle columns (`character_stage::camera_marks`).
+- Verified: tests, scripted run (hall renders and exports at y -405), marker motes seen faintly in a lavapipe shot, then enlarged. Not checked on a GPU.
