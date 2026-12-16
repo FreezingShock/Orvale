@@ -42,6 +42,17 @@ fn h(a: Cell, b: Cell) -> u32 {
 /// The path from `from` to `to` (both standing cells), start excluded, or None when there is none within the budget.
 /// With `near` > 0, any cell within that many blocks of `to` (flat distance, same height band) ends the search.
 pub fn find(w: &mut impl Ground, from: Cell, to: Cell, near: i32) -> Option<Vec<Cell>> {
+    find_with(w, from, to, near, MAX_NODES)
+}
+
+/// `find` with its own cell budget.
+pub fn find_with(
+    w: &mut impl Ground,
+    from: Cell,
+    to: Cell,
+    near: i32,
+    budget: usize,
+) -> Option<Vec<Cell>> {
     if from == to {
         return Some(Vec::new());
     }
@@ -64,7 +75,7 @@ pub fn find(w: &mut impl Ground, from: Cell, to: Cell, near: i32) -> Option<Vec<
             return Some(unwind(&came, from, c));
         }
         seen += 1;
-        if seen > MAX_NODES {
+        if seen > budget {
             break;
         }
         let hc = h(c, to);
