@@ -68,8 +68,21 @@ pub const CS3: usize = CS * CS * CS;
 /// 48 is a multiple of 16, so every level of detail up to 16 blocks per cell has an exact water surface
 /// and the water does not step at a level boundary.
 pub const SEA: i32 = 47;
-/// Chunks never generate below y = 0 or above this many chunks at full detail.
+/// The natural top of the generated world: terrain, trees and landmarks stay below this many chunks at full detail
+/// (320 blocks). Players can still build higher, up to `BUILD_TOP_Y`.
 pub const WORLD_CHUNKS_Y: i32 = 10;
+/// The lowest block a chunk can hold. Chunks exist from `WORLD_MIN_CY` up to (not including) `WORLD_TOP_CY`
+/// at full detail, so the buildable range is y = -512 to 511 (Nathan, 16 Dec 2026). Below the range is solid for
+/// bodies and rays; above it is air.
+pub const BUILD_MIN_Y: i32 = -512;
+/// One past the highest block that can hold anything (the build ceiling).
+pub const BUILD_TOP_Y: i32 = 512;
+/// Lowest and one-past-highest chunk row at full detail (`BUILD_MIN_Y / CS` and `BUILD_TOP_Y / CS`).
+pub const WORLD_MIN_CY: i32 = -16;
+pub const WORLD_TOP_CY: i32 = 16;
+/// Natural terrain fills down to this block with ordinary stone and seabed; below it, generation gives air
+/// (empty chunks cost nothing). Oceans that dip under y = 0 are whole down to here.
+pub const NATURAL_FLOOR_Y: i32 = -64;
 
 /// Which chunk, at which level of detail. At `lod` L one cell is 2^L blocks wide,
 /// so the chunk covers 32 * 2^L blocks per edge. x, y, z count chunks of that size.

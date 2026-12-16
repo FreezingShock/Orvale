@@ -23,7 +23,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use terrane_core::lod::{self, Bounds};
-use terrane_core::{ChunkPos, CS, WORLD_CHUNKS_Y};
+use terrane_core::{ChunkPos, CS};
 
 /// One frame of the check, as at 60 fps.
 const FRAME: Duration = Duration::from_micros(16_667);
@@ -230,8 +230,10 @@ impl Screen {
     fn surface_chunks(l: u8, x: i32, h: i32, z: i32) -> Vec<ChunkPos> {
         let cell = 1i32 << l;
         let size = CS as i32 * cell;
-        let top = (WORLD_CHUNKS_Y * CS as i32 - 1) / size;
-        let lo = (h - 2 * cell).div_euclid(size).max(0);
+        let top = (terrane_core::BUILD_TOP_Y - 1).div_euclid(size);
+        let lo = (h - 2 * cell)
+            .div_euclid(size)
+            .max(terrane_core::BUILD_MIN_Y.div_euclid(size));
         let hi = (h + 2 * cell).div_euclid(size).min(top);
         (lo..=hi)
             .map(|y| ChunkPos::new(l, x.div_euclid(size), y, z.div_euclid(size)))

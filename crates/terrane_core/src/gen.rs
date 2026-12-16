@@ -206,7 +206,10 @@ impl Generator {
     }
     /// Whether `pos` lies wholly past the world border, so it is not generated and reads as air.
     pub fn outside(&self, pos: ChunkPos) -> bool {
-        self.limit.is_some_and(|l| !l.contains_chunk(pos))
+        let size = CS as i32 * pos.cell();
+        pos.y * size >= crate::BUILD_TOP_Y
+            || (pos.y + 1) * size <= crate::BUILD_MIN_Y
+            || self.limit.is_some_and(|l| !l.contains_chunk(pos))
             || (self.only_zones.load(std::sync::atomic::Ordering::Relaxed) && !self.in_zone(pos))
     }
     /// Show only the zones: the rest of the world reads as air until this is turned off again.
@@ -576,6 +579,11 @@ impl Generator {
                     && oy + span > l.ground as i32 - 2
             })
             .collect();
+        // Natural terrain stops at NATURAL_FLOOR_Y: a chunk wholly under it is empty, so it costs nothing to make,
+        // mesh or keep. A coarse chunk that straddles the floor stays whole stone, so the floor is a chunk edge.
+        if oy + span <= crate::NATURAL_FLOOR_Y && near.is_empty() {
+            return Chunk::uniform(B::Air as BlockId);
+        }
         if exits && near.is_empty() {
             // cheap exits: all sky, or all deep rock
             // A tree on higher ground just outside the footprint can lean its crown in, so sky is only sky when no
