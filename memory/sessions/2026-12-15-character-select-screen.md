@@ -100,3 +100,8 @@
 - Made: the creation view's "Starts with" line is now one horizontal row of real slots (`paint_slot`, up to 46 px, shrinking to fit): the gear in order, then the pouch with its counts. Hovering a slot shows that item's own tooltip (`show_tip` with the new character's profile). The panel takes clicks over it (`char_panel_absorb`, registered before the slots). `kit_stacks` in `orvale_game/src/characters.rs`.
 - Verified: release build, characters tests, headless capture kit_characters_new_2.png (Elder: six slots).
 - Not verified: the hover tooltip itself (a capture has no pointer), a real GPU. The kits still hold stone tools; Nate's example named a wooden sword plus the skill's tool and 16 bread and seeds, which is a data change not made.
+
+## Update: E types in the name field (16 Dec)
+- Made: `pack_key_press` (app/input.rs) hid the Pack and Hearthbook key presses from egui so their letter does not land in the creative search; with the character name field focused that swallowed E (the Hub bind). It now lets any press through to egui while a menu is open and a text field wants the keyboard (`egui_wants_keyboard_input`), so every letter types, whatever it is bound to. The Pack close-with-empty-search rule is untouched (menu_open is false there).
+- Verified: release build, key tests. Not verified: typing in the real window (no input script reaches the select).
+- Checked other binds: the rest of `on_key` already ignores play binds while a menu is open; only the unguarded ones are F-keys.
