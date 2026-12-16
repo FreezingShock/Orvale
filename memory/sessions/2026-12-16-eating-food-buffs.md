@@ -37,3 +37,6 @@
 - Crumbs were invisible because `actor.rs particles` drops particles within 0.7 blocks of the eye and fades them out to 2.2. New `Particle::view` flag (terrane_core) skips both; crumbs use it and are sized for ~0.6 blocks from the eye (0.03-0.06).
 - Pose: the food now HOLDS low through each chew (phase 0.5-0.78), so a 0.2 s sample finds it down; the old shove peak lasted ~0.06 s. Lower travel is limited by the HUD: the hotbar and vitals plate cover the bottom ~130 px, and pushing further moves the item off-screen.
 - Verified: pinned capture shows the food at y 520-620 in the hold. Not seen: crumbs in flight, real GPU.
+
+## Added: crumb size (fourth PC check)
+- Near-eye crumbs read as block-sized cubes (60-100 px) once drawn. Sizes cut about 5x to 0.006-0.012 blocks (about 6-26 px depending on distance); count unchanged. Not seen on a real GPU.
