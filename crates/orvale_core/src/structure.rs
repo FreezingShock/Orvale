@@ -40,6 +40,7 @@ pub fn encode(
     name: &str,
     min: [i32; 3],
     dims: [i32; 3],
+    anchor: [i32; 3],
     chunk_at: &mut dyn FnMut([i32; 3]) -> Chunk,
 ) -> String {
     let c = CS as i32;
@@ -97,6 +98,12 @@ pub fn encode(
         "origin {} {} {}\n",
         origin[0], origin[1], origin[2]
     ));
+    // Where the structure's own corner stood when this was written. A file loads by moving this point to where the
+    // structure stands now, so it survives the structure being moved (the hall moved twice on 16 Dec).
+    out.push_str(&format!(
+        "anchor {} {} {}\n",
+        anchor[0], anchor[1], anchor[2]
+    ));
     out.push_str(&format!("size {} {} {}\n", size[0], size[1], size[2]));
     for (i, b) in palette.iter().enumerate().skip(1) {
         let n = REGISTRY.get(*b).map_or("air", |d| d.name);
@@ -124,7 +131,12 @@ fn nums<const N: usize>(rest: &str) -> Result<[i32; N], String> {
 }
 
 /// Read the file text into a zone covering `min` and `dims` (chunks). Blocks outside that box are dropped.
-pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, String> {
+pub fn decode(
+    text: &str,
+    min: [i32; 3],
+    dims: [i32; 3],
+    anchor: [i32; 3],
+) -> Result<Loaded, String> {
     let mut lines = text.lines();
     if lines.next().map(str::trim) != Some("orvale-structure 1") {
         return Err("not an orvale-structure 1 file".into());
@@ -133,9 +145,10 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
     let mut palette: Vec<Option<BlockId>> = vec![Some(0)];
     let mut unknown = Vec::new();
     let mut zone = Zone::new(min, dims);
-    // The file's blocks are counted from its own origin and are put at the zone's corner, so a file exported when the
-    // structure stood somewhere else (the hall moved from y 0 to y -416) still loads in place.
-    let corner = Bounds::of_chunks(min, dims).origin;
+    // The file's blocks are counted from its own origin and move by how far the structure's anchor has moved since the
+    // file was written, so a file exported when the structure stood somewhere else still loads in place. A file
+    // without an anchor line (the first ones) was written with the anchor at its origin.
+    let mut file_anchor: Option<[i32; 3]> = None;
     let mut blocks = 0;
     let mut n = 0;
     while let Some(line) = lines.next() {
@@ -150,6 +163,7 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
             "name" => {}
             "origin" => origin = Some(nums::<3>(rest).map_err(|e| format!("line {at}: {e}"))?),
             "size" => size = Some(nums::<3>(rest).map_err(|e| format!("line {at}: {e}"))?),
+            "anchor" => file_anchor = Some(nums::<3>(rest).map_err(|e| format!("line {at}: {e}"))?),
             "p" => {
                 let (i, name) = rest
                     .split_once(' ')
@@ -165,7 +179,7 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
                 palette[i] = id;
             }
             "row" => {
-                let (Some(_), Some(s)) = (origin, size) else {
+                let (Some(o), Some(s)) = (origin, size) else {
                     return Err(format!("line {at}: row before origin and size"));
                 };
                 let mut it = rest.split_whitespace();
@@ -192,8 +206,14 @@ pub fn decode(text: &str, min: [i32; 3], dims: [i32; 3]) -> Result<Loaded, Strin
                         return Err(format!("line {at}: palette index {p} is not defined"));
                     }
                     if let Some(id) = id.filter(|&b| b != 0) {
+                        let fa = file_anchor.unwrap_or(o);
+                        let at = [
+                            o[0] + anchor[0] - fa[0],
+                            o[1] + anchor[1] - fa[1],
+                            o[2] + anchor[2] - fa[2],
+                        ];
                         for k in 0..count {
-                            zone.set(corner[0] + x + k, corner[1] + y, corner[2] + z, id);
+                            zone.set(at[0] + x + k, at[1] + y, at[2] + z, id);
                         }
                         blocks += count as usize;
                     }
@@ -298,17 +318,20 @@ pub fn encode_extras(
 }
 
 /// Reads the sections of a structure file. A section that cannot be read is named in the error list and left empty.
-pub fn read_extras(text: &str, corner: [i32; 3]) -> (Extras, Vec<String>) {
+pub fn read_extras(text: &str, anchor: [i32; 3]) -> (Extras, Vec<String>) {
     let mut out = Extras::default();
     let mut bad = Vec::new();
     // Cells in the sections are world cells as of the export; they move with the blocks (see `decode`).
-    let shift = text
-        .lines()
-        .find_map(|l| l.strip_prefix("origin "))
-        .and_then(|r| nums::<3>(r).ok())
-        .map_or([0; 3], |o| {
-            [corner[0] - o[0], corner[1] - o[1], corner[2] - o[2]]
-        });
+    let find = |key: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(key))
+            .and_then(|r| nums::<3>(r).ok())
+    };
+    let origin = find("origin ");
+    let from = find("anchor ").or(origin);
+    let shift = from.map_or([0; 3], |f| {
+        [anchor[0] - f[0], anchor[1] - f[1], anchor[2] - f[2]]
+    });
     let mv = |p: [i32; 3]| [p[0] + shift[0], p[1] + shift[1], p[2] + shift[2]];
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
@@ -355,6 +378,7 @@ pub fn merge_extras(
     root: &Path,
     name: &str,
     b: Bounds,
+    anchor: [i32; 3],
     signs: &mut signs_text::SignTexts,
     banners: &mut banner_designs::Designs,
     containers: &mut containers::Containers,
@@ -362,7 +386,7 @@ pub fn merge_extras(
     let Ok(text) = std::fs::read_to_string(path(root, name)) else {
         return;
     };
-    let (found, bad) = read_extras(&text, b.origin);
+    let (found, bad) = read_extras(&text, anchor);
     for e in &bad {
         eprintln!("structure {name}: {e}");
     }
@@ -399,10 +423,10 @@ mod tests {
             z.set(x, 3, -315, stone);
         }
         z.set(-290, 31, -290, stone);
-        let text = encode("t", min, dims, &mut |c| {
+        let text = encode("t", min, dims, [0; 3], &mut |c| {
             z.chunk(chunk_pos(c)).unwrap_or_else(|| Chunk::uniform(0))
         });
-        let back = decode(&text, min, dims).unwrap();
+        let back = decode(&text, min, dims, [0; 3]).unwrap();
         assert_eq!(back.blocks, 21);
         assert!(back.unknown.is_empty());
         for x in -320..-300 {
@@ -432,7 +456,7 @@ mod tests {
             "orvale-structure 1\norigin {} {} {}\nsize 32 32 32\n{extra}",
             b.origin[0], b.origin[1], b.origin[2]
         );
-        assert!(decode(&file, [0; 3], [1; 3]).is_ok());
+        assert!(decode(&file, [0; 3], [1; 3], [0; 3]).is_ok());
         std::fs::write(path(&dir, "t"), file).unwrap();
         // A world with its own sign in the box and one outside: the box takes the structure's.
         let mut world = signs_text::SignTexts::new();
@@ -441,7 +465,15 @@ mod tests {
         world.insert([-315, 5, -315], other.clone());
         world.insert([-300, 5, -300], other);
         world.insert([100, 5, 100], text);
-        merge_extras(&dir, "t", b, &mut world, &mut banners, &mut chests);
+        merge_extras(
+            &dir,
+            "t",
+            b,
+            b.origin,
+            &mut world,
+            &mut banners,
+            &mut chests,
+        );
         assert_eq!(world[&[-315, 5, -315]].lines[0], "Forge");
         assert!(!world.contains_key(&[-300, 5, -300]));
         assert!(world.contains_key(&[100, 5, 100]));
@@ -450,8 +482,8 @@ mod tests {
 
     #[test]
     fn bad_files_are_refused_not_half_loaded() {
-        assert!(decode("hello", [0; 3], [1; 3]).is_err());
+        assert!(decode("hello", [0; 3], [1; 3], [0; 3]).is_err());
         let ok = "orvale-structure 1\norigin 0 0 0\nsize 32 32 32\nrow 0 0 0*31\n";
-        assert!(decode(ok, [0; 3], [1; 3]).is_err());
+        assert!(decode(ok, [0; 3], [1; 3], [0; 3]).is_err());
     }
 }
