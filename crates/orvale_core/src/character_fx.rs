@@ -132,14 +132,15 @@ pub fn crumbs(pool: &mut Pool, at: V3, palette: &[[u8; 3]], n: usize) {
         let k = 0.5 + 0.5 * ((i * 5 % 4) as f32 / 3.0);
         pool.add(
             Particle::new(
-                [at[0] + d[0] * 0.05, at[1], at[2] + d[2] * 0.05],
-                [d[0] * 1.5 * k, 1.1 + 0.8 * k, d[2] * 1.5 * k],
+                [at[0] + d[0] * 0.07, at[1], at[2] + d[2] * 0.07],
+                [d[0] * 0.9 * k, 0.5 + 0.5 * k, d[2] * 0.9 * k],
                 1.1 + 0.4 * k,
-                [0.14, 0.18, 0.24][i % 3],
+                [0.03, 0.042, 0.06][i % 3],
                 tone,
             )
-            .gravity(9.0)
-            .drag(1.5)
+            .gravity(3.5)
+            .drag(1.2)
+            .view()
             .curve(terrane_core::particles::Curve::Hold),
         );
     }
