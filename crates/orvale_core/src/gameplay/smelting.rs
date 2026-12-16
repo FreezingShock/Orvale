@@ -203,6 +203,14 @@ pub fn smelt_for(input: &str) -> Option<&'static Smelt> {
     SMELTS.iter().find(|s| s.input == input)
 }
 
+/// Whether a smoker takes this item: it has a smelt whose product is food (cooked meat or fish, or flour).
+pub fn is_food(input: &str) -> bool {
+    smelt_for(input).is_some_and(|s| {
+        let o = s.output.strip_prefix("orvale:").unwrap_or(s.output);
+        o.starts_with("cooked_") || o.ends_with("_flour")
+    })
+}
+
 /// The fuel for a key, if it burns.
 pub fn fuel_for(key: &str) -> Option<&'static Fuel> {
     FUELS.iter().find(|f| f.key == key)

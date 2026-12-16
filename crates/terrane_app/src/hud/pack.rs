@@ -256,7 +256,7 @@ fn menu_height(hud: &Hud) -> f32 {
     if let Some(c) = hud.container_at.and_then(|at| hud.containers.get(&at)) {
         return match c.kind {
             Kind::Chest | Kind::Barrel => 240.0,
-            Kind::Furnace => 198.0,
+            Kind::Furnace | Kind::Smoker => 198.0,
         };
     }
     match hud.station {
@@ -499,6 +499,11 @@ fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str)
                 "Barrel",
                 super::icons::bag,
                 "&7Keep your &ematerials &7in the barrel. Gear stays in the bag.",
+            ),
+            Kind::Smoker => (
+                "Smoker",
+                super::icons::flame,
+                "&7Cook &emeat&7 and mill &eflour&7 fast, burning &efuel&7.",
             ),
             Kind::Furnace => (
                 "Furnace",
