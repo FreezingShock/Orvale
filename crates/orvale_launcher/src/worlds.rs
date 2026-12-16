@@ -277,57 +277,90 @@ fn read_cards(dir: &Path) -> Vec<Character> {
         let Ok(text) = std::fs::read_to_string(e.path().join("character.txt")) else {
             continue;
         };
-        if !text.starts_with("orvale-character") {
-            continue;
-        }
-        let (mut name, mut race, mut played) = (String::new(), None, 0u64);
-        let mut peek = Peek {
-            skills: [1; 7],
-            ..Peek::default()
-        };
-        for line in text.lines().skip(1) {
-            let (key, value) = line.split_once(' ').unwrap_or((line, ""));
-            match key {
-                "name" => name = value.trim().to_owned(),
-                "race" => {
-                    race = RACES
-                        .iter()
-                        .find(|r| r.0.eq_ignore_ascii_case(value.trim()))
-                }
-                "level" => peek.hearth = value.trim().parse().unwrap_or(0),
-                "xp" => {
-                    let mut n = value
-                        .split_whitespace()
-                        .map(|v| v.parse::<f32>().unwrap_or(0.0));
-                    let (into, need) = (n.next().unwrap_or(0.0), n.next().unwrap_or(1.0));
-                    peek.fill = (into / need.max(1.0)).clamp(0.0, 1.0);
-                }
-                "skills" => {
-                    for pair in value.split_whitespace() {
-                        let Some((k, v)) = pair.split_once('=') else {
-                            continue;
-                        };
-                        if let Some(i) = SKILLS.iter().position(|s| s.0.eq_ignore_ascii_case(k)) {
-                            peek.skills[i] = v.parse().unwrap_or(1);
-                        }
-                    }
-                }
-                "played" => played = value.trim().parse().unwrap_or(0),
-                _ => {}
-            }
-        }
-        if let (false, Some(r)) = (name.is_empty(), race) {
-            cards.push((
-                played,
-                Character {
-                    name,
-                    race: r.0,
-                    skill: r.1,
-                    peek,
-                },
-            ));
+        if let Some(card) = parse_card(&text) {
+            cards.push(card);
         }
     }
     cards.sort_by(|a, b| b.0.cmp(&a.0));
     cards.into_iter().map(|c| c.1).collect()
+}
+
+/// One card's text: the played time and the character, or None if it is not a card or lacks a name or race.
+fn parse_card(text: &str) -> Option<(u64, Character)> {
+    if !text.starts_with("orvale-character") {
+        return None;
+    }
+    let (mut name, mut race, mut played) = (String::new(), None, 0u64);
+    let mut peek = Peek {
+        skills: [1; 7],
+        ..Peek::default()
+    };
+    for line in text.lines().skip(1) {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        match key {
+            "name" => name = value.trim().to_owned(),
+            "race" => {
+                race = RACES
+                    .iter()
+                    .find(|r| r.0.eq_ignore_ascii_case(value.trim()))
+            }
+            "level" => peek.hearth = value.trim().parse().unwrap_or(0),
+            "xp" => {
+                let mut n = value
+                    .split_whitespace()
+                    .map(|v| v.parse::<f32>().unwrap_or(0.0));
+                let (into, need) = (n.next().unwrap_or(0.0), n.next().unwrap_or(1.0));
+                peek.fill = (into / need.max(1.0)).clamp(0.0, 1.0);
+            }
+            "skills" => {
+                for pair in value.split_whitespace() {
+                    let Some((k, v)) = pair.split_once('=') else {
+                        continue;
+                    };
+                    if let Some(i) = SKILLS.iter().position(|s| s.0.eq_ignore_ascii_case(k)) {
+                        peek.skills[i] = v.parse().unwrap_or(1);
+                    }
+                }
+            }
+            "played" => played = value.trim().parse().unwrap_or(0),
+            _ => {}
+        }
+    }
+    match (name.is_empty(), race) {
+        (false, Some(r)) => Some((
+            played,
+            Character {
+                name,
+                race: r.0,
+                skill: r.1,
+                peek,
+            },
+        )),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A card as `orvale_core::save::characters::Meta::encode` writes it (copied from its doc comment).
+    const CARD: &str = "orvale-character 1\nid 3\nname Brann\nrace delver\nlevel 14\nxp 600 1200\nskills mining=12 foraging=3 combat=1 farming=1 fishing=1 enchanting=1 carpentry=1\ncreated 1765843200\nplayed 1765850000\n";
+
+    #[test]
+    fn reads_the_core_card() {
+        let (played, c) = parse_card(CARD).unwrap();
+        assert_eq!(played, 1765850000);
+        assert_eq!((c.name.as_str(), c.race, c.skill), ("Brann", "Delver", 1));
+        assert_eq!(c.peek.hearth, 14);
+        assert!((c.peek.fill - 0.5).abs() < 1e-6);
+        // Skills land in the launcher's order: combat, mining, foraging, farming, fishing, enchanting, carpentry.
+        assert_eq!(c.peek.skills, [1, 12, 3, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn refuses_other_text() {
+        assert!(parse_card("hello").is_none());
+        assert!(parse_card("orvale-character 1\nid 1\nrace delver\n").is_none());
+    }
 }
