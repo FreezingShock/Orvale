@@ -2697,7 +2697,7 @@ const HEAD_H: f32 = 68.0;
 /// milestone opens by default; the rest start folded so the log is short to scan.
 fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, open: bool) {
     let accent = color(group.theme.accent);
-    let id = ui.make_persistent_id(("milestone", group.minor));
+    let id = ui.make_persistent_id(("milestone", group.milestone.clone()));
     ui::plate_card(ui, 12.0, group.theme.accent, |ui| {
         let mut state =
             egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
