@@ -32,13 +32,14 @@ pub const CHAIN: [(&str, Attach, &str); 6] = [
     ("chain_wall_n", Attach::Wall(Dir::North), "model_chain_wall_n"),
 ];
 
-/// The upright chain, drawn the way a real chain hangs: open rectangular links, seven rows tall and six across (a
-/// bar one voxel thick and two deep, so the chain is centred on the cell like the lantern), each turned a quarter turn
-/// from the last. A link's bottom bar passes through the hole of the next link and never touches it: the hole is
-/// four wide and five tall and the bar two deep and one tall, with a voxel to spare on every side.
+/// The upright chain, drawn the way a real chain hangs: open rectangular links, seven rows tall and four across
+/// (cells 6 to 9, centred on the cell like the lantern), bars one voxel thick, each turned a quarter turn from the
+/// last. A link's bottom bar passes through the hole of the next link: the hole is two wide and five tall, the bar one
+/// thick, so it has a clear row above and below and touches a side only along one voxel (two wide leaves no room
+/// to spare).
 ///
-/// Links start every four rows and alternate: A (a ring in the plane z = 7..8) at rows 0 and 8, B (a ring in the
-/// plane x = 7..8) at rows 4 and 12. The pattern repeats every 16 rows and wraps, so a stack of chains is seamless
+/// Links start every four rows and alternate: A (a ring in the plane z = 7) at rows 0 and 8, B (a ring in the
+/// plane x = 8) at rows 4 and 12. The pattern repeats every 16 rows and wraps, so a stack of chains is seamless
 /// and the lowest link of a hanging chain starts on the cell's bottom edge, where the lantern's handle is. `phase`
 /// slides it by whole links, so the standing chain differs from the hanging one.
 fn upright(phase: i32) -> Canvas {
@@ -49,17 +50,17 @@ fn upright(phase: i32) -> Canvas {
             let bar = k == 0 || k == 6;
             if a_link {
                 if bar {
-                    c.fill((5, 10), (y, y), (7, 8), IRON);
+                    c.fill((6, 9), (y, y), (7, 7), IRON);
                 } else {
-                    for x in [5, 10] {
-                        c.fill((x, x), (y, y), (7, 8), IRON);
+                    for x in [6, 9] {
+                        c.fill((x, x), (y, y), (7, 7), IRON);
                     }
                 }
             } else if bar {
-                c.fill((7, 8), (y, y), (5, 10), IRON);
+                c.fill((8, 8), (y, y), (6, 9), IRON);
             } else {
-                for z in [5, 10] {
-                    c.fill((7, 8), (y, y), (z, z), IRON);
+                for z in [6, 9] {
+                    c.fill((8, 8), (y, y), (z, z), IRON);
                 }
             }
         }
@@ -74,9 +75,9 @@ fn lying(along_x: bool, phase: i32) -> Canvas {
     for v in up {
         let (x, y, z) = (v.x as i32, v.y as i32, v.z as i32);
         let (nx, ny, nz) = if along_x {
-            (y, x - 5, z)
+            (y, x - 6, z)
         } else {
-            (x, z - 5, y)
+            (x, z - 6, y)
         };
         c.set(nx, ny, nz, v.rgb);
     }
@@ -142,7 +143,7 @@ mod tests {
         // A lying chain runs the cell's length and sits on the bottom of the cell.
         let b = crate::models::bounds_of_sprite("model_chain_wall_e");
         assert_eq!((b[0], b[3], b[1]), (0.0, 1.0, 0.0));
-        assert!(b[4] <= 0.4);
+        assert!(b[4] <= 0.3);
     }
 
     #[test]
@@ -152,7 +153,7 @@ mod tests {
         // that are a row apart).
         let at = |x: u8, y: u8, z: u8| v.iter().any(|p| (p.x, p.y, p.z) == (x, y, z));
         // A's bar at row 6 passes through B's hole: B's sides stand at z = 5 and 10, the bar spans z 7..8.
-        assert!(at(7, 6, 7) && !at(7, 6, 6) && !at(7, 6, 9));
+        assert!(at(6, 6, 7) && at(9, 6, 7) && at(8, 4, 6) && at(8, 4, 9));
         assert!(v.iter().any(|p| p.z < 7) && v.iter().any(|p| p.x < 7));
     }
 
