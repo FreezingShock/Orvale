@@ -68,6 +68,8 @@ pub struct Select {
     fixed: Option<([f32; 3], [f32; 3])>,
     /// Back was pressed on the carousel: the caller closes the screen.
     pub back: bool,
+    /// The figures of the carousel for the nameplates: card slot, feet, size and how far greyed.
+    plates: Vec<(usize, [f32; 3], f32, f32)>,
 }
 
 fn skill_key(skill: orvale_core::hub::skills::HubSkill) -> String {
@@ -113,6 +115,7 @@ impl Select {
             fixed: None,
             root: None,
             active: None,
+            plates: Vec::new(),
         };
         s.rebuild();
         s
@@ -171,6 +174,12 @@ impl Select {
                 holds: Some(character_pose::held_key(f.kind).to_string()),
             })
             .collect();
+        self.plates = v
+            .figs
+            .iter()
+            .filter(|f| f.at[0] < orvale_core::character_hall::world([80.0, 0.0, 0.0])[0])
+            .map(|f| (f.slot, f.at, f.size, f.grey))
+            .collect();
         let (eye, look) = self.fixed.unwrap_or((v.eye, v.look));
         self.scene = Scene {
             eye,
@@ -186,7 +195,7 @@ impl Select {
     }
 
     /// The egui over the scene. Returns the acts it asks for (`Resume` when the player goes in).
-    pub fn ui(&mut self, ctx: &Context, profile: &mut Profile) -> Vec<Act> {
+    pub fn ui(&mut self, ctx: &Context, profile: &mut Profile, fov_deg: f32) -> Vec<Act> {
         // Solid stone plates, never glass: over the lit floor a glass button washes out and reads as disabled.
         terrane_app::menu::liquid::begin(ctx, false);
         let mut acts = Vec::new();
@@ -307,8 +316,19 @@ impl Select {
                     Stroke::new(2.0, look::color(accent).gamma_multiply(0.7 * fade)),
                 );
 
+                // Clicking the left or right side of the screen turns the carousel. The zones are registered first, so
+                // the panel, the arrows and the buttons (registered after) take their own clicks.
+                if settled && !busy && self.play_at.is_none() {
+                    self.side_zones(ui, screen, creating);
+                }
                 if settled && self.play_at.is_none() {
-                    self.stats_panel(ui, screen, accent);
+                    let panel = self.stats_panel(ui, screen, accent);
+                    if let Some(r) = panel {
+                        ui.interact(r, egui::Id::new("char_panel_absorb"), Sense::click());
+                    }
+                    if !creating && !self.stage.travelling() {
+                        self.nameplates(ui, screen, fov_deg, fade, panel);
+                    }
                 }
                 if settled && !self.stage.travelling() && self.play_at.is_none() {
                     self.arrows(ui, screen, creating);
@@ -337,13 +357,13 @@ impl Select {
     }
 
     /// The panel with the figure in front: name, race, level and the buffs.
-    fn stats_panel(&self, ui: &mut egui::Ui, screen: Rect, accent: [u8; 3]) {
+    fn stats_panel(&self, ui: &mut egui::Ui, screen: Rect, accent: [u8; 3]) -> Option<Rect> {
         let p = ui.painter();
         let (race, name, level) = if self.creating() {
             (self.race_in_front(), String::new(), 1)
         } else {
             let Some(card) = self.cards.get(self.stage.card()) else {
-                return;
+                return None;
             };
             (race::of(card.kind), card.name.clone(), card.level)
         };
@@ -479,6 +499,212 @@ impl Select {
         if self.creating() {
             y += perk_h + 14.0;
             p.galley(Pos2::new(x, y), kit, Color32::WHITE);
+        }
+        Some(r)
+    }
+
+    /// The two side zones: a click on the left 28% of the screen turns to the previous character, on the right 28%
+    /// to the next. A soft edge glow shows the zone under the pointer.
+    fn side_zones(&mut self, ui: &mut egui::Ui, screen: Rect, creating: bool) {
+        let count = if creating {
+            Kind::ALL.len()
+        } else {
+            self.cards.len()
+        };
+        if count < 2 {
+            return;
+        }
+        let w = screen.width() * 0.28;
+        for dir in [-1isize, 1] {
+            let r = if dir < 0 {
+                Rect::from_min_size(screen.min, Vec2::new(w, screen.height()))
+            } else {
+                Rect::from_min_size(
+                    Pos2::new(screen.max.x - w, screen.min.y),
+                    Vec2::new(w, screen.height()),
+                )
+            };
+            let resp = ui.interact(r, egui::Id::new(("char_side", dir)), Sense::click());
+            let hot = ui.ctx().animate_bool_with_time(
+                egui::Id::new(("char_side_hot", dir)),
+                resp.hovered(),
+                0.15,
+            );
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if hot > 0.0 {
+                // A strip of fading light along the screen's edge.
+                let n = 12;
+                for i in 0..n {
+                    let k = i as f32 / n as f32;
+                    let a = (1.0 - k) * (1.0 - k) * 46.0 * hot;
+                    let sw = w * 0.35 / n as f32;
+                    let x = if dir < 0 {
+                        r.min.x + sw * i as f32
+                    } else {
+                        r.max.x - sw * (i + 1) as f32
+                    };
+                    ui.painter().rect_filled(
+                        Rect::from_min_size(Pos2::new(x, r.min.y), Vec2::new(sw + 1.0, r.height())),
+                        0.0,
+                        Color32::from_rgba_unmultiplied(255, 236, 196, a as u8),
+                    );
+                }
+            }
+            if resp.clicked() {
+                if creating {
+                    self.stage.step_race(dir);
+                } else {
+                    self.stage.step_card(dir);
+                }
+            }
+        }
+    }
+
+    /// A plate over the chosen character and over its neighbours (smaller and dimmer): the name, then the race's skill
+    /// glyph with the race and level. Placed by projecting the figure's head through the scene's camera.
+    fn nameplates(
+        &self,
+        ui: &mut egui::Ui,
+        screen: Rect,
+        fov_deg: f32,
+        fade: f32,
+        avoid: Option<Rect>,
+    ) {
+        type V = [f32; 3];
+        let sub = |a: V, b: V| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: V, b: V| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        let unit = |a: V| {
+            let l = dot(a, a).sqrt();
+            if l > 1e-6 {
+                [a[0] / l, a[1] / l, a[2] / l]
+            } else {
+                a
+            }
+        };
+        let eye = self.scene.eye;
+        let to_look = sub(self.scene.look, eye);
+        if dot(to_look, to_look) < 1e-6 {
+            return;
+        }
+        let fwd = unit(to_look);
+        let right = unit(cross(fwd, [0.0, 1.0, 0.0]));
+        let up = cross(right, fwd);
+        let tan_y = (fov_deg.to_radians() / 2.0).tan();
+        let aspect = screen.width() / screen.height().max(1.0);
+        let p = ui.painter();
+        // The back figures first, so a near plate lies over a far one.
+        let mut order: Vec<&(usize, [f32; 3], f32, f32)> = self.plates.iter().collect();
+        order.sort_by(|a, b| {
+            let d = |f: &(usize, [f32; 3], f32, f32)| {
+                let v = sub(f.1, eye);
+                dot(v, v)
+            };
+            d(b).total_cmp(&d(a))
+        });
+        for &&(slot, at, size, grey) in &order {
+            // The chosen one and the ones beside it: the ring's own sizes are 1.0, 0.87, 0.74.
+            if size < 0.8 {
+                continue;
+            }
+            let Some(card) = self.cards.get(slot) else {
+                continue;
+            };
+            let head = [at[0], at[1] + 1.95 * size + 0.35, at[2]];
+            let v = sub(head, eye);
+            let z = dot(v, fwd);
+            if z < 0.5 {
+                continue;
+            }
+            let sx =
+                screen.center().x + dot(v, right) / (z * tan_y * aspect) * screen.width() / 2.0;
+            let sy = screen.center().y - dot(v, up) / (z * tan_y) * screen.height() / 2.0;
+            // The chosen plate is full size, the neighbours' smaller and dimmer.
+            let chosen = size > 0.95;
+            let k = if chosen { 1.0 } else { 0.86 };
+            let a = fade * (1.0 - 0.45 * grey);
+            let race = race::of(card.kind);
+            let accent = race.colour();
+            let name_font = look::display_font(21.0 * k);
+            let sub_font = look::body_font(13.5 * k);
+            let name = p.layout_no_wrap(
+                card.name.clone(),
+                name_font,
+                look::color([244, 234, 208]).gamma_multiply(a),
+            );
+            let line = format!("{} \u{b7} Lv {}", race.name, card.level);
+            let sub = p.layout_no_wrap(line, sub_font, look::color(accent).gamma_multiply(a));
+            let glyph_w = 22.0 * k;
+            let w = name.size().x.max(sub.size().x + glyph_w) + 26.0 * k;
+            let h = name.size().y + sub.size().y + 16.0 * k;
+            let mut r = Rect::from_center_size(Pos2::new(sx, sy - h / 2.0 - 6.0), Vec2::new(w, h));
+            // A plate that would lie under the stats panel slides left of it; its pointer still finds the head.
+            if let Some(av) = avoid {
+                if r.expand(6.0).intersects(av) {
+                    r = r.translate(Vec2::new(av.min.x - 10.0 - r.max.x, 0.0));
+                }
+            }
+            let round = CornerRadius::same((8.0 * k) as u8);
+            p.rect_filled(
+                r.translate(Vec2::new(0.0, 3.0)),
+                round,
+                Color32::from_black_alpha((80.0 * a) as u8),
+            );
+            p.rect_filled(
+                r,
+                round,
+                Color32::from_rgba_unmultiplied(22, 18, 34, (218.0 * a) as u8),
+            );
+            p.rect_stroke(
+                r,
+                round,
+                Stroke::new(
+                    if chosen { 1.5 } else { 1.0 },
+                    look::color(accent).gamma_multiply(if chosen { 0.9 * a } else { 0.55 * a }),
+                ),
+                egui::StrokeKind::Inside,
+            );
+            let top = r.min.y + 6.0 * k;
+            p.galley(
+                Pos2::new(r.center().x - name.size().x / 2.0, top),
+                name.clone(),
+                Color32::WHITE,
+            );
+            let row_w = glyph_w + sub.size().x;
+            let row_x = r.center().x - row_w / 2.0;
+            let row_y = top + name.size().y + 2.0 * k;
+            if let Some(g) = orvale_core::glyphs::skill_glyph(&skill_key(race.skill)) {
+                terrane_app::menu::sprite::draw_mono_centred(
+                    p,
+                    g,
+                    accent,
+                    Pos2::new(row_x + glyph_w / 2.0 - 3.0 * k, row_y + sub.size().y / 2.0),
+                    1.3 * k,
+                );
+            }
+            p.galley(Pos2::new(row_x + glyph_w, row_y), sub, Color32::WHITE);
+            // A small pointer down to the head.
+            let tip = Pos2::new(
+                sx.clamp(r.min.x + 10.0 * k, r.max.x - 10.0 * k),
+                r.max.y + 5.0 * k,
+            );
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    Pos2::new(tip.x - 5.0 * k, r.max.y - 0.5),
+                    Pos2::new(tip.x + 5.0 * k, r.max.y - 0.5),
+                    tip,
+                ],
+                Color32::from_rgba_unmultiplied(22, 18, 34, (218.0 * a) as u8),
+                Stroke::NONE,
+            ));
         }
     }
 

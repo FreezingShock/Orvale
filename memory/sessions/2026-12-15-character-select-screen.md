@@ -86,3 +86,7 @@
 - Verified: structure and hall tests (the repo file decodes with no unknown names), boundary guard, release build, headless capture of the pick view renders it.
 - Not verified: the syntax file in Sublime Text itself; a real GPU look. The built-in hall's sections are not read when the saves folder has no file (only the blocks are built in).
 - Next: embed the file's extras if a later export has signs, banners or chests.
+## Update: nameplates and side clicks (16 Dec)
+- Made: nameplates over the chosen character and its two neighbours (name; the race's skill glyph, race and level; neighbours smaller and dimmer), placed by projecting each figure's head through the scene camera with the player's FOV setting (`Select::ui(.., fov_deg)`, `nameplates` in `orvale_game/src/characters.rs`). A plate that would fall under the stats panel slides left of it. Clicking the left or right 28% of the screen turns the carousel (and the race ring in the creation view); the panel, arrows and buttons keep their own clicks (`side_zones`, zones registered first). Hover shows an edge glow and a pointing hand.
+- Verified: release build, characters tests, headless captures plates_characters_pick(_2).png.
+- Not verified: a real click on the side zones (scripted Play skips the select, so no input script reaches it), real FPS/GPU look, a non-default FOV setting, the plate height on the creation-view ring (plates are off there).
