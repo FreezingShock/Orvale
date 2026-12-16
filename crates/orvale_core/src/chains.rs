@@ -35,7 +35,7 @@ pub const CHAIN: [(&str, Attach, &str); 6] = [
     ("chain_wall_n", Attach::Wall(Dir::North), "model_chain_wall_n"),
 ];
 
-/// The upright chain (`phase` slides the link pattern, so the standing chain's links differ from the hanging one's): 4 across (cells 6 to 9), the whole cell tall. Link A lies in the plane z = 7 with bars on rows
+/// The upright chain (`phase` slides the link pattern, so the standing chain's links differ from the hanging one's): 4 across (cells 6 to 9, links two voxels thick on cells 7 and 8, so the chain is centred on the cell), the whole cell tall. Link A lies in the plane z = 7 with bars on rows
 /// y = 1 and 2 (mod 4), link B in the plane x = 7 with bars on rows y = 0 and 3 (mod 4), so each bar passes through
 /// the hole of the links on either side of it.
 fn upright(phase: i32) -> Canvas {
@@ -44,20 +44,20 @@ fn upright(phase: i32) -> Canvas {
         let r = (y + phase) % 4;
         match r {
             // Link A: the lower bar at 2, sides at 3 and 0, the upper bar at 1 (the next link's lower bar is at 2).
-            2 => c.fill((6, 9), (y, y), (7, 7), LINK_A),
-            1 => c.fill((6, 9), (y, y), (7, 7), LINK_A_HI),
+            2 => c.fill((6, 9), (y, y), (7, 8), LINK_A),
+            1 => c.fill((6, 9), (y, y), (7, 8), LINK_A_HI),
             _ => {
                 for x in [6, 9] {
-                    c.set(x, y, 7, LINK_A);
+                    c.fill((x, x), (y, y), (7, 8), LINK_A);
                 }
             }
         }
         match r {
-            0 => c.fill((7, 7), (y, y), (6, 9), LINK_B),
-            3 => c.fill((7, 7), (y, y), (6, 9), LINK_B_HI),
+            0 => c.fill((7, 8), (y, y), (6, 9), LINK_B),
+            3 => c.fill((7, 8), (y, y), (6, 9), LINK_B_HI),
             _ => {
                 for z in [6, 9] {
-                    c.set(7, y, z, LINK_B);
+                    c.fill((7, 8), (y, y), (z, z), LINK_B);
                 }
             }
         }
@@ -149,7 +149,7 @@ mod tests {
         let in_a = v.iter().filter(|p| p.rgb == LINK_A || p.rgb == LINK_A_HI).count();
         let in_b = v.iter().filter(|p| p.rgb == LINK_B || p.rgb == LINK_B_HI).count();
         assert!(in_a > 0 && in_b > 0);
-        assert!(v.iter().any(|p| p.z != 7) && v.iter().any(|p| p.x != 7));
+        assert!(v.iter().any(|p| p.z < 7) && v.iter().any(|p| p.x < 7));
     }
 
     #[test]
