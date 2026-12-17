@@ -520,6 +520,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:raw_mutton",
+        name: "Raw Mutton",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_mutton",
+        name: "Cooked Mutton",
+        family: Family::Wool,
+    },
+    MaterialDef {
         key: "orvale:raw_pork",
         name: "Raw Pork",
         family: Family::Wool,

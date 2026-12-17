@@ -128,6 +128,15 @@ pub const FOODS: &[Food] = &[
         ],
     },
     Food {
+        key: "orvale:cooked_mutton",
+        minutes: 15,
+        buffs: &[
+            (Stat::Health, 35.0),
+            (Stat::Defense, 10.0),
+            (Stat::Regeneration, 1.0),
+        ],
+    },
+    Food {
         key: "orvale:cooked_pork",
         minutes: 15,
         buffs: &[

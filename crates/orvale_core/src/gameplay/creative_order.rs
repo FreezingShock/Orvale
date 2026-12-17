@@ -352,6 +352,7 @@ const FOOD_FAMILIES: &[&str] = &[
     "rabbit",
     "chicken",
     "pork",
+    "mutton",
     "carp",
     "perch",
     "trout",

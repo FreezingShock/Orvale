@@ -76,6 +76,7 @@ pub fn offers(job: Job) -> &'static [Offer] {
             const O: &[Offer] = &[
                 buy("orvale:raw_pork", 6, 1),
                 buy("orvale:raw_venison", 6, 1),
+                buy("orvale:raw_mutton", 6, 1),
                 sell(1, "orvale:cooked_venison", 3),
                 sell(1, "orvale:cooked_pork", 3),
                 deep(buy("orvale:coal", 12, 1)),
