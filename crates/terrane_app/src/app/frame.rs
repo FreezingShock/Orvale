@@ -1462,6 +1462,7 @@ impl App {
                     }
                     if p.name.starts_with("hud_tip_material")
                         || p.name.starts_with("hud_tip_colourful")
+                        || p.name == "hud_tip_nature"
                     {
                         crate::hud::material_demo(&mut self.profile);
                     }
@@ -1547,6 +1548,7 @@ impl App {
                                 | "hud_tip_verdant"
                                 | "hud_tip_material"
                                 | "hud_tip_material_dust"
+                                | "hud_tip_nature"
                                 | "hud_tip_colourful"
                                 | "hud_tip_colourful_carpet"
                                 | "hud_tip_enchant"
@@ -1626,6 +1628,7 @@ impl App {
                         "hud_tip_colourful" => Some(crate::hud::Demo::TipColourful),
                         "hud_tip_colourful_carpet" => Some(crate::hud::Demo::TipColourfulCarpet),
                         "hud_tip_material_dust" => Some(crate::hud::Demo::TipMaterialDust),
+                        "hud_tip_nature" => Some(crate::hud::Demo::TipNature),
                         "hud_tip_enchant" => Some(crate::hud::Demo::TipSword),
                         "hud_tip_enchant_helmet" => Some(crate::hud::Demo::TipPrefixHelmet),
                         "hud_tip_enchant_book" => Some(crate::hud::Demo::TipSword),

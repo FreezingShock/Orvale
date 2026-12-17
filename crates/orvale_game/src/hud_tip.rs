@@ -860,6 +860,8 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
             MATERIAL_INK,
             MATERIAL_DARK,
         );
+    } else if kind == "CONSUMABLE" {
+        pill(p, kind_rect, kind, CONSUMABLE_BASE, CONSUMABLE_INK, CONSUMABLE_DARK);
     } else {
         pill(
             p,
@@ -885,6 +887,13 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         pill(p, r, "MATERIAL", MATERIAL_BASE, MATERIAL_INK, MATERIAL_DARK);
         after = r.right();
     }
+    // Living-world items (seeds, saplings, flowers) get a green NATURE pill.
+    if orvale_core::gameplay::kind::is_nature(stack) {
+        let w = pill_width(p, "NATURE", false);
+        let r = Rect::from_min_size(pos2(after + 6.0, py), vec2(w, pill_h));
+        pill(p, r, "NATURE", NATURE_BASE, NATURE_INK, NATURE_DARK);
+        after = r.right();
+    }
     // Armour in a set gets a third pill, themed to the set: the set's own colour for border, fill and ink.
     if let Some((set_label, set_rgb)) = set_pill(stack) {
         let set_w = pill_width(p, &set_label, false);
@@ -901,6 +910,14 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
 }
 
 /// The MATERIAL pill: chat Yellow (`&e`, FF FF 55) for the label and border on a dark yellow-brown fill.
+/// CONSUMABLE: chat Light Purple (`&d`, FF 55 FF), same recipe as MATERIAL.
+const CONSUMABLE_BASE: [u8; 3] = [0xFF, 0x55, 0xFF];
+const CONSUMABLE_INK: [u8; 3] = [0xFF, 0x55, 0xFF];
+const CONSUMABLE_DARK: [u8; 3] = [0x4A, 0x14, 0x4A];
+/// NATURE: chat Green (`&a`, 55 FF 55), same recipe as MATERIAL.
+const NATURE_BASE: [u8; 3] = [0x55, 0xFF, 0x55];
+const NATURE_INK: [u8; 3] = [0x55, 0xFF, 0x55];
+const NATURE_DARK: [u8; 3] = [0x0C, 0x44, 0x0C];
 const MATERIAL_BASE: [u8; 3] = [0xFF, 0xFF, 0x55];
 const MATERIAL_INK: [u8; 3] = [0xFF, 0xFF, 0x55];
 const MATERIAL_DARK: [u8; 3] = [0x4A, 0x42, 0x08];
@@ -981,8 +998,13 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
     } else {
         0.0
     };
+    let nature_w = if orvale_core::gameplay::kind::is_nature(stack) {
+        6.0 + pill_width(p, "NATURE", false)
+    } else {
+        0.0
+    };
     let pills_w =
-        pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false) + col_w + mat_w + set_w;
+        pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false) + col_w + mat_w + nature_w + set_w;
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
     // Four or more enchants get a wider plate, so their chips sit about three to a row instead of one or two.

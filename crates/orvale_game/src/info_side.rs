@@ -8,12 +8,14 @@
 //! their value, and a changed value flashes. All of it is egui's own animation (`animate_bool_with_time_and_easing`,
 //! `animate_value_with_time`), keyed by stable ids, so nothing here keeps a timeline of its own.
 //!
-//! Icons are Nate's glyphs (`orvale_core::glyphs`), values are Micro 5 (`look::number_font`), names Spectral, section
-//! titles Marcellus. The window calls `Game::info_side_ui` with the profile and the frame's `HudFeed`.
+//! Icons are Nate's glyphs (`orvale_core::glyphs`); values are a readable face (`ValueFace`, Chakra Petch SemiBold by
+//! default; Nate picks from the captures in /mnt/project-files/info-sidebar/), names Spectral, and section titles the
+//! tooltips' centred `[ TITLE ]` divider (17 Dec). The window calls `Game::info_side_ui` with the profile and the
+//! frame's `HudFeed`.
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use egui::{Align2, Context, Id, LayerId, Order, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use egui::{Align2, Context, Id, LayerId, Order, Painter, Pos2, Rect, Shape, Vec2};
 use orvale_core::buttons::Skill;
 use orvale_core::gameplay::companion;
 use orvale_core::gameplay::profile::Profile;
@@ -23,8 +25,8 @@ use orvale_core::{biome_names, glyphs, seasons};
 use terrane_app::game::HudFeed;
 use terrane_app::menu::{look, plate, sprite};
 
-/// The narrowest the plate goes, in points. It is as wide as the minimap block above it when that is wider.
-const MIN_W: f32 = 200.0;
+/// The plate's width, in points, right-aligned under the minimap block (Nate, 17 Dec: roomy rows, less width).
+const WIDTH: f32 = 196.0;
 /// Gap under the minimap block, in points.
 const GAP: f32 = 14.0;
 /// Space kept clear at the bottom: the bottom-right buttons (top at 109 points up, `book::hud_buttons`) and 24 more.
@@ -33,17 +35,18 @@ const BUTTONS_CLEAR: f32 = 109.0 + 24.0;
 const GAINS_MIN_HEIGHT: f32 = 800.0;
 /// Height of a one-line row, a section title, the quest row, and the space between sections, in points.
 const ROW: f32 = 24.0;
-const TITLE: f32 = 22.0;
-const QUEST: f32 = 58.0;
+/// A section title is the tooltips' centred `[ TITLE ]` divider, whose row is 26 high (`hud_tip_bar::heading_divider`).
+const TITLE: f32 = 26.0;
+const QUEST: f32 = 62.0;
 const SECTION_GAP: f32 = 6.0;
 const PAD: f32 = 12.0;
 /// Size of a glyph's pixel, in points: a 14 pixel glyph is 14 points across.
 const GLYPH_PX: f32 = 1.0;
-/// Size of the pixel face for values. Micro 5 snaps to a multiple of 11 (`look::number_font`).
-const VALUE: f32 = 22.0;
+/// Size of the value face. The default face is Chakra Petch SemiBold (the tooltips' bold), see `ValueFace`.
+const VALUE: f32 = 14.5;
 /// Seconds a row takes to appear or leave, and a number to count.
 const SLIDE: f32 = 0.32;
-const COUNT: f32 = 0.7;
+const COUNT: f32 = 0.3;
 /// How far a row travels in from the right, in points.
 const TRAVEL: f32 = 26.0;
 /// Seconds a changed value stays lit.
@@ -56,6 +59,8 @@ const GREEN: Rgb = [143, 212, 106];
 const ROSE: Rgb = [232, 138, 160];
 const SKY: Rgb = [140, 190, 245];
 const PANEL_BG: Rgb = theme::PANEL;
+/// A glyph per season from the unused weather range of Nate's set: a sprouting bud, the sun, a falling leaf, a snowflake.
+const SEASON_GLYPHS: [&str; 4] = ["E09A", "E09F", "E09C", "E09E"];
 
 /// What a row says at its right (or, for the biome, in place of a label).
 #[derive(Clone, Debug, PartialEq)]
@@ -106,7 +111,66 @@ impl Spec {
 }
 
 /// Sections in drawing order, with the title each one carries.
-const SECTIONS: [&str; 4] = ["WORLD", "PLACES", "QUEST", "SESSION"];
+/// Each is drawn through `hud_tip_bar::heading_divider`, so the colour codes are chat codes: `&6` is gold.
+const SECTIONS: [&str; 4] = ["&6WORLD", "&6PLACES", "&6QUEST", "&6SESSION"];
+
+/// The face values and the biome name are set in. Nate asked for a readable face in place of the pixel one (17 Dec);
+/// a capture preset suffix `+font_<name>` picks one so the choices can be shot side by side in one launch, and
+/// `ORVALE_SIDE_FONT=<name>` does the same in a normal run. Every face here is already bundled (SIL OFL).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ValueFace {
+    /// Chakra Petch SemiBold, the tooltips' bold.
+    #[default]
+    ChakraBold,
+    /// Chakra Petch Regular, the tooltips' body.
+    Chakra,
+    /// Spectral SemiBold, the body serif's bold.
+    SpectralBold,
+    /// Spectral Regular, as the labels.
+    Spectral,
+    /// Marcellus, the display face.
+    Marcellus,
+    /// Micro 5, the old pixel face.
+    Micro5,
+}
+
+impl ValueFace {
+    pub const ALL: [ValueFace; 6] = [
+        ValueFace::ChakraBold,
+        ValueFace::Chakra,
+        ValueFace::SpectralBold,
+        ValueFace::Spectral,
+        ValueFace::Marcellus,
+        ValueFace::Micro5,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            ValueFace::ChakraBold => "chakra_bold",
+            ValueFace::Chakra => "chakra",
+            ValueFace::SpectralBold => "spectral_bold",
+            ValueFace::Spectral => "spectral",
+            ValueFace::Marcellus => "marcellus",
+            ValueFace::Micro5 => "micro5",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<ValueFace> {
+        ValueFace::ALL.into_iter().find(|f| f.key() == k)
+    }
+
+    fn font(self, size: f32) -> egui::FontId {
+        let fam = |n: &str| egui::FontFamily::Name(n.into());
+        match self {
+            ValueFace::ChakraBold => egui::FontId::new(size, fam("tip-bold")),
+            ValueFace::Chakra => egui::FontId::new(size, fam("tip")),
+            ValueFace::SpectralBold => egui::FontId::new(size + 1.0, fam("bold")),
+            ValueFace::Spectral => look::body_font(size + 1.0),
+            ValueFace::Marcellus => look::display_font(size + 0.5),
+            ValueFace::Micro5 => look::number_font(22.0),
+        }
+    }
+}
 
 /// A row for this frame: its section, a key that never changes, and what it says now (None: nothing to say).
 struct Slot {
@@ -123,7 +187,7 @@ struct State {
     last: HashMap<&'static str, Spec>,
     /// The skill XP when the session began.
     base: Option<[u64; 6]>,
-    /// The quest read, kept half a second so the board is not rebuilt every frame.
+    /// The quest read, kept a quarter second so the board is not rebuilt every frame.
     quest: Option<(f32, Option<QuestLine>)>,
 }
 
@@ -140,13 +204,39 @@ pub struct InfoSide {
     state: RefCell<State>,
     /// A capture preset sets this: made-up gains, bed and companion, so the shot shows every section.
     demo: bool,
+    /// The face for values (`ValueFace`).
+    face: ValueFace,
 }
 
 impl InfoSide {
     /// Capture presets: `hud_info_side` poses session gains, a bed and a companion's level by hand.
+    /// `+font_<face>` picks the value face for the shot (`ValueFace::key`).
     pub fn preset(&mut self, name: &str) {
-        if name.split('+').next() == Some("hud_info_side") {
+        let mut parts = name.split('+');
+        if parts.next() == Some("hud_info_side") {
             self.demo = true;
+            // Drop the cached quest: a capture's clock can stand still, so the cache would never expire.
+            self.state.get_mut().quest = None;
+            for p in parts {
+                if let Some(f) = p.strip_prefix("font_").and_then(ValueFace::from_key) {
+                    self.face = f;
+                }
+            }
+        }
+    }
+
+    /// The face from `ORVALE_SIDE_FONT`, read once; a preset's choice wins.
+    fn face(&self) -> ValueFace {
+        static ENV: std::sync::OnceLock<Option<ValueFace>> = std::sync::OnceLock::new();
+        let env = *ENV.get_or_init(|| {
+            std::env::var("ORVALE_SIDE_FONT")
+                .ok()
+                .and_then(|k| ValueFace::from_key(&k))
+        });
+        if self.face != ValueFace::default() {
+            self.face
+        } else {
+            env.unwrap_or_default()
         }
     }
 
@@ -166,9 +256,12 @@ impl InfoSide {
         let mut st = self.state.borrow_mut();
         let warm = st.warm;
         st.warm = true;
+        // Only a changed row is copied into the map: a settled plate clones nothing (perf audit, 17 Dec).
         for s in &slots {
             if let Some(spec) = &s.spec {
-                st.last.insert(s.key, spec.clone());
+                if st.last.get(s.key) != Some(spec) {
+                    st.last.insert(s.key, spec.clone());
+                }
             }
         }
 
@@ -215,7 +308,7 @@ impl InfoSide {
             return;
         }
         let height = body + 2.0 * (PAD - 2.0);
-        let width = column.width().max(MIN_W);
+        let width = WIDTH;
         let right = if column.width() > 0.0 {
             column.right()
         } else {
@@ -232,6 +325,7 @@ impl InfoSide {
         let (x0, x1) = (rect.left() + PAD, rect.right() - PAD);
         let mut y = rect.top() + PAD - 2.0;
         let mut first = true;
+        let face = self.face();
         for (i, title) in SECTIONS.iter().enumerate() {
             let sec = section_t[i];
             if sec < 0.002 {
@@ -241,23 +335,19 @@ impl InfoSide {
                 y += sec * SECTION_GAP;
             }
             first = false;
-            // The title: ember small caps with a fading line, sliding in with its section.
+            // The title: the tooltips' centred `[ TITLE ]` divider, fading in and unfolding with its section.
             let th = sec * TITLE;
-            let slide = (1.0 - sec) * TRAVEL;
-            let cy = y + th * 0.5;
             let clip = Rect::from_min_size(Pos2::new(rect.left(), y), Vec2::new(rect.width(), th));
             let tp = painter.with_clip_rect(clip.intersect(rect));
-            plate::text(
+            crate::hud_tip_bar::heading_divider(
                 &tp,
-                Pos2::new(x0 + slide, cy),
-                Align2::LEFT_CENTER,
+                rect.left() + 4.0,
+                rect.right() - 4.0,
+                y - (1.0 - sec) * TITLE * 0.5,
                 title,
-                look::display_font(12.0),
                 EMBER,
                 sec,
             );
-            let tw = plate::measure(&tp, title, look::display_font(12.0));
-            title_line(&tp, x0 + tw + 8.0 + slide, x1 + slide, cy, sec);
             y += th;
 
             for (s, &t) in slots.iter().zip(&present) {
@@ -275,7 +365,7 @@ impl InfoSide {
                 );
                 let row = painter.with_clip_rect(clip.intersect(rect));
                 let at = Pos2::new(x0 + (1.0 - t) * TRAVEL, y);
-                draw_row(ctx, &row, s.key, spec, at, x1 + (1.0 - t) * TRAVEL, t);
+                draw_row(ctx, &row, s.key, spec, at, x1 + (1.0 - t) * TRAVEL, t, face);
                 y += h;
             }
         }
@@ -295,51 +385,23 @@ impl InfoSide {
             hue: bright(biome_names::color(b), 0.45),
         });
         put(0, "biome", biome);
-        let next = (feed.season + 1) % 4;
-        let nc = bright(seasons::COLOURS[next as usize], 0.3);
+        // The season (Nate, 17 Dec): its name, its own glyph and colour, and the days it has left.
+        let season = (feed.season % 4) as usize;
+        let sc = bright(seasons::COLOURS[season], 0.3);
+        let days = feed.season_days_left;
         put(
             0,
             "season",
             Some(Spec::Line {
-                glyph: "E03F",
-                label: format!("{} in", seasons::NAMES[next as usize]),
+                glyph: SEASON_GLYPHS[season],
+                label: seasons::NAMES[season].to_string(),
                 value: Val::Count {
-                    n: feed.season_days_left as f32,
+                    n: days as f32,
                     pre: "",
-                    suf: if feed.season_days_left == 1 {
-                        " day"
-                    } else {
-                        " days"
-                    }
-                    .to_string(),
+                    suf: if days == 1 { " day left" } else { " days left" }.to_string(),
                 },
-                ghue: nc,
-                vhue: nc,
-            }),
-        );
-        let sun_hue = if feed.sun_up { theme::GLOW } else { DAWN };
-        put(
-            0,
-            "sun",
-            Some(Spec::Line {
-                glyph: "E020",
-                label: if feed.sun_up {
-                    "Sunset in"
-                } else {
-                    "Sunrise in"
-                }
-                .to_string(),
-                value: if feed.turn_minutes.is_finite() {
-                    Val::Count {
-                        n: feed.turn_minutes,
-                        pre: if feed.turn_minutes < 1.0 { "<" } else { "" },
-                        suf: " min".to_string(),
-                    }
-                } else {
-                    Val::Text("Paused".to_string())
-                },
-                ghue: sun_hue,
-                vhue: sun_hue,
+                ghue: sc,
+                vhue: sc,
             }),
         );
         let moon = (!feed.sun_up).then(|| {
@@ -427,7 +489,9 @@ impl InfoSide {
             have: q.have,
             need: q.need,
         });
-        put(2, "quest", quest);
+        // The capture pose counts under its own key, so its bar shows full value at once rather than easing up from
+        // the real count seen before the preset.
+        put(2, if self.demo { "quest_demo" } else { "quest" }, quest);
 
         // SESSION: one row per skill, each present only after it has gained.
         let gains = if screen_h >= GAINS_MIN_HEIGHT {
@@ -474,11 +538,11 @@ impl InfoSide {
         v
     }
 
-    /// The first goal still open on the first open quest, cached for half a second.
+    /// The first goal still open on the first open quest, cached for a quarter second.
     fn quest(&self, profile: &Profile, season: u32, now: f32) -> Option<QuestLine> {
         let mut st = self.state.borrow_mut();
         if let Some((at, q)) = &st.quest {
-            if now >= *at && now - *at < 0.5 {
+            if now >= *at && now - *at < 0.25 {
                 return q.clone();
             }
         }
@@ -494,6 +558,13 @@ impl InfoSide {
                     need: g.need,
                 })
             });
+        // A capture preset shows the bar part filled.
+        let q = q.map(|mut q| {
+            if self.demo {
+                q.have = q.need * 3 / 5;
+            }
+            q
+        });
         st.quest = Some((now, q.clone()));
         q
     }
@@ -564,7 +635,17 @@ fn fit(mut slots: Vec<Slot>, max_h: f32) -> Vec<Slot> {
     slots
 }
 
-fn draw_row(ctx: &Context, p: &Painter, key: &'static str, spec: &Spec, at: Pos2, x1: f32, t: f32) {
+#[allow(clippy::too_many_arguments)]
+fn draw_row(
+    ctx: &Context,
+    p: &Painter,
+    key: &'static str,
+    spec: &Spec,
+    at: Pos2,
+    x1: f32,
+    t: f32,
+    face: ValueFace,
+) {
     let cy = at.y + ROW * 0.5;
     match spec {
         Spec::Line {
@@ -590,7 +671,7 @@ fn draw_row(ctx: &Context, p: &Painter, key: &'static str, spec: &Spec, at: Pos2
                 Pos2::new(x1, cy),
                 Align2::RIGHT_CENTER,
                 &text,
-                look::number_font(VALUE),
+                face.font(VALUE),
                 mix(*vhue, [255, 255, 255], flash * 0.65),
                 t,
             );
@@ -607,7 +688,7 @@ fn draw_row(ctx: &Context, p: &Painter, key: &'static str, spec: &Spec, at: Pos2
                 Pos2::new(at.x + 22.0, cy),
                 Align2::LEFT_CENTER,
                 name,
-                look::number_font(VALUE),
+                face.font(VALUE),
                 mix(*hue, [255, 255, 255], flash * 0.65),
                 t,
             );
@@ -639,13 +720,13 @@ fn draw_row(ctx: &Context, p: &Painter, key: &'static str, spec: &Spec, at: Pos2
                 },
                 t,
             );
-            let cw = plate::measure(p, &count, look::number_font(VALUE));
+            let cw = plate::measure(p, &count, face.font(VALUE));
             plate::text(
                 p,
                 Pos2::new(x1, cy2),
                 Align2::RIGHT_CENTER,
                 &count,
-                look::number_font(VALUE),
+                face.font(VALUE),
                 mix(GREEN, [255, 255, 255], flash * 0.65),
                 t,
             );
@@ -664,10 +745,11 @@ fn draw_row(ctx: &Context, p: &Painter, key: &'static str, spec: &Spec, at: Pos2
                 COUNT,
             );
             let bar = Rect::from_min_max(
-                Pos2::new(at.x + 22.0, cy2 + 14.0),
-                Pos2::new(x1, cy2 + 20.0),
+                Pos2::new(at.x + 22.0, cy2 + 15.0),
+                Pos2::new(x1, cy2 + 23.0),
             );
-            bar_fill(p, bar, frac * smooth(t), t);
+            let lit = flash;
+            bar_fill(p, bar, frac * smooth(t), t, lit);
         }
     }
 }
@@ -833,41 +915,97 @@ fn glyph(painter: &Painter, code: &str, hue: Rgb, at: Pos2, fade: f32) {
     );
 }
 
-/// A bar: a carved track and a fill with a light top edge.
-fn bar_fill(painter: &Painter, r: Rect, frac: f32, fade: f32) {
-    painter.rect_filled(r, 0.0, look::alpha(theme::SHADE, fade));
-    painter.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(1.0_f32, look::alpha(theme::RULE, fade)),
-        egui::StrokeKind::Outside,
+/// The quest bar (17 Dec): a carved track with tick marks at each quarter, a fill that runs from deep moss to bright
+/// green with a light top edge and a bright leading edge, and a sweep of light across the fill just after it grows.
+/// A full bar turns gold. One mesh, a few dozen vertices.
+fn bar_fill(painter: &Painter, r: Rect, frac: f32, fade: f32, lit: f32) {
+    let frac = frac.clamp(0.0, 1.0);
+    let done = frac >= 0.999;
+    let (deep, top) = if done {
+        ([150, 104, 40], theme::GLOW)
+    } else {
+        ([46, 98, 52], GREEN)
+    };
+    let mut m = egui::Mesh::default();
+    let quad = |m: &mut egui::Mesh, r: Rect, l: egui::Color32, rgt: egui::Color32| {
+        let i = m.vertices.len() as u32;
+        m.colored_vertex(r.left_top(), l);
+        m.colored_vertex(r.right_top(), rgt);
+        m.colored_vertex(r.right_bottom(), rgt);
+        m.colored_vertex(r.left_bottom(), l);
+        m.add_triangle(i, i + 1, i + 2);
+        m.add_triangle(i, i + 2, i + 3);
+    };
+    let flat = |m: &mut egui::Mesh, r: Rect, c: egui::Color32| quad(m, r, c, c);
+    // Track: a rule-coloured frame, the dark well, a shadow along its top.
+    flat(&mut m, r.expand(1.0), look::alpha(theme::RULE, fade));
+    flat(&mut m, r, look::alpha(theme::SHADE, fade));
+    flat(
+        &mut m,
+        Rect::from_min_size(r.min, Vec2::new(r.width(), 2.0)),
+        look::alpha([0, 0, 0], 0.25 * fade),
     );
-    let fill = Rect::from_min_size(
-        r.min,
-        Vec2::new(r.width() * frac.clamp(0.0, 1.0), r.height()),
-    );
-    painter.rect_filled(fill, 0.0, look::alpha(GREEN, fade));
-    painter.rect_filled(
-        Rect::from_min_size(fill.min, Vec2::new(fill.width(), 2.0)),
-        0.0,
-        look::alpha([255, 255, 255], 0.3 * fade),
-    );
-}
-
-/// The line after a section title: ember at its start, fading to nothing.
-fn title_line(painter: &Painter, x0: f32, x1: f32, y: f32, fade: f32) {
-    if x1 - x0 < 6.0 {
-        return;
+    let w = (r.width() * frac).round();
+    if w >= 1.0 {
+        let f = Rect::from_min_size(r.min, Vec2::new(w, r.height()));
+        let end = mix(deep, top, frac.max(0.35));
+        let start = look::mix(deep, top, 0.15);
+        quad(
+            &mut m,
+            f,
+            start.gamma_multiply(fade),
+            look::color(end).gamma_multiply(fade),
+        );
+        // Light top edge and a darker bottom edge give the fill a bevel.
+        flat(
+            &mut m,
+            Rect::from_min_size(f.min, Vec2::new(w, 2.0)),
+            look::alpha([255, 255, 255], 0.28 * fade),
+        );
+        flat(
+            &mut m,
+            Rect::from_min_max(Pos2::new(f.left(), f.bottom() - 1.0), f.max),
+            look::alpha([0, 0, 0], 0.22 * fade),
+        );
+        // The leading edge.
+        if !done {
+            flat(
+                &mut m,
+                Rect::from_min_max(Pos2::new(f.right() - 2.0, f.top()), f.right_bottom()),
+                look::alpha([235, 255, 220], 0.75 * fade),
+            );
+        }
+        // A sweep of light across the fill while a new count is lit.
+        if lit > 0.01 {
+            let x = f.left() + (1.0 - lit) * (w + 24.0) - 12.0;
+            let a = look::alpha([255, 255, 255], 0.45 * lit * fade);
+            let z = look::alpha([255, 255, 255], 0.0);
+            let l = Rect::from_min_max(
+                Pos2::new((x - 12.0).max(f.left()), f.top()),
+                Pos2::new(x.clamp(f.left(), f.right()), f.bottom()),
+            );
+            let rr = Rect::from_min_max(
+                Pos2::new(x.clamp(f.left(), f.right()), f.top()),
+                Pos2::new((x + 12.0).min(f.right()), f.bottom()),
+            );
+            if l.width() > 0.0 {
+                quad(&mut m, l, z, a);
+            }
+            if rr.width() > 0.0 {
+                quad(&mut m, rr, a, z);
+            }
+        }
     }
-    let mut mesh = egui::Mesh::default();
-    let (a, b) = (look::alpha(EMBER, 0.55 * fade), look::alpha(EMBER, 0.0));
-    for (x, c) in [(x0, a), (x1, b)] {
-        mesh.colored_vertex(Pos2::new(x, y - 0.5), c);
-        mesh.colored_vertex(Pos2::new(x, y + 0.5), c);
+    // Ticks at each quarter, carved over track and fill alike.
+    for q in 1..4 {
+        let x = (r.left() + r.width() * q as f32 / 4.0).round();
+        flat(
+            &mut m,
+            Rect::from_min_max(Pos2::new(x, r.top() + 2.0), Pos2::new(x + 1.0, r.bottom())),
+            look::alpha(theme::NIGHT, 0.55 * fade),
+        );
     }
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(1, 2, 3);
-    painter.add(Shape::mesh(mesh));
+    painter.add(Shape::mesh(m));
 }
 
 #[cfg(test)]
@@ -959,10 +1097,87 @@ mod tests {
     }
 
     #[test]
+    fn the_capture_pose_fills_the_quest_bar_part_way() {
+        let mut side = InfoSide::default();
+        let p = Profile::default();
+        let _ = side.quest(&p, 2, 0.0);
+        side.preset("hud_info_side+font_spectral");
+        assert_eq!(side.face, ValueFace::Spectral);
+        let q = side.quest(&p, 2, 0.0).unwrap();
+        assert!(q.have > 0 && q.have < q.need, "{q:?}");
+    }
+
+    #[test]
     fn a_new_profile_has_an_open_quest_and_no_gains() {
         let side = InfoSide::default();
         let p = Profile::default();
         assert!(side.quest(&p, 2, 0.0).is_some());
         assert!(side.gains(&p).is_empty());
+    }
+    /// Bench (ignored in normal runs): `cargo test --release -p orvale_game info_side_bench -- --ignored --nocapture`.
+    /// Draws the full demo plate for 600 frames in a headless egui context and prints CPU time per frame (layout and
+    /// painting, then tessellation) and the vertex count the plate hands the GPU.
+    #[test]
+    #[ignore]
+    fn info_side_bench() {
+        let ctx = Context::default();
+        terrane_app::menu::look::apply(&ctx);
+        let mut side = InfoSide::default();
+        side.preset("hud_info_side");
+        let p = Profile::default();
+        let feed = HudFeed {
+            season: 3,
+            sun_up: true,
+            turn_minutes: 12.4,
+            bed_blocks: Some(212.0),
+            biome: Some(terrane_core::terrain::Biome::Forest),
+            moon_phase: 0.3,
+            season_days_left: 4,
+            place: Some(terrane_app::game::HudPlace {
+                name: "Spawn".into(),
+                dx: 40.0,
+                dz: -90.0,
+            }),
+            ..Default::default()
+        };
+        let column = Rect::from_min_size(Pos2::new(1060.0, 16.0), Vec2::new(204.0, 230.0));
+        let input = |t: f64| egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 900.0))),
+            time: Some(t),
+            ..Default::default()
+        };
+        // Warm up: fonts load and every row slides in and settles.
+        for i in 0..120 {
+            let _ = ctx.run_ui(input(i as f64 / 60.0), |ui| {
+                side.ui(ui.ctx(), &p, &feed, column, i as f32 / 60.0)
+            });
+        }
+        let n = 600;
+        let (mut run, mut tess, mut verts) = (0.0_f64, 0.0_f64, 0usize);
+        for i in 120..120 + n {
+            let t = i as f64 / 60.0;
+            let a = std::time::Instant::now();
+            let out = ctx.run_ui(input(t), |ui| {
+                side.ui(ui.ctx(), &p, &feed, column, t as f32)
+            });
+            let b = std::time::Instant::now();
+            let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            let c = std::time::Instant::now();
+            run += (b - a).as_secs_f64();
+            tess += (c - b).as_secs_f64();
+            verts = prims
+                .iter()
+                .map(|p| match &p.primitive {
+                    egui::epaint::Primitive::Mesh(m) => m.vertices.len(),
+                    _ => 0,
+                })
+                .sum();
+        }
+        println!(
+            "info_side_bench: run {:.1} us/frame, tessellate {:.1} us/frame, {} vertices",
+            run / n as f64 * 1e6,
+            tess / n as f64 * 1e6,
+            verts
+        );
     }
 }
