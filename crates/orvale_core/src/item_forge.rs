@@ -2870,15 +2870,15 @@ pub fn carrot() -> Vec<Piece> {
     )
 }
 
-/// A golden carrot: the carrot's own shape in gold, its rings a deep amber and its shoulder a pale shine, the tuft
+/// A golden carrot: the carrot's own shape in gold, its rings a deep bullion gold and its shoulder a bright shine, the tuft
 /// left green so it still reads as a carrot.
 pub fn golden_carrot() -> Vec<Piece> {
     carrot_in(
         [
-            [0xB0, 0x78, 0x1C],
-            [0xE4, 0xB0, 0x2C],
-            [0xFC, 0xD8, 0x54],
-            [0xFF, 0xF6, 0xB8],
+            [0xC8, 0x94, 0x0C],
+            [0xF4, 0xC4, 0x18],
+            [0xFF, 0xE0, 0x40],
+            [0xFF, 0xFA, 0xC4],
         ],
         [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]],
     )
@@ -3079,33 +3079,77 @@ pub fn wheat_pretzel() -> Vec<Piece> {
     finish(v)
 }
 
-/// A honey biscuit: a round, flat biscuit with a darker baked edge and a golden honey glaze run across the top.
+/// A honey biscuit: two round biscuits, one set on the other and turned, each with a fluted baked edge, a golden-brown
+/// crown flecked with crumbs, a lattice of honey drizzle and a glossy pool of honey in the middle running down one side.
 pub fn honey_biscuit() -> Vec<Piece> {
+    const EDGE: Rgb = [0x94, 0x56, 0x2C];
+    const SIDE: Rgb = [0xB8, 0x78, 0x3C];
+    const CROWN: [Rgb; 2] = [[0xD8, 0xA0, 0x54], [0xCC, 0x94, 0x48]];
+    const CRUMB: Rgb = [0xE8, 0xBC, 0x74];
+    const HONEY: Rgb = [0xF2, 0xB4, 0x1C];
+    const HONEY_DEEP: Rgb = [0xCC, 0x84, 0x10];
+    const SHINE: Rgb = [0xFF, 0xE6, 0x7A];
     let mut v = Vec::new();
-    for x in -6..=6i32 {
-        for z in -6..=6i32 {
-            let d = (x * x + z * z) as f32;
-            if d > 36.5 {
-                continue;
-            }
-            for y in -1..=1i32 {
-                let edge = d > 25.0;
-                let rgb = if y == -1 {
-                    [0x9C, 0x5C, 0x30]
-                } else if y == 0 || edge {
-                    [0xB8, 0x78, 0x3C]
-                } else if (x * 2 + z).rem_euclid(5) < 2 && d < 20.0 {
-                    [0xF2, 0xC4, 0x4A]
-                } else {
-                    [0xE0, 0xA8, 0x58]
-                };
-                v.push(Vox {
-                    at: [x, y, z],
-                    rgb,
-                    glow: false,
-                });
+    // (centre x, centre z, bottom y, radius, turn): the lower biscuit, then the upper one set back and turned.
+    for (cx, cz, y0, r, turn) in [(0i32, 1i32, -3i32, 6.2f32, 0.0f32), (-1, -1, -1, 5.2, 0.4)] {
+        for x in -8..=8i32 {
+            for z in -8..=8i32 {
+                let (dx, dz) = ((x - cx) as f32, (z - cz) as f32);
+                let ang = dz.atan2(dx) + turn;
+                // The edge is fluted: the radius swells and dips eight times round.
+                let reach = r + 0.55 * (ang * 8.0).sin();
+                let d = (dx * dx + dz * dz).sqrt();
+                if d > reach {
+                    continue;
+                }
+                for y in y0..=y0 + 1 {
+                    let top = y == y0 + 1;
+                    let mut rgb = if !top {
+                        if d > reach - 1.0 {
+                            EDGE
+                        } else {
+                            SIDE
+                        }
+                    } else if d > reach - 1.2 {
+                        SIDE
+                    } else {
+                        CROWN[usize::from((x + z).rem_euclid(2) == 0)]
+                    };
+                    if top && d < reach - 1.2 {
+                        // A lattice of drizzle running across the crown, a pool of honey in the middle.
+                        if d < 2.2 {
+                            rgb = if (x + z).rem_euclid(3) == 0 {
+                                SHINE
+                            } else {
+                                HONEY
+                            };
+                        } else if (x * 2 + z).rem_euclid(6) == 0 || (x * 2 - z).rem_euclid(6) == 0 {
+                            rgb = HONEY;
+                        } else if (x * 5 + z * 3).rem_euclid(13) == 0 {
+                            rgb = CRUMB;
+                        }
+                    }
+                    v.push(Vox {
+                        at: [x, y, z],
+                        rgb,
+                        glow: false,
+                    });
+                }
             }
         }
+    }
+    // A run of honey down the side of the lower biscuit, and a bead where it stops.
+    for (at, rgb) in [
+        ([4, -2, 3], HONEY),
+        ([5, -2, 3], HONEY_DEEP),
+        ([5, -3, 3], HONEY),
+        ([5, -4, 3], SHINE),
+    ] {
+        v.push(Vox {
+            at,
+            rgb,
+            glow: false,
+        });
     }
     finish(v)
 }
