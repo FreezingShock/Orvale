@@ -1195,6 +1195,7 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + FENCE_GATES.len() * 6 // the fence gates
     + crate::chains::CHAIN.len() // the chain in six states
     + crate::candles::CANDLES.len() * 8 // the candles: 17 waxes, one to four, unlit and lit
+    + ROOT_CROP_DEFS.len() // the carrot and potato stages
     + WILD_DEFS.len(); // dry grass and the red shrub, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
@@ -1614,6 +1615,12 @@ const fn build() -> [BlockDef; TOTAL] {
         }
         cw += 1;
     }
+    let mut rc = 0;
+    while rc < ROOT_CROP_DEFS.len() {
+        out[at] = ROOT_CROP_DEFS[rc];
+        at += 1;
+        rc += 1;
+    }
     let mut wd = 0;
     while wd < WILD_DEFS.len() {
         out[at] = WILD_DEFS[wd];
@@ -1622,6 +1629,27 @@ const fn build() -> [BlockDef; TOTAL] {
     }
     out
 }
+
+/// The root crops (17 Dec 2026), after the candles: the carrot's eight stages, then the potato's (`crops::Crop::Carrot`,
+/// `crops::Crop::Potato`). Walk-through crops like wheat's, drawn as fine-voxel models (`crop_models`).
+pub const ROOT_CROP_DEFS: [BlockDef; 16] = [
+    plant("carrot_sprout", [96, 150, 70]),
+    plant("carrot_seedling", [100, 154, 72]),
+    plant("carrot_shoot", [104, 158, 72]),
+    plant("carrot_leafy", [108, 160, 74]),
+    plant("carrot_bushy", [112, 160, 74]),
+    plant("carrot_shoulder", [180, 140, 70]),
+    plant("carrot_swelling", [200, 130, 60]),
+    plant("carrot_crop", [226, 124, 48]),
+    plant("potato_sprout", [92, 140, 72]),
+    plant("potato_seedling", [94, 142, 72]),
+    plant("potato_shoot", [96, 144, 74]),
+    plant("potato_vine", [98, 146, 74]),
+    plant("potato_bushy", [100, 146, 76]),
+    plant("potato_bud", [120, 150, 84]),
+    plant("potato_flower", [150, 150, 130]),
+    plant("potato_crop", [196, 166, 104]),
+];
 
 /// The plants of dry ground (17 Dec 2026), last of all: dry grass (deserts, beaches, dry steppe and highland tufts)
 /// and the red shrub (deserts and steppe). Each is drawn in four model variants (`grass_models`).
@@ -2448,6 +2476,7 @@ mod tests {
             + FENCE_GATES.len() * 6
             + crate::chains::CHAIN.len()
             + crate::candles::CANDLES.len() * 8
+            + ROOT_CROP_DEFS.len()
             + WILD_DEFS.len();
         let end = DEFS.len()
             - NEW_TAIL
@@ -2493,9 +2522,11 @@ mod tests {
         assert_eq!(DEFS[DEFS.len() - 1].name, "red_shrub");
         assert_eq!(DEFS[DEFS.len() - 2].name, "dry_grass");
         let before_wild = DEFS.len() - WILD_DEFS.len();
-        // The candles come before them (17 Dec), after the chain.
-        let candles = crate::candles::CANDLES.len() * 8;
-        assert_eq!(DEFS[before_wild - 1].name, "pink_candle_4_lit");
+        // The root crops come before them (17 Dec), after the candles, which follow the chain.
+        let roots = ROOT_CROP_DEFS.len();
+        assert_eq!(DEFS[before_wild - 1].name, "potato_crop");
+        assert_eq!(DEFS[before_wild - roots - 1].name, "pink_candle_4_lit");
+        let candles = crate::candles::CANDLES.len() * 8 + roots;
         let gates = FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + candles;
         assert_eq!(
             DEFS[before_wild - candles - 1].name,
@@ -2529,7 +2560,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + WILD_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + WILD_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

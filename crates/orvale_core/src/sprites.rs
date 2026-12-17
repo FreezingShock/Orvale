@@ -1886,11 +1886,13 @@ pub fn world_library() -> Library {
         .map(|e| (e.voxels.as_slice(), side_of(e.name, e.grid), e.grid))
         .collect();
     // The seabed's pool follows the sprites, so its ids come after every sprite id (`sea_props::first_id`).
-    items.extend(
-        forms
-            .iter()
-            .map(|f| (f.voxels.as_slice(), crate::sea_props::BOX, crate::sea_props::GRID)),
-    );
+    items.extend(forms.iter().map(|f| {
+        (
+            f.voxels.as_slice(),
+            crate::sea_props::BOX,
+            crate::sea_props::GRID,
+        )
+    }));
     let threads = std::env::var("TERRANE_LIB_THREADS")
         .ok()
         .and_then(|v| v.parse().ok())

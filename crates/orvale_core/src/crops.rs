@@ -35,10 +35,19 @@ pub const SCAN_TICKS: u64 = 20;
 pub enum Crop {
     Wheat,
     Barley,
+    /// A root crop (17 Dec 2026): planted from a carrot, its orange shoulder swells at the soil under broad leaves.
+    Carrot,
+    /// A root crop (17 Dec 2026): planted from a potato, a leafy vine that flowers, with tubers pushing up round it.
+    Potato,
 }
 
 impl Crop {
-    pub const ALL: [Crop; 2] = [Crop::Wheat, Crop::Barley];
+    pub const ALL: [Crop; 4] = [Crop::Wheat, Crop::Barley, Crop::Carrot, Crop::Potato];
+
+    /// Whether the crop is a root crop: the harvested item is also what sows it, and there are no seeds.
+    pub const fn is_root(self) -> bool {
+        matches!(self, Crop::Carrot | Crop::Potato)
+    }
 
     /// The block of each stage, 0 to `RIPE`. The last is the ripe crop.
     pub const fn stage_blocks(self) -> [&'static str; 8] {
@@ -63,6 +72,26 @@ impl Crop {
                 "barley_flower",
                 "barley_crop",
             ],
+            Crop::Carrot => [
+                "carrot_sprout",
+                "carrot_seedling",
+                "carrot_shoot",
+                "carrot_leafy",
+                "carrot_bushy",
+                "carrot_shoulder",
+                "carrot_swelling",
+                "carrot_crop",
+            ],
+            Crop::Potato => [
+                "potato_sprout",
+                "potato_seedling",
+                "potato_shoot",
+                "potato_vine",
+                "potato_bushy",
+                "potato_bud",
+                "potato_flower",
+                "potato_crop",
+            ],
         }
     }
 
@@ -71,22 +100,27 @@ impl Crop {
         match self {
             Crop::Wheat => "orvale:wheat",
             Crop::Barley => "orvale:barley",
+            Crop::Carrot => CARROT,
+            Crop::Potato => POTATO,
         }
     }
 
-    /// The seeds that sow it.
+    /// The seeds that sow it. A root crop is sown with its own item.
     pub const fn seeds(self) -> &'static str {
         match self {
             Crop::Wheat => "orvale:wheat_seeds",
             Crop::Barley => "orvale:barley_seeds",
+            Crop::Carrot => CARROT,
+            Crop::Potato => POTATO,
         }
     }
 
-    /// The bale block nine of the item pack into.
-    pub const fn bale(self) -> &'static str {
+    /// The bale block nine of the item pack into. Root crops have none.
+    pub const fn bale(self) -> Option<&'static str> {
         match self {
-            Crop::Wheat => "hay_bale",
-            Crop::Barley => "barley_bale",
+            Crop::Wheat => Some("hay_bale"),
+            Crop::Barley => Some("barley_bale"),
+            Crop::Carrot | Crop::Potato => None,
         }
     }
 
@@ -100,6 +134,11 @@ impl Crop {
         Crop::ALL.into_iter().find(|c| c.seeds() == key)
     }
 }
+
+/// The carrot: the harvest of a carrot crop, and what sows one.
+pub const CARROT: &str = "orvale:carrot";
+/// The potato: the harvest of a potato crop, and what sows one.
+pub const POTATO: &str = "orvale:potato";
 
 /// The block name of each wheat stage before ripe, 0 to 6 (sprout to flower). Kept for the callers that only know wheat.
 pub const STAGE_BLOCKS: [&str; 7] = {
@@ -232,6 +271,32 @@ pub fn harvest(stage: u8, pos: [i32; 3]) -> (u8, u8) {
     (wheat, s + u8::from(sr < sc))
 }
 
+/// What one break of a root crop gives, by stage, before Farming Fortune: `(roots, chance of one more, chance of a
+/// second more)`. A growing root crop gives back the one root it was sown from, so pulling it early loses nothing but
+/// time; a ripe one gives two to four (17 Dec 2026, like the cereals' two to three plus seeds).
+pub const ROOT_DROPS: [(u8, f32, f32); 8] = [
+    (1, 0.0, 0.0), // 0 sprout
+    (1, 0.0, 0.0), // 1 seedling
+    (1, 0.0, 0.0), // 2 shoot
+    (1, 0.0, 0.0), // 3
+    (1, 0.0, 0.0), // 4
+    (1, 0.1, 0.0), // 5 the shoulder (or the first tubers) shows
+    (1, 0.3, 0.0), // 6
+    (2, 0.6, 0.3), // 7 ripe: two, often three, sometimes four
+];
+
+/// The drops of one break of `crop` at `stage`: `(item, seeds)` for one set. Cereals use `STAGE_DROPS` (`harvest`);
+/// root crops give only their root (`ROOT_DROPS`) and no seeds, since the root is the seed.
+pub fn harvest_crop(crop: Crop, stage: u8, pos: [i32; 3]) -> (u8, u8) {
+    if !crop.is_root() {
+        return harvest(stage, pos);
+    }
+    let (n, c1, c2) = ROOT_DROPS[usize::from(stage.min(RIPE))];
+    let r1 = unit(pos[0], pos[1], pos[2], 0, 0xA3);
+    let r2 = unit(pos[0], pos[1], pos[2], 0, 0xA4);
+    (n + u8::from(r1 < c1) + u8::from(r2 < c2), 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,6 +394,32 @@ mod tests {
             assert_eq!(Crop::of_seeds(crop.seeds()), Some(crop));
         }
         assert_eq!(Crop::of_seeds("orvale:wheat"), None);
+        assert_eq!(Crop::of_seeds(CARROT), Some(Crop::Carrot));
+        assert_eq!(Crop::of_seeds(POTATO), Some(Crop::Potato));
+    }
+
+    #[test]
+    fn root_crops_give_back_their_root_and_two_to_four_when_ripe() {
+        let mut total = 0u32;
+        for crop in [Crop::Carrot, Crop::Potato] {
+            assert!(crop.is_root() && crop.bale().is_none());
+            for x in 0..400 {
+                for stage in 0..RIPE {
+                    let (n, seeds) = harvest_crop(crop, stage, [x, 0, 1]);
+                    assert_eq!(seeds, 0);
+                    assert!((1..=2).contains(&n), "{crop:?} {stage}: {n}");
+                }
+                let (n, seeds) = harvest_crop(crop, RIPE, [x, 0, 1]);
+                assert!((2..=4).contains(&n) && seeds == 0, "{n}");
+                total += u32::from(n);
+            }
+        }
+        // Two plus 0.6 plus 0.3 on average: about 2.9 a crop.
+        assert!((2000..2600).contains(&total), "{total}");
+        assert_eq!(
+            harvest_crop(Crop::Wheat, 7, [3, 0, 3]),
+            harvest(7, [3, 0, 3])
+        );
     }
 
     #[test]

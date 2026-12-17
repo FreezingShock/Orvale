@@ -524,6 +524,26 @@ const DEFS: &[Def] = &[
     Def {
         tab: Tab::Controls,
         group: "Mouse and camera",
+        label: "Enchant outline",
+        words: "enchanted item held hand rarity outline glow rim",
+        tip: "A rarity-coloured outline round an enchanted item in your hand. With the glint also on you get both; turn one off to keep only the other.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Enchant outline", &mut s.enchant_outline, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Enchant glint",
+        words: "enchanted item held hand rarity glint shine shimmer sparkle",
+        tip: "A rarity-coloured shimmer with a band sweeping over an enchanted item in your hand.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Enchant glint", &mut s.enchant_glint, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
         label: "Screen flash",
         words: "combat crit critical level flash glow screen",
         tip: "A soft glow at the screen's edges on a critical hit and a level up.",

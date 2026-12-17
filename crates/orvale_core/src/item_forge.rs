@@ -2855,3 +2855,79 @@ const KNIFE: &[&str] = &[
     "..HH............",
     ".HH.............",
 ];
+
+/// A carrot: a tapering orange root lying on a slant, banded with darker rings, its shoulder lit, and a short tuft of
+/// broad green leaves springing from the top, so it reads as the root the carrot crop shows at its foot.
+pub fn carrot() -> Vec<Piece> {
+    const ROOT: [Rgb; 4] = [
+        [0xC2, 0x56, 0x24],
+        [0xE8, 0x7E, 0x2C],
+        [0xFA, 0xA6, 0x48],
+        [0xFF, 0xCE, 0x84],
+    ];
+    const LEAF: [Rgb; 3] = [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // The root runs from its tip (k = 0) to the shoulder (k = 11), leaning: one cell across for every two up.
+    for k in 0..12i32 {
+        let (cx, cy) = (-k / 2 + 3, k - 7);
+        let r: i32 = match k {
+            0..=2 => 0,
+            3..=7 => 1,
+            _ => 2,
+        };
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if r == 2 && dx.abs() == 2 && dz.abs() == 2 {
+                    continue;
+                }
+                let ring = k % 3 == 1 && (dx.abs() == r || dz.abs() == r) && r > 0;
+                let c = if k == 11 && dx == 1 && dz == -1 {
+                    ROOT[3]
+                } else if ring || dz == r && r > 0 {
+                    ROOT[0]
+                } else if dx < 0 || k == 11 {
+                    ROOT[2]
+                } else {
+                    ROOT[1]
+                };
+                put(cx + dx, cy, dz, c);
+            }
+        }
+    }
+    // The tuft: five blades from the shoulder's top, fanning up and out, two cells wide near their tips.
+    let top = (-11 / 2 + 3, 11 - 7 + 1);
+    let blades: [(i32, i32, i32); 5] = [(0, 0, 6), (-1, 0, 5), (1, 0, 5), (0, 1, 4), (0, -1, 4)];
+    for (i, &(dx, dz, len)) in blades.iter().enumerate() {
+        for k in 0..len {
+            let out = k / 2;
+            let (x, y, z) = (top.0 + dx * out, top.1 + k, dz * out);
+            let c = LEAF[(k as usize + i) % 3];
+            put(x, y, z, c);
+            if k >= len / 2 {
+                put(x + dz, y, z + dx, LEAF[(k as usize + i + 1) % 3]);
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A potato: a plump, lumpy oval of sandy tan, lit on top, with a scatter of dark eyes.
+pub fn potato() -> Vec<Piece> {
+    lump(
+        23,
+        [
+            [0xA6, 0x7C, 0x4A],
+            [0xD2, 0xA8, 0x66],
+            [0xEC, 0xCA, 0x88],
+            [0xF6, 0xDE, 0xA6],
+        ],
+        Some(([0x8A, 0x62, 0x40], false, 0.06)),
+    )
+}

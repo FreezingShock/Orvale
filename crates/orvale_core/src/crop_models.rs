@@ -37,7 +37,8 @@ pub const WHEAT_LATTICE: [i32; 5] = [2, 6, 10, 14, 18];
 fn lattice(crop: Crop) -> &'static [i32] {
     match crop {
         Crop::Wheat => &WHEAT_LATTICE,
-        Crop::Barley => &LATTICE,
+        // Root crops are one plant in the middle of the cell (`root_model`); the cereal lattice is never asked for.
+        Crop::Barley | Crop::Carrot | Crop::Potato => &LATTICE,
     }
 }
 /// How far the lower rank of short tillers stands from the tall stalks, on both axes.
@@ -45,17 +46,17 @@ pub const UNDER: i32 = 2;
 /// Variants of each stage. A cell picks one by its position (`variant`).
 pub const VARIANTS: u8 = 2;
 
-type Rgb = [u8; 3];
+pub(crate) type Rgb = [u8; 3];
 
 /// The blue-purple shade the feet of a stand fall into.
-const DUSK: Rgb = [0x3B, 0x35, 0x50];
+pub(crate) const DUSK: Rgb = [0x3B, 0x35, 0x50];
 
-fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+pub(crate) fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let m = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
     [m(0), m(1), m(2)]
 }
 
-fn hash(a: u32, b: u32) -> u32 {
+pub(crate) fn hash(a: u32, b: u32) -> u32 {
     let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B) ^ 0x2C1B_3C6D;
     h ^= h >> 15;
     h = h.wrapping_mul(0x297A_2D39);
@@ -65,31 +66,31 @@ fn hash(a: u32, b: u32) -> u32 {
 
 /// A model under construction: later writes win, and writes outside the box are dropped (a nodding head near the edge
 /// is turned inward before it is drawn, so nothing that matters is lost).
-struct Model {
+pub(crate) struct Model {
     cells: BTreeMap<(u8, u8, u8), Rgb>,
 }
 
 impl Model {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             cells: BTreeMap::new(),
         }
     }
-    fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
+    pub(crate) fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
         let g = GRID as i32;
         if (0..g).contains(&x) && (0..g).contains(&z) && (0..SIDE as i32).contains(&y) {
             self.cells.insert((x as u8, y as u8, z as u8), c);
         }
     }
     /// Sets a cell only if it is empty, so a leaf never cuts through a stalk.
-    fn add(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
+    pub(crate) fn add(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
         let g = GRID as i32;
         if (0..g).contains(&x) && (0..g).contains(&z) && (0..SIDE as i32).contains(&y) {
             self.cells.entry((x as u8, y as u8, z as u8)).or_insert(c);
         }
     }
     /// The finished voxels. Colours stay exactly as set, so runs of one colour merge in the greedy mesh.
-    fn done(self) -> Vec<Voxel> {
+    pub(crate) fn done(self) -> Vec<Voxel> {
         self.cells
             .into_iter()
             .map(|((x, y, z), rgb)| Voxel { x, y, z, rgb })
@@ -173,7 +174,7 @@ fn tones(crop: Crop, stage: u8) -> Tones {
                 awn: [0xFF, 0xE6, 0xA0],
             },
         },
-        Crop::Barley => match stage {
+        Crop::Barley | Crop::Carrot | Crop::Potato => match stage {
             0..=3 => Tones {
                 foot: BLEAF_D,
                 stalk: BLEAF,
@@ -270,7 +271,7 @@ fn shape(crop: Crop, stage: u8) -> Shape {
         (Crop::Barley, 5) => sh(14, 15, 4, 16, true),
         (Crop::Barley, 6) => sh(16, 17, 5, 16, true),
         // Ripe barley has no lower rank: its nodding heads hang down into the gaps instead.
-        (Crop::Barley, _) => sh(23, 24, 7, 16, false),
+        (_, _) => sh(23, 24, 7, 16, false),
     }
 }
 
@@ -432,12 +433,15 @@ fn nod(x: i32, z: i32, h: u32) -> (i32, i32) {
 
 /// The model of `crop` at `stage` (0 to `crops::RIPE`), variant `v` (0 or 1).
 pub fn model(crop: Crop, stage: u8, v: u8) -> Vec<Voxel> {
+    if crop.is_root() {
+        return crate::root_models::model(crop, stage, v);
+    }
     let t = tones(crop, stage);
     let sh = shape(crop, stage);
     let mut m = Model::new();
     let salt = match crop {
         Crop::Wheat => 11u32,
-        Crop::Barley => 29u32,
+        _ => 29u32,
     } + u32::from(v) * 101;
     let spots = spots(crop, v);
     for (n, &(x, z)) in spots.iter().take(sh.fill as usize).enumerate() {
@@ -487,7 +491,7 @@ pub fn model(crop: Crop, stage: u8, v: u8) -> Vec<Voxel> {
                             let along_x = (n + usize::from(v)) % 2 == 0;
                             wheat_ear(&mut m, x, z, top, sh.ear, along_x, t, h);
                         }
-                        Crop::Barley => {
+                        _ => {
                             let droop = stage == crate::crops::RIPE;
                             let d = nod(x, z, h >> 7);
                             barley_head(&mut m, x, z, top, sh.ear, d, droop, t);
@@ -572,18 +576,72 @@ pub const BARLEY_SPRITES: [[&str; 8]; 2] = [
     ],
 ];
 
+pub const CARROT_SPRITES: [[&str; 8]; 2] = [
+    [
+        "crop_carrot_0",
+        "crop_carrot_1",
+        "crop_carrot_2",
+        "crop_carrot_3",
+        "crop_carrot_4",
+        "crop_carrot_5",
+        "crop_carrot_6",
+        "crop_carrot_7",
+    ],
+    [
+        "crop_carrot_0_b",
+        "crop_carrot_1_b",
+        "crop_carrot_2_b",
+        "crop_carrot_3_b",
+        "crop_carrot_4_b",
+        "crop_carrot_5_b",
+        "crop_carrot_6_b",
+        "crop_carrot_7_b",
+    ],
+];
+pub const POTATO_SPRITES: [[&str; 8]; 2] = [
+    [
+        "crop_potato_0",
+        "crop_potato_1",
+        "crop_potato_2",
+        "crop_potato_3",
+        "crop_potato_4",
+        "crop_potato_5",
+        "crop_potato_6",
+        "crop_potato_7",
+    ],
+    [
+        "crop_potato_0_b",
+        "crop_potato_1_b",
+        "crop_potato_2_b",
+        "crop_potato_3_b",
+        "crop_potato_4_b",
+        "crop_potato_5_b",
+        "crop_potato_6_b",
+        "crop_potato_7_b",
+    ],
+];
+
 /// The sprite name of `crop` at `stage`, variant `v`.
 pub fn sprite_name(crop: Crop, stage: u8, v: u8) -> &'static str {
     let table = match crop {
         Crop::Wheat => &WHEAT_SPRITES,
         Crop::Barley => &BARLEY_SPRITES,
+        Crop::Carrot => &CARROT_SPRITES,
+        Crop::Potato => &POTATO_SPRITES,
     };
     table[usize::from(v.min(VARIANTS - 1))][usize::from(stage.min(crate::crops::RIPE))]
 }
 
 /// Whether a sprite name is one of the crop models (drawn on `GRID` in a `SIDE` box).
 pub fn is_crop_sprite(name: &str) -> bool {
-    name.starts_with("crop_wheat_") || name.starts_with("crop_barley_")
+    [
+        "crop_wheat_",
+        "crop_barley_",
+        "crop_carrot_",
+        "crop_potato_",
+    ]
+    .iter()
+    .any(|p| name.starts_with(p))
 }
 
 /// The variant a crop in cell `pos` shows, from its position alone.
@@ -642,7 +700,7 @@ mod tests {
 
     #[test]
     fn ripe_crops_are_about_one_and_a_half_blocks_tall() {
-        for crop in Crop::ALL {
+        for crop in [Crop::Wheat, Crop::Barley] {
             for v in 0..VARIANTS {
                 let top = top_of(&model(crop, RIPE, v));
                 // 26 to 30 cells of a twentieth: 1.3 to 1.5 blocks.
@@ -654,8 +712,8 @@ mod tests {
     #[test]
     fn stalks_stand_on_the_lattice_so_rows_line_up_across_blocks() {
         // The foot of every stalk (y = 0) is on the lattice or its midpoints, and the lattice is evenly spaced across
-        // the join: the last spot plus the spacing is the next block's first.
-        for crop in Crop::ALL {
+        // the join: the last spot plus the spacing is the next block's first. Root crops are one plant per cell.
+        for crop in [Crop::Wheat, Crop::Barley] {
             let lat = lattice(crop);
             let step = lat[1] - lat[0];
             assert_eq!(lat[lat.len() - 1] + step - GRID as i32, lat[0]);

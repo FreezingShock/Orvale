@@ -94,6 +94,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:carrot",
+        name: "Carrot",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:potato",
+        name: "Potato",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:wheat_flour",
         name: "Wheat Flour",
         family: Family::Oak,
