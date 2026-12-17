@@ -61,6 +61,44 @@ pub struct Capture {
     /// TERRANE_CAPTURE_CLEAN is set: the shot is taken with no UI at all (no HUD, sprint bar, crosshair, overlays,
     /// chat or toasts). The launcher's panorama bake sets it, so its pictures are of the world only.
     pub clean: bool,
+    /// TERRANE_CAPTURE_UI is set: the shot is of the interface alone. No pose waits for the world, and the world
+    /// streams one chunk (see `view_for`), so a tooltip or menu shot costs a few frames, not a world load.
+    pub ui_only: bool,
+    /// TERRANE_CAPTURE_CROP=x,y,w,h: the saved picture is that rectangle of the frame (clamped to the frame).
+    crop: Option<(u32, u32, u32, u32)>,
+}
+
+/// TERRANE_CAPTURE_UI is set to anything but `0`.
+pub fn ui_only() -> bool {
+    std::env::var("TERRANE_CAPTURE_UI").is_ok_and(|v| v != "0")
+}
+
+/// The view (chunks, detail levels) the world streams in a capture. Normal runs, and captures with neither knob
+/// set, keep `view`. TERRANE_CAPTURE_UI streams one chunk at detail 1. TERRANE_CAPTURE_VIEW=<chunks> streams that
+/// many chunks at detail 1: an in-game shot that needs only the near ground loads in a fraction of the time.
+pub fn view_for(view: (i32, u8)) -> (i32, u8) {
+    if std::env::var_os("TERRANE_CAPTURE").is_none() {
+        return view;
+    }
+    if ui_only() {
+        return (1, 1);
+    }
+    match std::env::var("TERRANE_CAPTURE_VIEW").ok().and_then(|v| v.parse::<i32>().ok()) {
+        Some(n) if n >= 1 => (n.min(view.0), 1),
+        _ => view,
+    }
+}
+
+fn crop_from_env() -> Option<(u32, u32, u32, u32)> {
+    let raw = std::env::var("TERRANE_CAPTURE_CROP").ok()?;
+    let v: Vec<u32> = raw.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+    match v[..] {
+        [x, y, w, h] if w > 0 && h > 0 => Some((x, y, w, h)),
+        _ => {
+            eprintln!("TERRANE_CAPTURE_CROP: '{raw}' is not x,y,w,h; saving the whole frame");
+            None
+        }
+    }
 }
 
 impl Capture {
@@ -91,6 +129,8 @@ impl Capture {
                 .map(std::time::Duration::from_secs_f32),
             held_since: None,
             clean: std::env::var_os("TERRANE_CAPTURE_CLEAN").is_some(),
+            ui_only: ui_only(),
+            crop: crop_from_env(),
         }
     }
 
@@ -130,7 +170,18 @@ impl Capture {
     pub fn save(&mut self, rgba: &[u8], width: u32, height: u32) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(&self.out)?;
         let path = self.out.join(format!("{}.png", self.current().name));
-        write_png(&path, rgba, width, height)?;
+        match self.crop {
+            Some((x, y, w, h)) if x < width && y < height => {
+                let (w, h) = (w.min(width - x), h.min(height - y));
+                let mut out = Vec::with_capacity((w * h * 4) as usize);
+                for row in y..y + h {
+                    let a = ((row * width + x) * 4) as usize;
+                    out.extend_from_slice(&rgba[a..a + (w * 4) as usize]);
+                }
+                write_png(&path, &out, w, h)?;
+            }
+            _ => write_png(&path, rgba, width, height)?,
+        }
         self.next += 1;
         self.posed = false;
         self.synced = false;

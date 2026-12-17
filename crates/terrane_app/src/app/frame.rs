@@ -1232,6 +1232,7 @@ impl App {
                 self.scene_tail = 240;
             }
         }
+        let want = crate::capture::view_for(want);
         if want != self.world_view {
             self.world_view = want;
             let _ = self.to_world.send(Cmd::View(want));
@@ -1354,7 +1355,7 @@ impl App {
             if !c.done && !c.posed {
                 let p = c.current().clone();
                 c.posed = true;
-                c.synced = false;
+                c.synced = c.ui_only; // a UI-only shot does not wait for the world
                 c.waited = 0;
                 c.sync_id += 1;
                 let id = c.sync_id;
