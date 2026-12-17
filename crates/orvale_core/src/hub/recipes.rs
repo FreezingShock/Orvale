@@ -159,9 +159,11 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:raw_rabbit" => "Hunt hares",
         "orvale:raw_chicken" | "orvale:egg" => "Hunt chickens",
         "orvale:raw_pork" => "Hunt pigs",
+        "orvale:raw_mutton" => "Hunt sheep",
         "orvale:cooked_venison"
         | "orvale:cooked_rabbit"
         | "orvale:cooked_chicken"
+        | "orvale:cooked_mutton"
         | "orvale:cooked_pork" => "Cook the raw meat in a furnace",
         "orvale:wheat_flour" | "orvale:barley_flour" => {
             "Cook wheat or barley in a furnace or smoker"

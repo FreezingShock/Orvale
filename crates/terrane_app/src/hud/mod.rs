@@ -2980,6 +2980,7 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             "orvale:raw_rabbit",
             "orvale:raw_chicken",
             "orvale:raw_pork",
+            "orvale:raw_mutton",
             "orvale:egg",
             "orvale:wheat",
             "orvale:wheat_seeds",
