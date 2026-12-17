@@ -454,6 +454,23 @@ impl World {
         self.edit_dirty.insert(p);
     }
 
+    /// Change one block without recording an edit: the cell stays "unedited", is not saved, and a later reload
+    /// shows the generated block again. For blocks that regrow (see `dimension::Respawn`).
+    pub fn set_block_raw(&mut self, x: i32, y: i32, z: i32, block: BlockId) {
+        let (p, i) = Self::locate(x, y, z);
+        self.ensure(p);
+        let s = self.slots.get_mut(&p).unwrap();
+        let before = s.chunk.bytes();
+        Arc::make_mut(&mut s.chunk).set(i, block);
+        self.bytes = self.bytes + s.chunk.bytes() - before;
+    }
+
+    /// The block the generator puts at this cell, ignoring every edit.
+    pub fn generated_block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        let (p, i) = Self::locate(x, y, z);
+        self.gen.generate(p).get(i)
+    }
+
     /// Whether the player changed this cell (placed or broke a block there). Generated blocks that were never
     /// touched are not edited.
     pub fn is_edited(&mut self, x: i32, y: i32, z: i32) -> bool {
