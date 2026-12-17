@@ -33,6 +33,30 @@ pub const GLOW: f32 = 3.0;
 /// A block's own picture in motion, lit like the prop layer lights it at rest (see `actor.wgsl`).
 pub const PROP: f32 = 4.0;
 
+/// Steps of the turn angle a `PROP` kind carries for a side normal (see `prop_kind`); `UP` and `DOWN` follow them.
+const PROP_STEPS: f32 = 1024.0;
+
+/// True for the kind of a block's own picture turning (`PROP` plus the face's normal, `prop_kind`).
+pub fn is_prop(kind: f32) -> bool {
+    (PROP..PROP + 1.0).contains(&kind)
+}
+
+/// The kind of a turning block face whose normal is `n` (unit): `PROP` plus the normal in 1/2048ths, so the shader takes
+/// the true flat normal of the face (as the standing prop layer does) and not one worked out from screen derivatives,
+/// which go wrong along every triangle edge and left dark bands and bright lines on a swinging door.
+/// A side normal is its turn about +y in `PROP_STEPS` steps; straight up is `PROP_STEPS`, straight down one more.
+pub fn prop_kind(n: Vec3) -> f32 {
+    let code = if n.y > 0.5 {
+        PROP_STEPS
+    } else if n.y < -0.5 {
+        PROP_STEPS + 1.0
+    } else {
+        let a = n.z.atan2(n.x).rem_euclid(std::f32::consts::TAU);
+        (a / std::f32::consts::TAU * PROP_STEPS).round() % PROP_STEPS
+    };
+    PROP + code / 2048.0
+}
+
 const NORMALS: [[f32; 3]; 6] = [
     [1.0, 0.0, 0.0],
     [-1.0, 0.0, 0.0],
@@ -454,11 +478,11 @@ impl Frame {
                     continue;
                 }
                 let (n, q) = box_face(b, f, 0.0);
-                let _ = normal.transform_vector3(n);
+                let kind = prop_kind(normal.transform_vector3(n));
                 for i in [0, 1, 2, 0, 2, 3] {
                     let w = m.transform_point3(q[i]);
                     self.world.push(Vert {
-                        pos: [w.x, w.y, w.z, PROP],
+                        pos: [w.x, w.y, w.z, kind],
                         nrm: at.to_array(),
                         rgba: [b.rgb[0], b.rgb[1], b.rgb[2], 255],
                     });
@@ -953,7 +977,7 @@ impl Renderer {
             // see-through part draws after it (`draw`), so it never hides the water behind it.
             self.order.clear();
             let solid = |v: &Vert| {
-                v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || v.pos[3] == PROP)
+                v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || is_prop(v.pos[3]))
             };
             let tris = frame.world.chunks_exact(3);
             let rest = tris.remainder();
@@ -1433,7 +1457,7 @@ pub fn bench_split(frame: &Frame) -> f64 {
     let t = std::time::Instant::now();
     let mut order: Vec<Vert> = Vec::new();
     let solid =
-        |v: &Vert| v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || v.pos[3] == PROP);
+        |v: &Vert| v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || is_prop(v.pos[3]));
     let tris = frame.world.chunks_exact(3);
     for t in tris.clone() {
         if t.iter().all(solid) {

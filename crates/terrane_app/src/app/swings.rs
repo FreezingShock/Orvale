@@ -3,7 +3,7 @@
 use crate::actor::Frame;
 use crate::icon_bake::Bx;
 use glam::{Mat4, Vec3};
-use terrane_core::swing::{ease, Swing, SECS};
+use terrane_core::swing::{ease, secs, Swing};
 
 /// How long a shape stays drawn at rest after its turn, so the fresh mesh is in before it goes.
 const LINGER: f32 = 0.2;
@@ -21,7 +21,7 @@ struct Active {
 impl Active {
     /// The angle at `now`, with the windup and settle of `ease`.
     fn angle(&self, now: f32) -> f32 {
-        let k = ease((now - self.start) / SECS);
+        let k = ease((now - self.start) / secs());
         self.from + (self.to - self.from) * k
     }
 }
@@ -37,7 +37,7 @@ impl Swings {
         if let Some(i) = self.active.iter().position(|a| {
             a.swing.cell == swing.cell
                 && a.swing.pivot == swing.pivot
-                && (now - a.start) < SECS + LINGER
+                && (now - a.start) < secs() + LINGER
         }) {
             let old = self.active.remove(i);
             let at = old.angle(now);
@@ -73,14 +73,14 @@ impl Swings {
 
     /// Draws every turning shape for this frame and drops the ones that are done.
     pub(super) fn draw(&mut self, frame: &mut Frame, now: f32) {
-        self.active.retain(|a| now - a.start < SECS + LINGER);
+        self.active.retain(|a| now - a.start < secs() + LINGER);
         for a in &self.active {
-            let [px, pz] = a.swing.pivot;
             let c = a.swing.cell;
-            let pivot = Vec3::new(px, 0.0, pz);
+            let pivot = Vec3::from_array(a.swing.pivot);
+            let axis = Vec3::from_array(a.swing.axis);
             let m =
                 Mat4::from_translation(Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32) + pivot)
-                    * Mat4::from_rotation_y(a.angle(now))
+                    * Mat4::from_axis_angle(axis, a.angle(now))
                     * Mat4::from_translation(-pivot);
             // Each half is lit at its own cell's centre, as the prop layer does at rest.
             let origin = Vec3::new(c[0] as f32 + 0.5, c[1] as f32 + 0.5, c[2] as f32 + 0.5);

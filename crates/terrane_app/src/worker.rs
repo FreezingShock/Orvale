@@ -1147,7 +1147,7 @@ fn worker(
                         if kind == UseKind::Door {
                             let swings = orvale_core::door_edits::take_swings();
                             let at = Instant::now()
-                                + Duration::from_secs_f32(terrane_core::swing::SECS - 0.06);
+                                + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
                             for c in orvale_core::door_edits::take_held() {
                                 held.retain(|(_, h)| *h != c);
                                 held.push((at, c));
@@ -1261,7 +1261,7 @@ fn worker(
                         aim_moved = true;
                         let swings = orvale_core::door_edits::take_swings();
                         let at = Instant::now()
-                            + Duration::from_secs_f32(terrane_core::swing::SECS - 0.06);
+                            + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
                         for c in orvale_core::door_edits::take_held() {
                             held.retain(|(_, h)| *h != c);
                             held.push((at, c));
@@ -2710,12 +2710,9 @@ fn use_on(
                         Some(eye),
                     );
                 }
-                // A trapdoor swings by swapping to its other state, at once.
+                // A trapdoor turns about its hinge (the picture is queued, as for a gate).
                 Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {
-                    let to = orvale_core::trapdoors::toggled(h.id)?;
-                    world.set_block(h.block[0], h.block[1], h.block[2], to);
-                    remesh(sent, h.block);
-                    return Some(h.block);
+                    return orvale_core::trapdoors::toggle(world, &mut |c| remesh(sent, c), h.block);
                 }
                 Some(h) if orvale_core::doors::is_door(h.id) => h.block,
                 // The gap between an open double door's leaves is a hit area of its own.
