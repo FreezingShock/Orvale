@@ -120,6 +120,9 @@ pub(crate) enum Cmd {
         dir: [f32; 3],
         block: BlockId,
         slot: Option<usize>,
+        /// Shift (or crouch) was held: a chain clicked with a chain sets the new one sideways off it
+        /// (`orvale_core::chains::sideways`).
+        sneak: bool,
     },
     /// Use the held tool or bucket on what the eye's ray meets. `slot` is the bag slot of the bucket, so the app can
     /// swap it once the world has done the work (survival only; `None` for tools and in creative).
@@ -1120,8 +1123,10 @@ fn worker(
                     dir,
                     block,
                     slot,
+                    sneak,
                 } => {
-                    let placed = place_block(&mut world, &mut sent, eye, dir, block, reach);
+                    let placed =
+                        place_block_with(&mut world, &mut sent, eye, dir, block, reach, sneak);
                     if place_log() {
                         eprintln!("place: block {block} eye {eye:?} dir {dir:?} -> {placed:?}");
                     }
@@ -2302,7 +2307,20 @@ fn place_block(
     block: BlockId,
     reach: f32,
 ) -> Option<[i32; 3]> {
-    let placed = place_block_in(world, sent, eye, dir, block, reach)?;
+    place_block_with(world, sent, eye, dir, block, reach, false)
+}
+
+/// `place_block`, with Shift (or crouch) held or not (`sneak`).
+fn place_block_with(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    block: BlockId,
+    reach: f32,
+    sneak: bool,
+) -> Option<[i32; 3]> {
+    let placed = place_block_in(world, sent, eye, dir, block, reach, sneak)?;
     for dy in [0, 1] {
         let c = [placed[0], placed[1] + dy, placed[2]];
         if let Some(base) = orvale_core::ground::double_plant_above(world, c) {
@@ -2320,6 +2338,7 @@ fn place_block_in(
     dir: [f32; 3],
     block: BlockId,
     reach: f32,
+    sneak: bool,
 ) -> Option<[i32; 3]> {
     let Some(hit) = edit_hit(world, eye, dir, reach) else {
         if place_log() {
@@ -2559,8 +2578,8 @@ fn place_block_in(
         remesh(sent, cell);
         return Some(cell);
     }
-    // A fence stands in any open cell: it needs nothing under it.
-    if orvale_core::carpentry::is_fence(block) {
+    // A fence stands in any open cell: it needs nothing under it. So do iron bars, which stack on each other.
+    if orvale_core::carpentry::is_fence(block) || orvale_core::iron_bars::is_bars(block) {
         if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, block) {
             return None;
         }
@@ -2570,7 +2589,15 @@ fn place_block_in(
     }
     // A model block (a lantern) takes the state that fits the face clicked and what holds it there. It is a small
     // model the body walks through, so it never refuses for the player standing in its cell.
-    let placed = if model::is_model(block) {
+    let sideways = if sneak {
+        orvale_core::chains::sideways(block, hit.id, hit.normal)
+    } else {
+        None
+    };
+    let placed = if let Some(chain) = sideways {
+        // Shift + click on a chain with a chain: the new one goes off the clicked face, held by the chain clicked.
+        chain
+    } else if model::is_model(block) {
         let held: [bool; 6] = Attach::ALL.map(|a| {
             let s = a.support_cell(cell);
             orvale_core::models::supports(world.get_block(s[0], s[1], s[2]), a)
@@ -3900,6 +3927,59 @@ mod edit_tests {
         world.set_block(x + 2, 249, z, Block::Stone as BlockId);
         let eye = [x as f32 + 2.5, 252.5, z as f32 + 0.5];
         assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base, reach()).is_none());
+    }
+
+    #[test]
+    fn iron_bars_stack_on_iron_bars() {
+        let (x, z) = (70, 40);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        let bars = lantern_id("iron_bars_block");
+        let eye = [x as f32 + 0.5, 254.9, z as f32 + 0.5];
+        let down = [0.0, -1.0, 0.0];
+        assert_eq!(
+            place_block(&mut world, &mut sent, eye, down, bars, reach()),
+            Some([x, 251, z])
+        );
+        assert_eq!(
+            place_block(&mut world, &mut sent, eye, down, bars, reach()),
+            Some([x, 252, z])
+        );
+        assert_eq!(
+            world.get_block(x, 252, z),
+            bars,
+            "the second bars sit on the first"
+        );
+    }
+
+    #[test]
+    fn shift_right_click_on_a_chain_side_lays_a_chain_square_off_it() {
+        let (x, z) = (90, 40);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        let chain = lantern_id("chain");
+        // An upright chain standing on the stone.
+        let eye = [x as f32 + 0.5, 252.9, z as f32 + 0.5];
+        assert!(
+            place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], chain, reach()).is_some()
+        );
+        let standing = world.get_block(x, 251, z);
+        assert_eq!(standing, lantern_id("chain_floor"));
+        // Aim at its east side from the east, low enough to pass under nothing else.
+        let eye = [x as f32 + 3.5, 251.5, z as f32 + 0.5];
+        let east = [-1.0, 0.0, 0.0];
+        // Without Shift nothing holds a chain there (no wall beside the cell).
+        assert_eq!(
+            place_block(&mut world, &mut sent, eye, east, chain, reach()),
+            None
+        );
+        let placed = place_block_with(&mut world, &mut sent, eye, east, chain, reach(), true);
+        assert_eq!(placed, Some([x + 1, 251, z]));
+        assert_eq!(
+            world.get_block(x + 1, 251, z),
+            lantern_id("chain_wall_w"),
+            "lying east-west, held from the west"
+        );
     }
 
     #[test]

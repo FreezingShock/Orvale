@@ -768,11 +768,13 @@ impl App {
         self.player.act_strike = true;
         let (eye, dir) = self.aim();
         let slot = self.mode.mode().stocks_blocks().then_some(slot);
+        let sneak = Mods::from_keys(&self.input.keys).shift || self.input.action_held(Action::Down);
         let _ = self.to_world.send(Cmd::Place {
             eye,
             dir,
             block,
             slot,
+            sneak,
         });
         // The place sound plays when the world confirms the block is down (see `frame`), not here: a click with
         // nothing in reach sends the swing only.

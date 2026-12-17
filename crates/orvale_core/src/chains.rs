@@ -295,6 +295,19 @@ pub fn is_chain(id: BlockId) -> bool {
     attach_of(id).is_some()
 }
 
+/// The chain state that Shift + right-click with a chain (`held`) puts off the face of a chain (`clicked`) whose outward
+/// normal is `normal`: the state that face asks for, held by the clicked chain whatever its own direction. Off the side
+/// of an upright chain, or the side of a lying one, that is a lying chain running away from it, square to it (Nate,
+/// 17 Dec 2026). `None` unless both are chains.
+pub fn sideways(held: BlockId, clicked: BlockId, normal: [i32; 3]) -> Option<BlockId> {
+    if !is_chain(held) || !is_chain(clicked) {
+        return None;
+    }
+    let want = Attach::from_face(normal)?;
+    let (name, _, _) = CHAIN.iter().find(|(_, a, _)| *a == want)?;
+    crate::blocks::REGISTRY.id_of(name)
+}
+
 /// Whether a chain held as `held` runs the same way as one that a wall toward `d` would hold (both along x, or both
 /// along z).
 pub fn same_axis(held: Attach, d: Dir) -> bool {
@@ -382,6 +395,29 @@ mod tests {
             assert!(v.iter().any(|p| p.y == 0), "{name}");
             assert!(v.iter().all(|p| p.y < 16), "{name}");
         }
+    }
+
+    #[test]
+    fn shift_clicking_a_chain_side_runs_a_new_chain_square_off_it() {
+        let id = |n| crate::blocks::REGISTRY.id_of(n).unwrap();
+        let chain = id("chain");
+        // The east side of an upright chain: a chain lying east-west, held by the chain to its west.
+        let s = sideways(chain, id("chain"), [1, 0, 0]).unwrap();
+        assert_eq!(attach_of(s), Some(Attach::Wall(Dir::West)));
+        // The south side of a chain lying east-west: one lying north-south.
+        let s = sideways(chain, id("chain_wall_w"), [0, 0, 1]).unwrap();
+        assert!(matches!(
+            attach_of(s),
+            Some(Attach::Wall(Dir::North | Dir::South))
+        ));
+        // The top of a lying chain: an upright one standing on it.
+        assert_eq!(
+            attach_of(sideways(chain, id("chain_wall_e"), [0, 1, 0]).unwrap()),
+            Some(Attach::Floor)
+        );
+        // Only chain on chain.
+        assert!(sideways(chain, id("stone"), [1, 0, 0]).is_none());
+        assert!(sideways(id("stone"), chain, [1, 0, 0]).is_none());
     }
 
     #[test]
