@@ -2496,6 +2496,35 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
             }
         }
     }
+    // With the anvil or enchanting table showing, shift-click on a piece of gear in the bag or hotbar picks it for the
+    // table (as a click in "Your gear" does) instead of wearing it or shuffling it between rows.
+    if let (Some(st), Slot::Bag(_) | Slot::Hotbar(_)) = (hud.station, slot) {
+        use orvale_core::gameplay::station::{self as stn, Station};
+        if hud.pack_open && hud.face == Face::Station && hud.station_shown
+            && matches!(st, Station::Anvil | Station::EnchantingTable) {
+            if let Some(a) = slots::bag_of(slot, profile) {
+                if stn::gear_in(&profile.inventory, a).is_some() {
+                    let merges = st == Station::Anvil
+                        && hud.station_slot.is_some_and(|t| {
+                            t != a && stn::merge_quote(&profile.inventory, t, a).is_some()
+                        });
+                    if hud.station_other == Some(a) {
+                        hud.station_other = None;
+                    } else if merges {
+                        hud.station_other = Some(a);
+                    } else {
+                        hud.station_slot = if hud.station_slot == Some(a) { None } else { Some(a) };
+                        hud.station_other = None;
+                        hud.station_row = 0;
+                        hud.station_level = 1;
+                    }
+                    hud.station_note = None;
+                    hud.cues.push(orvale_core::sound::Event::SlotClick);
+                    return true;
+                }
+            }
+        }
+    }
     if let Some(a) = slots::bag_of(slot, profile) {
         if shift_equip(ctx, hud, profile, a) {
             return true;
