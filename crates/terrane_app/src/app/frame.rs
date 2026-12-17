@@ -2054,7 +2054,7 @@ impl App {
         let pose = self.hud.preview.step(aim, facing, now);
         let worn = orvale_core::armour_model::Worn::of(&self.profile.equipment);
         frame.preview_figure(
-            self.character.model_worn(self.character.kind, worn),
+            self.character.model_worn(self.player_kind(), worn),
             &pose,
             feet,
         );
