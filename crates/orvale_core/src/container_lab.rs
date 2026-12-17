@@ -128,9 +128,21 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         // The ladder on the back wall.
         look("container_lab_ladder", [3.0, 2.6, -4.0], [6.0, 2.4, -9.0]),
         // The chains: upright runs, the east-west run, the north-south run, and all three together.
-        look("container_lab_chains_up", [11.0, 3.0, 1.5], [11.0, 3.0, -3.0]),
-        look("container_lab_chains_east", [14.5, 4.2, -2.5], [16.0, 4.6, -6.0]),
-        look("container_lab_chains_north", [11.9, 3.7, -4.6], [13.3, 3.4, -8.5]),
+        look(
+            "container_lab_chains_up",
+            [11.0, 3.0, 1.5],
+            [11.0, 3.0, -3.0],
+        ),
+        look(
+            "container_lab_chains_east",
+            [14.5, 4.2, -2.5],
+            [16.0, 4.6, -6.0],
+        ),
+        look(
+            "container_lab_chains_north",
+            [11.9, 3.7, -4.6],
+            [13.3, 3.4, -8.5],
+        ),
         look("container_lab_chains", [13.5, 4.8, 3.5], [13.5, 3.2, -6.0]),
         // The cooking stations from the front, then from above and the side.
         look("container_lab_stations", [0.5, 4.4, 2.8], [0.5, 1.0, 0.0]),

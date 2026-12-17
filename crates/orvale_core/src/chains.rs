@@ -26,10 +26,26 @@ const IRON: Rgb = [0x2C, 0x35, 0x54];
 pub const CHAIN: [(&str, Attach, &str); 6] = [
     ("chain", Attach::Ceiling, "model_chain_hanging"),
     ("chain_floor", Attach::Floor, "model_chain_floor"),
-    ("chain_wall_e", Attach::Wall(Dir::East), "model_chain_wall_e"),
-    ("chain_wall_w", Attach::Wall(Dir::West), "model_chain_wall_w"),
-    ("chain_wall_s", Attach::Wall(Dir::South), "model_chain_wall_s"),
-    ("chain_wall_n", Attach::Wall(Dir::North), "model_chain_wall_n"),
+    (
+        "chain_wall_e",
+        Attach::Wall(Dir::East),
+        "model_chain_wall_e",
+    ),
+    (
+        "chain_wall_w",
+        Attach::Wall(Dir::West),
+        "model_chain_wall_w",
+    ),
+    (
+        "chain_wall_s",
+        Attach::Wall(Dir::South),
+        "model_chain_wall_s",
+    ),
+    (
+        "chain_wall_n",
+        Attach::Wall(Dir::North),
+        "model_chain_wall_n",
+    ),
 ];
 
 /// The upright chain, drawn the way a real chain hangs: open rectangular links, seven rows tall and four across
@@ -87,21 +103,26 @@ fn lying(along_x: bool, phase: i32) -> Canvas {
 /// The model of one chain state, by sprite name (`models::voxels_of` calls this for the chain's sprites).
 pub fn voxels(sprite: &str) -> Option<Vec<Voxel>> {
     let (_, attach, _) = CHAIN.iter().find(|(_, _, s)| *s == sprite)?;
-    Some(match attach {
-        Attach::Ceiling => upright(0),
-        Attach::Floor => upright(4),
-        Attach::Wall(Dir::East) => lying(true, 0),
-        Attach::Wall(Dir::West) => lying(true, 4),
-        Attach::Wall(Dir::South) => lying(false, 0),
-        Attach::Wall(Dir::North) => lying(false, 4),
-    }
-    .done())
+    Some(
+        match attach {
+            Attach::Ceiling => upright(0),
+            Attach::Floor => upright(4),
+            Attach::Wall(Dir::East) => lying(true, 0),
+            Attach::Wall(Dir::West) => lying(true, 4),
+            Attach::Wall(Dir::South) => lying(false, 0),
+            Attach::Wall(Dir::North) => lying(false, 4),
+        }
+        .done(),
+    )
 }
 
 /// How a chain state is held, if the block is one.
 pub fn attach_of(id: BlockId) -> Option<Attach> {
     let name = crate::blocks::def(id)?.name;
-    CHAIN.iter().find(|(n, _, _)| *n == name).map(|&(_, a, _)| a)
+    CHAIN
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|&(_, a, _)| a)
 }
 
 /// Whether a block is a chain state.

@@ -570,7 +570,10 @@ impl terrane_app::game::Game for Builtin {
         let Some(id) = self.active_character.filter(|&id| id != 0) else {
             return;
         };
-        let card = format!("{id}{:?}", orvale_core::save::characters::fingerprint(profile));
+        let card = format!(
+            "{id}{:?}",
+            orvale_core::save::characters::fingerprint(profile)
+        );
         if self.last_card.as_deref() == Some(card.as_str()) {
             return;
         }
@@ -588,7 +591,9 @@ impl terrane_app::game::Game for Builtin {
         // Characters live apart from worlds: the list is the same whichever world was chosen.
         self.menu.close();
         self.active_character = None;
-        self.characters = Some(crate::characters::Select::open(terrane_app::seed::saves_dir()));
+        self.characters = Some(crate::characters::Select::open(
+            terrane_app::seed::saves_dir(),
+        ));
     }
 
     fn title_showing(&self) -> bool {

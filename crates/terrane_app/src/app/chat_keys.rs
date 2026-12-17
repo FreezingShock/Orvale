@@ -481,7 +481,12 @@ impl App {
     }
 
     /// `/admin structure <name> [visit|save|reset]`.
-    fn structure_command(&mut self, name: &str, verb: orvale_core::commands::StructureVerb, now: f32) {
+    fn structure_command(
+        &mut self,
+        name: &str,
+        verb: orvale_core::commands::StructureVerb,
+        now: f32,
+    ) {
         use orvale_core::commands::StructureVerb;
         use orvale_core::{character_hall as hall, structure};
         if name != hall::NAME {
@@ -530,7 +535,8 @@ impl App {
             }
             StructureVerb::Reset => {
                 // Both names go, so an old export cannot come back after the reset.
-                let _ = std::fs::remove_file(structure::legacy_path(crate::seed::saves_dir(), name));
+                let _ =
+                    std::fs::remove_file(structure::legacy_path(crate::seed::saves_dir(), name));
                 let file = structure::path(crate::seed::saves_dir(), name);
                 match std::fs::remove_file(&file) {
                     Ok(()) => self.say(
@@ -968,7 +974,14 @@ impl App {
             hud_click = game.hud_buttons(
                 ctx,
                 hud_on,
-                [&map_key, &hub_key, &pack_key, "Esc", &mode_key, &conjure_key],
+                [
+                    &map_key,
+                    &hub_key,
+                    &pack_key,
+                    "Esc",
+                    &mode_key,
+                    &conjure_key,
+                ],
                 mode_glyph,
             );
             if line_show {
