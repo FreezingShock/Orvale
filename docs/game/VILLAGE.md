@@ -161,3 +161,11 @@ Houses stand in the four corners the avenues make, in `village_layout::SLOTS` (s
   Hedges, bushes and the orchard wear the leaves of the tree the land round the village grows (`village_species`: spruce in snow, pine, marsh and
   maple-spruce, a blossom bush in the cherry hills, oak elsewhere). Lone trees are now a grid of spots thinned by the biome's woodiness (`tree_spots`),
   kept off lots, farms (6 blocks), avenues and lampposts; test `no_canopy_covers_a_lantern`.
+
+## Intercropped plots (17 Dec 2026)
+
+Every crop plot is intercropped: its crop rows alternate between two different crops (`Sowing::Rows`, `village::plot_sowing`). The plot's own kind
+(wheat or barley) is one of them; the other is picked from the seed and the plot's place among the remaining crops (wheat or barley, carrot,
+potato), and which crop leads the first row is picked too, so it is random across worlds and plots but stable for each. Rows are counted over crop rows only
+(the path and water rows do not count). A Grower's gap resow takes the crop of the neighbour along the row, so the rows stay intact. Test:
+`plots_are_intercropped_and_the_new_crops_turn_up`.

@@ -536,3 +536,39 @@ fn no_canopy_covers_a_lantern() {
         }
     }
 }
+
+/// Intercropping: every crop plot alternates two different crops by row, the same on every call, and across seeds the
+/// carrot and the potato both turn up.
+#[test]
+fn plots_are_intercropped_and_the_new_crops_turn_up() {
+    use orvale_core::crops::Crop;
+    use orvale_core::village::state_block;
+    use orvale_core::village_layout::FARMS;
+    let mut seen = std::collections::HashSet::new();
+    for seed in 0u64..40 {
+        for f in FARMS.iter().filter(|f| f.is_crop()) {
+            // The crop on each row, read down the middle column away from the scarecrow's path row.
+            let x = f.rect.x0 + 1;
+            let mut rows = Vec::new();
+            for z in f.rect.z0..=f.rect.z1 {
+                let id = state_block(x, 1, z, seed);
+                if let Some((c, _)) = id.and_then(orvale_core::farming::crop_of) {
+                    rows.push(c);
+                    seen.insert(c);
+                }
+                assert_eq!(id, state_block(x, 1, z, seed), "same every call");
+            }
+            assert!(rows.len() >= 3, "seed {seed}: a plot has crop rows");
+            for w in rows.windows(2) {
+                assert_ne!(w[0], w[1], "seed {seed}: neighbouring crop rows differ");
+            }
+            assert!(
+                rows.iter().filter(|&&c| c == rows[0]).count() >= 2,
+                "the first crop comes back"
+            );
+        }
+    }
+    for c in [Crop::Wheat, Crop::Barley, Crop::Carrot, Crop::Potato] {
+        assert!(seen.contains(&c), "{c:?} never appears");
+    }
+}

@@ -1096,6 +1096,28 @@ pub fn crop_cells() -> Vec<[i32; 2]> {
     out
 }
 
+/// What a crop plot is sown with: intercropping, its crop rows alternating between two different crops. The pair is
+/// picked from the seed and the plot's place, so it is random across worlds and plots but stable for each. The plot's
+/// kind (wheat or barley) is the first crop, so a village still reads as a grain village; the second is any of the others,
+/// carrots and potatoes included.
+fn plot_sowing(f: &layout::Farm, seed: u64) -> crate::village_farm::Sowing {
+    use crate::crops::Crop;
+    let first = if f.kind == FarmKind::Wheat {
+        Crop::Wheat
+    } else {
+        Crop::Barley
+    };
+    let others: Vec<Crop> = Crop::ALL.iter().copied().filter(|&c| c != first).collect();
+    let roll = rand(seed ^ salt::VILLAGE_ROCK, f.rect.x0, f.rect.z0);
+    let second = others[((roll * others.len() as f32) as usize).min(others.len() - 1)];
+    // Half the plots lead with the second crop, so a carrot or potato row sometimes comes first at the gate end.
+    if rand(seed ^ salt::VILLAGE_STONE_EDGE, f.rect.z0, f.rect.x0) < 0.5 {
+        crate::village_farm::Sowing::Rows(first, second)
+    } else {
+        crate::village_farm::Sowing::Rows(second, first)
+    }
+}
+
 /// The sown fields: tilled rows, water channels and growing crops (`village_farm`). Each crop plot in
 /// `village_layout::FARMS` is sown with its own crop.
 fn crop_fields(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
@@ -1108,11 +1130,7 @@ fn crop_fields(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
                 z0: f.rect.z0,
                 z1: f.rect.z1,
                 gate_z: f.gate.1,
-                sowing: if f.kind == FarmKind::Wheat {
-                    Sowing::Wheat
-                } else {
-                    Sowing::Barley
-                },
+                sowing: plot_sowing(f, seed),
             };
             if dy >= 1 {
                 let wood = wood_for(terrane_core::terrain::spawn_biome(seed));

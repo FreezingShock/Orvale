@@ -15,6 +15,8 @@ pub enum Sowing {
     Barley,
     /// Wheat on the north half, barley on the south half.
     Split,
+    /// Intercropping: the field's crop rows alternate between two different crops, first crop on the first crop row.
+    Rows(Crop, Crop),
 }
 
 /// A field's rectangle (inclusive), the z of the row its gate opens on, and what it is sown with.
@@ -53,8 +55,20 @@ fn row_of(p: &Plot, z: i32) -> Row {
     Row::Crop
 }
 
+/// Which crop row `z` is, counting the crop rows from the field's north edge (the path and water rows do not count).
+fn crop_row_index(p: &Plot, z: i32) -> i32 {
+    (p.z0..z).filter(|&r| row_of(p, r) == Row::Crop).count() as i32
+}
+
 fn crop_for(p: &Plot, z: i32) -> Crop {
     match p.sowing {
+        Sowing::Rows(a, b) => {
+            if crop_row_index(p, z) % 2 == 0 {
+                a
+            } else {
+                b
+            }
+        }
         Sowing::Wheat => Crop::Wheat,
         Sowing::Barley => Crop::Barley,
         Sowing::Split => {
