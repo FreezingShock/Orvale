@@ -150,7 +150,11 @@ impl BuildingSlot {
         } else {
             (self.w, self.d)
         };
-        let tower = if self.role == Role::Chapel && margin >= 0 { 3 } else { 0 };
+        let tower = if self.role == Role::Chapel && margin >= 0 {
+            3
+        } else {
+            0
+        };
         let m = margin + 2 + tower;
         Rect {
             x0: self.cx - hx / 2 - m,
@@ -166,8 +170,8 @@ impl BuildingSlot {
 pub const AVENUE_CORE: i32 = 1;
 pub const AVENUE_TRIM: i32 = 2;
 pub const AVENUE_FROM: i32 = 13;
-/// Where the marble ends: the landmark pass's reach. The exit road carries on from there.
-pub const AVENUE_TO: i32 = 40;
+/// Where the marble ends, at the gate (`GATE_R` is 35). A short road carries on a few blocks and fades.
+pub const AVENUE_TO: i32 = 34;
 /// Each avenue passes under a marble archway this far from the cairn (just outside the ring road).
 pub const ARCH_AT: i32 = 24;
 

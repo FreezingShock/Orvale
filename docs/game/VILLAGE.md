@@ -157,3 +157,7 @@ Houses stand in the four corners the avenues make, in `village_layout::SLOTS` (s
 - Props (`LONE_TREES`, bushes, beds) skip anything in `layout::reserved`, and a tree keeps 5 blocks from every lamppost, so no canopy covers a lantern.
 - The start view stands on the west avenue at (-19, 0) looking at the fountain.
 - Tests: `layout_lots_are_clear_of_each_other_the_farms_and_the_avenues`, `every_avenue_has_its_arch`.
+- Follow-up (17 Dec): the avenues end at the gates, 34 blocks out (gate posts at 35), with a short dirt stub beyond, not running on (Nate's note).
+  Hedges, bushes and the orchard wear the leaves of the tree the land round the village grows (`village_species`: spruce in snow, pine, marsh and
+  maple-spruce, a blossom bush in the cherry hills, oak elsewhere). Lone trees are now a grid of spots thinned by the biome's woodiness (`tree_spots`),
+  kept off lots, farms (6 blocks), avenues and lampposts; test `no_canopy_covers_a_lantern`.
