@@ -78,7 +78,7 @@ fn audit_the_village() {
         let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
         let lm = plan.landmarks[0].clone();
         let g = Generator::new(plan.clone());
-        let (r, y0, y1) = (56i32, lm.ground as i32 - 4, lm.ground as i32 + 26);
+        let (r, y0, y1) = (80i32, lm.ground as i32 - 4, lm.ground as i32 + 26);
         let (w, h) = ((2 * r + 1) as usize, (y1 - y0 + 1) as usize);
         let mut grid = vec![0 as BlockId; w * h * w];
         let at = |x: i32, y: i32, z: i32| {
