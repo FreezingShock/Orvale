@@ -391,11 +391,11 @@ fn every_arriving_trail_gets_a_paved_road_and_a_gate() {
                     "seed {seed}: no road at r {r} on bearing {a}"
                 );
             }
-            // The gate: a timber post and a lantern on the side of the road, at 39 blocks.
+            // The gate: a timber post and a lantern on the side of the road, at 35 blocks.
             let side = 2.6f32;
             let (px, pz) = (
-                (39.0 * a.cos() - side * a.sin()).round() as i32,
-                (39.0 * a.sin() + side * a.cos()).round() as i32,
+                (35.0 * a.cos() - side * a.sin()).round() as i32,
+                (35.0 * a.sin() + side * a.cos()).round() as i32,
             );
             assert_eq!(
                 block(px, 1, pz, seed),
@@ -502,6 +502,37 @@ fn every_avenue_has_its_arch() {
                 (1..=5).all(|dy| block(lx, dy, lz, seed).is_none()),
                 "the way under the arch is clear"
             );
+        }
+    }
+}
+
+/// No tree canopy covers a lantern: nothing leafy stands in the two cells over any lantern the village makes, whatever
+/// the seed's biome (audit finding: about 25 lampposts had leaves over them).
+#[test]
+fn no_canopy_covers_a_lantern() {
+    use orvale_core::village::block;
+    for seed in [1u64, 3, 7, 10, 18, 34, 482, 2026] {
+        for z in -40..=40 {
+            for x in -40..=40 {
+                for y in 1..=8 {
+                    let lantern = block(x, y, z, seed) == Some(B::Lantern)
+                        || orvale_core::village::state_block(x, y, z, seed).is_some_and(|id| {
+                            orvale_core::blocks::DEFS
+                                .get(id as usize)
+                                .is_some_and(|d| d.name.contains("lantern"))
+                        });
+                    if lantern {
+                        for up in 1..=2 {
+                            if let Some(b) = block(x, y + up, z, seed) {
+                                assert!(
+                                    !terrane_core::block::is_leaf(b as _),
+                                    "seed {seed}: leaves {up} over a lantern at ({x},{y},{z})"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
