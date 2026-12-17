@@ -162,6 +162,28 @@ Houses stand in the four corners the avenues make, in `village_layout::SLOTS` (s
   maple-spruce, a blossom bush in the cherry hills, oak elsewhere). Lone trees are now a grid of spots thinned by the biome's woodiness (`tree_spots`),
   kept off lots, farms (6 blocks), avenues and lampposts; test `no_canopy_covers_a_lantern`.
 
+## The plaza fountain and the gardens (17 Dec 2026)
+
+Code: `crates/orvale_core/src/village/plaza.rs` (zones table at the top). Nate asked for a fully reworked centre: a fountain of running
+water, gardens round it, walled gardens at the sides, stone palettes from the new blocks, better lighting and arches.
+
+- Fountain (replaces the cairn's tiers): a basin (r < 4.5) in a stone brick and polished andesite kerb, a pedestal, a middle bowl at dy 3-4
+  with four notches that spill into the basin, a spire and a spout at dy 7 that pours four falls into the bowl. The falls are flowing
+  water placed in its settled shape; `the_fountain_water_is_already_settled` runs the engine's flow over it and checks nothing moves.
+- Round it: a ring walk (polished andesite rosette) with eight two-seat benches (biome wood stairs) facing the water, four axis walks
+  (stone brick spine, andesite sides) continuing the avenues, and four quarter beds (slab kerb, flowers in drifts, low shrubs) with a
+  lamp pillar (stone wall post, lantern) at each inner corner. The disc's rim is stone brick with mossy brick.
+- Walled side gardens: one in each quarter between the plaza's apron (r 16) and the ring road (r 20), stone brick and mossy walls round
+  flowers, open toward the plaza at the diagonal and wherever a road crosses, lanterns on the four corner posts by the avenues. A flower
+  strip runs between each avenue's trim and the garden wall, so walking in on an avenue is paving, flowers, then a low wall.
+- Avenues and arches: stone brick spine with polished andesite either side (plain `Stone` at coarse levels, was marble); the arches are
+  stone brick with mossy brick, stair corbels under the lintel, a polished cap, and a lantern on a chain over the middle of the way.
+- Lampposts: the plaza's seven old posts are gone (the pillars and garden posts light it now); eight new ones light the ring road
+  outside the gardens. On seed 7 the avenue posts past the arches still find no clear spot (unchanged from before).
+- Removed: the square planter, the plank bench, the two rose beds and the four bushes (all inside the new gardens).
+- Coarse levels draw the plain blocks: stone, water, grass for the beds and gardens. Flowers, walls, benches and falls are full detail only.
+- Captures: script at `/mnt/project-files/village-plaza-overhaul/shots.txt` (seed 7; the plaza is at (-95, 16), ground 53, so the old
+  `village_*` presets that assume the origin miss it). Before/after: `/mnt/project-files/village-plaza-overhaul/`.
 ## Intercropped plots (17 Dec 2026)
 
 Every crop plot is intercropped: its crop rows alternate between two different crops (`Sowing::Rows`, `village::plot_sowing`). The plot's own kind
@@ -169,3 +191,6 @@ Every crop plot is intercropped: its crop rows alternate between two different c
 potato), and which crop leads the first row is picked too, so it is random across worlds and plots but stable for each. Rows are counted over crop rows only
 (the path and water rows do not count). A Grower's gap resow takes the crop of the neighbour along the row, so the rows stay intact. Test:
 `plots_are_intercropped_and_the_new_crops_turn_up`.
+- Follow-up (Nate, 17 Dec): benches moved a block out (two blocks clear of the kerb; beds start at r 8.2); lanterns stand on the garden
+  walls (every ~4 blocks of the curved walls plus the corner posts) and the freestanding fence lampposts are gone; every farm gate has a
+  straight three-wide paved approach four blocks long (`farm_approach`), so the winding farm road always meets it.
