@@ -177,7 +177,7 @@ fn block_light(world: &Shared, pos: ChunkPos, padded: &[BlockId]) -> Option<Vec<
     use terrane_core::light::{crop, flood_n, REACH};
     // No light source in reach: no light array at all, so the expander and the props skip every light lookup and the
     // chunk costs what it did before block light (`None` reads as dark everywhere). An all-air chunk (the sky over a
-    // village) has no face and no prop to light.
+    // town) has no face and no prop to light.
     if padded.iter().all(|&b| b == terrane_core::block::AIR) {
         return None;
     }
@@ -252,6 +252,9 @@ fn prop_tags(pos: ChunkPos, props: &[Prop], padded: &[BlockId], light: Option<&[
 /// How many levels a light source's own model gives up of its own light, so a lantern's frame and bracket read as
 /// metal by the flame and not as a lump of glowing orange (its flame is the glow texels).
 const OWN_LIGHT_DROP: u8 = 5;
+/// A weak source keeps up to this level on its own model, so a candle's wax still glows by its flame (a lantern, 14,
+/// lands on 9 either way).
+const OWN_LIGHT_KEEP: u8 = 9;
 
 fn prop_level(light: &[u8], padded: &[BlockId], pos: ChunkPos, q: &Prop) -> Option<u8> {
     let (ox, oy, oz) = pos.origin();
@@ -262,7 +265,9 @@ fn prop_level(light: &[u8], padded: &[BlockId], pos: ChunkPos, q: &Prop) -> Opti
         let level = terrane_core::light::local_level(light, x, y, z);
         let cell = terrane_core::mesh::pidx((x + 1) as usize, (y + 1) as usize, (z + 1) as usize);
         if terrane_core::block::light_level(padded[cell]) > 0 {
-            level.saturating_sub(OWN_LIGHT_DROP)
+            level
+                .saturating_sub(OWN_LIGHT_DROP)
+                .max(level.min(OWN_LIGHT_KEEP))
         } else {
             level
         }

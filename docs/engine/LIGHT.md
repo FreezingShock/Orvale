@@ -15,7 +15,7 @@ One call, in `terrane_core::block`:
 A game that keeps a block table with a light column (`registry::BlockDef::light`) marks every entry with a level in one
 loop at start-up, so a new light source needs only its table line.
 
-Levels in use: glow stone 15, lantern 14, lit furnace 13. Candles (1 to 4 wicks) are planned at 6, 8, 10 and 12.
+Levels in use: glow stone 15, lantern 14, lit furnace 13. Lit candles (1 to 4 wicks) are 6, 8, 10 and 12 (`orvale_core::candles::light_level`, marked in `candles::groups`).
 
 ## How the light spreads: the flood fill
 

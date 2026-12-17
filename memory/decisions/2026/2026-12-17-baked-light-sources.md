@@ -8,8 +8,8 @@ lighting system works by day and night. Lights should work a bit more by day; ni
 cosy campfire feel; make it fast with many sources together (stress it).
 
 - Every light source registers a level (`terrane_core::block::mark_light`, 1 to 15). The game marks every block table
-  entry with a `light` value at start-up. Glow stone 15, lantern 14, lit furnace 13 (all four facings); candles planned
-  6/8/10/12 for 1 to 4 wicks.
+  entry with a `light` value at start-up. Glow stone 15, lantern 14, lit furnace 13 (all four facings); candles
+  6/8/10/12 for 1 to 4 wicks (`candles::groups`).
 - Baked flood-fill block light is the default (`TERRANE_BLOCK_LIGHT=0` brings back the per-pixel path for terrain).
   Reasons: any number of sources at no per-pixel cost, walls stop light, sources together keep the brightest level
   instead of adding up (no wash-out from crowds of candles), and the terrain shader no longer tests 16 lanterns x 8
@@ -18,6 +18,7 @@ cosy campfire feel; make it fast with many sources together (stress it).
   level: ember edge, flame orange, golden core. 0.85 of the light per block. Gentle flicker (`TERRANE_LIGHT_FLICKER=0`).
 - Strength by time of day 0.4 by day (was 0.2), 1 at night. Night ambient 10% darker.
 - Figures keep the 16 nearest lanterns per pixel, now on the same curve and colours.
-- Chunks with no source in reach skip all light work, so they mesh as before.
+- Chunks with no source in reach skip all light work, so they mesh as before. An edit relights the neighbours only
+  when the chunk's light signature changes (`mesher::light_sig`).
 
 See `docs/engine/LIGHT.md`.
