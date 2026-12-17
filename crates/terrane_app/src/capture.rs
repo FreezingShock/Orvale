@@ -572,6 +572,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The pressure plate lab (TERRANE_PLATE_LAB=1): the woods, stones, metals, and a doorway with plates beside it.
+        if base == "plate_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::plates::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The snow lab (TERRANE_SNOW_LAB=1): the seven layers and the snow block, and layers resting on other blocks.
         if base == "snow_lab" {
             let rest = &name[base.len()..];
