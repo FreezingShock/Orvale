@@ -760,6 +760,10 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
     if dy == rh {
         return Some(h.roof);
     }
+    // A hip over a square plan ends in one block; a block under it ties it to the ring (it would float).
+    if !h.gable && !h.steep && dy + 1 == rh && dy > h.wall && lx == h.w / 2 && lz == h.d / 2 && h.w == h.d && h.w % 2 == 1 {
+        return Some(h.roof);
+    }
     // A steep roof is solid under its stepped top, so each step's riser is roof and not a hole. The gable ends
     // keep their wall triangle.
     let gable_end = h.gable && (lx == 0 || lx == h.w - 1);
