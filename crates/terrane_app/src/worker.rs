@@ -1248,22 +1248,19 @@ fn worker(
                     let tillable = orvale_core::farming::is_tilled(ground)
                         || orvale_core::blocks::def(ground)
                             .is_some_and(|d| orvale_core::farming::tillable(d.name));
-                    // The crop of the neighbours; a gap needs two crops beside it.
-                    let beside: Vec<_> = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                        .iter()
-                        .filter_map(|(dx, dz)| {
-                            orvale_core::farming::crop_of(world.get_block(x + dx, y, z + dz))
-                        })
-                        .collect();
+                    // The crop of the gap's own row: rows can alternate crops, so the neighbours along one axis that
+                    // agree decide (`farming::resow_crop`); a gap needs two crops beside it.
+                    let sides = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(dx, dz)| {
+                        orvale_core::farming::crop_of(world.get_block(x + dx, y, z + dz))
+                            .map(|(crop, _)| crop)
+                    });
+                    let own_row = orvale_core::farming::resow_crop(sides);
                     let wet = orvale_core::farming::hydrated([x, y - 1, z], |c| {
                         orvale_core::farming::water(world.get_block(c[0], c[1], c[2]))
                     });
-                    if let (true, true, true, Some((crop, _))) = (
-                        tillable && world.get_block(x, y, z) == AIR,
-                        beside.len() >= 2,
-                        wet,
-                        beside.first().copied(),
-                    ) {
+                    if let (true, true, Some(crop)) =
+                        (tillable && world.get_block(x, y, z) == AIR, wet, own_row)
+                    {
                         if let Some(sprout) = orvale_core::farming::crop_block(crop, 0) {
                             world.set_block(x, y - 1, z, orvale_core::farming::tilled_for(true));
                             world.set_block(x, y, z, sprout);
