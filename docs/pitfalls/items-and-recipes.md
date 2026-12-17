@@ -42,3 +42,5 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
   like the bottom one. Check with `blocks::def(id).name`; use the drop name only for hardness and drops.
 
 - **Make an item, then walk every list it belongs to.** New items today (cactus, sugarcane, paper, hide, antler) each needed recipe viewer, Collections and Codex entries added by separate follow-up sweeps (13 Dec). Instead: Use the item checklist in the same PR: recipe, Collection, icon, Codex row, then run the icon audit.
+
+- **A model sprite named like its block clashes in the catalogue.** Candle sprites first used their block names (red_candle_3_lit), and catalog::the_catalogue_has_no_clashes_across_kinds failed on 136 prop/block pairs (#1546). Instead: Give a model's sprites their own prefix (wax_, model_) so no sprite shares a block's name.
