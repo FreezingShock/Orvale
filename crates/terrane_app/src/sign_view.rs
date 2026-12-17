@@ -6,7 +6,7 @@
 //! behind a wall is left out by the caller (`App::sign_overlay`).
 
 use crate::menu::liquid;
-use crate::menu::look::{body_font, display_font, number_font};
+use crate::menu::look::{body_font, display_font};
 use egui::{
     epaint::Vertex, Align2, Color32, FontFamily, FontId, Mesh, Pos2, Rect, Shape, Stroke,
     TextureId, Vec2,
@@ -233,13 +233,19 @@ pub fn decal_boxes(frame: &mut crate::actor::Frame, d: &DecalDraw) {
 const GLASS: Color32 = Color32::from_rgb(0x22, 0x1E, 0x38);
 const RIM: Color32 = Color32::from_rgb(0xF2, 0xE6, 0xD0);
 const GOLD: Color32 = Color32::from_rgb(0xF7, 0xC0, 0x4A);
+const GOLD_TEXT: Color32 = Color32::from_rgb(0xF3, 0xD9, 0x9A);
 const SHADE: Color32 = Color32::from_rgb(0x16, 0x1A, 0x2C);
 const MUTED: Color32 = Color32::from_rgb(0xA9, 0xA2, 0xC4);
 
 /// A key cap in the HUD's style: a dark plate, a lit rim and a darker base, the label in the pixel font. Returns
 /// its width; `left_top` is its top left corner.
+/// The key caps' face: the menus' bold text face, not the pixel font.
+fn cap_font() -> FontId {
+    FontId::new(13.0, FontFamily::Name("bold".into()))
+}
+
 fn keycap(p: &egui::Painter, left_top: Pos2, text: &str) -> f32 {
-    let font = number_font(22.0);
+    let font = cap_font();
     let w = p
         .layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE)
         .size()
@@ -289,7 +295,7 @@ pub fn editor_ui(
         egui::Id::unique("sign-editor"),
     ));
     let screen = ctx.content_rect();
-    let (w, h) = (400.0, 310.0);
+    let (w, h) = (480.0, 332.0);
     let sheet = Rect::from_center_size(screen.center(), Vec2::new(w, h));
     if glass {
         liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
@@ -321,39 +327,36 @@ pub fn editor_ui(
     );
     for (i, text) in lines.iter().enumerate() {
         let row = Rect::from_min_size(
-            Pos2::new(sheet.left() + 36.0, sheet.top() + 68.0 + i as f32 * 42.0),
-            Vec2::new(w - 72.0, 34.0),
+            Pos2::new(sheet.left() + 40.0, sheet.top() + 78.0 + i as f32 * 44.0),
+            Vec2::new(w - 80.0, 36.0),
         );
         let live = i == line;
-        painter.rect_filled(
-            row,
-            10.0,
-            SHADE.gamma_multiply(if live { 0.85 } else { 0.5 }),
+        // The underline grows from a short stub to the full width as the line is picked, and back.
+        let open = ctx.animate_bool_with_time(egui::Id::new(("sign-line", i)), live, 0.18);
+        let open = open * open * (3.0 - 2.0 * open);
+        let half = (row.width() * 0.5) * (0.28 + 0.72 * open);
+        let y = row.bottom() - 2.0;
+        painter.line_segment(
+            [
+                Pos2::new(row.center().x - half, y),
+                Pos2::new(row.center().x + half, y),
+            ],
+            Stroke::new(1.0 + open, GOLD.gamma_multiply(0.35 + 0.65 * open)),
         );
-        painter.rect_stroke(
-            row,
-            10.0,
-            Stroke::new(
-                if live { 1.5 } else { 1.0 },
-                if live { GOLD } else { RIM.gamma_multiply(0.22) },
-            ),
-            egui::StrokeKind::Inside,
-        );
-        let font = body_font(19.0);
-        let galley = painter.layout_no_wrap(
-            text.clone(),
-            font,
-            if live { RIM } else { RIM.gamma_multiply(0.85) },
-        );
+        let font = body_font(20.0);
+        let galley = painter.layout_no_wrap(text.clone(), font, GOLD_TEXT);
         let size = galley.size();
-        let at = Pos2::new(row.center().x - size.x / 2.0, row.center().y - size.y / 2.0);
-        painter.galley(at, galley, RIM);
+        let at = Pos2::new(
+            row.center().x - size.x / 2.0,
+            row.center().y - size.y / 2.0 - 2.0,
+        );
+        painter.galley(at, galley, GOLD_TEXT);
         if live && (t * 1.8).fract() < 0.6 {
             let x = row.center().x + size.x / 2.0 + 2.0;
             painter.line_segment(
                 [
-                    Pos2::new(x, row.top() + 7.0),
-                    Pos2::new(x, row.bottom() - 7.0),
+                    Pos2::new(x, row.top() + 5.0),
+                    Pos2::new(x, row.bottom() - 8.0),
                 ],
                 Stroke::new(1.5, GOLD),
             );
@@ -371,7 +374,7 @@ pub fn editor_ui(
     let mut parts = Vec::new();
     for (key, what) in hints {
         let cap = painter
-            .layout_no_wrap(key.to_string(), number_font(22.0), Color32::WHITE)
+            .layout_no_wrap(key.to_string(), cap_font(), Color32::WHITE)
             .size()
             .x
             + 12.0;
@@ -380,21 +383,21 @@ pub fn editor_ui(
             .size()
             .x;
         parts.push((key, what, cap, wl));
-        total += cap + 6.0 + wl + 16.0;
+        total += cap + 7.0 + wl + 22.0;
     }
-    total -= 16.0;
+    total -= 22.0;
     let mut x = cx - total / 2.0;
-    let y = sheet.bottom() - 42.0;
+    let y = sheet.bottom() - 50.0;
     for (key, what, cap, wl) in parts {
         keycap(&painter, Pos2::new(x, y), key);
         painter.text(
-            Pos2::new(x + cap + 6.0, y + 11.0),
+            Pos2::new(x + cap + 7.0, y + 12.0),
             Align2::LEFT_CENTER,
             what,
             label.clone(),
             MUTED,
         );
-        x += cap + 6.0 + wl + 16.0;
+        x += cap + 7.0 + wl + 22.0;
     }
     liquid::end(ctx)
 }
