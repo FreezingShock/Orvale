@@ -510,6 +510,11 @@ const BLOCK_NAMES: &[(&str, &str)] = &[
     ("grass_tuft", "Grass"),
     ("flower_yellow", "Buttercup"),
     ("flower_blue", "Cornflower"),
+    // The slab reads plural like the block and its stairs do ("Tiles Slab", "Tiles Stair"); the id stays `tile_slab`.
+    ("tile", "Tiles"),
+    ("tile_slab", "Tiles Slab"),
+    ("tile_stair", "Tiles Stair"),
+    ("tile_slab_top", "Tiles Slab"),
 ];
 
 /// A block's display name: its entry in `BLOCK_NAMES`, else its key with each word in Title Case.
@@ -761,6 +766,10 @@ mod tests {
         assert_eq!(kind_name("chiselled_stone"), "Chiselled Stone");
         assert_eq!(kind_name("grass_tuft"), "Grass");
         assert_eq!(kind_name("air"), "air");
+        // The tile family reads plural: the block, its slab and its stairs.
+        assert_eq!(kind_name("tile"), "Tiles");
+        assert_eq!(kind_name("tile_slab"), "Tiles Slab");
+        assert_eq!(kind_name("tile_stair_south"), "Tiles Stair");
     }
 
     /// Every name a player can see for an item, material, recipe output or block is Title Case: each word starts with
