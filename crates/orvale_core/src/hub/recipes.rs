@@ -53,13 +53,15 @@ pub fn category(r: &Recipe) -> Cat {
             k if k.ends_with("_wool") || k.ends_with("_carpet") || k.ends_with("_dye") => {
                 Cat::Farming
             }
+            // Candles are carpentry beside the lantern; the dyed ones stay with them, not with the dyes.
+            k if k == "candle" || k.ends_with("_candle") => Cat::Carpentry,
             k if k.ends_with("_ingot") => Cat::Mining,
             k if crate::blocks::STORAGE.iter().any(|b| b.0 == k) => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
             | "tile" | "glow_stone" | "furnace" | "blast_furnace" | "smoker" | "cobble"
             | "stone" | "anvil" => Cat::Mining,
             "orvale:fishing_rod" => Cat::Fishing,
-            "orvale:bucket" | "orvale:shears" => Cat::General,
+            "orvale:bucket" | "orvale:shears" | "orvale:flint_and_steel" => Cat::General,
             k if crate::cooking::is_knife(k) => Cat::Farming,
             "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
             | "crafting_table" | "barrel" | "ladder" | "chain" | "cutting_board"

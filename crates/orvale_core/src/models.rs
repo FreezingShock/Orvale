@@ -252,6 +252,7 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
             return crate::villagers::stations::voxels(sprite)
         }
         _ if sprite.starts_with("model_chain") => return crate::chains::voxels(sprite),
+        _ if sprite.starts_with("wax_") => return crate::candles::voxels(sprite),
         _ if sprite.starts_with("model_ladder") => return crate::ladder::voxels(sprite),
         _ if sprite.starts_with("model_chest") => {
             let (_, i) = CHEST
@@ -378,6 +379,7 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                 .iter()
                 .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("chain sprite"))),
         )
+        .chain(crate::candles::sprites())
         .chain(
             crate::cooking::BOARD_SPRITES
                 .iter()
@@ -434,6 +436,7 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .find(|(n, _, _)| *n == def.name)
                             .map(|&(_, _, sprite)| sprite)
                     })
+                    .or_else(|| crate::candles::sprite(def.name))
                     .or_else(|| crate::cooking::board_sprite(def.name))
                     .or_else(|| crate::villagers::stations::sprite(def.name));
             }
@@ -446,6 +449,11 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
 #[cfg(test)]
 pub(crate) fn bounds_of_sprite(sprite: &str) -> [f32; 6] {
     bounds(&voxels_of(sprite).expect("sprite"))
+}
+
+/// `bounds` for the model modules (candles).
+pub(crate) fn bounds_pub(voxels: &[Voxel]) -> [f32; 6] {
+    bounds(voxels)
 }
 
 /// The box of a model's voxels in block units from the cell corner: what the aim hits.
@@ -524,7 +532,11 @@ pub fn register() {
     groups.extend(saplings.iter().map(|g| g.as_slice()));
     let snow = crate::snow_layers::groups();
     groups.extend(snow.iter().map(|g| g.as_slice()));
+    // The candles: one group per state, lit states marked as light sources (`candles::groups`).
+    let candles = crate::candles::groups();
+    groups.extend(candles.iter().map(|g| g.as_slice()));
     model::register(&groups);
+    terrane_core::flames::register(crate::candles::flames());
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);
     }

@@ -347,7 +347,8 @@ pub const DYE_NAMES: [&str; 16] = [
     "black",
 ];
 
-/// The dye colour of a coloured item (`red_bed`, `pink_wool`, `blue_carpet`, `lime_banner`, `red_dye`), or None.
+/// The dye colour of a coloured item (`red_bed`, `pink_wool`, `blue_carpet`, `lime_banner`, `red_dye`, `red_candle`), or
+/// None.
 /// Banner keys may carry a design after `@`.
 pub fn dye_rgb(key: &str) -> Option<Rgb> {
     let key = key.strip_prefix("orvale:").unwrap_or(key);
@@ -360,6 +361,7 @@ pub fn dye_rgb(key: &str) -> Option<Rgb> {
         "_dye",
         "_glass_pane",
         "_glass",
+        "_candle",
     ]
     .iter()
     .find_map(|s| key.strip_suffix(s))?;

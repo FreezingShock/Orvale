@@ -272,6 +272,7 @@ const DECOR_FAMILIES: &[&str] = &[
     "moss_carpet",
     "pebble",
     "lantern",
+    "candle",
     "glow_stone",
     "marble",
     "tile",
@@ -463,9 +464,9 @@ pub fn menu_key(l: &Listing) -> (u8, u16, u8, String, u8, String) {
     let (fam, piece, stem) = match l.category {
         Category::Blocks => block_place(name),
         Category::Decor => {
-            // Beds, carpets and banners are one set each, in colour order.
+            // Beds, carpets, banners and candles are one set each, in colour order (the natural candle first).
             let (s, _) = split_colour(name);
-            let key = ["carpet", "bed", "banner"]
+            let key = ["carpet", "bed", "banner", "candle"]
                 .into_iter()
                 .find(|k| s == *k)
                 .unwrap_or(s);

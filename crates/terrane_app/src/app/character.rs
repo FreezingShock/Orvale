@@ -1250,6 +1250,7 @@ impl App {
                 let body = &self.player.body;
                 frame.particles(&self.character.particles, self.player.pos);
                 frame.particles(&self.water_fx.pool, self.player.pos);
+                frame.particles(&self.flame_fx.pool, self.player.pos);
                 frame.particles(self.ambient.pool(), self.player.pos);
                 for h in self.ambient.halos() {
                     frame.halo(

@@ -477,6 +477,23 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The candle lab (TERRANE_CANDLE_LAB=1): every wax lit on a table, the stages, a close look, the dyed row and the
+        // crowd of lit candles. Add `+h=22` for night.
+        if base == "candle_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::candles::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The snow lab (TERRANE_SNOW_LAB=1): the seven layers and the snow block, and layers resting on other blocks.
         if base == "snow_lab" {
             let rest = &name[base.len()..];
@@ -1208,11 +1225,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // `dwarf_gear_<front|side|back|swing>`: worn equipment, tiers 1 to 3 and tier 3 over armour.
             n if n.starts_with("dwarf_armour_")
                 || n.starts_with("dwarf_gear_")
-                || n.starts_with("dwarf_race_") => (
-                Vec3::new(6.0, ground + 1.9, 12.0),
-                -std::f32::consts::FRAC_PI_2,
-                -0.14,
-            ),
+                || n.starts_with("dwarf_race_") =>
+            {
+                (
+                    Vec3::new(6.0, ground + 1.9, 12.0),
+                    -std::f32::consts::FRAC_PI_2,
+                    -0.14,
+                )
+            }
             // The play view: a sprinting dwarf from the third-person camera's spot, with the sprint bar (seed 7).
             "dwarf_third_person" => (
                 Vec3::new(0.0, ground + crate::player::PIVOT_HEIGHT + 0.3, 12.0),

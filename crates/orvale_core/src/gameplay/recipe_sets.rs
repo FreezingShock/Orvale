@@ -271,6 +271,33 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(c.wool, 2)]),
         });
     }
+    // Candles (`candles`): a wool tuft for the wick in a lump of sap make two natural candles; a natural candle and a
+    // dye make that colour.
+    push(Recipe {
+        key: "candle",
+        name: "Candle",
+        makes: Makes::Items {
+            key: "candle",
+            count: 2,
+        },
+        ingredients: keep_costs(vec![("orvale:wool", 1), ("orvale:sap", 1)]),
+    });
+    for c in dyes::COLOURS.iter() {
+        let candle = crate::candles::CANDLES
+            .iter()
+            .find(|(n, _)| *n == c.name)
+            .expect("a candle per dye")
+            .1[0];
+        push(Recipe {
+            key: candle,
+            name: keep(title(candle)),
+            makes: Makes::Items {
+                key: candle,
+                count: 1,
+            },
+            ingredients: keep_costs(vec![("candle", 1), (c.dye, 1)]),
+        });
+    }
     // Cloth and banners (`banners`): three wool weave a cloth, two tattered cloth (a zombie drop) patch one; six
     // cloth and a stick make a white banner, and with a dye that colour of banner.
     push(Recipe {
@@ -402,6 +429,10 @@ mod tests {
             assert!(made(names[0]), "no recipe for {}", names[0]);
         }
         for (_, names) in SIGNS.iter() {
+            assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        // Every candle.
+        for (_, names) in crate::candles::CANDLES.iter() {
             assert!(made(names[0]), "no recipe for {}", names[0]);
         }
         // Every wool and every bed.

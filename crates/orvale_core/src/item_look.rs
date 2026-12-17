@@ -919,6 +919,11 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: IRON,
         },
+        "orvale:flint_and_steel" => Look {
+            pieces: forge::flint_and_steel(),
+            form: Form::Tool,
+            glow: [0xFF, 0xB4, 0x4A],
+        },
         "orvale:stick" => Look {
             pieces: forge::stick(),
             form: Form::Tool,
@@ -1688,6 +1693,7 @@ mod tests {
             "orvale:cooked_pork",
             "orvale:egg",
             "orvale:shears",
+            "orvale:flint_and_steel",
             "orvale:iron_knife",
             "orvale:gold_knife",
             "orvale:diamond_knife",

@@ -1991,6 +1991,7 @@ mod tests {
                 + crate::chains::CHAIN.len() // the chain's six states
                 + crate::iron_bars::SPRITES // the iron bars' rods and links
                 + crate::chains::EXTRA_SPRITES // the turned chain and lantern pieces
+                + crate::candles::CANDLES.len() * 8 // the candles: 17 waxes x 8 states
                 + crate::cooking::BOARD_SPRITES.len() // the cutting board's four facings
                 + crate::villagers::stations::SPRITES.len() // the villager job blocks' facings
                 // The crop models (`crop_models`) replace the seven old wheat stage sprites.

@@ -684,6 +684,28 @@ impl App {
             });
             return;
         }
+        // A flame under the aim (a lit candle), with nothing in the hand, is pinched out (a held candle adds to it).
+        if self.aimed.is_some_and(|a| a.snuffs)
+            && self
+                .profile
+                .hotbar
+                .selected_stack(&self.profile.inventory)
+                .is_none()
+        {
+            if std::mem::replace(&mut self.input.door_held, true) {
+                return;
+            }
+            self.character.hand.strike();
+            self.player.act_strike = true;
+            let (eye, dir) = self.aim();
+            let _ = self.to_world.send(Cmd::Use {
+                eye,
+                dir,
+                kind: crate::worker::UseKind::Snuff,
+                slot: None,
+            });
+            return;
+        }
         // A bed under the aim is rested in, whatever is held: the world answers with what the bed allows, and the
         // game decides whether that is a sleep (see `on_rest` in frame.rs). Asleep, the button does nothing.
         if self.aimed.is_some_and(|a| a.rests) || self.asleep() {

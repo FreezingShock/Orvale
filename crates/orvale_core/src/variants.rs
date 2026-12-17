@@ -65,6 +65,10 @@ pub fn family_key(key: &str) -> String {
     if key.starts_with("barrel_") {
         return "barrel".to_string();
     }
+    // A cell of two to four candles, lit or not: its wax's single candle.
+    if let Some(base) = crate::candles::base_name(key) {
+        return base.to_string();
+    }
     if key.starts_with("chain_") {
         return "chain".to_string();
     }

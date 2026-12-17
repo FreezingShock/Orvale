@@ -290,6 +290,7 @@ impl App {
                 -b.vel[1],
                 b.submerged,
             );
+            self.flame_fx.update(dt, eye);
         }
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
@@ -366,6 +367,7 @@ impl App {
                     ];
                     // Props at or below sea level are the seabed's; they go to the sea layer, which reaches farther.
                     // Each prop keeps its baked block light (None when block light is off). The seabed's props stay unlit.
+                    self.flame_fx.chunk_props([p.x, p.y, p.z], &props);
                     let tagged = props
                         .into_iter()
                         .zip(prop_light.into_iter().chain(std::iter::repeat(0)));
@@ -532,7 +534,9 @@ impl App {
                         | UseKind::Fertilize
                         | UseKind::BoneMeal
                         | UseKind::Door
-                        | UseKind::Rest => None,
+                        | UseKind::Rest
+                        | UseKind::Ignite
+                        | UseKind::Snuff => None,
                     };
                     if let (Some(slot), Some((from, to))) = (slot, swap) {
                         swap_bucket_in(&mut self.profile.inventory, slot, from, to);
@@ -546,6 +550,20 @@ impl App {
                         if let Some(slot) = slot {
                             let _ = self.profile.inventory.take_one(slot);
                         }
+                    }
+                    // A struck flame throws sparks; a pinched one a puff of smoke. The click and the fizz are
+                    // stand-in sounds until fire has its own.
+                    if matches!(kind, UseKind::Ignite | UseKind::Snuff) {
+                        let (sound, at) = if kind == UseKind::Ignite {
+                            self.flame_fx.strike(cell);
+                            (orvale_core::sound::Event::SlotClick, cell)
+                        } else {
+                            self.flame_fx.snuff(cell);
+                            (orvale_core::sound::Event::Fizzle, cell)
+                        };
+                        let at = [at[0] as f32 + 0.5, at[1] as f32 + 0.5, at[2] as f32 + 0.5];
+                        self.spot_sounds
+                            .push((orvale_core::sound::sound_for(sound), at));
                     }
                     if matches!(kind, UseKind::Fertilize | UseKind::BoneMeal) {
                         let at = Vec3::new(
@@ -2440,6 +2458,8 @@ impl App {
             UseKind::Fertilize
         } else if orvale_core::farming::is_bone_meal(key) {
             UseKind::BoneMeal
+        } else if key == orvale_core::candles::FLINT_AND_STEEL {
+            UseKind::Ignite
         } else {
             return None;
         };
