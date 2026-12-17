@@ -44,3 +44,5 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
 - **Make an item, then walk every list it belongs to.** New items today (cactus, sugarcane, paper, hide, antler) each needed recipe viewer, Collections and Codex entries added by separate follow-up sweeps (13 Dec). Instead: Use the item checklist in the same PR: recipe, Collection, icon, Codex row, then run the icon audit.
 
 - **A model sprite named like its block clashes in the catalogue.** Candle sprites first used their block names (red_candle_3_lit), and catalog::the_catalogue_has_no_clashes_across_kinds failed on 136 prop/block pairs (#1546). Instead: Give a model's sprites their own prefix (wax_, model_) so no sprite shares a block's name.
+
+- **Two PRs both append blocks last of all.** PR 1563 appended WILD_DEFS at the end of blocks::DEFS while 1559 (root crops) and then the cake PR did the same; each landing made 1563 conflict in TOTAL, the build loop, NEW_TAIL and the tail test Instead: Expect the tail of DEFS to move: merge main just before auto-merge, keep the newer table before yours, and count tail asserts from before_<yours> instead of DEFS.len()

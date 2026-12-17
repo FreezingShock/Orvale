@@ -88,3 +88,5 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **A world-changing `=off` toggle must be in the gen cache key.** The app reuses cached columns
   (`gencache::generator_version`), so an A/B launch with a toggle not in `WORLD_TOGGLES` shows the cached world on
   both sides. Add new ground toggles there, or capture with `TERRANE_NO_GEN_CACHE=1` (13 Dec 2026).
+
+- **A new biome missing from placement::BIOMES draws no plants.** MapleSpruce, Cherry and OldGrowth were not in placement::BIOMES, so 27-37% of their placed plants had no sprite; no test caught it (found by grasscensus, PR 1563) Instead: placement test every_land_biome_has_its_plants_drawn now fails to compile on a new Biome until it is sorted; still run grasscensus, a nonzero (no sprite) count means a biome or family is missing
