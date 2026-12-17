@@ -44,6 +44,10 @@ pub fn material_kind(stack: &Stack) -> &'static str {
             return "FOOD";
         }
     }
+    // Seeds and saplings are put down but used up (they become a plant), so they are CONSUMABLE, not BLOCK.
+    if is_plantable(stack) {
+        return "CONSUMABLE";
+    }
     match placed_block(stack) {
         Some(_) => "BLOCK",
         // A resource that goes into a recipe is a MATERIAL; one nothing crafts with (seeds, tonics) is used up.
@@ -65,6 +69,29 @@ pub fn is_ingredient(stack: &Stack) -> bool {
         Stack::Material { key, .. } => super::recipe::is_ingredient(crate::banner_designs::base_key(key)),
         Stack::Gear(g) => super::recipe::is_ingredient(g.item),
     }
+}
+
+/// Whether the stack is a seed or a sapling: placed to grow, and gone once placed.
+pub fn is_plantable(stack: &Stack) -> bool {
+    let Stack::Material { key, .. } = stack else {
+        return false;
+    };
+    let key = crate::banner_designs::base_key(key);
+    crate::farming::is_seed(key)
+        || (0..crate::saplings::KINDS.len())
+            .any(|k| crate::ids::bare(crate::saplings::item(k)) == crate::ids::bare(key))
+}
+
+/// Whether the stack comes from the living world: a seed, a sapling or a flower. These get a green NATURE pill.
+pub fn is_nature(stack: &Stack) -> bool {
+    if is_plantable(stack) {
+        return true;
+    }
+    let Stack::Material { key, .. } = stack else {
+        return false;
+    };
+    let bare = crate::ids::bare(key);
+    crate::farming::bloom_flowers().any(|f| f == bare)
 }
 
 /// The tool a break tool is, for its class of block.
@@ -137,6 +164,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn seeds_and_saplings_are_consumable_and_nature() {
+        for key in ["orvale:barley_seeds", "orvale:oak_sapling"] {
+            let st = Stack::Material { key, count: 1 };
+            assert_eq!(kind(&st), "CONSUMABLE", "{key}");
+            assert!(is_nature(&st), "{key}");
+        }
+        let log = Stack::Material { key: "orvale:oak_log", count: 1 };
+        assert!(!is_nature(&log));
     }
 
     #[test]
