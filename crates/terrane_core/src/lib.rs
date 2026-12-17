@@ -17,6 +17,7 @@ pub mod color;
 pub mod command;
 pub mod content;
 pub mod coord;
+pub mod dimension;
 pub mod door;
 pub mod edit;
 pub mod entity;
