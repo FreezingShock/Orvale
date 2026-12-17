@@ -194,6 +194,8 @@ pub struct Input {
     pub boost: bool,
     /// Multiplies every ground speed (walk, sprint, slide). 1.0 is normal. Stats and gear feed it.
     pub speed: f32,
+    /// Multiplies how high a jump rises (ground and air jumps). 1.0 is normal. Stats and gear feed it.
+    pub jump_scale: f32,
     /// On: letting go of every direction on the ground brakes hard (`GROUND_STOP_ACCEL`), so the body stops at once.
     /// Off: the old softer stop (`GROUND_ACCEL`). Air momentum and slides are the same either way.
     pub crisp_stop: bool,
@@ -213,6 +215,7 @@ impl Default for Input {
             crouch: false,
             boost: false,
             speed: 1.0,
+            jump_scale: 1.0,
             crisp_stop: true,
             snappy: true,
         }
@@ -600,7 +603,7 @@ impl Player {
             self.vel[1] = approach(self.vel[1], target, swim_accel * h);
         } else if ground_jump {
             // The jump starts at full speed at the beginning of this step.
-            prev_y = jump_speed();
+            prev_y = jump_speed() * input.jump_scale.max(0.1).sqrt();
             self.vel[1] = prev_y - GRAVITY * h;
             self.on_ground = false;
             self.coyote = 0.0;
@@ -614,7 +617,7 @@ impl Player {
         } else if pressed && !was_grounded && self.air_jumps < AIR_JUMPS {
             // The air jump: a fresh launch, and the wish turns the body toward where it now points.
             self.air_jumps += 1;
-            prev_y = (2.0 * GRAVITY * AIR_JUMP_HEIGHT).sqrt();
+            prev_y = (2.0 * GRAVITY * AIR_JUMP_HEIGHT).sqrt() * input.jump_scale.max(0.1).sqrt();
             self.vel[1] = prev_y - GRAVITY * h;
             self.buffer = 0.0;
             if let Some((dx, dz)) = dir {

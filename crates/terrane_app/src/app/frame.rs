@@ -181,6 +181,9 @@ impl App {
         {
             let now = self.started.elapsed().as_secs_f32();
             let feet = Vec3::from_array(self.player.body.feet);
+            self.hud.pickup_extra = orvale_core::stats::totals(&self.profile)
+                .get(orvale_core::stats::Stat::PickupRange)
+                - orvale_core::stats::Stat::PickupRange.base();
             // Thrown items fly and slide on the blocks before anything else looks at them.
             let collision = &self.collision;
             self.hud
@@ -1799,7 +1802,10 @@ impl App {
         let mining = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
         self.mining.mine_bonus = mining.mining_speed;
         self.mining.ore_bonus = mining.breaking_power;
-        match self.mining.update(dt, mode, held, aimed, holding) {
+        let swing_k = orvale_core::stats::totals(&self.profile)
+            .get(orvale_core::stats::Stat::SwingSpeed)
+            / 100.0;
+        match self.mining.update(dt * swing_k, mode, held, aimed, holding) {
             Step::Break => {
                 self.last_hit = None;
                 if let Some((cell, id)) = aimed {
@@ -1893,6 +1899,9 @@ impl App {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
         input.speed = self.character.speed * self.cheat_speed;
+        input.jump_scale = orvale_core::stats::totals(&self.profile)
+            .get(orvale_core::stats::Stat::JumpHeight)
+            / 100.0;
         input.crisp_stop = self.settings.crisp_stop;
         input.snappy = self.settings.snappy_feel;
         self.player.snappy = self.settings.snappy_feel;
@@ -2555,7 +2564,8 @@ impl App {
             );
         }
         self.vitals.tick(dt, t.get(Stat::Regeneration), max);
-        self.vitals.tick_mana(dt, t.get(Stat::Intelligence));
+        self.vitals
+            .tick_mana(dt, t.get(Stat::Intelligence), t.get(Stat::ManaRegen));
         if self.vitals.dead && self.vitals.dead_for >= health::DEATH_SCREEN {
             match self.bed_spawn {
                 Some(bed) => self.respawn_at_bed(bed, max),

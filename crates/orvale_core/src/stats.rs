@@ -48,6 +48,14 @@ pub enum Stat {
     Regeneration,
     MagicFind,
     Respiration,
+    /// How high a jump goes, base 100 (150 = half as high again).
+    JumpHeight,
+    /// Mana regained each second, as a percent of the Intelligence total. Base 2.
+    ManaRegen,
+    /// How far away drops and XP orbs fly to you, in blocks. Base 2.
+    PickupRange,
+    /// How fast attacks and tool swings come, base 100.
+    SwingSpeed,
     /// Percent of every hit turned aside after Defense (enchants: Sanctum). Capped at `enchant::WARD_CAP`.
     Ward,
     /// Percent of fall damage taken off before Defense (enchants: Cushion). Capped at `enchant::FALL_GUARD_CAP`.
@@ -137,6 +145,34 @@ pub const REGISTRY: &[Info] = &[
         group: Group::Misc,
         text: "How fast you move. 100 is the base.",
         keep: "Wiki Speed (base 100). Kept as the movement number.",
+    },
+    Info {
+        stat: Stat::JumpHeight,
+        name: "Jump Height",
+        group: Group::Misc,
+        text: "How high you jump. 100 is the base.",
+        keep: "Orvale's own stat (17 Dec). Scales the jump's launch height; base 100.",
+    },
+    Info {
+        stat: Stat::ManaRegen,
+        name: "Mana Regen",
+        group: Group::Misc,
+        text: "Mana you regain each second, as a percent of your Intelligence.",
+        keep: "Orvale's own stat (17 Dec). Base 2, the old fixed 2% a second.",
+    },
+    Info {
+        stat: Stat::PickupRange,
+        name: "Pickup Range",
+        group: Group::Misc,
+        text: "How far away drops and XP orbs fly to you, in blocks.",
+        keep: "Orvale's own stat (17 Dec). Base 2 blocks, the old fixed drop range.",
+    },
+    Info {
+        stat: Stat::SwingSpeed,
+        name: "Swing Speed",
+        group: Group::Combat,
+        text: "How fast you swing weapons and tools. 100 is the base.",
+        keep: "Orvale's own stat (17 Dec). Speeds attack strokes and block breaking; base 100.",
     },
     Info {
         stat: Stat::Reach,
@@ -357,6 +393,8 @@ impl Stat {
             Stat::Respiration => 30.0,
             Stat::ChopPower => 1.0,
             Stat::Regeneration => 3.0,
+            Stat::JumpHeight | Stat::SwingSpeed => 100.0,
+            Stat::ManaRegen | Stat::PickupRange => 2.0,
             Stat::MiningFortune | Stat::ForagingFortune | Stat::FarmingFortune => 100.0,
             _ => self.body().map_or(0.0, Attribute::base),
         }
@@ -816,6 +854,10 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::Regeneration, "E011"),
     (Stat::MagicFind, "E01A"),
     (Stat::Respiration, "E01D"),
+    (Stat::JumpHeight, "E065"),
+    (Stat::ManaRegen, "E004"),
+    (Stat::PickupRange, "E02D"),
+    (Stat::SwingSpeed, "E00B"),
     (Stat::Ward, "E027"),
     (Stat::FallGuard, "E00E"),
     (Stat::WisdomCombat, "E031"),
@@ -853,6 +895,10 @@ pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
         Stat::PerfectChance | Stat::PerfectYield => LightPurple,
         Stat::MagicFind => LightPurple,
         Stat::Respiration => Blue,
+        Stat::JumpHeight => Green,
+        Stat::ManaRegen => Blue,
+        Stat::PickupRange => Gold,
+        Stat::SwingSpeed => Yellow,
         Stat::Ward => White,
         Stat::FallGuard => Aqua,
         Stat::WisdomCombat
@@ -1458,6 +1504,27 @@ mod tests {
         assert_eq!(sweep_of_tier(2), 2.0);
         assert_eq!(sweep_of_tier(3), 3.5);
         assert!(sweep_of_tier(6) > sweep_of_tier(5));
+    }
+
+    #[test]
+    fn the_four_17_dec_stats_have_bases_colours_and_icons() {
+        use crate::chat_palette::Chat;
+        assert_eq!(Stat::JumpHeight.base(), 100.0);
+        assert_eq!(Stat::SwingSpeed.base(), 100.0);
+        assert_eq!(Stat::ManaRegen.base(), 2.0);
+        assert_eq!(Stat::PickupRange.base(), 2.0);
+        assert_eq!(chat(Stat::JumpHeight), Chat::Green);
+        assert_eq!(chat(Stat::ManaRegen), Chat::Blue);
+        assert_eq!(chat(Stat::PickupRange), Chat::Gold);
+        assert_eq!(chat(Stat::SwingSpeed), Chat::Yellow);
+        for s in [
+            Stat::JumpHeight,
+            Stat::ManaRegen,
+            Stat::PickupRange,
+            Stat::SwingSpeed,
+        ] {
+            let _ = s.icon();
+        }
     }
 
     #[test]

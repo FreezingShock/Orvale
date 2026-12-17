@@ -214,7 +214,8 @@ impl Generator {
     }
     /// Show only the zones: the rest of the world reads as air until this is turned off again.
     pub fn set_only_zones(&self, on: bool) {
-        self.only_zones.store(on, std::sync::atomic::Ordering::Relaxed);
+        self.only_zones
+            .store(on, std::sync::atomic::Ordering::Relaxed);
     }
     /// The 32x32 columns under a chunk. Shared by every chunk stacked above the same ground.
     pub fn columns(&self, lod: u8, cx: i32, cz: i32) -> Arc<Vec<Column>> {

@@ -677,7 +677,14 @@ impl App {
         if digging && !self.character.attack.playing() && !self.sword_held() {
             self.attack_press();
         }
-        let events = self.character.attack.update(dt, combat::INPUT_CAP);
+        // Swing Speed (base 100) quickens every stroke: the move's clock runs at that share of real time.
+        let swing_k = orvale_core::stats::totals(&self.profile)
+            .get(orvale_core::stats::Stat::SwingSpeed)
+            / 100.0;
+        let events = self
+            .character
+            .attack
+            .update(dt * swing_k, combat::INPUT_CAP);
         // A stroke's hit window opening is when it lands on a creature. An ability lands its own hits.
         if events.hit_open && self.character.ability.is_none() {
             self.creature_strike();
@@ -748,7 +755,12 @@ impl App {
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
         // A sword mines with the plain swing; every other hold mines with its own keyed strokes (`attack_frame`).
         let sword_digs = digging && self.sword_held() && !self.character.attack.playing();
-        self.character.hand.update(dt, sword_digs, speed, ready);
+        let swing_k = orvale_core::stats::totals(&self.profile)
+            .get(orvale_core::stats::Stat::SwingSpeed)
+            / 100.0;
+        self.character
+            .hand
+            .update(dt * swing_k, sword_digs, speed, ready);
         self.player.act_working = sword_digs;
         self.attack_frame(dt, digging);
         self.bow_frame(dt);

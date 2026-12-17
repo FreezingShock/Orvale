@@ -171,13 +171,27 @@ pub fn groups(commits: &[Commit]) -> Vec<Group> {
 /// does not parse is returned unchanged.
 pub fn pretty_date(raw: &str) -> String {
     const MONTHS: [&str; 12] = [
-        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
         "December",
     ];
     let mut parts = raw.trim().split_whitespace();
-    let (Some(day), time) = (parts.next(), parts.next()) else { return raw.to_string() };
+    let (Some(day), time) = (parts.next(), parts.next()) else {
+        return raw.to_string();
+    };
     let nums: Vec<u32> = day.split('-').filter_map(|n| n.parse().ok()).collect();
-    let [y, m, d] = nums[..] else { return raw.to_string() };
+    let [y, m, d] = nums[..] else {
+        return raw.to_string();
+    };
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return raw.to_string();
     }
@@ -193,7 +207,10 @@ pub fn pretty_date(raw: &str) -> String {
         let hm: Vec<u32> = t.split(':').filter_map(|n| n.parse().ok()).collect();
         if let [h, min, ..] = hm[..] {
             let h12 = if h % 12 == 0 { 12 } else { h % 12 };
-            out.push_str(&format!(" {h12}:{min:02}{}", if h < 12 { "am" } else { "pm" }));
+            out.push_str(&format!(
+                " {h12}:{min:02}{}",
+                if h < 12 { "am" } else { "pm" }
+            ));
         }
     }
     out
@@ -283,9 +300,15 @@ mod tests {
 
     #[test]
     fn dates_read_long_with_12_hour_time() {
-        assert_eq!(pretty_date("2026-12-17 04:05"), "December 17th, 2026 4:05am");
+        assert_eq!(
+            pretty_date("2026-12-17 04:05"),
+            "December 17th, 2026 4:05am"
+        );
         assert_eq!(pretty_date("2026-12-02 16:30"), "December 2nd, 2026 4:30pm");
-        assert_eq!(pretty_date("2026-12-11 00:00"), "December 11th, 2026 12:00am");
+        assert_eq!(
+            pretty_date("2026-12-11 00:00"),
+            "December 11th, 2026 12:00am"
+        );
         assert_eq!(pretty_date("2026-12-06"), "December 6th, 2026");
     }
 
