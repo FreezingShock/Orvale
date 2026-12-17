@@ -163,8 +163,9 @@ const SPARKLE_FROM: rarity::Rarity = rarity::Rarity::Rare;
 /// rarity colour (more stars for higher rarity). Nothing is listed per item, so new items get it with no work.
 pub fn fx_wants(stack: &Stack) -> super::icon_fx::Wants {
     use orvale_core::gameplay::rarity::Rarity;
-    let shimmer =
+    let enchanted =
         matches!(stack, Stack::Gear(g) if orvale_core::gameplay::enchant::glint(g).is_some());
+    let (outline, glint) = shine_parts();
     let rar = rarity::of(stack);
     let sparkles = (rar >= SPARKLE_FROM).then(|| {
         let n = match rar {
@@ -174,12 +175,21 @@ pub fn fx_wants(stack: &Stack) -> super::icon_fx::Wants {
         };
         (rar.colour(), n)
     });
-    super::icon_fx::Wants { shimmer, sparkles }
+    super::icon_fx::Wants {
+        shimmer: enchanted && glint,
+        outline: enchanted && outline,
+        rgb: rar.colour(),
+        sparkles,
+    }
 }
 
 /// Paints a stack's icon into `rect`, then the icon polish over it (enchant shimmer, rarity sparkles; see
 /// `icon_fx`). The polish is read from the stack, so every item gets it.
 pub fn paint_icon(p: &Painter, rect: Rect, stack: &Stack) {
+    let w = fx_wants(stack);
+    if w.outline && super::icon_fx::enabled() && rect.width() >= 18.0 {
+        super::icon_fx::outline(p, rect, mask_texture(p.ctx(), stack).id(), w.rgb);
+    }
     let t = texture(p.ctx(), stack);
     p.image(
         t.id(),
@@ -187,7 +197,7 @@ pub fn paint_icon(p: &Painter, rect: Rect, stack: &Stack) {
         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         Color32::WHITE,
     );
-    super::icon_fx::decorate(p, rect, fx_wants(stack), &key(stack), || {
+    super::icon_fx::decorate(p, rect, w, &key(stack), || {
         mask_texture(p.ctx(), stack).id()
     });
 }
@@ -1045,14 +1055,21 @@ thread_local! {
     static SHINE_DEMO: std::cell::Cell<Option<(rarity::Rarity, bool, bool)>> = const { std::cell::Cell::new(None) };
 }
 
-thread_local! {
-    /// The Options choice for the held enchant look: `(outline, glint)`. Both on by default.
-    static SHINE_PARTS: std::cell::Cell<(bool, bool)> = const { std::cell::Cell::new((true, true)) };
+/// The Options choice for the enchant look (held items and icons): bit 0 the outline, bit 1 the glint. Both on by default.
+static SHINE_PARTS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(3);
+
+/// Sets which parts of the enchant look show (the Options toggles). A capture override beats it for held items.
+pub fn set_shine_parts(outline: bool, glint: bool) {
+    SHINE_PARTS.store(
+        u8::from(outline) | (u8::from(glint) << 1),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
-/// Sets which parts of the held enchant look show (the Options toggles). A capture override beats it.
-pub fn set_shine_parts(outline: bool, glint: bool) {
-    SHINE_PARTS.set((outline, glint));
+/// `(outline, glint)` as the Options set them.
+pub fn shine_parts() -> (bool, bool) {
+    let v = SHINE_PARTS.load(std::sync::atomic::Ordering::Relaxed);
+    (v & 1 != 0, v & 2 != 0)
 }
 
 /// Sets the capture override of the held enchant look from the tail of a `_ench` demo name, e.g. `epic_outline`.
@@ -1100,9 +1117,7 @@ fn enchant_shine(frame: &mut Frame, stack: &Stack, layer: Layer, m: Mat4, held: 
         return;
     };
     let eye = frame.eye;
-    let (outline, glint) = SHINE_DEMO
-        .get()
-        .map_or_else(|| SHINE_PARTS.get(), |d| (d.1, d.2));
+    let (outline, glint) = SHINE_DEMO.get().map_or_else(shine_parts, |d| (d.1, d.2));
     if outline && !held.rim_clear.is_empty() {
         frame.boxes(layer, m, &held.rim_clear, 0);
     }
