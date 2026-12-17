@@ -1666,7 +1666,9 @@ const MEAL_GAP: f32 = 6.0;
 /// the first beside the map and the rest toward the screen's middle, level with the map's top. Without a minimap the
 /// row ends where the map would start. The diamond for food `k` is the returned rectangle's square.
 pub fn meal_rect(screen: Rect, map: Option<Rect>, k: usize) -> Rect {
-    let (left, top) = map.map_or((screen.right() - 16.0 - 200.0, screen.top() + 16.0), |m| (m.left(), m.top()));
+    let (left, top) = map.map_or((screen.right() - 16.0 - 200.0, screen.top() + 16.0), |m| {
+        (m.left(), m.top())
+    });
     let x = left - 14.0 - MEAL_SIZE - k as f32 * (MEAL_SIZE + MEAL_GAP);
     Rect::from_min_size(pos2(x, top + 10.0), vec2(MEAL_SIZE, MEAL_SIZE))
 }

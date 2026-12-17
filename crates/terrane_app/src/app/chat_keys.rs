@@ -481,7 +481,12 @@ impl App {
     }
 
     /// `/admin structure <name> [visit|save|reset]`.
-    fn structure_command(&mut self, name: &str, verb: orvale_core::commands::StructureVerb, now: f32) {
+    fn structure_command(
+        &mut self,
+        name: &str,
+        verb: orvale_core::commands::StructureVerb,
+        now: f32,
+    ) {
         use orvale_core::commands::StructureVerb;
         use orvale_core::{character_hall as hall, structure};
         if name != hall::NAME {
@@ -530,7 +535,8 @@ impl App {
             }
             StructureVerb::Reset => {
                 // Both names go, so an old export cannot come back after the reset.
-                let _ = std::fs::remove_file(structure::legacy_path(crate::seed::saves_dir(), name));
+                let _ =
+                    std::fs::remove_file(structure::legacy_path(crate::seed::saves_dir(), name));
                 let file = structure::path(crate::seed::saves_dir(), name);
                 match std::fs::remove_file(&file) {
                     Ok(()) => self.say(
@@ -968,7 +974,14 @@ impl App {
             hud_click = game.hud_buttons(
                 ctx,
                 hud_on,
-                [&map_key, &hub_key, &pack_key, "Esc", &mode_key, &conjure_key],
+                [
+                    &map_key,
+                    &hub_key,
+                    &pack_key,
+                    "Esc",
+                    &mode_key,
+                    &conjure_key,
+                ],
                 mode_glyph,
             );
             if line_show {
@@ -985,14 +998,9 @@ impl App {
                 crate::sign_view::world_ui(ctx, line.view_proj, sign_draws);
                 crate::gpu_ab::record_ui("p signs", __t.elapsed().as_secs_f32() * 1e3);
             }
+            let mut sign_panels = Vec::new();
             if let Some((lines, live)) = &sign_box {
-                crate::sign_view::editor_ui(
-                    ctx,
-                    lines,
-                    *live,
-                    orvale_core::signs_text::MAX_CHARS,
-                    line_t,
-                );
+                sign_panels = crate::sign_view::editor_ui(ctx, lines, *live, line_t, glass);
             }
             // A crit's or a level up's glow at the screen edges, shown even with the HUD hidden.
             if hud.edge_flash > 0.0 {
@@ -1064,6 +1072,7 @@ impl App {
             // The F1 hide move: the HUD pieces slide toward their own edges (see `hud::hide`).
             crate::hud::hide::apply(ctx, ui_shown);
             panels.extend(super::switcher::show(ctx, &switcher, glass));
+            panels.extend(sign_panels);
             closure_ms = __c.elapsed().as_secs_f32() * 1e3;
             panels
         });
@@ -1296,7 +1305,12 @@ impl App {
     /// The signs near the eye with something written (what is being typed shows live), for the HUD's egui pass. A sign
     /// is left out when the eye is behind its face, too far, or a block stands between.
     pub(super) fn sign_overlay(&self) -> Vec<crate::sign_view::SignDraw> {
-        if self.title_showing() || self.capture_clean() || self.hud.hidden {
+        // While the box is open the world is blurred behind it, so no board writing is drawn over the glass.
+        if self.title_showing()
+            || self.capture_clean()
+            || self.hud.hidden
+            || self.sign_edit.is_some()
+        {
             return Vec::new();
         }
         let eye = self.camera_eye();

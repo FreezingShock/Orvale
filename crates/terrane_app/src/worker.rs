@@ -267,13 +267,17 @@ fn save_structure(world: &mut World, name: &str, extras: &str) -> Result<(String
     text.push_str(extras);
     let file = structure::path(crate::seed::saves_dir(), name);
     if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
     }
     // Write beside the file and rename, so a crash never leaves half a structure.
     let tmp = file.with_extension("tmp");
     std::fs::write(&tmp, &text).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, &file).map_err(|e| format!("Could not save {}: {e}", file.display()))?;
-    let shown = std::fs::canonicalize(&file).unwrap_or(file).display().to_string();
+    let shown = std::fs::canonicalize(&file)
+        .unwrap_or(file)
+        .display()
+        .to_string();
     // Windows spells a full path `\\?\C:\...`; the plain form is what Explorer and the chat should show.
     let shown = shown.strip_prefix(r"\\?\").unwrap_or(&shown).to_string();
     Ok((format!("{} KB", text.len() / 1024), shown))
@@ -716,10 +720,10 @@ fn worker(
     let mut trampled: u64 = 0;
     let mut falls: u32 = 0;
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
-    // A second place whose full-detail ground is kept loaded (`Cmd::Preload`).
+                                         // A second place whose full-detail ground is kept loaded (`Cmd::Preload`).
     let mut preload: Option<[i32; 3]> = None;
-                                         // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
-                                         // crossfade never switches while the old chunks it was drawn against are still the ones shown.
+    // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
+    // crossfade never switches while the old chunks it was drawn against are still the ones shown.
     let mut rings_due: Option<(Vec<lod::Bounds>, Instant)> = None;
     // The footprints the render side draws with now (empty until the first send). They trail `rings_due` while chunks
     // load, level by level (`lod::staged`).
@@ -2440,7 +2444,8 @@ fn place_block_in(
         let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
         let t = orvale_core::trapdoors::place_from_aim(hit.normal, at_y, dir);
         let placed = orvale_core::trapdoors::trapdoor_id(wood, t.index());
-        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, placed)
+        {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
@@ -2467,7 +2472,8 @@ fn place_block_in(
         let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
         let stair = orvale_core::stairs::place_from_aim(hit.normal, at_y, dir);
         let placed = orvale_core::stairs::stair_id(material, stair);
-        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, placed)
+        {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
@@ -2477,7 +2483,8 @@ fn place_block_in(
     // An anvil stands in any open cell and turns its long side across the player's view.
     if orvale_core::models::is_anvil(block) {
         let placed = orvale_core::models::anvil_for_look(dir);
-        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+        if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, placed)
+        {
             return None;
         }
         world.set_block(cell[0], cell[1], cell[2], placed);
