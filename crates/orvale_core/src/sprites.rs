@@ -11,42 +11,42 @@ use std::collections::BTreeMap;
 use terrane_core::fine::{Library, Voxel};
 
 pub const GRID: u8 = 10;
-type Rgb = [u8; 3];
+pub(crate) type Rgb = [u8; 3];
 
 // ---- palette (sunset autumn; see docs/game/BRAND_DIRECTIONS.md) ----
-const LEAF_D: Rgb = [0x4C, 0x6B, 0x35];
-const LEAF: Rgb = [0x6F, 0x8F, 0x3A];
-const LEAF_L: Rgb = [0xA3, 0xB5, 0x52];
-const DRY_D: Rgb = [0xA8, 0x86, 0x3E];
-const DRY: Rgb = [0xCF, 0xAE, 0x58];
-const DRY_L: Rgb = [0xE6, 0xCC, 0x7A];
-const BRACKEN_D: Rgb = [0xA0, 0x4A, 0x2A];
-const BRACKEN: Rgb = [0xC9, 0x6A, 0x30];
-const BRACKEN_L: Rgb = [0xE5, 0x92, 0x44];
+pub(crate) const LEAF_D: Rgb = [0x4C, 0x6B, 0x35];
+pub(crate) const LEAF: Rgb = [0x6F, 0x8F, 0x3A];
+pub(crate) const LEAF_L: Rgb = [0xA3, 0xB5, 0x52];
+pub(crate) const DRY_D: Rgb = [0xA8, 0x86, 0x3E];
+pub(crate) const DRY: Rgb = [0xCF, 0xAE, 0x58];
+pub(crate) const DRY_L: Rgb = [0xE6, 0xCC, 0x7A];
+pub(crate) const BRACKEN_D: Rgb = [0xA0, 0x4A, 0x2A];
+pub(crate) const BRACKEN: Rgb = [0xC9, 0x6A, 0x30];
+pub(crate) const BRACKEN_L: Rgb = [0xE5, 0x92, 0x44];
 const WHITE: Rgb = [0xF4, 0xEB, 0xD0];
-const CREAM: Rgb = [0xE8, 0xD9, 0xA8];
-const GOLD: Rgb = [0xF2, 0xB8, 0x3C];
+pub(crate) const CREAM: Rgb = [0xE8, 0xD9, 0xA8];
+pub(crate) const GOLD: Rgb = [0xF2, 0xB8, 0x3C];
 const EMBER: Rgb = [0xF7, 0xB4, 0x5A];
-const ORANGE: Rgb = [0xE0, 0x7A, 0x2C];
-const RED: Rgb = [0xC8, 0x3A, 0x32];
-const CRIMSON: Rgb = [0x9E, 0x2A, 0x3C];
-const PINK: Rgb = [0xE0, 0x8F, 0xA8];
+pub(crate) const ORANGE: Rgb = [0xE0, 0x7A, 0x2C];
+pub(crate) const RED: Rgb = [0xC8, 0x3A, 0x32];
+pub(crate) const CRIMSON: Rgb = [0x9E, 0x2A, 0x3C];
+pub(crate) const PINK: Rgb = [0xE0, 0x8F, 0xA8];
 const HEATHER: Rgb = [0xB0, 0x70, 0xA8];
 const VIOLET: Rgb = [0x8A, 0x70, 0xC8];
-const LILAC: Rgb = [0xB9, 0xA2, 0xE0];
+pub(crate) const LILAC: Rgb = [0xB9, 0xA2, 0xE0];
 const CORN: Rgb = [0x6E, 0x86, 0xD6];
 const CORN_L: Rgb = [0x9A, 0xB0, 0xEA];
-const DUSK: Rgb = [0x3B, 0x35, 0x50];
+pub(crate) const DUSK: Rgb = [0x3B, 0x35, 0x50];
 const NIGHT: Rgb = [0x2A, 0x27, 0x40];
 const SLATE: Rgb = [0x6B, 0x5A, 0x6E];
-const ROSE: Rgb = [0x9A, 0x6F, 0x7A];
+pub(crate) const ROSE: Rgb = [0x9A, 0x6F, 0x7A];
 const STONE: Rgb = [0x8E, 0x86, 0x92];
-const STONE_L: Rgb = [0xB0, 0xA8, 0xB0];
+pub(crate) const STONE_L: Rgb = [0xB0, 0xA8, 0xB0];
 const WOOD: Rgb = [0x8A, 0x5E, 0x3C];
-const WOOD_D: Rgb = [0x66, 0x44, 0x3A];
+pub(crate) const WOOD_D: Rgb = [0x66, 0x44, 0x3A];
 const WOOD_L: Rgb = [0xB0, 0x82, 0x54];
-const BARK: Rgb = [0x5E, 0x42, 0x3A];
-const TERRA: Rgb = [0xB8, 0x64, 0x42];
+pub(crate) const BARK: Rgb = [0x5E, 0x42, 0x3A];
+pub(crate) const TERRA: Rgb = [0xB8, 0x64, 0x42];
 const GLOW: Rgb = [0xFD, 0xFC, 0xC1];
 const WATER: Rgb = [0x5E, 0x8F, 0xB8];
 const FUR_FOX: Rgb = [0xD9, 0x70, 0x2A];
@@ -54,13 +54,13 @@ const FUR_RABBIT: Rgb = [0xB8, 0x98, 0x78];
 const ROBIN_BACK: Rgb = [0x7A, 0x62, 0x58];
 const SPINE: Rgb = [0x5A, 0x44, 0x48];
 
-fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+pub(crate) fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let m = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
     [m(0), m(1), m(2)]
 }
 
 /// Deterministic hash for scatter, so a template is the same everywhere.
-fn hash(a: u32, b: u32) -> u32 {
+pub(crate) fn hash(a: u32, b: u32) -> u32 {
     let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B) ^ 0x27D4_EB2F;
     h ^= h >> 15;
     h = h.wrapping_mul(0x2C1B_3C6D);
@@ -70,23 +70,23 @@ fn hash(a: u32, b: u32) -> u32 {
 
 /// A sprite under construction. Later writes replace earlier ones. Out-of-grid writes panic, so a mistake
 /// shows in the tests instead of being clipped.
-struct Canvas {
+pub(crate) struct Canvas {
     grid: i32,
     cells: BTreeMap<(u8, u8, u8), Rgb>,
 }
 
 impl Canvas {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_grid(GRID as i32)
     }
     /// A canvas on a `grid` cube. Flying animals use 20 (a twentieth of a block per cell).
-    fn with_grid(grid: i32) -> Self {
+    pub(crate) fn with_grid(grid: i32) -> Self {
         Self {
             grid,
             cells: BTreeMap::new(),
         }
     }
-    fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
+    pub(crate) fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
         for v in [x, y, z] {
             assert!(
                 (0..self.grid).contains(&v),
@@ -141,7 +141,7 @@ impl Canvas {
     /// undersides). Glowing colours are left alone.
     /// No jitter: colours stay exactly as set, so runs of one colour merge in the greedy mesh. For thin plants
     /// where every vertex counts.
-    fn flat(self) -> Vec<Voxel> {
+    pub(crate) fn flat(self) -> Vec<Voxel> {
         self.cells
             .into_iter()
             .map(|((x, y, z), rgb)| Voxel { x, y, z, rgb })
@@ -261,20 +261,17 @@ fn tufts_in(mut c: Canvas, seed: u32, h0: i32, h1: i32, cols: [Rgb; 3], keep: u3
     c.flat()
 }
 
-fn grass_tall() -> Vec<Voxel> {
-    tufts(1, 5, 9, [LEAF_D, LEAF, LEAF_L])
-}
-
 /// Cells on each side of the box a double-tall plant lives in: ten across (one block) and twenty up (two blocks), in
 /// a cube of 20 because a prop box is a cube (`fine::Library::add_box`). Only x and z up to 9 are used.
 pub const TALL_SIDE: u8 = 20;
 
-/// The double-tall sprites: the grass and the fern that stand two blocks high.
-pub const DOUBLE_TALL: [&str; 3] = ["grass_double", "fern_double", "fern_maple_double"];
+/// The double-tall plants: the grass and the ferns that stand two blocks high. Each is a family of model variants
+/// (`grass_models::is_double` checks a model).
+pub const DOUBLE_TALL: [&str; 3] = crate::grass_models::DOUBLE_FAMILIES;
 
 /// The side of the cube a sprite's voxels live in: `TALL_SIDE` for a double-tall plant, its grid for everything else.
 pub fn side_of(name: &str, grid: u8) -> u8 {
-    if DOUBLE_TALL.contains(&name) {
+    if crate::grass_models::is_double(name) {
         TALL_SIDE
     } else if crate::crop_models::is_crop_sprite(name) {
         crate::crop_models::SIDE
@@ -283,25 +280,9 @@ pub fn side_of(name: &str, grid: u8) -> u8 {
     }
 }
 
-/// Tall grass twice as high: the same blades, bands and colours as `grass_tall`, drawn up two blocks as one piece,
-/// so it reads as the same grass, just taller, and has no seam.
-fn grass_double() -> Vec<Voxel> {
-    tufts_in(
-        Canvas::with_grid(TALL_SIDE as i32),
-        4,
-        12,
-        19,
-        [LEAF_D, LEAF, LEAF_L],
-        9,
-    )
-}
-
-/// A fern two blocks high: fronds spring from one crown at the foot and arch outward, the tallest nearest the middle and
-/// the longest reaching low and wide, each with leaflets down both sides, in the plain fern's three greens. A frond
-/// climbs to its height H as it reaches out `d = R t^1.3` (t from 0 to 1), a steady lean that bows over toward the tip.
 /// The maple fern's greens turned warm: halfway from the fern's greens toward red, so it is a green fern the maples
 /// have reddened, not a red one. Untinted (it keeps its colour all year, like the maple leaves it grows under).
-fn maple_cols() -> [Rgb; 3] {
+pub(crate) fn maple_cols() -> [Rgb; 3] {
     [
         mix(LEAF_D, CRIMSON, 0.5),
         mix(LEAF, RED, 0.62),
@@ -309,32 +290,18 @@ fn maple_cols() -> [Rgb; 3] {
     ]
 }
 
-/// The tall fern in maple colours.
-fn fern_maple_double() -> Vec<Voxel> {
-    let ranks = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
-    fern_fronds(
-        Canvas::with_grid(TALL_SIDE as i32),
-        maple_cols(),
-        &ranks,
-        19,
-    )
-}
-
-fn fern_double() -> Vec<Voxel> {
-    let cols = [LEAF_D, LEAF, LEAF_L];
-    let ranks = [(11.0, 5.0, 8), (15.0, 4.0, 4), (19.0, 2.6, 4)];
-    fern_fronds(Canvas::with_grid(TALL_SIDE as i32), cols, &ranks, 19)
-}
-
-/// The tall fern's shape at any height: fronds spring from one crown at the foot and arch outward, with leaflets down
-/// both sides. `ranks` are (height, reach, fronds) from the outer low rank to the middle one: the outer rank takes
-/// the eight directions, the second the four diagonals, the third the four straight ones. A frond climbs to its height
-/// as it reaches out `d = R t^1.3` (t from 0 to 1), a steady lean that bows over toward the tip.
-fn fern_fronds(
+/// A fern's shape at any height, for the fern variants (`grass_models`): fronds spring from one crown at the foot and
+/// arch outward, with leaflets down both sides. `ranks` are (height, reach, fronds) from the outer low rank to the
+/// middle one: the outer rank takes the eight directions (or the first few), the second the four diagonals, the third
+/// the four straight ones. A frond climbs to its height as it reaches out `d = R t^1.3` (t from 0 to 1), a steady lean
+/// that bows over toward the tip. With `tip`, the frond ends (the last tenth) wear it, and it keeps part of its own hue
+/// once the fern is tinted to its biome.
+pub(crate) fn fern_fronds_tip(
     mut c: Canvas,
     [dark, mid, light]: [Rgb; 3],
     ranks: &[(f32, f32, usize)],
     top: i32,
+    tip: Option<Rgb>,
 ) -> Vec<Voxel> {
     c.column(4, 4, 0, 2.min(top), dark);
     c.column(5, 5, 0, 1, dark);
@@ -360,10 +327,10 @@ fn fern_fronds(
                 let d = r * t.powf(1.3);
                 let x = (4.0 + dx as f32 * d).round() as i32;
                 let z = (4.0 + dz as f32 * d).round() as i32;
-                let col = if t < 0.3 {
-                    mix(dark, mid, t / 0.3)
-                } else {
-                    mix(mid, light, (t - 0.3) / 0.7)
+                let col = match tip {
+                    Some(tip) if t >= 0.9 => tip,
+                    _ if t < 0.3 => mix(dark, mid, t / 0.3),
+                    _ => mix(mid, light, (t - 0.3) / 0.7),
                 };
                 c.set(x.clamp(0, 9), y.clamp(0, top), z.clamp(0, 9), col);
                 // Leaflets either side of the rib, on the upper two thirds of the outer and middle fronds.
@@ -384,14 +351,6 @@ fn fern_fronds(
     c.flat()
 }
 
-fn grass_tall_sparse() -> Vec<Voxel> {
-    tufts_n(11, 6, 9, [LEAF_D, LEAF, LEAF_L], 4)
-}
-
-fn grass_short_sparse() -> Vec<Voxel> {
-    tufts_n(12, 2, 3, [LEAF_D, LEAF, LEAF_L], 2)
-}
-
 fn grass_seed() -> Vec<Voxel> {
     let mut v = tufts(3, 4, 8, [DRY_D, DRY, DRY_L]);
     let have: Vec<(u8, u8, u8)> = v.iter().map(|w| (w.x, w.y, w.z)).collect();
@@ -407,14 +366,6 @@ fn grass_seed() -> Vec<Voxel> {
         .collect();
     v.extend(tops);
     v
-}
-
-fn grass_short() -> Vec<Voxel> {
-    tufts(2, 2, 4, [LEAF_D, LEAF, LEAF_L])
-}
-
-fn grass_dry() -> Vec<Voxel> {
-    tufts(3, 4, 8, [DRY_D, DRY, DRY_L])
 }
 
 /// Ripe wheat, the grandest stage: a dense stand with a second, shorter rank between the tall stalks, long gold ears
@@ -466,24 +417,6 @@ fn wheat() -> Vec<Voxel> {
         }
     }
     c.flat()
-}
-
-fn fern_with(dark: Rgb, mid: Rgb, light: Rgb) -> Vec<Voxel> {
-    // The tall fern's shape, one block high: the same three ranks of arching fronds, squeezed into ten cells.
-    let ranks = [(5.0, 4.5, 8), (7.0, 3.6, 4), (9.0, 2.0, 4)];
-    fern_fronds(Canvas::new(), [dark, mid, light], &ranks, 9)
-}
-
-fn fern_maple() -> Vec<Voxel> {
-    let [d, m, l] = maple_cols();
-    fern_with(d, m, l)
-}
-
-fn fern() -> Vec<Voxel> {
-    fern_with(LEAF_D, LEAF, LEAF_L)
-}
-fn bracken() -> Vec<Voxel> {
-    fern_with(BRACKEN_D, BRACKEN, BRACKEN_L)
 }
 
 fn reeds() -> Vec<Voxel> {
@@ -1553,19 +1486,8 @@ pub fn all() -> Vec<Sprite> {
         voxels,
     };
     vec![
-        s("grass_tall", Grass, grass_tall()),
-        s("grass_short", Grass, grass_short()),
-        s("grass_dry", Grass, grass_dry()),
-        s("grass_tall_sparse", Grass, grass_tall_sparse()),
-        s("grass_short_sparse", Grass, grass_short_sparse()),
         s("grass_seed", Grass, grass_seed()),
         s("wheat", Grass, wheat()),
-        s("fern", Grass, fern()),
-        s("bracken", Grass, bracken()),
-        s("fern_maple", Grass, fern_maple()),
-        s("fern_maple_double", Grass, fern_maple_double()),
-        s("grass_double", Grass, grass_double()),
-        s("fern_double", Grass, fern_double()),
         s("reeds", Grass, reeds()),
         s("daisy_white", Flower, daisy(WHITE)),
         s("daisy_pink", Flower, daisy(PINK)),
@@ -1792,6 +1714,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The grass, ferns, dry grass and red shrub in their model variants (`grass_models`, 17 Dec 2026).
+    .chain(
+        crate::grass_models::models()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Grass,
+                grid: GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
@@ -1831,10 +1764,23 @@ fn tinted(voxels: &[Voxel], ground: Rgb, step: u8) -> Vec<Voxel> {
     voxels
         .iter()
         .map(|v| {
-            let k = (lum(v.rgb) / base * 1.15).clamp(0.8, 1.5) * shift;
+            let tip = crate::grass_models::TIPS.contains(&v.rgb);
+            // A variant's coloured tip takes the tint between the mid and light bands' brightness (brighter read as
+            // pale pebbles in the headless captures), then keeps part of its own hue.
+            let l = if tip {
+                (lum(LEAF) + lum(LEAF_L)) / 2.0
+            } else {
+                lum(v.rgb)
+            };
+            let k = (l / base * 1.15).clamp(0.8, 1.5) * shift;
             let m = |i: usize| (ground[i] as f32 * k).round().clamp(0.0, 255.0) as u8;
+            let rgb = [m(0), m(1), m(2)];
             Voxel {
-                rgb: [m(0), m(1), m(2)],
+                rgb: if tip {
+                    mix(rgb, v.rgb, crate::grass_models::TIP_KEEP)
+                } else {
+                    rgb
+                },
                 ..*v
             }
         })
@@ -1843,7 +1789,13 @@ fn tinted(voxels: &[Voxel], ground: Rgb, step: u8) -> Vec<Voxel> {
 
 /// Everything the world draws, in library order: the templates, then the grassy ones again in each biome's
 /// ground colour (`placement::TINTED`, `placement::tints`). The index in this list is the prop id.
-pub fn world_entries() -> Vec<Entry> {
+pub fn world_entries() -> &'static [Entry] {
+    static ENTRIES: std::sync::OnceLock<Vec<Entry>> = std::sync::OnceLock::new();
+    ENTRIES.get_or_init(build_world_entries)
+}
+
+/// Builds `world_entries` (once: the library, the sprite index, sway, heavy and seasonal tables all read it).
+fn build_world_entries() -> Vec<Entry> {
     let base = all();
     let mut out: Vec<Entry> = base
         .iter()
@@ -1856,11 +1808,8 @@ pub fn world_entries() -> Vec<Entry> {
         })
         .collect();
     for t in crate::placement::tints() {
-        for s in base
-            .iter()
-            .filter(|s| crate::placement::TINTED.contains(&s.name))
-        {
-            for step in 0..3u8 {
+        for s in base.iter().filter(|s| crate::placement::is_tinted(s.name)) {
+            for step in crate::placement::STEPS {
                 out.push(Entry {
                     name: s.name,
                     tint: Some(t),
@@ -1876,12 +1825,13 @@ pub fn world_entries() -> Vec<Entry> {
 
 /// How far a plant bends in the wind, 0 (stiff) to 1, by sprite name.
 fn sway_of(name: &str) -> f32 {
-    match name {
+    match crate::grass_models::family_of(name) {
         "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
         // The crops stand straight on the grid (Nate, 14 Dec 2026): a gentle sway only. One and a half blocks high,
         // and the lean grows with the square of the height, so this keeps the tips within a cell or two.
         n if crate::crop_models::is_crop_sprite(n) => 0.22,
         "grass_short" | "grass_short_sparse" | "fern" | "fern_maple" | "bracken" => 0.55,
+        "red_shrub" => 0.3,
         // Twice the height, and the lean grows with the square of it (fine.wgsl), so less sway keeps the tip at about
         // twice the reach of a block-high plant rather than four times.
         "grass_double" => 0.5,
@@ -1903,8 +1853,11 @@ pub fn world_sway() -> Vec<f32> {
 /// plants and the cherry bushes, a few thousand vertices each; see `terrane_props::PropTraits::heavy`), by prop id.
 pub fn world_heavy() -> Vec<bool> {
     let heavy = |n: &str| {
-        DOUBLE_TALL.contains(&n)
-            || matches!(n, "fern" | "fern_maple" | "bracken")
+        crate::grass_models::is_double(n)
+            || matches!(
+                crate::grass_models::family_of(n),
+                "fern" | "fern_maple" | "bracken"
+            )
             || n.starts_with("model_cherry_bush_")
             || crate::crop_models::is_crop_sprite(n)
     };
@@ -1922,16 +1875,31 @@ pub fn world_seasonal() -> Vec<bool> {
 }
 
 /// The world's library: `world_entries` added in order, so entry `i` is prop id `i`.
+///
+/// The meshes are built on several threads (`Library::from_boxes`; the ids and meshes are the same as one at a time):
+/// the grass variants (17 Dec 2026) made the library about a third bigger, and this keeps its start-up time below what
+/// it was. `TERRANE_LIB_THREADS=<n>` sets the thread count (1 builds them on one thread, as before).
 pub fn world_library() -> Library {
-    let mut lib = Library::new();
-    for e in world_entries() {
-        lib.add_box(&e.voxels, side_of(e.name, e.grid), e.grid);
-    }
+    let forms = crate::sea_props::forms();
+    let mut items: Vec<(&[Voxel], u8, u8)> = world_entries()
+        .iter()
+        .map(|e| (e.voxels.as_slice(), side_of(e.name, e.grid), e.grid))
+        .collect();
     // The seabed's pool follows the sprites, so its ids come after every sprite id (`sea_props::first_id`).
-    for f in crate::sea_props::forms() {
-        lib.add_box(&f.voxels, crate::sea_props::BOX, crate::sea_props::GRID);
-    }
-    lib
+    items.extend(
+        forms
+            .iter()
+            .map(|f| (f.voxels.as_slice(), crate::sea_props::BOX, crate::sea_props::GRID)),
+    );
+    let threads = std::env::var("TERRANE_LIB_THREADS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get().min(8))
+                .unwrap_or(1)
+        });
+    Library::from_boxes(&items, threads)
 }
 
 #[cfg(test)]
@@ -1997,6 +1965,9 @@ mod tests {
                 // The crop models (`crop_models`) replace the seven old wheat stage sprites.
                 + crate::crop_models::all().len()
                 - 7
+                // The grass, fern, dry grass and red shrub variants (`grass_models`) replace the 11 single sprites.
+                + crate::grass_models::models().len()
+                - 11
         );
     }
 

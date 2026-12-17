@@ -49,6 +49,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | Variable | Read by | What it does |
 | --- | --- | --- |
 | `TERRANE_TALL_PLANTS` | `placement.rs` | `off` keeps every plant one block high (no double-tall grass or ferns), for GPU A/B. |
+| `TERRANE_LIB_THREADS` | `sprites.rs` | Threads that build the sprite library's meshes at start-up (default: cores, at most 8; `1` builds on one thread as before 17 Dec). Same meshes either way. |
 | `TERRANE_CAPTURE` | `app/mod.rs`, `capture.rs` | Turns on capture mode. Value is `preset:a,b,c` for built-in shots, or a path to a script file. See the capture section. The window stays hidden, inactive and never fullscreen, the cursor is never touched, and no input is sent. |
 | `TERRANE_CAPTURE_NOIMAGE` | `capture.rs` | Times each pose but writes no picture. Use it to time poses before and after a change. |
 | `TERRANE_LEAF_WARM` | `app/frame.rs`, `shader.wgsl` | On by default (Nate, 13 Dec): foliage gets a warmer sky light at dusk and night (leaf only). `0` or `off` turns it off. Pink and red canopies keep their hue. Sheets in `/mnt/project-files/biome-daynight/warm_off.png` and `warm_on.png`. |
@@ -288,7 +289,7 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 | Forest edge | `forest_edge` (close, the rim of a wood at seed 7 near (-70, -226)), `forest_edge_wide` (the same rim from higher up) |
 | Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_godrays` |
 | Weather | `weather_rain` (the spawn view in spring rain), `weather_storm`, `weather_snow` (winter), `weather_cloudy`, `weather_wet` (clear sky over soaked ground: puddles), `weather_roof` (inside the plaster cottage looking out of its door into the rain), `weather_door` (the cottage front in rain: none under the eaves), `weather_tree` (beside the plaza tree: dry under the canopy), `weather_rainbow` (facing away from the 16:30 sun). Any preset takes `+wx=<rain\|storm\|snow\|cloudy\|clear\|rainbow\|wet>`; captures are clear unless asked. Any preset also takes `+face_sun` (or `+face_sun=<lift>`): turns the camera to the sun, pitched `lift` (default 0.12 rad) under it, for god-ray and backlit-leaf shots. |
-| Plants | `tall_meadow`, `tall_pine`, `tall_meadow_vista`, `tall_pine_vista` (double-tall grass and ferns up close), `plants_meadow`, `plants_forest`, `plants_autumn`, `plants_pine`, `plants_highland`, `plants_steppe`, `plants_desert`, `plants_snow` |
+| Plants | `tall_meadow`, `tall_pine`, `tall_meadow_vista`, `tall_pine_vista` (double-tall grass and ferns up close), `plants_meadow`, `plants_forest`, `plants_autumn`, `plants_pine`, `plants_highland`, `plants_steppe`, `plants_desert`, `plants_snow`, `grass_variants`, `dry_grass_beach`, `dry_grass_desert`, `red_shrub` (grass model variants and dry ground, 17 Dec) |
 
 Rule (from `docs/WORKFLOW.md`): a PR that changes how the game looks adds a preset for that feature, runs the
 presets before merging, and checks the pictures. Look at the pictures yourself. Green CI does not show a look.
@@ -308,7 +309,8 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `propbench` | `terrane_props` | Prop layer cost. |
 | `placebench` | `orvale_core` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
 | `mobbench` | `orvale_core` | Creature update plus pose cost per frame: 12 sheep, 48 sheep, and a night fight (12 sheep, 6 zombies, 4 skeletons shooting at a player). 4-core cloud box, 12 Dec: 1.6 µs, about 6 to 9 µs, and 3.1 µs a frame on average. |
-| `spritebench`, `spritesheet` | `orvale_core` | Sprite library timing and a sheet of the templates. |
+| `spritebench`, `spritesheet` | `orvale_core` | Sprite library timing and a sheet of the templates. `spritesheet <dir> grass` draws every grass model variant as the world tints it. |
+| `grasscensus` | `orvale_core` | Ground-plant audit over seeds 7, 2026, 1: cover, kinds and model variants, vertices per plant and tint error per biome, library size and build time. `grasscensus find <family> [seed] [biome]` finds a dense patch for a capture preset; `GRASSCENSUS_BIOME=<Biome>` adds cost per kind. |
 | `digest` | `orvale_core` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
 | `mapsheet` | `orvale_core` | The world map from generated chunks around spawn, as the map thread draws it: `map_full.png`, `map_explored.png` (a walked path, the rest under cloud), `map_far.png` (one level coarser), and timings for summary, raster, downsample, save and load. `-- [seed] [folder] [radius in chunks]`. |
 

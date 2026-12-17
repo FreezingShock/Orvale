@@ -1369,6 +1369,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "plants_steppe" => (Vec3::new(139.0, 71.0, -133.0), FRAC_PI_4, -0.75),
             "plants_desert" => (Vec3::new(175.0, 73.0, -157.0), FRAC_PI_4, -0.75),
             "plants_snow" => (Vec3::new(-485.0, 122.0, 483.0), FRAC_PI_4, -0.75),
+            // The grass model variants up close (17 Dec 2026, seed 7): the densest patch of each kind a scan found
+            // (`grasscensus find <family> 7 <biome>`), seen from 4.5 blocks back each way and 3.4 above the ground.
+            "grass_variants" => (Vec3::new(483.5, 51.4, 547.5), FRAC_PI_4, -0.32),
+            "dry_grass_beach" => (Vec3::new(355.5, 50.4, -120.5), FRAC_PI_4, -0.32),
+            "dry_grass_desert" => (Vec3::new(231.5, 50.4, -44.5), FRAC_PI_4, -0.32),
+            "red_shrub" => (Vec3::new(479.5, 68.4, -440.5), FRAC_PI_4, -0.32),
             // The Pack's book: `hud_book`, `hud_book_skills`, `hud_book_track_mining_2`, and `hud_book_swap_40` for the
             // swap between gear and the book held 40% through. They stand where the other Pack presets do.
             book if book.starts_with("hud_book") => (

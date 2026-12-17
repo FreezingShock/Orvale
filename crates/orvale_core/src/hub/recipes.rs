@@ -172,6 +172,8 @@ pub fn source(key: &str) -> Option<&'static str> {
         "fern" | "tall_fern" | "bracken" => "Pick it in forests and pine woods",
         "maple_fern" | "tall_maple_fern" => "Pick it in Maple Spruce woods",
         "double_tall_grass" => "Pick it in the meadows",
+        "dry_grass" => "Pick it in deserts, on beaches and on dry steppe",
+        "red_shrub" => "Pick it in deserts and on dry steppe",
         "mushroom" => "Pick it in forests",
         "cactus" => "Break a cactus in the desert",
         "sugarcane" => "Break the cane on beaches and riverbanks",

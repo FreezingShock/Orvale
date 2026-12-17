@@ -317,3 +317,37 @@ fn packed_quads_cover_the_same_faces_as_mesh() {
 fn packing_is_eight_bytes_a_vertex() {
     assert_eq!(std::mem::size_of::<terrane_core::fine::Packed>(), 8);
 }
+
+/// A library built on several threads has the same ids and meshes as one built a prop at a time.
+#[test]
+fn a_library_built_on_threads_matches_one_built_in_order() {
+    let props: Vec<Vec<Voxel>> = (0..23u8)
+        .map(|k| {
+            (0..(k % 7 + 1))
+                .map(|i| Voxel {
+                    x: (i + k) % 10,
+                    y: i,
+                    z: (k * 3 + i) % 10,
+                    rgb: [k * 9, i * 20, 120],
+                })
+                .collect()
+        })
+        .collect();
+    let mut seq = Library::new();
+    for (k, p) in props.iter().enumerate() {
+        let (side, grid) = if k % 5 == 0 { (20, 10) } else { (10, 10) };
+        seq.add_box(p, side, grid);
+    }
+    let items: Vec<(&[Voxel], u8, u8)> = props
+        .iter()
+        .enumerate()
+        .map(|(k, p)| (p.as_slice(), if k % 5 == 0 { 20 } else { 10 }, 10))
+        .collect();
+    for threads in [1, 3, 8, 64] {
+        let par = Library::from_boxes(&items, threads);
+        assert_eq!(par.mesh_count(), seq.mesh_count());
+        for i in 0..seq.mesh_count() {
+            assert_eq!(par.mesh(i), seq.mesh(i), "mesh {i} on {threads} threads");
+        }
+    }
+}

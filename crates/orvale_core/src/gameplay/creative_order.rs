@@ -261,6 +261,8 @@ const DECOR_FAMILIES: &[&str] = &[
     "bluebell",
     "grass_tuft",
     "tall_grass",
+    "dry_grass",
+    "red_shrub",
     "bush",
     "mushroom",
     "sapling",

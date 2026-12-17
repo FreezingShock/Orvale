@@ -1194,7 +1194,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + crate::villagers::stations::FACING_NAMES.len() // the villager job blocks in four facings
     + FENCE_GATES.len() * 6 // the fence gates
     + crate::chains::CHAIN.len() // the chain in six states
-    + crate::candles::CANDLES.len() * 8; // the candles: 17 waxes, one to four, unlit and lit, last of all
+    + crate::candles::CANDLES.len() * 8 // the candles: 17 waxes, one to four, unlit and lit
+    + WILD_DEFS.len(); // dry grass and the red shrub, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1613,8 +1614,21 @@ const fn build() -> [BlockDef; TOTAL] {
         }
         cw += 1;
     }
+    let mut wd = 0;
+    while wd < WILD_DEFS.len() {
+        out[at] = WILD_DEFS[wd];
+        at += 1;
+        wd += 1;
+    }
     out
 }
+
+/// The plants of dry ground (17 Dec 2026), last of all: dry grass (deserts, beaches, dry steppe and highland tufts)
+/// and the red shrub (deserts and steppe). Each is drawn in four model variants (`grass_models`).
+pub const WILD_DEFS: [BlockDef; 2] = [
+    plant("dry_grass", [214, 182, 98]),
+    plant("red_shrub", [168, 52, 50]),
+];
 
 /// The candles (17 Dec 2026), last of all: natural wax then the sixteen dye colours, each one to four candles unlit
 /// then lit (`candles.rs`). Fine-voxel models, walk-through, quick to break. The table colour is the wax.
@@ -2433,7 +2447,8 @@ mod tests {
             + crate::villagers::stations::FACING_NAMES.len()
             + FENCE_GATES.len() * 6
             + crate::chains::CHAIN.len()
-            + crate::candles::CANDLES.len() * 8;
+            + crate::candles::CANDLES.len() * 8
+            + WILD_DEFS.len();
         let end = DEFS.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
@@ -2474,28 +2489,32 @@ mod tests {
             DEFS[DEFS.len() - NEW_TAIL - 1].name,
             HARVEST_DEFS[h - 1].name
         );
-        // The candles are last of all (17 Dec), after the chain.
+        // Dry grass and the red shrub are last of all (17 Dec, `WILD_DEFS`); the rest is counted from before them.
+        assert_eq!(DEFS[DEFS.len() - 1].name, "red_shrub");
+        assert_eq!(DEFS[DEFS.len() - 2].name, "dry_grass");
+        let before_wild = DEFS.len() - WILD_DEFS.len();
+        // The candles come before them (17 Dec), after the chain.
         let candles = crate::candles::CANDLES.len() * 8;
-        assert_eq!(DEFS[DEFS.len() - 1].name, "pink_candle_4_lit");
+        assert_eq!(DEFS[before_wild - 1].name, "pink_candle_4_lit");
         let gates = FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + candles;
         assert_eq!(
-            DEFS[DEFS.len() - candles - 1].name,
+            DEFS[before_wild - candles - 1].name,
             crate::chains::CHAIN[5].0
         );
         assert_eq!(
-            DEFS[DEFS.len() - candles - crate::chains::CHAIN.len() - 1].name,
+            DEFS[before_wild - candles - crate::chains::CHAIN.len() - 1].name,
             "cherry_fence_gate_5"
         );
         let j = crate::villagers::stations::FACING_NAMES.len();
-        assert_eq!(DEFS[DEFS.len() - gates - 1].name, "map_table_e");
-        assert_eq!(DEFS[DEFS.len() - gates - j - 1].name, "cutting_board_e");
+        assert_eq!(DEFS[before_wild - gates - 1].name, "map_table_e");
+        assert_eq!(DEFS[before_wild - gates - j - 1].name, "cutting_board_e");
         let c = crate::cooking::FACING_NAMES.len() + j;
         assert_eq!(
-            DEFS[DEFS.len() - gates - c - 1].name,
+            DEFS[before_wild - gates - c - 1].name,
             crate::ladder::LADDER[3].0
         );
         assert_eq!(
-            DEFS[DEFS.len() - gates - c - crate::ladder::LADDER.len() - 1].name,
+            DEFS[before_wild - gates - c - crate::ladder::LADDER.len() - 1].name,
             crate::barrel::BARREL[7].0
         );
         assert_eq!(
@@ -2510,7 +2529,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + WILD_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
