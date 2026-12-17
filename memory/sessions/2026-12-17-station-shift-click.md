@@ -8,3 +8,4 @@
 - Compile, CI, behaviour on screen; the audit of other menus is partial (chest/furnace and Pack paths read, unchanged).
 ## Next
 - Check on PC; add a TERRANE_INPUT script for shift-click at the table.
+- Trade menu: shift-click gear no longer wears it while trading (same guard as chest). Loom/stone saw/compost bin etc. (villagers/stations.rs) are job-block models with no menu.

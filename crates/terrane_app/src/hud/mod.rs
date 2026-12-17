@@ -2532,8 +2532,9 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
             }
         }
     }
-    // With a chest or furnace open, gear is not worn by a shift-click (it would vanish from the bag unseen).
-    if hud.open_container().is_none() {
+    // With a chest, furnace or trade menu open, gear is not worn by a shift-click (it would vanish from the bag unseen).
+    let trading = hud.pack_open && hud.station_shown && hud.trade.is_some();
+    if hud.open_container().is_none() && !trading {
         if let Some(a) = slots::bag_of(slot, profile) {
             if shift_equip(ctx, hud, profile, a) {
                 return true;
