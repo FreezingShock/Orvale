@@ -499,6 +499,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The cake lab (TERRANE_CAKE_LAB=1): the carrot cake whole and eaten, close and from the side.
+        if base == "cake_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::cake::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The snow lab (TERRANE_SNOW_LAB=1): the seven layers and the snow block, and layers resting on other blocks.
         if base == "snow_lab" {
             let rest = &name[base.len()..];
@@ -1105,6 +1121,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_icons_ore"
             | "hud_icons_armour"
             | "hud_icons_hoe"
+            | "hud_icons_foods"
             | "hud_icons_drops" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,

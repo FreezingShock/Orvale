@@ -673,6 +673,10 @@ impl App {
             if std::mem::replace(&mut self.input.door_held, true) {
                 return;
             }
+            // A placed food turned down: three other foods are running, so no slice is cut.
+            if self.cake_refused() {
+                return;
+            }
             self.character.hand.strike();
             self.player.act_strike = true;
             let (eye, dir) = self.aim();

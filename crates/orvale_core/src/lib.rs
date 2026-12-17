@@ -36,6 +36,7 @@ pub mod character_stage;
 pub mod structure;
 pub use orvale_shell::chat_palette;
 pub mod barrel;
+pub mod cake;
 pub mod candles;
 pub mod chains;
 pub mod chest_model;
