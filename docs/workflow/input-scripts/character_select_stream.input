@@ -40,7 +40,12 @@ wait_ms 1000
 shot 07_high_1s
 wait_ms 4000
 shot 08_high_5s
-wait_ms 10000
-shot 09_high_15s
+wait_settled 30000
+shot 09_high_settled
+key tap F6
+wait_ms 4000
+shot 10_f6_4s
+wait_settled 30000
+shot 11_f6_settled
 log end
 quit
