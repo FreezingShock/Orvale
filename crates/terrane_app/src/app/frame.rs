@@ -1803,8 +1803,8 @@ impl App {
         self.mining.mine_bonus = mining.mining_speed;
         self.mining.ore_bonus = mining.breaking_power;
         let swing_k = orvale_core::stats::totals(&self.profile)
-            .get(orvale_core::stats::Stat::SwingSpeed)
-            / 100.0;
+            .get(orvale_core::stats::Stat::AttackSpeed)
+            / 30.0;
         match self.mining.update(dt * swing_k, mode, held, aimed, holding) {
             Step::Break => {
                 self.last_hit = None;

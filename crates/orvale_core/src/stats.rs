@@ -1511,7 +1511,7 @@ mod tests {
             Stat::JumpHeight,
             Stat::ManaRegen,
             Stat::PickupRange,
-            Stat::SwingSpeed,
+            Stat::AttackSpeed,
         ] {
             let _ = s.icon();
         }
