@@ -78,7 +78,7 @@ fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
 
 fn header(ui: &mut egui::Ui, group: &Group) {
     let accent = color(group.theme.accent);
-    ui.horizontal_top(|ui| {
+    ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(MOTIF), Sense::hover());
         paint_glyph(ui.painter(), rect, group.theme.glyph, accent);
         ui.add_space(theme::SPACE_S);

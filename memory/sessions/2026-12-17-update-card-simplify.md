@@ -12,3 +12,6 @@
 
 ## Next
 - Look at both cards on a real GPU.
+
+## Follow-up (centring)
+- With the middle row gone the text sat high. Launcher: title and caption now sit at +-11 px around the row middle (TITLE_DY 20 -> 11). Game: header row uses `horizontal` (centred) instead of `horizontal_top`. Not seen running; the game crate is checked by CI only.
