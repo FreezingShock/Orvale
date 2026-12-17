@@ -44,7 +44,7 @@ const CANVAS: Vec2 = Vec2::new(300.0, 150.0);
 const LINE_H: f32 = CANVAS.y / 4.0;
 const FONT: f32 = 28.0;
 
-/// The UI's bold text face (Spectral Bold): heavier strokes than Marcellus, which thin out and blur on a wood board.
+/// The UI's bold text face (Spectral Bold): heavier strokes than the display face, which thins out and blur on a wood board.
 fn board_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
