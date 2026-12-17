@@ -16,3 +16,4 @@
 
 ## 17 Dec follow-up
 - Barley Seeds showed a gray MATERIAL: no recipe uses seeds, so `is_ingredient` was false and the plain kind pill (gray) drew. Now any kind that reads MATERIAL is yellow; the extra yellow pill still only for ingredients of another kind. Preset `hud_tip_material_dust` now shows seeds.
+- 17 Dec (Nate): resources no recipe uses (seeds etc.) now read CONSUMABLE in light purple (FF 55 FF); ingredients keep yellow MATERIAL. `kind::material_kind` decides; foods stay FOOD.

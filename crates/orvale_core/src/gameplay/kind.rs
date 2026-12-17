@@ -46,7 +46,15 @@ pub fn material_kind(stack: &Stack) -> &'static str {
     }
     match placed_block(stack) {
         Some(_) => "BLOCK",
-        None => "MATERIAL",
+        // A resource that goes into a recipe is a MATERIAL; one nothing crafts with (seeds, tonics) is used up.
+        None if super::recipe::is_ingredient(match stack {
+            Stack::Material { key, .. } => crate::banner_designs::base_key(key),
+            Stack::Gear(g) => g.item,
+        }) =>
+        {
+            "MATERIAL"
+        }
+        None => "CONSUMABLE",
     }
 }
 
@@ -159,7 +167,12 @@ mod tests {
             } else if placed {
                 assert!(label.ends_with(" BLOCK"), "{} says {label}", m.key);
             } else {
-                assert!(label.ends_with(" MATERIAL"), "{} says {label}", m.key);
+                let want = if crate::gameplay::recipe::is_ingredient(m.key) {
+                    " MATERIAL"
+                } else {
+                    " CONSUMABLE"
+                };
+                assert!(label.ends_with(want), "{} says {label}", m.key);
             }
         }
     }
@@ -192,7 +205,7 @@ mod tests {
             };
             let kind = kind(&stack);
             assert!(
-                kind == "MATERIAL" || kind == "BLOCK" || kind == "FOOD",
+                kind == "MATERIAL" || kind == "CONSUMABLE" || kind == "BLOCK" || kind == "FOOD",
                 "{} has no type: {kind}",
                 def.key
             );

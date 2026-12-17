@@ -847,6 +847,8 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     // word is never gray.
     if kind == "MATERIAL" {
         pill(p, kind_rect, kind, MATERIAL_BASE, MATERIAL_INK, MATERIAL_DARK);
+    } else if kind == "CONSUMABLE" {
+        pill(p, kind_rect, kind, CONSUMABLE_BASE, CONSUMABLE_INK, CONSUMABLE_DARK);
     } else {
         pill(
             p,
@@ -880,6 +882,10 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
 }
 
 /// The MATERIAL pill: chat Yellow (`&e`, FF FF 55) for the label and border on a dark yellow-brown fill.
+/// CONSUMABLE: chat Light Purple (`&d`, FF 55 FF), same recipe as MATERIAL.
+const CONSUMABLE_BASE: [u8; 3] = [0xFF, 0x55, 0xFF];
+const CONSUMABLE_INK: [u8; 3] = [0xFF, 0x55, 0xFF];
+const CONSUMABLE_DARK: [u8; 3] = [0x4A, 0x14, 0x4A];
 const MATERIAL_BASE: [u8; 3] = [0xFF, 0xFF, 0x55];
 const MATERIAL_INK: [u8; 3] = [0xFF, 0xFF, 0x55];
 const MATERIAL_DARK: [u8; 3] = [0x4A, 0x42, 0x08];
