@@ -677,10 +677,10 @@ impl App {
         if digging && !self.character.attack.playing() && !self.sword_held() {
             self.attack_press();
         }
-        // Attack Speed (base 30 = 3 swings a second) quickens every stroke: the move's clock runs at that share of real time.
-        let swing_k = orvale_core::stats::totals(&self.profile)
-            .get(orvale_core::stats::Stat::AttackSpeed)
-            / 30.0;
+        // Attack Speed (base 10 = normal) quickens every stroke: the move's clock runs at that share of real time.
+        let swing_k = orvale_core::stats::swing_scale(
+            orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::AttackSpeed),
+        );
         let events = self
             .character
             .attack
@@ -755,9 +755,9 @@ impl App {
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
         // A sword mines with the plain swing; every other hold mines with its own keyed strokes (`attack_frame`).
         let sword_digs = digging && self.sword_held() && !self.character.attack.playing();
-        let swing_k = orvale_core::stats::totals(&self.profile)
-            .get(orvale_core::stats::Stat::AttackSpeed)
-            / 30.0;
+        let swing_k = orvale_core::stats::swing_scale(
+            orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::AttackSpeed),
+        );
         self.character
             .hand
             .update(dt * swing_k, sword_digs, speed, ready);

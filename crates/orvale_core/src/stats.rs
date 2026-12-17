@@ -190,8 +190,8 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::AttackSpeed,
         name: "Attack Speed",
         group: Group::Combat,
-        text: "How fast you swing weapons and tools: swings a second times 10 (30 is 3 a second).",
-        keep: "Wiki Attack Speed. Base 30 (17 Dec); speeds attack strokes, the hand swing and block breaking.",
+        text: "How fast you swing weapons and tools: 10 is normal, 15 is 1.5 times as fast, 40 is the most.",
+        keep: "Wiki Attack Speed. Base 10, cap 40 (17 Dec); swing time = base time x 10 / Attack Speed. Speeds attack strokes, the hand swing and block breaking.",
     },
     Info {
         stat: Stat::MiningSpeed,
@@ -385,7 +385,7 @@ impl Stat {
             Stat::ChopPower => 1.0,
             Stat::Regeneration => 3.0,
             Stat::JumpHeight => 100.0,
-            Stat::AttackSpeed => 30.0,
+            Stat::AttackSpeed => 10.0,
             Stat::ManaRegen | Stat::PickupRange => 2.0,
             Stat::MiningFortune | Stat::ForagingFortune | Stat::FarmingFortune => 100.0,
             _ => self.body().map_or(0.0, Attribute::base),
@@ -468,13 +468,19 @@ pub fn plain_text(stat: Stat, value: f32) -> String {
     }
 }
 
+/// How much faster the clock runs for an Attack Speed total: 10 is 1.0, 15 is 1.5, 40 is 4.0. A total under 2 (a heavy
+/// negative prefix) still swings at a fifth of the speed.
+pub fn swing_scale(attack_speed: f32) -> f32 {
+    attack_speed.clamp(2.0, 40.0) / 10.0
+}
+
 /// The display cap for the stats that have one (display only: nothing clamps to it yet). None for the rest.
 /// Values from the attribute proposal (11 Dec 2026): Speed 400, Attack Speed 100, Crit Chance 100%, Fishing Speed 300,
 /// Swing Range 15. Magic Find has no cap (#1386).
 pub fn cap(stat: Stat) -> Option<f32> {
     match stat {
         Stat::Speed => Some(400.0),
-        Stat::AttackSpeed => Some(100.0),
+        Stat::AttackSpeed => Some(40.0),
         Stat::CritChance => Some(100.0),
         Stat::FishingSpeed => Some(300.0),
         Stat::Reach => Some(15.0),
@@ -1500,7 +1506,7 @@ mod tests {
     fn the_four_17_dec_stats_have_bases_colours_and_icons() {
         use crate::chat_palette::Chat;
         assert_eq!(Stat::JumpHeight.base(), 100.0);
-        assert_eq!(Stat::AttackSpeed.base(), 30.0);
+        assert_eq!(Stat::AttackSpeed.base(), 10.0);
         assert_eq!(Stat::ManaRegen.base(), 2.0);
         assert_eq!(Stat::PickupRange.base(), 2.0);
         assert_eq!(chat(Stat::JumpHeight), Chat::Green);
