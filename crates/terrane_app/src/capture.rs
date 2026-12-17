@@ -852,38 +852,15 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // The village houses outside and inside (15 Dec): door-side views of the plaster cottage, and from
             // the doorway of each house toward its back wall (seed 7). `+roof` looks up at the stair-lined roof.
-            "house_cottage_out" => (
-                Vec3::new(16.0, ground + 3.0, 8.5),
-                std::f32::consts::FRAC_PI_2,
-                -0.12,
-            ),
-            "house_cottage_in" => (
-                Vec3::new(16.0, ground + 1.7, 14.2),
-                std::f32::consts::FRAC_PI_2,
-                -0.15,
-            ),
-            "house_roof_in" => (
-                Vec3::new(16.0, ground + 1.7, 16.5),
-                std::f32::consts::FRAC_PI_2,
-                0.75,
-            ),
-            "house_tavern_in" => (
-                Vec3::new(-18.8, ground + 1.7, -8.0),
-                std::f32::consts::PI,
-                -0.15,
-            ),
-            "house_smithy_in" => (
-                Vec3::new(8.0, ground + 1.7, -20.0),
-                -std::f32::consts::FRAC_PI_2,
-                -0.2,
-            ),
-            "house_chapel_in" => (Vec3::new(21.3, ground + 1.7, -14.0), 0.0, -0.1),
-            "house_barn_in" => (Vec3::new(23.5, ground + 1.7, 14.0), 0.0, -0.15),
-            "house_corner" => (
-                Vec3::new(10.0, ground + 6.0, 8.0),
-                std::f32::consts::FRAC_PI_4 + 0.2,
-                -0.45,
-            ),
+            "house_cottage_out" => (Vec3::new(5.0, ground + 3.0, -28.0), std::f32::consts::PI, -0.12),
+            "house_cottage_in" => (Vec3::new(-5.5, ground + 1.7, -28.0), std::f32::consts::PI, -0.15),
+            "house_roof_in" => (Vec3::new(-6.0, ground + 1.7, -28.0), std::f32::consts::PI, 0.75),
+            "house_tavern_in" => (Vec3::new(-31.0, ground + 1.7, -5.0), -std::f32::consts::FRAC_PI_2, -0.15),
+            "house_smithy_in" => (Vec3::new(5.5, ground + 1.7, -29.0), 0.0, -0.2),
+            "house_chapel_in" => (Vec3::new(29.0, ground + 1.7, -5.0), -std::f32::consts::FRAC_PI_2, -0.1),
+            "house_barn_in" => (Vec3::new(30.0, ground + 1.7, 5.5), std::f32::consts::FRAC_PI_2, -0.15),
+            "house_corner" => (Vec3::new(-24.0, ground + 7.0, 5.0), -2.06, -0.4),
+            "house_miller_out" => (Vec3::new(19.0, ground + 3.0, -10.5), -std::f32::consts::FRAC_PI_2, -0.12),
             // Close on the flower bed south of the plaza (x 5 to 7, z 15 to 16), to judge the plant sprites that
             // stand in its cells (seed 7).
             "village_flowers" => (

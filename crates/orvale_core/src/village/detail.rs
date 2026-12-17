@@ -289,7 +289,7 @@ pub(super) fn banner_look(h: &House, i: usize, seed: u64) -> (&'static str, &'st
 pub(super) fn banner_spots(h: &House) -> Vec<(i32, i32, i32)> {
     let mut out: Vec<(i32, i32, i32)> = banner_columns(h)
         .into_iter()
-        .map(|x| (x, -1, h.wall - 1))
+        .map(|x| (x, -1, h.wall - 2))
         .collect();
     if use_of(h) == Use::Chapel {
         // Inside, two banners hang on the back wall either side of the altar.
@@ -306,7 +306,7 @@ fn banner_columns(h: &House) -> Vec<i32> {
     }
     let door = h.w / 2;
     let solid = |lx: i32| {
-        (h.wall - 1..=h.wall).all(|dy| matches!(wall(h, lx, 0, dy), Some(b) if b != B::Glass))
+        (h.wall - 2..=h.wall - 1).all(|dy| matches!(wall(h, lx, 0, dy), Some(b) if b != B::Glass))
     };
     let pick: Vec<i32> = [door - 1, door + 1]
         .into_iter()

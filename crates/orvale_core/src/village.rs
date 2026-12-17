@@ -1534,7 +1534,7 @@ fn house_lantern(h: &House, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     }
     if h.lit && !h.smithy && lz == -1 && dy == 3 && (lx == door - 1 || lx == door + 1) {
         // Mounted on the front wall beside the door. The wall block behind it must be plain wall, not a window.
-        let window = window_cols(h).contains(&lx);
+        let window = window_cols(h).contains(&lx) || detail::banner_spots(h).iter().any(|s| s.0 == lx && s.1 == -1);
         if !window {
             // The wall lies toward local +z; turned to the world it is the direction the house's back faces.
             let (wx, wz) = turn(0, 1, h.rot);
@@ -2021,7 +2021,7 @@ fn house_state(h: &House, i: usize, dx: i32, dy: i32, dz: i32, seed: u64) -> Opt
             // Outside the walls a detail never cuts into a tree or a prop standing there.
             let outside = lx < 0 || lx >= h.w || lz < 0 || lz >= h.d;
             let clear = if crate::banners::is_banner(b) {
-                banner_clear(h, dx, dz, if lz < 0 { h.wall - 1 } else { h.wall - 2 }, seed)
+                banner_clear(h, dx, dz, if lz < 0 { h.wall - 2 } else { h.wall - 2 }, seed)
             } else {
                 !outside
                     || matches!(
