@@ -732,6 +732,47 @@ mod tests {
     use super::*;
     use terrane_core::block::Block;
 
+    /// Every land biome is in `BIOMES`, or its plants get no sprite (MapleSpruce, Cherry and OldGrowth were missing
+    /// until 17 Dec 2026). The match has no wildcard, so a new `Biome` fails to compile here until it is sorted.
+    #[test]
+    fn every_land_biome_has_its_plants_drawn() {
+        let all = [
+            Biome::Ocean,
+            Biome::Beach,
+            Biome::Meadow,
+            Biome::Forest,
+            Biome::PineForest,
+            Biome::Autumn,
+            Biome::Desert,
+            Biome::Snow,
+            Biome::Highland,
+            Biome::Marsh,
+            Biome::Steppe,
+            Biome::MapleSpruce,
+            Biome::Cherry,
+            Biome::OldGrowth,
+        ];
+        for b in all {
+            let land = match b {
+                Biome::Ocean => false,
+                Biome::Beach
+                | Biome::Meadow
+                | Biome::Forest
+                | Biome::PineForest
+                | Biome::Autumn
+                | Biome::Desert
+                | Biome::Snow
+                | Biome::Highland
+                | Biome::Marsh
+                | Biome::Steppe
+                | Biome::MapleSpruce
+                | Biome::Cherry
+                | Biome::OldGrowth => true,
+            };
+            assert_eq!(BIOMES.contains(&b), land, "{b:?}");
+        }
+    }
+
     fn column(biome: Biome) -> Column {
         Column {
             height: SEA + 10,
