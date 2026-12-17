@@ -571,6 +571,12 @@ fn worker(
         for ([x, y, z], id) in orvale_core::models::lab_cells() {
             world.set_block(x, y, z, id);
         }
+        // TERRANE_LANTERN_LAB=stress adds the light stress field beside it: hundreds of light sources at once.
+        if std::env::var("TERRANE_LANTERN_LAB").as_deref() == Ok("stress") {
+            for ([x, y, z], id) in orvale_core::models::stress_cells() {
+                world.set_block(x, y, z, id);
+            }
+        }
     }
     if farm {
         for ([x, y, z], id) in orvale_core::farming::lab_cells() {
@@ -807,6 +813,10 @@ fn worker(
         };
         let mut cmds: Vec<Cmd> = first.into_iter().collect();
         cmds.extend(rx.try_iter());
+        // A light source placed, broken or lit last pass: the chunks within its reach mesh again with the new light.
+        if take_relight(&mut sent) {
+            dirty = true;
+        }
         // Spend a slice of the flowing-water work, a wave every `fluid::STEP_SECS`, so water creeps out a block at a
         // time. Each changed block re-meshes its chunks; water that lands after a drop splashes.
         if !capture_pour.is_empty() && started.elapsed() > Duration::from_secs(6) {
@@ -1518,6 +1528,7 @@ fn worker(
                 for s in stale.drain(..) {
                     masks.remove(&s);
                     carded.remove(&s);
+                    forget_lights(s);
                     let _ = tx.send(Msg::Drop(s));
                 }
                 if let Some((b, _)) = rings_due.take() {
@@ -1886,6 +1897,7 @@ fn worker(
                 }
                 masks.remove(&s);
                 carded.remove(&s);
+                forget_lights(s);
                 let _ = tx.send(Msg::Drop(s));
             }
         }
@@ -1925,6 +1937,7 @@ fn send_batch(
             continue;
         }
         sent.insert(built.pos);
+        note_light_sig(built.pos, built.light_sig.as_deref());
         masks.insert(built.pos, built.open);
         if built.verts.is_empty() && built.extra.water.is_empty() && built.extra.glass.is_empty() {
             blank.insert(built.pos);
@@ -2719,7 +2732,11 @@ fn use_on(
                 }
                 // A trapdoor turns about its hinge (the picture is queued, as for a gate).
                 Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {
-                    return orvale_core::trapdoors::toggle(world, &mut |c| remesh(sent, c), h.block);
+                    return orvale_core::trapdoors::toggle(
+                        world,
+                        &mut |c| remesh(sent, c),
+                        h.block,
+                    );
                 }
                 Some(h) if orvale_core::doors::is_door(h.id) => h.block,
                 // The gap between an open double door's leaves is a hit area of its own.
@@ -3364,6 +3381,101 @@ pub(crate) fn remesh(sent: &mut HashSet<ChunkPos>, block: [i32; 3]) {
     for p in edit::touched(block[0], block[1], block[2]) {
         sent.remove(&p);
     }
+}
+
+thread_local! {
+    /// The light signature (`mesher::light_sig`) of each finest lit chunk, as last meshed on this thread (the
+    /// world thread).
+    static SIGS: std::cell::RefCell<HashMap<ChunkPos, Box<crate::mesher::LightSig>>> = std::cell::RefCell::new(HashMap::new());
+    /// Cells where the light can have changed since the last pass: the chunks within reach of them mesh again.
+    static RELIGHT: std::cell::RefCell<Vec<[i32; 3]>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The finest chunks covering the cells within `REACH` of `block` on every axis (at most eight).
+fn light_box(block: [i32; 3]) -> impl Iterator<Item = ChunkPos> {
+    let r = terrane_core::light::REACH as i32;
+    let c = terrane_core::CS as i32;
+    let span = |a: usize| (block[a] - r).div_euclid(c)..=(block[a] + r).div_euclid(c);
+    let mut out = Vec::with_capacity(8);
+    for y in span(1) {
+        for z in span(2) {
+            for x in span(0) {
+                out.push(ChunkPos::new(0, x, y, z));
+            }
+        }
+    }
+    out.into_iter()
+}
+
+fn relight_box(sent: &mut HashSet<ChunkPos>, block: [i32; 3]) {
+    for p in light_box(block) {
+        sent.remove(&p);
+    }
+}
+
+/// Records the light signature of a finest chunk just meshed. Where a box of it differs from the last mesh of the
+/// same chunk (a wall built or opened, a source placed, broken or lit), the box's eight corners are queued for
+/// `take_relight`, which covers every chunk within reach of any cell in the box. A chunk meshed for the first time
+/// queues nothing: its neighbours were meshed with the same blocks. Edits that leave the signature as it was (a crop
+/// growing, a block swapped for one that passes light the same way) relight nothing, which keeps a busy village from
+/// re-meshing every lit chunk around it.
+fn note_light_sig(pos: ChunkPos, sig: Option<&crate::mesher::LightSig>) {
+    use crate::mesher::{SIG_EDGE, SIG_N};
+    if pos.lod != 0 {
+        return;
+    }
+    SIGS.with(|m| {
+        let mut m = m.borrow_mut();
+        let Some(sig) = sig else {
+            m.remove(&pos);
+            return;
+        };
+        if let Some(old) = m.get(&pos) {
+            let cs = terrane_core::CS as i32;
+            let e = SIG_EDGE as i32;
+            for (i, (a, b)) in old.iter().zip(sig.iter()).enumerate() {
+                if a == b {
+                    continue;
+                }
+                let bx = [
+                    (i % SIG_N) as i32,
+                    (i / (SIG_N * SIG_N)) as i32,
+                    ((i / SIG_N) % SIG_N) as i32,
+                ];
+                let lo = [
+                    pos.x * cs + bx[0] * e,
+                    pos.y * cs + bx[1] * e,
+                    pos.z * cs + bx[2] * e,
+                ];
+                RELIGHT.with(|r| {
+                    let mut r = r.borrow_mut();
+                    for k in 0..8 {
+                        r.push([
+                            lo[0] + if k & 1 != 0 { e - 1 } else { 0 },
+                            lo[1] + if k & 2 != 0 { e - 1 } else { 0 },
+                            lo[2] + if k & 4 != 0 { e - 1 } else { 0 },
+                        ]);
+                    }
+                });
+            }
+        }
+        m.insert(pos, Box::new(*sig));
+    });
+}
+
+/// Forgets a chunk that left the view, so the map stays the size of the view.
+fn forget_lights(pos: ChunkPos) {
+    SIGS.with(|m| m.borrow_mut().remove(&pos));
+}
+
+/// Takes the chunks around changed light sources out of `sent`, so they mesh again with the new light. True when
+/// any were taken.
+fn take_relight(sent: &mut HashSet<ChunkPos>) -> bool {
+    let cells = RELIGHT.with(|r| std::mem::take(&mut *r.borrow_mut()));
+    for c in &cells {
+        relight_box(sent, *c);
+    }
+    !cells.is_empty()
 }
 
 /// Whether the ground of `s`, a chunk that has left the selection, is drawn by the chunks that replace it: the first
@@ -4671,6 +4783,53 @@ mod edit_tests {
             reach()
         )
         .is_none());
+    }
+
+    #[test]
+    fn a_change_the_light_cannot_see_relights_nothing() {
+        use terrane_core::mesh::{pidx, P};
+        // A stone floor: swapping a stone for another opaque block keeps the signature, so no neighbour meshes again.
+        let own = ChunkPos::new(0, 0, 1, 0);
+        let mut padded = vec![AIR; P * P * P];
+        padded[pidx(5, 5, 5)] = Block::Stone as BlockId;
+        note_light_sig(own, Some(&crate::mesher::light_sig(&padded)));
+        padded[pidx(5, 5, 5)] = Block::Dirt as BlockId;
+        note_light_sig(own, Some(&crate::mesher::light_sig(&padded)));
+        let mut sent: HashSet<ChunkPos> = [ChunkPos::new(0, -1, 1, 0)].into_iter().collect();
+        assert!(!take_relight(&mut sent));
+        assert_eq!(sent.len(), 1);
+        // An edit far from any light, in a chunk with no signature, takes only the chunks that draw the block.
+        let mut sent: HashSet<ChunkPos> = [own, ChunkPos::new(0, 1, 1, 0)].into_iter().collect();
+        remesh(&mut sent, [16, 40, 16]);
+        assert_eq!(sent.len(), 1);
+        forget_lights(own);
+    }
+
+    #[test]
+    fn a_light_placed_or_a_wall_opened_relights_its_neighbours() {
+        use terrane_core::mesh::{pidx, P};
+        let own = ChunkPos::new(0, 2, 0, 2);
+        let mut padded = vec![AIR; P * P * P];
+        padded[pidx(10, 10, 10)] = Block::Stone as BlockId;
+        // First mesh of the chunk: nothing to compare with, nothing queued.
+        note_light_sig(own, Some(&crate::mesher::light_sig(&padded)));
+        let mut sent: HashSet<ChunkPos> = HashSet::new();
+        assert!(!take_relight(&mut sent));
+        // A lantern placed at the chunk's -x edge (own cell x = 0): the chunk across that face meshes again.
+        padded[pidx(1, 6, 7)] = Block::Lantern as BlockId;
+        note_light_sig(own, Some(&crate::mesher::light_sig(&padded)));
+        let west = ChunkPos::new(0, 1, 0, 2);
+        let far = ChunkPos::new(0, 4, 0, 2);
+        sent.extend([west, far]);
+        assert!(take_relight(&mut sent));
+        assert!(!sent.contains(&west), "within reach");
+        assert!(sent.contains(&far), "out of reach");
+        // The stone broken (a wall opened): its box changes too.
+        sent.insert(west);
+        padded[pidx(10, 10, 10)] = AIR;
+        note_light_sig(own, Some(&crate::mesher::light_sig(&padded)));
+        assert!(take_relight(&mut sent));
+        forget_lights(own);
     }
 
     #[test]

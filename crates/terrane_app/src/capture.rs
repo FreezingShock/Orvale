@@ -299,9 +299,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         }
         // The lantern lab, one shot per group of lanterns (lantern_lab_pillar_se, ...). Run with TERRANE_LANTERN_LAB=1,
         // which builds the lab (worker.rs). The '+' parts (`+h=23` for night) go on every shot's name.
-        if base == "lantern_lab" {
+        if base == "lantern_lab" || base == "lantern_lab_stress" {
             let rest = &name[base.len()..];
-            for (view, eye, yaw, pitch) in orvale_core::models::lab_views() {
+            let views = if base == "lantern_lab" {
+                orvale_core::models::lab_views()
+            } else {
+                orvale_core::models::stress_views()
+            };
+            for (view, eye, yaw, pitch) in views {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -1207,11 +1212,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // `dwarf_gear_<front|side|back|swing>`: worn equipment, tiers 1 to 3 and tier 3 over armour.
             n if n.starts_with("dwarf_armour_")
                 || n.starts_with("dwarf_gear_")
-                || n.starts_with("dwarf_race_") => (
-                Vec3::new(6.0, ground + 1.9, 12.0),
-                -std::f32::consts::FRAC_PI_2,
-                -0.14,
-            ),
+                || n.starts_with("dwarf_race_") =>
+            {
+                (
+                    Vec3::new(6.0, ground + 1.9, 12.0),
+                    -std::f32::consts::FRAC_PI_2,
+                    -0.14,
+                )
+            }
             // The play view: a sprinting dwarf from the third-person camera's spot, with the sprint bar (seed 7).
             "dwarf_third_person" => (
                 Vec3::new(0.0, ground + crate::player::PIVOT_HEIGHT + 0.3, 12.0),

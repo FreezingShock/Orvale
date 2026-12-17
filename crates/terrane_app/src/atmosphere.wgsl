@@ -152,6 +152,8 @@ const LOOK_LEAF_GLOW: u32 = 4u;
 const LOOK_HAZE: u32 = 8u;
 const LOOK_SHOULDER: u32 = 16u;
 const LOOK_REFLECT: u32 = 32u;
+const LOOK_BAKED: u32 = 64u;
+const LOOK_FLICKER: u32 = 128u;
 fn look_on(bit: u32) -> bool { return (u32(g.look.x + 0.5) & bit) != 0u; }
 fn look_f(bit: u32) -> f32 { return select(0.0, 1.0, look_on(bit)); }
 // The moon's light, 0 to 1 (phase times height, app/sky.rs `moon_light`). A full moon high up lights the night; a
@@ -238,10 +240,45 @@ fn ambient_ground() -> vec3<f32> {
     return mix(night, vec3<f32>(0.42, 0.38, 0.50), daylight());
 }
 // Night sky light. LOOK_NIGHT: a deep navy that a full moon lifts, so the night reads as night and the lanterns carry
-// the warmth (the old night ambient was nearly dusk-bright). Blue-purple, never black.
-const NIGHT_AMBIENT = vec3<f32>(0.21, 0.23, 0.42);
+// the warmth (the old night ambient was nearly dusk-bright). Blue-purple, never black. 17 Dec: 10% darker again
+// ("night should be night"), so the warm pools of the light sources carry the night.
+const NIGHT_AMBIENT = vec3<f32>(0.19, 0.21, 0.39);
 fn night_sky_ambient() -> vec3<f32> {
     return mix(SHADE * 1.15, NIGHT_AMBIENT * (0.80 + 0.45 * moon_glow()), look_f(LOOK_NIGHT));
+}
+
+// ---------------------------------------------------------------- block light
+// The baked light of the light sources (terrane_core::light flood, one level per vertex, LOOK_BAKED): warm light that
+// adds to the sky light, so a lantern lights a dark night instead of only tinting it. `level` is 0 to 1 (level / 15).
+// Fire colours by distance: a golden core by the source, flame orange through the pool and a deep ember edge, so a
+// pool reads as campfire light. Sources close together never add up: the flood keeps the brightest level per cell.
+const BL_EMBER = vec3<f32>(1.00, 0.34, 0.09);
+const BL_FLAME = vec3<f32>(1.00, 0.56, 0.22);
+const BL_CORE = vec3<f32>(1.00, 0.78, 0.46);
+const BL_GAIN = 1.75;
+// How much of the light is left `level` steps from full: 0.85 per block, as a fire's pool falls off to the eye (half
+// at four blocks, a quarter at eight), with the last level fading to nothing so the pool has no rim.
+fn block_light_k(level: f32) -> f32 {
+    let steps = (1.0 - level) * 15.0;
+    return exp2(-0.2345 * steps) * smoothstep(0.0, 0.14, level);
+}
+fn block_light_color(level: f32) -> vec3<f32> {
+    return mix(mix(BL_EMBER, BL_FLAME, smoothstep(0.12, 0.55, level)), BL_CORE, smoothstep(0.72, 1.0, level));
+}
+// A slow breathing of fire light (LOOK_FLICKER): two waves crossing the world at different speeds, snapped to the
+// texel grid (1/16 block) so it steps like the pixel art. A few percent, never a strobe.
+fn light_flicker(world: vec3<f32>) -> f32 {
+    if (!look_on(LOOK_FLICKER)) { return 1.0; }
+    let p = floor(world * 16.0) / 16.0;
+    let t = g.sky_time.z;
+    return 1.0 + 0.040 * sin(t * 5.3 + dot(p, vec3<f32>(0.71, 0.37, 0.53)))
+        + 0.025 * sin(t * 11.9 + dot(p, vec3<f32>(-0.43, 0.61, 0.29)) * 1.7);
+}
+// The warm light at a point lit to `level` (0 to 1). g.env.x is the lantern strength by time of day (app/frame.rs):
+// strong at night, still a visible warm pool in daylight.
+fn block_light(level: f32, world: vec3<f32>) -> vec3<f32> {
+    if (level <= 0.003) { return vec3<f32>(0.0); }
+    return block_light_color(level) * (block_light_k(level) * BL_GAIN * g.env.x * light_flicker(world));
 }
 
 // ---------------------------------------------------------------- seasons

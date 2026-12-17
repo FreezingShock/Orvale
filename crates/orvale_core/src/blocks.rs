@@ -105,7 +105,7 @@ const BASE_DEFS: [BlockDef; 85] = [
         ..BlockDef::cube("gold_ore", [204, 176, 70], 3.6, Material::Stone)
     }, // 56
     BlockDef {
-        light: 14,
+        light: 15,
         ..BlockDef::cube("glow_stone", [255, 196, 110], 1.2, Material::Stone)
     }, // 57
     // Plants and light props, ids 58 and up: walk-through, one hit to break. They are table entries only until the
@@ -2280,7 +2280,7 @@ const fn lantern(name: &'static str) -> BlockDef {
     BlockDef {
         shape: Shape::Model,
         solid: false,
-        light: 12,
+        light: 14,
         ..BlockDef::cube(name, [247, 180, 90], 0.6, Material::Metal)
     }
 }
