@@ -591,13 +591,12 @@ fn attribute_tip(ctx: &Context, at: Pos2, hue: Rgb, name: &str, rows: &[(stats::
         inner_w,
         plate::col(theme::RULE, 1.0),
     );
-    plate::text(
+    let _ = hue;
+    crate::hud_tip_bar::draw_cta(
         &p,
-        Pos2::new(rect.center().x, rect.top() + hint_rule + 17.0),
-        Align2::CENTER_CENTER,
-        "CLICK TO OPEN THIS SKILL'S PAGE",
-        display_font(10.5),
-        hue,
+        rect.center().x,
+        rect.top() + hint_rule + 17.0,
+        "Click to open this skill's page",
         1.0,
     );
 }

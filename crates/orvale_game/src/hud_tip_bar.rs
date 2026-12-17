@@ -30,6 +30,31 @@ const SECOND_PAD: f32 = 10.0;
 /// The optional footer line under a second divider (`Click to view!`).
 const FOOTER_H: f32 = 18.0;
 
+/// The one call-to-action line under every slot tooltip (`Click to view!`): bold, yellow (chat code e), centred.
+/// Every hover card's CTA goes through this, so they all look the same.
+pub fn is_cta(text: &str) -> bool {
+    text.starts_with("Click")
+}
+
+/// The CTA's text with its closing `!` added when missing.
+pub fn cta_text(text: &str) -> String {
+    let t = text.trim_end();
+    if t.ends_with(['!', '.', '?']) {
+        t.trim_end_matches('.').to_owned() + if t.ends_with('.') { "!" } else { "" }
+    } else {
+        format!("{t}!")
+    }
+}
+
+/// Draws a CTA line centred on `centre_x`, its text's middle at `cy`, at `alpha` (0..=1).
+pub fn draw_cta(p: &egui::Painter, centre_x: f32, cy: f32, text: &str, alpha: f32) {
+    let c = orvale_core::chat_palette::Chat::Yellow.rgb();
+    let col = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (alpha.clamp(0.0, 1.0) * 255.0) as u8);
+    let g = p.layout_no_wrap(cta_text(text), terrane_app::hud::tip_bold(14.0), col);
+    let pos = pos2(centre_x - g.size().x / 2.0, cy - g.size().y / 2.0);
+    p.galley(pos, g, Color32::WHITE);
+}
+
 /// The height `tip_progress` uses, so a tooltip can size itself before drawing.
 pub fn tip_progress_height(bar: &TipBar) -> f32 {
     DIVIDER_H
@@ -374,13 +399,7 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
     }
     if let Some(text) = bar.footer {
         divider(p, pos2(at.x, y + BAR_GAP), width, rgb);
-        let g = p.layout_no_wrap(
-            text.to_owned(),
-            terrane_app::hud::tip_bold(14.0),
-            colour([0xFF, 0xFF, 0x55]),
-        );
-        let gx = at.x + (width - g.size().x) / 2.0;
-        p.galley(pos2(gx, y + BAR_GAP + DIVIDER_H + 1.0), g, Color32::WHITE);
+        draw_cta(p, at.x + width / 2.0, y + BAR_GAP + DIVIDER_H + 9.0, text, 1.0);
     }
     tip_progress_height(bar)
 }
