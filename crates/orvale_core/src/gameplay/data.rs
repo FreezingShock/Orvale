@@ -124,6 +124,21 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:golden_carrot",
+        name: "Golden Carrot",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:baked_potato",
+        name: "Baked Potato",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:carrot_cake_slice",
+        name: "Carrot Cake Slice",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:fertilizer",
         name: "Fertilizer",
         family: Family::Oak,
@@ -4903,6 +4918,26 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         "Barley Bread",
         1,
         &[("orvale:barley_flour", 3)],
+    ),
+    // Golden carrot (17 Dec 2026): a carrot gilded with a gold ingot.
+    makes(
+        "orvale:golden_carrot",
+        "Golden Carrot",
+        1,
+        &[("orvale:carrot", 1), ("orvale:gold_ingot", 1)],
+    ),
+    // Carrot cake (17 Dec 2026): a block you put on the floor and eat slice by slice (`cake`). Flour for the sponge,
+    // carrots, an egg to bind it and sap to sweeten it.
+    makes(
+        "carrot_cake",
+        "Carrot Cake",
+        1,
+        &[
+            ("orvale:wheat_flour", 3),
+            ("orvale:carrot", 3),
+            ("orvale:egg", 1),
+            ("orvale:sap", 1),
+        ],
     ),
     // Bales (14 Dec 2026): nine sheaves pack into a bale, and a bale breaks back into nine. Barley straw thatches too.
     makes("hay_bale", "Hay Bale", 1, &[("orvale:wheat", 9)]),

@@ -102,6 +102,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, n, lit)) = crate::candles::state_of(id) {
         return n == 1 && !lit;
     }
+    // A carrot cake is the whole one; the eaten states are what eating makes.
+    if let Some(n) = crate::cake::slices_of(id) {
+        return n == 4;
+    }
     // Snow comes as one layer; the thicker ones are what stacking and snowfall make.
     if crate::snow_layers::is_layer(id) {
         return id == crate::snow_layers::item();
@@ -175,6 +179,8 @@ pub fn block_category(name: &str) -> Category {
             Category::Decor
         }
         n if n.ends_with("_carpet") => Category::Decor,
+        // The carrot cake is food you put down and eat.
+        "carrot_cake" => Category::Food,
         // Candles of every wax are lamps.
         n if n == "candle" || n.ends_with("_candle") => Category::Decor,
         // Plants that grow in the world are decor; so are the thin ground covers.
@@ -194,7 +200,8 @@ pub fn block_category(name: &str) -> Category {
 pub fn material_category(name: &str) -> Category {
     match name {
         "Grain" | "Wheat" | "Wheat Seeds" | "Barley" | "Barley Seeds" | "Wheat Flour"
-        | "Barley Flour" | "Wheat Bread" | "Barley Bread" | "Cherry" | "Egg" => Category::Food,
+        | "Barley Flour" | "Wheat Bread" | "Barley Bread" | "Cherry" | "Egg" | "Golden Carrot"
+        | "Baked Potato" | "Carrot Cake Slice" => Category::Food,
         n if n.starts_with("Raw ") || n.starts_with("Cooked ") => Category::Food,
         "Sapling" => Category::Decor,
         // The bow's ammunition and the hand tools sit with the bow and the other tools.

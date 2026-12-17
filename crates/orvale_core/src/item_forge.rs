@@ -2859,13 +2859,33 @@ const KNIFE: &[&str] = &[
 /// A carrot: a tapering orange root lying on a slant, banded with darker rings, its shoulder lit, and a short tuft of
 /// broad green leaves springing from the top, so it reads as the root the carrot crop shows at its foot.
 pub fn carrot() -> Vec<Piece> {
-    const ROOT: [Rgb; 4] = [
-        [0xC2, 0x56, 0x24],
-        [0xE8, 0x7E, 0x2C],
-        [0xFA, 0xA6, 0x48],
-        [0xFF, 0xCE, 0x84],
-    ];
-    const LEAF: [Rgb; 3] = [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]];
+    carrot_in(
+        [
+            [0xC2, 0x56, 0x24],
+            [0xE8, 0x7E, 0x2C],
+            [0xFA, 0xA6, 0x48],
+            [0xFF, 0xCE, 0x84],
+        ],
+        [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]],
+    )
+}
+
+/// A golden carrot: the carrot's own shape in gold, its rings a deep amber and its shoulder a pale shine, the tuft
+/// left green so it still reads as a carrot.
+pub fn golden_carrot() -> Vec<Piece> {
+    carrot_in(
+        [
+            [0xB0, 0x78, 0x1C],
+            [0xE4, 0xB0, 0x2C],
+            [0xFC, 0xD8, 0x54],
+            [0xFF, 0xF6, 0xB8],
+        ],
+        [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]],
+    )
+}
+
+/// The carrot's shape in `root` colours (deep, base, lit, shine) with a tuft in `leaf` colours.
+fn carrot_in(root: [Rgb; 4], leaf: [Rgb; 3]) -> Vec<Piece> {
     let mut v = Vec::new();
     let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
         v.push(Vox {
@@ -2889,13 +2909,13 @@ pub fn carrot() -> Vec<Piece> {
                 }
                 let ring = k % 3 == 1 && (dx.abs() == r || dz.abs() == r) && r > 0;
                 let c = if k == 11 && dx == 1 && dz == -1 {
-                    ROOT[3]
+                    root[3]
                 } else if ring || dz == r && r > 0 {
-                    ROOT[0]
+                    root[0]
                 } else if dx < 0 || k == 11 {
-                    ROOT[2]
+                    root[2]
                 } else {
-                    ROOT[1]
+                    root[1]
                 };
                 put(cx + dx, cy, dz, c);
             }
@@ -2908,12 +2928,68 @@ pub fn carrot() -> Vec<Piece> {
         for k in 0..len {
             let out = k / 2;
             let (x, y, z) = (top.0 + dx * out, top.1 + k, dz * out);
-            let c = LEAF[(k as usize + i) % 3];
+            let c = leaf[(k as usize + i) % 3];
             put(x, y, z, c);
             if k >= len / 2 {
-                put(x + dz, y, z + dx, LEAF[(k as usize + i + 1) % 3]);
+                put(x + dz, y, z + dx, leaf[(k as usize + i + 1) % 3]);
             }
         }
+    }
+    finish(v)
+}
+
+/// A baked potato: the potato's lump in a dark, blistered brown skin, lit toward amber on top.
+pub fn baked_potato() -> Vec<Piece> {
+    lump(
+        41,
+        [
+            [0x6A, 0x42, 0x32],
+            [0x9A, 0x66, 0x38],
+            [0xC4, 0x8E, 0x4C],
+            [0xE6, 0xBE, 0x78],
+        ],
+        Some(([0x52, 0x36, 0x3A], false, 0.1)),
+    )
+}
+
+/// A slice of carrot cake: a wedge of two orange sponge layers round a cream filling, cream cheese on top with one small
+/// carrot, lying on its side so the layers show.
+pub fn carrot_cake_slice() -> Vec<Piece> {
+    const SPONGE: [Rgb; 3] = [[0xB4, 0x62, 0x34], [0xDC, 0x8A, 0x42], [0xEC, 0xA2, 0x58]];
+    const CREAM: Rgb = [0xF6, 0xE9, 0xD2];
+    let mut v = Vec::new();
+    // A wedge: it is 5 deep at the back (z = -4) and narrows to the point at the front (z = 4); layers by height.
+    for z in -4..=4i32 {
+        let half = (4 - z) / 2;
+        for x in -half..=half {
+            for y in -3..=3i32 {
+                let rgb = match y {
+                    -3 => SPONGE[0],
+                    -2 | 1 => SPONGE[1],
+                    -1 => CREAM,
+                    0 => SPONGE[2],
+                    2 => CREAM,
+                    _ => [0xFF, 0xF6, 0xE6],
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    // The carrot: a small orange root with a green tip on the top, toward the wide end.
+    for (at, rgb) in [
+        ([0, 4, -2], [0xF2, 0x8C, 0x2E]),
+        ([0, 4, -1], [0xD2, 0x6C, 0x28]),
+        ([0, 5, -2], [0x6E, 0xB2, 0x4A]),
+    ] {
+        v.push(Vox {
+            at,
+            rgb,
+            glow: false,
+        });
     }
     finish(v)
 }

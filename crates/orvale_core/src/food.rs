@@ -53,6 +53,37 @@ pub const FOODS: &[Food] = &[
             (Stat::WisdomFarming, 5.0),
         ],
     },
+    // Root-crop foods (17 Dec 2026): a golden carrot is the strongest healer of the farm foods, a baked potato a plain
+    // filling one, and a slice of carrot cake (eaten off the cake block, `cake`) the sweetest of the three.
+    Food {
+        key: "orvale:golden_carrot",
+        minutes: 20,
+        buffs: &[
+            (Stat::Health, 35.0),
+            (Stat::Regeneration, 2.0),
+            (Stat::FarmingFortune, 20.0),
+            (Stat::XpGain, 3.0),
+        ],
+    },
+    Food {
+        key: "orvale:baked_potato",
+        minutes: 15,
+        buffs: &[
+            (Stat::Health, 25.0),
+            (Stat::Defense, 5.0),
+            (Stat::Regeneration, 1.0),
+        ],
+    },
+    Food {
+        key: "orvale:carrot_cake_slice",
+        minutes: 20,
+        buffs: &[
+            (Stat::Health, 30.0),
+            (Stat::Speed, 10.0),
+            (Stat::FarmingFortune, 15.0),
+            (Stat::WisdomFarming, 5.0),
+        ],
+    },
     Food {
         key: "orvale:cooked_rabbit",
         minutes: 10,

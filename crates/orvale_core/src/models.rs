@@ -253,6 +253,7 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         }
         _ if sprite.starts_with("model_chain") => return crate::chains::voxels(sprite),
         _ if sprite.starts_with("wax_") => return crate::candles::voxels(sprite),
+        _ if sprite.starts_with("cake_") => return crate::cake::voxels(sprite),
         _ if sprite.starts_with("model_ladder") => return crate::ladder::voxels(sprite),
         _ if sprite.starts_with("model_chest") => {
             let (_, i) = CHEST
@@ -380,6 +381,7 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                 .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("chain sprite"))),
         )
         .chain(crate::candles::sprites())
+        .chain(crate::cake::sprites())
         .chain(
             crate::cooking::BOARD_SPRITES
                 .iter()
@@ -437,6 +439,7 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .map(|&(_, _, sprite)| sprite)
                     })
                     .or_else(|| crate::candles::sprite(def.name))
+                    .or_else(|| crate::cake::sprite(def.name))
                     .or_else(|| crate::cooking::board_sprite(def.name))
                     .or_else(|| crate::villagers::stations::sprite(def.name));
             }
@@ -535,6 +538,9 @@ pub fn register() {
     // The candles: one group per state, lit states marked as light sources (`candles::groups`).
     let candles = crate::candles::groups();
     groups.extend(candles.iter().map(|g| g.as_slice()));
+    // The carrot cake: four floor models, the whole one the base (`cake::groups`).
+    let cakes = crate::cake::groups();
+    groups.extend(cakes.iter().map(|g| g.as_slice()));
     model::register(&groups);
     terrane_core::flames::register(crate::candles::flames());
     // Every block table entry with a `light` level is a light source at that level (lanterns, the burning furnace in
@@ -759,6 +765,7 @@ pub fn is_variant(id: BlockId) -> bool {
             || (crate::ladder::is_ladder(id) && d.name != "ladder")
             || (crate::chains::is_chain(id) && d.name != "chain")
             || crate::cooking::is_variant(id)
+            || (crate::cake::is_cake(id) && d.name != crate::cake::CAKE[0])
             || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)
     })
 }
