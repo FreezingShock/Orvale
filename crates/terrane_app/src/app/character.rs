@@ -5129,7 +5129,10 @@ impl App {
     }
 
     /// True (with the usual notice) when a slice of cake would be refused because three other foods are running.
-    pub(super) fn cake_refused(&mut self, key: &str) -> bool {
+    pub(super) fn cake_refused(&mut self) -> bool {
+        let Some(key) = self.aimed.and_then(|a| orvale_core::cake::slice_food(a.id)) else {
+            return false;
+        };
         if self.profile.meals.can_eat(key).is_ok() {
             return false;
         }

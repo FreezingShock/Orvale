@@ -673,11 +673,9 @@ impl App {
             if std::mem::replace(&mut self.input.door_held, true) {
                 return;
             }
-            // A cake turned down: three other foods are running, so no slice is cut.
-            if let Some(food) = self.aimed.and_then(|a| orvale_core::cake::slice_food(a.id)) {
-                if self.cake_refused(food) {
-                    return;
-                }
+            // A placed food turned down: three other foods are running, so no slice is cut.
+            if self.cake_refused() {
+                return;
             }
             self.character.hand.strike();
             self.player.act_strike = true;
