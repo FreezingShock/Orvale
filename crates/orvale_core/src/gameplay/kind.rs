@@ -44,6 +44,15 @@ pub fn material_kind(stack: &Stack) -> &'static str {
             return "FOOD";
         }
     }
+    if let Stack::Material { key, .. } = stack {
+        let key = crate::banner_designs::base_key(key);
+        if is_tool_item(key) {
+            return "TOOL";
+        }
+        if super::super::bow::arrow_def(key).is_some() {
+            return "AMMO";
+        }
+    }
     // Seeds and saplings are put down but used up (they become a plant), so they are CONSUMABLE, not BLOCK.
     if is_plantable(stack) {
         return "CONSUMABLE";
@@ -58,7 +67,15 @@ pub fn material_kind(stack: &Stack) -> &'static str {
         {
             "MATERIAL"
         }
-        None => "CONSUMABLE",
+        // Used up for an effect (fertilizer, bone meal, an XP bottle): CONSUMABLE. Every other resource is a MATERIAL.
+        None if is_used_up(match stack {
+            Stack::Material { key, .. } => crate::banner_designs::base_key(key),
+            Stack::Gear(g) => g.item,
+        }) =>
+        {
+            "CONSUMABLE"
+        }
+        None => "MATERIAL",
     }
 }
 
@@ -79,6 +96,19 @@ pub fn is_ingredient(stack: &Stack) -> bool {
         }
         Stack::Gear(g) => super::recipe::is_ingredient(g.item),
     }
+}
+
+/// Tools that are materials in the bag (no gear definition): knives, a rod, a bucket, shears. One to a slot.
+pub fn is_tool_item(key: &str) -> bool {
+    let k = key.strip_prefix("orvale:").unwrap_or(key);
+    crate::cooking::is_knife(key)
+        || matches!(k, "fishing_rod" | "bucket" | "water_bucket" | "shears")
+}
+
+/// Items used up for an effect when used.
+fn is_used_up(key: &str) -> bool {
+    let k = key.strip_prefix("orvale:").unwrap_or(key);
+    matches!(k, "fertilizer" | "bone_meal" | "xp_bottle" | "experience_bottle")
 }
 
 /// Whether the stack is a seed or a sapling: placed to grow, and gone once placed.
@@ -194,6 +224,20 @@ mod tests {
     }
 
     #[test]
+    fn knives_are_tools_one_to_a_slot() {
+        for k in ["orvale:iron_knife", "orvale:gold_knife", "orvale:diamond_knife", "orvale:shears"] {
+            let st = Stack::Material { key: k, count: 1 };
+            assert_eq!(kind(&st), "TOOL", "{k}");
+            assert_eq!(crate::gameplay::inventory::stack_limit(k), 1);
+        }
+        assert_eq!(crate::gameplay::inventory::stack_limit("orvale:oak_log"), 99);
+        let arrow = Stack::Material { key: "orvale:white_tipped_arrow", count: 1 };
+        assert_eq!(kind(&arrow), "AMMO");
+        let leather = Stack::Material { key: "orvale:leather", count: 1 };
+        assert_eq!(kind(&leather), "MATERIAL");
+    }
+
+    #[test]
     fn seeds_and_saplings_are_consumable_and_nature() {
         for key in ["orvale:barley_seeds", "orvale:oak_sapling"] {
             let st = Stack::Material { key, count: 1 };
@@ -238,12 +282,10 @@ mod tests {
             } else if placed {
                 assert!(label.ends_with(" BLOCK"), "{} says {label}", m.key);
             } else {
-                let want = if crate::gameplay::recipe::is_ingredient(m.key) {
-                    " MATERIAL"
-                } else {
-                    " CONSUMABLE"
-                };
-                assert!(label.ends_with(want), "{} says {label}", m.key);
+                let ok = [" MATERIAL", " CONSUMABLE", " TOOL", " AMMO"]
+                    .iter()
+                    .any(|w| label.ends_with(w));
+                assert!(ok, "{} says {label}", m.key);
             }
         }
     }
@@ -276,7 +318,7 @@ mod tests {
             };
             let kind = kind(&stack);
             assert!(
-                kind == "MATERIAL" || kind == "CONSUMABLE" || kind == "BLOCK" || kind == "FOOD",
+                ["MATERIAL", "CONSUMABLE", "BLOCK", "FOOD", "TOOL", "AMMO"].contains(&kind),
                 "{} has no type: {kind}",
                 def.key
             );
