@@ -309,34 +309,45 @@ const LANTERNS: [(i32, i32); 15] = [
     (-13, 13),
     // Along each avenue, one either side, past the arch.
     (29, 2),
-    (35, -2),
+    (32, -2),
     (-29, -2),
-    (-35, 2),
+    (-32, 2),
     (2, 29),
-    (-2, 35),
+    (-2, 32),
     (-2, -29),
-    (2, -35),
+    (2, -32),
 ];
-/// Lone trees in the open ground inside the village ring: a trunk of three and a canopy, six blocks tall.
-/// Each sits clear of the fields, houses and roads, and within 40 blocks of spawn. The seven nearest the houses
-/// stand in the gaps between them, so the village reads as built among trees.
-const LONE_TREES: [(i32, i32); 15] = [
-    (-34, 0),
-    (-36, 16),
-    (-18, 33),
-    (4, 33),
-    (34, 10),
-    (-12, -34),
-    (6, -36),
-    (38, 0),
-    (-24, 4),
-    (-29, -17),
-    (17, -19),
-    (-6, 25),
-    (14, 29),
-    (-14, 30),
-    (34, 18),
-];
+/// Where the village's lone trees stand for `seed`: a jittered grid of candidate spots across the open ground, kept only
+/// where nothing is built (`tree_ok`) and thinned by how wooded the spawn biome is, so a village in a bare steppe stays
+/// bare and one in a forest stands among trees. Pure in the seed, so it never depends on load order.
+fn tree_spots(seed: u64) -> Vec<(i32, i32)> {
+    let biome = terrane_core::terrain::spawn_biome(seed);
+    let density = match biome {
+        Biome::Forest
+        | Biome::PineForest
+        | Biome::MapleSpruce
+        | Biome::OldGrowth
+        | Biome::Cherry => 0.7,
+        Biome::Meadow | Biome::Autumn | Biome::Marsh => 0.5,
+        Biome::Snow => 0.4,
+        _ => 0.15,
+    };
+    let mut out = Vec::new();
+    for i in -6..=6 {
+        for j in -6..=6 {
+            let x = i * 6 + (rand(seed ^ salt::TREE_SPECIES, i, j + 500) * 5.0) as i32 - 2;
+            let z = j * 6 + (rand(seed ^ salt::TREE_SPECIES, i + 500, j) * 5.0) as i32 - 2;
+            let r2 = x * x + z * z;
+            if (24 * 24..=37 * 37).contains(&r2)
+                && tree_ok(x, z)
+                && rand(seed ^ salt::TREE_SUBSEED, x, z) < density
+            {
+                out.push((x, z));
+            }
+        }
+    }
+    out
+}
 /// Bushes: 2 by 2 cushions of light leaves a block high, with one leaf on top of the north-west corner. Each
 /// is named by that corner. They fill the gaps by the cottages and the tavern.
 const BUSHES: [(i32, i32); 4] = [(6, -17), (-8, 17), (-17, -6), (16, 7)];
@@ -395,8 +406,8 @@ fn approaches(seed: u64) -> std::sync::Arc<Vec<f32>> {
 }
 
 /// Road from the ring out past the gate to where the trail takes over, along bearing `a`.
-const GATE_R: f32 = 39.0;
-const GATE_ROAD_END: f32 = 50.0;
+const GATE_R: f32 = 35.0;
+const GATE_ROAD_END: f32 = 41.0;
 
 /// The archways: one over each avenue, `ARCH_AT` blocks from the cairn, just outside the ring road. Two marble piers
 /// either side of the marble, five high, a lintel across them, a cap over the middle and a lantern on top. They stand
@@ -423,10 +434,10 @@ fn arch(dx: i32, dy: i32, dz: i32) -> Option<B> {
     }
 }
 
-/// The gate's two posts and their lanterns: timber posts three high either side of the road at `GATE_R` (39 blocks, past the fields).
+/// The gate's two posts and their lanterns: timber posts three high either side of the road at `GATE_R` (35 blocks, where the avenue ends).
 fn gate_post(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r2 = (dx * dx + dz * dz) as f32;
-    if !(1..=4).contains(&dy) || !(36.0 * 36.0..43.0 * 43.0).contains(&r2) {
+    if !(1..=4).contains(&dy) || !(32.0 * 32.0..39.0 * 39.0).contains(&r2) {
         return None;
     }
     let mut hit = None;
@@ -545,7 +556,22 @@ const THEMES: [Theme; 5] = [
 /// The village's broadleaf foliage for `seed`: the base leaf and a shade, the same two blocks the world's own broadleaf
 /// trees use in the spawn biome, so a hedge, a planter or a bush matches the trees and the grass beside it.
 fn leaves(seed: u64) -> [B; 2] {
-    terrane_core::tree::Species::Oak.leaves(terrane_core::terrain::spawn_biome(seed))
+    let biome = terrane_core::terrain::spawn_biome(seed);
+    village_species(biome).leaves(biome)
+}
+
+/// The tree whose leaves the village's hedges, bushes and orchard wear: the one the land round it grows, so the village
+/// shares its biome's leaf colour (leaves and ground grass share one colour per biome). Spruce where the land is
+/// conifer, a blossom bush in the cherry hills, oak elsewhere.
+fn village_species(biome: Biome) -> terrane_core::tree::Species {
+    use terrane_core::tree::Species;
+    match biome {
+        Biome::Snow | Biome::PineForest | Biome::OldGrowth | Biome::Marsh | Biome::MapleSpruce => {
+            Species::Spruce
+        }
+        Biome::Cherry => Species::Bush,
+        _ => Species::Oak,
+    }
 }
 
 /// A leaf block of the village's foliage: the shade on `shade` of the cells, the base on the rest.
@@ -884,7 +910,7 @@ fn tree_cells(seed: u64) -> std::sync::Arc<std::collections::HashMap<(i32, i32, 
         }
         let biome = terrane_core::terrain::spawn_biome(seed);
         let mut cells = std::collections::HashMap::new();
-        for &(cx, cz) in LONE_TREES.iter().filter(|&&(x, z)| tree_ok(x, z)) {
+        for (cx, cz) in tree_spots(seed) {
             let roll = rand(seed ^ salt::TREE_SPECIES, cx, cz);
             let species = terrane_core::tree::choose(biome, 50, roll);
             let tree = terrane_core::tree::Tree {
@@ -913,26 +939,30 @@ fn tree_cells(seed: u64) -> std::sync::Arc<std::collections::HashMap<(i32, i32, 
     })
 }
 
-/// The lone trees: one grown tree at each entry of `LONE_TREES`. Ragged like the forest's own, so a coarse level of
+/// The lone trees: one grown tree at each of `tree_spots`. Ragged like the forest's own, so a coarse level of
 /// detail keeps what it samples of them, not every cell.
-/// A lone tree stands only where nothing is built: clear of every lot, farm and avenue by its canopy's reach, and of the
+/// A lone tree stands only where nothing is built: clear of every lot (with its yard), farm and avenue by a canopy's width, and of the
 /// lampposts, so no canopy covers a lantern.
 fn tree_ok(x: i32, z: i32) -> bool {
-    !layout::reserved(x, z, 4)
+    // Farm corner posts carry lanterns too, so a farm keeps a canopy's width of clear ground round its fence.
+    let off_farms = FARMS.iter().all(|f| {
+        let q = f.rect;
+        x < q.x0 - 6 || x > q.x1 + 6 || z < q.z0 - 6 || z > q.z1 + 6
+    });
+    // A canopy never hangs over an avenue or the plaza's ring.
+    x.abs() >= 7
+        && z.abs() >= 7
+        && !layout::reserved(x, z, 1)
+        && off_farms
         && LANTERNS
             .iter()
             .chain(CORNER_POSTS.iter())
-            .all(|&(lx, lz)| (x - lx).abs().max((z - lz).abs()) > 5)
+            .all(|&(lx, lz)| (x - lx).abs().max((z - lz).abs()) > 8)
 }
 
 pub fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    let near = LONE_TREES
-        .iter()
-        .filter(|&&(x, z)| tree_ok(x, z))
-        .any(|&(cx, cz)| {
-            (dx - cx).abs() <= terrane_core::tree::MAX_REACH
-                && (dz - cz).abs() <= terrane_core::tree::MAX_REACH
-        });
+    let reach = 37 + terrane_core::tree::MAX_REACH;
+    let near = dx.abs() <= reach && dz.abs() <= reach;
     if !near || dy < 1 {
         return None;
     }
