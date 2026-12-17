@@ -30,6 +30,8 @@ pub const LIT: f32 = 0.0;
 pub const SHADOW: f32 = 1.0;
 pub const SCREEN: f32 = 2.0;
 pub const GLOW: f32 = 3.0;
+/// The enchant glint: a see-through shell over a held model, tinted in a colour with a diagonal band sweeping across it.
+pub const GLINT: f32 = 3.25;
 /// A block's own picture in motion, lit like the prop layer lights it at rest (see `actor.wgsl`).
 pub const PROP: f32 = 4.0;
 
@@ -216,6 +218,8 @@ pub use terrane_core::particles::{Particle, Pool as Particles};
 /// This frame's triangles.
 #[derive(Default)]
 pub struct Frame {
+    /// The camera's eye this frame, so a held item's outline knows which faces look away from the viewer.
+    pub eye: Vec3,
     pub world: Vec<Vert>,
     pub screen: Vec<Vert>,
     /// The first-person hand. It is drawn in its own pass, after the world, with the depth cleared.
@@ -551,6 +555,45 @@ impl Frame {
                     let w = m.transform_point3(q[i]);
                     out.push(Vert {
                         pos: [w.x, w.y, w.z, GLOW],
+                        nrm: n.to_array(),
+                        rgba: [rgb[0], rgb[1], rgb[2], alpha],
+                    });
+                }
+            }
+        }
+    }
+
+    /// The enchant glint: every shown face of `boxes` placed by `m`, grown by `grow`, as a see-through shell in `rgb`
+    /// (`alpha` is its strongest). The shader (`actor.wgsl`, kind `GLINT`) fades it to a base tint and sweeps a bright
+    /// diagonal band across it, so an enchanted item shimmers wherever it is held.
+    #[allow(clippy::too_many_arguments)]
+    pub fn glint_faces(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        grow: f32,
+        rgb: [u8; 3],
+        alpha: u8,
+    ) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        for (bi, b) in boxes.iter().enumerate() {
+            let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
+            for f in 0..6 {
+                if mask & (1 << f) == 0 {
+                    continue;
+                }
+                let (n, q) = box_face(b, f, grow);
+                let n = normal.transform_vector3(n).normalize_or_zero();
+                for i in [0, 1, 2, 0, 2, 3] {
+                    let w = m.transform_point3(q[i]);
+                    out.push(Vert {
+                        pos: [w.x, w.y, w.z, GLINT],
                         nrm: n.to_array(),
                         rgba: [rgb[0], rgb[1], rgb[2], alpha],
                     });

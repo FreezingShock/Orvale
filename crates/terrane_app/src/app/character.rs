@@ -997,6 +997,8 @@ impl App {
                     crate::hud::model::draw_ghost(frame, stack, m, true, *alpha);
                 }
             }
+            // The hand is built round the player's own eye, so that is the viewer for the held item's outline.
+            frame.eye = self.player.pos;
             let m = crate::hud::model::draw_held(
                 frame,
                 stack,
@@ -1095,6 +1097,7 @@ impl App {
         }
         let mut frame = std::mem::take(&mut self.character.frame);
         frame.clear();
+        frame.eye = self.camera_eye();
         self.character.tip = None;
         if let Some(sc) = scene.as_ref() {
             self.draw_scene_figures(&mut frame, sc);
