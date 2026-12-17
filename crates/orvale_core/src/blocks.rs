@@ -1195,7 +1195,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + FENCE_GATES.len() * 6 // the fence gates
     + crate::chains::CHAIN.len() // the chain in six states
     + crate::candles::CANDLES.len() * 8 // the candles: 17 waxes, one to four, unlit and lit
-    + ROOT_CROP_DEFS.len(); // the carrot and potato stages, last of all
+    + ROOT_CROP_DEFS.len() // the carrot and potato stages
+    + crate::cake::NAMES.len(); // the carrot cake's and the cherry pie's four states each, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1620,7 +1621,28 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         rc += 1;
     }
+    let mut ck = 0;
+    while ck < crate::cake::NAMES.len() {
+        out[at] = cake_def(ck);
+        at += 1;
+        ck += 1;
+    }
     out
+}
+
+/// The carrot cake's and the cherry pie's four states each (17 Dec 2026), last of all: fine-voxel models that are not solid (`cake.rs`). The
+/// first state of each is the item.
+const fn cake_def(i: usize) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(
+            crate::cake::NAMES[i],
+            if i < 4 { [220, 138, 66] } else { [158, 48, 74] },
+            0.5,
+            Material::Plant,
+        )
+    }
 }
 
 /// The root crops (17 Dec 2026), last of all: the carrot's eight stages, then the potato's (`crops::Crop::Carrot`,
@@ -2462,7 +2484,8 @@ mod tests {
             + FENCE_GATES.len() * 6
             + crate::chains::CHAIN.len()
             + crate::candles::CANDLES.len() * 8
-            + ROOT_CROP_DEFS.len();
+            + ROOT_CROP_DEFS.len()
+            + crate::cake::NAMES.len();
         let end = DEFS.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
@@ -2504,8 +2527,10 @@ mod tests {
             HARVEST_DEFS[h - 1].name
         );
         // The root crops are last of all (17 Dec), after the candles, which follow the chain.
-        let roots = ROOT_CROP_DEFS.len();
-        assert_eq!(DEFS[DEFS.len() - 1].name, "potato_crop");
+        // The carrot cake's and the cherry pie's states follow them, last of all (17 Dec).
+        let roots = ROOT_CROP_DEFS.len() + crate::cake::NAMES.len();
+        assert_eq!(DEFS[DEFS.len() - 1].name, "cherry_pie_1");
+        assert_eq!(DEFS[DEFS.len() - 9].name, "potato_crop");
         assert_eq!(DEFS[DEFS.len() - roots - 1].name, "pink_candle_4_lit");
         let candles = crate::candles::CANDLES.len() * 8 + roots;
         let gates = FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + candles;
@@ -2541,7 +2566,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

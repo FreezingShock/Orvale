@@ -2859,13 +2859,33 @@ const KNIFE: &[&str] = &[
 /// A carrot: a tapering orange root lying on a slant, banded with darker rings, its shoulder lit, and a short tuft of
 /// broad green leaves springing from the top, so it reads as the root the carrot crop shows at its foot.
 pub fn carrot() -> Vec<Piece> {
-    const ROOT: [Rgb; 4] = [
-        [0xC2, 0x56, 0x24],
-        [0xE8, 0x7E, 0x2C],
-        [0xFA, 0xA6, 0x48],
-        [0xFF, 0xCE, 0x84],
-    ];
-    const LEAF: [Rgb; 3] = [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]];
+    carrot_in(
+        [
+            [0xC2, 0x56, 0x24],
+            [0xE8, 0x7E, 0x2C],
+            [0xFA, 0xA6, 0x48],
+            [0xFF, 0xCE, 0x84],
+        ],
+        [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]],
+    )
+}
+
+/// A golden carrot: the carrot's own shape in gold, its rings a deep bullion gold and its shoulder a bright shine, the tuft
+/// left green so it still reads as a carrot.
+pub fn golden_carrot() -> Vec<Piece> {
+    carrot_in(
+        [
+            [0xC8, 0x94, 0x0C],
+            [0xF4, 0xC4, 0x18],
+            [0xFF, 0xE0, 0x40],
+            [0xFF, 0xFA, 0xC4],
+        ],
+        [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]],
+    )
+}
+
+/// The carrot's shape in `root` colours (deep, base, lit, shine) with a tuft in `leaf` colours.
+fn carrot_in(root: [Rgb; 4], leaf: [Rgb; 3]) -> Vec<Piece> {
     let mut v = Vec::new();
     let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
         v.push(Vox {
@@ -2889,13 +2909,13 @@ pub fn carrot() -> Vec<Piece> {
                 }
                 let ring = k % 3 == 1 && (dx.abs() == r || dz.abs() == r) && r > 0;
                 let c = if k == 11 && dx == 1 && dz == -1 {
-                    ROOT[3]
+                    root[3]
                 } else if ring || dz == r && r > 0 {
-                    ROOT[0]
+                    root[0]
                 } else if dx < 0 || k == 11 {
-                    ROOT[2]
+                    root[2]
                 } else {
-                    ROOT[1]
+                    root[1]
                 };
                 put(cx + dx, cy, dz, c);
             }
@@ -2908,12 +2928,228 @@ pub fn carrot() -> Vec<Piece> {
         for k in 0..len {
             let out = k / 2;
             let (x, y, z) = (top.0 + dx * out, top.1 + k, dz * out);
-            let c = LEAF[(k as usize + i) % 3];
+            let c = leaf[(k as usize + i) % 3];
             put(x, y, z, c);
             if k >= len / 2 {
-                put(x + dz, y, z + dx, LEAF[(k as usize + i + 1) % 3]);
+                put(x + dz, y, z + dx, leaf[(k as usize + i + 1) % 3]);
             }
         }
+    }
+    finish(v)
+}
+
+/// A baked potato: the potato's lump in a dark, blistered brown skin, lit toward amber on top.
+pub fn baked_potato() -> Vec<Piece> {
+    lump(
+        41,
+        [
+            [0x6A, 0x42, 0x32],
+            [0x9A, 0x66, 0x38],
+            [0xC4, 0x8E, 0x4C],
+            [0xE6, 0xBE, 0x78],
+        ],
+        Some(([0x52, 0x36, 0x3A], false, 0.1)),
+    )
+}
+
+/// A slice of carrot cake: a wedge of two orange sponge layers round a cream filling, cream cheese on top with one small
+/// carrot, lying on its side so the layers show.
+pub fn carrot_cake_slice() -> Vec<Piece> {
+    const SPONGE: [Rgb; 3] = [[0xB4, 0x62, 0x34], [0xDC, 0x8A, 0x42], [0xEC, 0xA2, 0x58]];
+    const CREAM: Rgb = [0xF6, 0xE9, 0xD2];
+    let mut v = Vec::new();
+    // A wedge: it is 5 deep at the back (z = -4) and narrows to the point at the front (z = 4); layers by height.
+    for z in -4..=4i32 {
+        let half = (4 - z) / 2;
+        for x in -half..=half {
+            for y in -3..=3i32 {
+                let rgb = match y {
+                    -3 => SPONGE[0],
+                    -2 | 1 => SPONGE[1],
+                    -1 => CREAM,
+                    0 => SPONGE[2],
+                    2 => CREAM,
+                    _ => [0xFF, 0xF6, 0xE6],
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    // The carrot: a small orange root with a green tip on the top, toward the wide end.
+    for (at, rgb) in [
+        ([0, 4, -2], [0xF2, 0x8C, 0x2E]),
+        ([0, 4, -1], [0xD2, 0x6C, 0x28]),
+        ([0, 5, -2], [0x6E, 0xB2, 0x4A]),
+    ] {
+        v.push(Vox {
+            at,
+            rgb,
+            glow: false,
+        });
+    }
+    finish(v)
+}
+
+/// A slice of cherry pie: a wedge with a crust floor and rim round dark cherry filling, a strip of lattice and a cherry on top.
+pub fn cherry_pie_slice() -> Vec<Piece> {
+    const CRUST: [Rgb; 3] = [[0xA8, 0x6A, 0x3C], [0xD2, 0x98, 0x58], [0xEA, 0xBA, 0x76]];
+    const FILLING: [Rgb; 2] = [[0x6C, 0x1E, 0x42], [0x8E, 0x26, 0x46]];
+    let mut v = Vec::new();
+    for z in -4..=4i32 {
+        let half = (4 - z) / 2;
+        for x in -half..=half {
+            for y in -2..=1i32 {
+                let rim = x.abs() == half && half > 0 || z == -4;
+                let rgb = if y == -2 {
+                    CRUST[0]
+                } else if rim {
+                    CRUST[1]
+                } else if y == 1 {
+                    if (x + z).rem_euclid(3) == 0 {
+                        CRUST[2]
+                    } else {
+                        FILLING[1]
+                    }
+                } else {
+                    FILLING[(y + 1) as usize % 2]
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    for (at, rgb) in [
+        ([0, 2, -2], [0xC8, 0x32, 0x4C]),
+        ([0, 2, -1], [0xC8, 0x32, 0x4C]),
+        ([0, 3, -2], [0xF0, 0x7A, 0x84]),
+    ] {
+        v.push(Vox {
+            at,
+            rgb,
+            glow: false,
+        });
+    }
+    finish(v)
+}
+
+/// A wheat pretzel: a ring of golden-brown dough with its two ends crossed over the bottom and pressed to the sides,
+/// flecked with coarse salt.
+pub fn wheat_pretzel() -> Vec<Piece> {
+    const DOUGH: [Rgb; 3] = [[0x7E, 0x44, 0x22], [0xA8, 0x62, 0x2A], [0xCC, 0x86, 0x3E]];
+    const SALT: Rgb = [0xF6, 0xF0, 0xE6];
+    let mut v = Vec::new();
+    for x in -8..=8i32 {
+        for y in -6..=6i32 {
+            let d = (x as f32 / 7.5).powi(2) + (y as f32 / 5.5).powi(2);
+            let ring = (0.5..=1.0).contains(&d);
+            // The two ends cross low and run up to the sides of the ring.
+            let (u, w) = (x as f32, y as f32);
+            let arm_a = (w - (-0.8 * u - 1.0)).abs() < 1.1 && u.abs() <= 5.0 && w <= 2.0;
+            let arm_b = (w - (0.8 * u - 1.0)).abs() < 1.1 && u.abs() <= 5.0 && w <= 2.0;
+            if !(ring || arm_a || arm_b) {
+                continue;
+            }
+            for z in -1..=0i32 {
+                let tone = if z < 0 {
+                    0
+                } else if (x + y).rem_euclid(3) == 0 {
+                    1
+                } else {
+                    2
+                };
+                let mut rgb = DOUGH[tone];
+                if z == 0 && (x * 3 + y * 7).rem_euclid(11) == 0 {
+                    rgb = SALT;
+                }
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A honey biscuit: two round biscuits, one set on the other and turned, each with a fluted baked edge, a golden-brown
+/// crown flecked with crumbs, a lattice of honey drizzle and a glossy pool of honey in the middle running down one side.
+pub fn honey_biscuit() -> Vec<Piece> {
+    const EDGE: Rgb = [0x94, 0x56, 0x2C];
+    const SIDE: Rgb = [0xB8, 0x78, 0x3C];
+    const CROWN: [Rgb; 2] = [[0xD8, 0xA0, 0x54], [0xCC, 0x94, 0x48]];
+    const CRUMB: Rgb = [0xE8, 0xBC, 0x74];
+    const HONEY: Rgb = [0xF2, 0xB4, 0x1C];
+    const HONEY_DEEP: Rgb = [0xCC, 0x84, 0x10];
+    const SHINE: Rgb = [0xFF, 0xE6, 0x7A];
+    let mut v = Vec::new();
+    // (centre x, centre z, bottom y, radius, turn): the lower biscuit, then the upper one set back and turned.
+    for (cx, cz, y0, r, turn) in [(0i32, 1i32, -3i32, 6.2f32, 0.0f32), (-1, -1, -1, 5.2, 0.4)] {
+        for x in -8..=8i32 {
+            for z in -8..=8i32 {
+                let (dx, dz) = ((x - cx) as f32, (z - cz) as f32);
+                let ang = dz.atan2(dx) + turn;
+                // The edge is fluted: the radius swells and dips eight times round.
+                let reach = r + 0.55 * (ang * 8.0).sin();
+                let d = (dx * dx + dz * dz).sqrt();
+                if d > reach {
+                    continue;
+                }
+                for y in y0..=y0 + 1 {
+                    let top = y == y0 + 1;
+                    let mut rgb = if !top {
+                        if d > reach - 1.0 {
+                            EDGE
+                        } else {
+                            SIDE
+                        }
+                    } else if d > reach - 1.2 {
+                        SIDE
+                    } else {
+                        CROWN[usize::from((x + z).rem_euclid(2) == 0)]
+                    };
+                    if top && d < reach - 1.2 {
+                        // A lattice of drizzle running across the crown, a pool of honey in the middle.
+                        if d < 2.2 {
+                            rgb = if (x + z).rem_euclid(3) == 0 {
+                                SHINE
+                            } else {
+                                HONEY
+                            };
+                        } else if (x * 2 + z).rem_euclid(6) == 0 || (x * 2 - z).rem_euclid(6) == 0 {
+                            rgb = HONEY;
+                        } else if (x * 5 + z * 3).rem_euclid(13) == 0 {
+                            rgb = CRUMB;
+                        }
+                    }
+                    v.push(Vox {
+                        at: [x, y, z],
+                        rgb,
+                        glow: false,
+                    });
+                }
+            }
+        }
+    }
+    // A run of honey down the side of the lower biscuit, and a bead where it stops.
+    for (at, rgb) in [
+        ([4, -2, 3], HONEY),
+        ([5, -2, 3], HONEY_DEEP),
+        ([5, -3, 3], HONEY),
+        ([5, -4, 3], SHINE),
+    ] {
+        v.push(Vox {
+            at,
+            rgb,
+            glow: false,
+        });
     }
     finish(v)
 }

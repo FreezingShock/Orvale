@@ -69,6 +69,10 @@ pub fn family_key(key: &str) -> String {
     if let Some(base) = crate::candles::base_name(key) {
         return base.to_string();
     }
+    // A carrot cake with a slice gone: the whole cake.
+    if let Some(base) = crate::cake::base_name(key) {
+        return base.to_string();
+    }
     if key.starts_with("chain_") {
         return "chain".to_string();
     }

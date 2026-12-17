@@ -5126,21 +5126,57 @@ impl App {
         self.finish_meal(slot);
     }
 
+    /// A slice was cut off the carrot cake: the slice's buffs start at once (no hold), with the same toast as any food.
+    /// The click was already checked against a full table of foods (`cake_refused`), before the world lost the slice.
+    pub(super) fn eat_slice(&mut self, key: &'static str) {
+        if self.profile.meals.eat(key).is_ok() {
+            self.meal_toast(key);
+            self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
+        }
+    }
+
+    /// True (with the usual notice) when a slice of cake would be refused because three other foods are running.
+    pub(super) fn cake_refused(&mut self) -> bool {
+        let Some(key) = self.aimed.and_then(|a| orvale_core::cake::slice_food(a.id)) else {
+            return false;
+        };
+        if self.profile.meals.can_eat(key).is_ok() {
+            return false;
+        }
+        if self.character.eating.nag <= 0.0 {
+            self.character.eating.nag = 2.0;
+            self.notify(
+                NoticeKind::Announcement,
+                "Three foods at once",
+                Some("You can keep three different foods active. Eat one of those again to refresh it."),
+            );
+        }
+        true
+    }
+
     /// The meal is done: one item is used up (not in Creative), the food's timer starts and a toast lists its buffs.
     fn finish_meal(&mut self, slot: usize) {
         let Some(Stack::Material { key, .. }) = self.profile.inventory.get(slot) else {
             return;
         };
         let key: &'static str = key;
-        let Some(food) = food::of(key) else {
+        if food::of(key).is_none() {
             return;
-        };
+        }
         if self.profile.meals.eat(key).is_err() {
             return;
         }
         if self.mode.mode().stocks_blocks() {
             self.profile.inventory.take_one(slot);
         }
+        self.meal_toast(key);
+    }
+
+    /// The toast and chat line that say what a meal of `key` gives.
+    fn meal_toast(&mut self, key: &'static str) {
+        let Some(food) = food::of(key) else {
+            return;
+        };
         let name = orvale_core::gameplay::data::material(key).map_or(key, |m| m.name);
         let now = self.wave_clock();
         let chips = food

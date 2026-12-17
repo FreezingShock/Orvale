@@ -254,6 +254,8 @@ pub(crate) enum Msg {
     Swung(Vec<terrane_core::swing::Swing>),
     /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
     Flap(bool, [i32; 3]),
+    /// A slice of a carrot cake was eaten off the cake at this cell (`UseKind::Door` on a cake): the app starts the meal.
+    Ate(&'static str),
     /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
     /// a one-block ledge is 1). The app plays a splash there.
     Splash([i32; 3], u8),
@@ -501,8 +503,11 @@ fn worker(
     // The candle lab (TERRANE_CANDLE_LAB): every wax lit on a table, the stages, and a crowd of lit candles
     // (`orvale_core::candles::lab_cells`).
     let candle_lab = std::env::var_os("TERRANE_CANDLE_LAB").is_some();
+    // The cake lab (TERRANE_CAKE_LAB): the carrot cake whole and with each slice eaten (`orvale_core::cake::lab_cells`).
+    let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
     let store = if gallery
         || candle_lab
+        || cake_lab
         || lab
         || carpentry
         || door_lab
@@ -680,6 +685,11 @@ fn worker(
     }
     if candle_lab {
         for ([x, y, z], id) in orvale_core::candles::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if cake_lab {
+        for ([x, y, z], id) in orvale_core::cake::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -1194,6 +1204,12 @@ fn worker(
                                 let _ = tx.send(Msg::Swung(swings));
                             }
                         }
+                        // A slice off a cake starts its meal in the app.
+                        if ATE.with(|a| a.take()) {
+                            if let Some(food) = ATE_FOOD.with(|a| a.take()) {
+                                let _ = tx.send(Msg::Ate(food));
+                            }
+                        }
                         // A picked cherry bush gives what it carried, the same way a break of it would.
                         if let Some((was, at)) = PICKED.with(|p| p.take()) {
                             let _ = tx.send(Msg::Broke(was, at));
@@ -1419,7 +1435,8 @@ fn worker(
                     swings: orvale_core::doors::is_door(id)
                         || orvale_core::fence_gates::is_gate(id)
                         || orvale_core::trapdoors::is_trapdoor(id)
-                        || orvale_core::cherry_bush::has_fruit(id),
+                        || orvale_core::cherry_bush::has_fruit(id)
+                        || orvale_core::cake::is_cake(id),
                     rests: orvale_core::beds::is_bed(id),
                     snuffs: orvale_core::candles::is_lit(id),
                     other: if orvale_core::doors::is_door(id) {
@@ -2073,6 +2090,12 @@ fn break_block(
         world.set_block(x, y, z, left);
         remesh(sent, hit.block);
         return Some((drop, hit.block));
+    }
+    // A carrot cake with a slice gone breaks into nothing (the state itself is reported, and it drops no item).
+    if orvale_core::cake::is_eaten(was) {
+        world.set_block(x, y, z, AIR);
+        remesh(sent, hit.block);
+        return Some((was, hit.block));
     }
     // A cell of several candles loses one and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::candles::peel(was) {
@@ -2783,6 +2806,15 @@ fn use_on(
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
+                // A cake loses a slice: the next state, or nothing after the last. The app starts the meal (`Msg::Ate`).
+                Some(h) if orvale_core::cake::is_cake(h.id) => {
+                    let next = orvale_core::cake::eaten(h.id).flatten().unwrap_or(AIR);
+                    world.set_block(h.block[0], h.block[1], h.block[2], next);
+                    remesh(sent, h.block);
+                    ATE.with(|a| a.set(true));
+                    ATE_FOOD.with(|a| a.set(orvale_core::cake::slice_food(h.id)));
+                    return Some(h.block);
+                }
                 // A cherry bush with fruit is picked: it goes back to grown, and the world reports the pick.
                 Some(h) if orvale_core::cherry_bush::has_fruit(h.id) => {
                     let grown = orvale_core::cherry_bush::stage_id(orvale_core::cherry_bush::GROWN);
@@ -2977,6 +3009,10 @@ struct Uses {
 }
 
 thread_local! {
+    /// Whether the last `UseKind::Door` ate a slice off a carrot cake.
+    static ATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The slice food of the sweet that last lost a slice.
+    static ATE_FOOD: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     /// The cherry bush the last `UseKind::Door` picked (its block before the pick, and its cell).
     static PICKED: std::cell::Cell<Option<(BlockId, [i32; 3])>> = const { std::cell::Cell::new(None) };
 }

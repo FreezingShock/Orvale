@@ -85,6 +85,12 @@ pub const SMELTS: &[Smelt] = &[
         output: "orvale:cooked_pork",
         ticks: 120,
     },
+    // A potato baked in the fire (17 Dec 2026).
+    Smelt {
+        input: "orvale:potato",
+        output: "orvale:baked_potato",
+        ticks: 100,
+    },
     // Tanning: a hide cooks into leather, the cover of a book.
     Smelt {
         input: "orvale:hide",

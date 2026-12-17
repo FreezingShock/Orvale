@@ -247,6 +247,10 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     if crate::farming::is_tilled(block) {
         return Some("dirt");
     }
+    // A carrot cake with a slice gone breaks into nothing.
+    if crate::cake::is_eaten(block) {
+        return None;
+    }
     let def = blocks::def(block)?;
     if def.material == Material::Leaf {
         return leaf_sapling_of(Some(block), cell);
@@ -388,6 +392,8 @@ mod tests {
                     "chest"
                 };
                 assert_eq!(drop, Some(plain), "{} drops the plain block", def.name);
+            } else if crate::cake::is_eaten(id) {
+                assert_eq!(drop, None, "{} is eaten, so it gives nothing", def.name);
             } else if item_block(def.name).is_some() {
                 assert_eq!(drop, Some(def.name), "{} drops itself", def.name);
             } else {
@@ -408,6 +414,10 @@ mod tests {
         for id in 1..blocks::DEFS.len() as BlockId {
             let def = blocks::def(id).expect("the table has this id");
             if def.material == Material::Water || def.material == Material::Leaf {
+                continue;
+            }
+            // A carrot cake with a slice gone breaks into nothing.
+            if crate::cake::is_eaten(id) {
                 continue;
             }
             // A crop still growing gives seeds, not a material (`seeds_for_block`).

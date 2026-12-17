@@ -247,6 +247,7 @@ impl App {
         for news in std::mem::take(&mut self.save_news) {
             match news {
                 Msg::Rest(rest) => self.on_rest(rest),
+                Msg::Ate(food) => self.eat_slice(food),
                 Msg::Broke(..) => self.forget_bed(),
                 Msg::SaveFailed(e) => {
                     if !self.world_save_failing {
@@ -476,6 +477,7 @@ impl App {
                 }
                 // A bed's answer needs the whole app: it is taken up with the save news, next frame.
                 Ok(m @ Msg::Rest(_)) => self.save_news.push(m),
+                Ok(m @ Msg::Ate(_)) => self.save_news.push(m),
                 Ok(Msg::Flap(open, cell)) => {
                     let at = [
                         cell[0] as f32 + 0.5,
@@ -1561,6 +1563,7 @@ impl App {
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
                                 | "hud_icons_hoe"
+                                | "hud_icons_foods"
                                 | "hud_icons_drops"
                         );
                     self.hud.set_pack_open(pack_on);
