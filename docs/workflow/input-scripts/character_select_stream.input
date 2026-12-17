@@ -1,8 +1,9 @@
 # Character select to Play, then the LODs and chunks. Bug: after a fast jump from the select the coarse LOD rings stay
 # coarse and never refine (F6 rebuilds them). Needs TERRANE_PLAY_WORLDS=1 (else the title's Play goes straight into the
-# game and the select never shows), a private TERRANE_SAVES_DIR (empty list), and TERRANE_CHUNK_LOG=<file> with
-# TERRANE_STREAM_LOG=1 to read the stream after the jump. Coordinates are window pixels at 1280x720, from
-# worlds_create_flow.input. The step after Create may need a character made first: read shot 01 before trusting the rest.
+# game and the select never shows), a private TERRANE_SAVES_DIR (empty lists), and TERRANE_CHUNK_LOG=<file> with
+# TERRANE_STREAM_LOG=1 to read the stream after the jump. Coordinates are window pixels at 1280x720: title Play and the
+# world list's New and Create from worlds_create_flow.input; the select's New (734, 656), the name field (640, 576) and
+# Enter (Create, then Play) from characters.rs `buttons`. Read shots 01 and 02 before trusting the rest.
 wait_ms 3000
 click left 640 470
 wait_ms 1200
@@ -10,15 +11,24 @@ click left 780 446
 wait_ms 1200
 click left 764 548
 wait_ms 8000
-shot 00_after_create
-wait_ms 7000
-shot 01_select_7s
+shot 00_select_empty
+click left 734 656
+wait_ms 4000
+shot 01_creation_view
+click left 640 576
+wait_ms 500
+menu type Tester
+wait_ms 500
+shot 02_name_typed
+key tap Enter
 wait_ms 8000
-shot 02_select_15s
+shot 03_back_on_carousel
+wait_ms 15000
+shot 04_select_15s
 key tap Enter
 wait_ms 3000
-shot 03_in_game_3s
+shot 05_in_game_3s
 wait_ms 8000
-shot 04_in_game_11s
+shot 06_in_game_11s
 log end
 quit
