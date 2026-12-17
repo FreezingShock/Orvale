@@ -285,6 +285,7 @@ pub fn editor_ui(
     ctx: &egui::Context,
     lines: &[String; 4],
     line: usize,
+    title: &str,
     t: f32,
     glass: bool,
 ) -> Vec<Panel> {
@@ -314,7 +315,7 @@ pub fn editor_ui(
     painter.text(
         Pos2::new(cx, sheet.top() + 30.0),
         Align2::CENTER_CENTER,
-        "Write on the sign",
+        title,
         display_font(22.0),
         RIM,
     );
@@ -334,7 +335,7 @@ pub fn editor_ui(
         // The underline grows from a short stub to the full width as the line is picked, and back.
         let open = ctx.animate_bool_with_time(egui::Id::new(("sign-line", i)), live, 0.18);
         let open = open * open * (3.0 - 2.0 * open);
-        let half = (row.width() * 0.5) * (0.28 + 0.72 * open);
+        let half = (row.width() * 0.5) * (0.2 + 0.2 * open);
         let y = row.bottom() - 2.0;
         painter.line_segment(
             [

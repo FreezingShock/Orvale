@@ -2719,7 +2719,11 @@ fn use_on(
                 }
                 // A trapdoor turns about its hinge (the picture is queued, as for a gate).
                 Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {
-                    return orvale_core::trapdoors::toggle(world, &mut |c| remesh(sent, c), h.block);
+                    return orvale_core::trapdoors::toggle(
+                        world,
+                        &mut |c| remesh(sent, c),
+                        h.block,
+                    );
                 }
                 Some(h) if orvale_core::doors::is_door(h.id) => h.block,
                 // The gap between an open double door's leaves is a hit area of its own.
