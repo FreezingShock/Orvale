@@ -73,8 +73,16 @@ fn a_lantern_never_replaces_a_wall_or_a_log() {
                             | terrane_core::block::Block::DarkStone
                     )
                 );
+                // The plaza, the avenues and their arches re-skin their plain stone (and the ground layer) with stone
+                // brick and polished andesite at full detail (`village::plaza`, `avenue_state`).
+                let reskinned = dy == 0
+                    || matches!(
+                        village::block(dx, dy, dz, SEED),
+                        Some(terrane_core::block::Block::Stone)
+                    );
                 if !wood
                     && !swapped
+                    && !reskinned
                     && state.is_some_and(|id| {
                         // Field ground takes over the plain dirt or water under it on purpose (`village_farm`).
                         !(orvale_core::farming::is_tilled(id) || orvale_core::farming::water(id))
@@ -143,27 +151,27 @@ fn the_lanterns_are_the_same_every_call() {
 
 #[test]
 fn a_lamppost_is_a_fence_post_an_arm_and_a_hanging_lantern() {
-    // The lamppost at (-4, -10) reaches toward the plaza: its arm is at (-4, 4, -9) and the lantern hangs under it.
+    // The lamppost at (18, -12) reaches toward the plaza: its arm is at (17, 4, -12) and the lantern hangs under it.
     let fence = Some(carpentry::fence_id(0));
     for dy in 2..=5 {
         assert_eq!(
-            village::state_block(-4, dy, -10, SEED),
+            village::state_block(18, dy, -12, SEED),
             fence,
             "post at {dy}"
         );
     }
     assert_ne!(
-        village::state_block(-4, 1, -10, SEED),
+        village::state_block(18, 1, -12, SEED),
         None,
         "the stone footing"
     );
-    assert_ne!(village::state_block(-4, 6, -10, SEED), None, "the slab cap");
-    assert_eq!(village::state_block(-4, 5, -9, SEED), fence, "the arm");
+    assert_ne!(village::state_block(18, 6, -12, SEED), None, "the slab cap");
+    assert_eq!(village::state_block(17, 5, -12, SEED), fence, "the arm");
     assert_eq!(
-        village::state_block(-4, 4, -9, SEED),
+        village::state_block(17, 4, -12, SEED),
         Some(models::lantern_id(Attach::Ceiling))
     );
     // The posts are fences, not logs: no trunk and no plank in the plain blocks.
-    assert_eq!(village::block(-4, 4, -10, SEED), None);
-    assert_eq!(village::block(-4, 5, -9, SEED), None);
+    assert_eq!(village::block(18, 4, -12, SEED), None);
+    assert_eq!(village::block(17, 5, -12, SEED), None);
 }

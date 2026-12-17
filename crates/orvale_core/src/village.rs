@@ -11,6 +11,7 @@
 //! This is Orvale content: the spawn plaza that the engine gives its ground. The engine receives it through
 //! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
 mod detail;
+mod plaza;
 use crate::models::lantern_id;
 use crate::village_layout::{self as layout, FarmKind, Rect, FARMS, HAY, ROADS, SLOTS};
 use terrane_core::block::BlockId;
@@ -298,15 +299,17 @@ const HOUSES: [House; 9] = [
 
 /// Lampposts: a post of four fences with a fence arm at the top that reaches toward the plaza, and a lantern hanging
 /// from the arm (`lamppost_fence`, `lamppost_lantern`). Some stand along the roads.
-const LANTERNS: [(i32, i32); 15] = [
-    // Round the plaza.
-    (-4, -10),
-    (7, -9),
-    (11, 4),
-    (-13, -13),
-    (13, -13),
-    (13, 13),
-    (-13, 13),
+const LANTERNS: [(i32, i32); 16] = [
+    // The plaza and its gardens light themselves (`plaza`: lamp pillars, garden wall posts). These light the ring road
+    // where it passes the gardens' outer walls, between the avenues.
+    (12, -18),
+    (18, -12),
+    (-12, -18),
+    (-18, -12),
+    (12, 18),
+    (18, 12),
+    (-12, 18),
+    (-18, 12),
     // Along each avenue, one either side, past the arch.
     (29, 2),
     (32, -2),
@@ -350,10 +353,10 @@ fn tree_spots(seed: u64) -> Vec<(i32, i32)> {
 }
 /// Bushes: 2 by 2 cushions of light leaves a block high, with one leaf on top of the north-west corner. Each
 /// is named by that corner. They fill the gaps by the cottages and the tavern.
-const BUSHES: [(i32, i32); 4] = [(6, -17), (-8, 17), (-17, -6), (16, 7)];
+const BUSHES: [(i32, i32); 0] = [];
 /// Flower beds, inclusive rectangles at dy 1: x0, x1, z0, z1. Both sit in open grass for every seed checked
 /// (0 to 39): the old spots, (12, 13, 13, 15) and (-18, -16, 13, 14), lay across a winding road (7 Dec 2026).
-const FLOWER_BEDS: [(i32, i32, i32, i32); 2] = [(-9, -7, 15, 16), (-18, -16, 1, 2)];
+const FLOWER_BEDS: [(i32, i32, i32, i32); 0] = [];
 /// Low fences, from one end to the other, axis-aligned.
 const FENCES: [((i32, i32), (i32, i32)); 0] = [];
 
@@ -426,10 +429,59 @@ fn arch(dx: i32, dy: i32, dz: i32) -> Option<B> {
     debug_assert_eq!(t, layout::ARCH_AT);
     let pier = s.abs() == layout::AVENUE_TRIM;
     match dy {
-        1..=5 if pier => Some(B::Marble),
-        6 => Some(B::Marble),
-        7 if s.abs() <= 1 => Some(B::Marble),
+        1..=5 if pier => Some(B::Stone),
+        6 => Some(B::Stone),
+        7 if s.abs() <= 1 => Some(B::Stone),
         8 if s == 0 => Some(B::Lantern),
+        _ => None,
+    }
+}
+
+/// The full-detail stone of the avenues and their archways: a stone brick spine with polished andesite either side, some
+/// mossy brick in the trim, brick piers and lintel, a polished cap, stair corbels under the lintel and a lantern hung
+/// on a chain over the middle of the way. The plain blocks (`ground`, `arch`) carry the same shapes in stone.
+fn avenue_state(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
+    use crate::stairs::{stair_id, Half, Stair};
+    let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect("avenue block");
+    let roll = rand(seed ^ salt::VILLAGE_ROCK, dx * 5 + dy * 3, dz * 7 - dy);
+    let brick = || if roll < 0.25 { id("mossy_stone_brick") } else { id("stone_brick") };
+    if dy == 0 {
+        let (_, across) = layout::avenue(dx, dz, layout::AVENUE_TRIM)?;
+        return match across.abs() {
+            0 => Some(id("stone_brick")),
+            1 => Some(id("polished_andesite")),
+            _ => (roll < 0.2).then(|| id("mossy_stone_brick")),
+        };
+    }
+    let (t, s, along_x) = if dx.abs() == layout::ARCH_AT && dz.abs() <= layout::AVENUE_TRIM {
+        (dx.abs(), dz, true)
+    } else if dz.abs() == layout::ARCH_AT && dx.abs() <= layout::AVENUE_TRIM {
+        (dz.abs(), dx, false)
+    } else {
+        return None;
+    };
+    debug_assert_eq!(t, layout::ARCH_AT);
+    match dy {
+        1..=6 if arch(dx, dy, dz).is_some() => Some(brick()),
+        7 if s.abs() <= 1 => Some(id("polished_andesite")),
+        5 if s.abs() == 1 => {
+            // The step sits against the pier: the stair's back (opposite its facing) points at the pier.
+            let facing = match (along_x, s > 0) {
+                (true, true) => Dir::North,
+                (true, false) => Dir::South,
+                (false, true) => Dir::West,
+                (false, false) => Dir::East,
+            };
+            Some(stair_id(
+                crate::blocks::STAIR_BASES
+                    .iter()
+                    .position(|&n| n == "stone_brick")
+                    .expect("stone brick stair"),
+                Stair { facing, half: Half::Top },
+            ))
+        }
+        5 if s == 0 => Some(id("chain")),
+        4 if s == 0 => Some(lantern_id(Attach::Ceiling)),
         _ => None,
     }
 }
@@ -677,32 +729,8 @@ impl House {
 /// lantern on top is still the landmark's marker. From the ground up: a round basin of water in a marble kerb, a
 /// pedestal of cairn stone, an upper bowl that holds water too, and a slim spire. Every part is round (a disc of
 /// radius r), so it reads as one fountain from every side, and nothing is wider than the old cairn's base.
-fn cairn(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    let r = ((dx * dx + dz * dz) as f32).sqrt();
-    let stone = || {
-        if rand(seed ^ salt::VILLAGE_CAIRN, dx + dy * 7, dz - dy * 5) < 0.5 {
-            B::Stone
-        } else {
-            B::Cobble
-        }
-    };
-    match dy {
-        // The basin: water in the middle, a marble kerb round it that stands a block above the paving.
-        0 if r < 3.5 => Some(B::Water),
-        0 | 1 if (3.5..4.7).contains(&r) => Some(B::Marble),
-        // The pedestal.
-        1..=3 if r < 1.5 => Some(stone()),
-        // The upper bowl: a marble floor with a water pool and a rim.
-        4 if r < 2.7 => Some(B::Marble),
-        5 if r < 2.0 => Some(B::Water),
-        5 if r < 2.7 => Some(B::Marble),
-        // The spire, a single column with a cap, and the lantern.
-        5..=7 if r < 1.0 => Some(stone()),
-        8 if r < 1.5 => Some(B::Marble),
-        9 if r < 1.0 => Some(stone()),
-        10 if r < 1.0 => Some(B::Lantern),
-        _ => None,
-    }
+fn cairn(dx: i32, dy: i32, dz: i32, _seed: u64) -> Option<B> {
+    plaza::fountain(dx, dy, dz)
 }
 
 /// One house: floor, walls, windows and door, then its roof. Returns None for air.
@@ -1266,20 +1294,8 @@ fn field_ground(dx: i32, dz: i32) -> Option<B> {
 
 /// Props at ground level and just above it: lantern posts, barrels, a bench, a cart, a hay stack and flower beds.
 fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    if let Some(b) = planter(dx, dy, dz, seed) {
-        return Some(b);
-    }
     if let Some(b) = bush(dx, dy, dz, seed) {
         return Some(b);
-    }
-    // Bench: a plank seat on two stone legs.
-    if dz == -14 && (-9..=-7).contains(&dx) {
-        if dy == 1 {
-            return Some(B::Plank);
-        }
-        if dy == 0 && (dx == -9 || dx == -7) {
-            return Some(B::Stone);
-        }
     }
     for &(a, b) in FENCES.iter() {
         if let Some(bl) = fence(dx, dy, dz, a, b) {
@@ -1297,21 +1313,8 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     None
 }
 
-/// The planted centrepiece round the cairn: a stone kerb six blocks out (a square ring), a cushion of leaves on
-/// the kerb, and a band of roses in the turf strip just inside it (`ground`). The cairn's own tiers stay within three blocks.
-fn planter(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    let m = dx.abs().max(dz.abs());
-    let r = rand(seed ^ salt::VILLAGE_ROCK, dx, dz);
-    match (m, dy) {
-        (6, 1) => Some(B::Stone),
-        (6, 2) if r < 0.6 => Some(leaf_of(seed, dx, dz, 0.5)),
-        (5, 1) if r < 0.3 => Some(B::Rose),
-        _ => None,
-    }
-}
-
 /// The plaza's four corner lampposts (fences, in `state_block`).
-const CORNER_POSTS: [(i32, i32); 4] = [(9, -8), (-9, -8), (9, 8), (-9, 8)];
+const CORNER_POSTS: [(i32, i32); 0] = [];
 
 /// Which way a lamppost's arm reaches: one block toward the plaza along the axis it is farther out on, so the lantern
 /// hangs over the way in.
@@ -1572,6 +1575,12 @@ fn dir_of(x: i32, z: i32) -> Dir {
 /// is clear in `block`. Standing lanterns (the cairn, the bell tower tip, the forge) are plain `Block::Lantern`,
 /// which is the lantern's floor state.
 pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
+    if let Some(b) = plaza::state(dx, dy, dz, seed) {
+        return Some(b);
+    }
+    if let Some(b) = avenue_state(dx, dy, dz, seed) {
+        return Some(b);
+    }
     if (1..=3).contains(&dy) {
         if let Some(b) = crop_ring(dx, dy, dz, seed) {
             return Some(b);
@@ -1689,21 +1698,11 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r = ((dx * dx + dz * dz) as f32).sqrt();
     let edge = disc_edge(dx, dz, seed);
     if r < edge {
-        // The planter's bed just inside its kerb (`planter`) is turf, so its roses stand in grass, not on paving.
-        if dx.abs().max(dz.abs()) == 5 {
-            return Some(B::Grass);
-        }
-        // Marble inlay on the square: the four axes run out from the cairn (the east one is the button avenue's edge)
-        // and one ring circles it, so the paving reads as laid out, not as one grey disc.
-        let inlay = (r >= 7.0 && (dx == 0 || dz == 0)) || (8.0..9.0).contains(&r);
-        // Where a road comes in, the marble rim gives way to its cobble, so the road runs on into the plaza and the
-        // marble edges it on both sides, instead of the road ending against a marble wall.
-        let mouth = r > edge - 1.4 && path_edge(dx, dz, seed).is_some_and(|(e, _)| e < 0.4);
-        return Some(if (r > edge - 1.4 && !mouth) || inlay {
-            B::Marble
-        } else {
-            B::Cobble
-        });
+        return plaza::surface_b(dx, dz, seed, true, r > edge - 1.4);
+    }
+    // The walled side gardens and the flower strips beside the avenues, between the apron and the ring road.
+    if let Some(b) = plaza::surface_b(dx, dz, seed, false, false) {
+        return Some(b);
     }
     // The avenue's mouth: the pad's paving flares out to meet the disc's rim, so the two read as one space.
     if crate::buttons::layout::ENABLED && (13..14).contains(&dx) && (-1..=PAD_MOUTH_Z).contains(&dz)
@@ -1717,7 +1716,7 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some((_, across)) = layout::avenue(dx, dz, layout::AVENUE_TRIM) {
         let roll = rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz);
         return Some(if across.abs() <= layout::AVENUE_CORE {
-            B::Marble
+            B::Stone
         } else if roll < 0.7 {
             B::Cobble
         } else {
