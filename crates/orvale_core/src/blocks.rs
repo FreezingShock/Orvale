@@ -1726,7 +1726,17 @@ const fn ladder_state_def(i: usize) -> BlockDef {
 
 /// One storage block (`STORAGE`): a cube, pick-broken like the ore it came from.
 const fn storage_def(i: usize) -> BlockDef {
-    BlockDef::cube(STORAGE[i].0, STORAGE[i].1, 3.0, Material::Metal)
+    let cube = BlockDef::cube(STORAGE[i].0, STORAGE[i].1, 3.0, Material::Metal);
+    if i == 0 {
+        // Iron bars (17 Dec 2026): a grate of rods that joins its neighbours, drawn by the prop layer (`iron_bars`).
+        BlockDef {
+            shape: Shape::Model,
+            solid: false,
+            ..cube
+        }
+    } else {
+        cube
+    }
 }
 
 /// The saplings (14 Dec 2026), last of all: a sprout and a young sapling for each tree kind (`saplings`). The sprout

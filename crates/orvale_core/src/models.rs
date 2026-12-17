@@ -138,11 +138,14 @@ impl Canvas {
     }
 }
 
-/// The lantern itself, from its base up: a 6 by 6 body on cells 5 to 10 and a handle loop, `oy` up and `oz` along.
+/// The lantern itself, from its base up, on Nate's Blockbench proportions (`template_lantern.json`, 17 Dec 2026): a 6
+/// by 6 body seven rows tall on cells 5 to 10 and a 4 by 4 cap two rows tall, `oy` up and `oz` along.
 ///
 /// - y 0: base plate. y 1 to 5: four copper corner bars round four panes of glass, orange at the rim and pale gold
-///   at the core. y 6: top frame. y 7: copper band. y 8 and 9: the stepped cap. y 10 to 13: the handle loop, two
-///   cells thick, with its hole open.
+///   at the core. y 6: top frame. y 7: copper band. y 8: the cap's lid.
+///
+/// What sits on the cap depends on the state: a knob turned 45 degrees (standing), a short turned chain (hanging), both
+/// drawn as their own props (`chains::more_props`), or a handle loop (on a wall bracket, `handle_loop`).
 fn body(c: &mut Canvas, oy: i32, oz: i32) {
     let (lo, hi) = (5, 10);
     let z = |v: i32| v + oz;
@@ -178,28 +181,39 @@ fn body(c: &mut Canvas, oy: i32, oz: i32) {
     c.fill((lo, hi), (oy + 6, oy + 6), (z(lo), z(hi)), FRAME);
     c.fill((6, 9), (oy + 7, oy + 7), (z(6), z(9)), COPPER);
     c.fill((6, 9), (oy + 8, oy + 8), (z(6), z(9)), FRAME);
+}
+
+/// The handle loop of a lantern on a wall bracket, on its cap (`body` at `oy`, `oz`), in the x-y plane: a boss, a
+/// bottom bar, two posts and a top bar, open in the middle so the bracket's arm passes through.
+fn handle_loop(c: &mut Canvas, oy: i32, oz: i32) {
+    let z = |v: i32| v + oz;
     c.fill((7, 8), (oy + 9, oy + 9), (z(7), z(8)), FRAME_L);
-    // The handle loop in the x-y plane: bottom bar, two posts, top bar.
     c.fill((6, 9), (oy + 10, oy + 10), (z(7), z(8)), FRAME_L);
     c.fill((6, 6), (oy + 11, oy + 12), (z(7), z(8)), FRAME_L);
     c.fill((9, 9), (oy + 11, oy + 12), (z(7), z(8)), FRAME_L);
     c.fill((6, 9), (oy + 13, oy + 13), (z(7), z(8)), FRAME_L);
 }
 
-/// The lantern standing on a block.
+/// The lantern standing on a block. Its knob is drawn turned, as its own prop.
 fn floor() -> Vec<Voxel> {
     let mut c = Canvas::default();
     body(&mut c, 0, 0);
     c.done()
 }
 
-/// The lantern hanging from the block above: lifted so its handle touches the top of the cell.
+/// The lantern hanging from the block above: one row up, so its turned chain (its own prop, rows 10 to 15) reaches the
+/// top of the cell, as in Nate's `template_hanging_lantern.json`.
 fn hanging() -> Vec<Voxel> {
     let mut c = Canvas::default();
-    body(&mut c, 2, 0);
-    // A small ring plate where the handle meets the ceiling.
-    c.fill((5, 10), (15, 15), (7, 8), FRAME);
+    body(&mut c, 1, 0);
     c.done()
+}
+
+/// A lantern as an item shows it: standing, with its knob (not turned, so it reads as a plus in the hand).
+pub fn item_voxels() -> Vec<Voxel> {
+    let mut v = floor();
+    v.extend(crate::chains::knob_voxels());
+    v
 }
 
 /// The lantern on a bracket arm, drawn against the wall at the low-z edge: a plate on the wall, an arm that reaches
@@ -207,6 +221,7 @@ fn hanging() -> Vec<Voxel> {
 fn wall_north() -> Canvas {
     let mut c = Canvas::default();
     body(&mut c, 0, 1);
+    handle_loop(&mut c, 0, 1);
     // The plate on the wall.
     c.fill((6, 9), (8, 15), (0, 1), FRAME);
     c.fill((7, 8), (9, 14), (0, 0), FRAME_D);
@@ -476,6 +491,10 @@ pub fn register() {
     groups.extend(ladders.iter().map(|g| g.as_slice()));
     let chains = chain_groups();
     groups.extend(chains.iter().map(|g| g.as_slice()));
+    let bars = crate::iron_bars::group();
+    if !bars.is_empty() {
+        groups.push(&bars);
+    }
     let boards = board_groups();
     groups.extend(boards.iter().map(|g| g.as_slice()));
     let jobs = job_station_groups();
@@ -484,6 +503,7 @@ pub fn register() {
     // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
     crate::stairs::register_shapes();
     crate::panes::register_shapes();
+    crate::iron_bars::register_shapes();
     groups.extend(doors.iter().map(|g| g.as_slice()));
     groups.extend(beds.iter().map(|g| g.as_slice()));
     let trapdoors = crate::trapdoors::groups();
@@ -930,6 +950,10 @@ mod tests {
         }
         let mut seen: Vec<&Vec<Voxel>> = Vec::new();
         for (name, v) in &all {
+            // A chain looks the same hanging and standing, and lying east or west (Nate's one model, 17 Dec 2026).
+            if name.starts_with("model_chain") {
+                continue;
+            }
             assert!(!seen.contains(&v), "{name} repeats another state");
             seen.push(v);
         }
@@ -940,7 +964,19 @@ mod tests {
         let top = |s: &str| voxels_of(s).unwrap().iter().map(|v| v.y).max().unwrap();
         let bottom = |s: &str| voxels_of(s).unwrap().iter().map(|v| v.y).min().unwrap();
         assert_eq!(bottom("model_lantern_floor"), 0);
-        assert_eq!(top("model_lantern_hanging"), 15);
+        // The body's cap ends at row 9, and its turned chain (`chains`) runs from row 10 to the top of the cell.
+        assert_eq!(top("model_lantern_hanging"), 9);
+        let chain = crate::chains::extra_sprites()
+            .into_iter()
+            .find(|(n, _)| *n == "model_lantern_chain")
+            .unwrap()
+            .1;
+        let (lo, hi) = (
+            chain.iter().map(|v| v.y).min().unwrap() as i32,
+            chain.iter().map(|v| v.y).max().unwrap() as i32,
+        );
+        assert_eq!(lo + crate::chains::LANTERN_CHAIN_LIFT, 10);
+        assert_eq!(hi + crate::chains::LANTERN_CHAIN_LIFT, 15);
     }
 
     #[test]
