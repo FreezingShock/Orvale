@@ -2948,6 +2948,20 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
                 let _ = profile.inventory.add_gear(Gear::new(key));
             }
         }
+    } else if preset == "hud_icons_foods" {
+        // The foods of 17 Dec 2026, both sweets as the blocks you put down and as the slices you eat.
+        for key in [
+            "orvale:golden_carrot",
+            "orvale:baked_potato",
+            "carrot_cake",
+            "orvale:carrot_cake_slice",
+            "cherry_pie",
+            "orvale:cherry_pie_slice",
+            "orvale:wheat_pretzel",
+            "orvale:honey_biscuit",
+        ] {
+            let _ = profile.inventory.add_material(key, 3);
+        }
     } else if preset == "hud_icons_hoe" {
         for item in data::ITEMS
             .iter()

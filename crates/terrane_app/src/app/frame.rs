@@ -1563,6 +1563,7 @@ impl App {
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
                                 | "hud_icons_hoe"
+                                | "hud_icons_foods"
                                 | "hud_icons_drops"
                         );
                     self.hud.set_pack_open(pack_on);
