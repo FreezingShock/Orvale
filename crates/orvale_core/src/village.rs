@@ -761,7 +761,15 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
         return Some(h.roof);
     }
     // A hip over a square plan ends in one block; a block under it ties it to the ring (it would float).
-    if !h.gable && !h.steep && dy + 1 == rh && dy > h.wall && lx == h.w / 2 && lz == h.d / 2 && h.w == h.d && h.w % 2 == 1 {
+    if !h.gable
+        && !h.steep
+        && dy + 1 == rh
+        && dy > h.wall
+        && lx == h.w / 2
+        && lz == h.d / 2
+        && h.w == h.d
+        && h.w % 2 == 1
+    {
         return Some(h.roof);
     }
     // A steep roof is solid under its stepped top, so each step's riser is roof and not a hole. The gable ends
@@ -842,9 +850,7 @@ fn wall(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
     let back_window = lz == h.d - 1 && h.w >= 7 && !h.tower && (lx == 2 || lx == h.w - 3);
     // A chapel's windows are tall; a two-storey house has a row on each floor.
     let rows = if h.tower { 3..=5 } else { 2..=2 };
-    if (window_col || side_window || back_window)
-        && (rows.contains(&dy) || (h.two && dy == 5))
-    {
+    if (window_col || side_window || back_window) && (rows.contains(&dy) || (h.two && dy == 5)) {
         // Glass, set in the timber frame. A lit house is lit by the lanterns on its walls (`house_lantern`).
         return Some(B::Glass);
     }
@@ -1538,7 +1544,10 @@ fn house_lantern(h: &House, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     }
     if h.lit && !h.smithy && lz == -1 && dy == 3 && (lx == door - 1 || lx == door + 1) {
         // Mounted on the front wall beside the door. The wall block behind it must be plain wall, not a window.
-        let window = window_cols(h).contains(&lx) || detail::banner_spots(h).iter().any(|s| s.0 == lx && s.1 == -1);
+        let window = window_cols(h).contains(&lx)
+            || detail::banner_spots(h)
+                .iter()
+                .any(|s| s.0 == lx && s.1 == -1);
         if !window {
             // The wall lies toward local +z; turned to the world it is the direction the house's back faces.
             let (wx, wz) = turn(0, 1, h.rot);
@@ -1992,11 +2001,7 @@ pub fn banner_designs(
                 continue;
             }
             out.push((
-                [
-                    centre[0] + h.cx + u,
-                    ground + low,
-                    centre[1] + h.cz + v,
-                ],
+                [centre[0] + h.cx + u, ground + low, centre[1] + h.cz + v],
                 crate::banner_designs::Design { glyph, ink, state },
             ));
         }
@@ -2025,7 +2030,13 @@ fn house_state(h: &House, i: usize, dx: i32, dy: i32, dz: i32, seed: u64) -> Opt
             // Outside the walls a detail never cuts into a tree or a prop standing there.
             let outside = lx < 0 || lx >= h.w || lz < 0 || lz >= h.d;
             let clear = if crate::banners::is_banner(b) {
-                banner_clear(h, dx, dz, if lz < 0 { h.wall - 2 } else { h.wall - 2 }, seed)
+                banner_clear(
+                    h,
+                    dx,
+                    dz,
+                    if lz < 0 { h.wall - 2 } else { h.wall - 2 },
+                    seed,
+                )
             } else {
                 !outside
                     || matches!(

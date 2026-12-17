@@ -108,7 +108,10 @@ pub fn is_tool_item(key: &str) -> bool {
 /// Items used up for an effect when used.
 fn is_used_up(key: &str) -> bool {
     let k = key.strip_prefix("orvale:").unwrap_or(key);
-    matches!(k, "fertilizer" | "bone_meal" | "xp_bottle" | "experience_bottle")
+    matches!(
+        k,
+        "fertilizer" | "bone_meal" | "xp_bottle" | "experience_bottle"
+    )
 }
 
 /// Whether the stack is a seed or a sapling: placed to grow, and gone once placed.
@@ -225,15 +228,29 @@ mod tests {
 
     #[test]
     fn knives_are_tools_one_to_a_slot() {
-        for k in ["orvale:iron_knife", "orvale:gold_knife", "orvale:diamond_knife", "orvale:shears"] {
+        for k in [
+            "orvale:iron_knife",
+            "orvale:gold_knife",
+            "orvale:diamond_knife",
+            "orvale:shears",
+        ] {
             let st = Stack::Material { key: k, count: 1 };
             assert_eq!(kind(&st), "TOOL", "{k}");
             assert_eq!(crate::gameplay::inventory::stack_limit(k), 1);
         }
-        assert_eq!(crate::gameplay::inventory::stack_limit("orvale:oak_log"), 99);
-        let arrow = Stack::Material { key: "orvale:white_tipped_arrow", count: 1 };
+        assert_eq!(
+            crate::gameplay::inventory::stack_limit("orvale:oak_log"),
+            99
+        );
+        let arrow = Stack::Material {
+            key: "orvale:white_tipped_arrow",
+            count: 1,
+        };
         assert_eq!(kind(&arrow), "AMMO");
-        let leather = Stack::Material { key: "orvale:leather", count: 1 };
+        let leather = Stack::Material {
+            key: "orvale:leather",
+            count: 1,
+        };
         assert_eq!(kind(&leather), "MATERIAL");
     }
 
@@ -244,12 +261,18 @@ mod tests {
             assert_eq!(kind(&st), "CONSUMABLE", "{key}");
             assert!(is_nature(&st), "{key}");
         }
-        let log = Stack::Material { key: "orvale:oak_log", count: 1 };
+        let log = Stack::Material {
+            key: "orvale:oak_log",
+            count: 1,
+        };
         assert!(!is_nature(&log));
         let leaf = crate::gameplay::creative::items()
             .iter()
             .filter_map(|l| crate::gameplay::inventory::item_block(crate::ids::bare(&l.id)))
-            .filter(|&id| crate::blocks::def(id).is_some_and(|d| d.material == terrane_core::registry::Material::Leaf))
+            .filter(|&id| {
+                crate::blocks::def(id)
+                    .is_some_and(|d| d.material == terrane_core::registry::Material::Leaf)
+            })
             .count();
         assert!(leaf > 0, "some leaf item exists to tag");
     }
