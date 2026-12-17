@@ -17,14 +17,21 @@ fn terrain_fills_down_to_the_natural_floor_and_no_further() {
     let mut stone = 0;
     for x in -4..4 {
         let c = g.generate(ChunkPos::new(0, x, -2, 3));
-        stone += c.to_dense().iter().filter(|&&b| b == Block::Stone as u16).count();
+        stone += c
+            .to_dense()
+            .iter()
+            .filter(|&&b| b == Block::Stone as u16)
+            .count();
     }
     assert!(stone > 0, "no stone in the row above the floor");
     // Every row under it is empty, down to the bottom of the build range.
     for cy in -16..-2 {
         for x in -2..2 {
             let c = g.generate(ChunkPos::new(0, x, cy, 3));
-            assert!(c.bits == 0 && c.palette == vec![Block::Air as u16], "cy {cy} not empty");
+            assert!(
+                c.bits == 0 && c.palette == vec![Block::Air as u16],
+                "cy {cy} not empty"
+            );
         }
     }
     assert_eq!(NATURAL_FLOOR_Y, -64);

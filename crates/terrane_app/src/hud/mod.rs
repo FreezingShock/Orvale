@@ -256,6 +256,8 @@ pub struct Hud {
     /// The player's health, copied in by the app each frame (see `orvale_core::health`). The bar and the red
     /// screen edge read it.
     pub vitals: orvale_core::health::Vitals,
+    /// Blocks added to `ATTRACT_RANGE` by the Pickup Range stat, set by the app each frame. Zero is the base.
+    pub pickup_extra: f32,
     /// A brief glow at the screen's edges, 1 just struck to 0 gone, and its colour: a critical hit, a level up. The
     /// app sets and fades it (`App::flash_edges`).
     pub edge_flash: f32,
@@ -1264,7 +1266,8 @@ impl Hud {
             let dx = d.ground.x - feet.x;
             let dz = d.ground.z - feet.z;
             let dy = d.ground.y - feet.y;
-            let near = dx * dx + dz * dz <= ATTRACT_RANGE * ATTRACT_RANGE && dy.abs() <= 2.0;
+            let range = ATTRACT_RANGE + self.pickup_extra.max(-ATTRACT_RANGE);
+            let near = dx * dx + dz * dz <= range * range && dy.abs() <= 2.0;
             if near {
                 d.flight = Some(Flight {
                     from: d.ground + Vec3::Y * HOVER,

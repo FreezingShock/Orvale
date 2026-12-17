@@ -114,7 +114,7 @@ pub const FOODS: &[Food] = &[
         minutes: 10,
         buffs: &[
             (Stat::Speed, 10.0),
-            (Stat::AttackSpeed, 5.0),
+            (Stat::AttackSpeed, 1.0),
             (Stat::Regeneration, 1.0),
         ],
     },

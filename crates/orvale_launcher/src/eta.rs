@@ -73,10 +73,12 @@ impl History {
 
     /// Typical download seconds, build seconds and crates compiled. Builds that compiled nothing are left out.
     fn typical(&self) -> (f32, f32, f32) {
-        let dl = Self::median(self.0.iter().map(|r| r.download).collect()).unwrap_or(DEFAULT_DOWNLOAD);
+        let dl =
+            Self::median(self.0.iter().map(|r| r.download).collect()).unwrap_or(DEFAULT_DOWNLOAD);
         let built: Vec<&Run> = self.0.iter().filter(|r| r.crates > 0).collect();
         let build = Self::median(built.iter().map(|r| r.build).collect()).unwrap_or(DEFAULT_BUILD);
-        let crates = Self::median(built.iter().map(|r| r.crates as f32).collect()).unwrap_or(DEFAULT_CRATES);
+        let crates =
+            Self::median(built.iter().map(|r| r.crates as f32).collect()).unwrap_or(DEFAULT_CRATES);
         (dl, build, crates)
     }
 }
@@ -165,7 +167,11 @@ mod tests {
     fn history_round_trips_and_keeps_last() {
         let mut h = History::default();
         for i in 0..12 {
-            h.0.push(Run { download: 1.0, build: i as f32, crates: 5 });
+            h.0.push(Run {
+                download: 1.0,
+                build: i as f32,
+                crates: 5,
+            });
         }
         let t = History::parse(&h.text());
         assert_eq!(t.0.len(), KEEP);
@@ -187,7 +193,14 @@ mod tests {
 
     #[test]
     fn estimate_shrinks_as_build_proceeds() {
-        let h = History(vec![Run { download: 4.0, build: 100.0, crates: 50 }; 3]);
+        let h = History(vec![
+            Run {
+                download: 4.0,
+                build: 100.0,
+                crates: 50
+            };
+            3
+        ]);
         let a = estimate(&h, Phase::Build, 10.0, 5.0);
         let b = estimate(&h, Phase::Build, 60.0, 30.0);
         assert!(b < a);

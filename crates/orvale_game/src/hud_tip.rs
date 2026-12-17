@@ -861,7 +861,14 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
             MATERIAL_DARK,
         );
     } else if kind == "CONSUMABLE" {
-        pill(p, kind_rect, kind, CONSUMABLE_BASE, CONSUMABLE_INK, CONSUMABLE_DARK);
+        pill(
+            p,
+            kind_rect,
+            kind,
+            CONSUMABLE_BASE,
+            CONSUMABLE_INK,
+            CONSUMABLE_DARK,
+        );
     } else {
         pill(
             p,
@@ -1003,8 +1010,13 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
     } else {
         0.0
     };
-    let pills_w =
-        pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false) + col_w + mat_w + nature_w + set_w;
+    let pills_w = pill_width(p, &label, stars)
+        + 6.0
+        + pill_width(p, kind, false)
+        + col_w
+        + mat_w
+        + nature_w
+        + set_w;
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
     // Four or more enchants get a wider plate, so their chips sit about three to a row instead of one or two.

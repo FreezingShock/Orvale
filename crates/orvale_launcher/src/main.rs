@@ -1343,7 +1343,13 @@ impl Launcher {
         }
         if let Some(run) = &self.running {
             if self.confirmed_at.is_none() {
-                update_steps(ui, rect, run, self.update_error.is_some(), self.root.as_deref());
+                update_steps(
+                    ui,
+                    rect,
+                    run,
+                    self.update_error.is_some(),
+                    self.root.as_deref(),
+                );
                 return;
             }
         }
@@ -1930,14 +1936,24 @@ fn status_job(status: &Status) -> egui::text::LayoutJob {
 /// The update's steps in plain words on a stone card above the button: a tick on each step done, a glowing dot on
 /// the current one with how long it has left, and a hollow ring on the rest. It always shows every step, so the end
 /// is easy to see coming.
-fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool, root: Option<&std::path::Path>) {
+fn update_steps(
+    ui: &mut egui::Ui,
+    area: Rect,
+    run: &Running,
+    _failed: bool,
+    root: Option<&std::path::Path>,
+) {
     const ROW: f32 = 26.0;
     const W: f32 = 330.0;
     let current = process::STEPS
         .iter()
         .position(|s| *s == run.label)
         .unwrap_or(0);
-    let count = if run.restart { process::STEPS.len() } else { process::STEPS.len() - 1 };
+    let count = if run.restart {
+        process::STEPS.len()
+    } else {
+        process::STEPS.len() - 1
+    };
     let h = 22.0 + ROW * count as f32;
     let card = Rect::from_min_size(
         Pos2::new(area.right() - W, area.bottom() - h),
@@ -2050,14 +2066,20 @@ fn eta_text(ui: &egui::Ui, run: &Running, root: &std::path::Path) -> Option<Stri
         st.phase_at = now;
     }
     let building = run.label == process::STEPS[2];
-    let phase = if building { eta::Phase::Build } else { eta::Phase::Download };
+    let phase = if building {
+        eta::Phase::Build
+    } else {
+        eta::Phase::Download
+    };
     let est = eta::estimate(
         &st.history,
         phase,
         st.phase_at.elapsed().as_secs_f32(),
         eta::crates_from_progress(run.progress),
     );
-    let shown = st.smooth.step(now.duration_since(st.last).as_secs_f32(), est);
+    let shown = st
+        .smooth
+        .step(now.duration_since(st.last).as_secs_f32(), est);
     st.last = now;
     ui.ctx().data_mut(|d| d.insert_temp(id, st));
     ui.ctx().request_repaint_after(Duration::from_millis(250));

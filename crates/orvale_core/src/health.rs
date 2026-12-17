@@ -65,9 +65,6 @@ pub fn fall_loss(blocks: f32, t: &Totals) -> f32 {
     warded(fall_damage(blocks) * (1.0 - guard / 100.0), t)
 }
 
-/// Share of the mana total that comes back each second (2%, as SkyBlock's base).
-pub const MANA_REGEN: f32 = 0.02;
-
 /// Health and its timers. The HUD reads `hp`, `flash`, `label` and `label_age`; the app writes the rest through the methods.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vitals {
@@ -163,9 +160,10 @@ impl Vitals {
         true
     }
 
-    /// Mana comes back at `MANA_REGEN` of the total a second.
-    pub fn tick_mana(&mut self, dt: f32, max: f32) {
-        self.mana_used = (self.mana_used - MANA_REGEN * max.max(0.0) * dt).clamp(0.0, max.max(0.0));
+    /// Mana comes back at `regen` percent of the total a second (the Mana Regen stat, base 2).
+    pub fn tick_mana(&mut self, dt: f32, max: f32, regen: f32) {
+        self.mana_used =
+            (self.mana_used - regen.max(0.0) * 0.01 * max.max(0.0) * dt).clamp(0.0, max.max(0.0));
     }
 
     /// Bring the body back to full health at the plaza, with the hit timers cleared.
@@ -243,12 +241,12 @@ mod mana_tests {
         assert!(v.spend_mana(70.0, 100.0));
         assert!(!v.spend_mana(40.0, 100.0), "30 left is not enough for 40");
         assert_eq!(v.mana(100.0), 30.0);
-        v.tick_mana(5.0, 100.0);
+        v.tick_mana(5.0, 100.0, 2.0);
         assert!(
             (v.mana(100.0) - 40.0).abs() < 1e-4,
             "2% of 100 a second for 5 s"
         );
-        v.tick_mana(100.0, 100.0);
+        v.tick_mana(100.0, 100.0, 2.0);
         assert_eq!(v.mana(100.0), 100.0);
         // A smaller total after a gear change never leaves more mana than the total.
         assert!(v.spend_mana(50.0, 100.0));

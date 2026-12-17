@@ -264,12 +264,13 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                 .ok()
                 .and_then(|t| t.elapsed().ok())
                 .is_some_and(|age| age < Duration::from_secs(120));
-            if !(fresh
-                && git(&root, &["merge", "--ff-only", "--quiet", "origin/main"]).is_ok())
-            {
+            if !(fresh && git(&root, &["merge", "--ff-only", "--quiet", "origin/main"]).is_ok()) {
                 run_streamed(&root, "git", &["pull", "--ff-only"], &tx, 0.05, 0.0)?;
             }
-            let _ = tx.send(Event::Line(format!("Download took {:.1} s", t_pull.elapsed().as_secs_f32())));
+            let _ = tx.send(Event::Line(format!(
+                "Download took {:.1} s",
+                t_pull.elapsed().as_secs_f32()
+            )));
             let head = git(&root, &["rev-parse", "HEAD"])?.trim().to_string();
             // The version is read at run time, so it is written before the build decision: a docs-only pull shows
             // its new tag and hash with no rebuild.
@@ -297,7 +298,10 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                 0.1,
                 0.8,
             )?;
-            let _ = tx.send(Event::Line(format!("Build took {:.1} s", t_build.elapsed().as_secs_f32())));
+            let _ = tx.send(Event::Line(format!(
+                "Build took {:.1} s",
+                t_build.elapsed().as_secs_f32()
+            )));
             // Kept for the countdown: the next update's estimate comes from these.
             crate::eta::History::record(
                 &root,

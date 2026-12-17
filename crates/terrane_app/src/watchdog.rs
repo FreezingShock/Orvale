@@ -23,7 +23,11 @@ static STATE: AtomicU8 = AtomicU8::new(IDLE);
 static BEAT_MS: AtomicU64 = AtomicU64::new(0);
 static FRAME: AtomicU64 = AtomicU64::new(0);
 static NOTE: AtomicU8 = AtomicU8::new(0);
-const NOTES: [&str; 3] = ["", "waiting for the world thread to finish and save (quit)", "waiting for the world thread's save reply"];
+const NOTES: [&str; 3] = [
+    "",
+    "waiting for the world thread to finish and save (quit)",
+    "waiting for the world thread's save reply",
+];
 /// Index of the last frame span that finished (`frame_stats` constants), 255 before the first.
 static SPAN: AtomicU8 = AtomicU8::new(255);
 

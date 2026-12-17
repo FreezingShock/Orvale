@@ -2752,7 +2752,7 @@ pub const PREFIXES: &[Prefix] = &[
             categories: &[Category::Weapon, Category::Tool],
             bonuses: &[Bonus {
                 stat: Stat::AttackSpeed,
-                by_rarity: [0.0, 3.0, 5.0, 7.0, 10.0, 13.0, 16.0],
+                by_rarity: [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0],
             }],
         },
         tier1: 0.0,
@@ -2795,7 +2795,7 @@ pub const PREFIXES: &[Prefix] = &[
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, -2.0, -4.0, -6.0, -9.0, -12.0, -16.0],
+                    by_rarity: [0.0, -1.0, -1.0, -1.0, -1.0, -1.0, -2.0],
                 },
             ],
         },
@@ -2817,7 +2817,7 @@ pub const PREFIXES: &[Prefix] = &[
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, -4.0, -8.0, -12.0, -18.0, -24.0, -32.0],
+                    by_rarity: [0.0, -1.0, -1.0, -1.0, -2.0, -2.0, -3.0],
                 },
             ],
         },
@@ -2901,7 +2901,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, 5.0, 10.0, 15.0, 22.0, 30.0, 40.0],
+                    by_rarity: [0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 4.0],
                 },
                 Bonus {
                     stat: Stat::CritChance,
@@ -2975,7 +2975,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                    by_rarity: [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0],
                 },
                 Bonus {
                     stat: Stat::Speed,
@@ -3229,7 +3229,7 @@ pub const PREFIXES: &[Prefix] = &[
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                    by_rarity: [0.0, -1.0, -1.0, -1.0, -1.0, -2.0, -2.0],
                 },
             ],
         },
@@ -3305,7 +3305,7 @@ pub const PREFIXES: &[Prefix] = &[
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                    by_rarity: [0.0, -1.0, -1.0, -1.0, -1.0, -2.0, -2.0],
                 },
             ],
         },
