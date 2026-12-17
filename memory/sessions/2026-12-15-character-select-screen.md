@@ -120,3 +120,8 @@
 - Verified: orvale_core lib tests (character_hall, race), release build, captures of the rotunda and chamber on lavapipe.
 - Not verified: real GPU look; whether the chain curtains in the windows read as bars; Warden's bow has no arrows in the kit.
 - Next: Nate's eye on the lantern spacing; arrows for the Warden if wanted.
+
+## 17 Dec: neighbour click areas and turn direction
+- Made: each neighbour's nameplate, figure and 26 px of clearance is a click area (cut back at the chosen character's area, the stats panel and the buttons) that brings that character to the front, with a soft accent highlight and a pointing hand. `Select::turn(screen_dir)` now maps left/right to the carousel step from where the figures stand, and the arrows, keys and side zones all use it.
+- Found: the old left/right steps went the wrong way (left click brought the card from the right). Test `a_turn_to_the_right_brings_the_figure_on_the_right_to_the_front` fails on the old code for 3 to 8 cards and passes now.
+- Not verified: the click areas under a real pointer (scripts skip egui), the look of the highlight.
