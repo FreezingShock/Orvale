@@ -767,11 +767,13 @@ mod tests {
     /// a capital (so "Oak Log", not "oak log").
     #[test]
     fn every_item_name_is_title_case() {
+        // Small joining words stay lower case inside a name ("Flint and Steel"), as titles write them.
         fn title_case(name: &str) -> bool {
             !name.is_empty()
-                && name
-                    .split(' ')
-                    .all(|w| w.chars().next().is_some_and(|f| f.is_uppercase()))
+                && name.split(' ').enumerate().all(|(i, w)| {
+                    (i > 0 && matches!(w, "and" | "of"))
+                        || w.chars().next().is_some_and(|f| f.is_uppercase())
+                })
         }
         let mut names: Vec<String> = data::MATERIALS.iter().map(|m| m.name.to_string()).collect();
         names.extend(data::ITEMS.iter().map(|i| i.name.to_string()));

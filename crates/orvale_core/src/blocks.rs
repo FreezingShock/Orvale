@@ -1193,7 +1193,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + crate::cooking::FACING_NAMES.len() // the cooking stations in four facings
     + crate::villagers::stations::FACING_NAMES.len() // the villager job blocks in four facings
     + FENCE_GATES.len() * 6 // the fence gates
-    + crate::chains::CHAIN.len(); // the chain in six states, last of all
+    + crate::chains::CHAIN.len() // the chain in six states
+    + crate::candles::CANDLES.len() * 8; // the candles: 17 waxes, one to four, unlit and lit, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1602,7 +1603,32 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         ch += 1;
     }
+    let mut cw = 0;
+    while cw < crate::candles::CANDLES.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = candle_def(cw, i);
+            at += 1;
+            i += 1;
+        }
+        cw += 1;
+    }
     out
+}
+
+/// The candles (17 Dec 2026), last of all: natural wax then the sixteen dye colours, each one to four candles unlit
+/// then lit (`candles.rs`). Fine-voxel models, walk-through, quick to break. The table colour is the wax.
+const fn candle_def(w: usize, i: usize) -> BlockDef {
+    let color = if w == 0 {
+        [230, 211, 166]
+    } else {
+        WOOL_DEFS[w - 1].color
+    };
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(crate::candles::CANDLES[w].1[i], color, 0.1, Material::Plant)
+    }
 }
 
 /// The chain's six states (16 Dec 2026), last of all: a fine-voxel model block, not solid (`chains.rs`). The first
@@ -1726,7 +1752,17 @@ const fn ladder_state_def(i: usize) -> BlockDef {
 
 /// One storage block (`STORAGE`): a cube, pick-broken like the ore it came from.
 const fn storage_def(i: usize) -> BlockDef {
-    BlockDef::cube(STORAGE[i].0, STORAGE[i].1, 3.0, Material::Metal)
+    let cube = BlockDef::cube(STORAGE[i].0, STORAGE[i].1, 3.0, Material::Metal);
+    if i == 0 {
+        // Iron bars (17 Dec 2026): a grate of rods that joins its neighbours, drawn by the prop layer (`iron_bars`).
+        BlockDef {
+            shape: Shape::Model,
+            solid: false,
+            ..cube
+        }
+    } else {
+        cube
+    }
 }
 
 /// The saplings (14 Dec 2026), last of all: a sprout and a young sapling for each tree kind (`saplings`). The sprout
@@ -2396,7 +2432,8 @@ mod tests {
             + crate::cooking::FACING_NAMES.len()
             + crate::villagers::stations::FACING_NAMES.len()
             + FENCE_GATES.len() * 6
-            + crate::chains::CHAIN.len();
+            + crate::chains::CHAIN.len()
+            + crate::candles::CANDLES.len() * 8;
         let end = DEFS.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
@@ -2437,10 +2474,16 @@ mod tests {
             DEFS[DEFS.len() - NEW_TAIL - 1].name,
             HARVEST_DEFS[h - 1].name
         );
-        let gates = FENCE_GATES.len() * 6 + crate::chains::CHAIN.len();
-        assert_eq!(DEFS[DEFS.len() - 1].name, crate::chains::CHAIN[5].0);
+        // The candles are last of all (17 Dec), after the chain.
+        let candles = crate::candles::CANDLES.len() * 8;
+        assert_eq!(DEFS[DEFS.len() - 1].name, "pink_candle_4_lit");
+        let gates = FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + candles;
         assert_eq!(
-            DEFS[DEFS.len() - crate::chains::CHAIN.len() - 1].name,
+            DEFS[DEFS.len() - candles - 1].name,
+            crate::chains::CHAIN[5].0
+        );
+        assert_eq!(
+            DEFS[DEFS.len() - candles - crate::chains::CHAIN.len() - 1].name,
             "cherry_fence_gate_5"
         );
         let j = crate::villagers::stations::FACING_NAMES.len();
@@ -2467,7 +2510,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

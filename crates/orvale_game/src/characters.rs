@@ -483,14 +483,26 @@ impl Select {
         y += 16.0;
         for (stat, value) in race.buffs {
             let col = stats::colour(*stat);
-            p.text(
-                Pos2::new(x, y + 8.0),
-                Align2::LEFT_CENTER,
-                stat.name(),
+            // The stat's own glyph first, then its name.
+            terrane_app::menu::sprite::draw_mono_centred(
+                p,
+                stat.icon(),
+                col,
+                Pos2::new(x + 8.0, y + 8.0),
+                1.0,
+            );
+            let label = p.layout_no_wrap(
+                stat.name().to_string(),
                 look::body_font(16.0),
                 look::color([226, 220, 206]),
             );
-            // The value in the pixel number face and the stat's colour, with the stat's own glyph in front of it.
+            let label_end = x + 24.0 + label.size().x;
+            p.galley(
+                Pos2::new(x + 24.0, y + 8.0 - label.size().y / 2.0),
+                label,
+                Color32::WHITE,
+            );
+            // The value in the pixel number face and the stat's colour.
             let text = stats::amount_text(*stat, *value);
             let ink = look::color(col);
             let width = look::digits_width(p, &text, 33.0, ink);
@@ -502,13 +514,19 @@ impl Select {
                 33.0,
                 ink,
             );
-            terrane_app::menu::sprite::draw_mono_centred(
-                p,
-                stat.icon(),
-                col,
-                Pos2::new(r.max.x - 22.0 - width - 14.0, y + 8.0),
-                1.0,
-            );
+            // A dotted leader from the name to the value. The dots sit on one grid for the whole panel, so they line
+            // up from row to row.
+            let (from, to) = (label_end + 8.0, r.max.x - 22.0 - width - 8.0);
+            let step = 6.0;
+            let mut dx = x + ((from - x) / step).ceil() * step;
+            while dx < to {
+                p.circle_filled(
+                    Pos2::new(dx, y + 8.0 + 6.0),
+                    1.0,
+                    look::color([226, 220, 206]).gamma_multiply(0.35),
+                );
+                dx += step;
+            }
             y += 26.0;
         }
         y += 6.0;

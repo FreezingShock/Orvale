@@ -709,6 +709,34 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if crate::iron_bars::is_bars(id) {
+        // Iron bars are a short grate: three rods and their links, held upright like a fence.
+        return Look {
+            pieces: voxel_pieces(&crate::iron_bars::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if crate::chains::is_chain(id) {
+        // A chain item is three of its links, upright.
+        return Look {
+            pieces: voxel_pieces(&crate::chains::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if crate::models::attach_of(id).is_some() {
+        // A lantern is the standing lantern with its knob; the flame stays bright in a dark hand.
+        let mut pieces = voxel_pieces(&crate::models::item_voxels(), crate::models::GRID);
+        for p in pieces.iter_mut() {
+            p.glow = p.rgb == crate::models::CORE;
+        }
+        return Look {
+            pieces,
+            form: Form::Plant,
+            glow,
+        };
+    }
     if let Some(i) = crate::carpentry::fence_index(id) {
         // A fence is its post with a rail either side, held upright like a plant.
         return Look {
@@ -890,6 +918,11 @@ fn material_look(key: &str) -> Option<Look> {
             pieces: forge::shears(),
             form: Form::Tool,
             glow: IRON,
+        },
+        "orvale:flint_and_steel" => Look {
+            pieces: forge::flint_and_steel(),
+            form: Form::Tool,
+            glow: [0xFF, 0xB4, 0x4A],
         },
         "orvale:stick" => Look {
             pieces: forge::stick(),
@@ -1660,6 +1693,7 @@ mod tests {
             "orvale:cooked_pork",
             "orvale:egg",
             "orvale:shears",
+            "orvale:flint_and_steel",
             "orvale:iron_knife",
             "orvale:gold_knife",
             "orvale:diamond_knife",

@@ -999,8 +999,8 @@ impl App {
                 crate::gpu_ab::record_ui("p signs", __t.elapsed().as_secs_f32() * 1e3);
             }
             let mut sign_panels = Vec::new();
-            if let Some((lines, live)) = &sign_box {
-                sign_panels = crate::sign_view::editor_ui(ctx, lines, *live, line_t, glass);
+            if let Some((lines, live, title)) = &sign_box {
+                sign_panels = crate::sign_view::editor_ui(ctx, lines, *live, title, line_t, glass);
             }
             // A crit's or a level up's glow at the screen edges, shown even with the HUD hidden.
             if hud.edge_flash > 0.0 {
@@ -1453,10 +1453,24 @@ impl App {
     }
 
     /// The box's lines and the live one, for the HUD's egui pass.
-    pub(super) fn sign_box(&self) -> Option<([String; 4], usize)> {
-        self.sign_edit
-            .as_ref()
-            .map(|e| (e.text.lines.clone(), e.line))
+    pub(super) fn sign_box(&self) -> Option<([String; 4], usize, String)> {
+        self.sign_edit.as_ref().map(|e| {
+            // "dark_oak_sign" reads "Dark Oak Sign" in the box's title.
+            let title = e
+                .text
+                .block
+                .split('_')
+                .filter(|w| !w.chars().all(|c| c.is_ascii_digit()))
+                .map(|w| {
+                    let mut c = w.chars();
+                    c.next().map_or(String::new(), |f| {
+                        f.to_uppercase().collect::<String>() + c.as_str()
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            (e.text.lines.clone(), e.line, title)
+        })
     }
 }
 

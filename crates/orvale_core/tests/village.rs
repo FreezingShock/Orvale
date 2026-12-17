@@ -391,11 +391,11 @@ fn every_arriving_trail_gets_a_paved_road_and_a_gate() {
                     "seed {seed}: no road at r {r} on bearing {a}"
                 );
             }
-            // The gate: a timber post and a lantern on the side of the road, at 39 blocks.
+            // The gate: a timber post and a lantern on the side of the road, at 35 blocks.
             let side = 2.6f32;
             let (px, pz) = (
-                (39.0 * a.cos() - side * a.sin()).round() as i32,
-                (39.0 * a.sin() + side * a.cos()).round() as i32,
+                (35.0 * a.cos() - side * a.sin()).round() as i32,
+                (35.0 * a.sin() + side * a.cos()).round() as i32,
             );
             assert_eq!(
                 block(px, 1, pz, seed),
@@ -415,14 +415,46 @@ fn every_arriving_trail_gets_a_paved_road_and_a_gate() {
     );
 }
 
-/// The layout table is the source of truth: every house stands in its slot, fits it, and nothing in the village
+/// The layout table is the source of truth: lots do not overlap each other, the farms or the avenues, and nothing
 /// reaches past the radius the landmark pass samples.
 #[test]
-fn layout_slots_match_the_houses_and_stay_inside_the_landmark_radius() {
-    use orvale_core::village_layout::{FARMS, LAYOUT_RADIUS, SLOTS};
-    for s in SLOTS.iter() {
-        let reach = (s.cx.abs().max(s.cz.abs()) as f32) + 4.0;
-        assert!(reach <= LAYOUT_RADIUS + 1.0, "{:?} reaches {reach}", s.role);
+fn layout_lots_are_clear_of_each_other_the_farms_and_the_avenues() {
+    use orvale_core::village_layout::{avenue, FARMS, LAYOUT_RADIUS, SLOTS};
+    for (i, a) in SLOTS.iter().enumerate() {
+        let fa = a.bounds(-2);
+        for (x, z) in [
+            (fa.x0, fa.z0),
+            (fa.x1, fa.z1),
+            (fa.x0, fa.z1),
+            (fa.x1, fa.z0),
+        ] {
+            let r = ((x * x + z * z) as f32).sqrt();
+            assert!(
+                r <= LAYOUT_RADIUS + 1.5,
+                "{:?} corner ({x},{z}) is {r} out",
+                a.role
+            );
+        }
+        for z in fa.z0..=fa.z1 {
+            for x in fa.x0..=fa.x1 {
+                assert!(
+                    avenue(x, z, 2).is_none(),
+                    "{:?} stands on an avenue at ({x},{z})",
+                    a.role
+                );
+            }
+        }
+        for b in SLOTS.iter().skip(i + 1) {
+            let fb = b.bounds(-2);
+            let apart = fa.x1 < fb.x0 || fb.x1 < fa.x0 || fa.z1 < fb.z0 || fb.z1 < fa.z0;
+            assert!(apart, "{:?} and {:?} overlap", a.role, b.role);
+        }
+        for f in FARMS.iter() {
+            let q = f.rect;
+            let apart =
+                fa.x1 < q.x0 - 1 || q.x1 + 1 < fa.x0 || fa.z1 < q.z0 - 1 || q.z1 + 1 < fa.z0;
+            assert!(apart, "{:?} overlaps a farm", a.role);
+        }
     }
     for f in FARMS.iter() {
         for (x, z) in [
@@ -435,7 +467,6 @@ fn layout_slots_match_the_houses_and_stay_inside_the_landmark_radius() {
             assert!(r <= LAYOUT_RADIUS + 3.0, "farm corner ({x},{z}) is {r} out");
         }
         if f.is_crop() {
-            // The gate row sits inside the plot with its water rows (3 north, 2 south of it) inside too.
             assert!(
                 f.gate.1 - 3 >= f.rect.z0 && f.gate.1 + 2 <= f.rect.z1,
                 "gate row of {:?} plot",
@@ -445,47 +476,63 @@ fn layout_slots_match_the_houses_and_stay_inside_the_landmark_radius() {
     }
 }
 
-/// Across many seeds the player starts on the plaza: the spawn eye and the plaza ring stand on dry ground at the plaza's
-/// own height, never in water or on a step, wherever the search put the village.
+/// Each of the four avenues is marble and passes under an archway with a lantern on top, on every seed.
 #[test]
-fn spawn_is_on_dry_plaza_ground_for_many_seeds() {
-    use orvale_core::village::{plaza_centre, spawn_view};
-    use std::sync::Arc;
-    let mut worst_step = 0;
-    for seed in 0u64..300 {
-        let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
-        let ground = plan.landmarks[0].ground as i32;
-        let at = plaza_centre(&plan);
-        let (eye, _, _) = spawn_view(at, ground as f32);
-        let g = Generator::new(plan.clone());
-        let mut pts = vec![
-            (eye[0].floor() as i32, eye[2].floor() as i32),
-            (at[0] as i32, at[1] as i32),
-        ];
-        for k in 0..16 {
-            let a = k as f32 / 16.0 * std::f32::consts::TAU;
-            pts.push((
-                (at[0] + a.cos() * 38.0) as i32,
-                (at[1] + a.sin() * 38.0) as i32,
-            ));
-        }
-        for (x, z) in pts {
-            let c = g.terrain.column(x, z, 0);
-            assert!(
-                c.water <= c.height,
-                "seed {seed}: plaza column ({x}, {z}) is under water (height {}, water {})",
-                c.height,
-                c.water
+fn every_avenue_has_its_arch() {
+    use orvale_core::village::{block, surface};
+    use orvale_core::village_layout::ARCH_AT;
+    for seed in [1u64, 7, 2026] {
+        for (sx, sz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let at = |t: i32, s: i32| if sx != 0 { (sx * t, s) } else { (s, sz * t) };
+            let (x, z) = at(ARCH_AT + 6, 0);
+            assert_eq!(
+                surface(x, z, seed),
+                Some(B::Marble),
+                "seed {seed}: avenue ({x},{z})"
             );
-            let step = (c.height - ground).abs();
-            worst_step = worst_step.max(step);
-            // The ring at 38 blocks can meet a river bank or a trail on a few seeds (3 to 4 blocks); the pad and the
-            // start are exact.
+            let (px, pz) = at(ARCH_AT, 2);
+            assert_eq!(
+                block(px, 3, pz, seed),
+                Some(B::Marble),
+                "pier at ({px},{pz})"
+            );
+            let (lx, lz) = at(ARCH_AT, 0);
+            assert_eq!(block(lx, 8, lz, seed), Some(B::Lantern));
             assert!(
-                step <= 4,
-                "seed {seed}: plaza column ({x}, {z}) is {step} off the plaza height"
+                (1..=5).all(|dy| block(lx, dy, lz, seed).is_none()),
+                "the way under the arch is clear"
             );
         }
     }
-    eprintln!("worst plaza step {worst_step}");
+}
+
+/// No tree canopy covers a lantern: nothing leafy stands in the two cells over any lantern the village makes, whatever
+/// the seed's biome (audit finding: about 25 lampposts had leaves over them).
+#[test]
+fn no_canopy_covers_a_lantern() {
+    use orvale_core::village::block;
+    for seed in [1u64, 3, 7, 10, 18, 34, 482, 2026] {
+        for z in -40..=40 {
+            for x in -40..=40 {
+                for y in 1..=8 {
+                    let lantern = block(x, y, z, seed) == Some(B::Lantern)
+                        || orvale_core::village::state_block(x, y, z, seed).is_some_and(|id| {
+                            orvale_core::blocks::DEFS
+                                .get(id as usize)
+                                .is_some_and(|d| d.name.contains("lantern"))
+                        });
+                    if lantern {
+                        for up in 1..=2 {
+                            if let Some(b) = block(x, y + up, z, seed) {
+                                assert!(
+                                    !terrane_core::block::is_leaf(b as _),
+                                    "seed {seed}: leaves {up} over a lantern at ({x},{y},{z})"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

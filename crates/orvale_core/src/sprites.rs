@@ -1779,6 +1779,19 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The iron bars' rods and links (17 Dec 2026), and the chain and lantern pieces drawn turned (`chains`), last so
+    // earlier ids stay put.
+    .chain(
+        crate::iron_bars::sprites()
+            .into_iter()
+            .chain(crate::chains::extra_sprites())
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
@@ -1976,6 +1989,9 @@ mod tests {
                 + crate::barrel::BARREL.len()
                 + crate::ladder::LADDER.len()
                 + crate::chains::CHAIN.len() // the chain's six states
+                + crate::iron_bars::SPRITES // the iron bars' rods and links
+                + crate::chains::EXTRA_SPRITES // the turned chain and lantern pieces
+                + crate::candles::CANDLES.len() * 8 // the candles: 17 waxes x 8 states
                 + crate::cooking::BOARD_SPRITES.len() // the cutting board's four facings
                 + crate::villagers::stations::SPRITES.len() // the villager job blocks' facings
                 // The crop models (`crop_models`) replace the seven old wheat stage sprites.
@@ -2026,6 +2042,8 @@ mod tests {
                 && !s.name.starts_with("butterfly")
                 // a hanging lantern reaches the top of its cell, not the floor
                 && s.name != "model_lantern_hanging"
+                // a lying chain runs through the middle of its cell
+                && !s.name.starts_with("model_chain_wall")
                 // rails and the corner rails run beside the post, at rail height
                 && !(s.name.starts_with("model_fence_") && !s.name.ends_with("_post"))
                 // a pane is cut off at its top and bottom rows; `panes` tests those rows

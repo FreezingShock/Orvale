@@ -286,13 +286,27 @@ pub(super) fn banner_look(h: &House, i: usize, seed: u64) -> (&'static str, &'st
 
 /// The two local columns on the front wall that carry banners, or none where the wall has no clear stretch. A banner
 /// hangs from the beam row (`wall`) into the cell below, outside the front wall, over solid wall.
-pub(super) fn banner_columns(h: &House) -> Vec<i32> {
+pub(super) fn banner_spots(h: &House) -> Vec<(i32, i32, i32)> {
+    let mut out: Vec<(i32, i32, i32)> = banner_columns(h)
+        .into_iter()
+        .map(|x| (x, -1, h.wall - 2))
+        .collect();
+    if use_of(h) == Use::Chapel {
+        // Inside, two banners hang on the back wall either side of the altar.
+        let (mid, ez) = (h.w / 2, h.d - 2);
+        out.push((mid - 2, ez, h.wall - 2));
+        out.push((mid + 2, ez, h.wall - 2));
+    }
+    out
+}
+
+fn banner_columns(h: &House) -> Vec<i32> {
     if h.wall < 4 {
         return Vec::new();
     }
     let door = h.w / 2;
     let solid = |lx: i32| {
-        (h.wall - 1..=h.wall).all(|dy| matches!(wall(h, lx, 0, dy), Some(b) if b != B::Glass))
+        (h.wall - 2..=h.wall - 1).all(|dy| matches!(wall(h, lx, 0, dy), Some(b) if b != B::Glass))
     };
     let pick: Vec<i32> = [door - 1, door + 1]
         .into_iter()
@@ -325,123 +339,254 @@ fn plan(h: &House, i: usize, seed: u64) -> Vec<Piece> {
     let wood = wood_for(terrane_core::terrain::spawn_biome(seed));
     let ids = ids_of(wood);
     let mut r = Room::new(h, &ids);
-    let (w, mid, ex, ez) = (r.w, r.mid, r.ex, r.ez);
+    let (w, d, mid, ex, ez) = (r.w, r.d, r.mid, r.ex, r.ez);
     let colour = bed_colour(seed, i);
-    let into = (0, 1); // from the front wall toward the back
+    let lantern = B::Lantern as BlockId;
+    let mut pendants: Vec<(i32, i32)> = Vec::new();
+    let mut wall_lamps: Vec<(i32, i32, i32)> = Vec::new(); // (lx, lz, dy) mounted on a side or back wall
     match use_of(h) {
         Use::Cottage => {
-            // Bed in the back-left corner, hearth in the back-right corner, a job block by the front wall and a table.
-            if w >= 5 {
-                r.bed(colour, (1, ez), (-1, 0), 1);
-            } else {
-                r.bed(colour, (1, ez), (0, 1), 1);
+            // Sleeping nook back left, kitchen back right, a job block and storage down the right, a table with
+            // chairs on the left, all round a rug from the door.
+            r.bed(colour, (1, ez), (-1, 0), 1);
+            if w >= 7 {
+                r.bed(bed_colour(seed, i + 20), (1, ez - 2), (0, 1), 1);
+                r.barrel(1, ez - 1, (1, 0));
             }
             r.solid(ex, ez, 1, station("furnace"));
-            // The job block: pick from the seed so a village has a mix. Faces into the room.
+            r.solid(ex - 1, ez, 1, station("crafting_table"));
+            if w >= 7 {
+                r.barrel(ex, ez - 1, (-1, 0));
+            }
             let job = cottage_job(seed, i);
             let spots: [(i32, i32); 4] = [(ex, 1), (1, 1), (ex, 2), (1, 2)];
             if let Some((x, z)) = r.first_free(&spots, 1) {
-                let face = if x == ex && x != 1 { (-1, 0) } else { (1, 0) };
-                r.station(job, x, z, face);
+                r.station(job, x, z, if x == 1 { (1, 0) } else { (-1, 0) });
             }
-            if let Some((x, z)) = r.first_free(&[(ex, ez - 1), (1, ez - 1), (ex, 3)], 1) {
-                r.solid(x, z, 1, station("crafting_table"));
-            }
-            if w >= 5 {
-                // A table with a lantern and two chairs.
-                if let Some((x, z)) = r.first_free(&[(1, 2), (ex, 2), (1, 3)], 1) {
-                    let across = if x == 1 { 1 } else { -1 };
-                    r.table(x, z, true, &[(x, z + 1), (x, z - 1)]);
-                    let _ = across;
-                }
-            }
-            if let Some((x, z)) = r.first_free(&[(1, 1), (ex, 1)], 1) {
+            if let Some((x, z)) = r.first_free(&[(ex, 2), (1, 1), (ex, 1)], 1) {
                 r.solid(x, z, 1, station("chest"));
             }
-            let _ = into;
+            if w >= 6 && d >= 6 {
+                let tx = if w >= 7 { 2 } else { 1 };
+                let tz = 3.min(ez - 2);
+                if r.free(tx, tz, 1) {
+                    r.table(tx, tz, true, &[(tx - 1, tz), (tx + 1, tz), (tx, tz + 1)]);
+                    pendants.push((tx, tz));
+                }
+            }
+            pendants.push((mid, ez - 1));
+            wall_lamps.push((0, d / 2, 3));
         }
         Use::Tavern => {
-            // Upstairs: two beds against the back wall, a chest between them.
-            r.bed(colour, (1, ez), (0, 1), 5);
-            r.bed(bed_colour(seed, i + 50), (ex - 2, ez), (0, 1), 5);
-            r.solid(mid, ez, 5, station("chest"));
-            // Downstairs: a bar across the back, kegs behind it, tables with chairs in the front room.
-            for x in 1..=ex - 2 {
+            // Upstairs: a row of beds along the back wall with chests and lamps between them.
+            let mut x = 1;
+            let mut n = 0;
+            while x + 1 <= ex - 1 {
+                let c = if n == 0 {
+                    colour
+                } else {
+                    bed_colour(seed, i + 50 + n)
+                };
+                if r.bed(c, (x, ez), (0, 1), 5) {
+                    r.solid(x + 1, ez, 5, station("chest"));
+                    wall_lamps.push((x + 2, ez, 6));
+                }
+                x += 4;
+                n += 1;
+            }
+            // Downstairs: a bar across the back with kegs behind it, a kitchen and tables with chairs in the front.
+            for x in 1..=mid {
                 r.solid(x, ez - 2, 1, ids.plank);
             }
-            r.barrel(1, ez, (0, -1));
-            r.barrel(2, ez, (0, -1));
-            r.solid(3, ez, 1, station("furnace"));
-            r.solid(ex - 2, ez, 1, station("chest"));
-            r.station("map_table", ex - 1, ez, (0, -1));
-            for x in [1, 3] {
-                r.put(x, ez - 2, 2, ids.slab);
+            for x in 1..=3 {
+                r.barrel(x, ez, (0, -1));
             }
-            r.table(2, 2, true, &[(1, 2), (3, 2), (2, 3)]);
-            r.table(6, 5, true, &[(5, 5), (6, 4)]);
-            r.table(ex - 3, 2, true, &[(ex - 4, 2), (ex - 2, 2)]);
+            r.solid(5, ez, 1, station("furnace"));
+            r.solid(6, ez, 1, station("crafting_table"));
+            r.solid(ex - 3, ez, 1, station("chest"));
+            r.station("map_table", ex - 1, ez, (0, -1));
+            r.barrel(ex - 2, ez, (0, -1));
+            for (tx, tz) in [(3, 2), (9, 2), (3, 4), (9, 4)] {
+                if tz == 4 && tx <= mid {
+                    continue; // the bar runs there
+                }
+                r.table(tx, tz, true, &[(tx - 1, tz), (tx + 1, tz), (tx, tz + 1)]);
+                pendants.push((tx, tz));
+            }
+            pendants.push((mid + 1, ez - 1));
+            wall_lamps.push((0, 3, 3));
+            wall_lamps.push((0, 7, 3));
         }
         Use::Smithy => {
-            // The forge hearth is placed in `house`. Anvil, whetwheel, a crafting bench and a quench barrel round it.
+            // The anvil, whetwheel and a crafting bench by the front; the forge, a quench barrel row and a chest
+            // behind. The chimney stands outside the back wall.
             r.solid(2, 2, 1, station("anvil"));
             r.station("whetwheel", 1, 1, (1, 0));
             r.solid(1, ez, 1, station("crafting_table"));
+            r.solid(ex, ez, 1, station("furnace"));
             r.solid(ex - 1, ez, 1, station("furnace"));
             r.barrel(ex, 1, (-1, 0));
             r.barrel(ex, 2, (-1, 0));
+            r.barrel(ex, 3, (-1, 0));
             r.solid(1, ez - 1, 1, station("chest"));
-            r.put(1, ez, 2, B::Lantern as BlockId);
-        }
-        Use::Chapel => {
-            // The altar (enchanting table) between two lanterns; pews either side of the aisle; a lectern.
-            r.solid(mid, ez, 1, station("enchanting_table"));
-            for z in [3, 5] {
-                for x in [1, 2] {
-                    r.chair(x, z, (0, 1));
-                }
-                for x in [mid + 1, ex] {
-                    if x >= mid + 1 && x <= ex {
-                        r.chair(x, z, (0, 1));
-                    }
+            for x in 3..=ex - 2 {
+                // Racks: boards lie open against the back wall.
+                let rack = crate::trapdoors::Trap {
+                    open: true,
+                    top: false,
+                    side: world_dir(h, 0, 1),
+                };
+                if r.free(x, ez, 1) {
+                    r.pieces.push((
+                        x,
+                        ez,
+                        2,
+                        crate::trapdoors::trapdoor_id(ids.wood, rack.index()),
+                    ));
                 }
             }
-            r.station("lectern", 1, ez, (1, 0));
-            r.solid(ex, ez, 1, stone("polished_diorite"));
-            r.put(ex, ez, 2, B::Lantern as BlockId);
-            r.solid(mid - 1, ez, 1, stone("polished_diorite"));
-            r.put(mid - 1, ez, 2, B::Lantern as BlockId);
+            pendants.push((mid, 3));
+            pendants.push((mid, ez - 1));
+        }
+        Use::Chapel => {
+            // The altar (enchanting table) between two pillars with lanterns on them; pews in rows each side of the
+            // aisle; a lectern and a priest's bed behind; hanging lanterns down the nave.
+            r.solid(mid, ez, 1, station("enchanting_table"));
+            for z in (3..=ez - 3).step_by(2) {
+                for x in 1..=mid - 1 {
+                    r.chair(x, z, (0, 1));
+                }
+                for x in mid + 1..=ex {
+                    r.chair(x, z, (0, 1));
+                }
+            }
+            for px in [mid - 1, mid + 1] {
+                r.solid(px, ez, 1, stone("polished_diorite"));
+                r.put(px, ez, 2, lantern);
+            }
+            r.station("lectern", 2, ez - 1, (0, -1));
+            r.bed(colour, (ex, ez), (0, 1), 1);
+            r.barrel(1, ez, (1, 0));
+            pendants.push((mid, 4));
+            pendants.push((mid, 8.min(ez - 2)));
+            wall_lamps.push((0, 4, 4));
+            wall_lamps.push((0, 8.min(ez - 2), 4));
         }
         Use::Barn => {
-            // Hay in the back corners, a stall of fence rails, a compost bin, kegs, a chest and a farmhand's bed.
-            for (x, z) in [(1, ez), (2, ez), (1, ez - 1)] {
+            // Hay stacked in the back corner, stalls of fence rails down the right, a compost bin, kegs and a chest
+            // near the door, and a farmhand's bed at the back.
+            for (x, z) in [(1, ez), (2, ez), (1, ez - 1), (2, ez - 1), (1, ez - 2)] {
                 r.solid(x, z, 1, named("hay_bale"));
             }
             r.put(1, ez, 2, named("hay_bale"));
-            r.bed(colour, (ex, ez), (1, 0), 1);
+            r.put(2, ez, 2, named("hay_bale"));
+            r.bed(colour, (ex, ez), (-1, 0), 1);
             r.station("compost_bin", ex, 1, (-1, 0));
             r.barrel(ex, 2, (-1, 0));
             r.barrel(ex, 3, (-1, 0));
             r.solid(1, 1, 1, station("chest"));
-            for z in (2..=ez - 2).step_by(2) {
+            for z in (3..=ez - 2).step_by(2) {
                 r.solid(ex - 2, z, 1, ids.fence);
+                r.solid(ex - 3, z, 1, ids.fence);
             }
-            let _ = mid;
+            pendants.push((mid, 3));
+            pendants.push((mid, ez - 2));
         }
     }
-    // Ceiling beams with a hanging lantern at each end, in a one-storey house.
-    if !h.two && h.wall >= 3 {
-        let z = h.d / 2;
+    // Inner shutters: boards open flat against the front wall beside each front window, where nothing stands.
+    for win in window_cols(h) {
+        for x in [win - 1, win + 1] {
+            let rack = crate::trapdoors::Trap {
+                open: true,
+                top: false,
+                side: world_dir(h, 0, -1),
+            };
+            let crowded = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|(ax, az)| r.taken(x + ax, 1 + az, 1));
+            if r.in_room(x, 1)
+                && !r.lane(x, 1, 2)
+                && !r.taken(x, 1, 1)
+                && !crowded
+                && !(h.two && r.loft(x, 1))
+            {
+                r.pieces.push((
+                    x,
+                    1,
+                    2,
+                    crate::trapdoors::trapdoor_id(ids.wood, rack.index()),
+                ));
+            }
+        }
+    }
+    // Ceiling beams across the room (one storey) and the hanging lanterns under them. A chain hangs from the beam
+    // and a lantern from the chain; in a two-storey house the lantern hangs straight from the floor above.
+    let beam_zs: Vec<i32> = if h.two {
+        Vec::new()
+    } else if d >= 8 {
+        vec![d / 3, 2 * d / 3]
+    } else {
+        vec![d / 2]
+    };
+    for &z in &beam_zs {
         for x in 1..=ex {
             r.pieces.push((x, z, h.wall, ids.log));
         }
-        if !h.smithy && h.wall >= 4 {
-            for x in [1, ex] {
-                let spot = (x, z, h.wall - 1);
-                if !r.pieces.iter().any(|p| (p.0, p.1, p.2) == spot) && !(x == mid && z <= 2) {
-                    r.pieces
-                        .push((x, z, h.wall - 1, lantern_id(Attach::Ceiling)));
-                }
+    }
+    let chain = named("chain");
+    let n_chain = (h.wall - 4).clamp(0, 2);
+    for (x, z) in pendants {
+        let hang = if h.two {
+            Some(3)
+        } else {
+            let z = beam_zs.iter().min_by_key(|&&b| (b - z).abs()).copied();
+            z.map(|_| h.wall - 1 - n_chain)
+        };
+        let z = if h.two {
+            z
+        } else {
+            *beam_zs.iter().min_by_key(|&&b| (b - z).abs()).unwrap_or(&z)
+        };
+        if let Some(ly) = hang {
+            if !r.in_room(x, z) || r.taken(x, z, 1) && ly <= 2 {
+                continue;
             }
+            if r.pieces
+                .iter()
+                .any(|p| (p.0, p.1) == (x, z) && p.2 >= ly - n_chain && p.2 < h.wall && p.2 > 1)
+            {
+                continue;
+            }
+            for k in 0..n_chain {
+                r.pieces.push((x, z, h.wall - 1 - k, chain));
+            }
+            r.pieces.push((x, z, ly, lantern_id(Attach::Ceiling)));
+        }
+    }
+    // Wall lamps on the side walls (the left wall, and the right one mirrored) where the column is empty.
+    for (lx, lz, dy) in wall_lamps {
+        let (x, side) = if lx == 0 { (1, (-1, 0)) } else { (lx, (0, 1)) };
+        if !r.in_room(x, lz)
+            || r.pieces
+                .iter()
+                .any(|p| (p.0, p.1) == (x, lz) && p.2 <= dy + 1 && p.2 >= 1)
+        {
+            continue;
+        }
+        let held = if lx == 0 {
+            wall(h, 0, lz, dy)
+        } else {
+            wall(h, lx, d - 1, dy)
+        };
+        if (lx == 0 || lz == ez) && matches!(held, Some(b) if b != B::Glass) {
+            let toward = if lx == 0 { (-1, 0) } else { (0, 1) };
+            let _ = side;
+            r.pieces.push((
+                x,
+                lz,
+                dy,
+                lantern_id(Attach::Wall(world_dir(h, toward.0, toward.1))),
+            ));
         }
     }
     r.pieces
@@ -550,15 +695,19 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
         return Some(named("hay_bale"));
     }
     // Banners hang over the front wall, one each side of the door, painted with the building's glyph.
-    if lz == -1 && (h.wall - 1..=h.wall).contains(&dy) && banner_columns(h).contains(&lx) {
+    if banner_spots(h)
+        .iter()
+        .any(|&(x, z, low)| (x, z) == (lx, lz) && (low..=low + 1).contains(&dy))
+    {
         return Some(banner_block(h, i, seed));
     }
     // Shutters lie open flat against the front wall, one each side of each front window where nothing else stands.
-    if !h.smithy && lz == -1 && dy == 2 && h.wall >= 3 && w >= 5 {
+    if !h.smithy && lz == -1 && dy == 2 && h.wall >= 3 {
         let door = w / 2;
-        let beside = |win: i32| lx == win - 1 || lx == win + 1;
-        let free = (lx - door).abs() > 1 || !h.lit;
-        if free && lx != door && (beside(1) || beside(w - 2)) {
+        let beside = window_cols(h)
+            .iter()
+            .any(|&win| lx == win - 1 || lx == win + 1);
+        if beside && (lx - door).abs() > 1 && lx >= 0 && lx < w {
             let trap = crate::trapdoors::Trap {
                 open: true,
                 top: false,
@@ -568,7 +717,10 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
         }
     }
     // A chimney breast outside the back wall of the houses with a hearth.
-    if matches!(use_of(h), Use::Cottage | Use::Tavern | Use::Barn) {
+    if matches!(
+        use_of(h),
+        Use::Cottage | Use::Tavern | Use::Barn | Use::Smithy
+    ) {
         let ex = w - 2;
         if lx == ex && lz == d && (1..=h.wall + 3).contains(&dy) {
             return Some(stone("stone_brick"));

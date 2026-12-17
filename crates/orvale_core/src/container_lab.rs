@@ -97,6 +97,43 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out.push((at(16, 1, 0), id("chain_floor")));
     out.push((at(16, 2, 0), id("chain_floor")));
     out.push((at(16, 3, 0), id("lantern")));
+    // The iron bars (17 Dec), west of the platform: its floor and back wall continue. A straight run three high, an L
+    // and a T, a run into the back wall, and one lone block. Lanterns too, standing and hung from the bars' wall.
+    let bars = id(crate::iron_bars::NAME);
+    for x in -20..=-9 {
+        for z in -10..=4 {
+            out.push((at(x, 0, z), if (x + z) % 2 == 0 { stone } else { cobble }));
+        }
+        for y in 1..=5 {
+            out.push((at(x, y, -10), cobble));
+        }
+    }
+    // The straight run: six wide, three high, along x at z -4, free at both ends.
+    for x in -18..=-13 {
+        for y in 1..=3 {
+            out.push((at(x, y, -4), bars));
+        }
+    }
+    // An L (east then south) and a T, two high, at z 0.
+    for y in 1..=2 {
+        for (x, z) in [(-19, 0), (-18, 0), (-17, 0), (-17, 1), (-17, 2)] {
+            out.push((at(x, y, z), bars));
+        }
+        for (x, z) in [(-14, 0), (-13, 0), (-12, 0), (-13, 1), (-13, 2)] {
+            out.push((at(x, y, z), bars));
+        }
+    }
+    // A run north into the back wall, joined to the cobble, two high.
+    for z in -9..=-7 {
+        for y in 1..=2 {
+            out.push((at(-11, y, z), bars));
+        }
+    }
+    // A lone block, one rod.
+    out.push((at(-10, 1, 2), bars));
+    // A standing lantern on the floor and one on the run's top, beside the bars.
+    out.push((at(-15, 1, -2), id("lantern")));
+    out.push((at(-10, 1, -2), id("lantern")));
     out
 }
 
@@ -144,6 +181,39 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             [13.3, 3.4, -8.5],
         ),
         look("container_lab_chains", [13.5, 4.8, 3.5], [13.5, 3.2, -6.0]),
+        // Close views of the turned links and the lanterns on Nate's Blockbench models.
+        look(
+            "container_lab_chain_close",
+            [11.5, 3.6, -1.2],
+            [11.0, 3.2, -3.0],
+        ),
+        look(
+            "container_lab_chain_hook",
+            [16.3, 4.4, -3.6],
+            [16.5, 4.2, -6.0],
+        ),
+        // The iron bars: the straight run, close, then the L and T, the wall run and the whole yard.
+        look(
+            "container_lab_bars_run",
+            [-15.5, 2.4, -0.8],
+            [-15.5, 2.0, -4.0],
+        ),
+        look(
+            "container_lab_bars_close",
+            [-16.2, 2.2, -2.4],
+            [-16.5, 2.0, -4.0],
+        ),
+        look(
+            "container_lab_bars_corners",
+            [-15.5, 3.8, 5.0],
+            [-15.5, 1.2, 0.5],
+        ),
+        look(
+            "container_lab_bars_wall",
+            [-9.0, 2.6, -4.5],
+            [-11.0, 1.6, -8.5],
+        ),
+        look("container_lab_bars", [-14.5, 5.5, 6.5], [-14.5, 1.0, -3.0]),
         // The cooking stations from the front, then from above and the side.
         look("container_lab_stations", [0.5, 4.4, 2.8], [0.5, 1.0, 0.0]),
         look(

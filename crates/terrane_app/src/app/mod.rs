@@ -174,7 +174,7 @@ struct App {
     /// The stream centre last sent to the world thread (see `sync_stream_centre`). `i32::MAX` forces a send.
     sent_centre: [i32; 3],
     /// The preload point last sent to the world (`Cmd::Preload`).
-    sent_preload: Option<[i32; 3]>,
+    sent_preload: Option<([i32; 3], (i32, u8))>,
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -223,6 +223,8 @@ struct App {
     character: character::Character,
     /// Spray and mist at falls, splashes and bubbles (`water_fx`).
     water_fx: crate::water_fx::WaterFx,
+    /// Flicker, embers and smoke over burning props (`flame_fx`).
+    flame_fx: crate::flame_fx::FlameFx,
     /// Fireflies, falling leaves, sun motes, butterflies and birds (`ambient.rs`).
     ambient: orvale_core::ambient_life::Life,
     /// Wind, the bending of plants round bodies and the leaf rattle after a hit on a tree (`wind.rs`).
@@ -527,6 +529,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         save_news: Vec::new(),
         character: character::Character::new(),
         water_fx: crate::water_fx::WaterFx::new(),
+        flame_fx: crate::flame_fx::FlameFx::new(),
         ambient: {
             let mut l = orvale_core::ambient_life::Life::new();
             l.density = character::ambient_density_from_env();

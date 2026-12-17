@@ -12,7 +12,7 @@
 //! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
 mod detail;
 use crate::models::lantern_id;
-use crate::village_layout::{self as layout, FarmKind, Rect, FARMS, HAY, ROADS, SLOTS, SPOKES};
+use crate::village_layout::{self as layout, FarmKind, Rect, FARMS, HAY, ROADS, SLOTS};
 use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block as B,
@@ -77,7 +77,7 @@ const ROAD_HALF_NEAR: f32 = 1.2;
 const ROAD_HALF_FAR: f32 = 0.75;
 /// The highest block above the plaza ground. Nothing is drawn above it (checked by a test).
 /// The chapel's spire is the tallest: its wall (6) plus 15.
-pub const HEIGHT: i32 = 21;
+pub const HEIGHT: i32 = 26;
 
 /// One building. Its door faces the plaza whatever its turn, so `rot` is set by hand for each one:
 /// the number of quarter turns (`turn`) that point the door (local -z) at the origin.
@@ -111,15 +111,25 @@ struct House {
     stone_path: bool,
 }
 
+/// A footprint side: the size a template wants, held to the lot the layout gives it (`village_layout::SLOTS`), so a
+/// house grows as its lot does and never reaches past it.
+const fn fit(want: i32, slot: i32) -> i32 {
+    if want < slot {
+        want
+    } else {
+        slot
+    }
+}
+
 /// The nine buildings. Placement is hand-set so they read as a loose village, not a grid.
 const HOUSES: [House; 9] = [
     // Tavern: two storeys, slate-red tile gable, warm windows. Door to the east.
     House {
         cx: SLOTS[0].cx,
         cz: SLOTS[0].cz,
-        w: 9,
+        w: fit(13, SLOTS[0].w),
         steep: false,
-        d: 7,
+        d: fit(9, SLOTS[0].d),
         wall: 7,
         walls: B::Plank,
         roof: B::Tile,
@@ -136,10 +146,10 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[1].cx,
         cz: SLOTS[1].cz,
-        w: 7,
+        w: fit(9, SLOTS[1].w),
         steep: false,
-        d: 6,
-        wall: 4,
+        d: fit(8, SLOTS[1].d),
+        wall: 5,
         walls: B::Stone,
         roof: B::DarkStone,
         gable: true,
@@ -155,10 +165,10 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[2].cx,
         cz: SLOTS[2].cz,
-        w: 6,
+        w: fit(9, SLOTS[2].w),
         steep: false,
-        d: 8,
-        wall: 6,
+        d: fit(13, SLOTS[2].d),
+        wall: 8,
         walls: B::Marble,
         roof: B::DarkStone,
         gable: false,
@@ -174,9 +184,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[3].cx,
         cz: SLOTS[3].cz,
-        w: 5,
+        w: fit(7, SLOTS[3].w),
         steep: false,
-        d: 6,
+        d: fit(8, SLOTS[3].d),
         wall: 4,
         walls: B::Birch,
         roof: B::Thatch,
@@ -193,9 +203,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[4].cx,
         cz: SLOTS[4].cz,
-        w: 6,
+        w: fit(8, SLOTS[4].w),
         steep: false,
-        d: 5,
+        d: fit(7, SLOTS[4].d),
         wall: 4,
         walls: B::Plank,
         roof: B::Tile,
@@ -212,10 +222,10 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[5].cx,
         cz: SLOTS[5].cz,
-        w: 4,
+        w: fit(6, SLOTS[5].w),
         steep: false,
-        d: 5,
-        wall: 3,
+        d: fit(6, SLOTS[5].d),
+        wall: 4,
         walls: B::Birch,
         roof: B::Tile,
         gable: true,
@@ -231,9 +241,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[6].cx,
         cz: SLOTS[6].cz,
-        w: 7,
+        w: fit(10, SLOTS[6].w),
         steep: false,
-        d: 6,
+        d: fit(8, SLOTS[6].d),
         wall: 6,
         walls: B::Plank,
         roof: B::Thatch,
@@ -250,9 +260,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[7].cx,
         cz: SLOTS[7].cz,
-        w: 5,
+        w: fit(7, SLOTS[7].w),
         steep: false,
-        d: 5,
+        d: fit(7, SLOTS[7].d),
         wall: 4,
         walls: B::Plank,
         roof: B::Thatch,
@@ -269,9 +279,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[8].cx,
         cz: SLOTS[8].cz,
-        w: 5,
+        w: fit(7, SLOTS[8].w),
         steep: false,
-        d: 5,
+        d: fit(7, SLOTS[8].d),
         wall: 5,
         walls: B::Birch,
         roof: B::Tile,
@@ -288,49 +298,64 @@ const HOUSES: [House; 9] = [
 
 /// Lampposts: a post of four fences with a fence arm at the top that reaches toward the plaza, and a lantern hanging
 /// from the arm (`lamppost_fence`, `lamppost_lantern`). Some stand along the roads.
-const LANTERNS: [(i32, i32); 13] = [
+const LANTERNS: [(i32, i32); 15] = [
+    // Round the plaza.
     (-4, -10),
     (7, -9),
     (11, 4),
-    (-11, -1),
-    (-18, -2),
-    (3, 20),
-    (21, -8),
-    (13, -22),
-    (11, -15),
     (-13, -13),
-    (16, 23),
-    (-11, 15),
-    (-2, -27),
+    (13, -13),
+    (13, 13),
+    (-13, 13),
+    // Along each avenue, one either side, past the arch.
+    (29, 2),
+    (32, -2),
+    (-29, -2),
+    (-32, 2),
+    (2, 29),
+    (-2, 32),
+    (-2, -29),
+    (2, -32),
 ];
-/// Lone trees in the open ground inside the village ring: a trunk of three and a canopy, six blocks tall.
-/// Each sits clear of the fields, houses and roads, and within 40 blocks of spawn. The seven nearest the houses
-/// stand in the gaps between them, so the village reads as built among trees.
-const LONE_TREES: [(i32, i32); 15] = [
-    (-34, 0),
-    (-36, 16),
-    (-18, 33),
-    (4, 33),
-    (34, 10),
-    (-12, -34),
-    (6, -36),
-    (38, 0),
-    (-24, 4),
-    (-29, -17),
-    (17, -19),
-    (-6, 25),
-    (14, 29),
-    (-14, 30),
-    (34, 18),
-];
+/// Where the village's lone trees stand for `seed`: a jittered grid of candidate spots across the open ground, kept only
+/// where nothing is built (`tree_ok`) and thinned by how wooded the spawn biome is, so a village in a bare steppe stays
+/// bare and one in a forest stands among trees. Pure in the seed, so it never depends on load order.
+fn tree_spots(seed: u64) -> Vec<(i32, i32)> {
+    let biome = terrane_core::terrain::spawn_biome(seed);
+    let density = match biome {
+        Biome::Forest
+        | Biome::PineForest
+        | Biome::MapleSpruce
+        | Biome::OldGrowth
+        | Biome::Cherry => 0.7,
+        Biome::Meadow | Biome::Autumn | Biome::Marsh => 0.5,
+        Biome::Snow => 0.4,
+        _ => 0.15,
+    };
+    let mut out = Vec::new();
+    for i in -6..=6 {
+        for j in -6..=6 {
+            let x = i * 6 + (rand(seed ^ salt::TREE_SPECIES, i, j + 500) * 5.0) as i32 - 2;
+            let z = j * 6 + (rand(seed ^ salt::TREE_SPECIES, i + 500, j) * 5.0) as i32 - 2;
+            let r2 = x * x + z * z;
+            if (24 * 24..=37 * 37).contains(&r2)
+                && tree_ok(x, z)
+                && rand(seed ^ salt::TREE_SUBSEED, x, z) < density
+            {
+                out.push((x, z));
+            }
+        }
+    }
+    out
+}
 /// Bushes: 2 by 2 cushions of light leaves a block high, with one leaf on top of the north-west corner. Each
 /// is named by that corner. They fill the gaps by the cottages and the tavern.
-const BUSHES: [(i32, i32); 3] = [(8, 14), (-27, -2), (30, -14)];
+const BUSHES: [(i32, i32); 4] = [(6, -17), (-8, 17), (-17, -6), (16, 7)];
 /// Flower beds, inclusive rectangles at dy 1: x0, x1, z0, z1. Both sit in open grass for every seed checked
 /// (0 to 39): the old spots, (12, 13, 13, 15) and (-18, -16, 13, 14), lay across a winding road (7 Dec 2026).
-const FLOWER_BEDS: [(i32, i32, i32, i32); 2] = [(5, 7, 15, 16), (-18, -16, 1, 2)];
+const FLOWER_BEDS: [(i32, i32, i32, i32); 2] = [(-9, -7, 15, 16), (-18, -16, 1, 2)];
 /// Low fences, from one end to the other, axis-aligned.
-const FENCES: [((i32, i32), (i32, i32)); 2] = [((-9, 13), (-9, 24)), ((-9, 24), (-18, 24))];
+const FENCES: [((i32, i32), (i32, i32)); 0] = [];
 
 // ---- Where the world's trails arrive ----
 // The plan tells the village, once per seed and before any block is asked for (`SpawnContent::approaches`), at which
@@ -381,13 +406,38 @@ fn approaches(seed: u64) -> std::sync::Arc<Vec<f32>> {
 }
 
 /// Road from the ring out past the gate to where the trail takes over, along bearing `a`.
-const GATE_R: f32 = 39.0;
-const GATE_ROAD_END: f32 = 50.0;
+const GATE_R: f32 = 35.0;
+const GATE_ROAD_END: f32 = 41.0;
 
-/// The gate's two posts and their lanterns: timber posts three high either side of the road at `GATE_R` (39 blocks, past the fields).
+/// The archways: one over each avenue, `ARCH_AT` blocks from the cairn, just outside the ring road. Two marble piers
+/// either side of the marble, five high, a lintel across them, a cap over the middle and a lantern on top. They stand
+/// on the cobble trim, so the way between them is the avenue's full marble width.
+fn arch(dx: i32, dy: i32, dz: i32) -> Option<B> {
+    if !(1..=8).contains(&dy) {
+        return None;
+    }
+    let (t, s) = if dx.abs() == layout::ARCH_AT && dz.abs() <= layout::AVENUE_TRIM {
+        (dx.abs(), dz)
+    } else if dz.abs() == layout::ARCH_AT && dx.abs() <= layout::AVENUE_TRIM {
+        (dz.abs(), dx)
+    } else {
+        return None;
+    };
+    debug_assert_eq!(t, layout::ARCH_AT);
+    let pier = s.abs() == layout::AVENUE_TRIM;
+    match dy {
+        1..=5 if pier => Some(B::Marble),
+        6 => Some(B::Marble),
+        7 if s.abs() <= 1 => Some(B::Marble),
+        8 if s == 0 => Some(B::Lantern),
+        _ => None,
+    }
+}
+
+/// The gate's two posts and their lanterns: timber posts three high either side of the road at `GATE_R` (35 blocks, where the avenue ends).
 fn gate_post(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r2 = (dx * dx + dz * dz) as f32;
-    if !(1..=4).contains(&dy) || !(36.0 * 36.0..43.0 * 43.0).contains(&r2) {
+    if !(1..=4).contains(&dy) || !(32.0 * 32.0..39.0 * 39.0).contains(&r2) {
         return None;
     }
     let mut hit = None;
@@ -424,37 +474,6 @@ fn for_exits(seed: u64, mut f: impl FnMut(f32)) {
     for &a in trails.iter() {
         f(a);
     }
-}
-
-/// Waymarks beside each exit road: a three-high cairn of cobble and stone with a lantern on top, so the way out is
-/// lit and marked from the ring to the gate. Same cairn language as the plaza's.
-fn waymark(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    if !(1..=4).contains(&dy) {
-        return None;
-    }
-    let r2 = (dx * dx + dz * dz) as f32;
-    if !(23.0 * 23.0..40.0 * 40.0).contains(&r2) {
-        return None;
-    }
-    if in_front_of_a_gate(dx, dz) {
-        return None;
-    }
-    let mut hit = None;
-    for_exits(seed, |a| {
-        let (c, s) = (a.cos(), a.sin());
-        for &(r, side) in layout::WAYMARKS.iter() {
-            let (px, pz) = (r * c - side * s, r * s + side * c);
-            if (px.round() as i32, pz.round() as i32) == (dx, dz) {
-                hit = Some(match dy {
-                    1 => B::Cobble,
-                    2 => B::Stone,
-                    3 => B::Cobble,
-                    _ => B::Lantern,
-                });
-            }
-        }
-    });
-    hit
 }
 
 /// Whether (dx, dz) is one of the two cells straight out from a crop plot's gate: a villager has to walk through them.
@@ -537,7 +556,22 @@ const THEMES: [Theme; 5] = [
 /// The village's broadleaf foliage for `seed`: the base leaf and a shade, the same two blocks the world's own broadleaf
 /// trees use in the spawn biome, so a hedge, a planter or a bush matches the trees and the grass beside it.
 fn leaves(seed: u64) -> [B; 2] {
-    terrane_core::tree::Species::Oak.leaves(terrane_core::terrain::spawn_biome(seed))
+    let biome = terrane_core::terrain::spawn_biome(seed);
+    village_species(biome).leaves(biome)
+}
+
+/// The tree whose leaves the village's hedges, bushes and orchard wear: the one the land round it grows, so the village
+/// shares its biome's leaf colour (leaves and ground grass share one colour per biome). Spruce where the land is
+/// conifer, a blossom bush in the cherry hills, oak elsewhere.
+fn village_species(biome: Biome) -> terrane_core::tree::Species {
+    use terrane_core::tree::Species;
+    match biome {
+        Biome::Snow | Biome::PineForest | Biome::OldGrowth | Biome::Marsh | Biome::MapleSpruce => {
+            Species::Spruce
+        }
+        Biome::Cherry => Species::Bush,
+        _ => Species::Oak,
+    }
 }
 
 /// A leaf block of the village's foliage: the shade on `shade` of the cells, the base on the rest.
@@ -579,7 +613,7 @@ pub fn plaza_centre(plan: &terrane_core::plan::WorldPlan) -> [f32; 2] {
 
 pub fn spawn_view(at: [f32; 2], ground: f32) -> ([f32; 3], f32, f32) {
     // Standing feet at `ground + 1` (on top of the paving), a 1.62 block eye. `at` is the plaza's centre (x, z).
-    let eye = [at[0] - 19.0, ground + 2.62, at[1] + 4.0];
+    let eye = [at[0] - 19.0, ground + 2.62, at[1]];
     let target = [at[0], ground + 6.0, at[1]];
     let (dx, dy, dz) = (target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
     let yaw = dz.atan2(dx);
@@ -596,7 +630,7 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = cairn(dx, dy, dz, seed) {
         return Some(b);
     }
-    if let Some(b) = waymark(dx, dy, dz, seed) {
+    if let Some(b) = arch(dx, dy, dz) {
         return Some(b);
     }
     if let Some(b) = gate_post(dx, dy, dz, seed) {
@@ -610,7 +644,7 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = lone_tree(dx, dy, dz, seed) {
         return Some(b);
     }
-    if let Some(b) = market(dx, dy, dz) {
+    if let Some(b) = market(dx - MARKET_SHIFT, dy, dz) {
         return Some(b);
     }
     if let Some(b) = field(dx, dy, dz, seed) {
@@ -702,17 +736,6 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
         (lx + 1).min(h.w - lx).min(lz + 1).min(h.d - lz)
     };
     let rh = h.wall + 1 + if h.steep { 2 * t } else { t };
-    if h.smithy && inside && lx == h.w - 2 && lz == h.d - 2 {
-        // The hearth: a glowing forge at the floor, a chimney stack above it.
-        if dy == 1 {
-            return Some(B::Lantern);
-        }
-        return if dy <= h.wall + 6 {
-            Some(B::Stone)
-        } else {
-            None
-        };
-    }
     // The smithy's anvil at (2, 2) is a real anvil (`furnishing`).
     if !inside {
         return if dy == rh { Some(h.roof) } else { None };
@@ -807,13 +830,35 @@ fn wall(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
     if h.two && dy == 4 {
         return Some(B::Trunk);
     }
-    let window_col = front && (lx == 1 || lx == h.w - 2);
-    let side_window = !front && (lx == 0 || lx == h.w - 1) && lz == h.d / 2;
-    if (window_col || side_window) && (dy == 2 || (h.two && dy == 5)) {
+    let window_col = front && window_cols(h).contains(&lx);
+    let side_window = !front
+        && (lx == 0 || lx == h.w - 1)
+        && lz != h.d - 1
+        && (lz == h.d / 2 || (h.d >= 9 && (lz - h.d / 2).abs() == 3));
+    let back_window = lz == h.d - 1 && h.w >= 7 && !h.tower && (lx == 2 || lx == h.w - 3);
+    // A chapel's windows are tall; a two-storey house has a row on each floor.
+    let rows = if h.tower { 3..=5 } else { 2..=2 };
+    if (window_col || side_window || back_window)
+        && (rows.contains(&dy) || (h.two && dy == 5))
+    {
         // Glass, set in the timber frame. A lit house is lit by the lanterns on its walls (`house_lantern`).
         return Some(B::Glass);
     }
     Some(h.walls)
+}
+
+/// The front-wall columns with windows. Never beside the door: a window keeps at least one wall block between it and
+/// the door's column, so no pane stands against a door.
+fn window_cols(h: &House) -> Vec<i32> {
+    let door = h.w / 2;
+    let mut cols = vec![1, h.w - 2];
+    if h.w >= 9 {
+        cols.extend([door - 3, door + 3]);
+    }
+    cols.retain(|&x| x >= 1 && x <= h.w - 2 && (x - door).abs() >= 2);
+    cols.sort();
+    cols.dedup();
+    cols
 }
 
 /// The bell tower: a marble shaft, a dark belfry, then a dark spire that narrows to a lantern on its tip.
@@ -865,7 +910,7 @@ fn tree_cells(seed: u64) -> std::sync::Arc<std::collections::HashMap<(i32, i32, 
         }
         let biome = terrane_core::terrain::spawn_biome(seed);
         let mut cells = std::collections::HashMap::new();
-        for &(cx, cz) in LONE_TREES.iter() {
+        for (cx, cz) in tree_spots(seed) {
             let roll = rand(seed ^ salt::TREE_SPECIES, cx, cz);
             let species = terrane_core::tree::choose(biome, 50, roll);
             let tree = terrane_core::tree::Tree {
@@ -894,13 +939,30 @@ fn tree_cells(seed: u64) -> std::sync::Arc<std::collections::HashMap<(i32, i32, 
     })
 }
 
-/// The lone trees: one grown tree at each entry of `LONE_TREES`. Ragged like the forest's own, so a coarse level of
+/// The lone trees: one grown tree at each of `tree_spots`. Ragged like the forest's own, so a coarse level of
 /// detail keeps what it samples of them, not every cell.
-pub fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    let near = LONE_TREES.iter().any(|&(cx, cz)| {
-        (dx - cx).abs() <= terrane_core::tree::MAX_REACH
-            && (dz - cz).abs() <= terrane_core::tree::MAX_REACH
+/// A lone tree stands only where nothing is built: clear of every lot (with its yard), farm and avenue by a canopy's width, and of the
+/// lampposts, so no canopy covers a lantern.
+fn tree_ok(x: i32, z: i32) -> bool {
+    // Farm corner posts carry lanterns too, so a farm keeps a canopy's width of clear ground round its fence.
+    let off_farms = FARMS.iter().all(|f| {
+        let q = f.rect;
+        x < q.x0 - 6 || x > q.x1 + 6 || z < q.z0 - 6 || z > q.z1 + 6
     });
+    // A canopy never hangs over an avenue or the plaza's ring.
+    x.abs() >= 7
+        && z.abs() >= 7
+        && !layout::reserved(x, z, 1)
+        && off_farms
+        && LANTERNS
+            .iter()
+            .chain(CORNER_POSTS.iter())
+            .all(|&(lx, lz)| (x - lx).abs().max((z - lz).abs()) > 8)
+}
+
+pub fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+    let reach = 37 + terrane_core::tree::MAX_REACH;
+    let near = dx.abs() <= reach && dz.abs() <= reach;
     if !near || dy < 1 {
         return None;
     }
@@ -1209,13 +1271,6 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
             return Some(B::Stone);
         }
     }
-    // Hay stack: a two-block square with one block on top.
-    if (31..=32).contains(&dx) && (6..=7).contains(&dz) && dy == 1 {
-        return Some(B::Thatch);
-    }
-    if (dx, dz) == (31, 6) && dy == 2 {
-        return Some(B::Thatch);
-    }
     for &(a, b) in FENCES.iter() {
         if let Some(bl) = fence(dx, dy, dz, a, b) {
             return Some(bl);
@@ -1374,7 +1429,9 @@ fn lamp_spot(seed: u64, x: i32, z: i32) -> (i32, i32) {
 }
 
 /// The market's lantern: hung from the ridge beam (at dy 3) behind the counter.
-const MARKET_LANTERN: (i32, i32, i32) = (-1, 3, 17);
+const MARKET_LANTERN: (i32, i32, i32) = (-1 + MARKET_SHIFT, 3, 17);
+/// The market stands east of the south avenue, not across it.
+const MARKET_SHIFT: i32 = 8;
 
 /// The block-table name of a roof block that has stairs and slabs, or none where the roof has neither.
 fn roof_name(b: B) -> Option<&'static str> {
@@ -1475,9 +1532,9 @@ fn house_lantern(h: &House, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
         // Under the beam over the open front.
         return Some(lantern_id(Attach::Ceiling));
     }
-    if h.lit && !h.smithy && lz == -1 && dy == 2 && (lx == door - 1 || lx == door + 1) {
+    if h.lit && !h.smithy && lz == -1 && dy == 3 && (lx == door - 1 || lx == door + 1) {
         // Mounted on the front wall beside the door. The wall block behind it must be plain wall, not a window.
-        let window = lx == 1 || lx == h.w - 2;
+        let window = window_cols(h).contains(&lx) || detail::banner_spots(h).iter().any(|s| s.0 == lx && s.1 == -1);
         if !window {
             // The wall lies toward local +z; turned to the world it is the direction the house's back faces.
             let (wx, wz) = turn(0, 1, h.rot);
@@ -1542,7 +1599,7 @@ pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
             }
         }
     }
-    if let Some(b) = market_state(dx, dy, dz) {
+    if let Some(b) = market_state(dx - MARKET_SHIFT, dy, dz) {
         return Some(b);
     }
     if (dx, dy, dz) == (MARKET_LANTERN.0, MARKET_LANTERN.1, MARKET_LANTERN.2) {
@@ -1643,6 +1700,17 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = crate::buttons::layout::ground(dx, dz) {
         return Some(b);
     }
+    // The four avenues: a marble core with a cobble trim, from the plaza's disc to the gates.
+    if let Some((_, across)) = layout::avenue(dx, dz, layout::AVENUE_TRIM) {
+        let roll = rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz);
+        return Some(if across.abs() <= layout::AVENUE_CORE {
+            B::Marble
+        } else if roll < 0.7 {
+            B::Cobble
+        } else {
+            B::Stone
+        });
+    }
     if let Some(b) = field_ground(dx, dz) {
         return Some(b);
     }
@@ -1711,12 +1779,11 @@ fn path_edge(dx: i32, dz: i32, seed: u64) -> Option<(f32, bool)> {
             best = Some((e, stone));
         }
     };
-    // The house paths: a straight run from the disc's edge to each door, one block half-width.
+    // The house paths: a straight run from each door to the avenue it faces, one block half-width.
     for h in HOUSES.iter() {
         let (fx, fz) = h.front();
         let (fx, fz) = (fx as f32, fz as f32);
-        let len = (fx * fx + fz * fz).sqrt().max(1.0);
-        let (ax, az) = (fx / len * DISC_EDGE, fz / len * DISC_EDGE);
+        let (ax, az) = if h.rot % 2 == 1 { (0.0, fz) } else { (fx, 0.0) };
         let (d, _) = segment_distance(px, pz, ax, az, fx, fz);
         consider(d - 1.0, h.stone_path);
     }
@@ -1730,10 +1797,6 @@ fn path_edge(dx: i32, dz: i32, seed: u64) -> Option<(f32, bool)> {
         ((px * px + pz * pz).sqrt() - RING_R).abs() - RING_HALF,
         true,
     );
-    for (pts, stone) in SPOKES.iter() {
-        let (e, s) = polyline_edge(px, pz, pts, *stone);
-        consider(e, s);
-    }
     // The roads to the gates, one along each bearing a world trail arrives by.
     for_exits(seed, |a| {
         let (c, s) = (a.cos(), a.sin());
@@ -1895,8 +1958,9 @@ fn furnishing(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -> Opti
 }
 
 /// Whether a banner column at world offset (`dx`, `dz`) has both its cells clear (a tree may stand in front of it).
-fn banner_clear(h: &House, dx: i32, dz: i32, seed: u64) -> bool {
-    (h.wall - 1..=h.wall).all(|dy| block(dx, dy, dz, seed).is_none())
+fn banner_clear(h: &House, dx: i32, dz: i32, low: i32, seed: u64) -> bool {
+    let _ = h;
+    (low..=low + 1).all(|dy| block(dx, dy, dz, seed).is_none())
 }
 
 /// The painted designs of the village's banners, by lower cell, for a plaza at `centre` (x, z) on ground `ground` (the
@@ -1918,15 +1982,15 @@ pub fn banner_designs(
             side: world_dir(h, 0, 1),
         }
         .index();
-        for lx in detail::banner_columns(h) {
-            let (u, v) = turn(lx - h.w / 2, -1 - h.d / 2, h.rot);
-            if !banner_clear(h, h.cx + u, h.cz + v, seed) {
+        for (lx, lz, low) in detail::banner_spots(h) {
+            let (u, v) = turn(lx - h.w / 2, lz - h.d / 2, h.rot);
+            if !banner_clear(h, h.cx + u, h.cz + v, low, seed) {
                 continue;
             }
             out.push((
                 [
                     centre[0] + h.cx + u,
-                    ground + h.wall - 1,
+                    ground + low,
                     centre[1] + h.cz + v,
                 ],
                 crate::banner_designs::Design { glyph, ink, state },
@@ -1957,7 +2021,7 @@ fn house_state(h: &House, i: usize, dx: i32, dy: i32, dz: i32, seed: u64) -> Opt
             // Outside the walls a detail never cuts into a tree or a prop standing there.
             let outside = lx < 0 || lx >= h.w || lz < 0 || lz >= h.d;
             let clear = if crate::banners::is_banner(b) {
-                banner_clear(h, dx, dz, seed)
+                banner_clear(h, dx, dz, if lz < 0 { h.wall - 2 } else { h.wall - 2 }, seed)
             } else {
                 !outside
                     || matches!(
@@ -2012,7 +2076,8 @@ mod interior_tests {
                 let id = state_block(cell[0], cell[1], cell[2], seed).expect("banner cell");
                 let (_, b) = crate::banners::banner_of(id).expect("a banner block");
                 assert_eq!(b.index(), d.state, "seed {seed} at {cell:?}");
-                let up = state_block(cell[0], cell[1] + 1, cell[2], seed).expect("upper cell");
+                let up = state_block(cell[0], cell[1] + 1, cell[2], seed)
+                    .unwrap_or_else(|| panic!("upper cell of {cell:?} seed {seed}"));
                 assert_eq!(up, id);
             }
         }

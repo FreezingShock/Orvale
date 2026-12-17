@@ -56,6 +56,8 @@ pub(crate) struct Aimed {
     pub(crate) swings: bool,
     /// A right-click on it rests in it (a bed) instead of placing a block against it.
     pub(crate) rests: bool,
+    /// A right-click on it with an empty hand puts its flame out (a lit candle).
+    pub(crate) snuffs: bool,
     /// Its name for the script checks: a stair's own state, else the name its drop goes by.
     pub(crate) name: &'static str,
 }
@@ -89,6 +91,10 @@ pub(crate) enum UseKind {
     Door,
     /// Rests in the bed the aim meets: the world reads what that means and answers with `Msg::Rest`.
     Rest,
+    /// Strikes a flame onto the unlit candles the aim meets (a flint and steel).
+    Ignite,
+    /// Pinches out the lit candles the aim meets (an empty hand).
+    Snuff,
 }
 
 pub(crate) enum Cmd {
@@ -114,6 +120,9 @@ pub(crate) enum Cmd {
         dir: [f32; 3],
         block: BlockId,
         slot: Option<usize>,
+        /// Shift (or crouch) was held: a chain clicked with a chain sets the new one sideways off it
+        /// (`orvale_core::chains::sideways`).
+        sneak: bool,
     },
     /// Use the held tool or bucket on what the eye's ray meets. `slot` is the bag slot of the bucket, so the app can
     /// swap it once the world has done the work (survival only; `None` for tools and in creative).
@@ -181,9 +190,10 @@ pub(crate) enum Cmd {
     /// Write the blocks of a named structure (`orvale_core::structure`) to its file in the saves, edits included, and
     /// answer with `Msg::Structure`.
     SaveStructure(String, String),
-    /// Keep the ground round this block loaded and meshed as well as the camera's, or stop (`None`). The character
-    /// select looks at a hall deep under the world, and the spawn it will return to stays ready.
-    Preload(Option<[i32; 3]>),
+    /// Keep the ground round this block loaded and meshed as well as the camera's, or stop (`None`), with the view the
+    /// game streams at (chunks, detail levels). The character select looks at a hall deep under the world, and the
+    /// spawn it will return to stays ready with every ring the game would build there, so Play has no rings to build.
+    Preload(Option<[i32; 3]>, (i32, u8)),
     /// Stream only the authored zones (a staged scene stands alone), or the whole world again.
     ZonesOnly(bool),
     /// Write every changed chunk to the saves now, keep the world running, and answer on `reply` with the result.
@@ -488,7 +498,11 @@ fn worker(
     let table_lab = std::env::var_os("TERRANE_TABLE_LAB").is_some();
     // The container lab (TERRANE_CONTAINER_LAB): furnaces out and lit and a row of chests (`container_lab`).
     let container_lab = std::env::var_os("TERRANE_CONTAINER_LAB").is_some();
+    // The candle lab (TERRANE_CANDLE_LAB): every wax lit on a table, the stages, and a crowd of lit candles
+    // (`orvale_core::candles::lab_cells`).
+    let candle_lab = std::env::var_os("TERRANE_CANDLE_LAB").is_some();
     let store = if gallery
+        || candle_lab
         || lab
         || carpentry
         || door_lab
@@ -664,6 +678,11 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
+    if candle_lab {
+        for ([x, y, z], id) in orvale_core::candles::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
     // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
@@ -728,6 +747,8 @@ fn worker(
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // A second place whose full-detail ground is kept loaded (`Cmd::Preload`).
     let mut preload: Option<[i32; 3]> = None;
+    // The view the preloaded ground is streamed with (the game's own view, not the scene's small one).
+    let mut preload_view: (i32, u8) = (0, 0);
     // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
     // crossfade never switches while the old chunks it was drawn against are still the ones shown.
     let mut rings_due: Option<(Vec<lod::Bounds>, Instant)> = None;
@@ -1008,9 +1029,10 @@ fn worker(
                     view = v;
                     dirty = true;
                 }
-                Cmd::Preload(p) => {
-                    if p != preload {
+                Cmd::Preload(p, v) => {
+                    if p != preload || v != preload_view {
                         preload = p;
+                        preload_view = v;
                         dirty = true;
                     }
                 }
@@ -1111,8 +1133,10 @@ fn worker(
                     dir,
                     block,
                     slot,
+                    sneak,
                 } => {
-                    let placed = place_block(&mut world, &mut sent, eye, dir, block, reach);
+                    let placed =
+                        place_block_with(&mut world, &mut sent, eye, dir, block, reach, sneak);
                     if place_log() {
                         eprintln!("place: block {block} eye {eye:?} dir {dir:?} -> {placed:?}");
                     }
@@ -1397,6 +1421,7 @@ fn worker(
                         || orvale_core::trapdoors::is_trapdoor(id)
                         || orvale_core::cherry_bush::has_fruit(id),
                     rests: orvale_core::beds::is_bed(id),
+                    snuffs: orvale_core::candles::is_lit(id),
                     other: if orvale_core::doors::is_door(id) {
                         orvale_core::door_edits::partner_of(&mut world, cell)
                     } else if orvale_core::beds::is_bed(id) {
@@ -1482,7 +1507,7 @@ fn worker(
                 // first in the build order (they are nearer), and these stay once built.
                 let have: std::collections::HashSet<ChunkPos> = selection.iter().copied().collect();
                 selection.extend(
-                    lod::select((p[0], p[1], p[2]), lod::MIN_RADIUS, 1)
+                    lod::select((p[0], p[1], p[2]), preload_view.0, preload_view.1)
                         .into_iter()
                         .filter(|c| limit.contains_chunk(*c) && !have.contains(c)),
                 );
@@ -2049,6 +2074,12 @@ fn break_block(
         remesh(sent, hit.block);
         return Some((drop, hit.block));
     }
+    // A cell of several candles loses one and drops one, like a carpet.
+    if let Some((left, drop)) = orvale_core::candles::peel(was) {
+        world.set_block(x, y, z, left);
+        remesh(sent, hit.block);
+        return Some((drop, hit.block));
+    }
     // A snow layer thicker than one loses a layer and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::snow_layers::peel(was) {
         world.set_block(x, y, z, left);
@@ -2289,7 +2320,20 @@ fn place_block(
     block: BlockId,
     reach: f32,
 ) -> Option<[i32; 3]> {
-    let placed = place_block_in(world, sent, eye, dir, block, reach)?;
+    place_block_with(world, sent, eye, dir, block, reach, false)
+}
+
+/// `place_block`, with Shift (or crouch) held or not (`sneak`).
+fn place_block_with(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    block: BlockId,
+    reach: f32,
+    sneak: bool,
+) -> Option<[i32; 3]> {
+    let placed = place_block_in(world, sent, eye, dir, block, reach, sneak)?;
     for dy in [0, 1] {
         let c = [placed[0], placed[1] + dy, placed[2]];
         if let Some(base) = orvale_core::ground::double_plant_above(world, c) {
@@ -2307,6 +2351,7 @@ fn place_block_in(
     dir: [f32; 3],
     block: BlockId,
     reach: f32,
+    sneak: bool,
 ) -> Option<[i32; 3]> {
     let Some(hit) = edit_hit(world, eye, dir, reach) else {
         if place_log() {
@@ -2323,6 +2368,12 @@ fn place_block_in(
     // A carpet (petals, leaf litter) placed on a carpet of its kind adds a layer to that cell instead.
     if let Some(thicker) = orvale_core::carpets::thicken(hit.id, block) {
         world.set_block(hit.block[0], hit.block[1], hit.block[2], thicker);
+        remesh(sent, hit.block);
+        return Some(hit.block);
+    }
+    // A candle used on a candle of its wax adds one more, up to four, keeping the flame.
+    if let Some(more) = orvale_core::candles::thicken(hit.id, block) {
+        world.set_block(hit.block[0], hit.block[1], hit.block[2], more);
         remesh(sent, hit.block);
         return Some(hit.block);
     }
@@ -2540,8 +2591,8 @@ fn place_block_in(
         remesh(sent, cell);
         return Some(cell);
     }
-    // A fence stands in any open cell: it needs nothing under it.
-    if orvale_core::carpentry::is_fence(block) {
+    // A fence stands in any open cell: it needs nothing under it. So do iron bars, which stack on each other.
+    if orvale_core::carpentry::is_fence(block) || orvale_core::iron_bars::is_bars(block) {
         if cell[1] < LOWEST_EDIT_Y || overlaps_player(cell, eye) || !may_place(world, cell, block) {
             return None;
         }
@@ -2551,7 +2602,15 @@ fn place_block_in(
     }
     // A model block (a lantern) takes the state that fits the face clicked and what holds it there. It is a small
     // model the body walks through, so it never refuses for the player standing in its cell.
-    let placed = if model::is_model(block) {
+    let sideways = if sneak {
+        orvale_core::chains::sideways(block, hit.id, hit.normal)
+    } else {
+        None
+    };
+    let placed = if let Some(chain) = sideways {
+        // Shift + click on a chain with a chain: the new one goes off the clicked face, held by the chain clicked.
+        chain
+    } else if model::is_model(block) {
         let held: [bool; 6] = Attach::ALL.map(|a| {
             let s = a.support_cell(cell);
             orvale_core::models::supports(world.get_block(s[0], s[1], s[2]), a)
@@ -2710,6 +2769,17 @@ fn use_on(
         }
         // A rest is answered in the command loop (`Msg::Rest`): it changes no block.
         UseKind::Rest => None,
+        UseKind::Ignite | UseKind::Snuff => {
+            let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
+            let to = if kind == UseKind::Ignite {
+                orvale_core::candles::lit(hit.id)
+            } else {
+                orvale_core::candles::snuffed(hit.id)
+            }?;
+            world.set_block(hit.block[0], hit.block[1], hit.block[2], to);
+            remesh(sent, hit.block);
+            Some(hit.block)
+        }
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
@@ -3965,6 +4035,59 @@ mod edit_tests {
         world.set_block(x + 2, 249, z, Block::Stone as BlockId);
         let eye = [x as f32 + 2.5, 252.5, z as f32 + 0.5];
         assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base, reach()).is_none());
+    }
+
+    #[test]
+    fn iron_bars_stack_on_iron_bars() {
+        let (x, z) = (70, 40);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        let bars = lantern_id("iron_bars_block");
+        let eye = [x as f32 + 0.5, 254.9, z as f32 + 0.5];
+        let down = [0.0, -1.0, 0.0];
+        assert_eq!(
+            place_block(&mut world, &mut sent, eye, down, bars, reach()),
+            Some([x, 251, z])
+        );
+        assert_eq!(
+            place_block(&mut world, &mut sent, eye, down, bars, reach()),
+            Some([x, 252, z])
+        );
+        assert_eq!(
+            world.get_block(x, 252, z),
+            bars,
+            "the second bars sit on the first"
+        );
+    }
+
+    #[test]
+    fn shift_right_click_on_a_chain_side_lays_a_chain_square_off_it() {
+        let (x, z) = (90, 40);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        let chain = lantern_id("chain");
+        // An upright chain standing on the stone.
+        let eye = [x as f32 + 0.5, 252.9, z as f32 + 0.5];
+        assert!(
+            place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], chain, reach()).is_some()
+        );
+        let standing = world.get_block(x, 251, z);
+        assert_eq!(standing, lantern_id("chain_floor"));
+        // Aim at its east side from the east, low enough to pass under nothing else.
+        let eye = [x as f32 + 3.5, 251.5, z as f32 + 0.5];
+        let east = [-1.0, 0.0, 0.0];
+        // Without Shift nothing holds a chain there (no wall beside the cell).
+        assert_eq!(
+            place_block(&mut world, &mut sent, eye, east, chain, reach()),
+            None
+        );
+        let placed = place_block_with(&mut world, &mut sent, eye, east, chain, reach(), true);
+        assert_eq!(placed, Some([x + 1, 251, z]));
+        assert_eq!(
+            world.get_block(x + 1, 251, z),
+            lantern_id("chain_wall_w"),
+            "lying east-west, held from the west"
+        );
     }
 
     #[test]

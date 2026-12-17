@@ -98,6 +98,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, stage)) = crate::carpets::stage_of(id) {
         return stage == 0;
     }
+    // A candle is one unlit candle; more candles and the flame are what stacking and lighting make.
+    if let Some((_, n, lit)) = crate::candles::state_of(id) {
+        return n == 1 && !lit;
+    }
     // Snow comes as one layer; the thicker ones are what stacking and snowfall make.
     if crate::snow_layers::is_layer(id) {
         return id == crate::snow_layers::item();
@@ -171,6 +175,8 @@ pub fn block_category(name: &str) -> Category {
             Category::Decor
         }
         n if n.ends_with("_carpet") => Category::Decor,
+        // Candles of every wax are lamps.
+        n if n == "candle" || n.ends_with("_candle") => Category::Decor,
         // Plants that grow in the world are decor; so are the thin ground covers.
         "cactus" | "sugarcane" | "moss_block" | "cherry_petals" | "maple_leaf_litter" => {
             Category::Decor

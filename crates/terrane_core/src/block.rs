@@ -314,6 +314,25 @@ pub fn is_translucent(b: BlockId) -> bool {
     TRANSLUCENT_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
 }
 
+static UNDRAWN_SHAPE_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+
+/// Marks `b` as a shaped block whose boxes are for collision only: the mesher draws no faces for it, because the
+/// game draws it in the prop layer (a grate of fine-voxel bars that joins its neighbours). Mark it `mark_shaped` too.
+pub fn mark_undrawn_shape(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        UNDRAWN_SHAPE_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether `b`'s shape is for collision only (`mark_undrawn_shape`).
+#[inline]
+pub fn is_undrawn_shape(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    UNDRAWN_SHAPE_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+}
+
 /// Marks `b` as a block whose collision comes from the shape rule, not from its one box.
 pub fn mark_shaped(b: BlockId) {
     if b != AIR {

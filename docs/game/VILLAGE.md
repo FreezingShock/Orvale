@@ -136,3 +136,28 @@ door turn), `FARMS` (crop plots, orchard, pasture, pond; each with its gate, rin
   (cobble, stone, cobble, lantern) so the way out is lit. A world trail arriving within 0.3 rad takes the fixed exit's place; other trails add their own.
 - Test: `layout_slots_match_the_houses_and_stay_inside_the_landmark_radius`. Picture: `/mnt/project-files/village-overhaul/layout_top_seed7.png`.
 - Not seen in the game or on a GPU; checked with `villagesheet` and the core tests only.
+
+## Four avenues and the corner lots (17 Dec 2026)
+
+The village is laid out on a cross. A marble avenue (3 wide, cobble trim) runs out of the plaza's disc along each axis, from 13 to 40
+blocks, over the ring road, and under a marble archway 24 blocks out (piers on the trim, a lintel, a cap and a lantern; `village::arch`).
+The avenue is the main street: every house's door faces one, 3 blocks off its axis, and its door path runs straight to the marble.
+Houses stand in the four corners the avenues make, in `village_layout::SLOTS` (sizes from the houses thread, 2-block yard each side).
+
+| Corner | Lots |
+| --- | --- |
+| North-east | chapel (faces the east avenue), smithy (north avenue), miller's house (diagonal, door south) |
+| North-west | tavern (west avenue), plaster cottage (north avenue), wheat field, pond |
+| South-east | barn (east avenue), timber cottage (south avenue), wheat field |
+| South-west | farmhouse (west avenue), small cottage (south avenue), barley field |
+
+- The old orchard, pasture and south barley plot are gone (they stood on the axes); the old spokes are replaced by the avenues. Fixed exits
+  are now the four axes (gate posts at 39); world trails merge in as before.
+- The market moved east of the south avenue (`MARKET_SHIFT`). Lampposts line each avenue past the arch.
+- Props (`LONE_TREES`, bushes, beds) skip anything in `layout::reserved`, and a tree keeps 5 blocks from every lamppost, so no canopy covers a lantern.
+- The start view stands on the west avenue at (-19, 0) looking at the fountain.
+- Tests: `layout_lots_are_clear_of_each_other_the_farms_and_the_avenues`, `every_avenue_has_its_arch`.
+- Follow-up (17 Dec): the avenues end at the gates, 34 blocks out (gate posts at 35), with a short dirt stub beyond, not running on (Nate's note).
+  Hedges, bushes and the orchard wear the leaves of the tree the land round the village grows (`village_species`: spruce in snow, pine, marsh and
+  maple-spruce, a blossom bush in the cherry hills, oak elsewhere). Lone trees are now a grid of spots thinned by the biome's woodiness (`tree_spots`),
+  kept off lots, farms (6 blocks), avenues and lampposts; test `no_canopy_covers_a_lantern`.

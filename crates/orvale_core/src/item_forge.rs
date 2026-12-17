@@ -2491,6 +2491,34 @@ const SHEARS: &[&str] = &[
     "......KKK.......",
 ];
 
+/// Flint and steel (17 Dec 2026): a C-shaped iron striker and a blue-grey flint above its open side, with a spark
+/// caught between them (the spark glows).
+pub fn flint_and_steel() -> Vec<Piece> {
+    let sw = Swatch {
+        trim: [0x4A, 0x4E, 0x68],
+        trim_light: [0x8E, 0x94, 0xB0],
+        glow: Some([0xFF, 0xB4, 0x4A]),
+        ..*swatch(3)
+    };
+    extrude(FLINT_AND_STEEL, &sw)
+}
+
+const FLINT_AND_STEEL: &[&str] = &[
+    "..........AAA...",
+    ".........AAAAA..",
+    "........AAAAAA..",
+    "........AAAAA...",
+    ".........AAA....",
+    ".......G........",
+    "......G.G.......",
+    ".MMMMMMM........",
+    "MKKKKKKKM.......",
+    "MK..............",
+    "MK..............",
+    "MKKKKKKKM.......",
+    ".MMMMMMM........",
+];
+
 pub fn stick() -> Vec<Piece> {
     let sw = Swatch {
         handle: [0xA8, 0x7B, 0x4B],
