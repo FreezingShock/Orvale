@@ -12,7 +12,7 @@ Releases are batched: one release per about 25 merged changes (Nate, 13 Dec 2026
 - **Cut one early:** Actions > "Tag main" > Run workflow. It releases at once if there is at least one change since
   the last tag.
 - Bump: `[minor]` or `[major]` in any PR title since the last tag raises the bump (highest wins); otherwise patch
-  (`v0.1.4` to `v0.1.5`). Put the marker in the PR title; squash merges use it as the subject.
+  (`v0.1.4` to `v0.1.5`). After `.9` the minor rolls over: `v0.28.9` is followed by `v0.29.0`. Put the marker in the PR title; squash merges use it as the subject.
 - Tags are annotated. A commit that already has a version tag is skipped. A tag that exists on another commit fails
   the run; fix it by hand.
 - Runs queue (`concurrency: tag-main`).

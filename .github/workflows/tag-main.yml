@@ -73,6 +73,7 @@ jobs:
           IFS=. read -r major minor patch <<< "$latest"
           if grep -qF '[major]' <<< "$subjects"; then major=$((major + 1)); minor=0; patch=0
           elif grep -qF '[minor]' <<< "$subjects"; then minor=$((minor + 1)); patch=0
+          elif [ "$patch" -ge 9 ]; then minor=$((minor + 1)); patch=0   # v0.28.9 is followed by v0.29.0
           else patch=$((patch + 1)); fi
 
           tag="v${major}.${minor}.${patch}"
