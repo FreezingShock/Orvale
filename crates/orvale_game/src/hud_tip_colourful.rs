@@ -3,18 +3,17 @@
 //! a pure function of position and the UI clock, and the only shapes are one fill, a few dozen short line segments
 //! and one label glyph each.
 
-use egui::{pos2, vec2, Align2, Color32, Painter, Rect, Stroke};
+use egui::{pos2, Align2, Color32, Painter, Rect, Stroke};
 use terrane_app::hud::tip_body as body;
 use terrane_app::menu::look::chamfer_points;
-use terrane_app::menu::plate::{col, fill_bevel};
-use terrane_app::menu::tooltip::pill_width;
+use terrane_app::menu::plate::col;
+use terrane_app::menu::tooltip::{pill_width, PILL_SIZE};
 
 pub const LABEL: &str = "COLORFUL";
 /// Seconds for the rainbow to travel one full turn of the hue wheel.
 const PERIOD: f32 = 3.2;
 /// How much hue one point of width spans, in turns. Smaller is a slower, broader gradient.
 const SPREAD: f32 = 1.0 / 90.0;
-const PILL_SIZE: f32 = 11.0;
 
 /// The pill's width.
 pub fn width(p: &Painter) -> f32 {
@@ -42,18 +41,10 @@ fn rainbow(turns: f32, sat: f32, val: f32) -> [u8; 3] {
 pub fn pill(p: &Painter, r: Rect, time: f64) {
     let phase = (time as f32 / PERIOD).fract();
     let hue = |x: f32| phase * -1.0 + (x - r.left()) * SPREAD;
-    fill_bevel(p, r, 3.0, col([22, 20, 34], 1.0));
-    p.rect_filled(
-        Rect::from_min_max(r.min + vec2(2.0, 2.0), pos2(r.right() - 2.0, r.center().y)),
-        0.0,
-        Color32::from_white_alpha(18),
-    );
-    // Outer outline stays a calm lilac; the moving rainbow runs on the inner line, as on every other pill.
-    let outer = chamfer_points(r, 3.0);
-    p.add(egui::Shape::closed_line(
-        outer,
-        Stroke::new(1.0_f32, col([120, 112, 150], 1.0)),
-    ));
+    // The shared pill supplies the fill, gloss, foot and outline, so the shape is exactly the other pills'. Its label
+    // is left empty: the rainbow letters and inner line are drawn over it below.
+    terrane_app::menu::tooltip::pill(p, r, "", [44, 46, 58], [232, 234, 242], [58, 61, 76]);
+    // Same inset and cut as the shared pill's inner line.
     let inner = chamfer_points(r.shrink(2.0), 2.0);
     for i in 0..inner.len() {
         let (a, b) = (inner[i], inner[(i + 1) % inner.len()]);
