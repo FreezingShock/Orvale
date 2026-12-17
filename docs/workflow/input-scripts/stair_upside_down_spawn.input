@@ -1,0 +1,36 @@
+# Upside-down stair at the spawn of seed 9347: Nate placed one there and the chunk round it vanished (ground gone,
+# props floating). Run with the seed as the argument: terrane_app 9347, cheats = true, TERRANE_CHUNK_LOG=<file>.
+# The spawn on that seed is (-620, 55, 95); the stand point below is the plaza spot of Nate's screenshot (-606, 58, 72). A stone block goes down 3 blocks east, then a stair is put on the upper half
+# of its west face, which places it upside down (orvale_core::stairs::place_from).
+# Bugs this catches: the edit's chunk (or its neighbours) dropped or left empty after the remesh.
+wait_ms 4000
+click left 640 466
+wait_ms 25000
+click left 640 360
+wait 10
+hold
+give stone 8
+give stone_stair_south 8
+wait 5
+key tap KeyR
+wait_ms 1500
+stand -606.5 58 72.5 0 -0.5
+wait_ms 2000
+shot stair_0_before
+key tap Digit1
+wait 5
+click right
+wait_ms 3000
+shot stair_1_block
+stand -606.5 58 72.5 0 -0.335
+wait_ms 1000
+key tap Digit2
+wait 5
+log aim
+click right
+wait_ms 3000
+shot stair_2_stair
+wait_ms 10000
+shot stair_3_stair_10s
+log end
+quit
