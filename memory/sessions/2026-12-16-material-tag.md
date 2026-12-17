@@ -18,3 +18,4 @@
 - Barley Seeds showed a gray MATERIAL: no recipe uses seeds, so `is_ingredient` was false and the plain kind pill (gray) drew. Now any kind that reads MATERIAL is yellow; the extra yellow pill still only for ingredients of another kind. Preset `hud_tip_material_dust` now shows seeds.
 - 17 Dec (Nate): resources no recipe uses (seeds etc.) now read CONSUMABLE in light purple (FF 55 FF); ingredients keep yellow MATERIAL. `kind::material_kind` decides; foods stay FOOD.
 - 17 Dec (Nate): seeds and saplings (placed, used up) are CONSUMABLE even when the bag can place them; green NATURE pill (chat Green) on seeds, saplings, flowers (`kind::is_nature`). Rebase onto #1528 (COLORFUL) if it merges first: same header pill code.
+- 17 Dec (Nate): NATURE now covers every item that places a Leaf or Plant block, plus seeds, saplings and flowers (derived from block material in `kind::is_nature`). Preset `hud_tip_nature`. Earth/grass blocks, logs and stone are not NATURE.

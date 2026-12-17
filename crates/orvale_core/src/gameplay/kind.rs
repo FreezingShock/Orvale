@@ -82,7 +82,9 @@ pub fn is_plantable(stack: &Stack) -> bool {
             .any(|k| crate::ids::bare(crate::saplings::item(k)) == crate::ids::bare(key))
 }
 
-/// Whether the stack comes from the living world: a seed, a sapling or a flower. These get a green NATURE pill.
+/// Whether the stack comes from the living world, so its tooltip gets a green NATURE pill: seeds and saplings, and
+/// any item that places a leaf or plant block (leaves, ferns, bushes, flowers, mushrooms, crops, vines, and the like).
+/// Derived from the block's material, so a new plant block needs no list edit.
 pub fn is_nature(stack: &Stack) -> bool {
     if is_plantable(stack) {
         return true;
@@ -90,8 +92,17 @@ pub fn is_nature(stack: &Stack) -> bool {
     let Stack::Material { key, .. } = stack else {
         return false;
     };
-    let bare = crate::ids::bare(key);
-    crate::farming::bloom_flowers().any(|f| f == bare)
+    if crate::farming::bloom_flowers().any(|f| f == crate::ids::bare(key)) {
+        return true;
+    }
+    placed_block(stack)
+        .and_then(crate::blocks::def)
+        .is_some_and(|d| {
+            matches!(
+                d.material,
+                terrane_core::registry::Material::Leaf | terrane_core::registry::Material::Plant
+            )
+        })
 }
 
 /// The tool a break tool is, for its class of block.
@@ -175,6 +186,12 @@ mod tests {
         }
         let log = Stack::Material { key: "orvale:oak_log", count: 1 };
         assert!(!is_nature(&log));
+        let leaf = crate::gameplay::creative::items()
+            .iter()
+            .filter_map(|l| crate::gameplay::inventory::item_block(crate::ids::bare(&l.id)))
+            .filter(|&id| crate::blocks::def(id).is_some_and(|d| d.material == terrane_core::registry::Material::Leaf))
+            .count();
+        assert!(leaf > 0, "some leaf item exists to tag");
     }
 
     #[test]

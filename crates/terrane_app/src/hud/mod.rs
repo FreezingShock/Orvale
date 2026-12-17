@@ -2204,6 +2204,8 @@ pub enum Demo {
     /// An ingredient block (bag slot 6) and an ingredient resource (slot 7): the yellow MATERIAL label.
     TipMaterial,
     TipMaterialDust,
+    /// A leaf block (slot 8) and a fern (slot 9): the green NATURE pill on a block.
+    TipNature,
     /// A label tooltip carrying a gold progress bar (and a second one, filled to the brim).
     TipBar,
 }
@@ -2851,7 +2853,12 @@ pub fn verdant_demo(profile: &mut Profile) {
 
 /// Puts a log (a BLOCK that is an ingredient) in bag slot 6 and barley seeds (a MATERIAL nothing crafts with) in slot 7.
 pub fn material_demo(profile: &mut Profile) {
-    for (slot, key) in [(6, "orvale:oak_log"), (7, "orvale:barley_seeds")] {
+    for (slot, key) in [
+        (6, "orvale:oak_log"),
+        (7, "orvale:barley_seeds"),
+        (8, "leaf_meadow"),
+        (9, "fern"),
+    ] {
         profile
             .inventory
             .set_slot(slot, Some(Stack::Material { key, count: 8 }));
@@ -3063,6 +3070,7 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         Some(Demo::TipVerdant) => show_demo_tip(hud, profile, screen, 6),
         Some(Demo::TipMaterial) => show_demo_tip(hud, profile, screen, 6),
         Some(Demo::TipMaterialDust) => show_demo_tip(hud, profile, screen, 7),
+        Some(Demo::TipNature) => show_demo_tip(hud, profile, screen, 8),
         _ => {}
     }
 }
