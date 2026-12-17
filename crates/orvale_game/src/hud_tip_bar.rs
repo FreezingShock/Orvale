@@ -426,7 +426,28 @@ pub fn heading_divider(
     let gap = tw / 2.0 + 10.0;
     let reach = (right - left) / 2.0 - gap;
     let steps = 24;
+    // The fading rule as one mesh of 1-point quads on the pixel row, one per step (same steps, same colours): a
+    // feathered line segment per step cost ~3x the tessellation (perf audit, 17 Dec). `TERRANE_DIVIDER_MESH=0` puts the
+    // segments back for a before-and-after check.
+    if divider_mesh() {
+        let mut m = egui::Mesh::default();
+        for side in [-1.0_f32, 1.0] {
+            for i in 0..steps {
+                let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
+                let (a, b) = (
+                    mid + side * (gap + reach * t0),
+                    mid + side * (gap + reach * t1),
+                );
+                let r = egui::Rect::from_min_max(pos2(a.min(b), y - 0.5), pos2(a.max(b), y + 0.5));
+                m.add_colored_rect(r, colour(rule).gamma_multiply(alpha * (1.0 - t0).powf(1.3)));
+            }
+        }
+        p.add(Shape::mesh(m));
+    }
     for side in [-1.0_f32, 1.0] {
+        if divider_mesh() {
+            break;
+        }
         for i in 0..steps {
             let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
             p.line_segment(
@@ -454,4 +475,10 @@ pub fn heading_divider(
         galley,
         Color32::WHITE,
     );
+}
+
+/// Whether `heading_divider` draws its rule as one mesh (default on; `TERRANE_DIVIDER_MESH=0` turns it off). Read once.
+fn divider_mesh() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_DIVIDER_MESH").as_deref() != Ok("0"))
 }
