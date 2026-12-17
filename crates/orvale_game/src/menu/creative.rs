@@ -419,9 +419,8 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, cas: &Cascade, l
     if off_f < max_off as f32 - 0.05 {
         notch(left + (MID_SLOTS as f32 + 1.0) * pitch - TAB_GAP * 0.5 - 1.0, 1.0);
     }
-    // The gold bar under the selected tab eases to each new tab, riding the slide; it hides while that tab is out.
-    let target = rects[sel].center().x;
-    let x = ctx.animate_value_with_time(Id::unique("creative_tab_bar"), target, motion::BASE);
+    // The gold bar sits under the selected tab and does not glide: it is fixed to the tab (Nate, 17 Dec).
+    let x = rects[sel].center().x;
     let (mut q, rise) = beat_painter(p, cas, sel.min(SLOTS - 1));
     q.multiply_opacity(fade_of(sel));
     let bar = Rect::from_center_size(pos2(x, o.y + PAD + TAB + 5.0) + rise, vec2(TAB - 12.0, 3.0));
