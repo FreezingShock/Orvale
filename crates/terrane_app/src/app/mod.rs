@@ -748,12 +748,14 @@ impl App {
             );
         }
         let _ = self.to_world.send(Cmd::Quit);
+        crate::watchdog::note(1);
         if let Some(t) = self.world_thread.take() {
             let _ = t.join();
         }
         for t in self.retired.drain(..) {
             let _ = t.join();
         }
+        crate::watchdog::note(0);
         true
     }
 
@@ -767,9 +769,11 @@ impl App {
         if self.to_world.send(Cmd::Save(tx)).is_err() {
             return Err("the world thread has stopped".to_string());
         }
+        crate::watchdog::note(2);
         let result = rx
             .recv_timeout(Duration::from_secs(10))
             .unwrap_or_else(|_| Err("the save did not finish in 10 seconds".to_string()));
+        crate::watchdog::note(0);
         if result.is_ok() {
             self.world_saved_again();
         }
@@ -1293,6 +1297,7 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        let _watch = crate::watchdog::event();
         // egui sees every event first. While the pause menu is open it takes the pointer and keys. The press that
         // opens the Pack by its key is kept from egui, so its letter is not typed into the creative search (10 Dec).
         let hide_from_egui = match &event {

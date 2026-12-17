@@ -11,6 +11,10 @@ fn main() {
     let _heap_profile = dhat::Profiler::new_heap();
     orvale_core::taskbar::set_app_id();
     orvale_core::start_error::install_panic_hook();
+    // Hang watchdog: a main thread stuck for 5 s leaves a line in hang_log.txt (Windows kills it silently).
+    if let Some(dir) = orvale_core::settings::config_dir() {
+        terrane_app::watchdog::start(dir.join("hang_log.txt"));
+    }
     terrane_app::app::start_from_args(Box::new(orvale_game::menu::Builtin::new()));
     // A normal quit reaches here. Only a crash that ended the game leaves its reason on disk.
     orvale_core::start_error::clear();

@@ -121,6 +121,7 @@ impl App {
 
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
+        crate::watchdog::frame_start();
         let mut lap = crate::frame_stats::Lap::start();
         crate::startup::mark("frame_start");
         self.poll_switch();

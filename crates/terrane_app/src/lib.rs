@@ -65,6 +65,7 @@ pub mod test_fault;
 pub mod thread_priority;
 pub mod toast;
 pub mod water;
+pub mod watchdog;
 pub mod water_fx;
 pub mod wind;
 pub mod worker;
