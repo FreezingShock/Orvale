@@ -1103,6 +1103,75 @@ impl Pool {
         (m, ruled)
     }
 
+    /// A diagnostic for coarse ground that stays drawn next to the camera (`TERRANE_POOL_DUMP=1`, see `app/frame.rs`):
+    /// every coarse chunk within `reach` blocks of `eye` whose coverage mask leaves an octant undrawn by the finer
+    /// level, with what each such octant's finer chunk is in the pool: absent, empty, hidden, or drawn. A coarse chunk
+    /// that stays on screen over finer ground shows up here with the reason. Up to `max` chunks.
+    pub fn dump_uncovered(&self, eye: [f32; 3], reach: f32, max: usize) -> String {
+        let mut lines = Vec::new();
+        let mut total = 0;
+        let state = |c: ChunkPos| -> &'static str {
+            if self.empty.contains(&c) {
+                "empty"
+            } else if let Some(e) = self.chunks.get(&c) {
+                if e.hidden {
+                    "HIDDEN"
+                } else {
+                    "drawn"
+                }
+            } else if c.lod > 0 && (0..8).all(|o| self.drawn(child(c, o))) {
+                "drawn-by-children"
+            } else if self.outside_finer(c) {
+                "outside-ring"
+            } else {
+                "ABSENT"
+            }
+        };
+        for e in self.chunks.values().filter(|e| e.pos.lod > 0) {
+            let size = (CS as i32 * e.pos.cell()) as f32;
+            let mid = [
+                (e.pos.x as f32 + 0.5) * size,
+                (e.pos.y as f32 + 0.5) * size,
+                (e.pos.z as f32 + 0.5) * size,
+            ];
+            if (mid[0] - eye[0]).hypot(mid[2] - eye[2]) > reach || (mid[1] - eye[1]).abs() > reach {
+                continue;
+            }
+            let (m, _) = self.cover_mask_ruled(e.pos);
+            if m & 0xFF == 0xFF {
+                continue;
+            }
+            total += 1;
+            if lines.len() < max {
+                let kids: Vec<String> = (0..8u32)
+                    .filter(|o| m & (1 << o) == 0)
+                    .map(|o| {
+                        let c = child(e.pos, o);
+                        format!("o{o}:{}[{},{},{}]={}", c.lod, c.x, c.y, c.z, state(c))
+                    })
+                    .collect();
+                lines.push(format!(
+                    "  L{}[{},{},{}] mask {:03x} hidden {} {}",
+                    e.pos.lod,
+                    e.pos.x,
+                    e.pos.y,
+                    e.pos.z,
+                    m,
+                    e.hidden,
+                    kids.join(" ")
+                ));
+            }
+        }
+        format!(
+            "pool dump: {total} coarse chunks within {reach:.0} blocks of {:.0},{:.0},{:.0} leave an octant to the finer level undrawn; rings {}\n{}",
+            eye[0],
+            eye[1],
+            eye[2],
+            self.rings.len(),
+            lines.join("\n")
+        )
+    }
+
     /// Whether the chunk `c` lies outside the ring of its own level (no rings yet: false).
     fn outside_finer(&self, c: ChunkPos) -> bool {
         let Some(b) = self.rings.get(c.lod as usize) else {

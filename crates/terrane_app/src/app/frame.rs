@@ -1067,6 +1067,14 @@ impl App {
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
         gpu.pool.instant = self.capture.is_some();
         gpu.advance_pool(dt, self.spawn_settle);
+        // `TERRANE_POOL_DUMP=1`: every 5 s, the coarse chunks near the eye that still draw ground a finer level should
+        // (to the chunk log), for tracing coarse slabs that stay after a world is opened.
+        let dump_clock = self.started.elapsed().as_secs_f32();
+        if pool_dump_on() && dump_clock - self.pool_dump_at >= 5.0 {
+            self.pool_dump_at = dump_clock;
+            let e = self.player.pos;
+            crate::pool::log_mark(&gpu.pool.dump_uncovered([e.x, e.y, e.z], 160.0, 14));
+        }
         // With TERRANE_GPU_TIME=f3, GPU pass timing runs while F3 shows the compact or full preset (see `gpu_time.rs`).
         if let Some(t) = gpu.timer.as_mut() {
             t.arm(self.fps.expanded());
@@ -4783,4 +4791,9 @@ pub(super) fn barrel_take(c: &mut orvale_core::containers::Container, key: &str,
 /// `TERRANE_PRELOAD=0` turns off the scene's spawn preload, for A/B runs.
 fn preload_on() -> bool {
     std::env::var("TERRANE_PRELOAD").as_deref() != Ok("0")
+}
+
+/// `TERRANE_POOL_DUMP=1` turns on the periodic coarse-chunk dump (see `dump_uncovered`).
+fn pool_dump_on() -> bool {
+    std::env::var_os("TERRANE_POOL_DUMP").is_some()
 }
