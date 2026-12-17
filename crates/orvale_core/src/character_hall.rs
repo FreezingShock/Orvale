@@ -843,6 +843,30 @@ mod tests {
     }
 
     #[test]
+    fn the_hall_hangs_chains_not_bars_and_has_its_east_wall() {
+        let text = BUILT_IN;
+        assert!(
+            !text.contains("iron_bars_block"),
+            "bars left in the hall file"
+        );
+        assert!(
+            text.lines().any(|l| l == "p 26 chain"),
+            "no chains in the hall file"
+        );
+        // The east wall of the founding chamber stands from the floor up (it once had a hole at z 92..100).
+        let l = structure::decode(text, MIN, DIMS, ORIGIN).expect("decodes");
+        let solid = |y: i32, z: i32, x: i32| {
+            // The file counts from its own origin (-128, -448, -96), which is where this hall stands.
+            l.zone.get(-128 + x, -448 + y, -96 + z) != 0
+        };
+        for z in 93..=99 {
+            for y in 40..=46 {
+                assert!(solid(y, z, 179), "east wall hole at y {y} z {z}");
+            }
+        }
+    }
+
+    #[test]
     fn an_old_txt_export_is_still_found_and_orv_wins() {
         let dir = std::env::temp_dir().join(format!("hall_legacy_{}", std::process::id()));
         std::fs::create_dir_all(dir.join("exports")).unwrap();
