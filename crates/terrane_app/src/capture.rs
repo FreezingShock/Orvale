@@ -1095,6 +1095,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_verdant"
             | "hud_tip_material"
             | "hud_tip_material_dust"
+            | "hud_tip_nature"
             | "hud_tip_colourful"
             | "hud_tip_colourful_carpet"
             | "hud_tip_enchant"
@@ -1205,7 +1206,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // `dwarf_armour_<set>_<front|side|back>` and `dwarf_armour_pieces_<view>`: armour sets, four dwarves each.
             // `dwarf_gear_<front|side|back|swing>`: worn equipment, tiers 1 to 3 and tier 3 over armour.
-            n if n.starts_with("dwarf_armour_") || n.starts_with("dwarf_gear_") => (
+            n if n.starts_with("dwarf_armour_")
+                || n.starts_with("dwarf_gear_")
+                || n.starts_with("dwarf_race_") => (
                 Vec3::new(6.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,

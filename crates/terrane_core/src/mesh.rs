@@ -141,7 +141,7 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFa
             for x in 0..CS {
                 let (px, py, pz) = (x as i32 + 1, y as i32 + 1, z as i32 + 1);
                 let b = p[pidx(px as usize, py as usize, pz as usize)];
-                if b == 0 || !crate::block::is_prop_block(b) {
+                if b == 0 || !crate::block::is_prop_block(b) || crate::block::is_undrawn_shape(b) {
                     continue;
                 }
                 let mut near = |dx: i32, dy: i32, dz: i32| {
