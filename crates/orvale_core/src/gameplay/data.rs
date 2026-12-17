@@ -46,6 +46,12 @@ pub const MATERIALS: &[MaterialDef] = &[
         name: "Shears",
         family: Family::Iron,
     },
+    // Flint and steel (17 Dec 2026): strikes a spark to light a candle (`candles`).
+    MaterialDef {
+        key: "orvale:flint_and_steel",
+        name: "Flint and Steel",
+        family: Family::Iron,
+    },
     // Knives (15 Dec 2026): kitchen tools for the cooking stations (`cooking.rs`). They have no use yet.
     MaterialDef {
         key: "orvale:iron_knife",
@@ -4097,6 +4103,16 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 2)],
+    },
+    // Flint and steel: a flint struck on an iron bar. Right-click an unlit candle with it to light it.
+    Recipe {
+        key: "orvale:flint_and_steel",
+        name: "Flint and Steel",
+        makes: Makes::Items {
+            key: "orvale:flint_and_steel",
+            count: 1,
+        },
+        ingredients: &[("orvale:flint", 1), ("orvale:iron_bars", 1)],
     },
     // Knives: a metal blade on a stick handle. One recipe per metal, from `cooking::KNIVES`.
     Recipe {

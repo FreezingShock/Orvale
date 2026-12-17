@@ -56,6 +56,8 @@ pub(crate) struct Aimed {
     pub(crate) swings: bool,
     /// A right-click on it rests in it (a bed) instead of placing a block against it.
     pub(crate) rests: bool,
+    /// A right-click on it with an empty hand puts its flame out (a lit candle).
+    pub(crate) snuffs: bool,
     /// Its name for the script checks: a stair's own state, else the name its drop goes by.
     pub(crate) name: &'static str,
 }
@@ -89,6 +91,10 @@ pub(crate) enum UseKind {
     Door,
     /// Rests in the bed the aim meets: the world reads what that means and answers with `Msg::Rest`.
     Rest,
+    /// Strikes a flame onto the unlit candles the aim meets (a flint and steel).
+    Ignite,
+    /// Pinches out the lit candles the aim meets (an empty hand).
+    Snuff,
 }
 
 pub(crate) enum Cmd {
@@ -488,7 +494,11 @@ fn worker(
     let table_lab = std::env::var_os("TERRANE_TABLE_LAB").is_some();
     // The container lab (TERRANE_CONTAINER_LAB): furnaces out and lit and a row of chests (`container_lab`).
     let container_lab = std::env::var_os("TERRANE_CONTAINER_LAB").is_some();
+    // The candle lab (TERRANE_CANDLE_LAB): every wax lit on a table, the stages, and a crowd of lit candles
+    // (`orvale_core::candles::lab_cells`).
+    let candle_lab = std::env::var_os("TERRANE_CANDLE_LAB").is_some();
     let store = if gallery
+        || candle_lab
         || lab
         || carpentry
         || door_lab
@@ -655,6 +665,11 @@ fn worker(
     }
     if container_lab {
         for ([x, y, z], id) in orvale_core::container_lab::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if candle_lab {
+        for ([x, y, z], id) in orvale_core::candles::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -1387,6 +1402,7 @@ fn worker(
                         || orvale_core::trapdoors::is_trapdoor(id)
                         || orvale_core::cherry_bush::has_fruit(id),
                     rests: orvale_core::beds::is_bed(id),
+                    snuffs: orvale_core::candles::is_lit(id),
                     other: if orvale_core::doors::is_door(id) {
                         orvale_core::door_edits::partner_of(&mut world, cell)
                     } else if orvale_core::beds::is_bed(id) {
@@ -2036,6 +2052,12 @@ fn break_block(
         remesh(sent, hit.block);
         return Some((drop, hit.block));
     }
+    // A cell of several candles loses one and drops one, like a carpet.
+    if let Some((left, drop)) = orvale_core::candles::peel(was) {
+        world.set_block(x, y, z, left);
+        remesh(sent, hit.block);
+        return Some((drop, hit.block));
+    }
     // A snow layer thicker than one loses a layer and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::snow_layers::peel(was) {
         world.set_block(x, y, z, left);
@@ -2310,6 +2332,12 @@ fn place_block_in(
     // A carpet (petals, leaf litter) placed on a carpet of its kind adds a layer to that cell instead.
     if let Some(thicker) = orvale_core::carpets::thicken(hit.id, block) {
         world.set_block(hit.block[0], hit.block[1], hit.block[2], thicker);
+        remesh(sent, hit.block);
+        return Some(hit.block);
+    }
+    // A candle used on a candle of its wax adds one more, up to four, keeping the flame.
+    if let Some(more) = orvale_core::candles::thicken(hit.id, block) {
+        world.set_block(hit.block[0], hit.block[1], hit.block[2], more);
         remesh(sent, hit.block);
         return Some(hit.block);
     }
@@ -2697,6 +2725,17 @@ fn use_on(
         }
         // A rest is answered in the command loop (`Msg::Rest`): it changes no block.
         UseKind::Rest => None,
+        UseKind::Ignite | UseKind::Snuff => {
+            let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
+            let to = if kind == UseKind::Ignite {
+                orvale_core::candles::lit(hit.id)
+            } else {
+                orvale_core::candles::snuffed(hit.id)
+            }?;
+            world.set_block(hit.block[0], hit.block[1], hit.block[2], to);
+            remesh(sent, hit.block);
+            Some(hit.block)
+        }
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3]);
             let cell = match hit {
@@ -2719,7 +2758,11 @@ fn use_on(
                 }
                 // A trapdoor turns about its hinge (the picture is queued, as for a gate).
                 Some(h) if orvale_core::trapdoors::is_trapdoor(h.id) => {
-                    return orvale_core::trapdoors::toggle(world, &mut |c| remesh(sent, c), h.block);
+                    return orvale_core::trapdoors::toggle(
+                        world,
+                        &mut |c| remesh(sent, c),
+                        h.block,
+                    );
                 }
                 Some(h) if orvale_core::doors::is_door(h.id) => h.block,
                 // The gap between an open double door's leaves is a hit area of its own.

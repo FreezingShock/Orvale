@@ -21,6 +21,7 @@ pub mod door;
 pub mod edit;
 pub mod entity;
 pub mod fine;
+pub mod flames;
 pub mod fluid;
 pub mod foliage;
 pub mod gateway;
