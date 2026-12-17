@@ -4,7 +4,8 @@
 # TERRANE_STREAM_LOG=1 to read the stream after the jump. Coordinates are window pixels at 1280x720: title Play and the
 # world list's New and Create from worlds_create_flow.input; the select's New (734, 656), the name field (640, 576) and
 # Create (734, 656) and, with one character, Play (640, 656) from characters.rs `buttons` (Enter does not reach the name field). Read shots 01 and 02 before trusting the rest. The last part needs cheats = true (/gamemode, /tp) and looks from high above
-# the spawn, so coarse LOD rings that never refine show as flat, low-detail ground below.
+# the spawn (F6 is a new random seed, not a rebuild), then a far teleport and back to the same spot, so shots 09 and 12
+# compare the same ground before and after a fast jump. Coarse LOD rings that never refine show as flat, low-detail ground below.
 wait_ms 3000
 click left 640 470
 wait_ms 1200
@@ -42,10 +43,13 @@ wait_ms 4000
 shot 08_high_5s
 wait_settled 30000
 shot 09_high_settled
-key tap F6
-wait_ms 4000
-shot 10_f6_4s
-wait_settled 30000
-shot 11_f6_settled
+say /tp 3000 130 3000
+wait_settled 60000
+shot 10_far_settled
+say /tp -19 130 4
+wait_ms 1000
+shot 11_back_1s
+wait_settled 60000
+shot 12_back_settled
 log end
 quit
