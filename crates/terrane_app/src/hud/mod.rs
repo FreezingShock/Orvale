@@ -2210,6 +2210,8 @@ pub enum Demo {
     TipMaterialDust,
     /// A leaf block (slot 10) and a fern (slot 11): the green NATURE pill on a block.
     TipNature,
+    /// An iron knife (slot 12): a TOOL, one to a slot.
+    TipKnife,
     /// A label tooltip carrying a gold progress bar (and a second one, filled to the brim).
     TipBar,
 }
@@ -2864,6 +2866,7 @@ pub fn material_demo(profile: &mut Profile) {
         (9, "orvale:pink_carpet"),
         (10, "leaf_meadow"),
         (11, "fern"),
+        (12, "orvale:iron_knife"),
     ] {
         profile
             .inventory
@@ -3079,6 +3082,7 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         Some(Demo::TipMaterial) => show_demo_tip(hud, profile, screen, 6),
         Some(Demo::TipMaterialDust) => show_demo_tip(hud, profile, screen, 7),
         Some(Demo::TipNature) => show_demo_tip(hud, profile, screen, 10),
+        Some(Demo::TipKnife) => show_demo_tip(hud, profile, screen, 12),
         _ => {}
     }
 }

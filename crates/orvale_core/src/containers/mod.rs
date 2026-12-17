@@ -18,7 +18,7 @@
 pub mod furnace;
 pub mod store;
 
-use crate::gameplay::inventory::{Inventory, Stack, STACK_LIMIT};
+use crate::gameplay::inventory::{stack_limit, Inventory, Stack};
 use std::collections::BTreeMap;
 
 /// A block's position in the world, in whole blocks.
@@ -314,12 +314,12 @@ impl Container {
                 }
                 match &mut self.slots[index] {
                     Some(Stack::Material { key: k, count: c }) if pass == 0 && *k == key => {
-                        let add = (STACK_LIMIT - *c).min(left);
+                        let add = stack_limit(key).saturating_sub(*c).min(left);
                         *c += add;
                         left -= add;
                     }
                     None if pass == 1 => {
-                        let add = left.min(STACK_LIMIT);
+                        let add = left.min(stack_limit(key));
                         self.slots[index] = Some(Stack::Material { key, count: add });
                         left -= add;
                     }

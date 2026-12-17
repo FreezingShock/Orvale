@@ -862,7 +862,7 @@ impl Reader {
                             Some(def) => self.drops.push(GroundDrop {
                                 stack: Stack::Material {
                                     key: def.key,
-                                    count: count.min(STACK_LIMIT),
+                                    count: count.min(crate::gameplay::inventory::stack_limit(def.key)),
                                 },
                                 at,
                             }),
@@ -919,7 +919,7 @@ impl Reader {
             Some(name) => {
                 let stack = Stack::Material {
                     key: name,
-                    count: count.min(STACK_LIMIT),
+                    count: count.min(crate::gameplay::inventory::stack_limit(name)),
                 };
                 self.profile.inventory.set_slot(slot, Some(stack));
             }
