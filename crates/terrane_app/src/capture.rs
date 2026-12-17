@@ -83,7 +83,10 @@ pub fn view_for(view: (i32, u8)) -> (i32, u8) {
     if ui_only() {
         return (1, 1);
     }
-    match std::env::var("TERRANE_CAPTURE_VIEW").ok().and_then(|v| v.parse::<i32>().ok()) {
+    match std::env::var("TERRANE_CAPTURE_VIEW")
+        .ok()
+        .and_then(|v| v.parse::<i32>().ok())
+    {
         Some(n) if n >= 1 => (n.min(view.0), 1),
         _ => view,
     }
@@ -91,7 +94,10 @@ pub fn view_for(view: (i32, u8)) -> (i32, u8) {
 
 fn crop_from_env() -> Option<(u32, u32, u32, u32)> {
     let raw = std::env::var("TERRANE_CAPTURE_CROP").ok()?;
-    let v: Vec<u32> = raw.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+    let v: Vec<u32> = raw
+        .split(',')
+        .filter_map(|n| n.trim().parse().ok())
+        .collect();
     match v[..] {
         [x, y, w, h] if w > 0 && h > 0 => Some((x, y, w, h)),
         _ => {
@@ -554,6 +560,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         if base == "cake_lab" {
             let rest = &name[base.len()..];
             for (view, eye, yaw, pitch) in orvale_core::cake::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The pressure plate lab (TERRANE_PLATE_LAB=1): the woods, stones, metals, and a doorway with plates beside it.
+        if base == "plate_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::plates::lab_views() {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),

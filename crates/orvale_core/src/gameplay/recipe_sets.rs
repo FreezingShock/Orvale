@@ -207,6 +207,30 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(plank, 5), ("orvale:stick", 1)]),
         });
     }
+    // Three planks and a stick, two blocks of stone or two ingots make a pressure plate (`plates.rs`).
+    for (i, &(src, plate, _)) in crate::plates::PLATES.iter().enumerate() {
+        let ingredient = match i {
+            crate::plates::GOLD => "orvale:gold_ingot",
+            crate::plates::IRON => "orvale:iron_ingot",
+            _ => src,
+        };
+        push(Recipe {
+            key: plate,
+            name: keep(title(plate)),
+            makes: Makes::Items {
+                key: plate,
+                count: 1,
+            },
+            // Two or three planks alone are sticks or slabs, so a wooden plate is three planks and a stick for its spring, a stone one two blocks and a stick.
+            ingredients: keep_costs(if i < crate::plates::WOODS {
+                vec![(ingredient, 3), ("orvale:stick", 1)]
+            } else if i < crate::plates::GOLD {
+                vec![(ingredient, 2), ("orvale:stick", 1)]
+            } else {
+                vec![(ingredient, 2)]
+            }),
+        });
+    }
     // Four tufts of wool make a white wool block; white wool and a dye make each colour; three wool of a colour and
     // three planks make its bed.
     push(Recipe {
@@ -427,6 +451,9 @@ mod tests {
         }
         for (_, names) in FENCE_GATES.iter() {
             assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        for (_, plate, _) in crate::plates::PLATES.iter() {
+            assert!(made(plate), "no recipe for {plate}");
         }
         for (_, names) in SIGNS.iter() {
             assert!(made(names[0]), "no recipe for {}", names[0]);

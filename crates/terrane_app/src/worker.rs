@@ -138,6 +138,9 @@ pub(crate) enum Cmd {
         cell: [i32; 3],
         chance: f32,
     },
+    /// Who stands where, about ten times a second: the cell each body's feet are in and what it is. Pressure plates
+    /// press under them and let go when they are gone (`orvale_core::plates::Tracker`).
+    Steppers(Vec<([i32; 3], orvale_core::plates::Who)>),
     /// A figure walking through swings the door in `cell` (with its other half and double-door partner), as a use
     /// would: the swing, its sound and the held mesh are the same.
     SwingDoor([i32; 3]),
@@ -503,6 +506,8 @@ fn worker(
     // The candle lab (TERRANE_CANDLE_LAB): every wax lit on a table, the stages, and a crowd of lit candles
     // (`orvale_core::candles::lab_cells`).
     let candle_lab = std::env::var_os("TERRANE_CANDLE_LAB").is_some();
+    // The pressure plate lab (TERRANE_PLATE_LAB): every plate, and a doorway to walk through (`orvale_core::plates::lab_cells`).
+    let plate_lab = std::env::var_os("TERRANE_PLATE_LAB").is_some();
     // The cake lab (TERRANE_CAKE_LAB): the carrot cake whole and with each slice eaten (`orvale_core::cake::lab_cells`).
     let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
     let store = if gallery
@@ -693,6 +698,11 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
+    if plate_lab {
+        for ([x, y, z], id) in orvale_core::plates::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
     // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
@@ -753,6 +763,9 @@ fn worker(
     // Tilled cells that are waiting to turn wet or dry, each at the time it does (see `schedule_wetness`).
     let mut wet_jobs: WetJobs = HashMap::new();
     let mut trampled: u64 = 0;
+    // The pressure plates that are pressed now, and when the world began counting their hold (seconds).
+    let mut plates = orvale_core::plates::Tracker::default();
+    let plates_start = Instant::now();
     let mut falls: u32 = 0;
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // A second place whose full-detail ground is kept loaded (`Cmd::Preload`).
@@ -1313,6 +1326,35 @@ fn worker(
                     if turned.is_some() {
                         dirty = true;
                         aim_moved = true;
+                        let swings = orvale_core::door_edits::take_swings(&mut world);
+                        let at = Instant::now()
+                            + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
+                        for c in orvale_core::door_edits::take_held() {
+                            held.retain(|(_, h)| *h != c);
+                            held.push((at, c));
+                        }
+                        if !swings.is_empty() {
+                            let _ = tx.send(Msg::Swung(swings));
+                        }
+                    }
+                }
+                Cmd::Steppers(who) => {
+                    // Nothing stands anywhere and nothing is pressed: nothing to read.
+                    if who.is_empty() && plates.is_empty() {
+                        continue;
+                    }
+                    let changed = plates.step(
+                        plates_start.elapsed().as_secs_f32(),
+                        &who,
+                        &mut orvale_core::plates::Live {
+                            world: &mut world,
+                            remesh: &mut |c| remesh(&mut sent, c),
+                        },
+                    );
+                    if changed {
+                        dirty = true;
+                        aim_moved = true;
+                        // The doors a plate swung turn like a used one: their pictures, and the cells held back.
                         let swings = orvale_core::door_edits::take_swings(&mut world);
                         let at = Instant::now()
                             + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);

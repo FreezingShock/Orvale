@@ -1197,7 +1197,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + crate::candles::CANDLES.len() * 8 // the candles: 17 waxes, one to four, unlit and lit
     + ROOT_CROP_DEFS.len() // the carrot and potato stages
     + crate::cake::NAMES.len() // the carrot cake's and the cherry pie's four states each
-    + WILD_DEFS.len(); // dry grass and the red shrub, last of all
+    + WILD_DEFS.len() // dry grass and the red shrub
+    + crate::plates::COUNT; // the pressure plates, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1634,7 +1635,32 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         wd += 1;
     }
+    let mut pl = 0;
+    while pl < crate::plates::COUNT {
+        out[at] = plate_def(pl);
+        at += 1;
+        pl += 1;
+    }
     out
+}
+
+/// The pressure plates (17 Dec 2026), last of all: an up and a pressed state for each of nine woods, the stones of the
+/// walls, gold and iron (`plates.rs`). Fine-voxel floor models that are not solid; the up state is the item.
+const fn plate_def(i: usize) -> BlockDef {
+    let (_, up, down) = crate::plates::PLATES[i / 2];
+    let plate = i / 2;
+    let (color, material) = if plate >= crate::plates::GOLD {
+        ([226, 198, 96], Material::Metal)
+    } else if plate < crate::plates::WOODS {
+        ([176, 138, 84], Material::Wood)
+    } else {
+        ([150, 150, 160], Material::Stone)
+    };
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(if i % 2 == 0 { up } else { down }, color, 0.5, material)
+    }
 }
 
 /// The carrot cake's and the cherry pie's four states each (17 Dec 2026), after the root crops: fine-voxel models that are not solid (`cake.rs`). The
@@ -2500,7 +2526,8 @@ mod tests {
             + crate::candles::CANDLES.len() * 8
             + ROOT_CROP_DEFS.len()
             + crate::cake::NAMES.len()
-            + WILD_DEFS.len();
+            + WILD_DEFS.len()
+            + crate::plates::COUNT;
         let end = DEFS.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
@@ -2541,10 +2568,12 @@ mod tests {
             DEFS[DEFS.len() - NEW_TAIL - 1].name,
             HARVEST_DEFS[h - 1].name
         );
-        // Dry grass and the red shrub are last of all (17 Dec, `WILD_DEFS`); the rest is counted from before them.
-        assert_eq!(DEFS[DEFS.len() - 1].name, "red_shrub");
-        assert_eq!(DEFS[DEFS.len() - 2].name, "dry_grass");
-        let before_wild = DEFS.len() - WILD_DEFS.len();
+        // The pressure plates are last of all (17 Dec, `plates.rs`), the dry grass and the red shrub just before them.
+        assert_eq!(DEFS[DEFS.len() - 1].name, "iron_pressure_plate_down");
+        let before_plates = DEFS.len() - crate::plates::COUNT;
+        assert_eq!(DEFS[before_plates - 1].name, "red_shrub");
+        assert_eq!(DEFS[before_plates - 2].name, "dry_grass");
+        let before_wild = before_plates - WILD_DEFS.len();
         // Before them the carrot cake's and cherry pie's states, after the root crops, after the candles (17 Dec).
         let roots = ROOT_CROP_DEFS.len() + crate::cake::NAMES.len();
         assert_eq!(DEFS[before_wild - 1].name, "cherry_pie_1");
@@ -2584,7 +2613,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + WILD_DEFS.len() + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + WILD_DEFS.len() + crate::plates::COUNT + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
