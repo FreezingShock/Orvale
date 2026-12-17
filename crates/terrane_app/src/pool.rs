@@ -1172,6 +1172,53 @@ impl Pool {
         )
     }
 
+    /// A consistency check of the page buffers (`TERRANE_POOL_DUMP=1`): no two chunks may share vertices of a page,
+    /// and an indexed leaf part must start on a multiple of four. Returns a line per fault (at most `max`) and the
+    /// counts, so a stretched-triangle picture can be told from a draw-order or a coverage fault.
+    pub fn check_pages(&self, max: usize) -> String {
+        let mut by_page: HashMap<usize, Vec<(u32, u32, ChunkPos)>> = HashMap::new();
+        let mut faults = Vec::new();
+        for e in self.chunks.values() {
+            by_page.entry(e.page).or_default().push((e.first, e.span, e.pos));
+            if e.indexed {
+                let at = e.first + e.ranges.solid + e.pad;
+                if at % 4 != 0 && faults.len() < max {
+                    faults.push(format!(
+                        "  misaligned leaf part: {:?} first {} solid {} pad {} (starts at {})",
+                        e.pos, e.first, e.ranges.solid, e.pad, at
+                    ));
+                }
+            }
+        }
+        let mut overlaps = 0;
+        for (page, v) in by_page.iter_mut() {
+            v.sort_unstable();
+            for w in v.windows(2) {
+                if w[0].0 + w[0].1 > w[1].0 {
+                    overlaps += 1;
+                    if faults.len() < max {
+                        faults.push(format!(
+                            "  overlap in page {page}: {:?} [{}, {}) and {:?} [{}, {})",
+                            w[0].2,
+                            w[0].0,
+                            w[0].0 + w[0].1,
+                            w[1].2,
+                            w[1].0,
+                            w[1].0 + w[1].1
+                        ));
+                    }
+                }
+            }
+        }
+        format!(
+            "pool check: {} chunks on {} pages, {overlaps} overlapping ranges, {} faults listed\n{}",
+            self.chunks.len(),
+            by_page.len(),
+            faults.len(),
+            faults.join("\n")
+        )
+    }
+
     /// Whether the chunk `c` lies outside the ring of its own level (no rings yet: false).
     fn outside_finer(&self, c: ChunkPos) -> bool {
         let Some(b) = self.rings.get(c.lod as usize) else {
@@ -1319,6 +1366,9 @@ impl Pool {
         }
         if self.chunks.is_empty() {
             self.shown.clear();
+        }
+        if pool_dump_on() {
+            log_stretched(pos, vertices);
         }
         let seen = self.on_screen(pos);
         self.remove_quiet(queue, pos);
@@ -2075,5 +2125,44 @@ fn log_release(now: f32, pos: ChunkPos, dist: f32, frontier: f32, forced: bool) 
             "rel t={now:.3} chunk={},{},{} lod={} dist={dist:.1} frontier={frontier:.1} forced={forced}",
             pos.x, pos.y, pos.z, pos.lod
         );
+    }
+}
+
+/// `TERRANE_POOL_DUMP=1`: the pool's diagnostics (see `Pool::dump_uncovered`, `Pool::check_pages`, `log_stretched`).
+pub(crate) fn pool_dump_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_POOL_DUMP").is_some())
+}
+
+/// Logs a chunk whose mesh holds a vertex far outside its own box (more than two chunk sizes): such a vertex draws a
+/// stretched triangle across the world. Runs on every insert while `TERRANE_POOL_DUMP=1`.
+fn log_stretched(pos: ChunkPos, vertices: &[u8]) {
+    let Ok(verts) = bytemuck::try_cast_slice::<u8, crate::mesh::Vertex>(vertices) else {
+        return;
+    };
+    let size = (CS as i32 * pos.cell()) as f32;
+    let (ox, oy, oz) = pos.origin();
+    let lo = [ox as f32 - 2.0 * size, oy as f32 - 2.0 * size, oz as f32 - 2.0 * size];
+    let hi = [ox as f32 + 3.0 * size, oy as f32 + 3.0 * size, oz as f32 + 3.0 * size];
+    let mut bad = 0;
+    let mut first = None;
+    for v in verts {
+        let p = v.pos;
+        let out = !(0..3).all(|a| p[a].is_finite() && p[a] >= lo[a] && p[a] < hi[a]);
+        if out {
+            bad += 1;
+            first.get_or_insert(p);
+        }
+    }
+    if bad > 0 {
+        log_mark(&format!(
+            "STRETCHED chunk {},{},{} lod={}: {bad} of {} vertices far outside its box, first at {:?}",
+            pos.x,
+            pos.y,
+            pos.z,
+            pos.lod,
+            verts.len(),
+            first.unwrap_or_default()
+        ));
     }
 }

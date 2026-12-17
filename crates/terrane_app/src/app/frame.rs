@@ -1074,6 +1074,7 @@ impl App {
             self.pool_dump_at = dump_clock;
             let e = self.player.pos;
             crate::pool::log_mark(&gpu.pool.dump_uncovered([e.x, e.y, e.z], 160.0, 14));
+            crate::pool::log_mark(&gpu.pool.check_pages(10));
         }
         // With TERRANE_GPU_TIME=f3, GPU pass timing runs while F3 shows the compact or full preset (see `gpu_time.rs`).
         if let Some(t) = gpu.timer.as_mut() {
@@ -4795,5 +4796,5 @@ fn preload_on() -> bool {
 
 /// `TERRANE_POOL_DUMP=1` turns on the periodic coarse-chunk dump (see `dump_uncovered`).
 fn pool_dump_on() -> bool {
-    std::env::var_os("TERRANE_POOL_DUMP").is_some()
+    crate::pool::pool_dump_on()
 }
