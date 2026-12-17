@@ -1001,9 +1001,7 @@ impl App {
                 to_arm,
                 kind.hand_rgb(),
                 arc,
-                &pinned.unwrap_or_else(|| {
-                    self.character.eating.pose(self.character.attack.beat())
-                }),
+                &pinned.unwrap_or_else(|| self.character.eating.pose(self.character.attack.beat())),
             );
             if let Some(nock) = self.nock_pieces(pinned_share) {
                 crate::hud::model::draw_nock(frame, m, true, &nock);
@@ -4996,7 +4994,9 @@ impl App {
             return;
         };
         // Capture only: TERRANE_EAT_PIN freezes the meal at that many seconds, so a shot shows one pose.
-        let pin = std::env::var("TERRANE_EAT_PIN").ok().and_then(|v| v.parse::<f32>().ok());
+        let pin = std::env::var("TERRANE_EAT_PIN")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok());
         let t = pin.unwrap_or(t + dt);
         self.character.eating.t = Some(t);
         if pin.is_some() {
@@ -5035,13 +5035,20 @@ impl App {
         for piece in pieces {
             // Saturated: pushed away from grey so the crumbs read against the scene.
             let m = (piece.rgb[0] as f32 + piece.rgb[1] as f32 + piece.rgb[2] as f32) / 3.0;
-            let rgb = piece.rgb.map(|c| (m + (c as f32 - m) * 1.35).clamp(30.0, 255.0) as u8);
+            let rgb = piece
+                .rgb
+                .map(|c| (m + (c as f32 - m) * 1.35).clamp(30.0, 255.0) as u8);
             if !palette.contains(&rgb) && palette.len() < 3 {
                 palette.push(rgb);
             }
         }
         let n = if last { 90 } else { 54 };
-        orvale_core::character_fx::crumbs(&mut self.character.particles, at.to_array(), &palette, n);
+        orvale_core::character_fx::crumbs(
+            &mut self.character.particles,
+            at.to_array(),
+            &palette,
+            n,
+        );
         self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
     }
 

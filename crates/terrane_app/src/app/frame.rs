@@ -1186,7 +1186,14 @@ impl App {
         let (distance, detail) = (self.settings.view_distance, self.settings.detail_levels);
         let want = if self.title_showing() || self.game.scene().is_some() {
             // A scene shows its own stage and nothing of the world round it: no far terrain rings.
-            (TITLE_VIEW_CHUNKS.min(distance), if self.game.scene().is_some() { 1 } else { detail })
+            (
+                TITLE_VIEW_CHUNKS.min(distance),
+                if self.game.scene().is_some() {
+                    1
+                } else {
+                    detail
+                },
+            )
         } else {
             (distance, detail)
         };
@@ -2800,7 +2807,8 @@ impl orvale_core::creatures::World for MobWorld<'_> {
     fn open_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
         // Chunks of open sky are never sent, so one that has not arrived counts as air here.
         let top = terrane_core::BUILD_TOP_Y;
-        (y.max(terrane_core::BUILD_MIN_Y)..top.min(y + 64)).all(|ry| !self.collision.solid_at(x, ry, z))
+        (y.max(terrane_core::BUILD_MIN_Y)..top.min(y + 64))
+            .all(|ry| !self.collision.solid_at(x, ry, z))
     }
     fn dark(&mut self, x: i32, y: i32, z: i32) -> bool {
         // In the dark: three or more blocks under the generated surface (a cave), with a roof of at least three solid
