@@ -184,3 +184,13 @@ water, gardens round it, walled gardens at the sides, stone palettes from the ne
 - Coarse levels draw the plain blocks: stone, water, grass for the beds and gardens. Flowers, walls, benches and falls are full detail only.
 - Captures: script at `/mnt/project-files/village-plaza-overhaul/shots.txt` (seed 7; the plaza is at (-95, 16), ground 53, so the old
   `village_*` presets that assume the origin miss it). Before/after: `/mnt/project-files/village-plaza-overhaul/`.
+## Intercropped plots (17 Dec 2026)
+
+Every crop plot is intercropped: its crop rows alternate between two different crops (`Sowing::Rows`, `village::plot_sowing`). The plot's own kind
+(wheat or barley) is one of them; the other is picked from the seed and the plot's place among the remaining crops (wheat or barley, carrot,
+potato), and which crop leads the first row is picked too, so it is random across worlds and plots but stable for each. Rows are counted over crop rows only
+(the path and water rows do not count). A Grower's gap resow takes the crop of the neighbour along the row, so the rows stay intact. Test:
+`plots_are_intercropped_and_the_new_crops_turn_up`.
+- Follow-up (Nate, 17 Dec): benches moved a block out (two blocks clear of the kerb; beds start at r 8.2); lanterns stand on the garden
+  walls (every ~4 blocks of the curved walls plus the corner posts) and the freestanding fence lampposts are gone; every farm gate has a
+  straight three-wide paved approach four blocks long (`farm_approach`), so the winding farm road always meets it.

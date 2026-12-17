@@ -149,29 +149,3 @@ fn the_lanterns_are_the_same_every_call() {
     assert_eq!(lanterns(), lanterns());
 }
 
-#[test]
-fn a_lamppost_is_a_fence_post_an_arm_and_a_hanging_lantern() {
-    // The lamppost at (18, -12) reaches toward the plaza: its arm is at (17, 4, -12) and the lantern hangs under it.
-    let fence = Some(carpentry::fence_id(0));
-    for dy in 2..=5 {
-        assert_eq!(
-            village::state_block(18, dy, -12, SEED),
-            fence,
-            "post at {dy}"
-        );
-    }
-    assert_ne!(
-        village::state_block(18, 1, -12, SEED),
-        None,
-        "the stone footing"
-    );
-    assert_ne!(village::state_block(18, 6, -12, SEED), None, "the slab cap");
-    assert_eq!(village::state_block(17, 5, -12, SEED), fence, "the arm");
-    assert_eq!(
-        village::state_block(17, 4, -12, SEED),
-        Some(models::lantern_id(Attach::Ceiling))
-    );
-    // The posts are fences, not logs: no trunk and no plank in the plain blocks.
-    assert_eq!(village::block(18, 4, -12, SEED), None);
-    assert_eq!(village::block(17, 5, -12, SEED), None);
-}

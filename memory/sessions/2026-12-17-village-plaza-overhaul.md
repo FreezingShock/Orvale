@@ -18,3 +18,7 @@
 ## Next
 - In-between spaces past the ring road (pocket squares between houses), a well or pergola nook, door pressure plates (other thread).
 - The spout still reads as a solid blue block from far off; a thinner jet needs a fine-voxel water prop.
+
+## Follow-up (same day)
+- Benches out a block; wall-top lanterns on the gardens; fence lampposts removed (lamppost shape test dropped, none left on seed 7);
+  paved farm-gate approaches. 1313 core tests pass. Captures in after2/.

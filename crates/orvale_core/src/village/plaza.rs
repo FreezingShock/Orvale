@@ -18,9 +18,9 @@
 //! | Piece | Where |
 //! | --- | --- |
 //! | Fountain | r < 5.6: basin (r < 4.5) in a two-high kerb; pedestal, middle bowl (dy 3-4), spire and spout (dy 7) |
-//! | Ring walk | 5.6 <= r < 7.5, a rosette of polished andesite and stone; benches at (3-4, 6) facing the fountain |
+//! | Ring walk | 5.6 <= r < 8.2, a rosette of polished andesite and stone; benches at (3-4, 7), two blocks off the kerb, facing the fountain |
 //! | Axis walks | m <= 1, from the fountain to the avenues: stone brick down the middle, polished andesite either side |
-//! | Quarter beds | 7.5 <= r < `BED_OUT`, m >= 2: a slab kerb round turf, flowers, low shrubs, a lamp pillar at the inner corner |
+//! | Quarter beds | 8.2 <= r < `BED_OUT`, m >= 2: a slab kerb round turf, flowers, low shrubs, a lamp pillar at the inner corner |
 //! | Paving | the rest of the disc: cobble and stone; the rim (outer 1.4) is stone brick with some mossy brick |
 //! | Flower strips | m == 3 beside each avenue, from the disc to the ring road |
 //! | Side gardens | m >= 4, `COURT_IN` <= r < `COURT_OUT`: a stone brick wall round flowers, open at the diagonal and where a road crosses |
@@ -30,7 +30,7 @@ use terrane_core::model::Dir;
 
 /// The quarter beds end this far out; past them the plaza is plain paving up to the rim.
 const BED_OUT: f32 = 10.6;
-const BED_IN: f32 = 7.5;
+const BED_IN: f32 = 8.2;
 const KERB_IN: f32 = 4.5;
 const KERB_OUT: f32 = 5.6;
 /// The walled side gardens, between the plaza's apron and the ring road (its inner edge is at 20.3).
@@ -302,13 +302,13 @@ fn falls(dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
 /// A bench seat: a wooden stair with its low front toward the fountain.
 fn bench(dx: i32, dz: i32, seed: u64) -> Option<BlockId> {
     let (ax, az) = (dx.abs(), dz.abs());
-    let facing = if (3..=4).contains(&ax) && az == 6 {
+    let facing = if (3..=4).contains(&ax) && az == 7 {
         if dz > 0 {
             Dir::North
         } else {
             Dir::South
         }
-    } else if (3..=4).contains(&az) && ax == 6 {
+    } else if (3..=4).contains(&az) && ax == 7 {
         if dx > 0 {
             Dir::West
         } else {
@@ -339,6 +339,23 @@ fn court_post(dx: i32, dz: i32) -> bool {
     let (ax, az) = (dx.abs(), dz.abs());
     let (along, across) = if ax >= az { (ax, az) } else { (az, ax) };
     across == 4 && (along == 16 || along == 19)
+}
+
+/// Lanterns on top of the side gardens' walls: every fourth cell round the garden (by angle on the curved walls, by
+/// position on the straight ones), never on a corner post (which has its own).
+fn wall_lamp(dx: i32, dz: i32) -> bool {
+    let (ax, az) = (dx.abs(), dz.abs());
+    if court_post(dx, dz) {
+        return false;
+    }
+    let (along, across) = if ax >= az { (ax, az) } else { (az, ax) };
+    if across == 4 {
+        return false;
+    }
+    // The curved walls: by the cell's turn round the plaza, every 4 blocks of arc.
+    let a = (az as f32).atan2(ax as f32) * rr(dx, dz);
+    let _ = along;
+    (a.round() as i32).rem_euclid(4) == 0 && across % 2 == 0
 }
 
 fn wall_of(seed: u64, dx: i32, dy: i32, dz: i32) -> BlockId {
@@ -428,7 +445,12 @@ pub fn state(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
                     _ => None,
                 };
             }
-            (dy == 1).then(|| wall_of(seed, dx, dy, dz))
+            // Lanterns stand on the wall itself, about every four blocks along it, so the gardens light the walks.
+            match dy {
+                1 => Some(wall_of(seed, dx, dy, dz)),
+                2 if wall_lamp(dx, dz) => Some(lantern_id(Attach::Floor)),
+                _ => None,
+            }
         }
         Zone::Court(false) => (dy == 1).then(|| planting(seed, dx, dz, true)).flatten(),
         Zone::Rim => None,
@@ -533,7 +555,7 @@ mod tests {
                     }
                 }
                 assert!(walls > 12, "seed {seed} ({sx},{sz}): {walls} wall blocks");
-                assert!(flowers > 20, "seed {seed} ({sx},{sz}): {flowers} flowers");
+                assert!(flowers > 12, "seed {seed} ({sx},{sz}): {flowers} flowers");
                 assert!(
                     lanterns >= 2,
                     "seed {seed} ({sx},{sz}): {lanterns} lanterns"

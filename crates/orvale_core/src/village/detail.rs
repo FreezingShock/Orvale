@@ -772,7 +772,9 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
         }
     }
     // The roof's underside: upside-down stairs under the roof's own stairs, so the attic reads as a vaulted ceiling.
-    if dy > h.wall && !h.steep && (0..w).contains(&lx) && (0..d).contains(&lz) {
+    // A gable roof overhangs each end by one block (lx = -1 and w); the steps there get the same lining.
+    let over = if h.gable { -1..=w } else { 0..=w - 1 };
+    if dy > h.wall && !h.steep && over.contains(&lx) && (0..d).contains(&lz) {
         let gable_end = h.gable && (lx == 0 || lx == w - 1);
         let (t, down) = slope(h, lx, lz)?;
         if !gable_end && dy == h.wall + t && t >= 1 {

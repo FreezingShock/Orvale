@@ -299,17 +299,8 @@ const HOUSES: [House; 9] = [
 
 /// Lampposts: a post of four fences with a fence arm at the top that reaches toward the plaza, and a lantern hanging
 /// from the arm (`lamppost_fence`, `lamppost_lantern`). Some stand along the roads.
-const LANTERNS: [(i32, i32); 16] = [
-    // The plaza and its gardens light themselves (`plaza`: lamp pillars, garden wall posts). These light the ring road
-    // where it passes the gardens' outer walls, between the avenues.
-    (12, -18),
-    (18, -12),
-    (-12, -18),
-    (-18, -12),
-    (12, 18),
-    (18, 12),
-    (-12, 18),
-    (-18, 12),
+const LANTERNS: [(i32, i32); 8] = [
+    // The plaza and its gardens light themselves with lanterns on their walls and wall posts (`plaza`).
     // Along each avenue, one either side, past the arch.
     (29, 2),
     (32, -2),
@@ -1124,6 +1115,28 @@ pub fn crop_cells() -> Vec<[i32; 2]> {
     out
 }
 
+/// What a crop plot is sown with: intercropping, its crop rows alternating between two different crops. The pair is
+/// picked from the seed and the plot's place, so it is random across worlds and plots but stable for each. The plot's
+/// kind (wheat or barley) is the first crop, so a village still reads as a grain village; the second is any of the others,
+/// carrots and potatoes included.
+fn plot_sowing(f: &layout::Farm, seed: u64) -> crate::village_farm::Sowing {
+    use crate::crops::Crop;
+    let first = if f.kind == FarmKind::Wheat {
+        Crop::Wheat
+    } else {
+        Crop::Barley
+    };
+    let others: Vec<Crop> = Crop::ALL.iter().copied().filter(|&c| c != first).collect();
+    let roll = rand(seed ^ salt::VILLAGE_ROCK, f.rect.x0, f.rect.z0);
+    let second = others[((roll * others.len() as f32) as usize).min(others.len() - 1)];
+    // Half the plots lead with the second crop, so a carrot or potato row sometimes comes first at the gate end.
+    if rand(seed ^ salt::VILLAGE_STONE_EDGE, f.rect.z0, f.rect.x0) < 0.5 {
+        crate::village_farm::Sowing::Rows(first, second)
+    } else {
+        crate::village_farm::Sowing::Rows(second, first)
+    }
+}
+
 /// The sown fields: tilled rows, water channels and growing crops (`village_farm`). Each crop plot in
 /// `village_layout::FARMS` is sown with its own crop.
 fn crop_fields(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
@@ -1136,11 +1149,7 @@ fn crop_fields(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
                 z0: f.rect.z0,
                 z1: f.rect.z1,
                 gate_z: f.gate.1,
-                sowing: if f.kind == FarmKind::Wheat {
-                    Sowing::Wheat
-                } else {
-                    Sowing::Barley
-                },
+                sowing: plot_sowing(f, seed),
             };
             if dy >= 1 {
                 let wood = wood_for(terrane_core::terrain::spawn_biome(seed));
@@ -1712,6 +1721,10 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = crate::buttons::layout::ground(dx, dz) {
         return Some(b);
     }
+    // A straight paved approach to every farm's gate, so the winding farm road always meets it square.
+    if farm_approach(dx, dz) {
+        return Some(path_core(true, dx, dz, seed));
+    }
     // The four avenues: a marble core with a cobble trim, from the plaza's disc to the gates.
     if let Some((_, across)) = layout::avenue(dx, dz, layout::AVENUE_TRIM) {
         let roll = rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz);
@@ -1749,6 +1762,27 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         return Some(B::WornGrass);
     }
     None
+}
+
+/// The few cells straight out from a farm's gate, three wide: the way in that the farm road runs into.
+fn farm_approach(dx: i32, dz: i32) -> bool {
+    FARMS.iter().any(|f| {
+        let (gx, gz) = f.gate;
+        let q = f.rect;
+        let (ox, oz) = if gx < q.x0 {
+            (-1, 0)
+        } else if gx > q.x1 {
+            (1, 0)
+        } else if gz < q.z0 {
+            (0, -1)
+        } else {
+            (0, 1)
+        };
+        (1..=4).any(|k| {
+            let (cx, cz) = (gx + ox * k, gz + oz * k);
+            (dx - cx).abs() <= oz.abs() && (dz - cz).abs() <= ox.abs()
+        })
+    })
 }
 
 /// The core of a road, in mixed tones so it reads as worn stone or trodden earth rather than one flat colour.
