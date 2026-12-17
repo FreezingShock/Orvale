@@ -3,7 +3,7 @@
 # game and the select never shows), a private TERRANE_SAVES_DIR (empty lists), and TERRANE_CHUNK_LOG=<file> with
 # TERRANE_STREAM_LOG=1 to read the stream after the jump. Coordinates are window pixels at 1280x720: title Play and the
 # world list's New and Create from worlds_create_flow.input; the select's New (734, 656), the name field (640, 576) and
-# Enter (Create, then Play) from characters.rs `buttons`. Read shots 01 and 02 before trusting the rest.
+# Create (734, 656) and, with one character, Play (640, 656) from characters.rs `buttons` (Enter does not reach the name field). Read shots 01 and 02 before trusting the rest.
 wait_ms 3000
 click left 640 470
 wait_ms 1200
@@ -20,12 +20,12 @@ wait_ms 500
 menu type Tester
 wait_ms 500
 shot 02_name_typed
-key tap Enter
+click left 734 656
 wait_ms 8000
 shot 03_back_on_carousel
 wait_ms 15000
 shot 04_select_15s
-key tap Enter
+click left 640 656
 wait_ms 3000
 shot 05_in_game_3s
 wait_ms 8000
