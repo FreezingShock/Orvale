@@ -977,6 +977,7 @@ pub fn draw_held(
         Layer::World
     };
     frame.boxes_faces(layer, m, &held.boxes, Some(&held.faces), 255);
+    enchant_shine(frame, stack, layer, m, &held);
     if held.form == Form::Tool && first.is_none() {
         // The fist closes on the handle, turned with it: y along the handle, thumb toward the body (+x of the arm).
         let grip = held_grip(&held, first, arc, beat);
@@ -1025,7 +1026,95 @@ pub fn draw_held_fist(
         beat,
     );
     frame.boxes_faces(Layer::World, m, &held.boxes, Some(&held.faces), 255);
+    enchant_shine(frame, stack, Layer::World, m, &held);
     m
+}
+
+/// How far the held enchant outline and glint shell stand off the model, in model units (about blocks).
+const HELD_RIM: f32 = 0.011;
+const HELD_GLINT_GROW: f32 = 0.004;
+/// Strongest alpha of the held glint shell and of the outline.
+const HELD_GLINT_ALPHA: u8 = 215;
+const HELD_RIM_ALPHA: u8 = 235;
+
+thread_local! {
+    /// A capture aid (`hand_hold_<item>_ench_<rarity>_<outline|glint>`): the colour and parts the held enchant look
+    /// shows, whatever the item's real rarity. `(rarity, outline, glint)`.
+    static SHINE_DEMO: std::cell::Cell<Option<(rarity::Rarity, bool, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Sets the capture override of the held enchant look from the tail of a `_ench` demo name, e.g. `epic_outline`.
+pub fn set_shine_demo(tail: &str) {
+    use rarity::Rarity::*;
+    let mut parts = tail.split('_');
+    let r = match parts.next() {
+        Some("common") => Common,
+        Some("uncommon") => Uncommon,
+        Some("rare") => Rare,
+        Some("epic") => Epic,
+        Some("legendary") => Legendary,
+        Some("mythic") => Mythic,
+        Some("divine") => Divine,
+        _ => {
+            SHINE_DEMO.set(None);
+            return;
+        }
+    };
+    let (outline, glint) = match parts.next() {
+        Some("outline") => (true, false),
+        Some("glint") => (false, true),
+        _ => (true, true),
+    };
+    SHINE_DEMO.set(Some((r, outline, glint)));
+}
+
+/// The rarity colour an enchanted stack shines in, or None for anything unenchanted.
+pub fn enchant_shine_rgb(stack: &Stack) -> Option<[u8; 3]> {
+    match stack {
+        Stack::Gear(g) if orvale_core::gameplay::enchant::glint(g).is_some() => Some(
+            SHINE_DEMO
+                .get()
+                .map_or_else(|| rarity::of(stack), |d| d.0)
+                .colour(),
+        ),
+        _ => None,
+    }
+}
+
+/// An enchanted held item (first person and third, anything that holds it): an outline round it in its rarity colour,
+/// as a dropped item has, and a glint shell over it, the same colour, with a band sweeping across (`actor.wgsl`).
+fn enchant_shine(frame: &mut Frame, stack: &Stack, layer: Layer, m: Mat4, held: &HeldMesh) {
+    let Some(rgb) = enchant_shine_rgb(stack) else {
+        return;
+    };
+    let eye = frame.eye;
+    let (outline, glint) = SHINE_DEMO.get().map_or((true, true), |d| (d.1, d.2));
+    if outline && !held.rim_clear.is_empty() {
+        frame.boxes(layer, m, &held.rim_clear, 0);
+    }
+    if outline {
+        frame.hull_faces(
+            layer,
+            m,
+            &held.rim_shell,
+            Some(&held.rim_faces),
+            HELD_RIM,
+            eye,
+            rgb,
+            HELD_RIM_ALPHA,
+        );
+    }
+    if glint {
+        frame.glint_faces(
+            layer,
+            m,
+            &held.boxes,
+            Some(&held.faces),
+            HELD_GLINT_GROW,
+            rgb,
+            HELD_GLINT_ALPHA,
+        );
+    }
 }
 
 /// Where `draw_held` puts a held item on a figure (third person), without drawing it.
@@ -1169,6 +1258,11 @@ pub struct HeldMesh {
     pub mirrored: bool,
     /// A bow: held in one fixed first-person pose, whatever the move (only its string and arrow change).
     pub bow: bool,
+    /// The enchant outline's shell and the faces of it that are on the outside (as `DropMesh` has), and, for a model
+    /// with too many boxes for a voxel outline, a clear copy that hides the outline behind the model.
+    rim_shell: Vec<Bx>,
+    rim_faces: Vec<u8>,
+    rim_clear: Vec<Bx>,
 }
 
 thread_local! {
@@ -1326,7 +1420,29 @@ fn build_held(stack: &Stack) -> HeldMesh {
     if look.form == Form::Block {
         hide_shell_faces(&boxes, &mut faces);
     }
+    // The enchant outline follows the voxels as the drop's rim does; a block or a very big model uses a banded shell.
+    let voxels = boxes.len() <= VOXEL_OUTLINE_MAX && look.form != Form::Block;
+    let (rim_shell, rim_faces) = if voxels {
+        (boxes.clone(), open_faces(&boxes))
+    } else {
+        outline_boxes(&boxes, look.form)
+    };
+    let rim_clear = if boxes.len() <= VOXEL_OUTLINE_MAX {
+        Vec::new()
+    } else {
+        rim_shell
+            .iter()
+            .map(|b| Bx {
+                min: b.min.map(|v| v - HELD_RIM * 0.4),
+                max: b.max.map(|v| v + HELD_RIM * 0.4),
+                ..*b
+            })
+            .collect()
+    };
     HeldMesh {
+        rim_shell,
+        rim_faces,
+        rim_clear,
         grip,
         mirrored: item_look::holds_mirrored(stack),
         bow: matches!(stack, Stack::Gear(g) if orvale_core::bow::def(g.item).is_some()),

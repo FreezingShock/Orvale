@@ -124,6 +124,20 @@ fn fs_actor(in: AOut) -> @location(0) vec4<f32> {
         let a = in.color.a * (1.0 - smoothstep(0.35, 1.0, r));
         return vec4<f32>(in.color.rgb, a);
     }
+    if (k > 3.1 && k < 3.4) {
+        // The enchant glint over a held item: a pale base tint that breathes, a bright diagonal band sweeping across
+        // in screen-aligned steps (so it reads as pixels, not a smooth gradient) and a few fine sparkles.
+        let p = in.world - g.cam.xyz;
+        let q = floor(vec2<f32>(dot(p, g.right.xyz), dot(p, g.up.xyz)) / 0.016);
+        let s = (q.x * 0.6 + q.y * 0.8) * 0.016;
+        let t = g.sky_time.z;
+        let cyc = fract(s / 0.55 - t * 0.5);
+        let band = smoothstep(0.0, 0.06, cyc) * (1.0 - smoothstep(0.06, 0.3, cyc));
+        let spark = step(0.94, fract(s / 0.17 + t * 0.23 + q.x * 0.013)) * 0.5;
+        let strength = clamp(0.10 + 0.04 * sin(t * 1.7 + s * 9.0) + band * 0.55 + spark, 0.0, 1.0);
+        let rgb = mix(in.color.rgb, vec3<f32>(1.0), band * 0.35 + spark * 0.3);
+        return vec4<f32>(actor_fog(rgb, in.world), in.color.a * strength);
+    }
     if (k > 2.5) {
         return vec4<f32>(actor_fog(in.color.rgb * 1.1, in.world), in.color.a);
     }

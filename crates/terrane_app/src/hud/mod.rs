@@ -565,6 +565,19 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
 /// Puts one item on hotbar key 1 and selects it, for the `hand_hold_*` captures: `grass` a grass tuft, `block` a
 /// cobble block, `axe` the oak axe.
 pub fn demo_hold(profile: &mut Profile, what: &str) {
+    // `<item>_ench` holds the item with Keenedge V on it, to see the held enchant glint and outline.
+    if let Some((item, tail)) = what.split_once("_ench") {
+        model::set_shine_demo(tail.trim_start_matches('_'));
+        if let Some(Stack::Gear(mut gear)) =
+            orvale_core::gameplay::creative::stack_for(&format!("orvale:{item}"), 1)
+        {
+            orvale_core::gameplay::enchant::force(&mut gear, "orvale:keenedge", 5);
+            let _ = profile.inventory.add_gear(gear);
+            profile.hotbar.bind(0, 0);
+            profile.hotbar.select(0);
+            return;
+        }
+    }
     let _ = match what {
         "grass" => profile.inventory.add_material("grass_tuft", 8),
         "block" => profile.inventory.add_material("cobble", 8),
