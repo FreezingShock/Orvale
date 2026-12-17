@@ -53,6 +53,8 @@ enum Move {
     },
     /// One step of this many blocks (a teleport).
     Jump([f32; 3]),
+    /// A teleport, a settle there, and a teleport back to where it started (the character select's Play is one).
+    JumpBack([f32; 3]),
     /// Back and forth along x, `amp` blocks each way, at `speed` blocks a second, for `secs`.
     Zigzag { amp: f32, speed: f32, secs: f32 },
 }
@@ -172,6 +174,14 @@ const SCENARIOS: &[Scenario] = &[
         lift: 30.0,
         moves: Move::Jump([3000.0, 0.0, -1200.0]),
         still: 60.0,
+    },
+    // A teleport far away and back to the first spot: the ground there must refine again to what a fresh view shows.
+    Scenario {
+        name: "teleport_back",
+        settle_first: true,
+        lift: 30.0,
+        moves: Move::JumpBack([3000.0, 0.0, -1200.0]),
+        still: 150.0,
     },
     // Back and forth over the same ground: ring edges cross and recross.
     Scenario {
@@ -1130,7 +1140,7 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
                 Move::Line { secs, .. } | Move::Zigzag { secs, .. } => secs,
                 _ => 0.0,
             };
-            if let Move::Jump(d) = sc.moves {
+            if let Move::Jump(d) | Move::JumpBack(d) = sc.moves {
                 for a in 0..3 {
                     cam[a] += d[a];
                 }
@@ -1146,6 +1156,23 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
                     shots_still,
                 );
                 phases.push(("jump", log));
+                if matches!(sc.moves, Move::JumpBack(_)) {
+                    for a in 0..3 {
+                        cam[a] -= d[a];
+                    }
+                    let log = run_phase(
+                        &mut run,
+                        sc.name,
+                        "back",
+                        &mut csv,
+                        &mut cam,
+                        Move::Still,
+                        sc.still,
+                        false,
+                        shots_still,
+                    );
+                    phases.push(("back", log));
+                }
             } else {
                 let log = run_phase(
                     &mut run, sc.name, "move", &mut csv, &mut cam, sc.moves, secs, false,
@@ -1154,7 +1181,7 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
                 phases.push(("move", log));
             }
         }
-        if !matches!(sc.moves, Move::Jump(_)) {
+        if !matches!(sc.moves, Move::Jump(_) | Move::JumpBack(_)) {
             let log = run_phase(
                 &mut run,
                 sc.name,
