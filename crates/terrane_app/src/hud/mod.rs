@@ -566,7 +566,8 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
 /// cobble block, `axe` the oak axe.
 pub fn demo_hold(profile: &mut Profile, what: &str) {
     // `<item>_ench` holds the item with Keenedge V on it, to see the held enchant glint and outline.
-    if let Some(item) = what.strip_suffix("_ench") {
+    if let Some((item, tail)) = what.split_once("_ench") {
+        model::set_shine_demo(tail.trim_start_matches('_'));
         if let Some(Stack::Gear(mut gear)) =
             orvale_core::gameplay::creative::stack_for(&format!("orvale:{item}"), 1)
         {

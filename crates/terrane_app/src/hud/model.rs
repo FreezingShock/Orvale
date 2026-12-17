@@ -1037,12 +1037,46 @@ const HELD_GLINT_GROW: f32 = 0.004;
 const HELD_GLINT_ALPHA: u8 = 215;
 const HELD_RIM_ALPHA: u8 = 235;
 
+thread_local! {
+    /// A capture aid (`hand_hold_<item>_ench_<rarity>_<outline|glint>`): the colour and parts the held enchant look
+    /// shows, whatever the item's real rarity. `(rarity, outline, glint)`.
+    static SHINE_DEMO: std::cell::Cell<Option<(rarity::Rarity, bool, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Sets the capture override of the held enchant look from the tail of a `_ench` demo name, e.g. `epic_outline`.
+pub fn set_shine_demo(tail: &str) {
+    use rarity::Rarity::*;
+    let mut parts = tail.split('_');
+    let r = match parts.next() {
+        Some("common") => Common,
+        Some("uncommon") => Uncommon,
+        Some("rare") => Rare,
+        Some("epic") => Epic,
+        Some("legendary") => Legendary,
+        Some("mythic") => Mythic,
+        Some("divine") => Divine,
+        _ => {
+            SHINE_DEMO.set(None);
+            return;
+        }
+    };
+    let (outline, glint) = match parts.next() {
+        Some("outline") => (true, false),
+        Some("glint") => (false, true),
+        _ => (true, true),
+    };
+    SHINE_DEMO.set(Some((r, outline, glint)));
+}
+
 /// The rarity colour an enchanted stack shines in, or None for anything unenchanted.
 pub fn enchant_shine_rgb(stack: &Stack) -> Option<[u8; 3]> {
     match stack {
-        Stack::Gear(g) if orvale_core::gameplay::enchant::glint(g).is_some() => {
-            Some(rarity::of(stack).colour())
-        }
+        Stack::Gear(g) if orvale_core::gameplay::enchant::glint(g).is_some() => Some(
+            SHINE_DEMO
+                .get()
+                .map_or_else(|| rarity::of(stack), |d| d.0)
+                .colour(),
+        ),
         _ => None,
     }
 }
@@ -1054,28 +1088,33 @@ fn enchant_shine(frame: &mut Frame, stack: &Stack, layer: Layer, m: Mat4, held: 
         return;
     };
     let eye = frame.eye;
-    if !held.rim_clear.is_empty() {
+    let (outline, glint) = SHINE_DEMO.get().map_or((true, true), |d| (d.1, d.2));
+    if outline && !held.rim_clear.is_empty() {
         frame.boxes(layer, m, &held.rim_clear, 0);
     }
-    frame.hull_faces(
-        layer,
-        m,
-        &held.rim_shell,
-        Some(&held.rim_faces),
-        HELD_RIM,
-        eye,
-        rgb,
-        HELD_RIM_ALPHA,
-    );
-    frame.glint_faces(
-        layer,
-        m,
-        &held.boxes,
-        Some(&held.faces),
-        HELD_GLINT_GROW,
-        rgb,
-        HELD_GLINT_ALPHA,
-    );
+    if outline {
+        frame.hull_faces(
+            layer,
+            m,
+            &held.rim_shell,
+            Some(&held.rim_faces),
+            HELD_RIM,
+            eye,
+            rgb,
+            HELD_RIM_ALPHA,
+        );
+    }
+    if glint {
+        frame.glint_faces(
+            layer,
+            m,
+            &held.boxes,
+            Some(&held.faces),
+            HELD_GLINT_GROW,
+            rgb,
+            HELD_GLINT_ALPHA,
+        );
+    }
 }
 
 /// Where `draw_held` puts a held item on a figure (third person), without drawing it.
