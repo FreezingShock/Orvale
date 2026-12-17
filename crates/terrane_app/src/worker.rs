@@ -503,8 +503,11 @@ fn worker(
     // The candle lab (TERRANE_CANDLE_LAB): every wax lit on a table, the stages, and a crowd of lit candles
     // (`orvale_core::candles::lab_cells`).
     let candle_lab = std::env::var_os("TERRANE_CANDLE_LAB").is_some();
+    // The cake lab (TERRANE_CAKE_LAB): the carrot cake whole and with each slice eaten (`orvale_core::cake::lab_cells`).
+    let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
     let store = if gallery
         || candle_lab
+        || cake_lab
         || lab
         || carpentry
         || door_lab
@@ -682,6 +685,11 @@ fn worker(
     }
     if candle_lab {
         for ([x, y, z], id) in orvale_core::candles::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if cake_lab {
+        for ([x, y, z], id) in orvale_core::cake::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }

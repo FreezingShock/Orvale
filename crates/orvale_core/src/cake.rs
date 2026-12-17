@@ -184,6 +184,42 @@ pub fn groups() -> Vec<Vec<terrane_core::model::StateDef>> {
         .collect()
 }
 
+/// The cake lab (`TERRANE_CAKE_LAB`): a cobble floor with the four states in a row on it (whole to one slice), a whole
+/// cake on a plank block beside them, and a cake on a stone step. Cells relative to `LAB_BASE`.
+pub const LAB_BASE: [i32; 3] = [1792, 180, 1792];
+
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
+    let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect(n);
+    let (floor, plank) = (id("cobble"), id("plank"));
+    let [bx, by, bz] = LAB_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out = Vec::new();
+    for x in -2..=12 {
+        for z in -4..=6 {
+            out.push((at(x, 0, z), floor));
+        }
+    }
+    for (i, x) in (0..4).zip([1, 3, 5, 7]) {
+        out.push((at(x, 1, 0), block(4 - i as u8).expect("cake")));
+    }
+    out.push((at(10, 1, 0), plank));
+    out.push((at(10, 2, 0), block(4).expect("cake")));
+    out
+}
+
+/// The lab's capture views: name, eye, yaw and pitch (`yaw = atan2(dz, dx)`).
+pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE;
+    let p = |x: f32, y: f32, z: f32| [bx as f32 + x, by as f32 + y, bz as f32 + z];
+    let north = -std::f32::consts::FRAC_PI_2;
+    vec![
+        ("cake_lab_row", p(4.5, 2.6, 3.2), north, -0.42),
+        ("cake_lab_close", p(2.5, 2.2, 1.9), north, -0.55),
+        ("cake_lab_whole", p(1.5, 1.9, 1.6), north, -0.45),
+        ("cake_lab_table", p(10.5, 3.0, 2.2), north, -0.45),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
