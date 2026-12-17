@@ -450,7 +450,20 @@ mod tests {
     fn every_biome_day_and_night_has_music() {
         use Biome::*;
         for b in [
-            Ocean, Beach, Meadow, Forest, PineForest, Autumn, Desert, Snow, Highland, Marsh, Steppe,
+            Ocean,
+            Beach,
+            Meadow,
+            Forest,
+            PineForest,
+            Autumn,
+            Desert,
+            Snow,
+            Highland,
+            Marsh,
+            Steppe,
+            MapleSpruce,
+            Cherry,
+            OldGrowth,
         ] {
             for hour in [6.0, 12.0, 23.0] {
                 for creative in [false, true] {
@@ -467,6 +480,34 @@ mod tests {
             ..Moment::default()
         };
         assert!(tracks::ALL.iter().filter(|t| fit(t, &title) > 0.0).count() >= 2);
+    }
+
+    #[test]
+    fn every_biome_has_its_own_day_track() {
+        use Biome::*;
+        for b in [
+            Ocean,
+            Beach,
+            Meadow,
+            Forest,
+            PineForest,
+            Autumn,
+            Desert,
+            Snow,
+            Highland,
+            Marsh,
+            Steppe,
+            MapleSpruce,
+            Cherry,
+            OldGrowth,
+        ] {
+            assert!(
+                tracks::ALL
+                    .iter()
+                    .any(|t| t.fits.biomes.contains(&b) && fit(t, &world(b, 12.0, false)) > 0.0),
+                "{b:?} has no track of its own"
+            );
+        }
     }
 
     #[test]

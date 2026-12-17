@@ -6,9 +6,10 @@
 //! - A cell holds three carrots in a loose triangle. Each is a clump of broad, mottled blades fanning up and out from
 //!   its crown, and from the second stage its orange shoulder sits on the soil under them, wider and taller every
 //!   stage, banded and bevelled when ripe. Ripe they stand about one block high.
-//! - A potato is a leafy vine: wavy stems leaning out from the middle, round leaflets in pairs along them and a tuft at
-//!   each tip. Tubers push up through the soil round its foot from the third stage, more each stage; it buds at stage
-//!   5, flowers pale lilac with a gold eye at 6, and when ripe its leaves turn and the tubers are full and plump.
+//! - A potato is a leafy vine: stems curving up and out from the middle, round leaves along them and a tuft at each
+//!   tip. Each stem keeps its own way and its own tuber at the foot from stage to stage, so the plant builds upward:
+//!   tubers swell from the third stage, it buds at stage 5, flowers pale lilac with a gold eye at 6, and when ripe its
+//!   leaves turn and the tubers are full and plump.
 //!
 //! Every stage is taller and fuller than the last (tested with the cereals in `crop_models`). Original art in the
 //! Orvale sunset palette: greens and roots lean warm, the low shade falls toward blue-purple, never black.
@@ -52,6 +53,8 @@ const TUBER_D: Rgb = [0xA6, 0x7C, 0x4A];
 const TUBER: Rgb = [0xD2, 0xA8, 0x66];
 const TUBER_L: Rgb = [0xEC, 0xCA, 0x88];
 const TUBER_EYE: Rgb = [0x8A, 0x62, 0x40];
+// The pale runner joining a tuber to the vine's foot.
+const RUNNER: Rgb = [0xB8, 0xA0, 0x6C];
 // Flowers: pale lilac petals round a gold eye; buds a cream green.
 const PETAL: Rgb = [0xE4, 0xD4, 0xF2];
 const PETAL_D: Rgb = [0xBC, 0xA6, 0xDA];
@@ -228,40 +231,55 @@ fn carrot_plant(m: &mut Model, px: i32, pz: i32, stage: u8, v: u8, p: u32) {
 
 // --- Potato ---------------------------------------------------------------------------------------------------
 
-/// Per stage: (stem height, stems, lean, tubers).
+/// Per stage: (stem height, stems, lean, tubers). Every number only ever grows, and stem `n` keeps its own way and
+/// its own tuber at every stage, so each stage is the last one, bigger (Nate, 17 Dec: it should build upward and get
+/// fuller each time, the vines rising out of the potatoes).
 const POTATO: [(i32, usize, i32, usize); 8] = [
-    (3, 2, 1, 0),  // 0 sprout: two first leaves
+    (3, 1, 0, 0),  // 0 sprout: one shoot with its first pair of leaves
     (5, 2, 1, 0),  // 1 seedling
-    (7, 3, 2, 1),  // 2 shoot: the first tuber nudges the soil
-    (9, 4, 2, 1),  // 3 vine
-    (11, 5, 3, 2), // 4 bushy
-    (12, 5, 3, 3), // 5 in bud
-    (14, 5, 4, 4), // 6 in flower
-    (16, 6, 4, 6), // 7 ripe: the vine turns, the tubers are full
+    (7, 2, 2, 1),  // 2 shoot: the first tuber swells at the foot
+    (9, 3, 2, 2),  // 3 vine
+    (11, 4, 3, 3), // 4 bushy
+    (13, 5, 4, 4), // 5 in bud
+    (15, 5, 4, 5), // 6 in flower
+    (18, 5, 5, 6), // 7 ripe: the vine turns, the tubers are full
 ];
 
-/// Where tubers push up round the foot, in the order they appear, on the cell's grid. Off the crown, on all sides.
-const TUBERS: [(i32, i32); 6] = [(5, 7), (13, 12), (8, 14), (14, 6), (4, 12), (11, 3)];
+/// The most stems a potato grows; stem `n` always leans the same way, spread round the compass.
+const POTATO_STEMS: usize = 6;
+
+/// The way stem `n` of a potato leans: fixed by `n` and the variant alone, never by the stage.
+fn potato_dir(n: usize, v: u8) -> (i32, i32) {
+    const ORDER: [usize; POTATO_STEMS] = [0, 4, 2, 6, 1, 5];
+    DIR8[(ORDER[n] + usize::from(v) * 3) % 8]
+}
 
 fn potato(m: &mut Model, stage: u8, v: u8) {
     let (height, stems, spread, tubers) = POTATO[usize::from(stage)];
     let ripe = stage == RIPE;
-    // The tubers first, so the vine's leaves never cut them.
-    for (n, &(tx, tz)) in TUBERS.iter().take(tubers).enumerate() {
-        // The second variant mirrors the layout, so neighbouring cells don't repeat.
-        let (tx, tz) = if v == 1 { (19 - tz, tx) } else { (tx, tz) };
-        // A young tuber is a small knob; ripe ones are plump, and the first two biggest.
-        let (sx, sy, sz) = if ripe {
-            if n < 2 {
-                (3, 2, 3)
-            } else {
-                (3, 2, 2)
-            }
-        } else if n + 1 == tubers {
-            (2, 1, 2)
-        } else {
-            (2, 2, 2)
+    // The tubers first, each at the foot of its own stem, out the way that stem leans, so the vine rises from
+    // among them and touches them. They swell with the stages.
+    for n in 0..tubers {
+        let d = potato_dir(n, v);
+        let (sx, sy, sz) = match stage {
+            0..=3 => (2, 1, 2),
+            4..=6 => (2, 2, 2),
+            _ if n < 3 => (3, 2, 3),
+            _ => (2, 2, 3),
         };
+        // A cell or two out from the crown (cells 9 and 10), further as the plant spreads, joined to it by a pale
+        // runner along the soil, so the vine visibly grows out of its potatoes.
+        let gap = if stage >= 5 { 2 } else { 1 };
+        let place = |c: i32, a: i32, size: i32| match a.signum() {
+            1 => c + 1 + gap,
+            -1 => c - 1 - gap - size,
+            _ => c - size / 2 + (n % 2) as i32,
+        };
+        let (tx, tz) = (place(10, d.0, sx), place(10, d.1, sz));
+        let (cx, cz) = crown(10, 10, d, n);
+        for r in 1..=gap + 1 {
+            m.add(cx + d.0 * r, 0, cz + d.1 * r, RUNNER);
+        }
         for y in 0..sy {
             for x in 0..sx {
                 for z in 0..sz {
@@ -299,12 +317,13 @@ fn potato(m: &mut Model, stage: u8, v: u8) {
     } else {
         P_STEM
     };
-    let rot = usize::from(v) * 5 + usize::from(stage) * 3;
     for i in 0..stems {
-        let d = DIR8[(i * 8 / stems + rot) % 8];
-        let h = hash(i as u32 * 53 + u32::from(v) * 19, u32::from(stage) * 7 + 1);
-        let tall = (height - (h % 3) as i32).max(2);
-        let out_max = (spread - i32::from(i % 2 == 1)).max(1);
+        let d = potato_dir(i, v);
+        // Each stem's own numbers come from the stem and variant alone, so it stays put as the plant grows.
+        let h = hash(i as u32 * 53 + u32::from(v) * 19, 41);
+        // The first stem is the leader and stands tallest; the others are a little shorter in turn.
+        let tall = (height - (i as i32 + 1) / 2).max(2);
+        let out_max = if i == 0 { spread.min(1) } else { spread };
         let (cx, cz) = crown(10, 10, d, i);
         let side = if d.0 != 0 && d.1 != 0 {
             (d.0, -d.1)
@@ -312,16 +331,10 @@ fn potato(m: &mut Model, stage: u8, v: u8) {
             (-d.1, d.0)
         };
         let mut tip = (cx, cz);
-        // Each vine drifts a little sideways as it rises (one way, the other or not at all), so the stems cross and
-        // tangle like a vine rather than standing in a ring.
-        let drift = (h % 3) as i32 - 1;
         for k in 0..tall {
+            // Up from the crown and leaning steadily out, so the plant widens as it grows.
             let out = (out_max * k + tall / 2) / tall;
-            let sway = (drift * k * 2 + tall / 2) / tall;
-            let (x, z) = (
-                cx + d.0 * out + side.0 * sway,
-                cz + d.1 * out + side.1 * sway,
-            );
+            let (x, z) = (cx + d.0 * out, cz + d.1 * out);
             let c = if k == 0 {
                 mix(stem_c, DUSK, 0.3)
             } else {
@@ -329,10 +342,16 @@ fn potato(m: &mut Model, stage: u8, v: u8) {
             };
             m.add(x, k, z, c);
             tip = (x, z);
-            // A round leaf on a short stalk every third cell up, on alternate sides, from the second stage.
-            if k >= 2 && k % 3 == 2 && stage >= 1 {
+            // A round leaf on a short stalk every third cell up, on alternate sides; the stalks lengthen as it grows.
+            if k >= 2 && k % 3 == 2 && k + 1 < tall {
                 let s = if (k / 3 + i as i32) % 2 == 0 { 1 } else { -1 };
-                let reach = if stage >= 3 { 2 } else { 1 };
+                let reach = match stage {
+                    0..=3 => 1,
+                    4..=5 => 2,
+                    // The ripe vine has dropped its lowest leaves; it is mostly tubers and a turning crown.
+                    6 => 3,
+                    _ => 2,
+                };
                 for r in 1..reach {
                     m.add(x + side.0 * s * r, k, z + side.1 * s * r, stem_c);
                 }
@@ -350,7 +369,7 @@ fn potato(m: &mut Model, stage: u8, v: u8) {
                 );
             }
         }
-        // The tuft at the tip: a leaflet each way, and on the youngest a pair either side.
+        // The tuft at the tip: a leaf either side and one on top, the same at every stage.
         let top = tall;
         let (tx, tz) = tip;
         m.add(tx, top, tz, leaf_l);

@@ -12,6 +12,8 @@ Status: done, awaiting Nate's eye on the look.
 - Items `orvale:carrot`, `orvale:potato` with forged icons (`item_forge::carrot`, `potato`), collections, creative food list,
   Hearthbook farming category and sources. Farm lab rows (carrots z = -3, potatoes z = 7) and views
   `farm_lab_carrot_stages`, `farm_lab_potato_stages`.
+- Round 2 (Nate, 19:00 UTC: low potato stages looked odd, vines didn't meet the tubers): each potato stem keeps its own
+  direction and its own tuber at every stage, joined by a pale runner, and every stage is the last one bigger; flowers kept.
 ## Verified
 - `cargo test -p orvale_core --lib`: 1264 pass (new tests: drops, root shows more each stage, potato flowers, plants on their spots,
   every stage taller and fuller, vertex budget).
