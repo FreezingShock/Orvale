@@ -534,6 +534,25 @@ impl Frame {
         rgb: [u8; 3],
         alpha: u8,
     ) {
+        self.hull_faces_far(layer, m, boxes, faces, grow, eye, rgb, alpha, 0.0);
+    }
+
+    /// `hull_faces`, with the shell also pushed `far` blocks straight away from `eye`. Seen from `eye` it lands on the
+    /// same pixels, but behind the model's own surfaces, so the rim shows only past the model's silhouette and never
+    /// as slivers over its own lower steps (a detailed model held close up).
+    #[allow(clippy::too_many_arguments)]
+    pub fn hull_faces_far(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        grow: f32,
+        eye: Vec3,
+        rgb: [u8; 3],
+        alpha: u8,
+        far: f32,
+    ) {
         let normal = m.inverse().transpose();
         let out = match layer {
             Layer::World => &mut self.world,
@@ -552,7 +571,10 @@ impl Frame {
                     continue;
                 }
                 for i in [0, 1, 2, 0, 2, 3] {
-                    let w = m.transform_point3(q[i]);
+                    let mut w = m.transform_point3(q[i]);
+                    if far > 0.0 {
+                        w += (w - eye).normalize_or_zero() * far;
+                    }
                     out.push(Vert {
                         pos: [w.x, w.y, w.z, GLOW],
                         nrm: n.to_array(),

@@ -1032,6 +1032,8 @@ pub fn draw_held_fist(
 
 /// How far the held enchant outline and glint shell stand off the model, in model units (about blocks).
 const HELD_RIM: f32 = 0.011;
+/// How far behind the model the first-person rim is pushed, in blocks (more than the model is deep).
+const HELD_RIM_FAR: f32 = 0.3;
 const HELD_GLINT_GROW: f32 = 0.004;
 /// Strongest alpha of the held glint shell and of the outline.
 const HELD_GLINT_ALPHA: u8 = 215;
@@ -1105,7 +1107,13 @@ fn enchant_shine(frame: &mut Frame, stack: &Stack, layer: Layer, m: Mat4, held: 
         frame.boxes(layer, m, &held.rim_clear, 0);
     }
     if outline {
-        frame.hull_faces(
+        // In first person the model is close and its layers are deep, so the rim is pushed back behind the model.
+        let far = if matches!(layer, Layer::Hand) {
+            HELD_RIM_FAR
+        } else {
+            0.0
+        };
+        frame.hull_faces_far(
             layer,
             m,
             &held.rim_shell,
@@ -1114,6 +1122,7 @@ fn enchant_shine(frame: &mut Frame, stack: &Stack, layer: Layer, m: Mat4, held: 
             eye,
             rgb,
             HELD_RIM_ALPHA,
+            far,
         );
     }
     if glint {
