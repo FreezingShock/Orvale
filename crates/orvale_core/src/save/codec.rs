@@ -862,7 +862,8 @@ impl Reader {
                             Some(def) => self.drops.push(GroundDrop {
                                 stack: Stack::Material {
                                     key: def.key,
-                                    count: count.min(crate::gameplay::inventory::stack_limit(def.key)),
+                                    count: count
+                                        .min(crate::gameplay::inventory::stack_limit(def.key)),
                                 },
                                 at,
                             }),

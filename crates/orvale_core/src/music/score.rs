@@ -100,6 +100,40 @@ impl Fits {
         seasons: &[],
         rain: false,
     };
+
+    /// From dawn to dusk only.
+    pub const fn day(self) -> Fits {
+        self.at(When::Day)
+    }
+
+    /// From dusk to dawn only.
+    pub const fn night(self) -> Fits {
+        self.at(When::Night)
+    }
+
+    /// At this part of the day only.
+    pub const fn at(mut self, when: When) -> Fits {
+        self.when = when;
+        self
+    }
+
+    /// Belongs to these biomes (and is preferred there).
+    pub const fn biomes(mut self, biomes: &'static [Biome]) -> Fits {
+        self.biomes = biomes;
+        self
+    }
+
+    /// Also fits anywhere in these seasons (0 spring .. 3 winter).
+    pub const fn seasons(mut self, seasons: &'static [u32]) -> Fits {
+        self.seasons = seasons;
+        self
+    }
+
+    /// Also on the title screen.
+    pub const fn title(mut self) -> Fits {
+        self.title = true;
+        self
+    }
 }
 
 /// One section of a track.
