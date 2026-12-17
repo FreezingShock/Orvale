@@ -167,7 +167,8 @@ pub fn salted(cell: [i32; 3], nonce: u32) -> [i32; 3] {
 /// The wheat and seeds one set of a broken crop gives, by its growth stage (`crops::STAGE_DROPS`). `None` for any
 /// block that is not a crop.
 pub fn crop_drops(block: BlockId, cell: [i32; 3]) -> Option<(u8, u8)> {
-    crate::farming::crop_stage(block).map(|stage| crate::crops::harvest(stage, cell))
+    crate::farming::crop_of(block)
+        .map(|(crop, stage)| crate::crops::harvest_crop(crop, stage, cell))
 }
 
 /// How many of a broken block's main drop to spawn when `count` sets were earned (skill perks and Farming Fortune). A
@@ -193,6 +194,10 @@ pub fn seeds_for_block(
     }
     let (_, seeds) = crop_drops(block, cell)?;
     let (crop, _) = crate::farming::crop_of(block)?;
+    // A root crop's root is its seed: it comes as the main drop, never on top.
+    if seeds == 0 {
+        return None;
+    }
     Some((crop.seeds(), seeds as BlockId * sets.max(1) as BlockId))
 }
 
@@ -356,8 +361,11 @@ mod tests {
                 );
             } else if let Some(stage) = crate::farming::crop_stage(id) {
                 assert!(
-                    matches!(drop, None | Some("orvale:wheat") | Some("orvale:barley")),
-                    "{} gives wheat or nothing",
+                    drop.is_none()
+                        || crate::crops::Crop::ALL
+                            .iter()
+                            .any(|c| Some(c.item()) == drop),
+                    "{} gives its crop's item or nothing",
                     def.name
                 );
                 assert!(

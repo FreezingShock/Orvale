@@ -1194,7 +1194,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + crate::villagers::stations::FACING_NAMES.len() // the villager job blocks in four facings
     + FENCE_GATES.len() * 6 // the fence gates
     + crate::chains::CHAIN.len() // the chain in six states
-    + crate::candles::CANDLES.len() * 8; // the candles: 17 waxes, one to four, unlit and lit, last of all
+    + crate::candles::CANDLES.len() * 8 // the candles: 17 waxes, one to four, unlit and lit
+    + ROOT_CROP_DEFS.len(); // the carrot and potato stages, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1613,8 +1614,35 @@ const fn build() -> [BlockDef; TOTAL] {
         }
         cw += 1;
     }
+    let mut rc = 0;
+    while rc < ROOT_CROP_DEFS.len() {
+        out[at] = ROOT_CROP_DEFS[rc];
+        at += 1;
+        rc += 1;
+    }
     out
 }
+
+/// The root crops (17 Dec 2026), last of all: the carrot's eight stages, then the potato's (`crops::Crop::Carrot`,
+/// `crops::Crop::Potato`). Walk-through crops like wheat's, drawn as fine-voxel models (`crop_models`).
+pub const ROOT_CROP_DEFS: [BlockDef; 16] = [
+    plant("carrot_sprout", [96, 150, 70]),
+    plant("carrot_seedling", [100, 154, 72]),
+    plant("carrot_shoot", [104, 158, 72]),
+    plant("carrot_leafy", [108, 160, 74]),
+    plant("carrot_bushy", [112, 160, 74]),
+    plant("carrot_shoulder", [180, 140, 70]),
+    plant("carrot_swelling", [200, 130, 60]),
+    plant("carrot_crop", [226, 124, 48]),
+    plant("potato_sprout", [92, 140, 72]),
+    plant("potato_seedling", [94, 142, 72]),
+    plant("potato_shoot", [96, 144, 74]),
+    plant("potato_vine", [98, 146, 74]),
+    plant("potato_bushy", [100, 146, 76]),
+    plant("potato_bud", [120, 150, 84]),
+    plant("potato_flower", [150, 150, 130]),
+    plant("potato_crop", [196, 166, 104]),
+];
 
 /// The candles (17 Dec 2026), last of all: natural wax then the sixteen dye colours, each one to four candles unlit
 /// then lit (`candles.rs`). Fine-voxel models, walk-through, quick to break. The table colour is the wax.
@@ -2433,7 +2461,8 @@ mod tests {
             + crate::villagers::stations::FACING_NAMES.len()
             + FENCE_GATES.len() * 6
             + crate::chains::CHAIN.len()
-            + crate::candles::CANDLES.len() * 8;
+            + crate::candles::CANDLES.len() * 8
+            + ROOT_CROP_DEFS.len();
         let end = DEFS.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
@@ -2474,9 +2503,11 @@ mod tests {
             DEFS[DEFS.len() - NEW_TAIL - 1].name,
             HARVEST_DEFS[h - 1].name
         );
-        // The candles are last of all (17 Dec), after the chain.
-        let candles = crate::candles::CANDLES.len() * 8;
-        assert_eq!(DEFS[DEFS.len() - 1].name, "pink_candle_4_lit");
+        // The root crops are last of all (17 Dec), after the candles, which follow the chain.
+        let roots = ROOT_CROP_DEFS.len();
+        assert_eq!(DEFS[DEFS.len() - 1].name, "potato_crop");
+        assert_eq!(DEFS[DEFS.len() - roots - 1].name, "pink_candle_4_lit");
+        let candles = crate::candles::CANDLES.len() * 8 + roots;
         let gates = FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + candles;
         assert_eq!(
             DEFS[DEFS.len() - candles - 1].name,
@@ -2510,7 +2541,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
