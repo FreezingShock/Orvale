@@ -172,6 +172,14 @@ impl PlantContent for GroundPlants {
         out: &mut Vec<Prop>,
     ) {
         crate::carpentry::rail_props(block, x, y, z, near, out);
+        // Iron bars: `placed` drew the post; the rods and links of each joined side follow.
+        out.extend(
+            crate::iron_bars::props(block, x, y, z, near)
+                .into_iter()
+                .skip(1),
+        );
+        // A lantern's turned knob or chain, and a lying chain's hook for what hangs under it.
+        crate::chains::more_props(block, x, y, z, near, out);
         // An enchanting table's book is drawn live; the registry says where the tables are (`enchant_table`).
         crate::enchant_table::Registry::note(block, [x, y, z]);
     }
@@ -223,6 +231,12 @@ impl PlantContent for GroundPlants {
         if let Some(post) = crate::carpentry::post_prop(block, x, y, z, near) {
             return Some(post);
         }
+        if let Some(post) = crate::iron_bars::props(block, x, y, z, near)
+            .into_iter()
+            .next()
+        {
+            return Some(post);
+        }
         let found = if crate::blocks::def(block)?.name == "grass_tuft" {
             // A placed tuft draws from the generated grass's own variants, tinted and stepped the same way.
             let p = placement::placed_grass(plan.seed, x, z, c);
@@ -242,7 +256,10 @@ impl PlantContent for GroundPlants {
             sprites().get(name, tint, 1)?
         };
         let crop = crate::farming::crop_stage(block).is_some();
-        let mut place = if crate::models::sprite_of(block).is_some() || crop {
+        let mut place = if let Some(chain) = crate::chains::place_of(block) {
+            // A chain is turned 45 degrees (upright) or centred (lying): `chains`.
+            chain
+        } else if crate::models::sprite_of(block).is_some() || crop {
             // Models and crops stand square on the grid: no offset, no turn (Nate, 14 Dec 2026: crop rows line up
             // with the blocks, so a field reads as one even planting).
             terrane_core::fine::Place::IDENTITY
