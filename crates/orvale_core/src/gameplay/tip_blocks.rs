@@ -352,9 +352,17 @@ pub const DYE_NAMES: [&str; 16] = [
 pub fn dye_rgb(key: &str) -> Option<Rgb> {
     let key = key.strip_prefix("orvale:").unwrap_or(key);
     let key = key.split_once('@').map_or(key, |(b, _)| b);
-    let dye = ["_bed", "_wool", "_carpet", "_banner", "_dye"]
-        .iter()
-        .find_map(|s| key.strip_suffix(s))?;
+    let dye = [
+        "_bed",
+        "_wool",
+        "_carpet",
+        "_banner",
+        "_dye",
+        "_glass_pane",
+        "_glass",
+    ]
+    .iter()
+    .find_map(|s| key.strip_suffix(s))?;
     DYE_NAMES.iter().position(|d| *d == dye).map(|i| DYE_RGB[i])
 }
 
@@ -449,6 +457,9 @@ mod tests {
         assert!(bedding("red_wool").is_empty());
         assert_eq!(dye_rgb("pink_carpet"), Some(DYE_RGB[6]));
         assert_eq!(dye_rgb("red_banner@x"), Some(DYE_RGB[14]));
+        assert_eq!(dye_rgb("lime_glass"), Some(DYE_RGB[5]));
+        assert_eq!(dye_rgb("lime_glass_pane"), Some(DYE_RGB[5]));
+        assert_eq!(dye_rgb("glass"), None);
         assert_eq!(dye_rgb("stone"), None);
         assert!(bedding("stone").is_empty());
     }

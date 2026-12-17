@@ -50,7 +50,7 @@ pub fn material_kind(stack: &Stack) -> &'static str {
     }
 }
 
-/// The dye colour of a coloured item (a dyed bed, wool, carpet, banner or a dye), which earns the COLORFUL tag.
+/// The dye colour of a coloured item (a dyed bed, wool, carpet, banner, stained glass or pane, or a dye), which earns the COLORFUL tag.
 pub fn dye_colour(stack: &Stack) -> Option<[u8; 3]> {
     match stack {
         Stack::Material { key, .. } => super::tip_blocks::dye_rgb(key),
