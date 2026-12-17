@@ -54,8 +54,6 @@ pub enum Stat {
     ManaRegen,
     /// How far away drops and XP orbs fly to you, in blocks. Base 2.
     PickupRange,
-    /// How fast attacks and tool swings come, base 100.
-    SwingSpeed,
     /// Percent of every hit turned aside after Defense (enchants: Sanctum). Capped at `enchant::WARD_CAP`.
     Ward,
     /// Percent of fall damage taken off before Defense (enchants: Cushion). Capped at `enchant::FALL_GUARD_CAP`.
@@ -168,13 +166,6 @@ pub const REGISTRY: &[Info] = &[
         keep: "Orvale's own stat (17 Dec). Base 2 blocks, the old fixed drop range.",
     },
     Info {
-        stat: Stat::SwingSpeed,
-        name: "Swing Speed",
-        group: Group::Combat,
-        text: "How fast you swing weapons and tools. 100 is the base.",
-        keep: "Orvale's own stat (17 Dec). Speeds attack strokes and block breaking; base 100.",
-    },
-    Info {
         stat: Stat::Reach,
         name: "Reach",
         group: Group::Combat,
@@ -199,8 +190,8 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::AttackSpeed,
         name: "Attack Speed",
         group: Group::Combat,
-        text: "How often you can attack.",
-        keep: "Wiki Attack Speed. Already on the Combat page.",
+        text: "How fast you swing weapons and tools: swings a second times 10 (30 is 3 a second).",
+        keep: "Wiki Attack Speed. Base 30 (17 Dec); speeds attack strokes, the hand swing and block breaking.",
     },
     Info {
         stat: Stat::MiningSpeed,
@@ -393,7 +384,8 @@ impl Stat {
             Stat::Respiration => 30.0,
             Stat::ChopPower => 1.0,
             Stat::Regeneration => 3.0,
-            Stat::JumpHeight | Stat::SwingSpeed => 100.0,
+            Stat::JumpHeight => 100.0,
+            Stat::AttackSpeed => 30.0,
             Stat::ManaRegen | Stat::PickupRange => 2.0,
             Stat::MiningFortune | Stat::ForagingFortune | Stat::FarmingFortune => 100.0,
             _ => self.body().map_or(0.0, Attribute::base),
@@ -857,7 +849,6 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::JumpHeight, "E065"),
     (Stat::ManaRegen, "E004"),
     (Stat::PickupRange, "E02D"),
-    (Stat::SwingSpeed, "E00B"),
     (Stat::Ward, "E027"),
     (Stat::FallGuard, "E00E"),
     (Stat::WisdomCombat, "E031"),
@@ -898,7 +889,6 @@ pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
         Stat::JumpHeight => Green,
         Stat::ManaRegen => Blue,
         Stat::PickupRange => Gold,
-        Stat::SwingSpeed => Yellow,
         Stat::Ward => White,
         Stat::FallGuard => Aqua,
         Stat::WisdomCombat
@@ -1510,13 +1500,13 @@ mod tests {
     fn the_four_17_dec_stats_have_bases_colours_and_icons() {
         use crate::chat_palette::Chat;
         assert_eq!(Stat::JumpHeight.base(), 100.0);
-        assert_eq!(Stat::SwingSpeed.base(), 100.0);
+        assert_eq!(Stat::AttackSpeed.base(), 30.0);
         assert_eq!(Stat::ManaRegen.base(), 2.0);
         assert_eq!(Stat::PickupRange.base(), 2.0);
         assert_eq!(chat(Stat::JumpHeight), Chat::Green);
         assert_eq!(chat(Stat::ManaRegen), Chat::Blue);
         assert_eq!(chat(Stat::PickupRange), Chat::Gold);
-        assert_eq!(chat(Stat::SwingSpeed), Chat::Yellow);
+        assert_eq!(chat(Stat::AttackSpeed), Chat::Yellow);
         for s in [
             Stat::JumpHeight,
             Stat::ManaRegen,

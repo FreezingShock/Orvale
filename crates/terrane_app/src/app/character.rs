@@ -677,7 +677,7 @@ impl App {
         if digging && !self.character.attack.playing() && !self.sword_held() {
             self.attack_press();
         }
-        // Swing Speed (base 100) quickens every stroke: the move's clock runs at that share of real time.
+        // Attack Speed (base 30 = 3 swings a second) quickens every stroke: the move's clock runs at that share of real time.
         let swing_k = orvale_core::stats::totals(&self.profile)
             .get(orvale_core::stats::Stat::SwingSpeed)
             / 100.0;
