@@ -33,19 +33,24 @@ pub const GLOW: f32 = 3.0;
 /// A block's own picture in motion, lit like the prop layer lights it at rest (see `actor.wgsl`).
 pub const PROP: f32 = 4.0;
 
-/// Steps of the turn angle a `PROP` kind carries for a side normal (see `prop_kind`); `UP` and `DOWN` follow them.
+/// Steps of the turn angle a `PROP` kind carries for a side normal (see `prop_kind`); up and down follow them.
 const PROP_STEPS: f32 = 1024.0;
+/// Codes a face normal takes in a `PROP` kind (1024 turn steps, up, down); the touching sides ride above them.
+const PROP_FACES: f32 = PROP_STEPS + 2.0;
+/// The kind is `PROP + code / PROP_DEN`: 2^21 is the spacing of f32 between 4 and 8, so every code is exact.
+const PROP_DEN: f32 = 2_097_152.0;
 
 /// True for the kind of a block's own picture turning (`PROP` plus the face's normal, `prop_kind`).
 pub fn is_prop(kind: f32) -> bool {
     (PROP..PROP + 1.0).contains(&kind)
 }
 
-/// The kind of a turning block face whose normal is `n` (unit): `PROP` plus the normal in 1/2048ths, so the shader takes
+/// The kind of a turning block face whose normal is `n` (unit) in a cell whose sides `sides` touch a solid block (bit 0 +x,
+/// 1 -x, 2 +y, 3 -y, 4 +z, 5 -z, as `terrane_props::tag`): `PROP` plus the normal and the sides in steps of 2^-21, so the shader takes
 /// the true flat normal of the face (as the standing prop layer does) and not one worked out from screen derivatives,
 /// which go wrong along every triangle edge and left dark bands and bright lines on a swinging door.
 /// A side normal is its turn about +y in `PROP_STEPS` steps; straight up is `PROP_STEPS`, straight down one more.
-pub fn prop_kind(n: Vec3) -> f32 {
+pub fn prop_kind(n: Vec3, sides: u8) -> f32 {
     let code = if n.y > 0.5 {
         PROP_STEPS
     } else if n.y < -0.5 {
@@ -54,7 +59,7 @@ pub fn prop_kind(n: Vec3) -> f32 {
         let a = n.z.atan2(n.x).rem_euclid(std::f32::consts::TAU);
         (a / std::f32::consts::TAU * PROP_STEPS).round() % PROP_STEPS
     };
-    PROP + code / 2048.0
+    PROP + (code + PROP_FACES * f32::from(sides & 63)) / PROP_DEN
 }
 
 const NORMALS: [[f32; 3]; 6] = [
@@ -469,16 +474,18 @@ impl Frame {
         boxes: &[Bx],
         faces: &[u8],
         centre: &dyn Fn(&Bx) -> Vec3,
+        sides: &dyn Fn(&Bx) -> u8,
     ) {
         let normal = m.inverse().transpose();
         for (bi, b) in boxes.iter().enumerate() {
             let at = centre(b);
+            let touching = sides(b);
             for f in 0..6 {
                 if faces[bi] & (1 << f) == 0 {
                     continue;
                 }
                 let (n, q) = box_face(b, f, 0.0);
-                let kind = prop_kind(normal.transform_vector3(n));
+                let kind = prop_kind(normal.transform_vector3(n).normalize_or_zero(), touching);
                 for i in [0, 1, 2, 0, 2, 3] {
                     let w = m.transform_point3(q[i]);
                     self.world.push(Vert {
