@@ -81,8 +81,17 @@ jobs:
             exit 1
           fi
 
+          # Release name from the update log's rotation (crates/orvale_shell/src/updates.rs, THEMES and
+          # theme_for_release; keep the two lists in step). Same formula as the launcher for v0.28.0 and later.
+          names=(Kelp Timber Forge Dusk Sunbrass Steel Azure Verdant Rime Ember Amethyst Citrine Pearl)
+          colours=("Dark Aqua" "Dark Green" "Dark Red" "Dark Purple" "Gold" "Gray" "Blue" "Green" "Aqua" "Red" "Light Purple" "Yellow" "White")
+          idx=$(( (major * 7 + minor * 5 + patch * 3) % 13 ))
+          release_name="${names[$idx]}"
+
           # Release notes: one line per merged change, newest first. Squash subjects end in "(#123)".
           {
+            echo "**${release_name}** (${colours[$idx]} in the update log)"
+            echo
             echo "$count merged change(s) since ${last_tag:-the start}."
             echo
             git log --first-parent --format='- %s' "$range"
@@ -93,5 +102,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$tag" -m "Release $tag ($count changes)" "$sha"
           git push origin "refs/tags/$tag"
-          gh release create "$tag" --verify-tag --title "Orvale $tag" --notes-file release-notes.md
+          gh release create "$tag" --verify-tag --title "Orvale $tag · $release_name" --notes-file release-notes.md
           echo "Released $sha as $tag with $count changes."

@@ -37,3 +37,9 @@ a test enforces. Bump `Cargo.toml` and add a card by hand at a milestone, as bef
 
 - Tags: `git fetch --tags && git tag -l 'v*' | sort -V | tail -3`
 - The run: the Actions tab, workflow "Tag main". A failed run has a message that names the problem.
+
+## GitHub releases
+
+Each automatic tag also publishes a GitHub release titled `Orvale vX.Y.Z · <Name>`. The name comes from the update
+log's rotation (`THEMES` in `crates/orvale_shell/src/updates.rs`); the workflow repeats the list, so change both
+together. The notes hold the name, its update-log colour and one line per merged change.
