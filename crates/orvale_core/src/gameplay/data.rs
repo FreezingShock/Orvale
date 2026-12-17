@@ -4851,7 +4851,7 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         4,
         &[("brick", 4), ("orvale:coal", 1)],
     ),
-    makes("tile", "Tile", 2, &[("brick", 2)]),
+    makes("tile", "Tiles", 2, &[("brick", 2)]),
     makes("whitewash", "Whitewash", 4, &[("clay", 2), ("sand", 2)]),
     makes(
         "packed_earth",
