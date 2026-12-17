@@ -2763,7 +2763,7 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, ope
 /// Distance of the arrow's centre from the header's left edge.
 const ARROW_X: f32 = 8.0;
 /// How far above the header's middle the title line sits (the arrow rests there once the row is open).
-const TITLE_DY: f32 = 20.0;
+const TITLE_DY: f32 = 11.0;
 /// Side of the glyph box: 14 pixels at 3 points each.
 const GLYPH_PX: f32 = 42.0;
 
@@ -2831,7 +2831,7 @@ fn milestone_header(
     );
     let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
     p.text(
-        Pos2::new(tx, mid + 2.0),
+        Pos2::new(tx, mid + TITLE_DY),
         egui::Align2::LEFT_CENTER,
         format!(
             "{}  ·  {} {}",
