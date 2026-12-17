@@ -6,4 +6,4 @@ cargo check + release build on Linux; tools/shot.sh ui captures (hud_book+tip1, 
 ## Not verified
 Profile attribute tile itself not captured (no preset found); real GPU look.
 ## Next
-Banner paint tip and trade tips still use their own lines.
+Banner and trade CTAs now use the `&^` marker line (draw_cta). Profile attribute tile not captured: profile_attributes.input never reached the page under the software renderer.

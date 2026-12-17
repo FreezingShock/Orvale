@@ -222,7 +222,7 @@ fn glyph_grid(
                     title: &title,
                     title_rgb: theme::CREAM,
                     key: None,
-                    lines: &["&7Click to paint it on the banner."],
+                    lines: &["&^Click to paint it on the banner!"],
                     accent: ink_rgb,
                     bar: None,
                 },

@@ -45,8 +45,12 @@ fn draw(ctx: &Context, tip: &LabelTip, pointer: Pos2) {
     let lines: Vec<_> = tip
         .lines
         .iter()
-        .map(|l| tagged_galley(&p, l, LINE_SIZE, MAX_TEXT_W, theme::FAINT))
+        .map(|l| match crate::hud_tip_bar::marked_cta(l) {
+            Some(cta) => tagged_galley(&p, &format!("&e&l{}", crate::hud_tip_bar::cta_text(cta)), LINE_SIZE, MAX_TEXT_W, theme::FAINT),
+            None => tagged_galley(&p, l, LINE_SIZE, MAX_TEXT_W, theme::FAINT),
+        })
         .collect();
+    let ctas: Vec<bool> = tip.lines.iter().map(|l| crate::hud_tip_bar::marked_cta(l).is_some()).collect();
     let text_w = lines.iter().map(|g| g.size().x).fold(0.0, f32::max);
     let head_w = title.size().x + if key_w > 0.0 { key_w + 16.0 } else { 0.0 };
     let min_w = if tip.bar.is_some() {
@@ -105,9 +109,15 @@ fn draw(ctx: &Context, tip: &LabelTip, pointer: Pos2) {
         );
     }
     y += RULE_GAP;
-    for g in lines {
+    for (g, cta) in lines.into_iter().zip(ctas) {
         let h = g.size().y;
-        p.galley(pos2(x, y), g, Color32::WHITE);
+        if cta {
+            // The shared CTA row: bold yellow, centred (see `hud_tip_bar::draw_cta`).
+            let text = g.text().trim_end_matches('!').to_owned();
+            crate::hud_tip_bar::draw_cta(&p, (x + x1) / 2.0, y + h / 2.0, &text, 1.0);
+        } else {
+            p.galley(pos2(x, y), g, Color32::WHITE);
+        }
         y += h + LINE_GAP;
     }
     if let Some(bar) = &tip.bar {

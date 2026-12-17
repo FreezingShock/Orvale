@@ -414,8 +414,8 @@ fn catalogue(
                         "&7Cost: &f{} × {name} {ok}({held}/{})",
                         s.offer.give.1, s.offer.give.1
                     ),
-                    "&eRight-click to trade one!".to_string(),
-                    "&eShift right-click to trade all!".to_string(),
+                    "&^Right-click to trade one!".to_string(),
+                    "&^Shift right-click to trade all!".to_string(),
                 ];
                 crate::hud_tip::item_tip_with(
                     &ctx,
