@@ -843,7 +843,9 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     // An ingredient reads MATERIAL in chat Yellow. A stack whose own kind is MATERIAL turns that pill yellow; any
     // other kind (BLOCK, FOOD) gets a second yellow pill beside it.
     let ingredient = orvale_core::gameplay::kind::is_ingredient(stack);
-    if ingredient && kind == "MATERIAL" {
+    // A kind that already reads MATERIAL (seeds, dust, ingots) is yellow whether or not a recipe uses it yet, so the
+    // word is never gray.
+    if kind == "MATERIAL" {
         pill(p, kind_rect, kind, MATERIAL_BASE, MATERIAL_INK, MATERIAL_DARK);
     } else {
         pill(

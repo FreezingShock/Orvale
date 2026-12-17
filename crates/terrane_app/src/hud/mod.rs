@@ -2849,9 +2849,9 @@ pub fn verdant_demo(profile: &mut Profile) {
         .set_slot(6, Some(Stack::Gear(Gear::new("orvale:verdant_helmet"))));
 }
 
-/// Puts a log (a BLOCK that is an ingredient) in bag slot 6 and gem dust (a MATERIAL) in slot 7.
+/// Puts a log (a BLOCK that is an ingredient) in bag slot 6 and barley seeds (a MATERIAL nothing crafts with) in slot 7.
 pub fn material_demo(profile: &mut Profile) {
-    for (slot, key) in [(6, "orvale:oak_log"), (7, "orvale:gem_dust")] {
+    for (slot, key) in [(6, "orvale:oak_log"), (7, "orvale:barley_seeds")] {
         profile
             .inventory
             .set_slot(slot, Some(Stack::Material { key, count: 8 }));

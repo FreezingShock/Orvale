@@ -13,3 +13,6 @@
 
 ## Next
 - Retune pill fill if Nate wants it brighter; add anvil/enchant inputs if tables appear.
+
+## 17 Dec follow-up
+- Barley Seeds showed a gray MATERIAL: no recipe uses seeds, so `is_ingredient` was false and the plain kind pill (gray) drew. Now any kind that reads MATERIAL is yellow; the extra yellow pill still only for ingredients of another kind. Preset `hud_tip_material_dust` now shows seeds.
