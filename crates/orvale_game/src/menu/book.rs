@@ -3335,20 +3335,19 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             [Pos2::new(x0, cy), Pos2::new(full.right() - 22.0, cy)],
             Stroke::new(1.0_f32, col(theme::RULE, a)),
         );
-        plate::text(
-            &p,
-            Pos2::new(full.center().x, cy + 15.0),
-            Align2::CENTER_CENTER,
-            &t.hint,
-            body_font(13.0),
-            // A click hint is yellow (chat code e), as on the label tooltips.
-            if t.hint.starts_with("Click to view") {
-                orvale_core::chat_palette::Chat::Yellow.rgb()
-            } else {
-                theme::EMBER_SOFT
-            },
-            a,
-        );
+        if crate::hud_tip_bar::is_cta(&t.hint) {
+            crate::hud_tip_bar::draw_cta(&p, full.center().x, cy + 15.0, &t.hint, a);
+        } else {
+            plate::text(
+                &p,
+                Pos2::new(full.center().x, cy + 15.0),
+                Align2::CENTER_CENTER,
+                &t.hint,
+                body_font(13.0),
+                theme::EMBER_SOFT,
+                a,
+            );
+        }
     }
 }
 
