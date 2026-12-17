@@ -370,6 +370,11 @@ fn draw_tip(
     enchants.paint(&p, x, y, stat_w, rar);
     y += enchants_h;
     for line in &c.lines {
+        if let Some(cta) = crate::hud_tip_bar::marked_cta(line) {
+            crate::hud_tip_bar::draw_cta(&p, x + stat_w / 2.0, y + TIP_LINE_H / 2.0, cta, 1.0);
+            y += TIP_LINE_H;
+            continue;
+        }
         // Lines carry chat colour codes (`&7`, `&f`): draw them tagged, never as raw text.
         let g = tagged_galley(&p, line, TIP_LINE_SIZE, f32::INFINITY, theme::MUTED);
         p.galley(pos2(x, y), g, egui::Color32::WHITE);

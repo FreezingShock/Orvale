@@ -33,7 +33,15 @@ const FOOTER_H: f32 = 18.0;
 /// The one call-to-action line under every slot tooltip (`Click to view!`): bold, yellow (chat code e), centred.
 /// Every hover card's CTA goes through this, so they all look the same.
 pub fn is_cta(text: &str) -> bool {
-    text.starts_with("Click")
+    text.starts_with("Click") || text.starts_with(CTA_MARK)
+}
+
+/// A tooltip line starting with this marker is a CTA: drawn centred by `draw_cta` instead of left-aligned.
+pub const CTA_MARK: &str = "&^";
+
+/// The CTA text of a marked line (`&^Click to paint it!`), or None for an ordinary line.
+pub fn marked_cta(line: &str) -> Option<&str> {
+    line.strip_prefix(CTA_MARK)
 }
 
 /// The CTA's text with its closing `!` added when missing.
