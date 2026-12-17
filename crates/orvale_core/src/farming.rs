@@ -60,6 +60,24 @@ fn crop_table() -> &'static [(BlockId, Crop, u8)] {
     })
 }
 
+/// The crop a Grower sows in a gap, from the crops on its four sides (east, west, south, north). Rows can alternate crops
+/// (intercropping), so the gap takes its own row's crop: the pair of neighbours along one axis that agree. Only when no
+/// axis agrees does the first neighbour decide, and with fewer than two crops beside it nothing is sown.
+pub fn resow_crop(sides: [Option<Crop>; 4]) -> Option<Crop> {
+    let [e, w, s, n] = sides;
+    if sides.iter().flatten().count() < 2 {
+        return None;
+    }
+    for (a, b) in [(e, w), (s, n)] {
+        if let (Some(a), Some(b)) = (a, b) {
+            if a == b {
+                return Some(a);
+            }
+        }
+    }
+    sides.iter().flatten().next().copied()
+}
+
 /// The crop and stage a crop block stands for. `None` for any other block.
 pub fn crop_of(id: BlockId) -> Option<(Crop, u8)> {
     crop_table()
@@ -366,6 +384,28 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_gap_takes_its_own_rows_crop() {
+        use Crop::*;
+        // Rows run east-west: wheat along the row, carrots in the rows north and south.
+        assert_eq!(
+            resow_crop([Some(Wheat), Some(Wheat), Some(Carrot), Some(Carrot)]),
+            Some(Wheat)
+        );
+        // A row end: one row neighbour only, and a different crop in the next row over: the first neighbour decides.
+        assert_eq!(
+            resow_crop([Some(Wheat), None, Some(Carrot), None]),
+            Some(Wheat)
+        );
+        // Rows running north-south.
+        assert_eq!(
+            resow_crop([Some(Potato), Some(Barley), Some(Barley), Some(Barley)]),
+            Some(Barley)
+        );
+        // Fewer than two crops beside: nothing.
+        assert_eq!(resow_crop([Some(Wheat), None, None, None]), None);
+    }
+
     use super::*;
 
     #[test]
