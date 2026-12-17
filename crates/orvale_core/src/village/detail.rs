@@ -394,6 +394,34 @@ fn plan(h: &House, i: usize, seed: u64) -> Vec<Piece> {
                 x += 4;
                 n += 1;
             }
+            // Upstairs lounge by the front: a low table with a lantern hung over it, chairs round it, a lectern and a
+            // chest at the wall, all kept off the stair head (x = w - 2) and the beds at the back.
+            let (tx, tz) = (3, 2);
+            if r.free(tx, tz, 5)
+                && r.free(tx - 1, tz, 5)
+                && r.free(tx + 1, tz, 5)
+                && r.free(tx, tz + 1, 5)
+            {
+                r.pieces.push((tx, tz, 5, ids.slab));
+                for (cx, cz) in [(tx - 1, tz), (tx + 1, tz), (tx, tz + 1)] {
+                    let s = Stair {
+                        facing: world_dir(h, tx - cx, tz - cz),
+                        half: Half::Bottom,
+                    };
+                    r.pieces.push((cx, cz, 5, stair_id(ids.stair, s)));
+                }
+                for x in 1..=ex {
+                    r.pieces.push((x, tz, h.wall, ids.log));
+                }
+                r.pieces
+                    .push((tx, tz, h.wall - 1, lantern_id(Attach::Ceiling)));
+            }
+            if r.free(1, 4, 5) {
+                r.pieces.push((1, 4, 5, station("lectern")));
+            }
+            if r.free(6, 1, 5) {
+                r.pieces.push((6, 1, 5, station("chest")));
+            }
             // Downstairs: a bar across the back with kegs behind it, a kitchen and tables with chairs in the front.
             for x in 1..=mid {
                 r.solid(x, ez - 2, 1, ids.plank);
@@ -406,7 +434,8 @@ fn plan(h: &House, i: usize, seed: u64) -> Vec<Piece> {
             r.solid(ex - 3, ez, 1, station("chest"));
             r.station("map_table", ex - 1, ez, (0, -1));
             r.barrel(ex - 2, ez, (0, -1));
-            for (tx, tz) in [(3, 2), (9, 2), (3, 4), (9, 4)] {
+            // Tables stay a column clear of the loft stair (x = w - 2) and its landing.
+            for (tx, tz) in [(3, 2), (8, 2), (3, 4), (8, 4)] {
                 if tz == 4 && tx <= mid {
                     continue; // the bar runs there
                 }
@@ -534,7 +563,8 @@ fn plan(h: &House, i: usize, seed: u64) -> Vec<Piece> {
         }
     }
     let chain = named("chain");
-    let n_chain = (h.wall - 4).clamp(0, 2);
+    // A two-storey house hangs its lantern straight from the floor above: a chain up there would hang from nothing.
+    let n_chain = if h.two { 0 } else { (h.wall - 4).clamp(0, 2) };
     for (x, z) in pendants {
         let hang = if h.two {
             Some(3)
