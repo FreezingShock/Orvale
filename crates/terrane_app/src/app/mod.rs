@@ -174,7 +174,7 @@ struct App {
     /// The stream centre last sent to the world thread (see `sync_stream_centre`). `i32::MAX` forces a send.
     sent_centre: [i32; 3],
     /// The preload point last sent to the world (`Cmd::Preload`).
-    sent_preload: Option<[i32; 3]>,
+    sent_preload: Option<([i32; 3], (i32, u8))>,
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.

@@ -181,9 +181,10 @@ pub(crate) enum Cmd {
     /// Write the blocks of a named structure (`orvale_core::structure`) to its file in the saves, edits included, and
     /// answer with `Msg::Structure`.
     SaveStructure(String, String),
-    /// Keep the ground round this block loaded and meshed as well as the camera's, or stop (`None`). The character
-    /// select looks at a hall deep under the world, and the spawn it will return to stays ready.
-    Preload(Option<[i32; 3]>),
+    /// Keep the ground round this block loaded and meshed as well as the camera's, or stop (`None`), with the view the
+    /// game streams at (chunks, detail levels). The character select looks at a hall deep under the world, and the
+    /// spawn it will return to stays ready with every ring the game would build there, so Play has no rings to build.
+    Preload(Option<[i32; 3]>, (i32, u8)),
     /// Stream only the authored zones (a staged scene stands alone), or the whole world again.
     ZonesOnly(bool),
     /// Write every changed chunk to the saves now, keep the world running, and answer on `reply` with the result.
@@ -718,6 +719,8 @@ fn worker(
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
     // A second place whose full-detail ground is kept loaded (`Cmd::Preload`).
     let mut preload: Option<[i32; 3]> = None;
+    // The view the preloaded ground is streamed with (the game's own view, not the scene's small one).
+    let mut preload_view: (i32, u8) = (0, 0);
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
     let mut rings_due: Option<(Vec<lod::Bounds>, Instant)> = None;
@@ -994,9 +997,10 @@ fn worker(
                     view = v;
                     dirty = true;
                 }
-                Cmd::Preload(p) => {
-                    if p != preload {
+                Cmd::Preload(p, v) => {
+                    if p != preload || v != preload_view {
                         preload = p;
+                        preload_view = v;
                         dirty = true;
                     }
                 }
@@ -1468,7 +1472,7 @@ fn worker(
                 // first in the build order (they are nearer), and these stay once built.
                 let have: std::collections::HashSet<ChunkPos> = selection.iter().copied().collect();
                 selection.extend(
-                    lod::select((p[0], p[1], p[2]), lod::MIN_RADIUS, 1)
+                    lod::select((p[0], p[1], p[2]), preload_view.0, preload_view.1)
                         .into_iter()
                         .filter(|c| limit.contains_chunk(*c) && !have.contains(c)),
                 );

@@ -1,0 +1,17 @@
+# Character select to Play, then the LODs and chunks. Bug: after a fast jump from the select the coarse LOD rings stay
+# coarse and never refine (F6 rebuilds them). Run with TERRANE_CHUNK_LOG=<file> and TERRANE_STREAM_LOG=1 to read the
+# stream after the jump. Needs cheats = false (no commands used); the world must be an existing one (the first world).
+# The title Play and the select's Play are the same clicks/keys as admin_structure.input.
+wait_ms 3000
+click left 640 466
+wait_ms 6000
+shot 00_select_open
+wait_ms 15000
+shot 01_select_15s
+key tap Enter
+wait_ms 3000
+shot 02_in_game_3s
+wait_ms 8000
+shot 03_in_game_11s
+log end
+quit

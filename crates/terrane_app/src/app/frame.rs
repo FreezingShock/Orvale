@@ -1985,13 +1985,21 @@ impl App {
             let _ = self.to_world.send(Cmd::Camera(centre));
         }
         // In a scene the player's own ground stays loaded too, so Play finds the spawn already built.
+        // Streamed with the game's own view, so Play finds every ring built already, not only the finest one.
         let preload = self.game.scene().filter(|_| preload_on()).map(|_| {
             let p = self.player.pos;
-            [p.x as i32, p.y as i32, p.z as i32]
+            (
+                [p.x as i32, p.y as i32, p.z as i32],
+                (self.settings.view_distance, self.settings.detail_levels),
+            )
         });
         if preload != self.sent_preload {
             self.sent_preload = preload;
-            let _ = self.to_world.send(Cmd::Preload(preload));
+            let (p, v) = match preload {
+                Some((p, v)) => (Some(p), v),
+                None => (None, (0, 0)),
+            };
+            let _ = self.to_world.send(Cmd::Preload(p, v));
         }
     }
 
