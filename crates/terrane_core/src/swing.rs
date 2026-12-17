@@ -38,6 +38,9 @@ pub struct Swing {
     pub axis: [f32; 3],
     pub angle: f32,
     pub boxes: Vec<SwingBox>,
+    /// For each cell row of the shape (0 is `cell`, 1 the cell above), which sides of that cell touch a solid block (bit 0
+    /// +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z), so the turning leaf takes the contact shading the standing one has. Empty: none.
+    pub sides: Vec<u8>,
 }
 
 impl Swing {
@@ -49,6 +52,7 @@ impl Swing {
             axis: [0.0, 1.0, 0.0],
             angle,
             boxes,
+            sides: Vec::new(),
         }
     }
 
@@ -132,6 +136,7 @@ mod tests {
             axis: [1.0, 0.0, 0.0],
             angle: 0.0,
             boxes: vec![],
+            sides: vec![],
         };
         let flat = [0.0, 0.0, 0.0, 1.0, t, 1.0];
         let up = [0.0, 0.0, 0.0, 1.0, 1.0, t];

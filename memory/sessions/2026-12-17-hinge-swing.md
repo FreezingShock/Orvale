@@ -7,13 +7,16 @@
 - Trapdoors now swing about their hinge edge (`trapdoors::swing`, `trapdoors::toggle`), queued like gates.
 - Capture aid `TERRANE_SWING_SLOW=<k>` slows turns k times (software renderer frames are 0.5 s). Door lab gets a gate; `docs/workflow/input-scripts/hinge_swing.input`.
 
+- Contact shading: the swing carries which sides of each cell touch a solid block (`Swing::sides`, read in `door_edits::take_swings`); the sides ride in the vertex kind with the normal, and `contact_ao` (moved to atmosphere.wgsl, shared with the prop layer) darkens the turning leaf as the standing one.
+
 ## Verified (and how)
 - Unit tests: hinge, swing quarter turn, trapdoor all 16 states, door/gate swing tests, terrane_core boundary guard, terrane_app actor tests.
 - Headless lavapipe run of hinge_swing.input in the door lab: door and gate mid-turn lit flat and even like at rest; screenshots in /mnt/project-files/hinge-swing/.
 
 ## Not verified
-- Real GPU look (GPU check pending). Trapdoor mid-turn angle not seen on a clean frame (lavapipe frame time); only start and end.
-- The turning leaf has no baked block light or contact AO; the standing prop does. A small step at lock-in is possible in a lamp-lit room.
+- Real GPU look (GPU check pending).
+- Baked block light on the turning leaf is not carried: it only exists with TERRANE_BLOCK_LIGHT=1 or inside a zone (off by default).
+- Trapdoor mid-turn seen with TERRANE_SWING_SLOW=30 (hinge_swing.input trap part); lit evenly.
 
 ## Next
-- If the lock-in still pops on the PC, feed the prop's baked light and AO sides into the swing vertices.
+- If a zone or TERRANE_BLOCK_LIGHT=1 shows a step at lock-in, carry the baked level in the swing too.

@@ -131,9 +131,46 @@ pub fn take_held() -> Vec<[i32; 3]> {
     HELD.with(|q| std::mem::take(&mut *q.borrow_mut()))
 }
 
-/// The swings left by toggles on this thread since the last call.
-pub fn take_swings() -> Vec<terrane_core::swing::Swing> {
-    SWINGS.with(|q| std::mem::take(&mut *q.borrow_mut()))
+/// The swings left by toggles on this thread since the last call, each with the sides of its cells that touch a solid
+/// block (`Swing::sides`), read from `world`, so a turning leaf is shaded at the walls as the standing one is.
+pub fn take_swings(world: &mut World) -> Vec<terrane_core::swing::Swing> {
+    let mut out = SWINGS.with(|q| std::mem::take(&mut *q.borrow_mut()));
+    for s in &mut out {
+        let rows = s
+            .boxes
+            .iter()
+            .map(|b| b.max[1])
+            .fold(1.0f32, f32::max)
+            .ceil() as i32;
+        s.sides = (0..rows)
+            .map(|r| {
+                let c = [s.cell[0], s.cell[1] + r, s.cell[2]];
+                if !terrane_core::block::is_prop_block(world.get_block(c[0], c[1], c[2])) {
+                    return 0;
+                }
+                let dirs = [
+                    [1, 0, 0],
+                    [-1, 0, 0],
+                    [0, 1, 0],
+                    [0, -1, 0],
+                    [0, 0, 1],
+                    [0, 0, -1],
+                ];
+                let mut m = 0u8;
+                for (i, d) in dirs.iter().enumerate() {
+                    if terrane_core::mesh::occludes(world.get_block(
+                        c[0] + d[0],
+                        c[1] + d[1],
+                        c[2] + d[2],
+                    )) {
+                        m |= 1 << i;
+                    }
+                }
+                m
+            })
+            .collect();
+    }
+    out
 }
 
 /// Lets the mesh show the door cells again once its picture has turned, and re-meshes them.

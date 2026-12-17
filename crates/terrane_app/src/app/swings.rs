@@ -84,9 +84,14 @@ impl Swings {
                     * Mat4::from_translation(-pivot);
             // Each half is lit at its own cell's centre, as the prop layer does at rest.
             let origin = Vec3::new(c[0] as f32 + 0.5, c[1] as f32 + 0.5, c[2] as f32 + 0.5);
-            frame.boxes_prop(m, &a.boxes, &a.faces, &|b: &Bx| {
-                origin + Vec3::Y * (b.min[1].floor())
-            });
+            let row = |b: &Bx| b.min[1].floor().max(0.0) as usize;
+            frame.boxes_prop(
+                m,
+                &a.boxes,
+                &a.faces,
+                &|b: &Bx| origin + Vec3::Y * (b.min[1].floor()),
+                &|b: &Bx| a.swing.sides.get(row(b)).copied().unwrap_or(0),
+            );
         }
     }
 }

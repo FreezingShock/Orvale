@@ -1145,7 +1145,7 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         if kind == UseKind::Door {
-                            let swings = orvale_core::door_edits::take_swings();
+                            let swings = orvale_core::door_edits::take_swings(&mut world);
                             let at = Instant::now()
                                 + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
                             for c in orvale_core::door_edits::take_held() {
@@ -1259,7 +1259,7 @@ fn worker(
                     if turned.is_some() {
                         dirty = true;
                         aim_moved = true;
-                        let swings = orvale_core::door_edits::take_swings();
+                        let swings = orvale_core::door_edits::take_swings(&mut world);
                         let at = Instant::now()
                             + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
                         for c in orvale_core::door_edits::take_held() {
