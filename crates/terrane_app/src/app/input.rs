@@ -88,6 +88,7 @@ impl Input {
             crouch: self.action_held(Action::Down) || self.held(KeyCode::ControlLeft),
             boost: self.held(KeyCode::Tab),
             speed: 1.0,
+            jump_scale: 1.0,
             crisp_stop: true,
             snappy: true,
         }
