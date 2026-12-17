@@ -139,6 +139,21 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:cherry_pie_slice",
+        name: "Cherry Pie Slice",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:wheat_pretzel",
+        name: "Wheat Pretzel",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:honey_biscuit",
+        name: "Honey Biscuit",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:fertilizer",
         name: "Fertilizer",
         family: Family::Oak,
@@ -4918,6 +4933,30 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         "Barley Bread",
         1,
         &[("orvale:barley_flour", 3)],
+    ),
+    // Wheat sweets (17 Dec 2026): a pretzel is two flour baked into two; a honey biscuit is flour and honeycomb baked
+    // into four; a cherry pie is a block you put on the floor and eat slice by slice (`cake`).
+    makes(
+        "orvale:wheat_pretzel",
+        "Wheat Pretzel",
+        2,
+        &[("orvale:wheat_flour", 2)],
+    ),
+    makes(
+        "orvale:honey_biscuit",
+        "Honey Biscuit",
+        4,
+        &[("orvale:wheat_flour", 2), ("orvale:honeycomb", 1)],
+    ),
+    makes(
+        "cherry_pie",
+        "Cherry Pie",
+        1,
+        &[
+            ("orvale:wheat_flour", 3),
+            ("orvale:cherry", 4),
+            ("orvale:sap", 1),
+        ],
     ),
     // Golden carrot (17 Dec 2026): a carrot gilded with a gold ingot.
     makes(

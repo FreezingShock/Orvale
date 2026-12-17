@@ -5121,8 +5121,7 @@ impl App {
 
     /// A slice was cut off the carrot cake: the slice's buffs start at once (no hold), with the same toast as any food.
     /// The click was already checked against a full table of foods (`cake_refused`), before the world lost the slice.
-    pub(super) fn eat_slice(&mut self, _cell: [i32; 3]) {
-        let key = orvale_core::cake::SLICE;
+    pub(super) fn eat_slice(&mut self, key: &'static str) {
         if self.profile.meals.eat(key).is_ok() {
             self.meal_toast(key);
             self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
@@ -5130,8 +5129,8 @@ impl App {
     }
 
     /// True (with the usual notice) when a slice of cake would be refused because three other foods are running.
-    pub(super) fn cake_refused(&mut self) -> bool {
-        if self.profile.meals.can_eat(orvale_core::cake::SLICE).is_ok() {
+    pub(super) fn cake_refused(&mut self, key: &str) -> bool {
+        if self.profile.meals.can_eat(key).is_ok() {
             return false;
         }
         if self.character.eating.nag <= 0.0 {

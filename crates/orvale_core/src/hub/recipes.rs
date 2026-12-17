@@ -51,7 +51,11 @@ pub fn category(r: &Recipe) -> Cat {
             | "orvale:golden_carrot"
             | "orvale:baked_potato"
             | "orvale:carrot_cake_slice"
+            | "orvale:cherry_pie_slice"
+            | "orvale:wheat_pretzel"
+            | "orvale:honey_biscuit"
             | "carrot_cake"
+            | "cherry_pie"
             | "hay_bale"
             | "barley_bale"
             | "thatch" => Cat::Farming,
@@ -189,6 +193,8 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:potato" => "Dig potatoes from the field",
         "orvale:baked_potato" => "Bake a potato in a furnace or smoker",
         "orvale:carrot_cake_slice" => "Eat a slice off a carrot cake",
+        "orvale:cherry_pie_slice" => "Eat a slice off a cherry pie",
+        "orvale:honeycomb" => "Buy it from a villager",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
         k if crafted(k) => "Crafted at the grid",
@@ -344,7 +350,7 @@ mod tests {
 
     /// Items that nothing gives yet (audit of 13 Dec, `docs/audits/RECIPE_GAPS_2026-12-13.md`). Fill one, then delete
     /// its line here: the test below fails when a listed item turns out to have a source.
-    const KNOWN_NO_SOURCE: &[&str] = &["orvale:honeycomb"];
+    const KNOWN_NO_SOURCE: &[&str] = &[];
 
     fn has_source(key: &str) -> bool {
         use crate::gameplay::recipe::Makes;

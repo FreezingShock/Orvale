@@ -180,7 +180,7 @@ pub fn block_category(name: &str) -> Category {
         }
         n if n.ends_with("_carpet") => Category::Decor,
         // The carrot cake is food you put down and eat.
-        "carrot_cake" => Category::Food,
+        "carrot_cake" | "cherry_pie" => Category::Food,
         // Candles of every wax are lamps.
         n if n == "candle" || n.ends_with("_candle") => Category::Decor,
         // Plants that grow in the world are decor; so are the thin ground covers.
@@ -201,7 +201,8 @@ pub fn material_category(name: &str) -> Category {
     match name {
         "Grain" | "Wheat" | "Wheat Seeds" | "Barley" | "Barley Seeds" | "Wheat Flour"
         | "Barley Flour" | "Wheat Bread" | "Barley Bread" | "Cherry" | "Egg" | "Golden Carrot"
-        | "Baked Potato" | "Carrot Cake Slice" => Category::Food,
+        | "Baked Potato" | "Carrot Cake Slice" | "Cherry Pie Slice" | "Wheat Pretzel"
+        | "Honey Biscuit" => Category::Food,
         n if n.starts_with("Raw ") || n.starts_with("Cooked ") => Category::Food,
         "Sapling" => Category::Decor,
         // The bow's ammunition and the hand tools sit with the bow and the other tools.

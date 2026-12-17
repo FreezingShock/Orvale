@@ -674,12 +674,10 @@ impl App {
                 return;
             }
             // A cake turned down: three other foods are running, so no slice is cut.
-            if self
-                .aimed
-                .is_some_and(|a| orvale_core::cake::is_cake(a.id))
-                && self.cake_refused()
-            {
-                return;
+            if let Some(food) = self.aimed.and_then(|a| orvale_core::cake::slice_food(a.id)) {
+                if self.cake_refused(food) {
+                    return;
+                }
             }
             self.character.hand.strike();
             self.player.act_strike = true;

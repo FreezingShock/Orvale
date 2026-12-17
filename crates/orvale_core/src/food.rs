@@ -84,6 +84,31 @@ pub const FOODS: &[Food] = &[
             (Stat::WisdomFarming, 5.0),
         ],
     },
+    // Wheat sweets (17 Dec 2026): a slice of cherry pie off the pie block (`cake`), and two small baked snacks.
+    Food {
+        key: "orvale:cherry_pie_slice",
+        minutes: 20,
+        buffs: &[
+            (Stat::Health, 25.0),
+            (Stat::Regeneration, 2.0),
+            (Stat::ForagingFortune, 15.0),
+            (Stat::Speed, 5.0),
+        ],
+    },
+    Food {
+        key: "orvale:wheat_pretzel",
+        minutes: 5,
+        buffs: &[(Stat::Speed, 10.0), (Stat::FarmingFortune, 10.0)],
+    },
+    Food {
+        key: "orvale:honey_biscuit",
+        minutes: 10,
+        buffs: &[
+            (Stat::Speed, 10.0),
+            (Stat::Regeneration, 2.0),
+            (Stat::XpGain, 2.0),
+        ],
+    },
     Food {
         key: "orvale:cooked_rabbit",
         minutes: 10,

@@ -247,7 +247,7 @@ impl App {
         for news in std::mem::take(&mut self.save_news) {
             match news {
                 Msg::Rest(rest) => self.on_rest(rest),
-                Msg::Ate(cell) => self.eat_slice(cell),
+                Msg::Ate(food) => self.eat_slice(food),
                 Msg::Broke(..) => self.forget_bed(),
                 Msg::SaveFailed(e) => {
                     if !self.world_save_failing {

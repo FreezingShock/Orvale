@@ -2994,6 +2994,122 @@ pub fn carrot_cake_slice() -> Vec<Piece> {
     finish(v)
 }
 
+/// A slice of cherry pie: a wedge with a crust floor and rim round dark cherry filling, a strip of lattice and a cherry on top.
+pub fn cherry_pie_slice() -> Vec<Piece> {
+    const CRUST: [Rgb; 3] = [[0xA8, 0x6A, 0x3C], [0xD2, 0x98, 0x58], [0xEA, 0xBA, 0x76]];
+    const FILLING: [Rgb; 2] = [[0x6C, 0x1E, 0x42], [0x8E, 0x26, 0x46]];
+    let mut v = Vec::new();
+    for z in -4..=4i32 {
+        let half = (4 - z) / 2;
+        for x in -half..=half {
+            for y in -2..=1i32 {
+                let rim = x.abs() == half && half > 0 || z == -4;
+                let rgb = if y == -2 {
+                    CRUST[0]
+                } else if rim {
+                    CRUST[1]
+                } else if y == 1 {
+                    if (x + z).rem_euclid(3) == 0 {
+                        CRUST[2]
+                    } else {
+                        FILLING[1]
+                    }
+                } else {
+                    FILLING[(y + 1) as usize % 2]
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    for (at, rgb) in [
+        ([0, 2, -2], [0xC8, 0x32, 0x4C]),
+        ([0, 2, -1], [0xC8, 0x32, 0x4C]),
+        ([0, 3, -2], [0xF0, 0x7A, 0x84]),
+    ] {
+        v.push(Vox {
+            at,
+            rgb,
+            glow: false,
+        });
+    }
+    finish(v)
+}
+
+/// A wheat pretzel: a ring of golden-brown dough with its two ends crossed over the bottom and pressed to the sides,
+/// flecked with coarse salt.
+pub fn wheat_pretzel() -> Vec<Piece> {
+    const DOUGH: [Rgb; 3] = [[0x7E, 0x44, 0x22], [0xA8, 0x62, 0x2A], [0xCC, 0x86, 0x3E]];
+    const SALT: Rgb = [0xF6, 0xF0, 0xE6];
+    let mut v = Vec::new();
+    for x in -8..=8i32 {
+        for y in -6..=6i32 {
+            let d = (x as f32 / 7.5).powi(2) + (y as f32 / 5.5).powi(2);
+            let ring = (0.5..=1.0).contains(&d);
+            // The two ends cross low and run up to the sides of the ring.
+            let (u, w) = (x as f32, y as f32);
+            let arm_a = (w - (-0.8 * u - 1.0)).abs() < 1.1 && u.abs() <= 5.0 && w <= 2.0;
+            let arm_b = (w - (0.8 * u - 1.0)).abs() < 1.1 && u.abs() <= 5.0 && w <= 2.0;
+            if !(ring || arm_a || arm_b) {
+                continue;
+            }
+            for z in -1..=0i32 {
+                let tone = if z < 0 {
+                    0
+                } else if (x + y).rem_euclid(3) == 0 {
+                    1
+                } else {
+                    2
+                };
+                let mut rgb = DOUGH[tone];
+                if z == 0 && (x * 3 + y * 7).rem_euclid(11) == 0 {
+                    rgb = SALT;
+                }
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A honey biscuit: a round, flat biscuit with a darker baked edge and a golden honey glaze run across the top.
+pub fn honey_biscuit() -> Vec<Piece> {
+    let mut v = Vec::new();
+    for x in -6..=6i32 {
+        for z in -6..=6i32 {
+            let d = (x * x + z * z) as f32;
+            if d > 36.5 {
+                continue;
+            }
+            for y in -1..=1i32 {
+                let edge = d > 25.0;
+                let rgb = if y == -1 {
+                    [0x9C, 0x5C, 0x30]
+                } else if y == 0 || edge {
+                    [0xB8, 0x78, 0x3C]
+                } else if (x * 2 + z).rem_euclid(5) < 2 && d < 20.0 {
+                    [0xF2, 0xC4, 0x4A]
+                } else {
+                    [0xE0, 0xA8, 0x58]
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
 /// A potato: a plump, lumpy oval of sandy tan, lit on top, with a scatter of dark eyes.
 pub fn potato() -> Vec<Piece> {
     lump(

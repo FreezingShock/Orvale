@@ -255,7 +255,7 @@ pub(crate) enum Msg {
     /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
     Flap(bool, [i32; 3]),
     /// A slice of a carrot cake was eaten off the cake at this cell (`UseKind::Door` on a cake): the app starts the meal.
-    Ate([i32; 3]),
+    Ate(&'static str),
     /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
     /// a one-block ledge is 1). The app plays a splash there.
     Splash([i32; 3], u8),
@@ -1206,7 +1206,9 @@ fn worker(
                         }
                         // A slice off a cake starts its meal in the app.
                         if ATE.with(|a| a.take()) {
-                            let _ = tx.send(Msg::Ate(cell));
+                            if let Some(food) = ATE_FOOD.with(|a| a.take()) {
+                                let _ = tx.send(Msg::Ate(food));
+                            }
                         }
                         // A picked cherry bush gives what it carried, the same way a break of it would.
                         if let Some((was, at)) = PICKED.with(|p| p.take()) {
@@ -2810,6 +2812,7 @@ fn use_on(
                     world.set_block(h.block[0], h.block[1], h.block[2], next);
                     remesh(sent, h.block);
                     ATE.with(|a| a.set(true));
+                    ATE_FOOD.with(|a| a.set(orvale_core::cake::slice_food(h.id)));
                     return Some(h.block);
                 }
                 // A cherry bush with fruit is picked: it goes back to grown, and the world reports the pick.
@@ -3008,6 +3011,8 @@ struct Uses {
 thread_local! {
     /// Whether the last `UseKind::Door` ate a slice off a carrot cake.
     static ATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The slice food of the sweet that last lost a slice.
+    static ATE_FOOD: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     /// The cherry bush the last `UseKind::Door` picked (its block before the pick, and its cell).
     static PICKED: std::cell::Cell<Option<(BlockId, [i32; 3])>> = const { std::cell::Cell::new(None) };
 }
