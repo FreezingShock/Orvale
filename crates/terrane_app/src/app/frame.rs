@@ -1678,6 +1678,7 @@ impl App {
                                     dir,
                                     block,
                                     slot: None,
+                                    sneak: false,
                                 });
                             }
                         }
@@ -1689,6 +1690,7 @@ impl App {
                             dir,
                             block: crate::worker::PLACE_BLOCK,
                             slot: None,
+                            sneak: false,
                         });
                     }
                     // `edit_place_item_<item>`: put down the block that item places, so each placeable item can be
@@ -1708,6 +1710,7 @@ impl App {
                                 dir,
                                 block,
                                 slot: None,
+                                sneak: false,
                             });
                         }
                     }

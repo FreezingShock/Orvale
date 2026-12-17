@@ -1225,6 +1225,7 @@ fn farm_step(run: &mut Run, cam: [f32; 3], t: f32) {
             dir,
             block: terrane_core::block::Block::Dirt as _,
             slot: None,
+            sneak: false,
         },
         1 => use_(UseKind::Till),
         2 => use_(UseKind::Plant(0)),
