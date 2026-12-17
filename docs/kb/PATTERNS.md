@@ -58,7 +58,7 @@ Hearthbook hub tip). It is built on the shared plate, `follow_pos` and `timed_re
 | Deterministic randomness | Hash of seed and world position (`crates/terrane_core/src/gen.rs`, `salt.rs`) | Generation that depends on load order |
 | A speed change that must not change the world | `cargo run --release -p orvale_core --bin digest` (`crates/orvale_core/src/bin/digest.rs`) | "Faster" that quietly changes terrain |
 | Biome registration | `docs/pitfalls/worldgen.md` (the four places); `crates/terrane_core/src/gencache.rs` `BIOMES` | A biome missing from the cache |
-| Capture a screen for review | `TERRANE_CAPTURE=preset:<name>` (`crates/terrane_app/src/capture.rs`), list in `docs/REFERENCE.md` | Ad hoc screenshot code |
+| Capture a screen for review | `tools/shot.sh ui <presets> [x,y,w,h]` for UI and tooltips (about 5 s), `tools/shot.sh game <presets> [chunks]` for the world; both wrap `TERRANE_CAPTURE=preset:<name>` (`crates/terrane_app/src/capture.rs`), list in `docs/REFERENCE.md`. Batch presets in one call: a first world load is about 40 s | Ad hoc screenshot code, one launch per shot |
 | Scripted clicks and keys | `TERRANE_INPUT` (`docs/workflow/scripted-input.md`) | A hand-typed repro |
 | Engine files that name the game | `crates/terrane_core/tests/boundaries.rs` `KNOWN_BREAKS` | The game name spreading into the engine |
 | Timing numbers | The bench binaries and their names in `docs/REFERENCE.md` | A timing with no machine or seed |
