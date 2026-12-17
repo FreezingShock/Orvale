@@ -161,6 +161,8 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "tall_fern" => "fern_double",
         "tall_maple_fern" => "fern_maple_double",
         "double_tall_grass" => "grass_double",
+        "dry_grass" => "grass_dry",
+        "red_shrub" => "red_shrub",
         "cherry_petals" => "petal_drift_1",
         "cherry_petals_2" => "petal_drift_2",
         "cherry_petals_3" => "petal_drift_3",

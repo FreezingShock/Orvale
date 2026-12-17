@@ -96,6 +96,12 @@ pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
         "the barrel block is the container drawn by its own model (barrel.rs); the village's barrel prop is the loose cask it draws in yards",
     ),
     (
+        "red_shrub",
+        Kind::Block,
+        Kind::Prop,
+        "the red shrub block is what a wild red shrub picks as; the prop is its first model (grass_models)",
+    ),
+    (
         "rose",
         Kind::Block,
         Kind::Prop,

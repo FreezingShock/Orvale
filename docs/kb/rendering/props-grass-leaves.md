@@ -35,6 +35,11 @@ Engine app (`crates/terrane_app/src/`):
 Game (`crates/orvale_core/src/`, for context only):
 - `placement.rs`: `place(seed, plan, x, z, column)` and `chunk_props`: which plant goes where, using Orvale's rules over
   the engine's sprites. `ground.rs`: the sprite ids and the `PlantContent` entry point. `sprites.rs`: the templates.
+- `grass_models.rs` (17 Dec 2026): grass, tall grass, ferns, dry grass and the red shrub as weighted model variants,
+  like a block-model blockstate. `FAMILIES` is the table; rules name a family, `variant(family, seed, x, z)` picks the
+  model by the cell; `family_of` maps a model back (blocks, sway, heavy, tint all go by family).
+- `Library::from_boxes` (engine, `fine.rs`) builds the library's meshes on several threads; `sprites::world_library`
+  uses it (`TERRANE_LIB_THREADS`). `sprites::world_entries` is built once and shared.
 
 ## Data flow
 
@@ -62,6 +67,8 @@ Grass colour: `Generator` columns carry `grass: [u8; 3]` -> `ground_color` corne
 - Distance bands from `fine::band` (near 40, far 90 blocks). Culled outside the far band without touching the GPU.
 - Shared library buffers: one vertex and one index buffer for all meshes. Quads are 8 bytes per vertex.
 - Upload budget: `PropLayer::pump` spends at most about 1.5 ms per frame (`frame.rs` and `PROP_LOD` in `render/mod.rs`).
+- Audit placement: `cargo run --release -p orvale_core --bin grasscensus` (cover, kinds, vertices per plant, tint error
+  per biome; see `docs/REFERENCE.md`). Run it before and after any rule or model change.
 - Measure: `cargo run --release -p terrane_props --bin propbench`; `cargo run --release -p orvale_core --bin placebench -- 7`
   (placement cost per chunk); `--bin spritebench` (sprite meshes).
 - The grass research and density probes are in project files, not in the repo. The spec numbers are in the coordinator's

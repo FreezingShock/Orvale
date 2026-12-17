@@ -175,9 +175,8 @@ pub fn block_category(name: &str) -> Category {
         // The other flowers and the wool carpets are decor too.
         "daisy_white" | "daisy_pink" | "aster" | "poppy_orange" | "heather" | "marigold"
         | "sunflower" | "lavender" | "foxglove" | "clover" | "yarrow" | "bluebell" | "fern"
-        | "maple_fern" | "bracken" | "tall_fern" | "tall_maple_fern" | "double_tall_grass" => {
-            Category::Decor
-        }
+        | "maple_fern" | "bracken" | "tall_fern" | "tall_maple_fern" | "double_tall_grass"
+        | "dry_grass" | "red_shrub" => Category::Decor,
         n if n.ends_with("_carpet") => Category::Decor,
         // The carrot cake is food you put down and eat.
         "carrot_cake" | "cherry_pie" => Category::Food,

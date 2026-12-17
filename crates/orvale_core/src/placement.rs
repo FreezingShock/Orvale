@@ -55,8 +55,20 @@ const LUSH_END: f32 = 220.0;
 
 /// Clump grid cell size in blocks.
 const CLUMP: f32 = 6.0;
+/// A plant further than this from its clump's point (blocks) takes the thin form.
+const SPARSE_RIM: f32 = 3.1;
+/// Clumps whose fill is in the lowest this share of the biome's range take the thin form throughout.
+const SPARSE_FILL: f32 = 0.25;
 
-/// Sprites drawn in their biome's ground colour.
+/// The lightness steps a tinted plant is drawn in (0 darker, 1 as the ground, 2 lighter), picked per clump.
+pub const STEPS: [u8; 3] = [0, 1, 2];
+
+/// Whether a sprite (any model of a family in `grass_models`) is drawn in its biome's ground colour.
+pub fn is_tinted(name: &str) -> bool {
+    TINTED.contains(&crate::grass_models::family_of(name))
+}
+
+/// Plant families drawn in their biome's ground colour, each in all its model variants (`grass_models`).
 pub const TINTED: [&str; 7] = [
     "grass_tall",
     "grass_short",
@@ -68,8 +80,11 @@ pub const TINTED: [&str; 7] = [
 ];
 
 /// Every biome that can have ground plants, to build the tinted sprite set.
-pub const BIOMES: [Biome; 10] = [
+pub const BIOMES: [Biome; 13] = [
     Biome::Beach,
+    Biome::MapleSpruce,
+    Biome::Cherry,
+    Biome::OldGrowth,
     Biome::Meadow,
     Biome::Forest,
     Biome::PineForest,
@@ -186,7 +201,7 @@ fn rules(biome: Biome) -> Option<Rules> {
         },
         Biome::Forest => Rules {
             density: 0.9,
-            patch_lo: 0.48,
+            patch_lo: 0.44,
             flower_lo: 0.55,
             lush: 0.0,
             fill: (0.20, 0.85),
@@ -307,7 +322,7 @@ fn rules(biome: Biome) -> Option<Rules> {
         },
         Biome::PineForest => Rules {
             density: 0.8,
-            patch_lo: 0.5,
+            patch_lo: 0.46,
             flower_lo: 0.55,
             lush: 0.0,
             fill: (0.20, 0.70),
@@ -387,14 +402,15 @@ fn rules(biome: Biome) -> Option<Rules> {
             ],
             tall: 0.12,
         },
-        // Mostly bare: a scatter of dry tufts so the ground is not dead.
+        // Mostly bare: a scatter of dry grass and the odd red shrub, so the ground is not dead (Nate, 5 Dec: deserts
+        // stay bare; 17 Dec: dry grass is its own plant, and the red shrub is the desert's colour).
         Biome::Desert => Rules {
             density: 0.5,
             patch_lo: 0.46,
             flower_lo: 0.55,
             lush: 0.0,
-            fill: (0.10, 0.35),
-            mix: &[("grass_dry", 100)],
+            fill: (0.15, 0.45),
+            mix: &[("grass_dry", 80), ("red_shrub", 20)],
             flowers: 0.0,
             flower_mix: &[],
             tall: 0.0,
@@ -412,12 +428,14 @@ fn rules(biome: Biome) -> Option<Rules> {
             flower_mix: &[],
             tall: 0.0,
         },
+        // Sand above the tide line: dry grass in dune patches (17 Dec 2026), thicker than the desert's scatter. Grassy
+        // beach ground takes the meadow rules (`plant_biome`).
         Biome::Beach => Rules {
-            density: 0.3,
-            patch_lo: 0.46,
+            density: 0.6,
+            patch_lo: 0.42,
             flower_lo: 0.55,
             lush: 0.0,
-            fill: (0.10, 0.35),
+            fill: (0.25, 0.55),
             mix: &[("grass_dry", 100)],
             flowers: 0.0,
             flower_mix: &[],
@@ -587,21 +605,26 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     } else {
         pick(rules.mix, hash(seed ^ S_PICK, x, z))
     };
-    let name =
-        if !flower && (fill < rules.fill.0 + 0.4 * (rules.fill.1 - rules.fill.0) || dist > 2.4) {
-            sparse(name)
-        } else {
-            name
-        };
+    // Thin tufts only at the outer rim of a clump and in the sparsest clumps (17 Dec 2026: the old 2.4-block rim and
+    // 40% fill floor made half of all meadow grass the thin form; the census put it at 51%).
+    let name = if !flower
+        && (fill < rules.fill.0 + SPARSE_FILL * (rules.fill.1 - rules.fill.0) || dist > SPARSE_RIM)
+    {
+        sparse(name)
+    } else {
+        name
+    };
     // Some dense tall grass and ferns stand two blocks high. A hash of the cell, so it is load-order independent.
     let name = if !flower && rand(seed ^ S_DOUBLE, x, z) < rules.tall {
         doubled(name)
     } else {
         name
     };
-    let tinted = TINTED.contains(&name);
+    // The model: one of the family's variants, picked by the cell (`grass_models::variant`), as a blockstate picks.
+    let name = crate::grass_models::variant(name, seed, x, z);
+    let tinted = is_tinted(name);
     let step = if tinted {
-        (hash(seed ^ S_STEP, ci, cj) % 3) as u8
+        STEPS[(hash(seed ^ S_STEP, ci, cj) % STEPS.len() as u32) as usize]
     } else {
         1
     };
@@ -618,9 +641,10 @@ pub fn placed_grass(seed: u64, x: i32, z: i32, c: &Column) -> Placed {
     if rand(seed ^ S_GRASS_SPARSE, x, z) < PLACED_SPARSE {
         name = sparse(name);
     }
-    let tinted = TINTED.contains(&name);
+    let name = crate::grass_models::variant(name, seed, x, z);
+    let tinted = is_tinted(name);
     let step = if tinted {
-        (hash(seed ^ S_GRASS_STEP, x, z) % 3) as u8
+        STEPS[(hash(seed ^ S_GRASS_STEP, x, z) % STEPS.len() as u32) as usize]
     } else {
         1
     };
@@ -732,6 +756,21 @@ mod tests {
         for z in 4000..4200 {
             for x in 4000..4200 {
                 if let Some(p) = place(7, &plan, x, z, &c) {
+                    *m.entry(crate::grass_models::family_of(p.name)).or_insert(0) += 1;
+                }
+            }
+        }
+        m
+    }
+
+    /// Like `counts`, by model (`grass_tall_3`) rather than by plant.
+    fn model_counts(biome: Biome) -> HashMap<&'static str, u32> {
+        let plan = WorldPlan::new(7);
+        let c = column(biome);
+        let mut m = HashMap::new();
+        for z in 4000..4200 {
+            for x in 4000..4200 {
+                if let Some(p) = place(7, &plan, x, z, &c) {
                     *m.entry(p.name).or_insert(0) += 1;
                 }
             }
@@ -788,9 +827,15 @@ mod tests {
     #[test]
     fn desert_snow_and_beach_are_mostly_bare_and_meadow_is_not() {
         let total = |b| counts(b).values().sum::<u32>() as f32 / 40_000.0;
-        for b in [Biome::Desert, Biome::Snow, Biome::Beach] {
+        for b in [Biome::Desert, Biome::Snow] {
             assert!(total(b) < 0.06, "{b:?} covered {}", total(b));
         }
+        // Sand beaches grow dry grass in dune patches (17 Dec 2026): thicker than the desert, still mostly sand.
+        assert!(
+            total(Biome::Beach) < 0.15,
+            "Beach covered {}",
+            total(Biome::Beach)
+        );
         // Nathan wants lots of grass at Minecraft-like density (5 Dec and 10 Dec 2026), so the meadow cap is 0.65 (measured 0.61).
         // The old 0.55 cap predates the clump fill floor of 0.60 below; the spec's 22 to 28 percent target was dropped.
         assert!(
@@ -873,8 +918,8 @@ mod tests {
     fn every_placed_sprite_is_in_the_library() {
         let idx = SpriteIndex::new();
         for b in BIOMES {
-            for (name, _) in counts(b) {
-                let tint = TINTED.contains(&name).then(|| ground_tint(b));
+            for (name, _) in model_counts(b) {
+                let tint = is_tinted(name).then(|| ground_tint(b));
                 assert!(
                     idx.get(name, tint, 0).is_some() || idx.get(name, tint, 1).is_some(),
                     "{b:?} {name}"
@@ -887,26 +932,30 @@ mod tests {
     fn placed_grass_draws_the_generated_variant_set() {
         let c = column(Biome::Meadow);
         let mut seen = std::collections::HashSet::new();
+        let mut models = std::collections::HashSet::new();
         for x in 0..200 {
             for z in 0..20 {
                 let p = placed_grass(7, x, z, &c);
                 assert!(
                     matches!(
-                        p.name,
+                        crate::grass_models::family_of(p.name),
                         "grass_tall" | "grass_short" | "grass_tall_sparse" | "grass_short_sparse"
                     ),
                     "{} is not a grass variant",
                     p.name
                 );
+                models.insert(p.name);
                 assert_eq!(
                     p,
                     placed_grass(7, x, z, &c),
                     "the same cell draws the same tuft"
                 );
-                seen.insert(p.name);
+                seen.insert(crate::grass_models::family_of(p.name));
             }
         }
         assert_eq!(seen.len(), 4, "all four grass forms appear: {seen:?}");
+        // Each form in its model variants: 4 + 4 + 2 + 2.
+        assert_eq!(models.len(), 12, "{models:?}");
     }
 
     #[test]

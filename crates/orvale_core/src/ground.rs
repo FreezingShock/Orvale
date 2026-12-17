@@ -24,6 +24,8 @@ pub static PLANTS: GroundPlants = GroundPlants;
 /// The registry plant a placed sprite breaks as: the plant's own table entry (`blocks::DEFS`). Every sprite the rules
 /// place has one. A sprite with no entry is drawn but cannot be broken.
 pub fn plant_block(sprite: &str) -> Option<BlockId> {
+    // Every model of a plant (`grass_tall_3`) breaks as its family.
+    let sprite = crate::grass_models::family_of(sprite);
     let name = match sprite {
         "grass_tall" | "grass_tall_sparse" | "reeds" => "tall_grass",
         "grass_double" => "double_tall_grass",
@@ -32,9 +34,10 @@ pub fn plant_block(sprite: &str) -> Option<BlockId> {
         "bracken" => "bracken",
         "fern_double" => "tall_fern",
         "fern_maple_double" => "tall_maple_fern",
-        "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
-            "grass_tuft"
-        }
+        "grass_short" | "grass_short_sparse" | "grass_seed" | "leaf_pile" => "grass_tuft",
+        // Dry ground's tufts are their own block (17 Dec 2026), so a desert or beach tuft picks as Dry Grass.
+        "grass_dry" => "dry_grass",
+        "red_shrub" => "red_shrub",
         // Fallen blossom and leaf litter break as the carpet block they are drawn as.
         "petal_drift_1" => "cherry_petals",
         "petal_drift_2" => "cherry_petals_2",
@@ -74,7 +77,7 @@ pub fn plant_at(world: &mut World, x: i32, y: i32, z: i32) -> Option<BlockId> {
     }
     let p = placement::place(world.plan.seed, &world.plan, x, z, c)?;
     sprites().get(p.name, p.tint, p.step)?;
-    if y == c.height + 2 && !crate::sprites::DOUBLE_TALL.contains(&p.name) {
+    if y == c.height + 2 && !crate::grass_models::is_double(p.name) {
         return None;
     }
     let y = c.height + 1;
@@ -250,9 +253,10 @@ impl PlantContent for GroundPlants {
             sprites().get(crate::crop_models::sprite_name(crop, stage, v), None, 1)?
         } else {
             let name = crate::item_look::plant_sprite(block)?;
-            // A placed fern or double grass takes the ground's colour like the wild ones do.
-            let tint = matches!(name, "fern" | "fern_double" | "grass_double")
-                .then(|| placement::plant_tint(c));
+            // A placed plant shows one of its family's models, picked by the cell like a wild one (`grass_models`),
+            // and a tinted one (grass, fern, double grass) takes the ground's colour like the wild ones do.
+            let name = crate::grass_models::variant(name, plan.seed, x, z);
+            let tint = placement::is_tinted(name).then(|| placement::plant_tint(c));
             sprites().get(name, tint, 1)?
         };
         let crop = crate::farming::crop_stage(block).is_some();
@@ -356,6 +360,10 @@ mod tests {
             "bracken",
             "reeds",
             "grass_dry",
+            "grass_dry_3",
+            "red_shrub_2",
+            "grass_tall_4",
+            "fern_3",
             "grass_seed",
             "leaf_pile",
             "daisy_white",

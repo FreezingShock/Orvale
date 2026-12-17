@@ -97,6 +97,7 @@ pub use orvale_shell::seasons;
 pub use orvale_shell::settings;
 pub mod banner_designs;
 pub mod banners;
+pub mod grass_models;
 pub mod signs;
 pub mod signs_text;
 pub mod sky_look;
