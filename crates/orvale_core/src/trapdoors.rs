@@ -364,6 +364,53 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
     out
 }
 
+/// The picture of trapdoor `old` of `wood` in `cell` turning to `new`: the board turns a quarter about its hinge edge.
+/// The hinge is the middle of the board's thickness at that edge, so it lands exactly on the other state's cells.
+pub fn swing(
+    cell: [i32; 3],
+    wood: usize,
+    old: Trap,
+    new: Trap,
+) -> Option<terrane_core::swing::Swing> {
+    let t = THICK as f32 / G as f32;
+    let h = t / 2.0;
+    // The hinge's height: low for a bottom trapdoor, high for a top one; and its place along the hinge wall.
+    let y = if old.top { 1.0 - h } else { h };
+    let (pivot, axis) = match old.side {
+        Dir::North => ([0.0, y, h], [1.0, 0.0, 0.0]),
+        Dir::South => ([0.0, y, 1.0 - h], [1.0, 0.0, 0.0]),
+        Dir::West => ([h, y, 0.0], [0.0, 0.0, 1.0]),
+        Dir::East => ([1.0 - h, y, 0.0], [0.0, 0.0, 1.0]),
+    };
+    let mut s = terrane_core::swing::Swing {
+        cell,
+        pivot,
+        axis,
+        angle: 0.0,
+        boxes: crate::hinge::boxes(&voxels(wood, old)),
+        sides: Vec::new(),
+    };
+    s.angle = s.quarter_turn(old.bounds(), new.bounds())?;
+    Some(s)
+}
+
+/// Swings the trapdoor at `cell`: the world takes the new state at once, the old picture is queued to turn in its place
+/// (`door_edits::take_swings` and `take_held`, as for a gate).
+pub fn toggle(
+    world: &mut terrane_core::world::World,
+    remesh: &mut dyn FnMut([i32; 3]),
+    cell: [i32; 3],
+) -> Option<[i32; 3]> {
+    let old = world.get_block(cell[0], cell[1], cell[2]);
+    let (wood, was) = trapdoor_of(old)?;
+    let to = toggled(old)?;
+    let (_, now) = trapdoor_of(to)?;
+    crate::door_edits::queue(swing(cell, wood, was, now).into_iter().collect(), cell);
+    world.set_block(cell[0], cell[1], cell[2], to);
+    remesh(cell);
+    Some(cell)
+}
+
 /// The prop of a placed trapdoor.
 pub fn prop(block: BlockId, x: i32, y: i32, z: i32) -> Option<Prop> {
     let (wood, t) = trapdoor_of(block)?;
@@ -407,6 +454,18 @@ pub fn item_voxels(wood: usize) -> Vec<Voxel> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_state_turns_a_quarter_onto_its_other_state_and_back() {
+        for i in 0..16 {
+            let t = Trap::from_index(i);
+            let there = swing([0; 3], 0, t, t.toggled()).expect("a quarter turn");
+            let back = swing([0; 3], 0, t.toggled(), t).expect("a quarter turn back");
+            assert!((there.angle.abs() - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+            assert!((back.angle.abs() - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+            assert!(!there.boxes.is_empty());
+        }
+    }
 
     #[test]
     fn state_indices_round_trip() {

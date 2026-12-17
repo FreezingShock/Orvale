@@ -1186,7 +1186,14 @@ impl App {
         let (distance, detail) = (self.settings.view_distance, self.settings.detail_levels);
         let want = if self.title_showing() || self.game.scene().is_some() {
             // A scene shows its own stage and nothing of the world round it: no far terrain rings.
-            (TITLE_VIEW_CHUNKS.min(distance), if self.game.scene().is_some() { 1 } else { detail })
+            (
+                TITLE_VIEW_CHUNKS.min(distance),
+                if self.game.scene().is_some() {
+                    1
+                } else {
+                    detail
+                },
+            )
         } else {
             (distance, detail)
         };
@@ -1435,7 +1442,10 @@ impl App {
                     if let Some(kind) = p.name.strip_prefix("hud_tip_rich_") {
                         crate::hud::rich_demo(&mut self.profile, kind);
                     }
-                    if p.name.starts_with("hud_tip_material") || p.name == "hud_tip_nature" {
+                    if p.name.starts_with("hud_tip_material")
+                        || p.name.starts_with("hud_tip_colourful")
+                        || p.name == "hud_tip_nature"
+                    {
                         crate::hud::material_demo(&mut self.profile);
                     }
                     if p.name == "hud_tip_verdant" {
@@ -1521,6 +1531,8 @@ impl App {
                                 | "hud_tip_material"
                                 | "hud_tip_material_dust"
                                 | "hud_tip_nature"
+                                | "hud_tip_colourful"
+                                | "hud_tip_colourful_carpet"
                                 | "hud_tip_enchant"
                                 | "hud_tip_enchant_helmet"
                                 | "hud_tip_enchant_book"
@@ -1595,6 +1607,8 @@ impl App {
                         "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
                         "hud_tip_verdant" => Some(crate::hud::Demo::TipVerdant),
                         "hud_tip_material" => Some(crate::hud::Demo::TipMaterial),
+                        "hud_tip_colourful" => Some(crate::hud::Demo::TipColourful),
+                        "hud_tip_colourful_carpet" => Some(crate::hud::Demo::TipColourfulCarpet),
                         "hud_tip_material_dust" => Some(crate::hud::Demo::TipMaterialDust),
                         "hud_tip_nature" => Some(crate::hud::Demo::TipNature),
                         "hud_tip_enchant" => Some(crate::hud::Demo::TipSword),
@@ -2802,7 +2816,8 @@ impl orvale_core::creatures::World for MobWorld<'_> {
     fn open_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
         // Chunks of open sky are never sent, so one that has not arrived counts as air here.
         let top = terrane_core::BUILD_TOP_Y;
-        (y.max(terrane_core::BUILD_MIN_Y)..top.min(y + 64)).all(|ry| !self.collision.solid_at(x, ry, z))
+        (y.max(terrane_core::BUILD_MIN_Y)..top.min(y + 64))
+            .all(|ry| !self.collision.solid_at(x, ry, z))
     }
     fn dark(&mut self, x: i32, y: i32, z: i32) -> bool {
         // In the dark: three or more blocks under the generated surface (a cave), with a roof of at least three solid
