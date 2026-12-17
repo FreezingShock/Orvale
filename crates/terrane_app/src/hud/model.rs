@@ -1043,6 +1043,16 @@ thread_local! {
     static SHINE_DEMO: std::cell::Cell<Option<(rarity::Rarity, bool, bool)>> = const { std::cell::Cell::new(None) };
 }
 
+thread_local! {
+    /// The Options choice for the held enchant look: `(outline, glint)`. Both on by default.
+    static SHINE_PARTS: std::cell::Cell<(bool, bool)> = const { std::cell::Cell::new((true, true)) };
+}
+
+/// Sets which parts of the held enchant look show (the Options toggles). A capture override beats it.
+pub fn set_shine_parts(outline: bool, glint: bool) {
+    SHINE_PARTS.set((outline, glint));
+}
+
 /// Sets the capture override of the held enchant look from the tail of a `_ench` demo name, e.g. `epic_outline`.
 pub fn set_shine_demo(tail: &str) {
     use rarity::Rarity::*;
@@ -1088,7 +1098,9 @@ fn enchant_shine(frame: &mut Frame, stack: &Stack, layer: Layer, m: Mat4, held: 
         return;
     };
     let eye = frame.eye;
-    let (outline, glint) = SHINE_DEMO.get().map_or((true, true), |d| (d.1, d.2));
+    let (outline, glint) = SHINE_DEMO
+        .get()
+        .map_or_else(|| SHINE_PARTS.get(), |d| (d.1, d.2));
     if outline && !held.rim_clear.is_empty() {
         frame.boxes(layer, m, &held.rim_clear, 0);
     }

@@ -1098,6 +1098,10 @@ impl App {
         let mut frame = std::mem::take(&mut self.character.frame);
         frame.clear();
         frame.eye = self.camera_eye();
+        crate::hud::model::set_shine_parts(
+            self.settings.enchant_outline,
+            self.settings.enchant_glint,
+        );
         self.character.tip = None;
         if let Some(sc) = scene.as_ref() {
             self.draw_scene_figures(&mut frame, sc);

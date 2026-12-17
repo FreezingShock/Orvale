@@ -126,6 +126,10 @@ pub struct Settings {
     pub bob_amount: f32,
     /// A faint trail behind a sword's blade through the hit of a stroke. Off draws the blade alone.
     pub slash_trail: bool,
+    /// A rarity-coloured outline round an enchanted item held in the hand.
+    pub enchant_outline: bool,
+    /// A rarity-coloured glint with a sweeping band over an enchanted item held in the hand.
+    pub enchant_glint: bool,
     /// Letting go of the walk keys on the ground stops the body at once. Off keeps the old soft, gliding stop.
     pub crisp_stop: bool,
     /// Firmer control in the air and in water, and a shorter slow after a hard landing, a wider view while sprinting, and a
@@ -247,6 +251,8 @@ impl Default for Settings {
             fov_effects: true,
             bob_amount: 1.0,
             slash_trail: true,
+            enchant_outline: true,
+            enchant_glint: true,
             crisp_stop: true,
             snappy_feel: true,
             screen_flash: true,
@@ -378,6 +384,10 @@ impl Settings {
                 "crisp_stop" => s.crisp_stop = parse_bool(value).unwrap_or(s.crisp_stop),
                 "snappy_feel" => s.snappy_feel = parse_bool(value).unwrap_or(s.snappy_feel),
                 "slash_trail" => s.slash_trail = parse_bool(value).unwrap_or(s.slash_trail),
+                "enchant_outline" => {
+                    s.enchant_outline = parse_bool(value).unwrap_or(s.enchant_outline)
+                }
+                "enchant_glint" => s.enchant_glint = parse_bool(value).unwrap_or(s.enchant_glint),
                 "screen_flash" => s.screen_flash = parse_bool(value).unwrap_or(s.screen_flash),
                 "combat_feel" => s.combat_feel = parse_bool(value).unwrap_or(s.combat_feel),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
@@ -438,6 +448,8 @@ impl Settings {
              fov_effects = {}\n\
              bob_amount = {}\n\
              slash_trail = {}\n\
+             enchant_outline = {}\n\
+             enchant_glint = {}\n\
              crisp_stop = {}\n\
              snappy_feel = {}\n\
              screen_flash = {}\n\
@@ -494,6 +506,8 @@ impl Settings {
             self.fov_effects,
             self.bob_amount,
             self.slash_trail,
+            self.enchant_outline,
+            self.enchant_glint,
             self.crisp_stop,
             self.snappy_feel,
             self.screen_flash,
@@ -994,6 +1008,19 @@ mod tests {
             ..Settings::default()
         };
         assert!(!Settings::from_text(&off.to_text()).crisp_stop);
+    }
+
+    #[test]
+    fn enchant_look_is_on_by_default_and_round_trips() {
+        let d = Settings::default();
+        assert!(d.enchant_outline && d.enchant_glint);
+        let off = Settings {
+            enchant_outline: false,
+            enchant_glint: true,
+            ..Settings::default()
+        };
+        let back = Settings::from_text(&off.to_text());
+        assert!(!back.enchant_outline && back.enchant_glint);
     }
 
     #[test]
