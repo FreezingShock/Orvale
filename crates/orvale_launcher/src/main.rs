@@ -2829,20 +2829,13 @@ fn milestone_header(
         egui::FontId::new(18.0, bold),
         accent,
     );
-    p.text(
-        Pos2::new(tx, mid),
-        egui::Align2::LEFT_CENTER,
-        &group.headline,
-        egui::FontId::proportional(15.0),
-        color(theme::CREAM),
-    );
     let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
     p.text(
-        Pos2::new(tx, mid + TITLE_DY * 0.9),
+        Pos2::new(tx, mid + 2.0),
         egui::Align2::LEFT_CENTER,
         format!(
             "{}  ·  {} {}",
-            group.date,
+            orvale_shell::updates::pretty_date(&group.date),
             changes,
             if changes == 1 { "change" } else { "changes" }
         ),

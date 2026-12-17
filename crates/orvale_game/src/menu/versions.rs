@@ -88,17 +88,11 @@ fn header(ui: &mut egui::Ui, group: &Group) {
                 None => "Unreleased".to_string(),
             };
             ui.label(display(&name, theme::SIZE_HEADING, group.theme.accent));
-            ui.label(
-                RichText::new(&group.headline)
-                    .size(theme::SIZE_BODY)
-                    .color(color(theme::CREAM)),
-            );
             let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
             ui.label(
                 RichText::new(format!(
-                    "{} · {} · {} {}",
-                    group.date,
-                    group.theme.name,
+                    "{} · {} {}",
+                    updates::pretty_date(&group.date),
                     changes,
                     if changes == 1 { "change" } else { "changes" }
                 ))
