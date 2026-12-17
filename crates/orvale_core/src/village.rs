@@ -77,7 +77,7 @@ const ROAD_HALF_NEAR: f32 = 1.2;
 const ROAD_HALF_FAR: f32 = 0.75;
 /// The highest block above the plaza ground. Nothing is drawn above it (checked by a test).
 /// The chapel's spire is the tallest: its wall (6) plus 15.
-pub const HEIGHT: i32 = 21;
+pub const HEIGHT: i32 = 26;
 
 /// One building. Its door faces the plaza whatever its turn, so `rot` is set by hand for each one:
 /// the number of quarter turns (`turn`) that point the door (local -z) at the origin.
@@ -111,15 +111,25 @@ struct House {
     stone_path: bool,
 }
 
+/// A footprint side: the size a template wants, held to the lot the layout gives it (`village_layout::SLOTS`), so a
+/// house grows as its lot does and never reaches past it.
+const fn fit(want: i32, slot: i32) -> i32 {
+    if want < slot {
+        want
+    } else {
+        slot
+    }
+}
+
 /// The nine buildings. Placement is hand-set so they read as a loose village, not a grid.
 const HOUSES: [House; 9] = [
     // Tavern: two storeys, slate-red tile gable, warm windows. Door to the east.
     House {
         cx: SLOTS[0].cx,
         cz: SLOTS[0].cz,
-        w: 9,
+        w: fit(13, SLOTS[0].w),
         steep: false,
-        d: 7,
+        d: fit(9, SLOTS[0].d),
         wall: 7,
         walls: B::Plank,
         roof: B::Tile,
@@ -136,10 +146,10 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[1].cx,
         cz: SLOTS[1].cz,
-        w: 7,
+        w: fit(9, SLOTS[1].w),
         steep: false,
-        d: 6,
-        wall: 4,
+        d: fit(8, SLOTS[1].d),
+        wall: 5,
         walls: B::Stone,
         roof: B::DarkStone,
         gable: true,
@@ -155,10 +165,10 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[2].cx,
         cz: SLOTS[2].cz,
-        w: 6,
+        w: fit(9, SLOTS[2].w),
         steep: false,
-        d: 8,
-        wall: 6,
+        d: fit(13, SLOTS[2].d),
+        wall: 8,
         walls: B::Marble,
         roof: B::DarkStone,
         gable: false,
@@ -174,9 +184,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[3].cx,
         cz: SLOTS[3].cz,
-        w: 5,
+        w: fit(7, SLOTS[3].w),
         steep: false,
-        d: 6,
+        d: fit(8, SLOTS[3].d),
         wall: 4,
         walls: B::Birch,
         roof: B::Thatch,
@@ -193,9 +203,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[4].cx,
         cz: SLOTS[4].cz,
-        w: 6,
+        w: fit(8, SLOTS[4].w),
         steep: false,
-        d: 5,
+        d: fit(7, SLOTS[4].d),
         wall: 4,
         walls: B::Plank,
         roof: B::Tile,
@@ -212,10 +222,10 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[5].cx,
         cz: SLOTS[5].cz,
-        w: 4,
+        w: fit(6, SLOTS[5].w),
         steep: false,
-        d: 5,
-        wall: 3,
+        d: fit(6, SLOTS[5].d),
+        wall: 4,
         walls: B::Birch,
         roof: B::Tile,
         gable: true,
@@ -231,9 +241,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[6].cx,
         cz: SLOTS[6].cz,
-        w: 7,
+        w: fit(10, SLOTS[6].w),
         steep: false,
-        d: 6,
+        d: fit(8, SLOTS[6].d),
         wall: 6,
         walls: B::Plank,
         roof: B::Thatch,
@@ -250,9 +260,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[7].cx,
         cz: SLOTS[7].cz,
-        w: 5,
+        w: fit(7, SLOTS[7].w),
         steep: false,
-        d: 5,
+        d: fit(7, SLOTS[7].d),
         wall: 4,
         walls: B::Plank,
         roof: B::Thatch,
@@ -269,9 +279,9 @@ const HOUSES: [House; 9] = [
     House {
         cx: SLOTS[8].cx,
         cz: SLOTS[8].cz,
-        w: 5,
+        w: fit(7, SLOTS[8].w),
         steep: false,
-        d: 5,
+        d: fit(7, SLOTS[8].d),
         wall: 5,
         walls: B::Birch,
         roof: B::Tile,
@@ -700,17 +710,6 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
         (lx + 1).min(h.w - lx).min(lz + 1).min(h.d - lz)
     };
     let rh = h.wall + 1 + if h.steep { 2 * t } else { t };
-    if h.smithy && inside && lx == h.w - 2 && lz == h.d - 2 {
-        // The hearth: a glowing forge at the floor, a chimney stack above it.
-        if dy == 1 {
-            return Some(B::Lantern);
-        }
-        return if dy <= h.wall + 6 {
-            Some(B::Stone)
-        } else {
-            None
-        };
-    }
     // The smithy's anvil at (2, 2) is a real anvil (`furnishing`).
     if !inside {
         return if dy == rh { Some(h.roof) } else { None };
@@ -805,13 +804,35 @@ fn wall(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
     if h.two && dy == 4 {
         return Some(B::Trunk);
     }
-    let window_col = front && (lx == 1 || lx == h.w - 2);
-    let side_window = !front && (lx == 0 || lx == h.w - 1) && lz == h.d / 2;
-    if (window_col || side_window) && (dy == 2 || (h.two && dy == 5)) {
+    let window_col = front && window_cols(h).contains(&lx);
+    let side_window = !front
+        && (lx == 0 || lx == h.w - 1)
+        && lz != h.d - 1
+        && (lz == h.d / 2 || (h.d >= 9 && (lz - h.d / 2).abs() == 3));
+    let back_window = lz == h.d - 1 && h.w >= 7 && !h.tower && (lx == 2 || lx == h.w - 3);
+    // A chapel's windows are tall; a two-storey house has a row on each floor.
+    let rows = if h.tower { 3..=5 } else { 2..=2 };
+    if (window_col || side_window || back_window)
+        && (rows.contains(&dy) || (h.two && dy == 5))
+    {
         // Glass, set in the timber frame. A lit house is lit by the lanterns on its walls (`house_lantern`).
         return Some(B::Glass);
     }
     Some(h.walls)
+}
+
+/// The front-wall columns with windows. Never beside the door: a window keeps at least one wall block between it and
+/// the door's column, so no pane stands against a door.
+fn window_cols(h: &House) -> Vec<i32> {
+    let door = h.w / 2;
+    let mut cols = vec![1, h.w - 2];
+    if h.w >= 9 {
+        cols.extend([door - 3, door + 3]);
+    }
+    cols.retain(|&x| x >= 1 && x <= h.w - 2 && (x - door).abs() >= 2);
+    cols.sort();
+    cols.dedup();
+    cols
 }
 
 /// The bell tower: a marble shaft, a dark belfry, then a dark spire that narrows to a lantern on its tip.
@@ -1481,9 +1502,9 @@ fn house_lantern(h: &House, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
         // Under the beam over the open front.
         return Some(lantern_id(Attach::Ceiling));
     }
-    if h.lit && !h.smithy && lz == -1 && dy == 2 && (lx == door - 1 || lx == door + 1) {
+    if h.lit && !h.smithy && lz == -1 && dy == 3 && (lx == door - 1 || lx == door + 1) {
         // Mounted on the front wall beside the door. The wall block behind it must be plain wall, not a window.
-        let window = lx == 1 || lx == h.w - 2;
+        let window = window_cols(h).contains(&lx);
         if !window {
             // The wall lies toward local +z; turned to the world it is the direction the house's back faces.
             let (wx, wz) = turn(0, 1, h.rot);
@@ -1907,8 +1928,9 @@ fn furnishing(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -> Opti
 }
 
 /// Whether a banner column at world offset (`dx`, `dz`) has both its cells clear (a tree may stand in front of it).
-fn banner_clear(h: &House, dx: i32, dz: i32, seed: u64) -> bool {
-    (h.wall - 1..=h.wall).all(|dy| block(dx, dy, dz, seed).is_none())
+fn banner_clear(h: &House, dx: i32, dz: i32, low: i32, seed: u64) -> bool {
+    let _ = h;
+    (low..=low + 1).all(|dy| block(dx, dy, dz, seed).is_none())
 }
 
 /// The painted designs of the village's banners, by lower cell, for a plaza at `centre` (x, z) on ground `ground` (the
@@ -1930,15 +1952,15 @@ pub fn banner_designs(
             side: world_dir(h, 0, 1),
         }
         .index();
-        for lx in detail::banner_columns(h) {
-            let (u, v) = turn(lx - h.w / 2, -1 - h.d / 2, h.rot);
-            if !banner_clear(h, h.cx + u, h.cz + v, seed) {
+        for (lx, lz, low) in detail::banner_spots(h) {
+            let (u, v) = turn(lx - h.w / 2, lz - h.d / 2, h.rot);
+            if !banner_clear(h, h.cx + u, h.cz + v, low, seed) {
                 continue;
             }
             out.push((
                 [
                     centre[0] + h.cx + u,
-                    ground + h.wall - 1,
+                    ground + low,
                     centre[1] + h.cz + v,
                 ],
                 crate::banner_designs::Design { glyph, ink, state },
@@ -1969,7 +1991,7 @@ fn house_state(h: &House, i: usize, dx: i32, dy: i32, dz: i32, seed: u64) -> Opt
             // Outside the walls a detail never cuts into a tree or a prop standing there.
             let outside = lx < 0 || lx >= h.w || lz < 0 || lz >= h.d;
             let clear = if crate::banners::is_banner(b) {
-                banner_clear(h, dx, dz, seed)
+                banner_clear(h, dx, dz, if lz < 0 { h.wall - 1 } else { h.wall - 2 }, seed)
             } else {
                 !outside
                     || matches!(
@@ -2024,7 +2046,8 @@ mod interior_tests {
                 let id = state_block(cell[0], cell[1], cell[2], seed).expect("banner cell");
                 let (_, b) = crate::banners::banner_of(id).expect("a banner block");
                 assert_eq!(b.index(), d.state, "seed {seed} at {cell:?}");
-                let up = state_block(cell[0], cell[1] + 1, cell[2], seed).expect("upper cell");
+                let up = state_block(cell[0], cell[1] + 1, cell[2], seed)
+                    .unwrap_or_else(|| panic!("upper cell of {cell:?} seed {seed}"));
                 assert_eq!(up, id);
             }
         }
