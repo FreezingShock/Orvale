@@ -382,6 +382,26 @@ pub(crate) fn start_world(
     crate::map::Link,
     Arc<AtomicUsize>,
 ) {
+    start_world_in(seed, view, leaf, plan, None)
+}
+
+/// Starts the world thread for a dimension (`terrane_core::dimension::DimensionSpec`): its own seed, border and save
+/// folder (under the main world's folder, so `seed` is the main world's), no character hall. `None` is the main world. A swap is the same path as a
+/// seed switch (`stage_world` / `finish_switch`): the new thread streams on fresh channels, so no message of the old
+/// world can reach it, and the old thread saves on its way out.
+pub(crate) fn start_world_in(
+    seed: u64,
+    view: (i32, u8),
+    leaf: u8,
+    plan: Option<Arc<terrane_core::plan::WorldPlan>>,
+    dim: Option<terrane_core::dimension::DimensionSpec>,
+) -> (
+    mpsc::Sender<Cmd>,
+    mpsc::Receiver<Msg>,
+    std::thread::JoinHandle<()>,
+    crate::map::Link,
+    Arc<AtomicUsize>,
+) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
     orvale_core::ground::mark_prop_blocks();
     let (to_world, world_rx) = mpsc::channel();
@@ -389,7 +409,7 @@ pub(crate) fn start_world(
     let backlog = Arc::new(AtomicUsize::new(0));
     let world_backlog = backlog.clone();
     let (link, map_thread) = crate::map::start(
-        Some(orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed).join("map")),
+        Some(dim_dir(seed, dim.as_ref()).join("map")),
         crate::map::Palette {
             color: orvale_core::blocks::color,
             water: Block::Water as BlockId,
@@ -406,6 +426,7 @@ pub(crate) fn start_world(
                 view,
                 leaf,
                 plan,
+                dim,
                 world_rx,
                 world_tx,
                 &feed,
@@ -423,6 +444,15 @@ pub(crate) fn start_world(
 /// `view` is (chunks each way per level, detail levels) from the settings file.
 /// Blocks the camera must move before the view is selected again.
 const CAMERA_STEP: i32 = 4;
+
+/// Where a world saves: the seed's folder, or a dimension's folder inside it.
+fn dim_dir(seed: u64, dim: Option<&terrane_core::dimension::DimensionSpec>) -> std::path::PathBuf {
+    let base = orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed);
+    match dim {
+        Some(d) if !d.save_dir.is_empty() => base.join(&d.save_dir),
+        _ => base,
+    }
+}
 
 /// The world border (see `orvale_core::WORLD_HALF`), as the engine's square limit.
 pub(crate) fn world_limit() -> terrane_core::bounds::Limit {
@@ -466,6 +496,7 @@ fn worker(
     mut view: (i32, u8),
     mut leaf: u8,
     plan: Option<Arc<terrane_core::plan::WorldPlan>>,
+    dim: Option<terrane_core::dimension::DimensionSpec>,
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
     map: &mpsc::Sender<crate::map::Feed>,
@@ -530,11 +561,7 @@ fn worker(
     {
         None
     } else {
-        RegionStore::open_with(
-            orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed),
-            orvale_core::ids::BLOCK_IDS,
-        )
-        .ok()
+        RegionStore::open_with(dim_dir(seed, dim.as_ref()), orvale_core::ids::BLOCK_IDS).ok()
     };
     let budget = memory::budget();
     if budget.low_memory {
@@ -543,23 +570,43 @@ fn worker(
             budget.world_bytes >> 20
         );
     }
+    // A dimension generates from its own seed; its saves still sit inside the main world's folder.
+    let gen_seed = dim.as_ref().map_or(seed, |d| d.seed);
+    if let Some(d) = dim.as_ref() {
+        crate::pool::log_mark(&format!(
+            "dim: start {} seed {} limit {:?}",
+            d.id, d.seed, d.limit
+        ));
+    }
     let mut world = World::with_plan(
         // A seed switch hands over the plan the window already built; a first start builds its own here.
         plan.unwrap_or_else(|| {
             std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
-                seed,
+                gen_seed,
                 &orvale_core::village::SPAWN,
             ))
         }),
-        budget.world_bytes,
+        // Same budget in every dimension (Nate, 17 Dec); a spec of 0 means "the main world's".
+        dim.as_ref()
+            .map(|d| d.budget)
+            .filter(|&b| b > 0)
+            .unwrap_or(budget.world_bytes),
         store,
     )
-    .with_limit(world_limit())
-    .with_zones(vec![orvale_core::character_hall::lazy_zone(Some(
-        crate::seed::saves_dir(),
-    ))])
+    .with_limit(
+        dim.as_ref()
+            .and_then(|d| d.limit)
+            .unwrap_or_else(world_limit),
+    )
+    .with_zones(if dim.is_some() {
+        Vec::new()
+    } else {
+        vec![orvale_core::character_hall::lazy_zone(Some(
+            crate::seed::saves_dir(),
+        ))]
+    })
     .with_gen_cache(GenCache::open_default(
-        seed,
+        gen_seed,
         // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
         &format!(
             "{}\0{}\0{}",
