@@ -50,11 +50,21 @@ pub fn material_kind(stack: &Stack) -> &'static str {
     }
 }
 
+/// The dye colour of a coloured item (a dyed bed, wool, carpet, banner, stained glass or pane, or a dye), which earns the COLORFUL tag.
+pub fn dye_colour(stack: &Stack) -> Option<[u8; 3]> {
+    match stack {
+        Stack::Material { key, .. } => super::tip_blocks::dye_rgb(key),
+        Stack::Gear(_) => None,
+    }
+}
+
 /// Whether the stack is an ingredient of any recipe, so its tooltip carries a yellow MATERIAL label. Blocks, foods
 /// and resources all count; derived from the recipe tables (`recipe::is_ingredient`).
 pub fn is_ingredient(stack: &Stack) -> bool {
     match stack {
-        Stack::Material { key, .. } => super::recipe::is_ingredient(crate::banner_designs::base_key(key)),
+        Stack::Material { key, .. } => {
+            super::recipe::is_ingredient(crate::banner_designs::base_key(key))
+        }
         Stack::Gear(g) => super::recipe::is_ingredient(g.item),
     }
 }
@@ -118,9 +128,15 @@ mod tests {
 
     #[test]
     fn ingredients_come_from_the_recipe_tables() {
-        let log = Stack::Material { key: "orvale:oak_log", count: 1 };
+        let log = Stack::Material {
+            key: "orvale:oak_log",
+            count: 1,
+        };
         assert!(is_ingredient(&log));
-        let cooked = Stack::Material { key: "orvale:cooked_venison", count: 1 };
+        let cooked = Stack::Material {
+            key: "orvale:cooked_venison",
+            count: 1,
+        };
         assert!(!is_ingredient(&cooked) || kind(&cooked) == "FOOD");
         for r in super::super::recipe::list() {
             for &(k, _) in r.ingredients {

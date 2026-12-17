@@ -37,12 +37,21 @@ pub const FOODS: &[Food] = &[
     Food {
         key: "orvale:wheat_bread",
         minutes: 15,
-        buffs: &[(Stat::Health, 20.0), (Stat::Regeneration, 1.0), (Stat::FarmingFortune, 10.0)],
+        buffs: &[
+            (Stat::Health, 20.0),
+            (Stat::Regeneration, 1.0),
+            (Stat::FarmingFortune, 10.0),
+        ],
     },
     Food {
         key: "orvale:barley_bread",
         minutes: 20,
-        buffs: &[(Stat::Health, 25.0), (Stat::Defense, 5.0), (Stat::FarmingFortune, 15.0), (Stat::WisdomFarming, 5.0)],
+        buffs: &[
+            (Stat::Health, 25.0),
+            (Stat::Defense, 5.0),
+            (Stat::FarmingFortune, 15.0),
+            (Stat::WisdomFarming, 5.0),
+        ],
     },
     Food {
         key: "orvale:cooked_rabbit",
@@ -317,7 +326,11 @@ pub fn eat_beat(t: f32, blend: f32) -> Beat {
         0.24 * rise - 0.14 * push * rise,
         -0.04 * rise - 0.06 * push * rise,
     ];
-    b.view_rot = [0.4 * rise + 0.5 * push * rise, 0.0, -0.1 * rise + chew * 3.0];
+    b.view_rot = [
+        0.4 * rise + 0.5 * push * rise,
+        0.0,
+        -0.1 * rise + chew * 3.0,
+    ];
     b.view_scale = -shrink * rise;
     // Third person: the arm comes up to the mouth with the elbow folded.
     b.arm = joint(1.0 + 0.6 * push.max(0.0), 0.0, 0.0);

@@ -2203,6 +2203,8 @@ pub enum Demo {
     TipStats,
     /// The Verdant helmet in bag slot 6: a set row whose name and value must not run together.
     TipVerdant,
+    TipColourful,
+    TipColourfulCarpet,
     /// An ingredient block (bag slot 6) and an ingredient resource (slot 7): the yellow MATERIAL label.
     TipMaterial,
     TipMaterialDust,
@@ -2853,7 +2855,12 @@ pub fn verdant_demo(profile: &mut Profile) {
 
 /// Puts a log (a BLOCK that is an ingredient) in bag slot 6 and barley seeds (a MATERIAL nothing crafts with) in slot 7.
 pub fn material_demo(profile: &mut Profile) {
-    for (slot, key) in [(6, "orvale:oak_log"), (7, "orvale:barley_seeds")] {
+    for (slot, key) in [
+        (6, "orvale:oak_log"),
+        (7, "orvale:barley_seeds"),
+        (8, "orvale:red_bed"),
+        (9, "orvale:pink_carpet"),
+    ] {
         profile
             .inventory
             .set_slot(slot, Some(Stack::Material { key, count: 8 }));
@@ -3063,6 +3070,8 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         }
         Some(Demo::TipChest) => show_demo_tip(hud, profile, screen, 4),
         Some(Demo::TipVerdant) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipColourful) => show_demo_tip(hud, profile, screen, 8),
+        Some(Demo::TipColourfulCarpet) => show_demo_tip(hud, profile, screen, 9),
         Some(Demo::TipMaterial) => show_demo_tip(hud, profile, screen, 6),
         Some(Demo::TipMaterialDust) => show_demo_tip(hud, profile, screen, 7),
         _ => {}

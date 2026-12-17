@@ -184,10 +184,7 @@ pub fn plan_tree(
     get: &mut dyn FnMut(i32, i32, i32) -> BlockId,
 ) -> Option<Vec<([i32; 3], BlockId)>> {
     let species = KINDS[k];
-    if cell[1] < 2
-        || cell[1] + tree::MAX_HEIGHT + 2
-            >= terrane_core::BUILD_TOP_Y
-    {
+    if cell[1] < 2 || cell[1] + tree::MAX_HEIGHT + 2 >= terrane_core::BUILD_TOP_Y {
         return None;
     }
     let t = tree::Tree {
