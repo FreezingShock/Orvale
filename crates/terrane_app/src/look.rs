@@ -9,6 +9,8 @@
 //! | `TERRANE_HAZE=0` | `HAZE` | Light-filled haze toward the sun, bluer haze away from it, a little more aerial depth |
 //! | `TERRANE_SHOULDER=0` | `SHOULDER` | Soft highlight shoulder: bright light eases toward white instead of clipping |
 //! | `TERRANE_WATER_REFLECT=0` | `REFLECT` | Water mirrors the world on screen (screen-space reflections, water.wgsl `ssr`), not only the sky |
+//! | `TERRANE_BLOCK_LIGHT=0` | `BAKED` | Light sources light the world through the baked flood fill (warm additive pools, every source, walls stop it); off, the 16 nearest lanterns light per pixel |
+//! | `TERRANE_LIGHT_FLICKER=0` | `FLICKER` | Fire light breathes: a slow, gentle flicker in the baked pools |
 //!
 //! `TERRANE_LIGHTING=old` turns every part off at once (the look before the overhaul). The post pass (tone curve,
 //! bloom, colour grade) has its own switches in `post.rs`.
@@ -23,6 +25,8 @@ pub const LEAF_GLOW: u32 = 4;
 pub const HAZE: u32 = 8;
 pub const SHOULDER: u32 = 16;
 pub const REFLECT: u32 = 32;
+pub const BAKED: u32 = 64;
+pub const FLICKER: u32 = 128;
 
 /// True unless the variable is set to `0`, `off` or `false`.
 pub fn on_unless_off(value: Option<&str>) -> bool {
@@ -41,6 +45,8 @@ pub fn flags_from(get: impl Fn(&str) -> Option<String>) -> u32 {
         ("TERRANE_HAZE", HAZE),
         ("TERRANE_SHOULDER", SHOULDER),
         ("TERRANE_WATER_REFLECT", REFLECT),
+        ("TERRANE_BLOCK_LIGHT", BAKED),
+        ("TERRANE_LIGHT_FLICKER", FLICKER),
     ]
     .into_iter()
     .filter(|(name, _)| on_unless_off(get(name).as_deref()))
@@ -76,7 +82,7 @@ mod tests {
     fn every_part_is_on_by_default() {
         assert_eq!(
             flags_from(env(&[])),
-            NIGHT | GOLDEN | LEAF_GLOW | HAZE | SHOULDER | REFLECT
+            NIGHT | GOLDEN | LEAF_GLOW | HAZE | SHOULDER | REFLECT | BAKED | FLICKER
         );
     }
 

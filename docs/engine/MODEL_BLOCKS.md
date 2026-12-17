@@ -87,7 +87,7 @@ the creature joints) posed each frame by `enchant_table::Book` and drawn by `App
 
 `chest` is a model block (the whole chest, lid shut) and `chest_open` is its lidless state (`orvale_core/src/chest_model.rs`, `models::CHEST`). Each is its own one-state group (a group may hold one state per attach). The lid is a live rig on the ARM_L joint, hinged at the back edge, drawn by `App::chests_draw` and eased by `chest_model::Lid`. The app asks the world thread for the swap with `Cmd::SetBlock` before the lid lifts (`LEAD`) and keeps the lid drawn, shut and slightly larger (`COVER`), for `HOLD` seconds after it lands so the swap back lands under it. One orientation: the clasp faces +z.
 
-A burning furnace (`furnace_lit`) is a plain cube marked as a lamp (`mark_lamp_block` in `models::register`), so the light flood treats it like a lantern.
+A burning furnace (`furnace_lit`, and its three turned states) is a plain cube with a light level in the block table; `models::register_lights` marks every table entry with a level (`block::mark_light`), so the light flood treats it like a lantern (`docs/engine/LIGHT.md`).
 
 ### Chest facing (12 Dec 2026, follow-up)
 

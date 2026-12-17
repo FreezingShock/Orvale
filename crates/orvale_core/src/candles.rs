@@ -498,7 +498,8 @@ pub fn groups() -> Vec<Vec<terrane_core::model::StateDef>> {
                 ..StateDef::held(id, Attach::Floor, crate::models::bounds_pub(&v))
             }]);
             if s >= 4 {
-                terrane_core::block::mark_lamp_block(id);
+                // Lit: a light source at its own level, brighter with more candles (6, 8, 10, 12).
+                terrane_core::block::mark_light(id, light_level(id));
             }
         }
     }

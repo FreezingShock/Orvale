@@ -853,10 +853,10 @@ impl App {
         } else {
             1.0
         };
-        // x: the per-pixel lantern strength. It stays on with block light baked in (mesh.rs): zeroing it made the
-        // A/B night shots darker and flatter, since the baked corners only add a small warm lift. The baked light
-        // then sits on top of the pools, so B is brighter and warmer than A, not a replacement for it.
-        let lantern = 0.2 + 0.8 * night;
+        // x: the strength of light sources (atmosphere.wgsl `block_light`, the baked pools and the per-pixel lanterns
+        // alike). Full at night; by day still 0.4, so a lantern or a fire reads as a warm pool under a roof or in
+        // shade (light overhaul, 17 Dec: "work more in the day a bit").
+        let lantern = 0.4 + 0.6 * night;
         // w: leaf texel dissolve (shader.wgsl leaf_texels_ramped). Off unless TERRANE_LEAF_RAMP=1.
         static LEAF_RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let leaf_ramp =

@@ -59,6 +59,37 @@ pub(crate) struct Built {
     /// Block light at each prop's cell, aligned with `props`: `None` when the prop's cell is outside the chunk or
     /// block light is off (then the prop is drawn as before).
     pub(crate) prop_light: Vec<u16>,
+    /// Finest lit chunks only: what of the chunk's blocks the light depends on (`light_sig`). The world thread
+    /// compares it with the last mesh to relight the neighbours only when the light can have changed.
+    pub(crate) light_sig: Option<Box<LightSig>>,
+}
+
+/// Sub-blocks a side in a light signature: the chunk is cut into `SIG_N`³ boxes of `SIG_EDGE` cells.
+pub(crate) const SIG_N: usize = 4;
+/// Cells a side of one signature box.
+pub(crate) const SIG_EDGE: usize = CS / SIG_N;
+/// One hash per box of what the light depends on: each cell's step cost (`light::cost`) and its emission.
+pub(crate) type LightSig = [u64; SIG_N * SIG_N * SIG_N];
+
+/// The light signature of a finest chunk, from its padded blocks. Two meshes of a chunk with the same signature
+/// let the same light through and emit the same light, so its neighbours' light is unchanged: a crop growing or a
+/// door changing colour costs nothing extra, a wall built or a lantern placed relights the boxes it is in.
+pub(crate) fn light_sig(padded: &[BlockId]) -> Box<LightSig> {
+    use terrane_core::mesh::pidx;
+    let mut sig = Box::new([0u64; SIG_N * SIG_N * SIG_N]);
+    for y in 0..CS {
+        for z in 0..CS {
+            for x in 0..CS {
+                let b = padded[pidx(x + 1, y + 1, z + 1)];
+                let cost = terrane_core::light::cost(b).unwrap_or(255) as u64;
+                let v = cost | (terrane_core::block::light_level(b) as u64) << 8;
+                let i = (x / SIG_EDGE) + (z / SIG_EDGE) * SIG_N + (y / SIG_EDGE) * SIG_N * SIG_N;
+                // Order-dependent mix: the same values in other cells give another hash.
+                sig[i] = (sig[i].rotate_left(5) ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            }
+        }
+    }
+    sig
 }
 
 /// Threads for a batch: the logical cores less two, between one and `MAX_THREADS`. The environment variable
@@ -142,21 +173,32 @@ fn lit_chunk(gen: &terrane_core::gen::Generator, pos: ChunkPos) -> bool {
     block_light_on() || gen.in_zone(pos)
 }
 
-fn block_light(world: &Shared, pos: ChunkPos, padded: &[BlockId]) -> Vec<u8> {
-    use terrane_core::light::{crop, flood, flood_n, REACH};
-    if pos.lod != 0 {
-        let mut l = vec![0u8; padded.len()];
-        flood(padded, &mut l);
-        return l;
+fn block_light(world: &Shared, pos: ChunkPos, padded: &[BlockId]) -> Option<Vec<u8>> {
+    use terrane_core::light::{crop, flood_n, REACH};
+    // No light source in reach: no light array at all, so the expander and the props skip every light lookup and the
+    // chunk costs what it did before block light (`None` reads as dark everywhere). An all-air chunk (the sky over a
+    // town) has no face and no prop to light.
+    if padded.iter().all(|&b| b == terrane_core::block::AIR) {
+        return None;
     }
-    // No lantern in the 27 chunks: nothing to flood, and the light is dark.
-    let Some(wide) = world.wide_padded(pos) else {
-        return vec![0u8; padded.len()];
-    };
+    if pos.lod != 0 {
+        let marks = terrane_core::block::lamp_marks();
+        if !padded
+            .iter()
+            .any(|&b| marks[(b >> 6) as usize] & (1 << (b & 63)) != 0)
+        {
+            return None;
+        }
+        // A coarse cell is `cell()` blocks wide, so a step costs that many levels: the pool keeps its size in blocks.
+        let mut l = vec![0u8; padded.len()];
+        terrane_core::light::flood_step(padded, &mut l, terrane_core::mesh::P, pos.cell() as u8);
+        return Some(l);
+    }
+    let wide = world.wide_padded(pos)?;
     let n = terrane_core::CS + 2 * REACH;
     let mut l = vec![0u8; wide.len()];
     flood_n(&wide, &mut l, n);
-    crop(&l, terrane_core::CS, REACH)
+    Some(crop(&l, terrane_core::CS, REACH))
 }
 
 /// The block light at a prop's cell, if the cell is in the chunk or its padding.
@@ -174,7 +216,7 @@ fn prop_tags(pos: ChunkPos, props: &[Prop], padded: &[BlockId], light: Option<&[
     props
         .iter()
         .map(|q| {
-            let baked = light.and_then(|l| prop_level(l, pos, q));
+            let baked = light.and_then(|l| prop_level(l, padded, pos, q));
             let (x, y, z) = (q.x - ox, q.y - oy, q.z - oz);
             let cs = CS as i32;
             let mut sides = 0u8;
@@ -207,12 +249,29 @@ fn prop_tags(pos: ChunkPos, props: &[Prop], padded: &[BlockId], light: Option<&[
         .collect()
 }
 
-fn prop_level(light: &[u8], pos: ChunkPos, q: &Prop) -> Option<u8> {
+/// How many levels a light source's own model gives up of its own light, so a lantern's frame and bracket read as
+/// metal by the flame and not as a lump of glowing orange (its flame is the glow texels).
+const OWN_LIGHT_DROP: u8 = 5;
+/// A weak source keeps up to this level on its own model, so a candle's wax still glows by its flame (a lantern, 14,
+/// lands on 9 either way).
+const OWN_LIGHT_KEEP: u8 = 9;
+
+fn prop_level(light: &[u8], padded: &[BlockId], pos: ChunkPos, q: &Prop) -> Option<u8> {
     let (ox, oy, oz) = pos.origin();
     let (x, y, z) = (q.x - ox, q.y - oy, q.z - oz);
     let cs = CS as i32;
     let inside = |v: i32| (-1..=cs).contains(&v);
-    (inside(x) && inside(y) && inside(z)).then(|| terrane_core::light::local_level(light, x, y, z))
+    (inside(x) && inside(y) && inside(z)).then(|| {
+        let level = terrane_core::light::local_level(light, x, y, z);
+        let cell = terrane_core::mesh::pidx((x + 1) as usize, (y + 1) as usize, (z + 1) as usize);
+        if terrane_core::block::light_level(padded[cell]) > 0 {
+            level
+                .saturating_sub(OWN_LIGHT_DROP)
+                .max(level.min(OWN_LIGHT_KEEP))
+        } else {
+            level
+        }
+    })
 }
 
 fn build_one(
@@ -226,8 +285,17 @@ fn build_one(
 ) -> Built {
     // The padded blocks are read once: the mesh and, when block light is on, the flood fill both use them.
     let padded = world.padded(pos, open);
-    let light = lit_chunk(world.gen(), pos).then(|| block_light(world, pos, &padded));
-    let mesh = world.mesh_from(pos, open, &padded);
+    let light = if lit_chunk(world.gen(), pos) {
+        block_light(world, pos, &padded)
+    } else {
+        None
+    };
+    let light_sig = (light.is_some() && pos.lod == 0).then(|| light_sig(&padded));
+    let mut mesh = world.mesh_from(pos, open, &padded);
+    // A light's pool must show inside merged faces: split the ones whose light varies (mesh.rs `split_lit`).
+    if let Some(l) = light.as_deref() {
+        crate::mesh::split_lit(&mut mesh.quads, &mut mesh.fringe, l);
+    }
     let seed = world.gen().terrain.plan.seed;
     let river_flow = |x: f32, z: f32| terrane_core::terrain::river_current(seed, x, z);
     let extra = water::Extra {
@@ -318,6 +386,7 @@ fn build_one(
         bits,
         props,
         prop_light,
+        light_sig,
     }
 }
 

@@ -840,15 +840,48 @@ impl Shared {
                 (dx, dy, dz, self.chunk(np))
             })
             .collect();
+        let marks = crate::block::lamp_marks();
+        let is_source = |b: BlockId| marks[(b >> 6) as usize] & (1 << (b & 63)) != 0;
         if !chunks
             .iter()
-            .any(|(_, _, _, c)| c.may_contain_any(crate::block::is_lamp))
+            .any(|(_, _, _, c)| c.may_contain_any(is_source))
         {
+            return None;
+        }
+        // A source in a neighbour may still be out of reach: only a source inside the window lights this chunk. The
+        // chunks whose palettes hold one are decoded first and searched, so a chunk with no source in reach skips the
+        // copy of all 27 and the flood (most of the cost, light overhaul 17 Dec).
+        let inside = |d: isize, c: usize| {
+            let w = d * CS as isize + m as isize + c as isize;
+            (0..n as isize).contains(&w)
+        };
+        let mut dense: Vec<Option<Vec<BlockId>>> = vec![None; chunks.len()];
+        let mut any = false;
+        for (k, (dx, dy, dz, c)) in chunks.iter().enumerate() {
+            if !c.may_contain_any(is_source) {
+                continue;
+            }
+            let d = c.to_dense();
+            if !any {
+                any = d.iter().enumerate().any(|(i, &b)| {
+                    is_source(b) && {
+                        let (x, z, y) = (i % CS, (i / CS) % CS, i / (CS * CS));
+                        debug_assert_eq!(idx(x, y, z), i);
+                        inside(*dx as isize, x)
+                            && inside(*dy as isize, y)
+                            && inside(*dz as isize, z)
+                    }
+                });
+            }
+            dense[k] = Some(d);
+        }
+        if !any {
             return None;
         }
         let dense: Vec<(i32, i32, i32, Vec<BlockId>)> = chunks
             .iter()
-            .map(|(dx, dy, dz, c)| (*dx, *dy, *dz, c.to_dense()))
+            .zip(dense)
+            .map(|((dx, dy, dz, c), d)| (*dx, *dy, *dz, d.unwrap_or_else(|| c.to_dense())))
             .collect();
         let mut w = vec![0 as BlockId; n * n * n];
         for (dx, dy, dz, d) in &dense {

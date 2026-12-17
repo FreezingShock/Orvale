@@ -19,7 +19,10 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   than the jitter, change the jitter (per face or per region) rather than expecting the mesher to fix it.
 - **A hard shadow edge on the spawn centre line is not a shader fault.** The house east of the plaza throws its eave shadow onto x = 0 at the low sun angle. Check which casters cover the spot (disable shadow, then drop a chunk's quads) before changing `shadow()`. See `memory/sessions/archive/2026-12-03-plaza-seam.md`.
 - **Lantern light and occlusion were judged on a software renderer.** The lantern pools and the AO creases look
-  right in lavapipe captures; the PC GPU is the real check. Lanterns through walls have no occlusion yet.
+  right in lavapipe captures; the PC GPU is the real check.
+- **Greedy-merged faces hide baked light.** A merged floor carries light only at its four corners, so the first baked
+  pools (17 Dec) did not show at all on the lab's cobble. `mesh::split_lit` splits merged faces where the light varies;
+  any new per-vertex value that changes across a face needs the same.
 
 ## Menus and panels
 

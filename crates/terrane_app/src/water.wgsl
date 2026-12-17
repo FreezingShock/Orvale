@@ -715,8 +715,11 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
         alpha = max(alpha, 0.9);
     }
-    // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
-    c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));
+    // Warm block light (atmosphere.wgsl `block_light`, the same pools as the solid blocks): it lifts the water's own
+    // colour and lays a faint warm sheen on the surface. `lamp` is the level in four steps; 0.93 maps them back to
+    // about levels 0, 5, 9 and 14.
+    let bl = block_light(in.lamp * 0.93, in.world);
+    c = c * (vec3<f32>(1.0) + 0.6 * bl) + bl * 0.12;
     alpha = max(alpha, foam);
     return vec4<f32>(fog_mix(c, in.world), alpha);
 }

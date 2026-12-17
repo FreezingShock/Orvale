@@ -72,11 +72,8 @@ const SHADOW_GRID = 4.0;
 // Ambient occlusion darkens the light toward blue-purple, never black. `ao` 0 is the deepest crease, and it reaches
 // about half the open light there (was 0.80, too weak to read). The sun takes half of that darkening (see fs_main).
 const AO_SHADE = vec3<f32>(0.52, 0.49, 0.66);
-// Lantern light: warm, falls off to nothing at LAMP_REACH blocks. Walls stop it: each lantern is tested along
-// LAMP_SAMPLES points on the way to the surface (see `lamp_visible`).
-const LAMP_COLOR = vec3<f32>(1.00, 0.62, 0.30);
-const LAMP_REACH = 7.0;
-const LAMP_GAIN = 1.5;
+// Per-pixel lantern light (`lamp_light`): walls stop it, each lantern tested along LAMP_SAMPLES points on the way to
+// the surface (see `lamp_visible`).
 const LAMP_SAMPLES = 8u;
 // The occupancy cube is this many blocks on each side (light_grid::SIDE).
 const OCC_SIDE = 32;
@@ -147,20 +144,25 @@ fn lamp_shoulder(c: vec3<f32>, lamp_r: f32) -> vec3<f32> {
     return mix(c, c * (eased / m), clamp(lamp_r * 3.0, 0.0, 1.0));
 }
 
-// The warm light of the lanterns at this point, facing the surface normal n. Summed over the slots in `lamps`.
-// Each lantern's share is cut by the walls between it and the surface.
+// The warm light of the nearest lanterns at this point, facing the surface normal n, per pixel: what figures, the
+// hand and moving props take (they have no baked light), and the terrain too when LOOK_BAKED is off. It follows the
+// baked pools (atmosphere.wgsl `block_light`): a lantern's level falls one step per block from EMIT_LEVEL, and lanterns
+// close together settle at the brightest one instead of adding up, as the flood fill does. Walls stop each one.
+const EMIT_LEVEL = 14.0;
 fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    var acc = 0.0;
+    var best = 0.0;
+    var best_level = 0.0;
     for (var i = 0u; i < 16u; i = i + 1u) {
         let l = g.lamps[i];
         // l.w is the lantern's fade (0 to 1, see render/mod.rs `LampFade`); 0 is an empty or fully faded slot.
         if (l.w <= 0.0) { continue; }
         let v = l.xyz - world;
         let d = length(v);
-        let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
-        // Smoothstep falloff: full near the lantern, reaching zero at the edge of the pool with no hard ring.
-        let fall = reach * reach * (3.0 - 2.0 * reach);
-        if (fall <= 0.0) { continue; }
+        let level = (EMIT_LEVEL - d) / 15.0;
+        if (level <= 0.0) { continue; }
+        let k = block_light_k(level) * l.w;
+        // A lantern no brighter here than the best so far cannot win: skip its wall test.
+        if (k <= best) { continue; }
         // The lantern's own model takes little of its own light (its bracket and frame read white-lilac otherwise).
         let own = smoothstep(0.35, 1.1, d);
         // A soft wrap: faces turned away still take a little of the light.
@@ -168,12 +170,14 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         // Start from the centre of the air cell in front of the face, so every face of a block shares one answer
         // and the edges of a shadowed area follow the block grid (no curved bands from sampling).
         let seen = lamp_visible(floor(world + n * 0.05) + vec3<f32>(0.5), l.xyz);
-        acc = acc + fall * facing * seen * own * l.w;
+        let lit = k * facing * seen * own;
+        if (lit > best) {
+            best = lit;
+            best_level = level;
+        }
     }
-    // Lanterns do not add without end: a cluster of them (a village street) saturates towards one full lantern's
-    // worth instead of summing past white. The baked block light in the vertex colour already carries part of it.
-    let amount = 1.0 - exp(-2.0 * acc);
-    return LAMP_COLOR * (amount * LAMP_GAIN * g.env.x);
+    if (best <= 0.0) { return vec3<f32>(0.0); }
+    return block_light_color(best_level) * (best * BL_GAIN * g.env.x * light_flicker(world));
 }
 
 
@@ -209,18 +213,19 @@ fn vs_main(@builtin(instance_index) inst: u32, @builtin(vertex_index) vi: u32, @
     // The colour bytes: green's low bit clear means red is the block id and the colours come from the art table;
     // set means the vertex carries its own colour (biome-blended ground, leaf cards). See terrane_app::mesh.
     let g8 = u32(color.g * 255.0 + 0.5);
-    // In art mode green's bits 1-4 are the baked block light level, turned into the warm gain of mesh.rs `lit`.
-    out.bake = vec3<f32>(1.0);
+    // The baked block light level, 0 to 1, in `bake.x` (atmosphere.wgsl `block_light` turns it into warm light). Art
+    // mode keeps it in green's bits 1-4; tint mode in red's bits 0-1 and green's bits 1-2 (mesh.rs `tinted_lit`).
+    let r8 = u32(color.r * 255.0 + 0.5);
     if ((g8 & 1u) == 0u) {
         // The block id: red's byte, and the high byte in blue's top six bits and green's bits 5-6 (mesh.rs `by_id`).
         let hi = ((g8 >> 5u) & 3u) | (((u32(color.b * 255.0 + 0.5) >> 2u) & 63u) << 2u);
-        out.art_id = u32(color.r * 255.0 + 0.5) + hi * 256u;
-        let f = f32((g8 >> 1u) & 15u) / 15.0;
-        out.bake = vec3<f32>(1.0) + 1.2 * f * vec3<f32>(1.0, 0.74, 0.5);
-        out.color = art_rgb(art[out.art_id].x) * out.bake;
+        out.art_id = r8 + hi * 256u;
+        out.bake = vec3<f32>(f32((g8 >> 1u) & 15u) / 15.0, 0.0, 0.0);
+        out.color = art_rgb(art[out.art_id].x);
     } else {
         out.art_id = 65536u;
         out.color = color.rgb;
+        out.bake = vec3<f32>(f32((r8 & 3u) | (((g8 >> 1u) & 3u) << 2u)) / 15.0, 0.0, 0.0);
     }
     out.face = color.a;
     // A leaf card past CARD_NEAR is discarded per pixel in fs_leaf anyway; collapsing it here (all its corners to one
@@ -304,7 +309,10 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let smooth_on = g.env.z;
     let bounce = ambient_sky() * 0.12 * (0.5 - 0.5 * n.y) * smooth_on;
     let dusk = mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.80, 0.62), smooth_on * low_light() * 0.25 * (1.0 - in.ao));
-    let lamp = lamp_light(in.world, n);
+    // Light sources: the baked pools (LOOK_BAKED, every source, walls stop them) or, with that off, the 16 nearest
+    // lanterns per pixel. A zone that bakes its light (the character hall) keeps its pools either way.
+    var lamp = block_light(in.bake.x, in.world);
+    if (!look_on(LOOK_BAKED)) { lamp = lamp + lamp_light(in.world, n); }
     let sun_k = max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n);
     // Under the water (eye below the surface, this face below it too): the waves focus the sun into a moving net.
     // Above the water the water pass draws it onto the bed it sees (water.wgsl), so it is never added twice.
@@ -316,7 +324,7 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     }
     // The caustic adds as if the face looked half at the sun, so a low sun still lights the net on the bed.
     var lit = (albedo * (ambient + light_color() * (sun_k + caustic * max(sun_k, 0.5)) * sun_occ)
-        + albedo * lamp * mix(1.0, 0.45, leaf) + albedo * bounce) * dusk
+        + albedo * lamp * mix(1.0, 0.6, leaf) + albedo * bounce) * dusk
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
     // Backlit foliage (LOOK_LEAF_GLOW): looking toward the sun, leaves let warm light through, as a canopy does at
@@ -496,8 +504,8 @@ fn fringe_over(in: VOut, face: u32, low: bool, surf: Surf) -> Surf {
     // A grass spill takes the biome tint on every face, as the plain grass tops do, so the colour matches the grass.
     if (src_grass) {
         s2.art_id = 65536u;
-        // The baked block light the plain grass top carries in its vertex colour (the spill's own tint is unlit).
-        s2.color = art_rgb(src_tint) * in.bake;
+        // The biome colour of the grass; its light is the face's baked level (`bake`), added in `shade`.
+        s2.color = art_rgb(src_tint);
     } else {
         s2.art_id = spill;
     }
@@ -1549,8 +1557,8 @@ fn surface(in: VOut, face: u32, low: bool) -> Surf {
     let id = in.art_id & 65535u;
     let tint = (in.art_id & 65536u) != 0u;
     let w = art[select(id, TINT_ART, tint)];
-    // Art mode: the table colour, times the baked block light (1 when off). Tint mode: the vertex colour, lit already.
-    let base = select(art_rgb(w.x) * in.bake, in.color, tint);
+    // Art mode: the table colour. Tint mode: the vertex colour. The baked light is added in `shade`, not here.
+    let base = select(art_rgb(w.x), in.color, tint);
     let axis = face / 2u;
     var kind = w.x >> 24u;
     var top = 0;
@@ -1575,8 +1583,8 @@ fn surface(in: VOut, face: u32, low: bool) -> Surf {
         if (w.y >> 24u == P_BLAST_SIDE) { kind = 35u; }
         top = 0;
     }
-    let a1 = art_rgb(w.y) * select(in.bake, vec3<f32>(1.0), tint);
-    let a2 = art_rgb(w.z) * select(in.bake, vec3<f32>(1.0), tint);
+    let a1 = art_rgb(w.y);
+    let a2 = art_rgb(w.z);
     let mean = pattern_mean(kind, base, a1, a2);
     if (kind == P_FLAT || !art_on()) { return mean; }
     // Texel size on screen: fade the pattern out where a texel falls under about a pixel.

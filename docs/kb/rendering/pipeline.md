@@ -62,7 +62,7 @@ Egui: the UI closure runs in `terrane_ui::run`; `paint` records into the encoder
 - Headless capture uses the software renderer (Mesa lavapipe). It misses GPU-only bugs. A render change needs a real GPU
   check after merge (WORKFLOW section 3; the LOD crossfade was reverted once for this reason, #142 and #145).
 - Metal: the GPU cull path is off on Metal (`gpu_cull::use_gpu`) (checked on wgpu 24; re-check on 30 before turning it on).
-- The shader reads no chunk data. Lantern light uses an occupancy grid packed into the globals (`light_grid.rs`,
+- Light sources: baked flood-fill block light in the vertices (`docs/engine/LIGHT.md`). The shader reads no chunk data; the per-pixel lanterns for figures use an occupancy grid packed into the globals (`light_grid.rs`,
   decision 2026-12-04 lantern occlusion).
 - `terrane_app` depends on `orvale` (the game). Render code that names game things is on `KNOWN_BREAKS`.
 - Water is an ordinary block in the world but draws in its own pass (`water.rs`, `docs/pitfalls/look-and-rendering.md`).

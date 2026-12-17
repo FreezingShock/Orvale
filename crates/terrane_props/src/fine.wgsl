@@ -6,11 +6,9 @@
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
 const SHADOW_GRID = 4.0;
-// Lantern light, as in the block shader (shader.wgsl; keep them in step): warm, none past LAMP_REACH, and walls stop
-// it (the occupancy cube is light_grid.rs).
-const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
-const LAMP_REACH = 7.0;
-const LAMP_GAIN = 1.4;
+// Per-pixel lantern light where nothing is baked, as in the block shader (shader.wgsl `lamp_light`; keep them in
+// step): a lantern's level, one step less per block, and walls stop it (the occupancy cube is light_grid.rs).
+const LAMP_LEVEL = 14.0;
 const LAMP_SAMPLES = 8u;
 const OCC_SIDE = 32;
 
@@ -54,22 +52,27 @@ fn prop_shadow(world: vec3<f32>) -> f32 {
     return mix(lit, 1.0, smoothstep(0.85, 1.0, max(abs(l.x), abs(l.y))));
 }
 
-// Lantern light at the prop's cell centre. Filled slots come first, so the first empty slot ends the list.
-// l.w is each lantern's fade (0 to 1, render/mod.rs `LampFade`), so a lantern eases in and out.
+// Lantern light at the prop's cell centre, where no light was baked (TERRANE_BLOCK_LIGHT=0). As the block shader's
+// `lamp_light`: one level less per block from the lantern, the brightest lantern wins, walls stop it. Filled slots
+// come first, so the first empty slot ends the list. l.w is each lantern's fade (render/mod.rs `LampFade`).
 fn prop_lamps(world: vec3<f32>) -> vec3<f32> {
-    var acc = vec3<f32>(0.0);
-    if (g.lamps[0].w <= 0.0) { return acc; }
+    if (g.lamps[0].w <= 0.0) { return vec3<f32>(0.0); }
+    var best = 0.0;
+    var best_level = 0.0;
     for (var i = 0u; i < 16u; i = i + 1u) {
         let l = g.lamps[i];
         if (l.w <= 0.0) { break; }
-        let d = distance(l.xyz, world);
-        let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
-        let fall = reach * reach * (3.0 - 2.0 * reach);
-        if (fall <= 0.0) { continue; }
-        let seen = lamp_visible(floor(world) + vec3<f32>(0.5), l.xyz);
-        acc = acc + LAMP_COLOR * (fall * 0.7 * seen * l.w);
+        let level = (LAMP_LEVEL - distance(l.xyz, world)) / 15.0;
+        if (level <= 0.0) { continue; }
+        let k = block_light_k(level) * l.w;
+        if (k <= best) { continue; }
+        let lit = k * lamp_visible(floor(world) + vec3<f32>(0.5), l.xyz);
+        if (lit > best) {
+            best = lit;
+            best_level = level;
+        }
     }
-    return acc * LAMP_GAIN * g.env.x;
+    return block_light_color(best_level) * (best * BL_GAIN * 0.8 * g.env.x);
 }
 
 // Positions arrive as integers in 1/QUANT of a block (see terrane_core::fine::QUANT).
@@ -96,6 +99,9 @@ struct VOut {
     // Contact occlusion (0 open to 1 pressed into walls), worked out per vertex from the sides of the cell that a
     // solid block touches. Interpolated across the face like a block face's corner levels.
     @location(6) ao: f32,
+    // The baked block light at the prop's cell, 0 to 1, or -1 when the chunk has none baked (then the per-pixel
+    // lanterns light it).
+    @location(7) @interpolate(flat) blight: f32,
 };
 
 // pos: x, y, z in 1/QUANT of a block from the prop's block cell, and the face direction 0..5 in w.
@@ -172,14 +178,15 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
     out.face = pos.w;
-    // Baked block light (TERRANE_BLOCK_LIGHT): `light` is (level + 1) / 16, or 0 when not baked. The warm gain
-    // matches terrane_app `mesh::lit` (BAKE_GAIN 1.2, warm weights 1.0, 0.74, 0.5), and it only brightens.
+    // Baked block light (TERRANE_BLOCK_LIGHT, on by default): `light` is (level + 1) / 16, or 0 when not baked. The
+    // fragment adds it as warm light (atmosphere.wgsl `block_light`), as the blocks do.
     // `light` also carries the occluding sides above 2 (terrane_props `tag`): 2 * a mask of six bits.
     let sides_mask = u32(floor(light * 0.5));
     let light_part = light - 2.0 * f32(sides_mask);
     let level = select(0.0, light_part * 16.0 - 1.0, light_part > 0.0) / 15.0;
     out.ao = select(0.0, contact_ao(sides_mask, local, pos.w), sides_mask != 0u);
-    out.albedo = color.rgb * (vec3<f32>(1.0) + 1.2 * level * vec3<f32>(1.0, 0.74, 0.5));
+    out.albedo = color.rgb;
+    out.blight = select(-1.0, level, light_part > 0.0);
     out.seasonal = seasonal;
     out.cell = hash21(origin.xz + 7.0);
     out.center = anchor + vec3<f32>(0.5, 0.2, 0.5);
@@ -197,7 +204,11 @@ fn fs_prop(in: VOut) -> @location(0) vec4<f32> {
     let occ = mix(vec3<f32>(1.0), PROP_AO_SHADE, in.ao * g.env.z);
     let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z)) * occ;
     let sun = light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * prop_shadow(in.center) * mix(vec3<f32>(1.0), occ, 0.5);
-    var lit = albedo * (ambient + sun + prop_lamps(in.center));
+    // Light sources: the baked level at the prop's cell (the same warm pools as the blocks, atmosphere.wgsl
+    // `block_light`), or the nearest lanterns per pixel where nothing was baked.
+    var lamps = vec3<f32>(0.0);
+    if (in.blight >= 0.0) { lamps = block_light(in.blight, in.center); } else { lamps = prop_lamps(in.center); }
+    var lit = albedo * (ambient + sun + lamps);
     // Backlit grass and plants (the seasonal ones) glow warm looking toward the sun (LOOK_LEAF_GLOW, atmosphere.wgsl).
     if (in.seasonal > 0.5 && g.sky_sun.y > -0.02 && look_on(LOOK_LEAF_GLOW)) {
         let back = max(dot(normalize(in.world - g.cam.xyz), g.sky_sun.xyz), 0.0);

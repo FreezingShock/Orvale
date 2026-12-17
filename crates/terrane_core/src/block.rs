@@ -437,9 +437,9 @@ pub fn collider(b: BlockId) -> Option<[f32; 6]> {
     Some(COLLIDER_BOXES.read().unwrap()[b as usize])
 }
 
-/// Blocks that give off light: the lanterns. A bit per block id, like `PROP_BLOCKS`. The lantern of the world's
-/// original palette is marked from the start, so the engine alone behaves as before; a game marks the rest (each
-/// state of a lantern model is its own id) with `mark_lamp_block`.
+/// Blocks that give off light. A bit per block id, like `PROP_BLOCKS`, set whenever a block's level in
+/// `LIGHT_LEVELS` is above zero. The lantern of the world's original palette is marked from the start, so the engine
+/// alone behaves as before; a game sets the rest with `mark_light` (each state of a lantern model is its own id).
 static LAMP_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] = {
     let mut w = [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
     w[(Block::Lantern as usize) >> 6] =
@@ -447,12 +447,46 @@ static LAMP_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] = {
     w
 };
 
-/// Marks block `b` as a light source (see `LAMP_BLOCKS`). Air cannot be marked.
-pub fn mark_lamp_block(b: BlockId) {
-    if b != AIR {
-        let (w, m) = bit_of(b);
-        LAMP_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+/// The brightest light level a block can give off (the light module's `LIGHT_MAX` is this value).
+pub const MAX_LIGHT_LEVEL: u8 = 15;
+/// The level the lantern gives off (the light module's `EMIT_LANTERN` is this value).
+pub const LANTERN_LIGHT_LEVEL: u8 = 14;
+
+/// The light level each block id gives off, 0 (none) to `MAX_LIGHT_LEVEL`. One byte per id.
+static LIGHT_LEVELS: [std::sync::atomic::AtomicU8; ID_SPACE] = {
+    let mut l = [const { std::sync::atomic::AtomicU8::new(0) }; ID_SPACE];
+    l[Block::Lantern as usize] = std::sync::atomic::AtomicU8::new(LANTERN_LIGHT_LEVEL);
+    l
+};
+
+/// Makes block `b` give off light at `level` (clamped to `MAX_LIGHT_LEVEL`; 0 makes it dark again). This is the one
+/// way to register a light source: lanterns, torches, candles (one id per count and lit state), glowing blocks.
+/// The baked block light (the light module's flood fill) reads it, so any number of sources light the world, walls stop them, and
+/// sources close together settle at the brightest one instead of adding up. Air cannot be marked.
+pub fn mark_light(b: BlockId, level: u8) {
+    if b == AIR {
+        return;
     }
+    let level = level.min(MAX_LIGHT_LEVEL);
+    LIGHT_LEVELS[b as usize].store(level, std::sync::atomic::Ordering::Relaxed);
+    let (w, m) = bit_of(b);
+    if level > 0 {
+        LAMP_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        LAMP_BLOCKS[w].fetch_and(!m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Marks block `b` as a light source at the lantern's level (`LANTERN_LIGHT_LEVEL`). Kept for callers that predate
+/// `mark_light`.
+pub fn mark_lamp_block(b: BlockId) {
+    mark_light(b, LANTERN_LIGHT_LEVEL);
+}
+
+/// The light level block `b` gives off, 0 for none.
+#[inline]
+pub fn light_level(b: BlockId) -> u8 {
+    LIGHT_LEVELS[b as usize].load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Every lamp mark at once, one bit per block id, for a loop that checks many cells.
@@ -695,7 +729,23 @@ mod axis_tests {
         assert_eq!(axis_info(4000), Some((3999, Axis::X)));
         assert!(is_prop_block(60000));
         assert!(is_lamp(60001));
+        assert_eq!(light_level(60001), LANTERN_LIGHT_LEVEL);
         assert!(!is_prop_block(60001));
+    }
+
+    #[test]
+    fn a_light_level_marks_and_unmarks_the_source() {
+        mark_light(61000, 6);
+        assert!(is_lamp(61000));
+        assert_eq!(light_level(61000), 6);
+        mark_light(61000, 99);
+        assert_eq!(light_level(61000), MAX_LIGHT_LEVEL, "clamped");
+        mark_light(61000, 0);
+        assert!(!is_lamp(61000));
+        assert_eq!(light_level(61000), 0);
+        assert_eq!(light_level(Block::Lantern as BlockId), LANTERN_LIGHT_LEVEL);
+        mark_light(AIR, 9);
+        assert_eq!(light_level(AIR), 0, "air never glows");
     }
 
     #[test]

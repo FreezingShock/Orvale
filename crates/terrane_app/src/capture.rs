@@ -299,9 +299,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         }
         // The lantern lab, one shot per group of lanterns (lantern_lab_pillar_se, ...). Run with TERRANE_LANTERN_LAB=1,
         // which builds the lab (worker.rs). The '+' parts (`+h=23` for night) go on every shot's name.
-        if base == "lantern_lab" {
+        if base == "lantern_lab" || base == "lantern_lab_stress" {
             let rest = &name[base.len()..];
-            for (view, eye, yaw, pitch) in orvale_core::models::lab_views() {
+            let views = if base == "lantern_lab" {
+                orvale_core::models::lab_views()
+            } else {
+                orvale_core::models::stress_views()
+            };
+            for (view, eye, yaw, pitch) in views {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),

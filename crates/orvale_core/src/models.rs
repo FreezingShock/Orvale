@@ -537,12 +537,28 @@ pub fn register() {
     groups.extend(candles.iter().map(|g| g.as_slice()));
     model::register(&groups);
     terrane_core::flames::register(crate::candles::flames());
+    // Every block table entry with a `light` level is a light source at that level (lanterns, the burning furnace in
+    // every facing, glow stone, and any later source such as candles): one place, so a new source needs only its
+    // table line. The light flood (`terrane_core::light`) reads the level.
+    register_lights();
+    // Lantern states share the lantern's level: their table entries carry it, this only makes sure of it.
     for d in &lantern {
-        terrane_core::block::mark_lamp_block(d.id);
+        let level = blocks::REGISTRY.get(d.id).map_or(0, |b| b.light);
+        terrane_core::block::mark_light(d.id, level.max(1));
     }
-    // A burning furnace is a light source too (a cube, not a model: only the light flood reads the mark).
-    if let Some(id) = blocks::REGISTRY.id_of("furnace_lit") {
-        terrane_core::block::mark_lamp_block(id);
+}
+
+/// Marks every block whose table entry gives off light (`BlockDef::light` above 0) as a light source at that level.
+pub fn register_lights() {
+    for id in 0..blocks::REGISTRY.len() {
+        let Ok(id) = terrane_core::block::BlockId::try_from(id) else {
+            break;
+        };
+        if let Some(d) = blocks::REGISTRY.get(id) {
+            if d.light > 0 {
+                terrane_core::block::mark_light(id, d.light);
+            }
+        }
     }
 }
 
@@ -891,6 +907,96 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out.push((at(-7, 3, 6), l(Attach::Wall(Dir::South))));
     out.push((at(-3, 3, 6), l(Attach::Wall(Dir::South))));
     out
+}
+
+/// The light stress field (`TERRANE_LANTERN_LAB=stress`, light overhaul, 17 Dec 2026), beside the lab: hundreds of
+/// light sources at once. A 48 by 48 platform with a standing lantern every third block (256), a row of glow stone
+/// pillars, a packed block of 64 lanterns side by side (the worst crowd: their light must not add up past one), and a
+/// closed plank cabin with a doorway, two lanterns and a lit furnace for the cosy interior look.
+pub const STRESS_BASE: [i32; 3] = [560, 180, 512];
+
+pub fn stress_cells() -> Vec<([i32; 3], BlockId)> {
+    let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
+    let (cobble, glow, plank, trunk, furnace) = (
+        id("cobble"),
+        id("glow_stone"),
+        id("plank"),
+        id("trunk"),
+        id("furnace_lit"),
+    );
+    let floor = lantern_id(Attach::Floor);
+    let hang = lantern_id(Attach::Ceiling);
+    let [bx, by, bz] = STRESS_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out: Vec<([i32; 3], BlockId)> = Vec::new();
+    for x in -24..24 {
+        for z in -24..24 {
+            out.push((at(x, 0, z), cobble));
+        }
+    }
+    // The grid of standing lanterns over the south half.
+    for x in (-24..24).step_by(3) {
+        for z in (0..24).step_by(3) {
+            out.push((at(x, 1, z), floor));
+        }
+    }
+    // Glow stone pillars along the north edge, two blocks tall.
+    for x in (-22..24).step_by(4) {
+        out.push((at(x, 1, -23), glow));
+        out.push((at(x, 2, -23), glow));
+    }
+    // 64 lanterns packed into an 8 by 8 square.
+    for x in -20..-12 {
+        for z in -16..-8 {
+            out.push((at(x, 1, z), floor));
+        }
+    }
+    // The cabin: plank walls 9 by 9, three high, a doorway on its south side, a plank roof, trunk corners.
+    let (cx, cz): (i32, i32) = (8, -14);
+    for x in cx - 4..=cx + 4 {
+        for z in cz - 4..=cz + 4 {
+            let edge = (x - cx).abs() == 4 || (z - cz).abs() == 4;
+            let corner = (x - cx).abs() == 4 && (z - cz).abs() == 4;
+            for y in 1..=3 {
+                let door = z == cz + 4 && x == cx && y <= 2;
+                if edge && !door {
+                    out.push((at(x, y, z), if corner { trunk } else { plank }));
+                }
+            }
+            out.push((at(x, 4, z), plank));
+        }
+    }
+    out.push((at(cx - 2, 3, cz - 2), hang));
+    out.push((at(cx + 2, 3, cz + 1), hang));
+    out.push((at(cx, 1, cz - 3), furnace));
+    out
+}
+
+/// The stress field's capture views (`lantern_lab_stress`): the whole field from above, the packed block close up and
+/// the cabin from its doorway.
+pub fn stress_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = STRESS_BASE;
+    let p = |x: f32, y: f32, z: f32| [bx as f32 + x, by as f32 + y, bz as f32 + z];
+    vec![
+        (
+            "lantern_lab_stress_field",
+            p(0.0, 22.0, 40.0),
+            -std::f32::consts::FRAC_PI_2,
+            -0.55,
+        ),
+        (
+            "lantern_lab_stress_packed",
+            p(-16.0, 5.0, 0.0),
+            -std::f32::consts::FRAC_PI_2,
+            -0.35,
+        ),
+        (
+            "lantern_lab_stress_cabin",
+            p(8.5, 2.6, -11.0),
+            -std::f32::consts::FRAC_PI_2,
+            -0.12,
+        ),
+    ]
 }
 
 /// The lab's capture views: name, eye, yaw and pitch (`yaw = atan2(dz, dx)`), each looking at one group of lanterns.
