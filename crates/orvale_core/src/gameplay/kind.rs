@@ -44,9 +44,29 @@ pub fn material_kind(stack: &Stack) -> &'static str {
             return "FOOD";
         }
     }
+    // Seeds and saplings are put down but used up (they become a plant), so they are CONSUMABLE, not BLOCK.
+    if is_plantable(stack) {
+        return "CONSUMABLE";
+    }
     match placed_block(stack) {
         Some(_) => "BLOCK",
-        None => "MATERIAL",
+        // A resource that goes into a recipe is a MATERIAL; one nothing crafts with (seeds, tonics) is used up.
+        None if super::recipe::is_ingredient(match stack {
+            Stack::Material { key, .. } => crate::banner_designs::base_key(key),
+            Stack::Gear(g) => g.item,
+        }) =>
+        {
+            "MATERIAL"
+        }
+        None => "CONSUMABLE",
+    }
+}
+
+/// The dye colour of a coloured item (a dyed bed, wool, carpet, banner, stained glass or pane, or a dye), which earns the COLORFUL tag.
+pub fn dye_colour(stack: &Stack) -> Option<[u8; 3]> {
+    match stack {
+        Stack::Material { key, .. } => super::tip_blocks::dye_rgb(key),
+        Stack::Gear(_) => None,
     }
 }
 
@@ -54,9 +74,45 @@ pub fn material_kind(stack: &Stack) -> &'static str {
 /// and resources all count; derived from the recipe tables (`recipe::is_ingredient`).
 pub fn is_ingredient(stack: &Stack) -> bool {
     match stack {
-        Stack::Material { key, .. } => super::recipe::is_ingredient(crate::banner_designs::base_key(key)),
+        Stack::Material { key, .. } => {
+            super::recipe::is_ingredient(crate::banner_designs::base_key(key))
+        }
         Stack::Gear(g) => super::recipe::is_ingredient(g.item),
     }
+}
+
+/// Whether the stack is a seed or a sapling: placed to grow, and gone once placed.
+pub fn is_plantable(stack: &Stack) -> bool {
+    let Stack::Material { key, .. } = stack else {
+        return false;
+    };
+    let key = crate::banner_designs::base_key(key);
+    crate::farming::is_seed(key)
+        || (0..crate::saplings::KINDS.len())
+            .any(|k| crate::ids::bare(crate::saplings::item(k)) == crate::ids::bare(key))
+}
+
+/// Whether the stack comes from the living world, so its tooltip gets a green NATURE pill: seeds and saplings, and
+/// any item that places a leaf or plant block (leaves, ferns, bushes, flowers, mushrooms, crops, vines, and the like).
+/// Derived from the block's material, so a new plant block needs no list edit.
+pub fn is_nature(stack: &Stack) -> bool {
+    if is_plantable(stack) {
+        return true;
+    }
+    let Stack::Material { key, .. } = stack else {
+        return false;
+    };
+    if crate::farming::bloom_flowers().any(|f| f == crate::ids::bare(key)) {
+        return true;
+    }
+    placed_block(stack)
+        .and_then(crate::blocks::def)
+        .is_some_and(|d| {
+            matches!(
+                d.material,
+                terrane_core::registry::Material::Leaf | terrane_core::registry::Material::Plant
+            )
+        })
 }
 
 /// The tool a break tool is, for its class of block.
@@ -118,9 +174,15 @@ mod tests {
 
     #[test]
     fn ingredients_come_from_the_recipe_tables() {
-        let log = Stack::Material { key: "orvale:oak_log", count: 1 };
+        let log = Stack::Material {
+            key: "orvale:oak_log",
+            count: 1,
+        };
         assert!(is_ingredient(&log));
-        let cooked = Stack::Material { key: "orvale:cooked_venison", count: 1 };
+        let cooked = Stack::Material {
+            key: "orvale:cooked_venison",
+            count: 1,
+        };
         assert!(!is_ingredient(&cooked) || kind(&cooked) == "FOOD");
         for r in super::super::recipe::list() {
             for &(k, _) in r.ingredients {
@@ -129,6 +191,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn seeds_and_saplings_are_consumable_and_nature() {
+        for key in ["orvale:barley_seeds", "orvale:oak_sapling"] {
+            let st = Stack::Material { key, count: 1 };
+            assert_eq!(kind(&st), "CONSUMABLE", "{key}");
+            assert!(is_nature(&st), "{key}");
+        }
+        let log = Stack::Material { key: "orvale:oak_log", count: 1 };
+        assert!(!is_nature(&log));
+        let leaf = crate::gameplay::creative::items()
+            .iter()
+            .filter_map(|l| crate::gameplay::inventory::item_block(crate::ids::bare(&l.id)))
+            .filter(|&id| crate::blocks::def(id).is_some_and(|d| d.material == terrane_core::registry::Material::Leaf))
+            .count();
+        assert!(leaf > 0, "some leaf item exists to tag");
     }
 
     #[test]
@@ -159,7 +238,12 @@ mod tests {
             } else if placed {
                 assert!(label.ends_with(" BLOCK"), "{} says {label}", m.key);
             } else {
-                assert!(label.ends_with(" MATERIAL"), "{} says {label}", m.key);
+                let want = if crate::gameplay::recipe::is_ingredient(m.key) {
+                    " MATERIAL"
+                } else {
+                    " CONSUMABLE"
+                };
+                assert!(label.ends_with(want), "{} says {label}", m.key);
             }
         }
     }
@@ -192,7 +276,7 @@ mod tests {
             };
             let kind = kind(&stack);
             assert!(
-                kind == "MATERIAL" || kind == "BLOCK" || kind == "FOOD",
+                kind == "MATERIAL" || kind == "CONSUMABLE" || kind == "BLOCK" || kind == "FOOD",
                 "{} has no type: {kind}",
                 def.key
             );

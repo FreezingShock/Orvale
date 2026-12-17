@@ -42,7 +42,6 @@ struct Live {
 
 /// The figure, its effects and the sprint bar's state.
 pub(crate) struct Character {
-    pub(crate) kind: Kind,
     models: Vec<(Kind, Model)>,
     /// Models with armour merged in, built on demand and kept (one per kind and set of worn pieces).
     armoured: Vec<((Kind, orvale_core::armour_model::Worn), Model)>,
@@ -93,7 +92,6 @@ pub(crate) struct Character {
 impl Character {
     pub(crate) fn new() -> Character {
         Character {
-            kind: Kind::Delver,
             models: Kind::ALL
                 .iter()
                 .map(|&k| (k, Model::new(&dwarf(k), &GLOWS)))
@@ -183,6 +181,12 @@ impl Character {
 }
 
 impl App {
+    /// The body the player wears: the race of the chosen character (`Profile.race`), the Delver when none was chosen
+    /// (an old save, a capture).
+    pub(crate) fn player_kind(&self) -> Kind {
+        self.profile.race.unwrap_or(Kind::Delver)
+    }
+
     /// Sounds for the body: footsteps by surface, landings, jumps, slides, and the layers over them (plants at the
     /// legs, water at the feet, worn armour). `sound::steps` decides when feet fall; this feeds it the body and plays
     /// what it answers. Nothing is heard while flying (Creative fly and Spectator) or in a capture run.
@@ -938,7 +942,7 @@ impl App {
         }
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let kind = self.character.kind;
+        let kind = self.player_kind();
         // Conjuring a Thinway: both arms come up and trace circles, and the held item tucks away meanwhile.
         if let Some(arms) = self.gateway.arms() {
             self.character.hand.build_conjure(
@@ -1001,9 +1005,7 @@ impl App {
                 to_arm,
                 kind.hand_rgb(),
                 arc,
-                &pinned.unwrap_or_else(|| {
-                    self.character.eating.pose(self.character.attack.beat())
-                }),
+                &pinned.unwrap_or_else(|| self.character.eating.pose(self.character.attack.beat())),
             );
             if let Some(nock) = self.nock_pieces(pinned_share) {
                 crate::hud::model::draw_nock(frame, m, true, &nock);
@@ -1085,7 +1087,7 @@ impl App {
         } else {
             showcase
         };
-        let kind = self.character.kind;
+        let kind = self.player_kind();
         let worn = orvale_core::armour_model::Worn::of(&self.profile.equipment);
         self.character.ensure_worn(kind, worn);
         for s in showcase.iter().flatten() {
@@ -1161,7 +1163,7 @@ impl App {
                     let feet = Vec3::from_array(f.feet);
                     let pose = sleeping_pose(&self.player.pose, &f);
                     frame.figure(
-                        self.character.model_worn(self.character.kind, worn),
+                        self.character.model_worn(self.player_kind(), worn),
                         &pose,
                         feet,
                     );
@@ -1186,12 +1188,12 @@ impl App {
                     );
                     let pose = conjuring_pose(&pose, self.gateway.arms(), self.player.yaw);
                     frame.figure(
-                        self.character.model_worn(self.character.kind, worn),
+                        self.character.model_worn(self.player_kind(), worn),
                         &pose,
                         feet,
                     );
                     if let Some(stack) = held {
-                        let model = self.character.model_worn(self.character.kind, worn);
+                        let model = self.character.model_worn(self.player_kind(), worn);
                         let arm = model.joints(&pose, feet)[terrane_core::anim::FORE_R];
                         let unit = model.unit();
                         // The slash trail: the blade's places on the last frames of a stroke, fading.
@@ -1218,7 +1220,7 @@ impl App {
                             arm,
                             unit,
                             None,
-                            self.character.kind.hand_rgb(),
+                            self.player_kind().hand_rgb(),
                             0.0,
                             &self.character.attack.beat(),
                         );
@@ -2524,6 +2526,48 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 });
             }
             Some(out)
+        }
+        n if n.starts_with("dwarf_race_") => {
+            // `dwarf_race_<set|bare>_<front|side|back>`: all five races side by side, each in the same armour set
+            // (or none, `bare`) and tier 3 worn equipment, to check that every body fits every piece.
+            let rest = &n["dwarf_race_".len()..];
+            let (set, view) = rest.rsplit_once('_')?;
+            let facing = match view {
+                "front" => toward,
+                "back" => yaw,
+                "side" => toward + std::f32::consts::FRAC_PI_2,
+                _ => return None,
+            };
+            let armour = if set == "bare" {
+                [None; 4]
+            } else {
+                let idx = orvale_core::armour_model::SET_KEYS
+                    .iter()
+                    .position(|k| *k == set)?;
+                [Some(idx as u8); 4]
+            };
+            let gear = orvale_core::gameplay::item::Trinket::ALL.map(|slot| {
+                orvale_core::gameplay::equipment::ALL
+                    .iter()
+                    .position(|e| e.slot == slot && e.tier == 3)
+                    .map(|p| p as u8)
+            });
+            Some(
+                row(3.6, Kind::ALL.len(), 1.35)
+                    .into_iter()
+                    .zip(Kind::ALL)
+                    .map(|(at, kind)| Shown {
+                        kind,
+                        at,
+                        lift: 0.0,
+                        pose: still(facing),
+                        holds: None,
+                        armour: orvale_core::armour_model::Worn { armour, gear },
+                        beat: terrane_core::moves::REST,
+                        moving: 0.0,
+                    })
+                    .collect(),
+            )
         }
         n if n.starts_with("dwarf_armour_") => {
             // `dwarf_armour_<set>_<front|side|back>`: four dwarves in one set, seen from one side. `dwarf_armour_pieces_`
@@ -4996,7 +5040,9 @@ impl App {
             return;
         };
         // Capture only: TERRANE_EAT_PIN freezes the meal at that many seconds, so a shot shows one pose.
-        let pin = std::env::var("TERRANE_EAT_PIN").ok().and_then(|v| v.parse::<f32>().ok());
+        let pin = std::env::var("TERRANE_EAT_PIN")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok());
         let t = pin.unwrap_or(t + dt);
         self.character.eating.t = Some(t);
         if pin.is_some() {
@@ -5035,13 +5081,20 @@ impl App {
         for piece in pieces {
             // Saturated: pushed away from grey so the crumbs read against the scene.
             let m = (piece.rgb[0] as f32 + piece.rgb[1] as f32 + piece.rgb[2] as f32) / 3.0;
-            let rgb = piece.rgb.map(|c| (m + (c as f32 - m) * 1.35).clamp(30.0, 255.0) as u8);
+            let rgb = piece
+                .rgb
+                .map(|c| (m + (c as f32 - m) * 1.35).clamp(30.0, 255.0) as u8);
             if !palette.contains(&rgb) && palette.len() < 3 {
                 palette.push(rgb);
             }
         }
         let n = if last { 90 } else { 54 };
-        orvale_core::character_fx::crumbs(&mut self.character.particles, at.to_array(), &palette, n);
+        orvale_core::character_fx::crumbs(
+            &mut self.character.particles,
+            at.to_array(),
+            &palette,
+            n,
+        );
         self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
     }
 

@@ -89,9 +89,29 @@ fn fs_actor(in: AOut) -> @location(0) vec4<f32> {
     if (k > 3.5) {
         // A block's own picture turning (a door swinging): lit as the prop layer lights that block when it stands
         // still, so the turn and the rest match. The shadow and lanterns are read at the cell's centre (in.nrm).
+        // The face normal rides in the kind (actor.rs `prop_kind`): 1/2048ths over 4, a turn about +y in 1024 steps, or
+        // 1024 for up and 1025 for down. The screen-derivative normal went wrong along triangle edges.
+        // Above the normal's 1026 codes ride the six sides of the cell that touch a solid block (as terrane_props `tag`).
+        let all = u32(round((k - 4.0) * 2097152.0));
+        let code = all % 1026u;
+        let sides = all / 1026u;
+        var pn = vec3<f32>(0.0, 1.0, 0.0);
+        var face = 2u;
+        if (code < 1024u) {
+            let a = f32(code) * (6.28318530718 / 1024.0);
+            pn = vec3<f32>(cos(a), 0.0, sin(a));
+            if (abs(pn.x) > abs(pn.z)) { face = select(1u, 0u, pn.x > 0.0); } else { face = select(5u, 4u, pn.z > 0.0); }
+        } else if (code > 1024u) {
+            pn = vec3<f32>(0.0, -1.0, 0.0);
+            face = 3u;
+        }
+        // Contact occlusion as the prop layer has it at rest (atmosphere.wgsl contact_ao), from the fragment's place in the cell.
+        var ao = 0.0;
+        if (sides != 0u) { ao = contact_ao(sides, in.world - (in.nrm - vec3<f32>(0.5)), face); }
+        let occ = mix(vec3<f32>(1.0), PROP_AO_SHADE, ao * g.env.z);
         let up = vec3<f32>(0.0, 1.0, 0.0);
-        let amb = mix(ambient_ground(), ambient_sky(), fn_.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(fn_.x) - 0.15 * abs(fn_.z));
-        let sun = light_color() * max(dot(fn_, g.sun.xyz), 0.0) * 0.85 * shadow(in.nrm, up);
+        let amb = mix(ambient_ground(), ambient_sky(), pn.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(pn.x) - 0.15 * abs(pn.z)) * occ;
+        let sun = light_color() * max(dot(pn, g.sun.xyz), 0.0) * 0.85 * shadow(in.nrm, up) * mix(vec3<f32>(1.0), occ, 0.5);
         let lit = in.color.rgb * (amb + sun + lamp_light(in.nrm, up));
         return vec4<f32>(actor_fog(lit, in.world), in.color.a);
     }

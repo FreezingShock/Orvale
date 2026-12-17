@@ -1158,8 +1158,13 @@ fn slot_tip(s: &Slot) -> Tip {
 }
 
 /// The room kept at the foot of every page for the Back and Close slots.
-const FOOT_H: f32 = 46.0;
-const FOOT_SLOT: f32 = 40.0;
+/// A skill's level tile on the Track page. The page's footer is a home-size tile with its name, so the three rows of
+/// levels are a little smaller (44 with 4 between) to end above it.
+const TRACK_S: f32 = 44.0;
+const TRACK_GAP: f32 = 4.0;
+const TRACK_PITCH: f32 = TRACK_S + TRACK_GAP;
+const FOOT_H: f32 = S + LABEL_H + 4.0;
+const FOOT_SLOT: f32 = S;
 const FOOT_GAP: f32 = 14.0;
 
 /// The two slots at the foot of a page, in the same raised-slot style as the HUD's buttons: Close (an X) in the centre,
@@ -1189,16 +1194,65 @@ fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
     );
 }
 
-/// The slots at the foot of a page, centred as a row in the same raised style as the HUD's buttons. They rise in
-/// with the page's last beat.
+/// Back's glyph: Resume's arrow (E046) turned to point left. Each row of E046 read right to left.
+const GO_BACK: orvale_core::glyphs::Glyph = [
+    "............XX",
+    "............XX",
+    "........XXXXXX",
+    "........XXXXXX",
+    "....XXXXXXXXXX",
+    "....XXXXXXXXXX",
+    "XXXXXXXXXXXXXX",
+    "XXXXXXXXXXXXXX",
+    "....XXXXXXXXXX",
+    "....XXXXXXXXXX",
+    "........XXXXXX",
+    "........XXXXXX",
+    "............XX",
+    "............XX",
+];
+
+/// Where each footer slot sits, in slot widths from the centre: Close is always the centred one, Back and the Prev
+/// page arrow stand to its left, and the switch and Next page arrow stand to its right.
+fn foot_offsets(slots: &[FootSlot]) -> Vec<f32> {
+    let (mut left, mut right) = (-1.0_f32, 1.0_f32);
+    slots
+        .iter()
+        .map(|s| match s {
+            FootSlot::Close => 0.0,
+            FootSlot::Back(_) | FootSlot::Step(-1) => {
+                left -= 1.0;
+                left + 1.0
+            }
+            _ => {
+                right += 1.0;
+                right - 1.0
+            }
+        })
+        .collect()
+}
+
+/// A footer slot's hue: Back green, Close red, and the arrows that page or switch aqua.
+fn foot_hue(s: &FootSlot) -> Rgb {
+    use orvale_core::chat_palette::Chat;
+    match s {
+        FootSlot::Back(_) => Chat::Green.rgb(),
+        FootSlot::Close => Chat::Red.rgb(),
+        _ => Chat::Aqua.rgb(),
+    }
+}
+
+/// The slots at the foot of a page, centred as a row of Hearthbook tiles: the home row's square and name band, with the
+/// name under each tile. Back (a green arrow, Resume's glyph mirrored) and Close (a red X, the cross glyph) draw their
+/// glyph; the paging and switch arrows keep their line strokes. They rise in with the page's last beat.
 fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, beat: Beat) {
     let p = faded(ui.painter(), beat);
-    let top = inner.bottom() - FOOT_H + (FOOT_H - FOOT_SLOT) / 2.0 + beat.rise;
-    let row = slots.len() as f32 * FOOT_SLOT + (slots.len() as f32 - 1.0) * FOOT_GAP;
-    let start = inner.center().x - row / 2.0;
+    let top = inner.bottom() - FOOT_H + 2.0 + beat.rise;
+    let offsets = foot_offsets(slots);
     for (i, slot) in slots.iter().enumerate() {
-        let left = start + i as f32 * (FOOT_SLOT + FOOT_GAP);
+        let left = inner.center().x + offsets[i] * (FOOT_SLOT + FOOT_GAP) - FOOT_SLOT / 2.0;
         let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
+        let hue = foot_hue(slot);
         let key = match slot {
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
@@ -1212,31 +1266,27 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             }
         };
         let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
+        // Every footer panel takes its glyph's hue, as the category tiles take their skill's hue.
         let face = raised(
             &p,
             rect,
             Look {
                 hot,
                 press: resp.is_pointer_button_down_on(),
-                gold: true,
+                accent: Some(hue),
                 ..Look::default()
             },
         );
         let c = face.center();
         let ink = col(if on { theme::GLOW } else { theme::CREAM }, 1.0);
         let stroke = Stroke::new(3.0_f32, ink);
-        if matches!(slot, FootSlot::Back(_)) {
-            // An arrow pointing left.
-            p.line_segment([c + Vec2::new(8.0, 0.0), c + Vec2::new(-8.0, 0.0)], stroke);
-            p.line_segment(
-                [c + Vec2::new(-8.0, 0.0), c + Vec2::new(-1.0, -7.0)],
-                stroke,
-            );
-            p.line_segment([c + Vec2::new(-8.0, 0.0), c + Vec2::new(-1.0, 7.0)], stroke);
-        } else if matches!(slot, FootSlot::Close) {
-            // An X.
-            p.line_segment([c + Vec2::new(-7.0, -7.0), c + Vec2::new(7.0, 7.0)], stroke);
-            p.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(7.0, -7.0)], stroke);
+        let mark = match slot {
+            FootSlot::Back(_) => Some(&GO_BACK),
+            FootSlot::Close => Some(orvale_core::glyphs::glyph("2716")),
+            _ => None,
+        };
+        if let Some(g) = mark {
+            terrane_app::menu::sprite::draw_mono_centred(&p, g, hue, c, PX.floor().max(1.0));
         }
         if let FootSlot::Step(d) = slot {
             let k = *d as f32;
@@ -1261,29 +1311,28 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             p.line_segment([c + Vec2::new(-5.0, 1.0), c + Vec2::new(-8.0, 4.0)], stroke);
             p.line_segment([c + Vec2::new(-5.0, 7.0), c + Vec2::new(-8.0, 4.0)], stroke);
         }
+        // The name under the tile, lit with the pointer, as the home row names its tiles.
         let label = match slot {
-            FootSlot::Back(_) => "Back",
+            FootSlot::Back(_) => "Go Back",
             FootSlot::Close => "Close",
             FootSlot::Switch(_, l) => l,
             FootSlot::Step(d) => {
                 if *d < 0 {
-                    "Previous page"
+                    "Prev"
                 } else {
-                    "Next page"
+                    "Next"
                 }
             }
         };
-        if on {
-            plate::text(
-                &p,
-                Pos2::new(rect.center().x, rect.top() - 9.0),
-                Align2::CENTER_CENTER,
-                label,
-                body_font(12.0),
-                theme::GLOW,
-                1.0,
-            );
-        }
+        plate::text(
+            &p,
+            Pos2::new(rect.center().x, rect.bottom() + LABEL_H / 2.0 + 1.0),
+            Align2::CENTER_CENTER,
+            label,
+            display_font(theme::MIN_TEXT),
+            if on { theme::GLOW } else { theme::CREAM },
+            1.0,
+        );
         if resp.clicked() {
             match slot {
                 FootSlot::Back(to) | FootSlot::Switch(to, _) => nav.to = Some(*to),
@@ -2292,17 +2341,17 @@ fn track_view(
     let cas = Cascade::new(rp, 3 + range.len(), RISE);
 
     // The snake: levels in order, row by row, each row running the other way from the one above.
-    let row_w = COLS as f32 * S + (COLS as f32 - 1.0) * GAP;
+    let row_w = COLS as f32 * TRACK_S + (COLS as f32 - 1.0) * TRACK_GAP;
     let x0 = inner.center().x - row_w / 2.0;
-    let top = inner.top() + HEAD_H + HEAD_GAP + 4.0;
+    let top = inner.top() + HEAD_H + HEAD_GAP + 2.0;
     let track = skills::track(profile, skill);
     let cells: Vec<Rect> = (0..range.len())
         .map(|i| {
             let (r, c) = (i / COLS, i % COLS);
             let col_ = if r % 2 == 0 { c } else { COLS - 1 - c };
             Rect::from_min_size(
-                Pos2::new(x0 + col_ as f32 * PITCH, top + r as f32 * PITCH),
-                Vec2::splat(S),
+                Pos2::new(x0 + col_ as f32 * TRACK_PITCH, top + r as f32 * TRACK_PITCH),
+                Vec2::splat(TRACK_S),
             )
         })
         .collect();

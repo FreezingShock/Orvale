@@ -104,34 +104,7 @@ struct VOut {
 // xf: the instance's own placement (Origin::xf). xf.w is 0 for an untransformed prop, so plants keep their exact
 // output; otherwise xf.xy moves it inside its cell, xf.z turns it about the cell's middle, and xf.w scales it, with a
 // negative xf.w mirroring it across x first.
-// Ambient-light colour of a crease: the same blue-purple the block faces darken toward (shader.wgsl AO_SHADE).
-const PROP_AO_SHADE = vec3<f32>(0.52, 0.49, 0.66);
-// How far from a touching block, in blocks, a vertex still feels it, and the share of full darkness a vertex pressed
-// against it takes.
-const CONTACT_REACH = 0.45;
-const CONTACT_MAX = 0.85;
-
-// Contact occlusion of one vertex. `sides` has a bit per side of the cell (+x -x +y -y +z -z) that a solid block
-// touches; `local` is the vertex inside the cell, `face` the face it belongs to. A vertex near a touching side is
-// darkened by how close it is, most when its face looks into that block, less along it, least when it looks away.
-fn contact_ao(sides: u32, local: vec3<f32>, face: u32) -> f32 {
-    let c = clamp(local, vec3<f32>(0.0), vec3<f32>(1.0));
-    var k = 0.0;
-    for (var i = 0u; i < 6u; i = i + 1u) {
-        if ((sides & (1u << i)) == 0u) { continue; }
-        let axis = i >> 1u;
-        let plus = (i & 1u) == 0u;
-        let dist = select(c[axis], 1.0 - c[axis], plus);
-        let t = clamp(1.0 - dist / CONTACT_REACH, 0.0, 1.0);
-        // The face's own axis is face >> 1; its sign is the low bit (0 plus).
-        var w = 0.7;
-        if ((face >> 1u) == axis) {
-            w = select(0.4, 1.0, ((face & 1u) == 0u) == plus);
-        }
-        k = k + t * t * w;
-    }
-    return min(k, 1.0) * CONTACT_MAX;
-}
+// Contact occlusion (PROP_AO_SHADE, contact_ao) is in atmosphere.wgsl: the prop layer and a turning door share it.
 
 @vertex
 fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> VOut {

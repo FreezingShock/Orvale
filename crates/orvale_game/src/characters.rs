@@ -73,6 +73,13 @@ pub struct Select {
     pub back: bool,
     /// The figures of the carousel for the nameplates: card slot, feet, size and how far greyed.
     plates: Vec<(usize, [f32; 3], f32, f32)>,
+    /// Every figure on screen: its slot and feet, for working out which way a turn goes.
+    figs: Vec<(usize, [f32; 3])>,
+}
+
+/// The world x that divides the rotunda's carousel from the chamber's ring of races.
+fn race_split() -> f32 {
+    orvale_core::character_hall::world([80.0, 0.0, 0.0])[0]
 }
 
 fn skill_key(skill: orvale_core::hub::skills::HubSkill) -> String {
@@ -120,6 +127,7 @@ impl Select {
             root: None,
             active: None,
             plates: Vec::new(),
+            figs: Vec::new(),
         };
         s.rebuild();
         s
@@ -187,10 +195,11 @@ impl Select {
                 holds: Some(character_pose::held_key(f.kind).to_string()),
             })
             .collect();
+        self.figs = v.figs.iter().map(|f| (f.slot, f.at)).collect();
         self.plates = v
             .figs
             .iter()
-            .filter(|f| f.at[0] < orvale_core::character_hall::world([80.0, 0.0, 0.0])[0])
+            .filter(|f| f.at[0] < race_split())
             .map(|f| (f.slot, f.at, f.size, f.grey))
             .collect();
         let (eye, look) = self.fixed.unwrap_or((v.eye, v.look));
@@ -226,13 +235,7 @@ impl Select {
         });
         let typing = ctx.egui_wants_keyboard_input();
         let busy = self.stage.travelling() || self.play_at.is_some();
-        let step = |s: &mut Select, d: isize| {
-            if s.creating() {
-                s.stage.step_race(d);
-            } else {
-                s.stage.step_card(d);
-            }
-        };
+        let step = |s: &mut Select, d: isize| s.turn(d);
         if !busy && !typing {
             if left {
                 step(self, -1);
@@ -336,8 +339,10 @@ impl Select {
                 }
                 if settled && self.play_at.is_none() {
                     let panel = self.stats_panel(ui, screen, accent, profile);
-                    if !creating && !self.stage.travelling() {
-                        self.nameplates(ui, screen, fov_deg, fade, panel);
+                    if !creating && !self.stage.travelling() && !busy {
+                        if let Some(slot) = self.nameplates(ui, screen, fov_deg, fade, panel) {
+                            self.stage.select_card(slot);
+                        }
                     }
                 }
                 if settled && !self.stage.travelling() && self.play_at.is_none() {
@@ -478,14 +483,26 @@ impl Select {
         y += 16.0;
         for (stat, value) in race.buffs {
             let col = stats::colour(*stat);
-            p.text(
-                Pos2::new(x, y + 8.0),
-                Align2::LEFT_CENTER,
-                stat.name(),
+            // The stat's own glyph first, then its name.
+            terrane_app::menu::sprite::draw_mono_centred(
+                p,
+                stat.icon(),
+                col,
+                Pos2::new(x + 8.0, y + 8.0),
+                1.0,
+            );
+            let label = p.layout_no_wrap(
+                stat.name().to_string(),
                 look::body_font(16.0),
                 look::color([226, 220, 206]),
             );
-            // The value in the pixel number face and the stat's colour, with the stat's own glyph in front of it.
+            let label_end = x + 24.0 + label.size().x;
+            p.galley(
+                Pos2::new(x + 24.0, y + 8.0 - label.size().y / 2.0),
+                label,
+                Color32::WHITE,
+            );
+            // The value in the pixel number face and the stat's colour.
             let text = stats::amount_text(*stat, *value);
             let ink = look::color(col);
             let width = look::digits_width(p, &text, 33.0, ink);
@@ -497,13 +514,19 @@ impl Select {
                 33.0,
                 ink,
             );
-            terrane_app::menu::sprite::draw_mono_centred(
-                p,
-                stat.icon(),
-                col,
-                Pos2::new(r.max.x - 22.0 - width - 14.0, y + 8.0),
-                1.0,
-            );
+            // A dotted leader from the name to the value. The dots sit on one grid for the whole panel, so they line
+            // up from row to row.
+            let (from, to) = (label_end + 8.0, r.max.x - 22.0 - width - 8.0);
+            let step = 6.0;
+            let mut dx = x + ((from - x) / step).ceil() * step;
+            while dx < to {
+                p.circle_filled(
+                    Pos2::new(dx, y + 8.0 + 6.0),
+                    1.0,
+                    look::color([226, 220, 206]).gamma_multiply(0.35),
+                );
+                dx += step;
+            }
             y += 26.0;
         }
         y += 6.0;
@@ -551,6 +574,61 @@ impl Select {
             if let (true, Some(at)) = (resp.hovered(), ui.ctx().input(|i| i.pointer.hover_pos())) {
                 terrane_app::hud::show_tip(ui.ctx(), stack, at, Some(profile));
             }
+        }
+    }
+
+    /// The camera's right-hand direction in the world (flat), from the scene's eye and look point.
+    fn screen_right(&self) -> [f32; 3] {
+        let f = [
+            self.scene.look[0] - self.scene.eye[0],
+            0.0,
+            self.scene.look[2] - self.scene.eye[2],
+        ];
+        let l = (f[0] * f[0] + f[2] * f[2]).sqrt().max(1e-6);
+        // right = forward x up
+        [-f[2] / l, 0.0, f[0] / l]
+    }
+
+    /// Turn the carousel one place towards the left (-1) or right (+1) of the SCREEN. Whether the next card stands
+    /// on the right depends on the ring and the camera, so it is read from where the figures are: the card after the
+    /// front one against the card before it.
+    fn turn(&mut self, screen_dir: isize) {
+        let creating = self.creating();
+        let n = if creating {
+            Kind::ALL.len()
+        } else {
+            self.cards.len()
+        } as isize;
+        if n < 2 {
+            return;
+        }
+        let front = if creating {
+            self.stage.race()
+        } else {
+            self.stage.card()
+        } as isize;
+        let right = self.screen_right();
+        let side = |slot: isize| -> Option<f32> {
+            let slot = slot.rem_euclid(n) as usize;
+            self.figs
+                .iter()
+                .find(|f| f.0 == slot && ((f.1[0] < race_split()) != creating))
+                .map(|f| f.1[0] * right[0] + f.1[2] * right[2])
+        };
+        // +1 is on the right when the next card sits further right on the screen than the previous one.
+        let plus_is_right = match (side(front + 1), side(front - 1)) {
+            (Some(a), Some(b)) if (a - b).abs() > 1e-3 => a > b,
+            _ => true,
+        };
+        let d = if plus_is_right {
+            screen_dir
+        } else {
+            -screen_dir
+        };
+        if creating {
+            self.stage.step_race(d);
+        } else {
+            self.stage.step_card(d);
         }
     }
 
@@ -604,11 +682,7 @@ impl Select {
                 }
             }
             if resp.clicked() {
-                if creating {
-                    self.stage.step_race(dir);
-                } else {
-                    self.stage.step_card(dir);
-                }
+                self.turn(dir);
             }
         }
     }
@@ -622,7 +696,7 @@ impl Select {
         fov_deg: f32,
         fade: f32,
         avoid: Option<Rect>,
-    ) {
+    ) -> Option<usize> {
         type V = [f32; 3];
         let sub = |a: V, b: V| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -644,7 +718,7 @@ impl Select {
         let eye = self.scene.eye;
         let to_look = sub(self.scene.look, eye);
         if dot(to_look, to_look) < 1e-6 {
-            return;
+            return None;
         }
         let fwd = unit(to_look);
         let right = unit(cross(fwd, [0.0, 1.0, 0.0]));
@@ -662,7 +736,10 @@ impl Select {
                 screen.center().y - dot(v, up) / (z * tan_y) * screen.height() / 2.0,
             ))
         };
-        let p = ui.painter();
+        // Each plate with its figure's feet, for the click areas after they are all placed.
+        let mut spots: Vec<(usize, Rect, Pos2, bool)> = Vec::new();
+        let p = ui.painter().clone();
+        let p = &p;
         // The back figures first, so a near plate lies over a far one.
         let mut order: Vec<&(usize, [f32; 3], f32, f32)> = self.plates.iter().collect();
         order.sort_by(|a, b| {
@@ -731,6 +808,9 @@ impl Select {
                     r = r.translate(Vec2::new(av.min.x - 10.0 - r.max.x, 0.0));
                 }
             }
+            if let Some(feet) = project(at) {
+                spots.push((slot, r, feet, chosen));
+            }
             let round = CornerRadius::same((8.0 * k) as u8);
             p.rect_filled(
                 r.translate(Vec2::new(0.0, 3.0)),
@@ -785,6 +865,80 @@ impl Select {
                 Stroke::NONE,
             ));
         }
+        // A click area for every neighbour: its plate, its figure down to the feet and some clearance round both, cut
+        // back so it never covers the chosen character's own area, the stats panel or the buttons.
+        let chosen_zone = spots.iter().find(|s| s.3).map(|&(_, r, feet, _)| {
+            let half = r.width() / 2.0;
+            Rect::from_min_max(
+                Pos2::new(r.min.x.min(feet.x - half), r.min.y),
+                Pos2::new(r.max.x.max(feet.x + half), feet.y),
+            )
+        });
+        let mut clicked = None;
+        for &(slot, r, feet, chosen) in &spots {
+            if chosen {
+                continue;
+            }
+            let half = r.width() / 2.0;
+            let mut z = Rect::from_min_max(
+                Pos2::new(r.min.x.min(feet.x - half), r.min.y),
+                Pos2::new(r.max.x.max(feet.x + half), feet.y.max(r.max.y)),
+            )
+            .expand(26.0);
+            let left_of = |a: Rect, b: Rect| a.center().x < b.center().x;
+            if let Some(c) = chosen_zone {
+                if z.intersects(c) {
+                    if left_of(z, c) {
+                        z.max.x = z.max.x.min(c.min.x - 6.0);
+                    } else {
+                        z.min.x = z.min.x.max(c.max.x + 6.0);
+                    }
+                }
+            }
+            if let Some(av) = avoid {
+                if z.intersects(av) {
+                    z.max.x = z.max.x.min(av.min.x - 6.0);
+                }
+            }
+            z = z.intersect(Rect::from_min_max(
+                screen.min,
+                Pos2::new(screen.max.x, screen.max.y - 120.0),
+            ));
+            if z.width() < 8.0 || z.height() < 8.0 {
+                continue;
+            }
+            let resp = ui.interact(z, egui::Id::new(("char_neighbour", slot)), Sense::click());
+            let hot = ui.ctx().animate_bool_with_time(
+                egui::Id::new(("char_neighbour_hot", slot)),
+                resp.hovered(),
+                0.15,
+            );
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if hot > 0.0 {
+                let accent = self
+                    .cards
+                    .get(slot)
+                    .map(|c| race::of(c.kind).colour())
+                    .unwrap_or([255, 236, 196]);
+                p.rect_filled(
+                    z,
+                    CornerRadius::same(14),
+                    look::color(accent).gamma_multiply(0.16 * hot * fade),
+                );
+                p.rect_stroke(
+                    z,
+                    CornerRadius::same(14),
+                    Stroke::new(1.5, look::color(accent).gamma_multiply(0.6 * hot * fade)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if resp.clicked() {
+                clicked = Some(slot);
+            }
+        }
+        clicked
     }
 
     /// Arrows beside the front figure: click to turn the carousel, and click a neighbour's side too.
@@ -839,11 +993,7 @@ impl Select {
                 Stroke::NONE,
             ));
             if resp.clicked() {
-                if creating {
-                    self.stage.step_race(dir);
-                } else {
-                    self.stage.step_card(dir);
-                }
+                self.turn(dir);
             }
         }
     }
@@ -1180,4 +1330,50 @@ pub fn preset(name: &str) -> Option<Select> {
     }
     s.settle();
     Some(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cards(n: usize) -> Vec<Card> {
+        (0..n)
+            .map(|i| Card {
+                id: i as u64,
+                name: format!("c{i}"),
+                kind: Kind::ALL[i % Kind::ALL.len()],
+                level: 1,
+            })
+            .collect()
+    }
+
+    /// Where a slot's figure stands across the screen (positive = right), from the camera.
+    fn across(s: &Select, slot: usize) -> f32 {
+        let r = s.screen_right();
+        let f = s
+            .figs
+            .iter()
+            .find(|f| f.0 == slot && f.1[0] < race_split())
+            .unwrap();
+        f.1[0] * r[0] + f.1[2] * r[2]
+    }
+
+    #[test]
+    fn a_turn_to_the_right_brings_the_figure_on_the_right_to_the_front() {
+        for n in 3..=8 {
+            for dir in [-1isize, 1] {
+                let mut s = Select::new(cards(n));
+                s.settle();
+                let front = s.stage.card();
+                let here = across(&s, front);
+                s.turn(dir);
+                let to = s.stage.card();
+                let there = across(&s, to);
+                assert!(
+                    (there - here) * dir as f32 > 0.0,
+                    "n {n} dir {dir}: card {front} -> {to} moved the wrong way ({here} -> {there})"
+                );
+            }
+        }
+    }
 }

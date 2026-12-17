@@ -1666,7 +1666,9 @@ const MEAL_GAP: f32 = 6.0;
 /// the first beside the map and the rest toward the screen's middle, level with the map's top. Without a minimap the
 /// row ends where the map would start. The diamond for food `k` is the returned rectangle's square.
 pub fn meal_rect(screen: Rect, map: Option<Rect>, k: usize) -> Rect {
-    let (left, top) = map.map_or((screen.right() - 16.0 - 200.0, screen.top() + 16.0), |m| (m.left(), m.top()));
+    let (left, top) = map.map_or((screen.right() - 16.0 - 200.0, screen.top() + 16.0), |m| {
+        (m.left(), m.top())
+    });
     let x = left - 14.0 - MEAL_SIZE - k as f32 * (MEAL_SIZE + MEAL_GAP);
     Rect::from_min_size(pos2(x, top + 10.0), vec2(MEAL_SIZE, MEAL_SIZE))
 }
@@ -2201,9 +2203,13 @@ pub enum Demo {
     TipStats,
     /// The Verdant helmet in bag slot 6: a set row whose name and value must not run together.
     TipVerdant,
+    TipColourful,
+    TipColourfulCarpet,
     /// An ingredient block (bag slot 6) and an ingredient resource (slot 7): the yellow MATERIAL label.
     TipMaterial,
     TipMaterialDust,
+    /// A leaf block (slot 10) and a fern (slot 11): the green NATURE pill on a block.
+    TipNature,
     /// A label tooltip carrying a gold progress bar (and a second one, filled to the brim).
     TipBar,
 }
@@ -2849,9 +2855,16 @@ pub fn verdant_demo(profile: &mut Profile) {
         .set_slot(6, Some(Stack::Gear(Gear::new("orvale:verdant_helmet"))));
 }
 
-/// Puts a log (a BLOCK that is an ingredient) in bag slot 6 and gem dust (a MATERIAL) in slot 7.
+/// Puts a log (a BLOCK that is an ingredient) in bag slot 6 and barley seeds (a MATERIAL nothing crafts with) in slot 7.
 pub fn material_demo(profile: &mut Profile) {
-    for (slot, key) in [(6, "orvale:oak_log"), (7, "orvale:gem_dust")] {
+    for (slot, key) in [
+        (6, "orvale:oak_log"),
+        (7, "orvale:barley_seeds"),
+        (8, "orvale:red_bed"),
+        (9, "orvale:pink_carpet"),
+        (10, "leaf_meadow"),
+        (11, "fern"),
+    ] {
         profile
             .inventory
             .set_slot(slot, Some(Stack::Material { key, count: 8 }));
@@ -3061,8 +3074,11 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         }
         Some(Demo::TipChest) => show_demo_tip(hud, profile, screen, 4),
         Some(Demo::TipVerdant) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipColourful) => show_demo_tip(hud, profile, screen, 8),
+        Some(Demo::TipColourfulCarpet) => show_demo_tip(hud, profile, screen, 9),
         Some(Demo::TipMaterial) => show_demo_tip(hud, profile, screen, 6),
         Some(Demo::TipMaterialDust) => show_demo_tip(hud, profile, screen, 7),
+        Some(Demo::TipNature) => show_demo_tip(hud, profile, screen, 10),
         _ => {}
     }
 }

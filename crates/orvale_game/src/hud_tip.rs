@@ -787,21 +787,27 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     let base_rgb = rar.colour();
     let dark = mix(base_rgb, [0, 0, 0], 0.62);
     let light = mix(base_rgb, [255, 255, 255], 0.38);
+    // A coloured item tints its preview tile (fill, outline, inner line) in its own colour; the name and pills keep
+    // the rarity colour, and the plate's outer outline stays the rarity's.
+    let tile = orvale_core::gameplay::kind::dye_colour(stack);
+    let (tile_dark, tile_light, tile_base) = tile.map_or((dark, light, base_rgb), |c| {
+        (mix(c, [0, 0, 0], 0.55), mix(c, [255, 255, 255], 0.3), c)
+    });
     // The preview is a bevelled frame: a dark fill, a gloss on its top half, a rarity outline and an inner rarity
     // line that follows the bevel.
     let icon = Rect::from_min_size(pos2(x, y), vec2(TIP_HEAD_ICON, TIP_HEAD_ICON));
-    terrane_app::menu::plate::fill_bevel(p, icon, TIP_HEAD_CUT, colour(dark));
+    terrane_app::menu::plate::fill_bevel(p, icon, TIP_HEAD_CUT, colour(tile_dark));
     let gloss = Rect::from_min_max(
         icon.min + vec2(3.0, 3.0),
         pos2(icon.right() - 3.0, icon.center().y),
     );
     p.rect_filled(gloss, 0.0, Color32::from_white_alpha(20));
-    terrane_app::menu::plate::stroke_bevel(p, icon, TIP_HEAD_CUT, colour(light));
+    terrane_app::menu::plate::stroke_bevel(p, icon, TIP_HEAD_CUT, colour(tile_light));
     terrane_app::menu::plate::stroke_bevel(
         p,
         icon.shrink(3.0),
         TIP_HEAD_CUT - 2.0,
-        colour(base_rgb),
+        colour(tile_base),
     );
     terrane_app::hud::model::paint_icon(p, icon.shrink(7.0), stack);
 
@@ -843,8 +849,19 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     // An ingredient reads MATERIAL in chat Yellow. A stack whose own kind is MATERIAL turns that pill yellow; any
     // other kind (BLOCK, FOOD) gets a second yellow pill beside it.
     let ingredient = orvale_core::gameplay::kind::is_ingredient(stack);
-    if ingredient && kind == "MATERIAL" {
-        pill(p, kind_rect, kind, MATERIAL_BASE, MATERIAL_INK, MATERIAL_DARK);
+    // A kind that already reads MATERIAL (seeds, dust, ingots) is yellow whether or not a recipe uses it yet, so the
+    // word is never gray.
+    if kind == "MATERIAL" {
+        pill(
+            p,
+            kind_rect,
+            kind,
+            MATERIAL_BASE,
+            MATERIAL_INK,
+            MATERIAL_DARK,
+        );
+    } else if kind == "CONSUMABLE" {
+        pill(p, kind_rect, kind, CONSUMABLE_BASE, CONSUMABLE_INK, CONSUMABLE_DARK);
     } else {
         pill(
             p,
@@ -856,10 +873,25 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         );
     }
     let mut after = kind_rect.right();
+    if tile.is_some() {
+        let w = crate::hud_tip_colourful::width(p);
+        let r = Rect::from_min_size(pos2(after + 6.0, py), vec2(w, pill_h));
+        crate::hud_tip_colourful::pill(p, r, p.ctx().input(|i| i.time));
+        // The rainbow moves every frame; ask for the next one so it keeps moving on a still screen.
+        p.ctx().request_repaint();
+        after = r.right();
+    }
     if ingredient && kind != "MATERIAL" {
         let w = pill_width(p, "MATERIAL", false);
         let r = Rect::from_min_size(pos2(after + 6.0, py), vec2(w, pill_h));
         pill(p, r, "MATERIAL", MATERIAL_BASE, MATERIAL_INK, MATERIAL_DARK);
+        after = r.right();
+    }
+    // Living-world items (seeds, saplings, flowers) get a green NATURE pill.
+    if orvale_core::gameplay::kind::is_nature(stack) {
+        let w = pill_width(p, "NATURE", false);
+        let r = Rect::from_min_size(pos2(after + 6.0, py), vec2(w, pill_h));
+        pill(p, r, "NATURE", NATURE_BASE, NATURE_INK, NATURE_DARK);
         after = r.right();
     }
     // Armour in a set gets a third pill, themed to the set: the set's own colour for border, fill and ink.
@@ -878,6 +910,14 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
 }
 
 /// The MATERIAL pill: chat Yellow (`&e`, FF FF 55) for the label and border on a dark yellow-brown fill.
+/// CONSUMABLE: chat Light Purple (`&d`, FF 55 FF), same recipe as MATERIAL.
+const CONSUMABLE_BASE: [u8; 3] = [0xFF, 0x55, 0xFF];
+const CONSUMABLE_INK: [u8; 3] = [0xFF, 0x55, 0xFF];
+const CONSUMABLE_DARK: [u8; 3] = [0x4A, 0x14, 0x4A];
+/// NATURE: chat Green (`&a`, 55 FF 55), same recipe as MATERIAL.
+const NATURE_BASE: [u8; 3] = [0x55, 0xFF, 0x55];
+const NATURE_INK: [u8; 3] = [0x55, 0xFF, 0x55];
+const NATURE_DARK: [u8; 3] = [0x0C, 0x44, 0x0C];
 const MATERIAL_BASE: [u8; 3] = [0xFF, 0xFF, 0x55];
 const MATERIAL_INK: [u8; 3] = [0xFF, 0xFF, 0x55];
 const MATERIAL_DARK: [u8; 3] = [0x4A, 0x42, 0x08];
@@ -953,7 +993,18 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
     } else {
         0.0
     };
-    let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false) + mat_w + set_w;
+    let col_w = if orvale_core::gameplay::kind::dye_colour(stack).is_some() {
+        6.0 + crate::hud_tip_colourful::width(p)
+    } else {
+        0.0
+    };
+    let nature_w = if orvale_core::gameplay::kind::is_nature(stack) {
+        6.0 + pill_width(p, "NATURE", false)
+    } else {
+        0.0
+    };
+    let pills_w =
+        pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false) + col_w + mat_w + nature_w + set_w;
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
     // Four or more enchants get a wider plate, so their chips sit about three to a row instead of one or two.

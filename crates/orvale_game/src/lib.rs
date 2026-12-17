@@ -6,6 +6,7 @@ pub mod hud_label_tip;
 pub mod hud_tip;
 pub mod hud_tip_bar;
 pub mod hud_tip_blocks;
+pub mod hud_tip_colourful;
 pub mod hud_tip_compare;
 pub mod hud_tip_enchants;
 pub mod hud_tip_frame;

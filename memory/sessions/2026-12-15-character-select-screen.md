@@ -114,3 +114,18 @@
 ## Update: Create goes back to the rotunda, not into the game (16 Dec)
 - Made: `Select::create` now saves the character, adds its card, selects it and flies the camera back to the rotunda (`go_pick`), clearing the name field. It no longer pushes in or leaves the screen: Play enters the game, reading the new character's file.
 - Verified: release build, characters tests. Not verified: the flight itself in a run (no input script reaches the select), a real GPU.
+
+## 17 Dec: wooden kits, chains, east wall, lanterns
+- Made: every race starts with a wood sword + its tool (pickaxe, axe, bow, hoe, rod) + 16 wheat bread + 16 wheat seeds (Nate: yes). In `assets/character_select.orv`: all 1,447 `iron_bars_block` became `chain` (p 26), the missing east wall of the founding chamber (x 178-181, z 92-100, y 40-49) filled from the ring above it, and 32 floor lanterns on one-block deepslate-brick posts added where the light flood left floor cells under level 6 (dark floor 94% -> 6%). New test `the_hall_hangs_chains_not_bars_and_has_its_east_wall`.
+- Verified: orvale_core lib tests (character_hall, race), release build, captures of the rotunda and chamber on lavapipe.
+- Not verified: real GPU look; whether the chain curtains in the windows read as bars; Warden's bow has no arrows in the kit.
+- Next: Nate's eye on the lantern spacing; arrows for the Warden if wanted.
+
+## 17 Dec: neighbour click areas and turn direction
+- Made: each neighbour's nameplate, figure and 26 px of clearance is a click area (cut back at the chosen character's area, the stats panel and the buttons) that brings that character to the front, with a soft accent highlight and a pointing hand. `Select::turn(screen_dir)` now maps left/right to the carousel step from where the figures stand, and the arrows, keys and side zones all use it.
+- Found: the old left/right steps went the wrong way (left click brought the card from the right). Test `a_turn_to_the_right_brings_the_figure_on_the_right_to_the_front` fails on the old code for 3 to 8 cards and passes now.
+- Not verified: the click areas under a real pointer (scripts skip egui), the look of the highlight.
+
+## 17 Dec: stat rows
+- Made: in the character panel each stat row is now glyph, name, dotted leader, value. The dots sit on one 6 px grid for the whole panel so they line up from row to row.
+- Verified: release build and a lavapipe capture. Not seen on a real GPU.

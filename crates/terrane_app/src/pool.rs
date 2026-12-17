@@ -1046,7 +1046,8 @@ impl Pool {
     /// counts as drawn, since nothing will ever stand there.
     fn drawn(&self, p: ChunkPos) -> bool {
         let size = CS as i32 * p.cell();
-        if p.y * size >= terrane_core::BUILD_TOP_Y || (p.y + 1) * size <= terrane_core::BUILD_MIN_Y {
+        if p.y * size >= terrane_core::BUILD_TOP_Y || (p.y + 1) * size <= terrane_core::BUILD_MIN_Y
+        {
             return true;
         }
         self.empty.contains(&p) || self.chunks.get(&p).is_some_and(|e| !e.hidden)
