@@ -1212,17 +1212,47 @@ const GO_BACK: orvale_core::glyphs::Glyph = [
     "............XX",
 ];
 
+/// Where each footer slot sits, in slot widths from the centre: Close is always the centred one, Back and the Prev
+/// page arrow stand to its left, and the switch and Next page arrow stand to its right.
+fn foot_offsets(slots: &[FootSlot]) -> Vec<f32> {
+    let (mut left, mut right) = (-1.0_f32, 1.0_f32);
+    slots
+        .iter()
+        .map(|s| match s {
+            FootSlot::Close => 0.0,
+            FootSlot::Back(_) | FootSlot::Step(-1) => {
+                left -= 1.0;
+                left + 1.0
+            }
+            _ => {
+                right += 1.0;
+                right - 1.0
+            }
+        })
+        .collect()
+}
+
+/// A footer slot's hue: Back green, Close red, and the arrows that page or switch aqua.
+fn foot_hue(s: &FootSlot) -> Rgb {
+    use orvale_core::chat_palette::Chat;
+    match s {
+        FootSlot::Back(_) => Chat::Green.rgb(),
+        FootSlot::Close => Chat::Red.rgb(),
+        _ => Chat::Aqua.rgb(),
+    }
+}
+
 /// The slots at the foot of a page, centred as a row of Hearthbook tiles: the home row's square and name band, with the
 /// name under each tile. Back (a green arrow, Resume's glyph mirrored) and Close (a red X, the cross glyph) draw their
 /// glyph; the paging and switch arrows keep their line strokes. They rise in with the page's last beat.
 fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, beat: Beat) {
     let p = faded(ui.painter(), beat);
     let top = inner.bottom() - FOOT_H + 2.0 + beat.rise;
-    let row = slots.len() as f32 * FOOT_SLOT + (slots.len() as f32 - 1.0) * FOOT_GAP;
-    let start = inner.center().x - row / 2.0;
+    let offsets = foot_offsets(slots);
     for (i, slot) in slots.iter().enumerate() {
-        let left = start + i as f32 * (FOOT_SLOT + FOOT_GAP);
+        let left = inner.center().x + offsets[i] * (FOOT_SLOT + FOOT_GAP) - FOOT_SLOT / 2.0;
         let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
+        let hue = foot_hue(slot);
         let key = match slot {
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
@@ -1236,12 +1266,14 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             }
         };
         let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
+        // Every footer panel takes its glyph's hue, as the category tiles take their skill's hue.
         let face = raised(
             &p,
             rect,
             Look {
                 hot,
                 press: resp.is_pointer_button_down_on(),
+                accent: Some(hue),
                 ..Look::default()
             },
         );
@@ -1249,14 +1281,11 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
         let ink = col(if on { theme::GLOW } else { theme::CREAM }, 1.0);
         let stroke = Stroke::new(3.0_f32, ink);
         let mark = match slot {
-            FootSlot::Back(_) => Some((&GO_BACK, orvale_core::chat_palette::Chat::Green.rgb())),
-            FootSlot::Close => Some((
-                orvale_core::glyphs::glyph("2716"),
-                orvale_core::chat_palette::Chat::Red.rgb(),
-            )),
+            FootSlot::Back(_) => Some(&GO_BACK),
+            FootSlot::Close => Some(orvale_core::glyphs::glyph("2716")),
             _ => None,
         };
-        if let Some((g, hue)) = mark {
+        if let Some(g) = mark {
             terrane_app::menu::sprite::draw_mono_centred(&p, g, hue, c, PX.floor().max(1.0));
         }
         if let FootSlot::Step(d) = slot {
