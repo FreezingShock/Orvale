@@ -14,12 +14,11 @@
 //! hinges (one swing per leaf). Art is code, like the fences.
 use crate::blocks::{self, FENCE_GATES};
 use crate::models::GRID;
-use std::collections::HashSet;
 use std::sync::OnceLock;
 use terrane_core::block::BlockId;
 use terrane_core::fine::{Prop, Voxel};
 use terrane_core::model::{Attach, StateDef};
-use terrane_core::swing::{Swing, SwingBox};
+use terrane_core::swing::Swing;
 
 type Rgb = [u8; 3];
 const G: i32 = GRID as i32;
@@ -357,45 +356,12 @@ fn leaf_dir(g: Gate, far: bool) -> [i32; 2] {
 /// with `door_edits::take_swings`.
 pub fn swing(cell: [i32; 3], wood: usize, old: Gate, new: Gate) -> Vec<Swing> {
     let leaves = pose(wood, old);
-    let u = 1.0 / G as f32;
     let mut out = Vec::new();
     for (far, leaf) in leaves.iter().enumerate() {
         let far = far == 1;
-        let all: HashSet<[i32; 3]> = leaf
-            .iter()
-            .map(|v| [v.x as i32, v.y as i32, v.z as i32])
-            .collect();
-        let boxes = leaf
-            .iter()
-            .map(|v| {
-                let p = [v.x as i32, v.y as i32, v.z as i32];
-                let mut faces = 0u8;
-                for (f, n) in [
-                    [1, 0, 0],
-                    [-1, 0, 0],
-                    [0, 1, 0],
-                    [0, -1, 0],
-                    [0, 0, 1],
-                    [0, 0, -1],
-                ]
-                .iter()
-                .enumerate()
-                {
-                    if !all.contains(&[p[0] + n[0], p[1] + n[1], p[2] + n[2]]) {
-                        faces |= 1 << f;
-                    }
-                }
-                let min = [p[0] as f32 * u, p[1] as f32 * u, p[2] as f32 * u];
-                SwingBox {
-                    min,
-                    max: [min[0] + u, min[1] + u, min[2] + u],
-                    rgb: v.rgb,
-                    faces,
-                }
-            })
-            .collect();
+        let boxes = crate::hinge::boxes(leaf);
         // The hinge: one voxel in from the cell's edge, half way across.
-        let pu = (if far { G - 1 } else { 1 }) as f32 * u;
+        let pu = (if far { G - 1 } else { 1 }) as f32 / G as f32;
         let pivot = if old.z_axis { [0.5, pu] } else { [pu, 0.5] };
         // A quarter turn about +y takes (x, z) to (z, -x).
         let (d, e) = (leaf_dir(old, far), leaf_dir(new, far));
@@ -404,12 +370,7 @@ pub fn swing(cell: [i32; 3], wood: usize, old: Gate, new: Gate) -> Vec<Swing> {
         } else {
             -std::f32::consts::FRAC_PI_2
         };
-        out.push(Swing {
-            cell,
-            pivot,
-            angle,
-            boxes,
-        });
+        out.push(Swing::about_y(cell, pivot, angle, boxes));
     }
     out
 }
@@ -435,6 +396,7 @@ pub fn toggle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn state_indices_round_trip() {
@@ -505,9 +467,9 @@ mod tests {
                 let (c, s_) = (leaf.angle.cos(), leaf.angle.sin());
                 for b in &leaf.boxes {
                     let mid = [0, 1, 2].map(|a| (b.min[a] + b.max[a]) * 0.5);
-                    let (rx, rz) = (mid[0] - leaf.pivot[0], mid[2] - leaf.pivot[1]);
+                    let (rx, rz) = (mid[0] - leaf.pivot[0], mid[2] - leaf.pivot[2]);
                     let x = leaf.pivot[0] + rx * c + rz * s_;
-                    let z = leaf.pivot[1] - rx * s_ + rz * c;
+                    let z = leaf.pivot[2] - rx * s_ + rz * c;
                     let cell = [
                         (x * 16.0).floor() as i32,
                         (mid[1] * 16.0).floor() as i32,

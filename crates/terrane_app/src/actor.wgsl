@@ -89,9 +89,19 @@ fn fs_actor(in: AOut) -> @location(0) vec4<f32> {
     if (k > 3.5) {
         // A block's own picture turning (a door swinging): lit as the prop layer lights that block when it stands
         // still, so the turn and the rest match. The shadow and lanterns are read at the cell's centre (in.nrm).
+        // The face normal rides in the kind (actor.rs `prop_kind`): 1/2048ths over 4, a turn about +y in 1024 steps, or
+        // 1024 for up and 1025 for down. The screen-derivative normal went wrong along triangle edges.
+        let code = round((k - 4.0) * 2048.0);
+        var pn = vec3<f32>(0.0, 1.0, 0.0);
+        if (code < 1024.0) {
+            let a = code * (6.28318530718 / 1024.0);
+            pn = vec3<f32>(cos(a), 0.0, sin(a));
+        } else if (code > 1024.5) {
+            pn = vec3<f32>(0.0, -1.0, 0.0);
+        }
         let up = vec3<f32>(0.0, 1.0, 0.0);
-        let amb = mix(ambient_ground(), ambient_sky(), fn_.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(fn_.x) - 0.15 * abs(fn_.z));
-        let sun = light_color() * max(dot(fn_, g.sun.xyz), 0.0) * 0.85 * shadow(in.nrm, up);
+        let amb = mix(ambient_ground(), ambient_sky(), pn.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(pn.x) - 0.15 * abs(pn.z));
+        let sun = light_color() * max(dot(pn, g.sun.xyz), 0.0) * 0.85 * shadow(in.nrm, up);
         let lit = in.color.rgb * (amb + sun + lamp_light(in.nrm, up));
         return vec4<f32>(actor_fog(lit, in.world), in.color.a);
     }
