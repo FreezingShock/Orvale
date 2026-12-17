@@ -330,6 +330,8 @@ const FOOD_FAMILIES: &[&str] = &[
     "wheat_seeds",
     "barley",
     "barley_seeds",
+    "carrot",
+    "potato",
     "wheat_flour",
     "barley_flour",
     "wheat_bread",

@@ -2929,6 +2929,8 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             "orvale:wheat_seeds",
             "orvale:barley",
             "orvale:barley_seeds",
+            "orvale:carrot",
+            "orvale:potato",
             "orvale:wheat_flour",
             "orvale:barley_flour",
             "orvale:wheat_bread",

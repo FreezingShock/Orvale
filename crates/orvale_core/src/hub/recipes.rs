@@ -42,6 +42,8 @@ pub fn category(r: &Recipe) -> Cat {
             | "orvale:barley_seeds"
             | "orvale:wheat"
             | "orvale:barley"
+            | "orvale:carrot"
+            | "orvale:potato"
             | "orvale:wheat_flour"
             | "orvale:barley_flour"
             | "orvale:wheat_bread"
@@ -179,6 +181,8 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:leather" => "Cook a hide in a furnace",
         "orvale:wheat" => "Harvest ripe wheat",
         "orvale:barley" => "Harvest ripe barley",
+        "orvale:carrot" => "Pull carrots from the field",
+        "orvale:potato" => "Dig potatoes from the field",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
         k if crafted(k) => "Crafted at the grid",

@@ -264,7 +264,13 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     // The stage row: one crop per growth stage, 0 (sprout) to ripe, in a wet row at z = 3. Stage `s` stands at
     // x = -6 + s, so the seven growing stages and the ripe wheat read left to right.
     // The barley stage row the same way, two rows further on at z = 5.
-    for (crop, z) in [(Crop::Wheat, 3), (Crop::Barley, 5)] {
+    // The root crops' stage rows (17 Dec): carrots at z = -3 (between the channel and the bales), potatoes at z = 7.
+    for (crop, z) in [
+        (Crop::Wheat, 3),
+        (Crop::Barley, 5),
+        (Crop::Carrot, -3),
+        (Crop::Potato, 7),
+    ] {
         for stage in 0..=crate::crops::RIPE {
             let x = -6 + i32::from(stage);
             out.push((at(x, 0, z), wet));
@@ -290,7 +296,11 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         }
     }
     // Bales beside the fields: one of each standing, one of each lying along x and along z, and a short stack.
-    let bale = |crop: Crop| blocks::REGISTRY.id_of(crop.bale()).expect("bale block");
+    let bale = |crop: Crop| {
+        blocks::REGISTRY
+            .id_of(crop.bale().expect("a cereal"))
+            .expect("bale block")
+    };
     let lying = |crop: Crop, axis: terrane_core::block::Axis| {
         terrane_core::block::axis_variant(bale(crop), axis).unwrap_or(bale(crop))
     };
@@ -338,6 +348,17 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("farm_lab_wheat_field", [6.0, 2.0, -4.5], [14.0, 1.4, -4.5]),
         look("farm_lab_barley_field", [6.0, 2.0, 4.5], [14.0, 1.4, 4.5]),
         look("farm_lab_barley_close", [7.0, 2.0, 1.2], [9.5, 1.5, 3.0]),
+        // The root crops' stage rows, low and close: carrots from the channel side, potatoes from beyond the floor.
+        look(
+            "farm_lab_carrot_stages",
+            [-2.0, 2.8, 1.4],
+            [-2.0, 0.6, -3.0],
+        ),
+        look(
+            "farm_lab_potato_stages",
+            [-2.0, 3.4, 12.6],
+            [-2.0, 0.6, 7.0],
+        ),
         // The bales from the front.
         look("farm_lab_bales", [3.0, 2.6, -7.5], [3.0, 0.5, -3.0]),
     ]
