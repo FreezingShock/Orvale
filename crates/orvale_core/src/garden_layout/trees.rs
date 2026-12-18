@@ -211,9 +211,12 @@ fn build_forest() -> Forest {
     // 2. Old-growth oaks along the coast, on a denser jittered grid; the site test keeps them on open ground.
     let cg = 10;
     let n = BORDER_HALF / cg + 1;
-    for gi in -n..=n {
-        for gj in -n..=n {
-            let h = hash(gi, gj, 50);
+    // A second sweep with other hashes fills the gaps the first leaves (a stream across the coast takes a few sites).
+    for (gi, gj, salt) in
+        (0..2).flat_map(|p| (-n..=n).flat_map(move |gi| (-n..=n).map(move |gj| (gi, gj, 50 + p))))
+    {
+        {
+            let h = hash(gi, gj, salt);
             if h % 100 >= 70 {
                 continue;
             }

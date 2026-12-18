@@ -1720,7 +1720,7 @@ const fn cake_def(i: usize) -> BlockDef {
 
 /// The root crops (17 Dec 2026), after the candles: the carrot's eight stages, then the potato's (`crops::Crop::Carrot`,
 /// `crops::Crop::Potato`). Walk-through crops like wheat's, drawn as fine-voxel models (`crop_models`).
-pub const ROOT_CROP_DEFS: [BlockDef; 24] = [
+pub const ROOT_CROP_DEFS: [BlockDef; 32] = [
     plant("carrot_sprout", [96, 150, 70]),
     plant("carrot_seedling", [100, 154, 72]),
     plant("carrot_shoot", [104, 158, 72]),
@@ -1746,6 +1746,15 @@ pub const ROOT_CROP_DEFS: [BlockDef; 24] = [
     plant("rice_heading", [128, 170, 84]),
     plant("rice_milk", [170, 176, 96]),
     plant("rice_crop", [214, 182, 84]),
+    // Corn (18 Dec 2026): the tall casual crop's eight stages, after the rice (`crops::Crop::Corn`, `corn_models`).
+    plant("corn_sprout", [150, 196, 90]),
+    plant("corn_seedling", [120, 184, 70]),
+    plant("corn_shoot", [96, 170, 62]),
+    plant("corn_knee", [80, 160, 56]),
+    plant("corn_tall", [74, 152, 52]),
+    plant("corn_tassel", [96, 156, 60]),
+    plant("corn_silk", [146, 170, 70]),
+    plant("corn_crop", [214, 184, 72]),
 ];
 
 /// The plants of dry ground (17 Dec 2026), last of all: dry grass (deserts, beaches, dry steppe and highland tufts)
@@ -2636,7 +2645,7 @@ mod tests {
         // Before them the carrot cake's and cherry pie's states, after the root crops, after the candles (17 Dec).
         let roots = ROOT_CROP_DEFS.len() + crate::cake::NAMES.len();
         assert_eq!(DEFS[before_wild - 1].name, "cherry_pie_1");
-        assert_eq!(DEFS[before_wild - 9].name, "rice_crop");
+        assert_eq!(DEFS[before_wild - 9].name, "corn_crop");
         assert_eq!(DEFS[before_wild - roots - 1].name, "pink_candle_4_lit");
         let candles = crate::candles::CANDLES.len() * 8 + roots;
         let gates = FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + candles;

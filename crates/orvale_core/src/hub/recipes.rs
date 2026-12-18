@@ -44,6 +44,8 @@ pub fn category(r: &Recipe) -> Cat {
             | "orvale:barley"
             | "orvale:rice"
             | "orvale:rice_seeds"
+            | "orvale:corn"
+            | "orvale:corn_seeds"
             | "orvale:carrot"
             | "orvale:potato"
             | "orvale:wheat_flour"
@@ -211,6 +213,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:wheat" => "Harvest ripe wheat",
         "orvale:barley" => "Harvest ripe barley",
         "orvale:rice" => "Harvest ripe rice",
+        "orvale:corn" => "Harvest ripe corn",
         "orvale:carrot" => "Pull carrots from the field",
         "orvale:potato" => "Dig potatoes from the field",
         "orvale:baked_potato" => "Bake a potato in a furnace or smoker",

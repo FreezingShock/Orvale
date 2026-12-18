@@ -321,6 +321,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         (Crop::Carrot, -3),
         (Crop::Potato, 7),
         (Crop::Rice, 9),
+        (Crop::Corn, 11),
     ] {
         for stage in 0..=crate::crops::RIPE {
             let x = -6 + i32::from(stage);
@@ -413,6 +414,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         // The rice stage row, from beyond the floor like the potatoes.
         look("farm_lab_rice_stages", [-2.0, 2.0, 12.4], [-2.0, 0.9, 9.0]),
         look("farm_lab_rice_ripe", [1.6, 1.5, 11.0], [1.0, 1.0, 9.0]),
+        look("farm_lab_corn_stages", [-2.0, 2.4, 14.4], [-2.0, 1.0, 11.0]),
+        look("farm_lab_corn_ripe", [1.6, 1.8, 13.0], [1.0, 1.2, 11.0]),
         // The bales from the front.
         look("farm_lab_bales", [3.0, 2.6, -7.5], [3.0, 0.5, -3.0]),
     ]
