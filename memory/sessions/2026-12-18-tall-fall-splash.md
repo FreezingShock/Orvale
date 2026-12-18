@@ -13,3 +13,7 @@
 
 ## Next
 - PC check; Nate's call on bigger foam for tall falls (disc radius and spray speed still do not grow with height).
+
+## Pass 2
+- Foam disc, puff size and lift, spray speed and push, mist disc, size and rise now grow with the whole fall's height (g = height/6 clamped 1 to 2.2; foam disc 0.8x to 2x). Each staircase step still throws by its own drop. A 6-block drop is unchanged.
+- Garden: its rim falls (`underside.rs` FALL_DIRS) are water columns running down the island's underside into the void with no pool, so there is no landing water for foam; my two attempts at a DIM=garden capture only showed the underside from below. Not captured.
