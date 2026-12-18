@@ -261,7 +261,7 @@ impl Network {
                     t += 1.0;
                 }
             }
-            let avg = if n > 0 { sum / n } else { 66 };
+            let avg = if n > 0 { sum / n } else { garden_layout::GROUND_Y + 2 };
             (avg - 2).min(lo.max(avg - 3) - 0).max(avg - 4)
         };
         let mut surf = [0i32; 5];
@@ -720,7 +720,7 @@ impl Network {
 /// Resampled course of a river and its water level at each sample (never rising, dropping in whole blocks).
 fn river_levels(r: &RiverSpec, start: Option<i32>, ground: &dyn Fn(i32, i32) -> Option<GroundCol>) -> (Vec<(f64, f64)>, Vec<i32>) {
     let s = spline(r.pts, 1.0);
-    let g: Vec<i32> = s.iter().map(|p| ground(p.0.floor() as i32, p.1.floor() as i32).map_or(64, |c| c.0)).collect();
+    let g: Vec<i32> = s.iter().map(|p| ground(p.0.floor() as i32, p.1.floor() as i32).map_or(garden_layout::GROUND_Y, |c| c.0)).collect();
     let n = s.len();
     let mut out = Vec::with_capacity(n);
     let mut prev = start.unwrap_or(g[0] - 1);
