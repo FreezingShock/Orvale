@@ -1954,6 +1954,75 @@ pub fn rice_sheaf() -> Vec<Piece> {
     finish(v)
 }
 
+/// Corn seeds: a warm tan pouch tied with a gold cord, with plump yellow kernels heaped at the mouth.
+pub fn corn_seed_pouch() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x80, 0x62, 0x3A], [0xB0, 0x8A, 0x52], [0xD2, 0xB0, 0x72]],
+        [0xB8, 0x8A, 0x2A],
+        [[0xD8, 0xA2, 0x20], [0xF8, 0xCE, 0x3A], [0xFF, 0xEC, 0x8E]],
+        true,
+    )
+}
+
+/// An ear of corn: a plump cob of yellow kernels in tidy rows, a husk of green leaves folded back from the tip at the
+/// base, a tuft of dry silk at the top and a short stalk at the foot.
+pub fn corn_cob() -> Vec<Piece> {
+    const KERNEL: [Rgb; 3] = [[0xD8, 0xA2, 0x20], [0xF8, 0xCE, 0x3A], [0xFF, 0xEC, 0x8E]];
+    const HUSK: [Rgb; 3] = [[0x3E, 0x78, 0x3A], [0x62, 0x9E, 0x4C], [0x98, 0xC8, 0x6C]];
+    const SILK: Rgb = [0xC8, 0xAE, 0x78];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // The cob: a rounded cylinder, kernel rows shown by alternating light and base round it.
+    for y in -4..=5i32 {
+        let r2 = if y > 3 { 4 } else { 9 };
+        for x in -3..=3i32 {
+            for z in -3..=3i32 {
+                if x * x + z * z > r2 {
+                    continue;
+                }
+                let edge = x * x + z * z >= r2 - 3;
+                let row = (x + z + y).rem_euclid(2) == 0;
+                let shade = if !edge {
+                    1
+                } else if x + z > 0 {
+                    0
+                } else if row {
+                    2
+                } else {
+                    1
+                };
+                // The husk wraps the lower third and peels away in leaves.
+                let husked = y < -1 && edge;
+                put(x, y, z, if husked { HUSK[shade] } else { KERNEL[shade] });
+            }
+        }
+    }
+    // Husk leaves folded back at the foot, and the stalk.
+    for k in 0..4i32 {
+        let (dx, dz) = [(1, 0), (-1, 0), (0, 1), (0, -1)][k as usize];
+        for t in 0..4i32 {
+            put(dx * (3 + t / 2), -2 - t, dz * (3 + t / 2), HUSK[(t % 3) as usize]);
+        }
+    }
+    for y in -7..=-5i32 {
+        for (x, z) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            put(x - 1, y, z - 1, HUSK[0]);
+        }
+    }
+    // The silk at the tip.
+    for (x, z) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+        put(x, 6, z, SILK);
+    }
+    put(0, 7, 0, SILK);
+    finish(v)
+}
+
 /// Wheat flour: the same burlap sack, filled and tied with red twine, with a pale cream heap at the mouth.
 pub fn wheat_flour_sack() -> Vec<Piece> {
     seed_pouch_in(
