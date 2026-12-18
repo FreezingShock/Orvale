@@ -59,9 +59,20 @@ fn cached_px_per_rad() -> f32 { return 1.0 / max(g.up.w, 0.01) * g.fwd.w * 0.5; 
 fn fs_sky_cached(in: SkyOut) -> @location(0) vec4<f32> {
     let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
     if (g.cam.w > 0.5) { return vec4<f32>(under_color(d, 0.0), 1.0); }
-    if (d.y < 0.0) { return vec4<f32>(sky_below(d), 1.0); }
     let jitter = fract(sin(dot(in.clip.xy, vec2<f32>(12.9898, 78.233))) * 43758.5453);
     let px = cached_px_per_rad();
+    if (realm_on()) {
+        // A cloud-sea realm: the cached upper clouds as usual, then the cloud sea per pixel over the horizon.
+        var rcol = sky_below(d);
+        if (d.y >= 0.0) {
+            var rcl = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+            if (d.y > 0.01) { rcl = textureSampleLevel(cloud_cube, cloud_smp, d, 0.0); }
+            rcol = sky_finish(sky_apply(sky_base(d, px, jitter), rcl), d, px, jitter);
+        }
+        let dk = realm_deck(d, jitter);
+        return vec4<f32>(rcol * (1.0 - dk.a) + dk.xyz, 1.0);
+    }
+    if (d.y < 0.0) { return vec4<f32>(sky_below(d), 1.0); }
     var cl = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     if (d.y > 0.01) { cl = textureSampleLevel(cloud_cube, cloud_smp, d, 0.0); }
     return vec4<f32>(sky_finish(sky_apply(sky_base(d, px, jitter), cl), d, px, jitter), 1.0);

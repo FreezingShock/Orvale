@@ -17,6 +17,20 @@ use terrane_core::block::BlockId;
 /// more than the first 48. See the receive loop in `App::frame`.
 const UPLOAD_MAX_MSGS: u32 = 1024;
 const UPLOAD_BUDGET_SECS: f32 = 0.004;
+
+/// Seconds a frame may spend taking chunks. A direct capture (TERRANE_CAPTURE_DIRECT, tools/snap.sh) takes a generous
+/// second: nobody watches its frames, and on the software GPU a frame is slow, so the small budget made a view wait
+/// for many frames to take its chunks in.
+fn upload_budget() -> f32 {
+    static B: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *B.get_or_init(|| {
+        if std::env::var_os("TERRANE_CAPTURE_DIRECT").is_some() {
+            1.0
+        } else {
+            UPLOAD_BUDGET_SECS
+        }
+    })
+}
 /// Upload time a frame may spend replaying a dimension's held chunks after the walk-in.
 const DIM_REPLAY_SECS: f32 = 0.012;
 
@@ -321,7 +335,7 @@ impl App {
             let budget = if replaying {
                 DIM_REPLAY_SECS
             } else {
-                UPLOAD_BUDGET_SECS
+                upload_budget()
             };
             if n >= 48 && t_recv.elapsed().as_secs_f32() > budget {
                 break;
@@ -1051,7 +1065,12 @@ impl App {
             wx2: wx[2],
             rain_grid: self.rain.origin(),
             rain_top: self.rain.packed(),
-            look: [crate::look::flags() as f32, sky.moon_light, 0.0, 0.0],
+            look: [
+                crate::look::flags() as f32,
+                sky.moon_light,
+                sky.realm,
+                sky.cloud_top,
+            ],
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
@@ -1156,7 +1175,18 @@ impl App {
         if let (Some(shot), Some(c)) = (shot.as_ref(), self.capture.as_mut()) {
             let rgba = shot.read(&gpu.device);
             match c.save(&rgba, shot.width, shot.height) {
-                Ok(path) => eprintln!("saved {}", path.display()),
+                Ok(path) => {
+                    // Time since launch, and since the previous picture: what a view costs (see tools/snap.sh).
+                    static LAST_MS: std::sync::Mutex<f32> = std::sync::Mutex::new(0.0);
+                    let now = crate::startup::elapsed_ms();
+                    let prev = std::mem::replace(&mut *LAST_MS.lock().unwrap(), now);
+                    eprintln!(
+                        "saved {} (at {:.1} s, +{:.1} s)",
+                        path.display(),
+                        now / 1e3,
+                        (now - prev) / 1e3
+                    );
+                }
                 Err(e) => {
                     eprintln!("capture failed: {e}");
                     c.done = true;
@@ -1332,6 +1362,8 @@ impl App {
     pub(super) fn camera_eye(&self) -> Vec3 {
         if let Some(scene) = self.game.scene() {
             Vec3::from_array(scene.eye)
+        } else if let Some((eye, _)) = self.title_stage_pose() {
+            eye
         } else if self.title_showing() {
             let plaza = &self.terrain.plan.landmarks[0];
             let ground = plaza.ground;
@@ -1347,12 +1379,35 @@ impl App {
     /// The title's view direction and its right and up vectors. The yaw turns with the wave clock, so a full turn
     /// takes about a minute in the game. A capture can pin the yaw in degrees with TERRANE_TITLE_YAW.
     fn title_view(&self) -> (Vec3, Vec3, Vec3) {
+        // A dimension's own cinematic path (`orvale_core::title_stage`) aims at its look point.
+        if let Some((eye, look)) = self.title_stage_pose() {
+            let fwd = (look - eye).try_normalize().unwrap_or(Vec3::X);
+            let right = fwd.cross(Vec3::Y).normalize_or_zero();
+            return (fwd, right, right.cross(fwd));
+        }
         let (sy, cy) = self.title_yaw().sin_cos();
         let (sp, cp) = TITLE_PITCH.sin_cos();
         let fwd = Vec3::new(cy * cp, sp, sy * cp);
         let right = fwd.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(fwd);
         (fwd, right, up)
+    }
+
+    /// The title's camera on a dimension's stage: the eye and the point it looks at. `None` in the main world
+    /// (the plaza orbit) or when no stage exists. `TERRANE_TITLE_T` pins the time in seconds for a capture.
+    fn title_stage_pose(&self) -> Option<(Vec3, Vec3)> {
+        if !self.title_showing() {
+            return None;
+        }
+        let stage = orvale_core::title_stage::stage_for(self.travel_dimension())?;
+        let pinned = self
+            .capture
+            .as_ref()
+            .and(std::env::var("TERRANE_TITLE_T").ok())
+            .and_then(|v| v.trim().parse::<f32>().ok());
+        let (eye, look) =
+            orvale_core::title_stage::sample(stage, pinned.unwrap_or(self.wave_clock()));
+        Some((Vec3::from_array(eye), Vec3::from_array(look)))
     }
 
     fn title_yaw(&self) -> f32 {

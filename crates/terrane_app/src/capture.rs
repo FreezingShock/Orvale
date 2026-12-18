@@ -74,8 +74,8 @@ pub fn ui_only() -> bool {
 }
 
 /// The view (chunks, detail levels) the world streams in a capture. Normal runs, and captures with neither knob
-/// set, keep `view`. TERRANE_CAPTURE_UI streams one chunk at detail 1. TERRANE_CAPTURE_VIEW=<chunks> streams that
-/// many chunks at detail 1: an in-game shot that needs only the near ground loads in a fraction of the time.
+/// set, keep `view`. TERRANE_CAPTURE_UI streams one chunk at detail 1. TERRANE_CAPTURE_VIEW=<chunks>[,<levels>] streams that
+/// many chunks at detail 1 (or that many levels): an in-game shot that needs only the near ground loads in a fraction of the time.
 pub fn view_for(view: (i32, u8)) -> (i32, u8) {
     if std::env::var_os("TERRANE_CAPTURE").is_none() {
         return view;
@@ -83,11 +83,15 @@ pub fn view_for(view: (i32, u8)) -> (i32, u8) {
     if ui_only() {
         return (1, 1);
     }
-    match std::env::var("TERRANE_CAPTURE_VIEW")
-        .ok()
-        .and_then(|v| v.parse::<i32>().ok())
-    {
-        Some(n) if n >= 1 => (n.min(view.0), 1),
+    // `<chunks>` is one detail level; `<chunks>,<levels>` adds coarser rings beyond it (cheap far terrain), so a
+    // shot has a horizon without a full world load.
+    let raw = std::env::var("TERRANE_CAPTURE_VIEW").unwrap_or_default();
+    let mut parts = raw.split(',').map(|v| v.trim().parse::<i32>().ok());
+    match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(n), l) if n >= 1 => (
+            n.min(view.0),
+            l.map_or(1, |l| l.clamp(1, view.1 as i32) as u8),
+        ),
         _ => view,
     }
 }
@@ -170,6 +174,11 @@ impl Capture {
             return None;
         }
         self.poses.get(self.next)?.sun
+    }
+
+    /// Where the first pose puts the eye, for starting the world there.
+    pub fn first_pos(&self) -> Option<Vec3> {
+        self.poses.first().map(|p| p.pos)
     }
 
     /// Save the frame just drawn for the current pose and move to the next one.
