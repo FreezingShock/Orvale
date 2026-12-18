@@ -19,6 +19,8 @@ pub fn skill_glyph(key: &str) -> Option<&'static Glyph> {
         "skill_general" => "E05A",
         "skill_enchanting" => "E055",
         "skill_carpentry" => "E057",
+        // The Misc attributes page: the same star as the Misc tile in Your Profile.
+        "skill_misc" => "E01C",
         // Special is not a skill: Nate's pick for the Collections category (10 Dec).
         "skill_special" => "E01A",
         _ => return None,

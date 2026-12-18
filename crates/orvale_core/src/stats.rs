@@ -1207,7 +1207,21 @@ pub const SET_PIECES: usize = 4;
 pub fn worn_parts(profile: &Profile) -> Vec<Part> {
     let mut parts: Vec<Part> = profile.equipment.iter().flat_map(piece_parts).collect();
     parts.extend(held_spear_parts(profile));
+    parts.extend(held_hoe_parts(profile));
     parts
+}
+
+/// A hoe in the selected hotbar slot adds its lines (Farming Fortune, Speed, Pickup Range) while it is held, so
+/// holding it raises Speed and Pickup Range and the Your Profile page shows them.
+pub fn held_hoe_parts(profile: &Profile) -> Vec<Part> {
+    match profile.hotbar.selected_stack(&profile.inventory) {
+        Some(crate::gameplay::inventory::Stack::Gear(gear))
+            if gear.def().is_some_and(|d| d.layer == Layer::Break(Tool::Hoe)) =>
+        {
+            piece_parts(gear)
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// A spear in the selected hotbar slot lengthens the player's Reach while it is held, so the Reach attribute and the
@@ -1696,5 +1710,23 @@ mod hoe_tier_tests {
                 (Stat::PickupRange, 10.0)
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod held_hoe_tests {
+    use super::*;
+    use crate::gameplay::inventory::Stack;
+
+    #[test]
+    fn a_held_hoe_raises_speed_and_pickup_range() {
+        let mut p = Profile::default();
+        let before = totals(&p);
+        let slot = p.hotbar.selected();
+        p.inventory
+            .set_slot(slot, Some(Stack::Gear(Gear::new("orvale:verdant_hoe"))));
+        let after = totals(&p);
+        assert_eq!(after.get(Stat::Speed) - before.get(Stat::Speed), 200.0);
+        assert_eq!(after.get(Stat::PickupRange) - before.get(Stat::PickupRange), 10.0);
     }
 }
