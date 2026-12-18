@@ -116,6 +116,8 @@ pub const SWELL: u64 = 0xC1D0;
 pub const PLAIN_ROLL: u64 = 0xC3A0;
 /// Gentle rolls and dips on inland low ground, kept above the sea (10 Dec 2026).
 pub const LOW_RELIEF: u64 = 0xC3A1;
+/// Bluffs and rises on flat ground by the sea (`terrain::base_parts`).
+pub const SHORE_BLUFF: u64 = 0xC3A2;
 pub const POND: u64 = 0xC1E0;
 pub const RIDGE_FINE: u64 = 0xC1F0;
 pub const RIVER_GREAT: u64 = 0xC200;
