@@ -4962,6 +4962,12 @@ impl App {
         true
     }
 
+    /// In a dimension: a spot in front of its return portal, facing it (scripts walk home from here).
+    pub(super) fn return_approach(&self) -> Option<([f32; 3], f32)> {
+        self.travel_dimension()
+            .and_then(orvale_core::thinway::return_approach)
+    }
+
     /// Stages the main world at its spawn plaza, for the way home.
     fn travel_preload_home(&mut self) {
         let plan = crate::worker::plan_for(self.seed);

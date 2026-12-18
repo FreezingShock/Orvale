@@ -152,10 +152,7 @@ impl App {
             Act::NoBody => self.hide_body = true,
             Act::Conjure(slot) => self.gateway_conjure(slot),
             Act::StandReturn => {
-                if let Some((at, yaw)) = self
-                    .travel_dimension()
-                    .and_then(orvale_core::thinway::return_approach)
-                {
+                if let Some((at, yaw)) = self.return_approach() {
                     self.script_act(
                         run,
                         Act::Stand {
