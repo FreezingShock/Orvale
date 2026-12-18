@@ -42,3 +42,9 @@
 ## Infinite source (Nate, 18 Dec 05:10 UTC)
 - Every channel is its own infinite water source: `irrigation::wet_at` is always true, so a placed channel fills itself, never drains, hydrates soil, and feeds falls and the water blocks below them with no lake or stream. Water touching a run no longer matters. Tests rewritten (`every_channel_fills_itself_and_stays_full`, falls need no water).
 - Left to the map thread: Garden-generated channels should use the wet hooks everywhere (`garden_layout::channel_run_is_wet` is still the old touch rule); I did not edit garden_layout.
+
+## Generated falls and missing water faces (Nate, 18 Dec 07:03 UTC)
+- Garden falls now exist from generation: `garden_layout::cell_in` resolves ribbon cells and the fed landing cell (`fall_into`, remembered per column) wherever a generated channel ends above a lower channel or water with clear air between. Test `generated_channel_falls_have_ribbons` checks 105 ribbon cells / 51 channel landings, and that `irrigation::change` agrees with every one (nothing wants to change at load).
+- Faces vanished because `mesh::water_quads` drew a water face only against AIR (`== 0`), so a ribbon, channel or any prop/slab beside water hid that face (a mesh test shows 1 of 6 faces before). It now uses `class_of(..) == C_AIR`, the same rule the solid mesher uses for such neighbours. Test `water_keeps_its_faces_against_prop_blocks`.
+- Lab: `garden_lab_water` (+`_top`) shows a fall landing in a pond with a channel at its side, plus a control pond. The pond's dark-blue rim is the lab's own look (the control pond has it too), not a missing face. Captures in /mnt/project-files/irrigation-channel/ (water_faces_before/after).
+- Not seen on a real GPU.

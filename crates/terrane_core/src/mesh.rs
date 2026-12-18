@@ -1250,7 +1250,9 @@ fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>, Ve
                     } else {
                         n[d] -= 1;
                     }
-                    *open = p[pidx(n[0], n[1], n[2])] == 0;
+                    // A prop or model block (a waterfall ribbon, a channel) or a slab does not fill its cell: the water face
+                    // beside it stays, as the solid faces beside such blocks do (`class_of`).
+                    *open = class_of(p[pidx(n[0], n[1], n[2])]) == C_AIR;
                     any |= *open;
                 }
                 if !any {
@@ -1513,6 +1515,29 @@ mod tests {
             cell.iter().all(|&c| (0..4).all(|k| land_at(c, k) == 0)),
             "a seabed step is not a shore"
         );
+    }
+
+    /// A prop or model block (a waterfall ribbon, a channel) beside water does not fill the cell, so the water's faces
+    /// next to it must stay: the surface under a ribbon, and the sides against a channel.
+    #[test]
+    fn water_keeps_its_faces_against_prop_blocks() {
+        const PROP: BlockId = 61000;
+        crate::block::mark_prop_block(PROP);
+        let (x, y, z) = (5, 5, 5);
+        let mut p = vec![0 as BlockId; P * P * P];
+        p[pidx(x, y, z)] = WATER;
+        let depth = vec![0u8; (CS + 1) * (CS + 1)];
+        let faces = |p: &[BlockId]| water_quads(p, &depth).0.len();
+        assert_eq!(faces(&p), 6, "lone water has six faces");
+        // A prop above (a ribbon), and props at all four sides (channel cells).
+        p[pidx(x, y + 1, z)] = PROP;
+        for (dx, dz) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+            p[pidx((x as i32 + dx) as usize, y, (z as i32 + dz) as usize)] = PROP;
+        }
+        assert_eq!(faces(&p), 6, "props do not hide water faces");
+        // A solid cube still does.
+        p[pidx(x, y + 1, z)] = Block::Stone as BlockId;
+        assert_eq!(faces(&p), 5, "a cube hides the face it touches");
     }
 
     #[test]

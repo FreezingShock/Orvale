@@ -151,7 +151,12 @@ fn feeder_ditches_bring_water_to_field_channels() {
 /// between, so the irrigation rule makes a little waterfall.
 #[test]
 fn channels_fall_between_terraces() {
-    let is_ch = |c: Cell, want: &str| matches!(c, Cell::Hook(h) if h.want == want || h.want == format!("{want}_wet"));
+    // A channel is dry, wet or fed by a fall (`irrigation_channel_fed_*`); a fall's own ribbon cells count as clear.
+    let is_ch = |c: Cell, want: &str| matches!(c, Cell::Hook(h) if h.want.starts_with(want));
+    let clear = |c: Cell| {
+        matches!(c, Cell::Air)
+            || matches!(c, Cell::Hook(h) if h.want.starts_with("irrigation_fall_"))
+    };
     let mut falls = 0;
     for x in -BORDER_HALF..=BORDER_HALF {
         for z in -BORDER_HALF..=BORDER_HALF {
@@ -162,7 +167,7 @@ fn channels_fall_between_terraces() {
                 && !is_ch(cell(x - 1, y, z), "irrigation_channel")
             {
                 for d in 1..=16 {
-                    if !matches!(cell(x, y + d, z), Cell::Air) {
+                    if !clear(cell(x, y + d, z)) {
                         break;
                     }
                     if is_ch(cell(x - 1, y + d, z), "irrigation_channel") {
