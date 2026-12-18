@@ -162,8 +162,9 @@ pub fn milestone_rows(key: &str, index: usize) -> Vec<Row> {
             }),
         }
     }
-    stats.extend(recipes);
+    // Hearth XP sits right under the attributes, ahead of the recipes (Nate, 18 Dec).
     stats.push(Row::HearthXpRow(collection::hearth_xp_for(key)));
+    stats.extend(recipes);
     stats
 }
 
@@ -372,7 +373,13 @@ mod tests {
             .rows
             .iter()
             .any(|r| matches!(r, Row::Recipe { key, .. } if *key == "orvale:slate_boots")));
-        assert_eq!(v.rows.last(), Some(&Row::HearthXpRow(5)));
+        // Hearth XP sits right under the stats, ahead of the recipes.
+        let at = |f: &dyn Fn(&Row) -> bool| v.rows.iter().position(|r| f(r)).unwrap();
+        assert!(
+            at(&|r| matches!(r, Row::Stat { .. })) < at(&|r| matches!(r, Row::HearthXpRow(5)))
+                && at(&|r| matches!(r, Row::HearthXpRow(5)))
+                    < at(&|r| matches!(r, Row::Recipe { .. }))
+        );
         assert_eq!(
             view(Of::Milestone("cobble", 2), &p).unwrap().status,
             Status::Next

@@ -234,13 +234,16 @@ fn reward_rows(rewards: &[Reward], hearth_xp: u32) -> Vec<SlotReward> {
             Reward::FarmingXp(n) => SlotReward::Line(format!("&6+{} Farming XP", comma(*n))),
         })
         .collect();
+    // Hearth XP joins before the sort so it lands right under the attributes, ahead of the recipes (Nate, 18 Dec).
+    out.push(SlotReward::HearthXpRow(hearth_xp));
     out.sort_by_key(|r| match r {
         SlotReward::Stat { .. } | SlotReward::StatGain { .. } | SlotReward::StatStep { .. } => 0,
-        SlotReward::Recipe(_) => 1,
-        SlotReward::HearthXp(_) | SlotReward::HearthXpRow(_) | SlotReward::HearthXpStep { .. } => 2,
-        SlotReward::Head(_) | SlotReward::HeadCentre(_) | SlotReward::Line(_) => 3,
+        SlotReward::HearthXp(_) | SlotReward::HearthXpRow(_) | SlotReward::HearthXpStep { .. } => 1,
+        SlotReward::Recipe(_) => 2,
+        SlotReward::Head(_) | SlotReward::HeadCentre(_) => 3,
+        // Farming XP is the one line here: it reads with the attributes.
+        SlotReward::Line(_) => 0,
     });
-    out.push(SlotReward::HearthXpRow(hearth_xp));
     out
 }
 
