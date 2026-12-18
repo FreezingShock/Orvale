@@ -200,6 +200,7 @@ impl App {
             self.hud.pickup_extra = orvale_core::stats::totals(&self.profile)
                 .get(orvale_core::stats::Stat::PickupRange)
                 - orvale_core::stats::Stat::PickupRange.base();
+            self.throw_released();
             // Thrown items fly and slide on the blocks before anything else looks at them.
             let collision = &self.collision;
             self.hud
@@ -1631,6 +1632,10 @@ impl App {
                         .find_map(|s| s.strip_prefix("lv=")?.parse::<u32>().ok())
                     {
                         orvale_core::hub::hearth::demo_fill(&mut self.profile, n);
+                    }
+                    // `+sacks` fills the sacks for the Your Bags pages.
+                    if p.name.split('+').any(|s| s == "sacks") {
+                        orvale_core::gameplay::sack::demo_fill(&mut self.profile);
                     }
                     crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
