@@ -109,6 +109,27 @@ pub(super) fn plot_zone(p: Plot) -> Zone {
     }
 }
 
+/// Whether a channel row of this same field lies within 4 blocks of (`x`, `z`) across the rows (the hydration reach).
+fn watered(f: &FieldAt, along_x: bool, shift: i32, x: i32, z: i32) -> bool {
+    (-4..=4).any(|d| {
+        let (px, pz) = if along_x { (x, z + d) } else { (x + d, z) };
+        let u = if along_x { pz } else { px };
+        if (u + shift).rem_euclid(9) != 4 {
+            return false;
+        }
+        let g = field_at(px, pz);
+        // In the same field's rows, past its path and verge.
+        // (Not under the wild coast band, which replaces field cells.)
+        R_ISLAND - edge_r(px, pz) >= 38.5
+            && lift(px, pz) < 0.2
+            && !BUILDINGS
+                .iter()
+                .any(|b| dist(px - b.x, pz - b.z) < b.r + 5.0)
+            && g.id == f.id
+            && g.edge >= (3.6 * (g.scale / 38.0).clamp(0.6, 1.4)).max(2.3)
+    })
+}
+
 /// The ground block and the thing above it inside a field. Crop fields have a water channel every 9th row, so every
 /// row is within the hydration radius, and the rows run along x or z depending on the field.
 pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) {
@@ -127,12 +148,18 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
             (Cell::Hook(hook), Cell::Air)
         }
         Plot::Ready(c) => {
-            let above = if h % 29 == 0 {
+            let above = if !watered(f, along_x, shift, x, z) {
+                // Out of reach of this field's own channel rows (a sliver at its edge): bare soil, no crop.
+                Cell::Air
+            } else if h % 29 == 0 {
                 Cell::Hook(&SCARECROW)
             } else {
                 Cell::Crop(c, crops::RIPE)
             };
             (Cell::Block("wet_tilled_dirt"), above)
+        }
+        Plot::Rare if !watered(f, along_x, shift, x, z) => {
+            (Cell::Block("wet_tilled_dirt"), Cell::Air)
         }
         Plot::Rare => {
             let crop = if (x + z) % 2 == 0 {

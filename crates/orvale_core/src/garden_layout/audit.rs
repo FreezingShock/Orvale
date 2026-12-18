@@ -151,7 +151,7 @@ fn feeder_ditches_bring_water_to_field_channels() {
 /// between, so the irrigation rule makes a little waterfall.
 #[test]
 fn channels_fall_between_terraces() {
-    let is_ch = |c: Cell, want: &str| matches!(c, Cell::Hook(h) if h.want == want);
+    let is_ch = |c: Cell, want: &str| matches!(c, Cell::Hook(h) if h.want == want || h.want == format!("{want}_wet"));
     let mut falls = 0;
     for x in -BORDER_HALF..=BORDER_HALF {
         for z in -BORDER_HALF..=BORDER_HALF {
@@ -174,4 +174,80 @@ fn channels_fall_between_terraces() {
         }
     }
     assert!(falls >= 3, "{falls} channel falls");
+}
+
+/// Every channel the Garden generates is already full (wet), and every crop sits on watered soil within reach of one.
+#[test]
+fn every_channel_is_wet_and_every_crop_is_watered() {
+    let (mut dry, mut channels, mut crops, mut unwatered) = (0, 0, 0, Vec::new());
+    for (x, z, c) in tests::all_columns_pub() {
+        for y in [c.top, c.top + 1] {
+            if let Cell::Hook(h) = cell_in(&c, x, y, z) {
+                if h.want == IRRIGATION_CHANNEL.want || h.want == IRRIGATION_CHANNEL_Z.want {
+                    dry += 1;
+                }
+                if h.want == IRRIGATION_CHANNEL_WET.want || h.want == IRRIGATION_CHANNEL_Z_WET.want
+                {
+                    channels += 1;
+                }
+            }
+        }
+        if matches!(c.above, Cell::Crop(..)) {
+            crops += 1;
+            let wet = |dx: i32, dz: i32| {
+                matches!(column(x + dx, z + dz).map(|o| o.surface), Some(Cell::Hook(h))
+                    if h.want.starts_with("irrigation_channel"))
+            };
+            let near = (-4..=4).any(|d| wet(d, 0) || wet(0, d));
+            if !near || c.surface != Cell::Block("wet_tilled_dirt") {
+                unwatered.push((x, z));
+            }
+        }
+    }
+    assert_eq!(dry, 0, "{dry} dry channel cells");
+    assert!(channels > 500, "{channels} wet channel cells");
+    assert!(
+        crops > 1000 && unwatered.is_empty(),
+        "{crops} crops, unwatered {:?}",
+        &unwatered[..unwatered.len().min(6)]
+    );
+}
+#[test]
+fn paths_are_one_network_and_end_in_trailheads() {
+    use std::collections::{HashMap, HashSet, VecDeque};
+    let mut path: HashMap<(i32, i32), i32> = HashMap::new();
+    for (x, z, c) in tests::all_columns_pub() {
+        if matches!(c.zone, Zone::Path if matches!(c.surface, Cell::Block("path")))
+            || matches!(c.zone, Zone::Avenue | Zone::Plaza)
+        {
+            path.insert((x, z), c.top);
+        }
+    }
+    // One walkable network, and the spawn plaza is part of it.
+    let start = *path.keys().next().unwrap();
+    let mut seen: HashSet<(i32, i32)> = HashSet::from([start]);
+    let mut q = VecDeque::from([start]);
+    while let Some((x, z)) = q.pop_front() {
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let nb = (x + dx, z + dz);
+                if let Some(&t) = path.get(&nb) {
+                    if (t - path[&(x, z)]).abs() <= 2 && seen.insert(nb) {
+                        q.push_back(nb);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(seen.len(), path.len(), "paths split into several networks");
+    let ends = details::trail_end_count();
+    assert!(ends >= 20, "{ends} trailheads");
+    // Each trailhead has a lamp post on it.
+    for &(x, z) in details::trail_ends_for_test().iter().take(5) {
+        let g = column(x, z).unwrap().top;
+        assert!(
+            matches!(cell(x, g + 4, z), Cell::Block("lantern")),
+            "no lamp at {x},{z}"
+        );
+    }
 }

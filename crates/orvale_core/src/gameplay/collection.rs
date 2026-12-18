@@ -401,7 +401,10 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
             &[stat("foraging_fortune", 1)],
             &[],
             &[stat("foraging_fortune", 2)],
-            &[stat("foraging_fortune", 3), recipe("orvale:sunbrass_helmet")],
+            &[
+                stat("foraging_fortune", 3),
+                recipe("orvale:sunbrass_helmet"),
+            ],
         ],
     },
     SkillItem {
