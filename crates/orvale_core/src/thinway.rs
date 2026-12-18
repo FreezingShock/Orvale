@@ -200,9 +200,9 @@ pub const RETURN_NEAR: f32 = 8.0;
 pub const RETURN_FAR: f32 = 11.0;
 
 /// The Garden's return portal cell, which is also where arrivals come in (Nate, 18 Dec: one spot on the island's
-/// edge). `garden_layout::RETURN_PORTAL` replaces `SPAWN` here once the map has it.
+/// edge).
 fn garden_portal() -> [i32; 3] {
-    crate::garden_layout::SPAWN
+    crate::garden_layout::RETURN_PORTAL
 }
 
 /// The way inward from a portal cell: toward the island's middle (the origin), or south when it sits on the middle.
