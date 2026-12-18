@@ -41,6 +41,7 @@ const fn fits(
         biomes,
         seasons: &[],
         rain: false,
+        realms: &[],
     }
 }
 
@@ -583,6 +584,116 @@ pub const STARFOLD: Track = Track {
     ],
 };
 
+// Ondra's Garden (dimension `GARDEN`): a cozy farming island in a long golden hour. These play only there, and
+// only these play there.
+
+/// The Garden by day. C major with added tones over a soft working pulse: hoeing, planting, looking up at the light.
+pub const ONDRAS_ROWS: Track = Track {
+    title: "Ondra's Rows",
+    fits: Fits::WORLD.day().realms(&[super::GARDEN]),
+    bpm: 68.0,
+    beats: 4,
+    arp: 0.5,
+    seed: 0x0D2A,
+    motifs: &[
+        (
+            "A",
+            "E5:1 G5:1 A5:2 | G5:1.5 E5:0.5 D5:2 | C5:1 D5:1 E5:1 G5:1 | E5:4",
+        ),
+        (
+            "B",
+            "F5:2 E5:1 D5:1 | C5:3 r:1 | A4:1 C5:1 D5:1.5 E5:0.5 | D5:4",
+        ),
+    ],
+    sections: &[
+        sec("Cadd9 Fmaj7 Cadd9 Fmaj7", "", PAD | BASS, 1, 0.42),
+        sec("Cadd9 Fmaj7 Am7 Gsus4", "$A", PAD | ROLL, 1, 0.6),
+        sec(
+            "Cadd9 Fmaj7 Am7 Gsus4",
+            "$A",
+            PAD | ARP | BASS | PULSE,
+            1,
+            0.66,
+        ),
+        sec("Fmaj9 Em7 Dm9 Gsus4", "$B", PAD | ROLL | BASS, 2, 0.64),
+        sec("Am7 Fmaj7 Cadd9 Gsus4", "", PAD | BELLS | PULSE, 1, 0.5),
+        sec(
+            "Cadd9 Fmaj7 Am7 Gsus4",
+            "$A",
+            PAD | ARP | BASS | ECHO,
+            1,
+            0.64,
+        ),
+        sec("Fmaj9 Em7 Dm9 Gsus4", "$B", PAD | ROLL, 1, 0.58),
+        sec("Fmaj7 Cadd9 Fmaj7 Cadd9", "", PAD, 1, 0.38),
+    ],
+};
+
+/// The Garden at any hour: the golden light itself. B flat major in a slow rocking six, warm as late sun on hay.
+pub const HONEY_HOUR: Track = Track {
+    title: "Honey Hour",
+    fits: Fits::WORLD.realms(&[super::GARDEN]),
+    bpm: 108.0,
+    beats: 6,
+    arp: 1.0,
+    seed: 0x4011,
+    motifs: &[
+        ("A", "D5:3 F5:2 Eb5:1 | D5:4 r:2 | C5:2 Bb4:1 G4:2 Bb4:1 | C5:6 | D5:2 Eb5:1 F5:3 | G5:2 F5:1 D5:3 | Eb5:2 D5:1 C5:3 | Bb4:6"),
+        ("B", "G5:3 F5:2 D5:1 | Eb5:6 | D5:2 C5:1 Bb4:3 | C5:6"),
+    ],
+    sections: &[
+        sec("Bbmaj7 Ebmaj7 Bbmaj7 Ebmaj7", "", PAD | ARP, 1, 0.42),
+        sec("Bbmaj7 - Gm7 - Ebmaj7 Bbmaj7 Cm9 Fsus4", "$A", PAD | ARP | BASS, 1, 0.6),
+        sec("Ebmaj7 Cm9 Gm7 Fsus4", "$B", PAD | ROLL | BASS, 2, 0.62),
+        sec("Gm7 Ebmaj7 Bbmaj7 Fsus4", "", PAD | BELLS | PULSE, 1, 0.48),
+        sec("Bbmaj7 - Gm7 - Ebmaj7 Bbmaj7 Cm9 Fsus4", "$A", PAD | ARP | BASS | ECHO, 1, 0.6),
+        sec("Ebmaj7 Cm9 Gm7 Fsus4", "$B", PAD | ROLL, 1, 0.55),
+        sec("Ebmaj7 Bbmaj7 Ebmaj7 Bbmaj7", "", PAD, 1, 0.32),
+    ],
+};
+
+/// The Garden by night. G with a raised fourth, the bell over a slow pulse: lanterns along the furrows.
+pub const FURROW_LANTERNS: Track = Track {
+    title: "Furrow Lanterns",
+    fits: Fits::WORLD.night().realms(&[super::GARDEN]),
+    bpm: 54.0,
+    beats: 4,
+    arp: 1.0,
+    seed: 0xF0A2,
+    motifs: &[
+        (
+            "A",
+            "B4:2 D5:1 E5:1 | D5:3 r:1 | G5:1.5 F#5:0.5 E5:1 D5:1 | B4:4",
+        ),
+        (
+            "B",
+            "C5:2 E5:1 G5:1 | F#5:3 r:1 | E5:1 D5:1 B4:1 A4:1 | G4:4",
+        ),
+    ],
+    sections: &[
+        sec("Gmaj7 Cmaj7#11 Gmaj7 Cmaj7#11", "", PAD | DRONE, 1, 0.32),
+        sec(
+            "Gmaj7 Em9 Cmaj7#11 Dsus4",
+            "$A",
+            PAD | PULSE | MEL_BELL,
+            1,
+            0.5,
+        ),
+        sec("Gmaj7 Em9 Cmaj7#11 Dsus4", "$A", PAD | ROLL | BASS, 1, 0.55),
+        sec("Cmaj7 Bm7 Am7 Dsus4", "$B", PAD | ROLL | BASS, 1, 0.55),
+        sec("Em9 Cmaj7 Em9 Cmaj7", "", PAD | BELLS, 2, 0.42),
+        sec(
+            "Gmaj7 Em9 Cmaj7#11 Dsus4",
+            "$A",
+            PAD | ARP | MEL_BELL | ECHO,
+            1,
+            0.48,
+        ),
+        sec("Cmaj7 Bm7 Am7 Dsus4", "$B", PAD | ROLL, 1, 0.5),
+        sec("Cmaj7#11 Gmaj7 Cmaj7#11 -", "", PAD | BELLS, 1, 0.28),
+    ],
+};
+
 /// Every track. The director picks from these by `score::Fits`.
 pub const ALL: &[Track] = &[
     HEARTHLIGHT,
@@ -600,4 +711,7 @@ pub const ALL: &[Track] = &[
     PETALFALL,
     MOSS_HOLLOW,
     STARFOLD,
+    ONDRAS_ROWS,
+    HONEY_HOUR,
+    FURROW_LANTERNS,
 ];

@@ -361,6 +361,7 @@ impl App {
             hour: self.sky.time.hour() as f32,
             season: self.sky.time.season(&self.sky.cal),
             raining: self.weather.rain() > 0.25,
+            realm: self.travel_dimension().unwrap_or(0),
         };
         self.music.set(m, self.settings.music_gain());
     }
