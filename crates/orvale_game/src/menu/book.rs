@@ -1163,7 +1163,8 @@ fn slot_tip(s: &Slot) -> Tip {
 const TRACK_S: f32 = 44.0;
 const TRACK_GAP: f32 = 4.0;
 const TRACK_PITCH: f32 = TRACK_S + TRACK_GAP;
-const FOOT_H: f32 = S + LABEL_H + 4.0;
+/// No labels under the footer slots (Nate, 18 Dec): only the home page names its tiles, which saves a row's worth of room.
+const FOOT_H: f32 = S + 4.0;
 const FOOT_SLOT: f32 = S;
 const FOOT_GAP: f32 = 14.0;
 
@@ -1311,28 +1312,6 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             p.line_segment([c + Vec2::new(-5.0, 1.0), c + Vec2::new(-8.0, 4.0)], stroke);
             p.line_segment([c + Vec2::new(-5.0, 7.0), c + Vec2::new(-8.0, 4.0)], stroke);
         }
-        // The name under the tile, lit with the pointer, as the home row names its tiles.
-        let label = match slot {
-            FootSlot::Back(_) => "Go Back",
-            FootSlot::Close => "Close",
-            FootSlot::Switch(_, l) => l,
-            FootSlot::Step(d) => {
-                if *d < 0 {
-                    "Prev"
-                } else {
-                    "Next"
-                }
-            }
-        };
-        plate::text(
-            &p,
-            Pos2::new(rect.center().x, rect.bottom() + LABEL_H / 2.0 + 1.0),
-            Align2::CENTER_CENTER,
-            label,
-            display_font(theme::MIN_TEXT),
-            if on { theme::GLOW } else { theme::CREAM },
-            1.0,
-        );
         if resp.clicked() {
             match slot {
                 FootSlot::Back(to) | FootSlot::Switch(to, _) => nav.to = Some(*to),
@@ -1775,7 +1754,7 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
         crumb: None,
         hue: None,
         back: BookPage::Main,
-        banner: (tile != Tile::Skills).then_some(tile),
+        banner: (!matches!(tile, Tile::Skills | Tile::Collections)).then_some(tile),
         label_h: match tile {
             Tile::Skills => 40.0,
             Tile::Collections | Tile::Recipes | Tile::Bestiary => 28.0,
