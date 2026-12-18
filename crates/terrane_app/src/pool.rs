@@ -2134,16 +2134,18 @@ pub(crate) fn pool_dump_on() -> bool {
     *ON.get_or_init(|| std::env::var_os("TERRANE_POOL_DUMP").is_some())
 }
 
-/// Logs a chunk whose mesh holds a vertex far outside its own box (more than two chunk sizes): such a vertex draws a
-/// stretched triangle across the world. Runs on every insert while `TERRANE_POOL_DUMP=1`.
+/// Logs a chunk whose mesh holds a vertex more than four cells outside its own box: such a vertex draws a stretched
+/// triangle across the world. Runs on every insert while `TERRANE_POOL_DUMP=1`.
 fn log_stretched(pos: ChunkPos, vertices: &[u8]) {
     let Ok(verts) = bytemuck::try_cast_slice::<u8, crate::mesh::Vertex>(vertices) else {
         return;
     };
     let size = (CS as i32 * pos.cell()) as f32;
     let (ox, oy, oz) = pos.origin();
-    let lo = [ox as f32 - 2.0 * size, oy as f32 - 2.0 * size, oz as f32 - 2.0 * size];
-    let hi = [ox as f32 + 3.0 * size, oy as f32 + 3.0 * size, oz as f32 + 3.0 * size];
+    // Leaf tufts, cards and seam walls reach a little past the box; 4 cells of the level is generous.
+    let m = 4.0 * pos.cell() as f32;
+    let lo = [ox as f32 - m, oy as f32 - m, oz as f32 - m];
+    let hi = [ox as f32 + size + m, oy as f32 + size + m, oz as f32 + size + m];
     let mut bad = 0;
     let mut first = None;
     for v in verts {
@@ -2156,7 +2158,7 @@ fn log_stretched(pos: ChunkPos, vertices: &[u8]) {
     }
     if bad > 0 {
         log_mark(&format!(
-            "STRETCHED chunk {},{},{} lod={}: {bad} of {} vertices far outside its box, first at {:?}",
+            "STRETCHED chunk {},{},{} lod={}: {bad} of {} vertices outside its box by more than 4 cells, first at {:?}",
             pos.x,
             pos.y,
             pos.z,
