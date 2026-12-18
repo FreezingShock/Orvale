@@ -657,7 +657,7 @@ mod tests {
                 }
                 (Cell::Block("wet_tilled_dirt"), Cell::Hook(h)) if *h == SCARECROW => {}
                 // Soil out of reach of the field's own channels stays bare.
-                (Cell::Block("wet_tilled_dirt"), Cell::Air) => {}
+                (Cell::Hook(h), _) if *h == GARDEN_TURF => {}
                 (Cell::Hook(h), Cell::Air)
                     if [
                         IRRIGATION_CHANNEL.want,

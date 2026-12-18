@@ -25,6 +25,11 @@ pub(super) fn detail_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
             }
         }
     }
+    if let Some(&(sx, sz, sy)) = scarecrow_spots().get(&(x, z)) {
+        if (sx, sz) == (x, z) && y == sy + 1 {
+            return Some(Cell::Hook(&SCARECROW));
+        }
+    }
     if trail_ends().contains(&(x, z)) {
         let ground = ground_h(x, z);
         if (ground + 1..=ground + 4).contains(&y) {
@@ -97,4 +102,55 @@ pub(super) fn trail_ends_for_test() -> Vec<(i32, i32)> {
     let mut v: Vec<(i32, i32)> = trail_ends().iter().copied().collect();
     v.sort();
     v
+}
+
+/// One scarecrow per planted field, on the grass between the field and its path (never in the rows): the grass
+/// verge cell with the highest roll, free of fences, hedges, the avenue, buildings and water. (x, z) -> (x, z, ground y).
+fn scarecrow_spots() -> &'static std::collections::HashMap<(i32, i32), (i32, i32, i32)> {
+    use std::collections::HashMap;
+    static S: std::sync::OnceLock<HashMap<(i32, i32), (i32, i32, i32)>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(|| {
+        let mut best: HashMap<(i32, i32), (u64, i32, i32, i32)> = HashMap::new();
+        for x in -BORDER_HALF..=BORDER_HALF {
+            for z in -BORDER_HALF..=BORDER_HALF {
+                let Some(c) = column(x, z) else { continue };
+                if c.zone != Zone::Path
+                    || c.above != Cell::Air
+                    || c.surface != Cell::Hook(&GARDEN_TURF)
+                {
+                    continue;
+                }
+                let f = field_at(x, z);
+                let planted = matches!(
+                    field_kind(f.id, f.seed),
+                    Plot::Ready(_) | Plot::Rare | Plot::Sunflower
+                );
+                // The inner grass of the verge, right beside the field's soil.
+                let v = (3.6 * (f.scale / 38.0).clamp(0.6, 1.4)).max(2.3);
+                if !planted || f.edge < v - 1.2 || f.edge >= v {
+                    continue;
+                }
+                if BUILDINGS.iter().any(|b| dist(x - b.x, z - b.z) < b.r + 5.0)
+                    || crate::garden_water::footprint(x, z).is_some()
+                {
+                    continue;
+                }
+                let roll = hash(x, z, 77);
+                let e = best.entry(f.id).or_insert((0, 0, 0, 0));
+                if roll >= e.0 {
+                    *e = (roll, x, z, c.top);
+                }
+            }
+        }
+        best.values()
+            .map(|&(_, x, z, y)| ((x, z), (x, z, y)))
+            .collect()
+    })
+}
+
+/// Where the scarecrows are (for the tests).
+#[cfg(test)]
+pub(super) fn scarecrow_cells() -> Vec<(i32, i32)> {
+    scarecrow_spots().keys().copied().collect()
 }

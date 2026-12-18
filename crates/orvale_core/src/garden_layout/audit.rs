@@ -300,3 +300,59 @@ fn old_oaks_stand_away_from_paths_and_important_places() {
         &bad[..bad.len().min(6)]
     );
 }
+
+/// Every farm is filled: no tilled soil without a crop (or a channel) on it. Each planted field has one scarecrow,
+/// on the grass between the field and its path, and none inside the rows.
+#[test]
+fn farms_are_full_and_each_field_has_one_scarecrow_on_the_grass() {
+    use std::collections::HashMap;
+    let mut bare = Vec::new();
+    for (x, z, c) in tests::all_columns_pub() {
+        let tilled = matches!(
+            c.surface,
+            Cell::Block("wet_tilled_dirt") | Cell::Block("tilled_dirt")
+        );
+        if tilled && c.above == Cell::Air {
+            bare.push((x, z));
+        }
+        assert!(
+            !(c.above == Cell::Hook(&SCARECROW) && c.zone != Zone::Path),
+            "a scarecrow stands in the rows at {x},{z}"
+        );
+    }
+    assert!(
+        bare.is_empty(),
+        "{} bare tilled cells, first {:?}",
+        bare.len(),
+        &bare[..bare.len().min(6)]
+    );
+    let mut per_field: HashMap<(i32, i32), u32> = HashMap::new();
+    for (x, z) in details::scarecrow_cells() {
+        let c = column(x, z).unwrap();
+        assert_eq!(cell(x, c.top + 1, z), Cell::Hook(&SCARECROW), "{x},{z}");
+        assert_eq!(c.zone, Zone::Path);
+        *per_field.entry(field_at(x, z).id).or_default() += 1;
+    }
+    assert!(
+        per_field.len() >= 15,
+        "{} fields with a scarecrow",
+        per_field.len()
+    );
+    assert!(
+        per_field.values().all(|&n| n == 1),
+        "more than one scarecrow in a field"
+    );
+}
+
+#[test]
+fn several_fields_grow_corn_ripe() {
+    use crate::crops::Crop;
+    let mut cells = 0;
+    for (_x, _z, c) in tests::all_columns_pub() {
+        if let Cell::Crop(Crop::Corn, stage) = c.above {
+            assert_eq!(stage, crate::crops::RIPE, "corn must be ripe");
+            cells += 1;
+        }
+    }
+    assert!(cells >= 600, "only {cells} corn cells in the Garden");
+}

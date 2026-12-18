@@ -1241,8 +1241,10 @@ pub fn tiers_for(key: &str) -> &'static [u32] {
 /// Hearth XP one tier of `key` gives: 4 for the Farming crops, 5 for everything else.
 pub fn hearth_xp_for(key: &str) -> u32 {
     match key {
-        "orvale:wheat" | "orvale:barley" | "orvale:rice" | "orvale:corn" | "orvale:carrot" | "orvale:potato"
-        | "orvale:wheat_seeds" | "sugarcane" | "cactus" | "orvale:raw_mutton" => 4,
+        "orvale:wheat" | "orvale:barley" | "orvale:rice" | "orvale:corn" | "orvale:carrot"
+        | "orvale:potato" | "orvale:wheat_seeds" | "sugarcane" | "cactus" | "orvale:raw_mutton" => {
+            4
+        }
         _ => HEARTH_XP_PER_MILESTONE,
     }
 }

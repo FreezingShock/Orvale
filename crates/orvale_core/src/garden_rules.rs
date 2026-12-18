@@ -188,18 +188,33 @@ mod tests {
         let sprout = crate::farming::crop_block(Crop::Corn, 0).expect("corn sprout");
         assert_eq!(REGISTRY.id_of("corn_sprout"), Some(sprout));
         let ripe = crate::farming::crop_block(Crop::Corn, RIPE).expect("corn crop");
-        assert_eq!(crate::farming::crop_at_stage(ripe, 0), Some(sprout), "replants at stage 0");
-        assert_eq!(respawn_table(&REGISTRY).get(ripe), Respawn::Never, "a crop is replanted, not restored");
+        assert_eq!(
+            crate::farming::crop_at_stage(ripe, 0),
+            Some(sprout),
+            "replants at stage 0"
+        );
+        assert_eq!(
+            respawn_table(&REGISTRY).get(ripe),
+            Respawn::Never,
+            "a crop is replanted, not restored"
+        );
         assert_eq!(Crop::Corn.item(), "orvale:corn");
         assert_eq!(sack::kind_of("orvale:corn"), Some(sack::SackKind::Farming));
-        assert!(collection::SKILL_ITEMS.iter().any(|i| i.key == "orvale:corn" && i.skill == "farming"));
-        assert_eq!(collection::tiers_for("orvale:corn"), collection::tiers_for("orvale:wheat"));
+        assert!(collection::SKILL_ITEMS
+            .iter()
+            .any(|i| i.key == "orvale:corn" && i.skill == "farming"));
+        assert_eq!(
+            collection::tiers_for("orvale:corn"),
+            collection::tiers_for("orvale:wheat")
+        );
         assert_eq!(collection::hearth_xp_for("orvale:corn"), 4);
         let mut c = collection::Collections::default();
-        let first = c.record("orvale:corn", *collection::tiers_for("orvale:corn").first().unwrap());
+        let first = c.record(
+            "orvale:corn",
+            *collection::tiers_for("orvale:corn").first().unwrap(),
+        );
         assert_eq!(first.len(), 1, "the first tier is claimed");
     }
-
 
     #[test]
     fn a_replant_takes_one_drop() {
