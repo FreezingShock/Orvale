@@ -1223,7 +1223,9 @@ pub fn worn_parts(profile: &Profile) -> Vec<Part> {
 pub fn held_hoe_parts(profile: &Profile) -> Vec<Part> {
     match profile.hotbar.selected_stack(&profile.inventory) {
         Some(crate::gameplay::inventory::Stack::Gear(gear))
-            if gear.def().is_some_and(|d| d.layer == Layer::Break(Tool::Hoe)) =>
+            if gear
+                .def()
+                .is_some_and(|d| d.layer == Layer::Break(Tool::Hoe)) =>
         {
             piece_parts(gear)
         }
@@ -1770,7 +1772,10 @@ mod held_hoe_tests {
             .set_slot(slot, Some(Stack::Gear(Gear::new("orvale:verdant_hoe"))));
         let after = totals(&p);
         assert_eq!(after.get(Stat::Speed) - before.get(Stat::Speed), 200.0);
-        assert_eq!(after.get(Stat::PickupRange) - before.get(Stat::PickupRange), 10.0);
+        assert_eq!(
+            after.get(Stat::PickupRange) - before.get(Stat::PickupRange),
+            10.0
+        );
     }
 }
 

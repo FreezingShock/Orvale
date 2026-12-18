@@ -28,6 +28,7 @@ pub mod gpu_cull;
 pub mod gpu_particles;
 pub mod gpu_time;
 pub mod ground_color;
+pub mod highlight;
 pub mod hud;
 pub mod icon_bake;
 pub mod keys;
