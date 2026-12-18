@@ -728,6 +728,9 @@ pub struct Pool {
     /// The layout of a page's fringe bind group (group 2 of the chunk pipelines). Set by `configured`.
     fringe_layout: Option<wgpu::BindGroupLayout>,
     pub pages: Vec<Page>,
+    /// Counts the times a page was given fresh buffers (`trim`, a retired page coming back). Bind groups made on the
+    /// old buffers are stale after that, so the GPU culler remakes its own when this changes.
+    page_epoch: u32,
     /// The shared indices of the indexed leaf draw, and how many quads they cover.
     leaf_indices: Option<(wgpu::Buffer, u32)>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
@@ -1546,6 +1549,7 @@ impl Pool {
             let since = *p.empty_since.get_or_insert(clock);
             if clock - since >= TRIM_AFTER {
                 *p = Page::new(device, layout, 6, self.blend);
+                self.page_epoch = self.page_epoch.wrapping_add(1);
                 p.ranges.retire();
             }
         }
@@ -1597,6 +1601,11 @@ impl Pool {
     }
 
     /// Forgets every chunk. Records are left as they are: slots above the high-water marks are never read.
+    /// See `page_epoch`.
+    pub fn page_epoch(&self) -> u32 {
+        self.page_epoch
+    }
+
     pub fn clear(&mut self) {
         self.shown.clear();
         self.empty.clear();
@@ -1637,6 +1646,7 @@ impl Pool {
         // A page whose big buffers were given back (`trim`) is the first to come back.
         if let Some(i) = self.pages.iter().position(|p| p.ranges.is_retired()) {
             self.pages[i] = Page::new(device, layout, PAGE_VERTICES.max(vertices), self.blend);
+            self.page_epoch = self.page_epoch.wrapping_add(1);
             let first = self.pages[i]
                 .ranges
                 .alloc(vertices)
