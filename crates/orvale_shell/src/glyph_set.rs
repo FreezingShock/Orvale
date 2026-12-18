@@ -1815,6 +1815,26 @@ pub const GLYPHS: &[(&str, &str, Glyph)] = &[
         ],
     ),
     (
+        "E069",
+        "page_swap",
+        [
+            "........XX....",
+            "........XX....",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "........XX....",
+            "........XX....",
+            "..............",
+            "..............",
+            "....XX........",
+            "....XX........",
+            "XXXXXXXXXXXXXX",
+            "XXXXXXXXXXXXXX",
+            "....XX........",
+            "....XX........",
+        ],
+    ),
+    (
         "E070",
         "unused",
         [

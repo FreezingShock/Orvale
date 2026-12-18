@@ -1180,8 +1180,12 @@ enum FootSlot {
     Close,
     /// A switch icon that goes to another page; its hover label names that page.
     Switch(BookPage, &'static str),
-    /// An arrow that turns the page of a paged category by this much.
-    Step(i8),
+    /// An arrow glyph that turns the page of a paged category by this much (E060 left, E061 right). False when there is
+    /// no page that way: it stays in place, dimmed.
+    Step(i8, bool),
+    /// One tile that flips between the two pages of a category with exactly two (the two-way arrows, E069); the
+    /// number is the step a click takes.
+    Toggle(i8),
 }
 
 /// The two slots at the foot of a page: Back (an arrow) and Close (an X), centred as a pair.
@@ -1213,15 +1217,15 @@ const GO_BACK: orvale_core::glyphs::Glyph = [
     "............XX",
 ];
 
-/// Where each footer slot sits, in slot widths from the centre: Close is always the centred one, Back and the Prev
-/// page arrow stand to its left, and the switch and Next page arrow stand to its right.
+/// Where each footer slot sits, in slot widths from the centre: Close is always the centred one, Back stands to its
+/// left, and the page arrows, the page toggle and the switch stand to its right.
 fn foot_offsets(slots: &[FootSlot]) -> Vec<f32> {
     let (mut left, mut right) = (-1.0_f32, 1.0_f32);
     slots
         .iter()
         .map(|s| match s {
             FootSlot::Close => 0.0,
-            FootSlot::Back(_) | FootSlot::Step(-1) => {
+            FootSlot::Back(_) => {
                 left -= 1.0;
                 left + 1.0
             }
@@ -1253,18 +1257,24 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
     for (i, slot) in slots.iter().enumerate() {
         let left = inner.center().x + offsets[i] * (FOOT_SLOT + FOOT_GAP) - FOOT_SLOT / 2.0;
         let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
-        let hue = foot_hue(slot);
+        let mut hue = foot_hue(slot);
+        // A page arrow with no page that way stays in place, dimmed and dead.
+        let live = !matches!(slot, FootSlot::Step(_, false));
+        if !live {
+            hue = [hue[0] / 3, hue[1] / 3, hue[2] / 3];
+        }
         let key = match slot {
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
             FootSlot::Switch(_, _) => "Switch",
-            FootSlot::Step(d) => {
+            FootSlot::Step(d, _) => {
                 if *d < 0 {
                     "Previous page"
                 } else {
                     "Next page"
                 }
             }
+            FootSlot::Toggle(_) => "Other page",
         };
         let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
         // Every footer panel takes its glyph's hue, as the category tiles take their skill's hue.
@@ -1279,44 +1289,27 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             },
         );
         let c = face.center();
-        let ink = col(if on { theme::GLOW } else { theme::CREAM }, 1.0);
-        let stroke = Stroke::new(3.0_f32, ink);
+        // Every mark is a glyph: one flat colour from the slot's hue, the shadow drawn by the renderer.
         let mark = match slot {
             FootSlot::Back(_) => Some(&GO_BACK),
             FootSlot::Close => Some(orvale_core::glyphs::glyph("2716")),
-            _ => None,
+            FootSlot::Step(d, _) => Some(orvale_core::glyphs::glyph(if *d < 0 {
+                "E060"
+            } else {
+                "E061"
+            })),
+            FootSlot::Switch(_, _) | FootSlot::Toggle(_) => {
+                Some(orvale_core::glyphs::glyph("E069"))
+            }
         };
         if let Some(g) = mark {
             terrane_app::menu::sprite::draw_mono_centred(&p, g, hue, c, PX.floor().max(1.0));
         }
-        if let FootSlot::Step(d) = slot {
-            let k = *d as f32;
-            p.line_segment(
-                [c + Vec2::new(-4.0 * k, -8.0), c + Vec2::new(4.0 * k, 0.0)],
-                stroke,
-            );
-            p.line_segment(
-                [c + Vec2::new(4.0 * k, 0.0), c + Vec2::new(-4.0 * k, 8.0)],
-                stroke,
-            );
-        }
-        if matches!(slot, FootSlot::Switch(_, _)) {
-            // Two arrows, one pointing each way: switch between the two halves.
-            p.line_segment(
-                [c + Vec2::new(-8.0, -4.0), c + Vec2::new(8.0, -4.0)],
-                stroke,
-            );
-            p.line_segment([c + Vec2::new(5.0, -7.0), c + Vec2::new(8.0, -4.0)], stroke);
-            p.line_segment([c + Vec2::new(5.0, -1.0), c + Vec2::new(8.0, -4.0)], stroke);
-            p.line_segment([c + Vec2::new(8.0, 4.0), c + Vec2::new(-8.0, 4.0)], stroke);
-            p.line_segment([c + Vec2::new(-5.0, 1.0), c + Vec2::new(-8.0, 4.0)], stroke);
-            p.line_segment([c + Vec2::new(-5.0, 7.0), c + Vec2::new(-8.0, 4.0)], stroke);
-        }
-        if resp.clicked() {
+        if resp.clicked() && live {
             match slot {
                 FootSlot::Back(to) | FootSlot::Switch(to, _) => nav.to = Some(*to),
                 FootSlot::Close => nav.act = Some(BookAct::Close),
-                FootSlot::Step(d) => nav.step = Some(*d),
+                FootSlot::Step(d, _) | FootSlot::Toggle(d) => nav.step = Some(*d),
             }
         }
     }
@@ -2061,7 +2054,13 @@ fn page_view(
         // The footer slots start 3 below the top of their strip. The grid stops 4 above them, so its last label band
         // never runs under Back and Close.
         let fit = ((inner.bottom() - FOOT_H - 1.0 - top_of_grid + GAP) / row_pitch).floor();
-        let fit = (fit.max(1.0) as usize).min(rows);
+        // A Collections category shows two rows to a page; a third row goes on the next page (Nate, 18 Dec).
+        let cap = if spec.tile == Tile::Collections {
+            2
+        } else {
+            usize::MAX
+        };
+        let fit = (fit.max(1.0) as usize).min(rows).min(cap);
         // Pages instead of a scroll: `fit` rows to a page, the arrows by Close turn it.
         let pages = rows.div_ceil(fit);
         book.coll_pages.set(pages);
@@ -2262,12 +2261,14 @@ fn page_view(
     }
     if (spec.tile == Tile::Collections || spec.scrolls) && book.coll_pages.get() > 1 {
         let pg = book.coll_page.get();
+        let pages = book.coll_pages.get();
         let mut slots = vec![FootSlot::Back(spec.back), FootSlot::Close];
-        if pg > 0 {
-            slots.push(FootSlot::Step(-1));
-        }
-        if pg + 1 < book.coll_pages.get() {
-            slots.push(FootSlot::Step(1));
+        // Two pages flip with one two-way tile; more than two get Previous and Next, right of Close (Nate, 18 Dec).
+        if pages == 2 {
+            slots.push(FootSlot::Toggle(if pg == 0 { 1 } else { -1 }));
+        } else {
+            slots.push(FootSlot::Step(-1, pg > 0));
+            slots.push(FootSlot::Step(1, pg + 1 < pages));
         }
         footer_slots(ui, inner, &slots, nav, cas.at(n + 2));
     } else {
@@ -2718,8 +2719,8 @@ impl Book {
                         let mut spec = category_spec(t, c, profile);
                         let mut view = hub::category_page(t, c, profile);
                         if t == Tile::Collections {
-                            // Three rows of seven a page; the arrows by Close turn it.
-                            let per = 7 * 3;
+                            // Two rows of seven a page (Nate, 18 Dec); the switcher right of Close turns it.
+                            let per = 7 * 2;
                             let pages = view.slots.len().div_ceil(per).max(1);
                             book.coll_pages.set(pages);
                             let pg = book.coll_page.get().min(pages - 1);
