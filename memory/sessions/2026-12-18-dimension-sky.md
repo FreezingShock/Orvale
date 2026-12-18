@@ -13,3 +13,8 @@
 - Fog may read heavy on the far island; tune `tint[3]` (1.7) in `sky_look::realm`. Weather and time commands do nothing in the Garden (fixed sky by design).
 ## Next
 - Bench on the PC (TERRANE_GPU_TIME) in the Garden; a second dimension would add its own `realm` arm.
+
+## Follow-up: night and seasons (same day)
+- The realm sun now follows the world clock: it holds its golden spot while the world's sun is up, sinks through its own sunset as that sun sets, and night, moon, stars and aurora come as everywhere (`Sky::uniforms`, `sky_color` blends `sky_color_world` by `daylight()`). `/time` works in the Garden again.
+- Seasons tint the realm sky (peach and cherry-rose, honey and clear blue, deep amber, pearl and lilac) and the cloud tones (`realm_sky`, `realm_deck`). Moonlit sea: indigo shade, pale silver-blue tops, the full moon lifts it.
+- Verified headless: night in all four seasons, winter dusk, arrival at night. Seasons differ gently at noon by design. Not on a real GPU; the Garden island itself is dark and blue at night (moon-only light), lanterns carry the warmth.
