@@ -14,12 +14,14 @@ fn main() {
             let mut rgb: [u8; 3] = match c.zone {
                 Zone::Plaza => [200, 190, 170],
                 Zone::Avenue => [160, 150, 140],
-                Zone::Path => [90, 150, 70],
+                Zone::Path => [150, 130, 100],
                 Zone::HearthRows => [120, 84, 56],
                 Zone::OrchardTerrace => [70, 160, 90],
                 Zone::Wildmeadow => [110, 100, 50],
                 Zone::RareBeds => [150, 90, 170],
                 Zone::Rock => [120, 120, 130],
+                Zone::Pond => [90, 150, 210],
+                Zone::Canal => [90, 150, 70],
                 Zone::Void => [0, 0, 0],
             };
             match c.above {
@@ -29,6 +31,11 @@ fn main() {
             }
             if matches!(c.surface, Cell::Hook(h) if h.want == "irrigation_channel") {
                 rgb = [60, 140, 190];
+            }
+            if orvale_core::garden_layout::cell(x, orvale_core::garden_layout::AQUEDUCT_Y, z)
+                == Cell::Block("water")
+            {
+                rgb = [60, 200, 240];
             }
             let k = 0.6 + (c.top - 60) as f32 / 90.0;
             rgb = rgb.map(|v| ((v as f32) * k).min(255.0) as u8);

@@ -14,3 +14,11 @@
 
 ## Next
 - Water: rivers, aqueduct, ponds, waterfalls off the edge. Buildings: windmills, barns. Custom hand-shaped trees. Stairs and bridges between terraces.
+
+## Update: organic land, water (same day)
+- Nate: no grid; terraces, gardens and paths must be organic and varied in height. Replaced the 10-grid plots with warped Voronoi fields (about 38 blocks, ragged tiers by distance), 1-block terraces that follow contours (`raw_h` terraced by `ground_h`), a winding avenue from the entry, path and verge bands along field edges, crop rows that run along x or z per field.
+- Water: four ponds with sand banks and raised rims, a flat aqueduct on piers from a spring in the north rim round the west side to a waterfall off the south-west coast (`canal_cell`, `AQUEDUCT_Y` 84), cut through rock where the land is higher.
+- Pitfall: `canal_end` once called `column`, which called `canal_end` inside a `OnceLock` init: a deadlock that hung the map tool. It now uses `edge_r` only.
+
+## Not verified
+- Terrace look, pond containment in game, aqueduct arches and the waterfall (a static column of water blocks: depends on how the game treats water blocks) are unseen.

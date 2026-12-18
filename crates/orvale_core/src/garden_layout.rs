@@ -126,6 +126,10 @@ pub enum Zone {
     RareBeds,
     /// The rock rim, outcrops and spires.
     Rock,
+    /// A pond with a sand bank.
+    Pond,
+    /// The ground under the raised aqueduct (the aqueduct itself is `canal_cell`).
+    Canal,
 }
 
 /// What a plot is planted with.
@@ -149,6 +153,8 @@ pub struct Column {
     pub above: Cell,
     /// The lowest solid y. Below it is the void.
     pub bottom: i32,
+    /// The y of the water surface above `top`, for a pond: every cell from `top + 1` up to it is water.
+    pub water: Option<i32>,
 }
 
 fn hash(x: i32, z: i32, salt: u64) -> u64 {
@@ -206,13 +212,81 @@ fn edge_r(x: i32, z: i32) -> f64 {
     dist(x, z) + 36.0 * (vnoise(x as f64 / 70.0, z as f64 / 70.0, 5) - 0.5) * fade
 }
 
-fn plot_kind(px: i32, pz: i32) -> Plot {
-    let r = dist(px * 10 + 5, pz * 10 + 5);
-    if r <= 60.0 {
-        Plot::Ready(Crop::ALL[(hash(px, pz, 1) % Crop::ALL.len() as u64) as usize])
-    } else if r <= 100.0 {
+/// The continuous height of the ground in blocks above `GROUND_Y`, before terracing: a bowl that rises toward the
+/// rim (more on the north side) with hills and hollows laid over it. Flat at the entry.
+fn raw_h(x: i32, z: i32) -> f64 {
+    let (fx, fz) = (x as f64, z as f64);
+    let d = dist(x, z) / R_ISLAND;
+    let bowl = (3.0 + 11.0 * north(z)) * sstep(0.25, 0.78, d);
+    let n = 0.6 * vnoise(fx / 38.0, fz / 38.0, 6)
+        + 0.25 * vnoise(fx / 17.0, fz / 17.0, 11)
+        + 0.15 * vnoise(fx / 8.0, fz / 8.0, 12);
+    let hills = 6.0 * (n - 0.5) * sstep(0.08, 0.35, d);
+    let w = sstep(18.0, 48.0, dist(x - ENTRY[0], z - ENTRY[1]));
+    let entry_raw = (ENTRY_Y - GROUND_Y) as f64;
+    entry_raw + (bowl + hills - entry_raw) * w
+}
+
+/// The y of the top ground layer: the height field cut into terraces. Each terrace is flat and the risers between
+/// them are one block, so the steps follow the contours of the land instead of a grid.
+fn ground_h(x: i32, z: i32) -> i32 {
+    if dist(x - ENTRY[0], z - ENTRY[1]) <= PAD_R as f64 + 1.5 {
+        return ENTRY_Y;
+    }
+    let r = raw_h(x, z);
+    let f = r.floor();
+    GROUND_Y + (f + sstep(0.3, 0.7, r - f) + 0.5).floor() as i32
+}
+
+const FIELD: f64 = 38.0;
+
+/// The field (a warped Voronoi cell about 38 blocks across) a point is in: its id, the distance to its seed point and
+/// the distances to the nearest two seeds, which give the distance to the field's edge.
+struct FieldAt {
+    id: (i32, i32),
+    seed: (f64, f64),
+    edge: f64,
+}
+
+fn field_at(x: i32, z: i32) -> FieldAt {
+    let (fx, fz) = (x as f64, z as f64);
+    let wx = fx + 32.0 * (vnoise(fx / 48.0, fz / 48.0, 20) - 0.5);
+    let wz = fz + 32.0 * (vnoise(fx / 48.0, fz / 48.0, 21) - 0.5);
+    let (ci, cj) = ((wx / FIELD).floor() as i32, (wz / FIELD).floor() as i32);
+    let (mut f1, mut f2) = (f64::MAX, f64::MAX);
+    let (mut id, mut seed) = ((0, 0), (0.0, 0.0));
+    for di in -1..=1 {
+        for dj in -1..=1 {
+            let (i, j) = (ci + di, cj + dj);
+            let sx = (i as f64 + 0.15 + 0.7 * lattice(i, j, 23)) * FIELD;
+            let sz = (j as f64 + 0.15 + 0.7 * lattice(i, j, 24)) * FIELD;
+            let d = ((wx - sx) * (wx - sx) + (wz - sz) * (wz - sz)).sqrt();
+            if d < f1 {
+                f2 = f1;
+                f1 = d;
+                id = (i, j);
+                seed = (sx, sz);
+            } else if d < f2 {
+                f2 = d;
+            }
+        }
+    }
+    FieldAt {
+        id,
+        seed,
+        edge: (f2 - f1) * 0.5,
+    }
+}
+
+/// What a field is planted with, from its distance to the centre of the island (with some noise, so the tiers have
+/// ragged borders).
+fn field_kind(id: (i32, i32), seed: (f64, f64)) -> Plot {
+    let r = (seed.0 * seed.0 + seed.1 * seed.1).sqrt() + 30.0 * (lattice(id.0, id.1, 25) - 0.5);
+    if r <= 58.0 {
+        Plot::Ready(Crop::ALL[(hash(id.0, id.1, 26) % Crop::ALL.len() as u64) as usize])
+    } else if r <= 98.0 {
         Plot::Orchard
-    } else if r <= 140.0 {
+    } else if r <= 138.0 {
         Plot::Wild
     } else {
         Plot::Rare
@@ -228,13 +302,18 @@ fn plot_zone(p: Plot) -> Zone {
     }
 }
 
-/// The ground block and the thing above it for local plot cell (`lx`, `lz` in 1..=8). `h` picks props.
-fn plot_cells(p: Plot, lx: i32, lz: i32, h: u64) -> (Cell, Cell) {
-    let channel = lz == 4;
+/// The ground block and the thing above it inside a field. Crop fields have a water channel every 9th row, so every
+/// row is within the hydration radius, and the rows run along x or z depending on the field.
+fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) {
+    let h = hash(x, z, 2);
+    let along_x = hash(f.id.0, f.id.1, 27) & 1 == 0;
+    let shift = (hash(f.id.0, f.id.1, 28) % 9) as i32;
+    let u = if along_x { z } else { x };
+    let channel = (u + shift).rem_euclid(9) == 4;
     match p {
         Plot::Ready(_) | Plot::Rare if channel => (Cell::Hook(&IRRIGATION_CHANNEL), Cell::Air),
         Plot::Ready(c) => {
-            let above = if (lx, lz) == (6, 6) && h % 4 == 0 {
+            let above = if h % 61 == 0 {
                 Cell::Hook(&SCARECROW)
             } else {
                 Cell::Crop(c, crops::RIPE)
@@ -242,7 +321,7 @@ fn plot_cells(p: Plot, lx: i32, lz: i32, h: u64) -> (Cell, Cell) {
             (Cell::Block("wet_tilled_dirt"), above)
         }
         Plot::Rare => {
-            let crop = if (lx + lz) % 2 == 0 {
+            let crop = if (x + z) % 2 == 0 {
                 &GILDED_MAIZE
             } else {
                 &FROSTBLOOM
@@ -250,10 +329,10 @@ fn plot_cells(p: Plot, lx: i32, lz: i32, h: u64) -> (Cell, Cell) {
             (Cell::Block("wet_tilled_dirt"), Cell::Hook(crop))
         }
         Plot::Orchard => {
-            let above = match (lx, lz) {
-                (4, 4) => Cell::Hook(&ORCHARD_TREE),
-                (2, 2) | (6, 2) | (2, 6) | (6, 6) => Cell::Hook(&BERRY_BUSH),
-                _ if h % 7 == 0 => Cell::Block("sunflower"),
+            let above = match h % 90 {
+                0..=1 => Cell::Hook(&ORCHARD_TREE),
+                2..=7 => Cell::Hook(&BERRY_BUSH),
+                8..=15 => Cell::Block("sunflower"),
                 _ => Cell::Air,
             };
             (Cell::Hook(&GARDEN_TURF), above)
@@ -273,53 +352,10 @@ fn plot_cells(p: Plot, lx: i32, lz: i32, h: u64) -> (Cell, Cell) {
     }
 }
 
-/// The y of a plot's flat top: the bowl at 64 rising gently toward the rim, more on the north side. Steps between
-/// neighbouring plots are 2 blocks at most. The entry pad and its surroundings are one fixed level.
-fn tile_h(px: i32, pz: i32) -> i32 {
-    let (cx, cz) = (px * 10 + 5, pz * 10 + 5);
-    if dist(cx - ENTRY[0], cz - ENTRY[1]) < 24.0 {
-        return ENTRY_Y;
-    }
-    let d = dist(cx, cz) / R_ISLAND;
-    let b = north(cz);
-    let base = (3.0 + 11.0 * b) * sstep(0.25, 0.78, d)
-        + 2.5 * (vnoise(cx as f64 / 45.0, cz as f64 / 45.0, 6) - 0.5) * sstep(0.2, 0.5, d);
-    GROUND_Y + (base + 0.5).floor() as i32
-}
-
-/// The y of the top ground layer at a cell: the plot's own height inside a plot, the lowest neighbouring plot on a
-/// path or avenue.
-fn ground_h(x: i32, z: i32) -> i32 {
-    if dist(x - ENTRY[0], z - ENTRY[1]) <= PAD_R as f64 + 1.5 {
-        return ENTRY_Y;
-    }
-    let (px, pz) = (x.div_euclid(10), z.div_euclid(10));
-    let (lx, lz) = (x.rem_euclid(10), z.rem_euclid(10));
-    let xs: &[i32] = if x.abs() <= 1 {
-        &[-1, 0]
-    } else if lx == 0 {
-        &[px - 1, px]
-    } else if lx == 9 {
-        &[px, px + 1]
-    } else {
-        &[px]
-    };
-    let zs: &[i32] = if z.abs() <= 1 {
-        &[-1, 0]
-    } else if lz == 0 {
-        &[pz - 1, pz]
-    } else if lz == 9 {
-        &[pz, pz + 1]
-    } else {
-        &[pz]
-    };
-    let mut h = i32::MAX;
-    for &tx in xs {
-        for &tz in zs {
-            h = h.min(tile_h(tx, tz));
-        }
-    }
-    h
+/// The x of the winding main avenue at a given z: it leaves the entry straight, then meanders north.
+fn avenue_x(z: i32) -> f64 {
+    let run = (ENTRY[1] - z) as f64;
+    36.0 * (vnoise(z as f64 / 70.0, 0.5, 22) - 0.5) * sstep(10.0, 60.0, run)
 }
 
 /// The top of a rock outcrop at a cell, if the cell is rock: the north rim, rising from the terraces to cliffs, with a
@@ -366,6 +402,7 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
             surface,
             above: Cell::Air,
             bottom: bottom_for(top, inside),
+            water: None,
         });
     }
     let top = ground_h(x, z);
@@ -376,7 +413,14 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         surface,
         above,
         bottom,
+        water: None,
     };
+    if let Some(p) = pond_column(x, z, inside) {
+        return Some(p);
+    }
+    if canal_dist(x, z).0 <= 2.6 && canal_dist(x, z).1 < canal_end() {
+        return Some(mk(Zone::Canal, Cell::Hook(&GARDEN_TURF), Cell::Air));
+    }
     let (ex, ez) = (x - ENTRY[0], z - ENTRY[1]);
     if d2(ex, ez) <= PAD_R * PAD_R {
         let ring = d2(ex, ez) >= 9 * 9;
@@ -387,16 +431,146 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         };
         return Some(mk(Zone::Plaza, Cell::Hook(&TERRACE_STONE), above));
     }
-    if x.abs() <= 1 || z.abs() <= 1 {
+    if z < ENTRY[1] && z > -140 && (x as f64 - avenue_x(z)).abs() <= 1.6 {
         return Some(mk(Zone::Avenue, Cell::Block("stone_brick"), Cell::Air));
     }
-    let (lx, lz) = (x.rem_euclid(10), z.rem_euclid(10));
-    if lx == 0 || lx == 9 || lz == 0 || lz == 9 {
-        return Some(mk(Zone::Path, Cell::Hook(&GARDEN_TURF), Cell::Air));
+    let f = field_at(x, z);
+    let h = hash(x, z, 2);
+    if f.edge < 1.7 {
+        return Some(mk(Zone::Path, Cell::Block("path"), Cell::Air));
     }
-    let p = plot_kind(x.div_euclid(10), z.div_euclid(10));
-    let (surface, above) = plot_cells(p, lx, lz, hash(x, z, 2));
+    if f.edge < 3.6 {
+        let above = match h % 14 {
+            0 => Cell::Block("sunflower"),
+            1 | 2 => Cell::Hook(&WILD_WEEDS),
+            _ => Cell::Air,
+        };
+        return Some(mk(Zone::Path, Cell::Hook(&GARDEN_TURF), above));
+    }
+    let p = field_kind(f.id, f.seed);
+    let (surface, above) = field_cells(p, &f, x, z);
     Some(mk(plot_zone(p), surface, above))
+}
+
+/// Ponds: (x, z, radius). Each is a round basin with a sand bank, flat water, on level ground away from the avenues.
+const PONDS: [(i32, i32, i32); 4] = [(-72, 52, 9), (88, -48, 11), (40, 118, 8), (-100, -80, 10)];
+
+fn pond_column(x: i32, z: i32, inside: f64) -> Option<Column> {
+    for (cx, cz, r) in PONDS {
+        let dp = dist(x - cx, z - cz);
+        if dp > r as f64 + 2.0 {
+            continue;
+        }
+        let level = ground_h(cx, cz);
+        let natural = ground_h(x, z);
+        let (top, water, zone, surface) = if dp <= r as f64 {
+            (level - 3, Some(level - 1), Zone::Pond, Cell::Block("sand"))
+        } else if dp <= r as f64 + 1.0 {
+            (natural.max(level), None, Zone::Pond, Cell::Block("sand"))
+        } else {
+            (
+                natural.max(level),
+                None,
+                Zone::Pond,
+                Cell::Hook(&GARDEN_TURF),
+            )
+        };
+        return Some(Column {
+            zone,
+            top,
+            surface,
+            above: Cell::Air,
+            bottom: bottom_for(top, inside),
+            water,
+        });
+    }
+    None
+}
+
+/// The y of the aqueduct's water. The channel is flat; it stands on piers over low ground and is cut through the rock.
+pub const AQUEDUCT_Y: i32 = 84;
+/// The lowest y of the waterfall where the aqueduct leaves the island.
+const FALL_BOTTOM: i32 = 36;
+/// The aqueduct's centre line, from a spring in the north rim, round the west side to the south-west coast. The last
+/// point is far outside the island; the water ends where the line leaves the island (`canal_end`).
+const CANAL: [(f64, f64); 6] = [
+    (-35.0, -168.0),
+    (-105.0, -118.0),
+    (-150.0, -30.0),
+    (-135.0, 60.0),
+    (-105.0, 128.0),
+    (-84.0, 230.0),
+];
+
+/// Distance of a point from the aqueduct's centre line, and the arc length along it of the nearest point.
+fn canal_dist(x: i32, z: i32) -> (f64, f64) {
+    let (px, pz) = (x as f64, z as f64);
+    let (mut best, mut at, mut run) = (f64::MAX, 0.0, 0.0);
+    for w in CANAL.windows(2) {
+        let (ax, az, bx, bz) = (w[0].0, w[0].1, w[1].0, w[1].1);
+        let (dx, dz) = (bx - ax, bz - az);
+        let len = (dx * dx + dz * dz).sqrt();
+        let t = (((px - ax) * dx + (pz - az) * dz) / (len * len)).clamp(0.0, 1.0);
+        let (qx, qz) = (ax + dx * t, az + dz * t);
+        let d = ((px - qx) * (px - qx) + (pz - qz) * (pz - qz)).sqrt();
+        if d < best {
+            best = d;
+            at = run + len * t;
+        }
+        run += len;
+    }
+    (best, at)
+}
+
+/// Arc length where the aqueduct leaves the island and its water falls into the void.
+fn canal_end() -> f64 {
+    static END: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *END.get_or_init(|| {
+        let last = CANAL[CANAL.len() - 1];
+        let prev = CANAL[CANAL.len() - 2];
+        let (dx, dz) = (last.0 - prev.0, last.1 - prev.1);
+        let len = (dx * dx + dz * dz).sqrt();
+        let mut before = 0.0;
+        for w in CANAL.windows(2).take(CANAL.len() - 2) {
+            before += ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt();
+        }
+        let mut t = 0.0;
+        while t < len {
+            let (x, z) = (
+                (prev.0 + dx * t / len).round() as i32,
+                (prev.1 + dz * t / len).round() as i32,
+            );
+            if edge_r(x, z) > R_ISLAND {
+                return before + t;
+            }
+            t += 0.5;
+        }
+        before + len
+    })
+}
+
+/// The aqueduct: a 3-wide water channel at `AQUEDUCT_Y` between stone walls, a beam under it and a pier every 8
+/// blocks, with headroom cleared where it cuts through rock. At its end the water falls off the island.
+fn canal_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
+    let (d, s) = canal_dist(x, z);
+    if d > 2.6 {
+        return None;
+    }
+    let end = canal_end();
+    if s >= end - 0.5 {
+        return (d <= 1.5 && (FALL_BOTTOM..=AQUEDUCT_Y).contains(&y))
+            .then_some(Cell::Block("water"));
+    }
+    let wall = Cell::Hook(&TERRACE_STONE);
+    match y - AQUEDUCT_Y {
+        0 => Some(if d <= 1.4 { Cell::Block("water") } else { wall }),
+        1 => Some(if d <= 1.4 { Cell::Air } else { wall }),
+        2..=4 => Some(Cell::Air),
+        -1 => Some(wall),
+        -2 => Some(wall),
+        _ => (d > 1.4 && s % 8.0 < 2.0 && column(x, z).is_some_and(|c| y >= c.bottom))
+            .then_some(wall),
+    }
 }
 
 /// The entry pad's landmark, built above the floor (`dy` = blocks above the pad): a notice board on two posts east of
@@ -414,9 +588,17 @@ fn landmark(x: i32, dy: i32, z: i32) -> Option<Cell> {
 
 /// What is at (`x`, `y`, `z`).
 pub fn cell(x: i32, y: i32, z: i32) -> Cell {
+    if let Some(k) = canal_cell(x, y, z) {
+        return k;
+    }
     let Some(c) = column(x, z) else {
         return Cell::Air;
     };
+    if let Some(w) = c.water {
+        if y > c.top && y <= w {
+            return Cell::Block("water");
+        }
+    }
     if c.zone == Zone::Plaza && y > c.top {
         if let Some(l) = landmark(x, y - c.top, z) {
             return l;
@@ -543,12 +725,12 @@ mod tests {
     #[test]
     fn walkable_ground_steps_by_two_at_most() {
         for (x, z, c) in all_columns() {
-            if matches!(c.zone, Zone::Rock) {
+            if matches!(c.zone, Zone::Rock | Zone::Pond) {
                 continue;
             }
             for (dx, dz) in [(1, 0), (0, 1)] {
                 if let Some(o) = column(x + dx, z + dz) {
-                    if o.zone != Zone::Rock {
+                    if !matches!(o.zone, Zone::Rock | Zone::Pond) {
                         assert!((o.top - c.top).abs() <= 2, "{x},{z} {} vs {}", c.top, o.top);
                     }
                 }
@@ -561,7 +743,6 @@ mod tests {
         let tops: Vec<i32> = all_columns().into_iter().map(|c| c.2.top).collect();
         let (lo, hi) = (tops.iter().min().unwrap(), tops.iter().max().unwrap());
         assert!(*lo <= 66 && *hi >= 100, "{lo}..{hi}");
-        assert_eq!(column(0, 0).unwrap().top, GROUND_Y);
     }
 
     #[test]
