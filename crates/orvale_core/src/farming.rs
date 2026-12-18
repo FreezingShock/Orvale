@@ -180,10 +180,11 @@ pub fn water(id: BlockId) -> bool {
 /// All three reach `HYDRATION_RADIUS` blocks on each horizontal axis.
 pub fn hydrated_by(cell: [i32; 3], mut block_at: impl FnMut([i32; 3]) -> BlockId) -> bool {
     use std::sync::OnceLock;
-    static FIXTURES: OnceLock<[BlockId; 2]> = OnceLock::new();
-    let [channel, sprinkler] = *FIXTURES.get_or_init(|| {
-        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect(n);
-        [id("irrigation_channel"), id("sprinkler")]
+    static FIXTURES: OnceLock<BlockId> = OnceLock::new();
+    let sprinkler = *FIXTURES.get_or_init(|| {
+        crate::blocks::REGISTRY
+            .id_of("sprinkler")
+            .expect("sprinkler")
     });
     let [x, y, z] = cell;
     let r = HYDRATION_RADIUS;
@@ -194,7 +195,7 @@ pub fn hydrated_by(cell: [i32; 3], mut block_at: impl FnMut([i32; 3]) -> BlockId
                 let wet = if dy == 1 {
                     id == sprinkler
                 } else {
-                    is_water(id) || id == channel || id == sprinkler && dy == 0
+                    is_water(id) || crate::irrigation::is_channel(id) || id == sprinkler && dy == 0
                 };
                 if wet {
                     return true;
@@ -442,7 +443,7 @@ mod tests {
     #[test]
     fn channel_and_sprinkler_water_like_water() {
         let id = |n: &str| crate::blocks::REGISTRY.id_of(n).unwrap();
-        let (channel, sprinkler) = (id("irrigation_channel"), id("sprinkler"));
+        let (channel, sprinkler) = (crate::irrigation::block(true, true), id("sprinkler"));
         let water = terrane_core::block::Block::Water as BlockId;
         let soil = [10, 20, 10];
         let with = |b: BlockId, at: [i32; 3]| move |p: [i32; 3]| if p == at { b } else { 0 };

@@ -109,6 +109,7 @@ hooks! {
     TERRACE_STONE = "terrace_stone", "stone_brick";
     PLANK_BRIDGE = "plank_bridge", "plank";
     IRRIGATION_CHANNEL = "irrigation_channel", "water";
+    IRRIGATION_CHANNEL_Z = "irrigation_channel_z", "water";
     NOTICE_BOARD = "notice_board", "plank";
     HEDGE = "hedge", "leaf";
     SCARECROW = "scarecrow", "plank_fence";
@@ -627,7 +628,11 @@ mod tests {
                     ripe += 1;
                 }
                 (Cell::Block("wet_tilled_dirt"), Cell::Hook(h)) if *h == SCARECROW => {}
-                (Cell::Hook(h), Cell::Air) if *h == IRRIGATION_CHANNEL => chan += 1,
+                (Cell::Hook(h), Cell::Air)
+                    if *h == IRRIGATION_CHANNEL || *h == IRRIGATION_CHANNEL_Z =>
+                {
+                    chan += 1
+                }
                 other => panic!("hearth cell {x},{z}: {other:?}"),
             }
         }
