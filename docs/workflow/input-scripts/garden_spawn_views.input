@@ -26,7 +26,8 @@ say /time noon
 wait_ms 500
 nobody
 hold
-# Return portal at (0, 65, 0); arrivals stand 12 blocks south of it. yaw = atan2(dz, dx).
+# The arrival view first (portal behind), then fixed angles around the middle.
+shot g0_arrival yaw = atan2(dz, dx).
 stand 0.5 65 0.5 0 -0.1
 wait_ms 800
 shot g1_spawn_east

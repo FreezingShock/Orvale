@@ -30,7 +30,7 @@ shot 03_garden_near
 wait_settled 30000
 shot 04_garden_settled
 # Home: walk to the portal in the middle; it opens as you come near and sends you to the world spawn.
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500

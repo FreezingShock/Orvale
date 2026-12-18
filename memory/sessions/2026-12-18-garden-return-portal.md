@@ -19,4 +19,4 @@
 - Not run: the stress script and a visible-window bench go to the PC via the coordinator.
 - Still open: waypoints, chests, signs and banners are per world file, so main-world ones show/save in the Garden.
   The portal sits on `SPAWN`; switch to `garden_layout::RETURN_PORTAL` once #1594 merges.
-- Arrival = garden_layout::SPAWN (island edge, Nate 18 Dec) facing the portal; scripts stand 12 south of the portal before walking home.
+- Spawn and return portal are one spot on the island edge (Nate 18 Dec): portal faces inward; arrivals stand 12 blocks in front facing the island. Script op `stand_return` puts a test in front of the portal.

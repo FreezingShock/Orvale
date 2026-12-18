@@ -199,34 +199,48 @@ pub const ARRIVE_BACK: f32 = 12.0;
 pub const RETURN_NEAR: f32 = 8.0;
 pub const RETURN_FAR: f32 = 11.0;
 
-/// The Garden's return portal cell. `garden_layout::RETURN_PORTAL` replaces `SPAWN` here once the map has it.
+/// The Garden's return portal cell, which is also where arrivals come in (Nate, 18 Dec: one spot on the island's
+/// edge). `garden_layout::RETURN_PORTAL` replaces `SPAWN` here once the map has it.
 fn garden_portal() -> [i32; 3] {
     crate::garden_layout::SPAWN
 }
 
-/// The way home in a dimension (Nate, 18 Dec): a fixed portal in the middle that opens as the player comes near and
-/// closes as they leave, and sends them to the world spawn. Its feet centre and the way it faces.
+/// The way inward from a portal cell: toward the island's middle (the origin), or south when it sits on the middle.
+fn inward(x: f32, z: f32) -> [f32; 2] {
+    let len = x.hypot(z);
+    if len < 1.0 {
+        [0.0, 1.0]
+    } else {
+        [-x / len, -z / len]
+    }
+}
+
+/// The way home in a dimension (Nate, 18 Dec): a fixed portal that opens as the player comes near and closes as they
+/// leave, and sends them to the world spawn. Its feet centre and the way it faces (inward, over the island).
 pub fn dimension_return(id: u32) -> Option<([f32; 3], [f32; 3])> {
     (id == 1).then(|| {
         let [x, y, z] = garden_portal();
-        ([x as f32 + 0.5, y as f32, z as f32 + 0.5], [0.0, 0.0, 1.0])
+        let (x, z) = (x as f32 + 0.5, z as f32 + 0.5);
+        let [dx, dz] = inward(x, z);
+        ([x, y as f32, z], [dx, 0.0, dz])
     })
 }
 
-/// Where a dimension's arrivals stand: eye, yaw and pitch, facing the return portal. In the Garden that is
-/// `garden_layout::SPAWN` (on the island's edge, Nate 18 Dec); while the spawn still sits within reach of the portal,
-/// arrivals stand `ARRIVE_BACK` blocks south of it instead, so a walk-in never lands in it.
+/// Where a dimension's arrivals stand: eye, yaw and pitch. They come out of the portal: `ARRIVE_BACK` blocks in front
+/// of it, facing the island with the portal behind them, so the whole island lies ahead.
 pub fn dimension_spawn(id: u32) -> Option<([f32; 3], f32, f32)> {
-    let ([px, py, pz], _) = dimension_return(id)?;
-    let [sx, sy, sz] = crate::garden_layout::SPAWN;
-    let (sx, sz) = (sx as f32 + 0.5, sz as f32 + 0.5);
-    let (x, y, z) = if (sx - px).hypot(sz - pz) > ARRIVE_BACK {
-        (sx, sy as f32, sz)
-    } else {
-        (px, py, pz + ARRIVE_BACK)
-    };
-    let yaw = (pz - z).atan2(px - x);
-    Some(([x, y + 1.62, z], yaw, -0.1))
+    let ([px, py, pz], [dx, _, dz]) = dimension_return(id)?;
+    let (x, z) = (px + dx * ARRIVE_BACK, pz + dz * ARRIVE_BACK);
+    Some(([x, py + 1.62, z], dz.atan2(dx), -0.1))
+}
+
+/// A spot `ARRIVE_BACK` blocks in front of the return portal, facing it: where a test walks home from.
+pub fn return_approach(id: u32) -> Option<([f32; 3], f32)> {
+    let ([px, py, pz], [dx, _, dz]) = dimension_return(id)?;
+    Some((
+        [px + dx * ARRIVE_BACK, py, pz + dz * ARRIVE_BACK],
+        (-dz).atan2(-dx),
+    ))
 }
 
 #[cfg(test)]

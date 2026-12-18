@@ -151,6 +151,21 @@ impl App {
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
             Act::Conjure(slot) => self.gateway_conjure(slot),
+            Act::StandReturn => {
+                if let Some((at, yaw)) = self
+                    .travel_dimension()
+                    .and_then(orvale_core::thinway::return_approach)
+                {
+                    self.script_act(
+                        run,
+                        Act::Stand {
+                            at,
+                            yaw,
+                            pitch: 0.0,
+                        },
+                    );
+                }
+            }
             Act::FaceCrowd { dist, role } => {
                 let ok = self.face_crowd(dist, &role);
                 run.record(ok, format!("face_crowd {dist} {role}"));

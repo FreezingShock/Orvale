@@ -3,7 +3,7 @@
 # back to it. Every trip checks which world the player is in, and that ground is drawn after it.
 # Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_DIM_LOG=1 TERRANE_INPUT=<this file>
 #      TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
-# Each way home starts 12 blocks south of the portal (stand), wherever the arrival spot is. Walking, not flying: the timings assume walking speed (about 4.3 blocks a second).
+# Each way home starts 12 blocks in front of the portal (stand_return), wherever the arrival spot is. Walking, not flying: the timings assume walking speed (about 4.3 blocks a second).
 wait_ms 3000
 click left 640 466
 wait_ms 9000
@@ -35,7 +35,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Trip 1: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
@@ -59,7 +59,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Trip 2: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
@@ -83,7 +83,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Edge 3: walk to the return portal, then back off before going through: it closes, and the player stays.
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1300
@@ -95,7 +95,7 @@ key up KeyS
 wait_ms 1500
 expect dimension 1
 # Trip 3: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
@@ -119,7 +119,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Trip 4: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
@@ -143,7 +143,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Trip 5: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
@@ -167,7 +167,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Trip 6: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
@@ -191,7 +191,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Trip 7: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
@@ -215,7 +215,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Trip 8: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
@@ -239,7 +239,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Trip 9: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
@@ -263,7 +263,7 @@ expect dimension 1
 wait_near 8000
 expect chunks 30
 # Trip 10: home through the portal in the middle
-stand 0.5 65 12.5 -1.5708 0
+stand_return
 wait_ms 300
 key down KeyW
 wait_ms 1500
