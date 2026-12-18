@@ -1836,7 +1836,7 @@ fn bags_spec(page: bags::Page, profile: &Profile) -> PageSpec {
     let mut spec = tile_spec(Tile::Talismans, profile);
     spec.bag_foot = true;
     spec.banner = None;
-    spec.label_h = 28.0;
+    spec.label_h = 40.0;
     spec.key = bags::SACK_OF_SACKS;
     match page {
         bags::Page::Sacks => {
@@ -2298,15 +2298,33 @@ fn page_view(
                     theme::CREAM,
                     dim,
                 );
-                plate::text(
-                    &lp,
-                    Pos2::new(cx, rect.bottom() + label_h * 0.7),
-                    Align2::CENTER_CENTER,
-                    &s.tag,
-                    body_font(12.0),
-                    if s.lit { theme::GLOW } else { theme::FAINT },
-                    dim,
-                );
+                if let Some(bags::Link::Open(bags::Page::Sack(kind))) = s.bag {
+                    // A sack shows its level as a roman numeral on a pill in its rarity's colour.
+                    let level = orvale_core::gameplay::sack::level(profile, kind);
+                    let rarity = orvale_core::gameplay::sack::rarity_of(level);
+                    // Common reads as gray here (its own colour is near white, which would lose the numeral).
+                    let rgb = if rarity == orvale_core::gameplay::rarity::Rarity::Common {
+                        [0x8A, 0x8A, 0x92]
+                    } else {
+                        rarity.colour()
+                    };
+                    tier_pill(
+                        &lp,
+                        Pos2::new(cx, rect.bottom() + label_h - 11.0),
+                        &s.tag,
+                        rgb,
+                    );
+                } else {
+                    plate::text(
+                        &lp,
+                        Pos2::new(cx, rect.bottom() + label_h * 0.7),
+                        Align2::CENTER_CENTER,
+                        &s.tag,
+                        body_font(12.0),
+                        if s.lit { theme::GLOW } else { theme::FAINT },
+                        dim,
+                    );
+                }
             }
             if resp.clicked()
                 && (!s.locked
@@ -2381,6 +2399,31 @@ fn page_view(
     } else {
         footer(ui, inner, spec.back, nav, cas.at(n + 2));
     }
+}
+
+/// A level badge: a roman numeral in the number face (Micro 5) on a bevelled, outlined pill filled with the rarity's
+/// colour, the way an enchant's level sits in its tooltip chip.
+fn tier_pill(p: &Painter, centre: Pos2, text: &str, rgb: Rgb) {
+    let font = terrane_app::menu::look::number_font(22.0);
+    let w = plate::measure(p, text, font.clone()) + 14.0;
+    let r = Rect::from_center_size(centre, Vec2::new(w.max(30.0), 20.0));
+    plate::fill_bevel(p, r, 3.0, col(rgb, 1.0));
+    plate::stroke_bevel(p, r, 3.0, col(lerp(rgb, theme::SHADE, 0.55), 1.0));
+    plate::stroke_bevel(
+        p,
+        r.shrink(2.0),
+        2.0,
+        col(lerp(rgb, [255, 255, 255], 0.25), 0.55),
+    );
+    let shadow = centre + Vec2::new(1.0, 1.0);
+    p.text(
+        shadow,
+        Align2::CENTER_CENTER,
+        text,
+        font.clone(),
+        col(theme::SHADE, 0.9),
+    );
+    p.text(centre, Align2::CENTER_CENTER, text, font, Color32::WHITE);
 }
 
 /// A skill's levels: the switcher between levels 1 to 25 and 26 to 50, then the snake of levels, nine to a row, each

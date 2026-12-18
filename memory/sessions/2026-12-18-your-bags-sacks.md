@@ -19,3 +19,8 @@
 ## Next
 - Auto-collect (pickups go straight to a sack) with a per-sack toggle; a Fishing sack; a real sack icon.
 - Glyphs (18 Dec, E0B0 to E0B3): Deposit All, Withdraw, Sack of Sacks, Flower. The other sacks use their skill glyphs. Source in `tools/glyphs/new_glyphs.g7`.
+
+## Follow-up (same day, second PR)
+- Glyphs E0B0 to E0B3 (Deposit All, Withdraw, Sack of Sacks, Flower); XP glyph E02F redrawn as XP with an underline.
+- Sack levels I to VII, one per rarity (Common gray to Divine); capacity 128 x 4^(level-1) up to 524k. Collections earn I to VI (both anchors at collection tier level-1); VII is only the `/sacks <0-7>` cheat (not saved). Level badge is a bevelled, outlined pill in the rarity colour, Micro 5 numerals.
+- Your Bags picker has no banner. Not verified on a GPU.
