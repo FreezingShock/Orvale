@@ -29,12 +29,12 @@ const GRID: i32 = 16;
 
 /// Giant oaks round the central green (x, z), each with a trunk height.
 const CENTRAL_OAKS: [(i32, i32, i32); 6] = [
-    (-30, -4, 24),
-    (28, -16, 23),
-    (-22, 22, 22),
-    (24, 20, 25),
-    (-6, 34, 22),
-    (8, -44, 24),
+    (-46, -8, 24),
+    (46, -18, 23),
+    (-44, 30, 22),
+    (44, 30, 25),
+    (-18, 52, 22),
+    (10, -50, 24),
 ];
 
 pub(super) struct Forest {
@@ -90,7 +90,7 @@ fn build_forest() -> Forest {
         }
         let gap = if species == Species::OldOak { 7 } else { 4 };
         if all.iter().any(|t| {
-            let g = if t.species == Species::OldOak { 7 } else { gap };
+            let g = if t.species == Species::OldOak { 11 } else { gap };
             (t.x - x).abs() < g && (t.z - z).abs() < g
         }) {
             return;
@@ -108,6 +108,7 @@ fn build_forest() -> Forest {
                     crate::garden_water::footprint(x, z).is_none()
                         && detail_cell(x, y, z)
                             .or_else(|| building_cell(x, y, z))
+                            .or_else(|| feeder_cell(x, y, z))
                             .is_none()
                 })
             })
