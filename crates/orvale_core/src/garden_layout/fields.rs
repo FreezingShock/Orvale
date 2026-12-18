@@ -6,6 +6,8 @@ use super::*;
 pub(super) enum Plot {
     Ready(Crop),
     Orchard,
+    /// A cherry bush field (18 Dec 2026): rows of bushes at every growth stage, mostly ripe.
+    Cherry,
     Wild,
     Rare,
     Sunflower,
@@ -81,7 +83,8 @@ pub(super) fn field_kind(id: (i32, i32), seed: (f64, f64)) -> Plot {
         }
     } else if r <= 98.0 {
         match v {
-            0..=51 => Plot::Orchard,
+            0..=27 => Plot::Orchard,
+            28..=51 => Plot::Cherry,
             52..=75 => Plot::Meadow,
             76..=89 => Plot::Ready(crop),
             _ => Plot::Sunflower,
@@ -102,7 +105,7 @@ pub(super) fn field_kind(id: (i32, i32), seed: (f64, f64)) -> Plot {
 pub(super) fn plot_zone(p: Plot) -> Zone {
     match p {
         Plot::Ready(_) => Zone::HearthRows,
-        Plot::Orchard | Plot::Meadow => Zone::OrchardTerrace,
+        Plot::Orchard | Plot::Cherry | Plot::Meadow => Zone::OrchardTerrace,
         Plot::Sunflower | Plot::Stubble => Zone::Fallow,
         Plot::Wild => Zone::Wildmeadow,
         Plot::Rare => Zone::RareBeds,
@@ -182,6 +185,29 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
             };
             (Cell::Hook(&GARDEN_TURF), above)
         }
+        Plot::Cherry => {
+            // Rows of bushes three blocks apart along the field's rows, every fourth row across them, on turf; a few
+            // sunflowers and tall grass in the aisles. Most bushes are ripe; every stage shows (stage XP and picking).
+            let v = if along_x { x } else { z };
+            let row = (u + shift).rem_euclid(4) == 0 && v.rem_euclid(3) == 0;
+            let above = if row {
+                let r = hash(x, z, 31) % 100;
+                let stage = match r {
+                    0..=7 => 0,
+                    8..=19 => 1,
+                    20..=39 => 2,
+                    _ => 3,
+                };
+                Cell::Block(crate::cherry_bush::STAGES[stage])
+            } else {
+                match h % 40 {
+                    0..=2 => Cell::Block("sunflower"),
+                    3..=9 => Cell::Block("tall_grass"),
+                    _ => Cell::Air,
+                }
+            };
+            (Cell::Hook(&GARDEN_TURF), above)
+        }
         Plot::Sunflower => {
             let above = if h % 8 != 0 {
                 Cell::Block("sunflower")
@@ -227,4 +253,34 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
 pub(super) fn avenue_x(z: i32) -> f64 {
     let run = (ENTRY[1] - z) as f64;
     36.0 * (vnoise(z as f64 / 70.0, 0.5, 22) - 0.5) * sstep(10.0, 60.0, run)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nate, 18 Dec: cherry bushes grow in fields of their own. Somewhere on the island a cherry plot stands, and over the
+    /// whole island its bushes are seen at every growth stage, most of them ripe.
+    #[test]
+    fn cherry_fields_stand_in_the_orchard_ring_with_bushes_at_every_stage() {
+        let mut stages = [0u32; 4];
+        let mut plots = std::collections::BTreeSet::new();
+        for x in (-130..=130).step_by(2) {
+            for z in (-130..=130).step_by(2) {
+                let f = field_at(x, z);
+                if field_kind(f.id, f.seed) != Plot::Cherry {
+                    continue;
+                }
+                plots.insert(f.id);
+                if let (_, Cell::Block(n)) = field_cells(Plot::Cherry, &f, x, z) {
+                    if let Some(s) = crate::cherry_bush::STAGES.iter().position(|&b| b == n) {
+                        stages[s] += 1;
+                    }
+                }
+            }
+        }
+        assert!(plots.len() >= 3, "cherry fields: {plots:?}");
+        assert!(stages.iter().all(|&n| n > 0), "{stages:?}");
+        assert!(stages[3] > stages[0], "mostly ripe: {stages:?}");
+    }
 }

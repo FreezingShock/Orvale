@@ -697,14 +697,30 @@ impl App {
                                 count
                             }
                         }
-                        None => count,
+                        // A cherry bush pays the same stage ladder; only a ripe one keeps the extra-drop rolls.
+                        None => match orvale_core::cherry_bush::stage_of(block) {
+                            Some(stage) => {
+                                self.hud.pending_farming_xp +=
+                                    u64::from(orvale_core::garden_rules::bush_xp(stage));
+                                if stage < orvale_core::cherry_bush::RIPE {
+                                    1
+                                } else {
+                                    count
+                                }
+                            }
+                            None => count,
+                        },
                     };
                     // Collections count what the break gives, the same drops the world spawns.
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
                     {
                         let n = orvale_core::gameplay::loot::main_drop_count(block, rolled, count);
-                        let n = orvale_core::garden_rules::after_replant(n, self.hud.auto_replant);
+                        let n = orvale_core::garden_rules::after_replant(
+                            n,
+                            self.hud.auto_replant
+                                && orvale_core::garden_rules::replanted_on_break(block),
+                        );
                         if n > 0 {
                             tiers.push((key, self.profile.collections.record(key, n)));
                         }
@@ -717,7 +733,9 @@ impl App {
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
                     if let Some((key, n)) =
                         orvale_core::gameplay::loot::seeds_for_block(block, rolled, count)
-                            .filter(|_| !self.hud.no_seed_drops)
+                            .filter(|_| {
+                                !self.hud.no_seed_drops || orvale_core::cherry_bush::is_bush(block)
+                            })
                     {
                         tiers.push((key, self.profile.collections.record(key, u32::from(n))));
                     }

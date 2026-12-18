@@ -40,6 +40,7 @@ const FARMING: &[&str] = &[
     "orvale:barley",
     "orvale:rice",
     "orvale:corn",
+    "orvale:cherry",
     "orvale:carrot",
     "orvale:potato",
     "sugarcane",

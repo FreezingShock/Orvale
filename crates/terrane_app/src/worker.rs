@@ -2225,6 +2225,12 @@ fn break_block(
             return Some((was, hit.block));
         }
     }
+    // A cherry bush is replanted the same way, as a young bush, whatever stage it was at.
+    if !respawn.is_empty() && orvale_core::cherry_bush::is_bush(was) {
+        world.set_block(x, y, z, orvale_core::cherry_bush::stage_id(0));
+        remesh(sent, hit.block);
+        return Some((was, hit.block));
+    }
     // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
     if let Some((left, drop)) = orvale_core::carpets::peel(was) {
         world.set_block(x, y, z, left);

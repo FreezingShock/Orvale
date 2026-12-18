@@ -20,7 +20,7 @@ use terrane_core::{
 pub fn respawn_table(reg: &Registry) -> RespawnTable {
     let mut t = RespawnTable::with_fallback(Respawn::Instant);
     for id in 0..reg.len() as BlockId {
-        if crate::farming::crop_of(id).is_some() || is_log(id) {
+        if crate::farming::crop_of(id).is_some() || crate::cherry_bush::is_bush(id) || is_log(id) {
             t.set(id, Respawn::Never);
         }
     }
@@ -161,6 +161,23 @@ pub fn xp_for(_crop: Crop, stage: u8) -> u32 {
     }
 }
 
+/// Farming XP for breaking a cherry bush at `stage` (0 young to 3 ripe): the same ladder as the crops, ripe 4, the stage
+/// before 3, the one before that 2, any younger 1.
+pub fn bush_xp(stage: u8) -> u32 {
+    match crate::cherry_bush::RIPE.saturating_sub(stage.min(crate::cherry_bush::RIPE)) {
+        0 => 4,
+        1 => 3,
+        2 => 2,
+        _ => 1,
+    }
+}
+
+/// Whether the Garden replants `block` where it is broken: every crop stage and every cherry bush. Only these lose a
+/// drop to the replant (`after_replant`).
+pub fn replanted_on_break(block: BlockId) -> bool {
+    crate::farming::crop_of(block).is_some() || crate::cherry_bush::is_bush(block)
+}
+
 /// What a break drops once the Garden has replanted the crop for the player: the replant takes one of the dropped
 /// crop, so one drop becomes none and five become four (Nate, 18 Dec).
 pub const fn after_replant(drop: u32, replanted: bool) -> u32 {
@@ -214,6 +231,18 @@ mod tests {
             *collection::tiers_for("orvale:corn").first().unwrap(),
         );
         assert_eq!(first.len(), 1, "the first tier is claimed");
+    }
+
+    #[test]
+    fn cherry_bushes_pay_xp_by_stage_and_are_replanted() {
+        let xp: Vec<u32> = (0..=crate::cherry_bush::RIPE).map(bush_xp).collect();
+        assert_eq!(xp, [1, 2, 3, 4]);
+        for s in 0..=crate::cherry_bush::RIPE {
+            let id = crate::cherry_bush::stage_id(s);
+            assert!(replanted_on_break(id));
+            assert_eq!(respawn_table(&REGISTRY).get(id), Respawn::Never);
+        }
+        assert!(!replanted_on_break(REGISTRY.id_of("stone").unwrap()));
     }
 
     #[test]

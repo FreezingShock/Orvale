@@ -331,6 +331,21 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
             }
         }
     }
+    // A cherry bush field (18 Dec): turf on stone south of the rows, bushes three apart in rows, every stage, the way the
+    // Garden's cherry plots stand (`garden_layout::fields`).
+    let turf = id("grass");
+    for x in -7..=10 {
+        for z in 13..=25 {
+            out.push((at(x, -1, z), stone));
+            out.push((at(x, 0, z), turf));
+        }
+    }
+    for (i, x) in (-6..=9).step_by(3).enumerate() {
+        for (j, z) in (14..=24).step_by(3).enumerate() {
+            let stage = [3, 3, 2, 3, 1, 3, 0, 2, 3, 3, 2, 1][(i * 4 + j) % 12];
+            out.push((at(x, 1, z), crate::cherry_bush::stage_id(stage)));
+        }
+    }
     // Two ripe fields east of the rows, six by six each, so a capture shows whether neighbours close into one stand:
     // wheat at z -7 to -2, barley at z 2 to 7, a path of bare tilled dirt between them.
     for (crop, z0) in [(Crop::Wheat, -7), (Crop::Barley, 2)] {
@@ -415,6 +430,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("farm_lab_rice_stages", [-2.0, 2.0, 12.4], [-2.0, 0.9, 9.0]),
         look("farm_lab_rice_ripe", [1.6, 1.5, 11.0], [1.0, 1.0, 9.0]),
         look("farm_lab_corn_stages", [-2.0, 2.4, 14.4], [-2.0, 1.0, 11.0]),
+        look("farm_lab_cherry_field", [-8.0, 3.0, 12.0], [0.0, 1.0, 19.0]),
+        look("farm_lab_cherry_close", [-3.0, 2.0, 14.5], [0.0, 1.0, 17.0]),
         look("farm_lab_corn_ripe", [1.6, 1.8, 13.0], [1.0, 1.2, 11.0]),
         // The bales from the front.
         look("farm_lab_bales", [3.0, 2.6, -7.5], [3.0, 0.5, -3.0]),
