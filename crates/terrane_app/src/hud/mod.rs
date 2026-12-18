@@ -60,6 +60,11 @@ const TOSS_SETTLED_AGE: f32 = 60.0;
 /// How near (across the ground, in blocks) the player must be for a drop to fly to them. Was 2.5: a drop two and a
 /// half blocks off flew across the room. Two blocks is the reach a player walks past without stopping.
 pub const ATTRACT_RANGE: f32 = 2.0;
+
+/// The pull radius in blocks for a Pickup Range bonus over base: each point is one block, never below zero.
+pub fn attract_range(extra: f32) -> f32 {
+    ATTRACT_RANGE + extra.max(-ATTRACT_RANGE)
+}
 /// How high above its resting hover a new drop starts, in blocks: it falls from here onto the hover and bounces.
 const DROP_FALL: f32 = 0.3;
 /// Gravity on a dropped item, in blocks per second squared, for its fall and bounces.
@@ -1321,8 +1326,9 @@ impl Hud {
             let dx = d.ground.x - feet.x;
             let dz = d.ground.z - feet.z;
             let dy = d.ground.y - feet.y;
-            let range = ATTRACT_RANGE + self.pickup_extra.max(-ATTRACT_RANGE);
-            let near = dx * dx + dz * dz <= range * range && dy.abs() <= 2.0;
+            let range = attract_range(self.pickup_extra);
+            // No line-of-sight test: a drop behind a wall or under a floor is still taken. Height reach grows with range.
+            let near = dx * dx + dz * dz <= range * range && dy.abs() <= range.max(2.0);
             if near {
                 d.flight = Some(Flight {
                     from: d.ground + Vec3::Y * HOVER,
@@ -4565,5 +4571,18 @@ mod hotbar_bench {
             tess_ms / frames as f64,
             meshes
         );
+    }
+}
+
+#[cfg(test)]
+mod pickup_range_tests {
+    use super::*;
+
+    #[test]
+    fn each_pickup_range_point_is_one_block() {
+        assert_eq!(attract_range(0.0), 2.0);
+        assert_eq!(attract_range(1.0), 3.0);
+        assert_eq!(attract_range(10.0), 12.0);
+        assert_eq!(attract_range(-9.0), 0.0);
     }
 }

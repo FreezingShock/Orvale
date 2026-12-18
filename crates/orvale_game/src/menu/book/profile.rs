@@ -313,11 +313,12 @@ fn misc_slot(ui: &mut Ui, p: &Painter, rect: Rect, profile: &Profile, nav: &mut 
     // The glyph is 14 pixels; it fills about 60 percent of the slot, in whole pixels so its edges stay crisp.
     let px = (rect.width() * 0.6 / 14.0).round().max(1.0);
     let side = 14.0 * px;
-    terrane_app::menu::sprite::draw_mono(
+    let _ = side;
+    terrane_app::menu::sprite::draw_mono_centred(
         p,
         stats::Stat::PerfectYield.icon(),
         profile_page::misc_hue(),
-        face.center() - Vec2::splat(side / 2.0),
+        face.center(),
         px,
     );
     if resp.clicked() {
@@ -726,12 +727,11 @@ fn attrs_page(
         );
         // The stat's own 14 pixel icon, two points a pixel, centred in the slot.
         let px = 2.0;
-        let s = stat.icon().len() as f32 * px;
-        terrane_app::menu::sprite::draw_mono(
+        terrane_app::menu::sprite::draw_mono_centred(
             &slot_p,
             stat.icon(),
             stats::colour(*stat),
-            face.center() - Vec2::new(s / 2.0, s / 2.0),
+            face.center(),
             px,
         );
         if resp.hovered() {
