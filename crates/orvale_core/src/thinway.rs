@@ -147,6 +147,17 @@ mod tests {
     }
 }
 
+/// The designer table of blocks that regrow when broken, for dimension `id` (0 = the main world). Data only: the
+/// rows are authored per block (Nate, 17 Dec), and a block not listed never respawns. Player-placed or changed cells
+/// never regrow, whatever the table says (the break path checks).
+pub fn respawn_table(id: u32) -> terrane_core::dimension::RespawnTable {
+    let t = terrane_core::dimension::RespawnTable::default();
+    match id {
+        // Ondra's Garden: rows are added by the Garden content work.
+        1 => t,
+        _ => t,
+    }
+}
 /// The Hold a Thinway leads to as a dimension of its own, or `None` while that Hold is not built (walking through
 /// shows the toast). Ondra's Garden is the first: a fixed seed, the same on every world, a square of `garden_layout::BORDER_HALF`, saved in
 /// `dim_garden` inside the world's folder. Its blocks come from `garden_layout` (`dimension_blocks`).
@@ -193,16 +204,54 @@ pub fn dimension_blocks(id: u32) -> Option<terrane_core::gen::BlockFn> {
     }))
 }
 
-/// Where a dimension's arrivals stand: eye, yaw and pitch. The Garden's spawn is `garden_layout::SPAWN`.
-pub fn dimension_spawn(id: u32) -> Option<([f32; 3], f32, f32)> {
+/// Blocks from the way home that arrivals stand, so a walk-in never lands in the return portal.
+pub const ARRIVE_BACK: f32 = 12.0;
+/// The return portal opens when the player comes this close (blocks, level) and closes past `RETURN_FAR`.
+pub const RETURN_NEAR: f32 = 8.0;
+pub const RETURN_FAR: f32 = 11.0;
+
+/// The Garden's return portal cell, which is also where arrivals come in (Nate, 18 Dec: one spot on the island's
+/// edge).
+fn garden_portal() -> [i32; 3] {
+    crate::garden_layout::RETURN_PORTAL
+}
+
+/// The way inward from a portal cell: toward the island's middle (the origin), or south when it sits on the middle.
+fn inward(x: f32, z: f32) -> [f32; 2] {
+    let len = x.hypot(z);
+    if len < 1.0 {
+        [0.0, 1.0]
+    } else {
+        [-x / len, -z / len]
+    }
+}
+
+/// The way home in a dimension (Nate, 18 Dec): a fixed portal that opens as the player comes near and closes as they
+/// leave, and sends them to the world spawn. Its feet centre and the way it faces (inward, over the island).
+pub fn dimension_return(id: u32) -> Option<([f32; 3], [f32; 3])> {
     (id == 1).then(|| {
-        let [x, y, z] = crate::garden_layout::SPAWN;
-        (
-            [x as f32 + 0.5, y as f32 + 1.62, z as f32 + 0.5],
-            0.0,
-            -0.15,
-        )
+        let [x, y, z] = garden_portal();
+        let (x, z) = (x as f32 + 0.5, z as f32 + 0.5);
+        let [dx, dz] = inward(x, z);
+        ([x, y as f32, z], [dx, 0.0, dz])
     })
+}
+
+/// Where a dimension's arrivals stand: eye, yaw and pitch. They come out of the portal: `ARRIVE_BACK` blocks in front
+/// of it, facing the island with the portal behind them, so the whole island lies ahead.
+pub fn dimension_spawn(id: u32) -> Option<([f32; 3], f32, f32)> {
+    let ([px, py, pz], [dx, _, dz]) = dimension_return(id)?;
+    let (x, z) = (px + dx * ARRIVE_BACK, pz + dz * ARRIVE_BACK);
+    Some(([x, py + 1.62, z], dz.atan2(dx), -0.1))
+}
+
+/// A spot `ARRIVE_BACK` blocks in front of the return portal, facing it: where a test walks home from.
+pub fn return_approach(id: u32) -> Option<([f32; 3], f32)> {
+    let ([px, py, pz], [dx, _, dz]) = dimension_return(id)?;
+    Some((
+        [px + dx * ARRIVE_BACK, py, pz + dz * ARRIVE_BACK],
+        (-dz).atan2(-dx),
+    ))
 }
 
 #[cfg(test)]
@@ -213,6 +262,20 @@ mod dimension_tests {
     fn garden_spawn_stands_on_ground_inside_the_border() {
         let f = dimension_blocks(1).expect("garden blocks");
         let [x, y, z] = crate::garden_layout::SPAWN;
+        // The arrival spot stands on ground too, clear of the return portal.
+        let (eye, _, _) = dimension_spawn(1).unwrap();
+        let (ax, ay, az) = (
+            eye[0].floor() as i32,
+            (eye[1] - 1.62).floor() as i32,
+            eye[2].floor() as i32,
+        );
+        assert_ne!(
+            f(ax, ay - 1, az),
+            terrane_core::block::AIR,
+            "ground under the arrival"
+        );
+        assert_eq!(f(ax, ay, az), terrane_core::block::AIR);
+        assert!(ARRIVE_BACK > RETURN_FAR);
         assert_ne!(
             f(x, y - 1, z),
             terrane_core::block::AIR,

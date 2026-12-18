@@ -180,6 +180,10 @@ struct App {
     sent_preload: Option<([i32; 3], (i32, u8))>,
     /// When the pool dump last ran (`TERRANE_POOL_DUMP`).
     pool_dump_at: f32,
+    /// A scene (the character select) has been up since launch. After it ends the chunks are drawn on the CPU path
+    /// unless `TERRANE_CULL_AFTER_SELECT=1`: the GPU culler path shows coarse slabs over the world after a select
+    /// (18 Dec, cause not found yet), the CPU path does not.
+    scene_seen: bool,
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -510,6 +514,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sent_centre: [i32::MAX; 3],
         sent_preload: None,
         pool_dump_at: 0.0,
+        scene_seen: false,
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
@@ -1710,13 +1715,9 @@ impl App {
             mode: self.mode.mode(),
             // The hall is never a place to wake up in, so a save made there keeps no pose.
             // Inside a dimension the save keeps the main-world spot the player left from: a relaunch wakes there.
-            pose: match self.travel_back() {
-                Some((back, yaw)) => Some(Pose {
-                    eye: [back[0], back[1] + 1.62, back[2]],
-                    yaw,
-                    pitch: 0.0,
-                    flying: false,
-                }),
+            // Inside a dimension the save keeps no pose: a relaunch wakes at the world spawn, where its way home leads.
+            pose: match self.travel_dimension() {
+                Some(_) => None,
                 None => (!in_hall(p.pos.to_array())).then(|| Pose {
                     eye: p.pos.to_array(),
                     yaw: p.yaw,
@@ -1930,6 +1931,14 @@ impl App {
     fn refresh_builtin_waypoints(&mut self) {
         // The window's terrain already holds this seed's plan (built once per switch). Building a new one here cost
         // tens of milliseconds, and load_player calls this twice per switch.
+        // In a dimension, Spawn points at its way home (the return portal).
+        if let Some((at, _)) = self
+            .travel_dimension()
+            .and_then(orvale_core::thinway::dimension_return)
+        {
+            self.waypoints.set_builtins(at, None);
+            return;
+        }
         let plaza = &self.terrain.plan.landmarks[0];
         let spawn = [
             plaza.x as f32 + 0.5,

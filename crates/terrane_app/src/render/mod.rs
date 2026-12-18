@@ -332,6 +332,9 @@ pub(crate) struct Gpu {
     pub(crate) pool: pool::Pool,
     /// GPU culling (frustum), when the device supports it. None means the CPU path.
     pub(crate) culler: Option<gpu_cull::Culler>,
+    /// Chunks are drawn on the CPU path even though the culler exists (set after the character select, see
+    /// `App::scene_seen`).
+    pub(crate) cpu_draw: bool,
     pub(crate) cull_mode: gpu_cull::Mode,
     /// Draw calls issued for the last frame.
     pub(crate) calls: u32,
