@@ -10,9 +10,10 @@ key tap KeyR
 wait 5
 key tap KeyR
 wait_ms 1500
+say /gamemode creative
 say /time noon
-stand -6.6 55 0.5 -1.5708 0
-wait 10
+wait_settled 30000
+# Conjured straight ahead of the spawn view, like dimension_stress (a `stand` by a wall blocked the walk-in).
 conjure 3
 wait_ms 3000
 key down KeyW

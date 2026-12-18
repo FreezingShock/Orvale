@@ -181,6 +181,9 @@ pub fn dimension(h: &Hold) -> Option<terrane_core::dimension::DimensionSpec> {
 /// The Garden's seed: fixed, so every world has the same Garden and its generation cache is shared.
 pub const GARDEN_SEED: u64 = crate::garden_layout::FIXED_SEED;
 
+/// How far above a column's top the Garden's tallest landmark reaches; above that a column is all air.
+const LANDMARK_UP: i32 = 64;
+
 /// The blocks of an authored dimension, for `World::with_blocks`: the Garden's fixed map (`garden_layout`), its cell
 /// names resolved to block ids once. A hook whose block is not in the table yet takes its fallback. `None` for a
 /// world generated as terrain.
@@ -195,12 +198,24 @@ pub fn dimension_blocks(id: u32) -> Option<terrane_core::gen::BlockFn> {
             .map(|(i, n)| (*n, i as terrane_core::block::BlockId))
             .collect();
     let air = terrane_core::block::AIR;
-    Some(std::sync::Arc::new(move |x, y, z| {
+    Some(std::sync::Arc::new(move |x, z, y0, step, out| {
         let has = |n: &str| ids.contains_key(n);
-        crate::garden_layout::cell(x, y, z)
-            .name(&has)
-            .and_then(|n| ids.get(n).copied())
-            .unwrap_or(air)
+        // Each column is worked out once; cells well above its top are air (landmarks rise at most `LANDMARK_UP`).
+        let Some(c) = crate::garden_layout::column(x, z) else {
+            out.fill(air);
+            return;
+        };
+        for (i, b) in out.iter_mut().enumerate() {
+            let y = y0 + i as i32 * step;
+            *b = if y > c.top + LANDMARK_UP || y < c.bottom {
+                air
+            } else {
+                crate::garden_layout::cell_in(&c, x, y, z)
+                    .name(&has)
+                    .and_then(|n| ids.get(n).copied())
+                    .unwrap_or(air)
+            };
+        }
     }))
 }
 
@@ -260,7 +275,12 @@ mod dimension_tests {
 
     #[test]
     fn garden_spawn_stands_on_ground_inside_the_border() {
-        let f = dimension_blocks(1).expect("garden blocks");
+        let g = dimension_blocks(1).expect("garden blocks");
+        let f = |x: i32, y: i32, z: i32| {
+            let mut out = [terrane_core::block::AIR; 1];
+            g(x, z, y, 1, &mut out);
+            out[0]
+        };
         let [x, y, z] = crate::garden_layout::SPAWN;
         // The arrival spot stands on ground too, clear of the return portal.
         let (eye, _, _) = dimension_spawn(1).unwrap();
@@ -284,5 +304,33 @@ mod dimension_tests {
         assert_eq!(f(x, y, z), terrane_core::block::AIR, "feet in air");
         let lim = dimension(&HOLDS[3]).unwrap().limit.unwrap();
         assert!(lim.contains_block(x, z));
+    }
+
+    #[test]
+    fn garden_columns_match_the_layout_cell_by_cell() {
+        let g = dimension_blocks(1).unwrap();
+        let ids = crate::ids::BLOCK_NAMES;
+        let has = |n: &str| ids.contains(&n);
+        for (x, z) in [
+            (0, 198),
+            (0, 186),
+            (5, 0),
+            (-120, 30),
+            (90, -150),
+            (300, 0),
+            (6, 198),
+        ] {
+            let mut col = [terrane_core::block::AIR; 160];
+            g(x, z, 0, 1, &mut col);
+            for (y, &b) in col.iter().enumerate() {
+                let want = crate::garden_layout::cell(x, y as i32, z)
+                    .name(&has)
+                    .and_then(|n| ids.iter().position(|m| *m == n))
+                    .map_or(terrane_core::block::AIR, |i| {
+                        i as terrane_core::block::BlockId
+                    });
+                assert_eq!(b, want, "({x}, {y}, {z})");
+            }
+        }
     }
 }
