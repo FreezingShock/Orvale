@@ -26,6 +26,13 @@ pub(super) struct Tree {
 }
 
 const GRID: i32 = 16;
+/// 16 compass directions, times 100 (integers, so every machine agrees).
+const COS16: [i32; 16] = [
+    100, 92, 71, 38, 0, -38, -71, -92, -100, -92, -71, -38, 0, 38, 71, 92,
+];
+const SIN16: [i32; 16] = [
+    0, 38, 71, 92, 100, 92, 71, 38, 0, -38, -71, -92, -100, -92, -71, -38,
+];
 
 /// Giant oaks round the central green (x, z), each with a trunk height.
 const CENTRAL_OAKS: [(i32, i32, i32); 6] = [
@@ -59,6 +66,46 @@ fn gentle(x: i32, z: i32, top: i32) -> bool {
         .all(|&(dx, dz)| column(x + dx, z + dz).is_some_and(|o| (o.top - top).abs() <= 1))
 }
 
+/// Radius of an old-growth oak's trunk and roots that must be clear of paths, fields, channels, water and buildings.
+pub(super) const OAK_CLEAR: i32 = 9;
+
+/// Whether an old-growth oak may stand at (`x`, `z`): its trunk and root footprint (radius `OAK_CLEAR`) is on open,
+/// untended ground, away from paths, fields, channels, water, buildings and the spawn, the great barn and the lamps.
+pub(super) fn old_oak_site_ok(x: i32, z: i32) -> bool {
+    if dist(x - SPAWN[0], z - SPAWN[2]) < 44.0 {
+        return false;
+    }
+    if BUILDINGS
+        .iter()
+        .any(|b| dist(x - b.x, z - b.z) < b.r + OAK_CLEAR as f64 + 4.0)
+    {
+        return false;
+    }
+    let r2 = OAK_CLEAR * OAK_CLEAR;
+    for dx in (-OAK_CLEAR..=OAK_CLEAR).step_by(3) {
+        for dz in (-OAK_CLEAR..=OAK_CLEAR).step_by(3) {
+            if dx * dx + dz * dz > r2 {
+                continue;
+            }
+            let (px, pz) = (x + dx, z + dz);
+            let Some(c) = column(px, pz) else {
+                return false;
+            };
+            let open = matches!(c.zone, Zone::Wilds | Zone::Wildmeadow | Zone::Foothill)
+                || (c.zone == Zone::Rock
+                    && c.top < GROUND_Y + 40
+                    && c.surface != Cell::Block("snow"));
+            if !open
+                || crate::garden_water::footprint(px, pz).is_some()
+                || feeder_cell(px, c.top, pz).is_some()
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn allowed(z: Zone) -> bool {
     !matches!(
         z,
@@ -86,6 +133,9 @@ fn build_forest() -> Forest {
             return;
         }
         if BUILDINGS.iter().any(|b| dist(x - b.x, z - b.z) < b.r + 4.0) {
+            return;
+        }
+        if species == Species::OldOak && !old_oak_site_ok(x, z) {
             return;
         }
         let gap = if species == Species::OldOak { 7 } else { 4 };
@@ -136,27 +186,41 @@ fn build_forest() -> Forest {
     };
     // 1. Giants round the central green first, so nothing small crowds them out.
     for (i, &(x, z, h)) in CENTRAL_OAKS.iter().enumerate() {
-        add(
-            x,
-            z,
-            Species::OldOak,
-            h,
-            hash(x, z, 60 + i as u64),
-            &mut all,
-        );
+        // The nearest open spot to the wished-for one (wished-for spots in the fields move out to open ground).
+        let mut spot = None;
+        'search: for r in (0..=70).step_by(2) {
+            for k in 0..16 {
+                let (dx, dz) = (r * COS16[k] / 100, r * SIN16[k] / 100);
+                if old_oak_site_ok(x + dx, z + dz) && column(x + dx, z + dz).is_some() {
+                    spot = Some((x + dx, z + dz));
+                    break 'search;
+                }
+            }
+        }
+        if let Some((sx, sz)) = spot {
+            add(
+                sx,
+                sz,
+                Species::OldOak,
+                h,
+                hash(sx, sz, 60 + i as u64),
+                &mut all,
+            );
+        }
     }
-    // 2. Old-growth oaks along the coast.
-    let n = BORDER_HALF / GRID + 1;
+    // 2. Old-growth oaks along the coast, on a denser jittered grid; the site test keeps them on open ground.
+    let cg = 10;
+    let n = BORDER_HALF / cg + 1;
     for gi in -n..=n {
         for gj in -n..=n {
             let h = hash(gi, gj, 50);
-            if h % 100 >= 85 {
+            if h % 100 >= 70 {
                 continue;
             }
-            let x = gi * GRID + ((h >> 8) % GRID as u64) as i32;
-            let z = gj * GRID + ((h >> 20) % GRID as u64) as i32;
+            let x = gi * cg + ((h >> 8) % cg as u64) as i32;
+            let z = gj * cg + ((h >> 20) % cg as u64) as i32;
             let inside = R_ISLAND - edge_r(x, z);
-            if (7.0..=26.0).contains(&inside) && (zone_at(x, z) == Zone::Wilds || low_rock(x, z)) {
+            if (8.0..=34.0).contains(&inside) && (zone_at(x, z) == Zone::Wilds || low_rock(x, z)) {
                 add(
                     x,
                     z,
