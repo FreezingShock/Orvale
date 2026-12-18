@@ -332,6 +332,9 @@ impl App {
             }
         }
         let sun_y = self.sky.time.sun_dir(&self.sky.cal)[1];
+        // A realm with a sky of its own has weather of its own: gentle showers that water the crops.
+        self.weather.set_realm(self.sky.realm.is_some());
+        orvale_core::garden_rules::set_showers(self.weather.realm_showers());
         self.weather
             .step(dt, &self.sky.cal, self.seed, self.sky.time, sun_y, running);
         // The weather drives the one wind field the plants, leaves and rain all read. A capture holds its own wind.

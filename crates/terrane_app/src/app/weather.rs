@@ -151,6 +151,9 @@ pub(crate) struct Weather {
     pub(crate) frozen: bool,
     /// The biome under the eye, set by the sky's biome watch.
     biome: Biome,
+    /// In a place with weather of its own (a dimension): its own seed, only gentle showers, never snow, storm or
+    /// weather carried over from home.
+    realm: bool,
     // Eased state.
     rain: f32,
     snow: f32,
@@ -203,6 +206,7 @@ impl Weather {
             forced: None,
             frozen: false,
             biome: Biome::Meadow,
+            realm: false,
             rain: 0.0,
             snow: 0.0,
             overcast: 0.0,
@@ -242,6 +246,26 @@ impl Weather {
         self.local
     }
 
+    /// Enters or leaves a place with its own weather. The eased values snap to the new place's sky at once (the
+    /// swap hides it), so nothing carries over. `TERRANE_REALM_WEATHER=off` keeps a realm's sky clear.
+    pub(crate) fn set_realm(&mut self, on: bool) {
+        if self.realm != on {
+            self.realm = on;
+            self.primed = false;
+            self.forced = None;
+            self.rained = 0.0;
+            self.rainbow = 0.0;
+            self.rainbow_left = 0.0;
+            self.flash = 0.0;
+            self.thunder.clear();
+        }
+    }
+
+    /// Whether the realm's showers are falling hard enough to water crops.
+    pub(crate) fn realm_showers(&self) -> bool {
+        self.realm && self.rain > 0.25
+    }
+
     pub(crate) fn set_biome(&mut self, b: Biome) {
         self.biome = b;
     }
@@ -255,6 +279,9 @@ impl Weather {
 
     /// The model's weather at `t`, with any forced kind put over it.
     fn target(&self, cal: &Calendar, seed: u64, t: WorldTime) -> (weather::Sample, Local) {
+        if self.realm && self.forced.is_none() {
+            return realm_target(&self.climate, cal, seed, t);
+        }
         let mut s = weather::sample(&self.climate, cal, seed, t);
         let mut place = (self.local)(self.biome);
         if let Some((f, _)) = self.forced {
@@ -739,6 +766,40 @@ impl super::App {
             );
         }
     }
+}
+
+/// Whether a realm has weather of its own (`TERRANE_REALM_WEATHER=off`: clear skies there).
+fn realm_weather_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| std::env::var("TERRANE_REALM_WEATHER").as_deref() != Ok("off"))
+}
+
+/// A realm's weather: the same model on a seed of its own, so it never matches home, softened to gentle showers.
+/// No snow, no storm, no lightning, calmer wind; mornings still mist.
+fn realm_target(
+    climate: &Climate,
+    cal: &Calendar,
+    seed: u64,
+    t: WorldTime,
+) -> (weather::Sample, Local) {
+    let mut s = weather::sample(climate, cal, seed ^ 0x6172_6465_6e5f_7778, t);
+    if !realm_weather_on() {
+        s.precip = 0.0;
+        s.overcast = 0.0;
+    }
+    s.cold = 0.0;
+    s.storm = 0.0;
+    s.precip = (s.precip * 0.6).min(0.55);
+    s.overcast = s.overcast.min(0.7);
+    s.wind *= 0.5;
+    (
+        s,
+        Local {
+            wet: 1.0,
+            never_snow: true,
+            always_snow: false,
+        },
+    )
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {

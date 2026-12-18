@@ -167,6 +167,26 @@ pub const fn after_replant(drop: u32, replanted: bool) -> u32 {
     drop.saturating_sub(replanted as u32)
 }
 
+static SHOWERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The app tells the rules whether the Garden's rain is falling (`Weather::realm_showers`).
+pub fn set_showers(on: bool) {
+    SHOWERS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Rain speeds growth on rich soil: a stage takes this share of its usual ticks while it showers.
+pub const SHOWER_TICK_SHARE: f32 = 0.6;
+
+/// `ticks_per_stage` for rich soil, shortened while the Garden's rain falls.
+pub fn ticks_per_stage_now(crop: Crop) -> u64 {
+    let t = ticks_per_stage(crop, true);
+    if SHOWERS.load(std::sync::atomic::Ordering::Relaxed) {
+        ((t as f32 * SHOWER_TICK_SHARE).round() as u64).max(1)
+    } else {
+        t
+    }
+}
+
 /// Ticks one stage of `crop` needs, on rich soil or plain.
 pub fn ticks_per_stage(crop: Crop, rich_soil: bool) -> u64 {
     let r = rules(crop);
@@ -180,6 +200,15 @@ mod tests {
 
     /// Nate, 18 Dec: corn is a full citizen like the other crops: seeds sow it, it is replanted at stage 0, it counts in
     /// the collections and it goes in the Farming Sack.
+    #[test]
+    fn showers_shorten_a_stage() {
+        let dry = ticks_per_stage_now(Crop::Corn);
+        set_showers(true);
+        let wet = ticks_per_stage_now(Crop::Corn);
+        set_showers(false);
+        assert!(wet < dry);
+    }
+
     #[test]
     fn corn_is_wired_like_the_other_crops() {
         use crate::gameplay::{collection, sack};
