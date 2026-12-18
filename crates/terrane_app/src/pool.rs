@@ -1196,7 +1196,10 @@ impl Pool {
         let mut by_page: HashMap<usize, Vec<(u32, u32, ChunkPos)>> = HashMap::new();
         let mut faults = Vec::new();
         for e in self.chunks.values() {
-            by_page.entry(e.page).or_default().push((e.first, e.span, e.pos));
+            by_page
+                .entry(e.page)
+                .or_default()
+                .push((e.first, e.span, e.pos));
             if e.indexed {
                 let at = e.first + e.ranges.solid + e.pad;
                 if at % 4 != 0 && faults.len() < max {
@@ -2312,7 +2315,11 @@ fn log_stretched(pos: ChunkPos, vertices: &[u8]) {
     // Leaf tufts, cards and seam walls reach a little past the box; 4 cells of the level is generous.
     let m = 4.0 * pos.cell() as f32;
     let lo = [ox as f32 - m, oy as f32 - m, oz as f32 - m];
-    let hi = [ox as f32 + size + m, oy as f32 + size + m, oz as f32 + size + m];
+    let hi = [
+        ox as f32 + size + m,
+        oy as f32 + size + m,
+        oz as f32 + size + m,
+    ];
     let mut bad = 0;
     let mut first = None;
     for v in verts {
