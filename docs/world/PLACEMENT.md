@@ -20,6 +20,12 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 15. Generation is deterministic from the seed and independent of load order. (test: `deterministic`)
 16. Structures fit the border and height range. (test: `everything_fits_inside_the_border_and_height_range`)
 17. Hand-built beats generated: for hero pieces (barn, windmill, bridge) prefer a saved structure placed by code over code-drawn shapes. (manual)
+18. One central island, not scattered ones. Spawn on one edge with the whole island ahead. (test: `the_island_is_one_piece`, `arrival_is_on_the_south_edge...`)
+19. Lakes connect to paths (bridge, dock or shore walk). (test: `footbridges_and_docks_exist`)
+20. A central area with a barn and bigger trees. (manual)
+21. Nothing cuts into a mountainside: buildings and paths sit on ground, never half inside rock. (manual)
+22. Irrigation channels sit level with the fields they feed. (test: `hearth_rows_are_ready_and_irrigated`; level check manual)
+23. The island is raised for a deep, complete underside. (test: `inland_is_deeper_than_coast`)
 
 ## Ideas to try
 - Max slope beside a trunk as a test; doors face the path; a bench or lantern every N path blocks; a "footprint overlap" scan across all structures.

@@ -13,6 +13,8 @@ Shape of land, water and biomes. Read before touching landforms, rivers, biomes,
 9. Terrain is endless and deterministic from the seed; landmarks exist once; the seed picks the spawn biome. (test: `deterministic`; manual)
 10. Smooth transitions: farmland to hills to mountains, no hard cuts at biome borders or LOD seams. (manual; check coarse-water seam)
 11. Cost: any terrain change benches generation before and after (seed 7); perf work sits behind toggles. (manual)
+12. Mountains are realistic and shaped all the way round, rounding into the island rim, with snow and a smooth climb from foothills. (manual)
+13. Island edges are visibly not farmland: wild grass, plants and big old oaks. (test: `the_coast_is_wild_and_has_old_oaks`)
 
 ## Ideas to try
 - Rain-shadow moisture once climate can read height; valley-aligned rivers fed from mountain snow; cliff layering with strata colours; scree and talus below cliffs; a slope histogram test per biome.

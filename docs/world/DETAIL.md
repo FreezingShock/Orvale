@@ -15,6 +15,8 @@ How rich a place feels up close. Read before any pass on trees, plants, props, b
 11. Crop stages each have their own hitbox, lower when younger; crops regrow at the smallest stage. (manual)
 12. Every build adds life: scarecrows, lanterns, fences, barrels, signs, hedges near buildings. (manual)
 13. A new detail must not cost load time: bench before and after, toggle if heavy. (manual)
+14. Old oaks have great trunks and drooping custom canopies; trees everywhere, never a bare stretch. (manual)
+15. More buildings, scarecrows and terrain variation; fields vary in size and look. (manual)
 
 ## Ideas to try
 - Wear and weathering on paths and walls; moss on north faces; puddle and petal drift near water and cherry groves; a detail-density map per zone to find bare spots; per-building prop lists (barn: hay, cart, tools).
