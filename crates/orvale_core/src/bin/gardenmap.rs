@@ -19,8 +19,7 @@ fn main() {
                 Zone::OrchardTerrace => [70, 160, 90],
                 Zone::Wildmeadow => [110, 100, 50],
                 Zone::RareBeds => [150, 90, 170],
-                Zone::Satellite(_) => [80, 170, 120],
-                Zone::Bridge => [168, 120, 63],
+                Zone::Rock => [120, 120, 130],
                 Zone::Void => [0, 0, 0],
             };
             match c.above {
@@ -31,6 +30,8 @@ fn main() {
             if matches!(c.surface, Cell::Hook(h) if h.want == "irrigation_channel") {
                 rgb = [60, 140, 190];
             }
+            let k = 0.6 + (c.top - 60) as f32 / 90.0;
+            rgb = rgb.map(|v| ((v as f32) * k).min(255.0) as u8);
             px[(z + BORDER_HALF) as usize * n + (x + BORDER_HALF) as usize] = rgb;
         }
     }
