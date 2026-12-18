@@ -46,11 +46,21 @@ fn draw(ctx: &Context, tip: &LabelTip, pointer: Pos2) {
         .lines
         .iter()
         .map(|l| match crate::hud_tip_bar::marked_cta(l) {
-            Some(cta) => tagged_galley(&p, &format!("&e&l{}", crate::hud_tip_bar::cta_text(cta)), LINE_SIZE, MAX_TEXT_W, theme::FAINT),
+            Some(cta) => tagged_galley(
+                &p,
+                &format!("&e&l{}", crate::hud_tip_bar::cta_text(cta)),
+                LINE_SIZE,
+                MAX_TEXT_W,
+                theme::FAINT,
+            ),
             None => tagged_galley(&p, l, LINE_SIZE, MAX_TEXT_W, theme::FAINT),
         })
         .collect();
-    let ctas: Vec<bool> = tip.lines.iter().map(|l| crate::hud_tip_bar::marked_cta(l).is_some()).collect();
+    let ctas: Vec<bool> = tip
+        .lines
+        .iter()
+        .map(|l| crate::hud_tip_bar::marked_cta(l).is_some())
+        .collect();
     let text_w = lines.iter().map(|g| g.size().x).fold(0.0, f32::max);
     let head_w = title.size().x + if key_w > 0.0 { key_w + 16.0 } else { 0.0 };
     let min_w = if tip.bar.is_some() {

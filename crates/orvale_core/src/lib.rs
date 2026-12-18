@@ -115,6 +115,7 @@ pub mod talisman_forge;
 pub use orvale_shell::taskbar;
 pub use orvale_shell::theme;
 pub mod fence_gates;
+pub mod garden_layout;
 pub mod hinge;
 pub mod thinway;
 pub mod tier_card;
