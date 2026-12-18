@@ -488,17 +488,6 @@ impl App {
         }
     }
 
-    /// Whether the selected hotbar stack is a hoe (any tier): a hoe adds a drop to a ripe crop (`garden_rules::tool_bonus`).
-    pub(super) fn held_hoe(&self) -> bool {
-        use orvale_core::gameplay::item::Layer;
-        match self.profile.hotbar.selected_stack(&self.profile.inventory) {
-            Some(orvale_core::gameplay::inventory::Stack::Gear(g)) => g
-                .def()
-                .is_some_and(|d| d.layer == Layer::Break(terrane_core::registry::Tool::Hoe)),
-            _ => false,
-        }
-    }
-
     /// Farming skill XP from a harvest (with Wisdom), and the level-up effects when it crosses a level.
     pub(super) fn farming_xp(&mut self, xp: u64) {
         if xp == 0 {
@@ -5341,5 +5330,17 @@ impl App {
         self.chat
             .log
             .push(terrane_core::chat::Kind::System, &detail, now);
+    }
+}
+
+/// Whether the selected hotbar stack is a hoe (any tier): a hoe adds a drop to a ripe crop (`garden_rules::tool_bonus`).
+/// A free function over the profile so the break handler can call it while the GPU is borrowed.
+pub(super) fn hoe_in_hand(profile: &orvale_core::gameplay::profile::Profile) -> bool {
+    use orvale_core::gameplay::item::Layer;
+    match profile.hotbar.selected_stack(&profile.inventory) {
+        Some(orvale_core::gameplay::inventory::Stack::Gear(g)) => g
+            .def()
+            .is_some_and(|d| d.layer == Layer::Break(terrane_core::registry::Tool::Hoe)),
+        _ => false,
     }
 }

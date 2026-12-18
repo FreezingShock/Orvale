@@ -264,6 +264,9 @@ impl App {
                 _ => self.world_saved_again(),
             }
         }
+        // Farming XP from crop breaks last frame (queued by the break handler, which holds the GPU borrow).
+        let farming = std::mem::take(&mut self.hud.pending_farming_xp);
+        self.farming_xp(farming);
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
         {
@@ -651,14 +654,13 @@ impl App {
                     // A ripe crop pays Farming XP, and a hoe adds one more set of drops (`garden_rules`).
                     let count = match orvale_core::farming::crop_of(block) {
                         Some((crop, stage)) => {
-                            self.farming_xp(u64::from(orvale_core::garden_rules::xp_for(
-                                crop, stage,
-                            )));
+                            self.hud.pending_farming_xp +=
+                                u64::from(orvale_core::garden_rules::xp_for(crop, stage));
                             count
                                 + u32::from(orvale_core::garden_rules::tool_bonus(
                                     crop,
                                     stage,
-                                    self.held_hoe(),
+                                    super::character::hoe_in_hand(&self.profile),
                                 ))
                         }
                         None => count,
