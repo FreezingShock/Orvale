@@ -669,6 +669,20 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
     },
     SkillItem {
         skill: "combat",
+        key: "orvale:raw_mutton",
+        name: "Raw Mutton",
+        source: "Cut from a sheep.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
+    SkillItem {
+        skill: "combat",
+        key: "orvale:cooked_mutton",
+        name: "Cooked Mutton",
+        source: "Raw mutton, cooked in a furnace.",
+        ladder: &[&[], &[], &[], &[], &[]],
+    },
+    SkillItem {
+        skill: "combat",
         key: "orvale:raw_pork",
         name: "Raw Pork",
         source: "Cut from a pig.",

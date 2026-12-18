@@ -81,6 +81,11 @@ pub const SMELTS: &[Smelt] = &[
         ticks: 100,
     },
     Smelt {
+        input: "orvale:raw_mutton",
+        output: "orvale:cooked_mutton",
+        ticks: 120,
+    },
+    Smelt {
         input: "orvale:raw_pork",
         output: "orvale:cooked_pork",
         ticks: 120,

@@ -254,6 +254,7 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         _ if sprite.starts_with("model_chain") => return crate::chains::voxels(sprite),
         _ if sprite.starts_with("wax_") => return crate::candles::voxels(sprite),
         _ if sprite.starts_with("cake_") => return crate::cake::voxels(sprite),
+        _ if sprite.starts_with("plate_") => return crate::plates::voxels(sprite),
         _ if sprite.starts_with("model_ladder") => return crate::ladder::voxels(sprite),
         _ if sprite.starts_with("model_chest") => {
             let (_, i) = CHEST
@@ -382,6 +383,7 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
         )
         .chain(crate::candles::sprites())
         .chain(crate::cake::sprites())
+        .chain(crate::plates::sprites())
         .chain(
             crate::cooking::BOARD_SPRITES
                 .iter()
@@ -440,6 +442,7 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                     })
                     .or_else(|| crate::candles::sprite(def.name))
                     .or_else(|| crate::cake::sprite(def.name))
+                    .or_else(|| crate::plates::sprite(def.name))
                     .or_else(|| crate::cooking::board_sprite(def.name))
                     .or_else(|| crate::villagers::stations::sprite(def.name));
             }
@@ -541,6 +544,9 @@ pub fn register() {
     // The carrot cake: four floor models, the whole one the base (`cake::groups`).
     let cakes = crate::cake::groups();
     groups.extend(cakes.iter().map(|g| g.as_slice()));
+    // The pressure plates: an up and a pressed state each, the pressed one breaking into the item (`plates::groups`).
+    let plates = crate::plates::groups();
+    groups.extend(plates.iter().map(|g| g.as_slice()));
     model::register(&groups);
     terrane_core::flames::register(crate::candles::flames());
     // Every block table entry with a `light` level is a light source at that level (lanterns, the burning furnace in
@@ -766,6 +772,7 @@ pub fn is_variant(id: BlockId) -> bool {
             || (crate::chains::is_chain(id) && d.name != "chain")
             || crate::cooking::is_variant(id)
             || crate::cake::base_name(d.name).is_some_and(|b| b != d.name)
+            || crate::plates::base_name(d.name).is_some()
             || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)
     })
 }

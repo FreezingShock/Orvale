@@ -2496,9 +2496,49 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
             }
         }
     }
-    if let Some(a) = slots::bag_of(slot, profile) {
-        if shift_equip(ctx, hud, profile, a) {
-            return true;
+    // With the anvil or enchanting table showing, shift-click on a piece of gear in the bag picks it for the
+    // table (as a click in "Your gear" does) instead of wearing it. A hotbar piece still moves to the bag.
+    if let (Some(st), Slot::Bag(_)) = (hud.station, slot) {
+        use orvale_core::gameplay::station::{self as stn, Station};
+        if hud.pack_open
+            && hud.face == Face::Station
+            && hud.station_shown
+            && matches!(st, Station::Anvil | Station::EnchantingTable)
+        {
+            if let Some(a) = slots::bag_of(slot, profile) {
+                if stn::gear_in(&profile.inventory, a).is_some() {
+                    let merges = st == Station::Anvil
+                        && hud.station_slot.is_some_and(|t| {
+                            t != a && stn::merge_quote(&profile.inventory, t, a).is_some()
+                        });
+                    if hud.station_other == Some(a) {
+                        hud.station_other = None;
+                    } else if merges {
+                        hud.station_other = Some(a);
+                    } else {
+                        hud.station_slot = if hud.station_slot == Some(a) {
+                            None
+                        } else {
+                            Some(a)
+                        };
+                        hud.station_other = None;
+                        hud.station_row = 0;
+                        hud.station_level = 1;
+                    }
+                    hud.station_note = None;
+                    hud.cues.push(orvale_core::sound::Event::SlotClick);
+                    return true;
+                }
+            }
+        }
+    }
+    // With a chest, furnace or trade menu open, gear is not worn by a shift-click (it would vanish from the bag unseen).
+    let trading = hud.pack_open && hud.station_shown && hud.trade.is_some();
+    if hud.open_container().is_none() && !trading {
+        if let Some(a) = slots::bag_of(slot, profile) {
+            if shift_equip(ctx, hud, profile, a) {
+                return true;
+            }
         }
     }
     // Creative shift-click clears the slot instead (`shift_clear`).
@@ -2940,6 +2980,7 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             "orvale:raw_rabbit",
             "orvale:raw_chicken",
             "orvale:raw_pork",
+            "orvale:raw_mutton",
             "orvale:egg",
             "orvale:wheat",
             "orvale:wheat_seeds",
@@ -3490,6 +3531,28 @@ mod tests {
         let d = hud.drag.as_ref().expect("a flight");
         assert_eq!(d.origin, pack_cell.center().to_vec2());
         assert_eq!(d.phase, Phase::Land(Slot::PouchItem(0)));
+    }
+
+    #[test]
+    fn shift_click_at_the_enchanting_table_picks_bag_gear_and_never_wears_it() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        profile
+            .inventory
+            .set_slot(2, Some(Stack::Gear(Gear::new("orvale:lucky_die"))));
+        hud.pack_open = true;
+        hud.face = Face::Station;
+        hud.station_shown = true;
+        hud.station = Some(orvale_core::gameplay::station::Station::EnchantingTable);
+        hud.shift_held = true;
+        let before = profile.inventory.get(2).cloned();
+        assert!(shift_click(&ctx, &mut hud, &mut profile, Slot::Bag(2)));
+        assert_eq!(profile.inventory.get(2).cloned(), before);
+        assert_eq!(hud.station_slot, Some(2));
+        // Again deselects, still in the bag.
+        assert!(shift_click(&ctx, &mut hud, &mut profile, Slot::Bag(2)));
+        assert_eq!(hud.station_slot, None);
+        assert_eq!(profile.inventory.get(2).cloned(), before);
     }
 
     #[test]

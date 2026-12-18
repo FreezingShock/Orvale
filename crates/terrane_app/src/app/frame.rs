@@ -226,6 +226,7 @@ impl App {
         }
         self.creatures_frame(dt);
         self.villagers_frame(dt);
+        self.plates_frame(dt);
         self.sky_step(dt);
         self.wind
             .step(dt, self.capture.is_none() && !self.game.menu_open());
@@ -4278,6 +4279,47 @@ impl SlowLap {
 const SITE_RANGE: f32 = 56.0;
 
 impl App {
+    /// Tells the world, about ten times a second, who stands where, for the pressure plates (`Cmd::Steppers`): the
+    /// player on the ground, every villager and every creature that is not dying, each with the cell its feet are in.
+    pub(super) fn plates_frame(&mut self, dt: f32) {
+        use orvale_core::plates::Who;
+        thread_local! {
+            static WAIT: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+        }
+        let left = WAIT.with(|w| w.get()) - dt;
+        if left > 0.0 {
+            WAIT.with(|w| w.set(left));
+            return;
+        }
+        WAIT.with(|w| w.set(0.1));
+        let cell = |f: [f32; 3]| {
+            [
+                f[0].floor() as i32,
+                (f[1] + 0.05).floor() as i32,
+                f[2].floor() as i32,
+            ]
+        };
+        let mut who = Vec::new();
+        if !self.vitals.dead && self.player.body.on_ground && !self.player.flying() {
+            who.push((cell(self.player.body.feet), Who::Player));
+        }
+        who.extend(
+            self.villagers
+                .list
+                .iter()
+                .map(|v| (cell(v.body.feet), Who::Villager)),
+        );
+        who.extend(self.creatures.iter().map(|c| {
+            let kind = if c.kind.hostile() {
+                Who::Hostile
+            } else {
+                Who::Gentle
+            };
+            (cell(c.body.feet), kind)
+        }));
+        let _ = self.to_world.send(crate::worker::Cmd::Steppers(who));
+    }
+
     /// One frame of the villagers. Runs after the creatures, so the hostiles they fear are where they are now.
     pub(super) fn villagers_frame(&mut self, dt: f32) {
         if !creatures_enabled() || std::env::var("TERRANE_VILLAGERS").as_deref() == Ok("0") {

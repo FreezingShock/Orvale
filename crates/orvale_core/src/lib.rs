@@ -51,6 +51,7 @@ pub mod cooking;
 pub mod furnace_face;
 pub mod iron_bars;
 pub mod ladder;
+pub mod plates;
 pub mod villagers;
 pub use orvale_shell::crash_report;
 pub mod creatures;

@@ -109,12 +109,14 @@ const DEER: &[Rule] = &[
 pub const FEATHER: &str = "orvale:feather";
 pub const EGG: &str = "orvale:egg";
 pub const RAW_CHICKEN: &str = "orvale:raw_chicken";
+pub const RAW_MUTTON: &str = "orvale:raw_mutton";
 pub const RAW_PORK: &str = "orvale:raw_pork";
 const CHICKEN: &[Rule] = &[
     Rule::always(RAW_CHICKEN, 1, 1),
     Rule::always(FEATHER, 1, 2),
     Rule::sometimes(EGG, 0.4),
 ];
+const SHEEP: &[Rule] = &[Rule::always(RAW_MUTTON, 1, 2)];
 const PIG: &[Rule] = &[Rule::always(RAW_PORK, 1, 3), Rule::sometimes(HIDE, 0.3)];
 const FOX: &[Rule] = &[Rule::sometimes(HIDE, 0.6), Rule::sometimes(FOX_TAIL, 0.5)];
 const HARE: &[Rule] = &[Rule::sometimes(HIDE, 0.5), Rule::always(RAW_RABBIT, 1, 2)];
@@ -157,7 +159,7 @@ const SKELETON: &[Rule] = &[
 /// A kind's drop rules.
 pub fn table(kind: Kind) -> &'static [Rule] {
     match kind {
-        Kind::Sheep => &[],
+        Kind::Sheep => SHEEP,
         Kind::Deer => DEER,
         Kind::Hare => HARE,
         Kind::Fox => FOX,
@@ -393,14 +395,15 @@ mod tests {
             assert!(h.count(HIDE) <= 1);
             assert!((1..=2).contains(&h.count(RAW_RABBIT)));
         }
-        assert!(roll(
+        // Sheep give 1-2 raw mutton (wool is rolled in creature code).
+        let m = roll(
             &Kill {
                 kind: Kind::Sheep,
-                level: 100
+                level: 100,
             },
-            stream(5)
-        )
-        .is_empty());
+            stream(5),
+        );
+        assert!((1..=2).contains(&m.count(RAW_MUTTON)));
         let mut r = stream(9);
         for _ in 0..200 {
             let z = roll(

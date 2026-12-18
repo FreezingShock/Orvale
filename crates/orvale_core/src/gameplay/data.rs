@@ -520,6 +520,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:raw_mutton",
+        name: "Raw Mutton",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_mutton",
+        name: "Cooked Mutton",
+        family: Family::Wool,
+    },
+    MaterialDef {
         key: "orvale:raw_pork",
         name: "Raw Pork",
         family: Family::Wool,
@@ -4851,7 +4861,7 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         4,
         &[("brick", 4), ("orvale:coal", 1)],
     ),
-    makes("tile", "Tile", 2, &[("brick", 2)]),
+    makes("tile", "Tiles", 2, &[("brick", 2)]),
     makes("whitewash", "Whitewash", 4, &[("clay", 2), ("sand", 2)]),
     makes(
         "packed_earth",
