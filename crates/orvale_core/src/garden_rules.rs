@@ -83,15 +83,6 @@ pub enum Soil {
     Rich,
 }
 
-/// Which tool a ripe crop breaks well with. Every crop can be broken by hand; the tool only adds to the drop.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToolRule {
-    /// No tool bonus.
-    Hand,
-    /// A hoe adds one extra drop on a ripe crop.
-    Hoe,
-}
-
 /// One crop's Garden properties. The numbers are starting guesses (Nathan tunes them); the rules are the point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CropRules {
@@ -103,7 +94,6 @@ pub struct CropRules {
     pub soil: Soil,
     /// Farming XP for breaking one ripe crop. An unripe break gives none.
     pub xp: u32,
-    pub tool: ToolRule,
     /// Whether Farming Fortune repeats the drop set (`loot::fortune_drops`).
     pub fortune: bool,
     /// A broken crop is replanted at stage 0 for free (Grower rule); false would leave the cell empty.
@@ -119,7 +109,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         rich_growth: 1.5,
         soil: Soil::Any,
         xp: 2,
-        tool: ToolRule::Hoe,
         fortune: true,
         replant: true,
     },
@@ -129,7 +118,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         rich_growth: 1.5,
         soil: Soil::Any,
         xp: 2,
-        tool: ToolRule::Hoe,
         fortune: true,
         replant: true,
     },
@@ -139,7 +127,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         rich_growth: 1.75,
         soil: Soil::Any,
         xp: 3,
-        tool: ToolRule::Hoe,
         fortune: true,
         replant: true,
     },
@@ -149,7 +136,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         rich_growth: 1.75,
         soil: Soil::Any,
         xp: 3,
-        tool: ToolRule::Hoe,
         fortune: true,
         replant: true,
     },
@@ -159,7 +145,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         rich_growth: 1.5,
         soil: Soil::Any,
         xp: 2,
-        tool: ToolRule::Hoe,
         fortune: true,
         replant: true,
     },
@@ -208,11 +193,6 @@ pub fn ticks_per_stage(crop: Crop, rich_soil: bool) -> u64 {
     let r = rules(crop);
     let speed = if rich_soil { r.rich_growth } else { r.growth };
     (crate::crops::TICKS_PER_STAGE as f32 / speed.max(0.01)).round() as u64
-}
-
-/// The extra drops a tool adds to a ripe crop: one for a hoe where the rule says so, else none.
-pub fn tool_bonus(crop: Crop, stage: u8, holding_hoe: bool) -> u8 {
-    u8::from(stage >= RIPE && holding_hoe && rules(crop).tool == ToolRule::Hoe)
 }
 
 #[cfg(test)]
@@ -270,13 +250,10 @@ mod tests {
     }
 
     #[test]
-    fn only_ripe_crops_pay_xp_and_tool_bonus() {
+    fn only_ripe_crops_pay_xp() {
         for c in Crop::ALL {
             assert_eq!(xp_for(c, RIPE - 1), 0);
             assert!(xp_for(c, RIPE) > 0);
-            assert_eq!(tool_bonus(c, RIPE - 1, true), 0);
-            assert_eq!(tool_bonus(c, RIPE, false), 0);
-            assert_eq!(tool_bonus(c, RIPE, true), 1);
         }
     }
 

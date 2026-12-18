@@ -233,7 +233,7 @@ pub const REGISTRY: &[Info] = &[
         name: "Farming Fortune",
         group: Group::Farming,
         text: "Chance of extra crop drops.",
-        keep: "Wiki Farming Fortune. Already on the Farming page as Crop Yield.",
+        keep: "Wiki Farming Fortune. Already on the Farming page, where Farming levels add to it.",
     },
     Info {
         stat: Stat::FishingSpeed,
