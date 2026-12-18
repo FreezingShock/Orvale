@@ -39,6 +39,10 @@ fn elevation(cx: i32, cz: i32, out: &str) {
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
+    if a.get(1).map(String::as_str) == Some("--trees") {
+        println!("{:?}", orvale_core::garden_layout::tree_positions());
+        return;
+    }
     if a.get(1).map(String::as_str) == Some("--elev") {
         return elevation(a[2].parse().unwrap(), a[3].parse().unwrap(), &a[4]);
     }
@@ -62,6 +66,8 @@ fn main() {
                 Zone::Pond => [90, 150, 210],
                 Zone::Canal => [90, 150, 70],
                 Zone::Building => [190, 90, 60],
+                Zone::Wilds => [60, 130, 60],
+                Zone::Foothill => [120, 140, 90],
                 Zone::Void => [0, 0, 0],
             };
             match c.above {

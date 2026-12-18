@@ -128,6 +128,10 @@ pub enum Zone {
     Rock,
     /// A pond with a sand bank.
     Pond,
+    /// The wild coast: grass and vegetation with old oaks, never farmland.
+    Wilds,
+    /// The grassy, rocky slope between the fields and the mountain cliffs.
+    Foothill,
     /// The flattened ground of a building (windmill or barn).
     Building,
     /// The ground under the raised aqueduct (the aqueduct itself is `canal_cell`).
@@ -224,9 +228,11 @@ fn raw_h(x: i32, z: i32) -> f64 {
         + 0.25 * vnoise(fx / 17.0, fz / 17.0, 11)
         + 0.15 * vnoise(fx / 8.0, fz / 8.0, 12);
     let hills = 6.0 * (n - 0.5) * sstep(0.08, 0.35, d);
+    let (score, thr) = rock_score(x, z);
+    let foot = 6.0 * sstep(thr - 0.22, thr, score) * sstep(1.02, 0.94, thr);
     let w = sstep(18.0, 48.0, dist(x - ENTRY[0], z - ENTRY[1]));
     let entry_raw = (ENTRY_Y - GROUND_Y) as f64;
-    entry_raw + (bowl + hills - entry_raw) * w
+    entry_raw + (bowl + hills + foot - entry_raw) * w
 }
 
 /// The y of the top ground layer: the height field cut into terraces. Each terrace is flat and the risers between
@@ -568,22 +574,30 @@ fn avenue_x(z: i32) -> f64 {
     36.0 * (vnoise(z as f64 / 70.0, 0.5, 22) - 0.5) * sstep(10.0, 60.0, run)
 }
 
-/// The top of a rock outcrop at a cell, if the cell is rock: the north rim, rising from the terraces to cliffs, with a
-/// few tall spires.
-fn rock_top(x: i32, z: i32) -> Option<i32> {
+/// How far into the mountains a point is: (score, threshold). Rock starts where score >= threshold; the foothills
+/// are the 0.2 below it. The threshold is high (no mountain) on the south side.
+fn rock_score(x: i32, z: i32) -> (f64, f64) {
     let d = dist(x, z) / R_ISLAND;
     let b = north(z);
     let score = d + 0.10 * (vnoise(x as f64 / 30.0, z as f64 / 30.0, 7) - 0.5);
     let thr = 0.80 + 0.45 * (1.0 - b) * (1.0 - b);
+    // No mountains where the threshold is high: the south and the flanks stay open coast.
+    (score, if thr > 1.02 { 9.0 } else { thr })
+}
+
+/// The top of a rock outcrop at a cell, if the cell is rock: cliffs in ledges 3 blocks high rising from the foothills,
+/// with a few tall spires.
+fn rock_top(x: i32, z: i32) -> Option<i32> {
+    let (score, thr) = rock_score(x, z);
     if score < thr {
         return None;
     }
-    let rim = GROUND_Y + (3.0 + 11.0 * b) as i32;
     let t = sstep(thr, thr + 0.17, score);
     let cliff = t * 34.0 * (0.35 + 0.65 * vnoise(x as f64 / 14.0, z as f64 / 14.0, 8));
     let n = vnoise(x as f64 / 40.0, z as f64 / 40.0, 9);
     let spire = 20.0 * sstep(0.72, 0.85, n) * t;
-    Some((rim + 2 + (cliff + spire) as i32).min(TOP_Y - 1))
+    let ledges = ((cliff + spire) / 3.0).floor() * 3.0;
+    Some((ground_natural(x, z) + 2 + ledges as i32).min(TOP_Y - 1))
 }
 
 fn bottom_for(top: i32, inside_by: f64) -> i32 {
@@ -598,19 +612,29 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     }
     let inside = R_ISLAND - er;
     if let Some(top) = rock_top(x, z) {
-        let h = hash(x, z, 10) % 10;
-        let surface = Cell::Block(if h < 6 {
-            "stone"
-        } else if h < 9 {
-            "dark_stone"
+        let h = hash(x, z, 10) % 100;
+        let (surface, above) = if h < 22 {
+            let above = match h % 5 {
+                0 => Cell::Hook(&WILD_WEEDS),
+                1 => Cell::Block("bush"),
+                _ => Cell::Air,
+            };
+            (Cell::Hook(&GARDEN_TURF), above)
         } else {
-            "cobble"
-        });
+            let n = if h < 70 {
+                "stone"
+            } else if h < 92 {
+                "dark_stone"
+            } else {
+                "cobble"
+            };
+            (Cell::Block(n), Cell::Air)
+        };
         return Some(Column {
             zone: Zone::Rock,
             top,
             surface,
-            above: Cell::Air,
+            above,
             bottom: bottom_for(top, inside),
             water: None,
         });
@@ -644,7 +668,40 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         };
         return Some(mk(Zone::Plaza, Cell::Hook(&TERRACE_STONE), above));
     }
-    if z < ENTRY[1] && z > -140 && (x as f64 - avenue_x(z)).abs() <= 1.6 {
+    let wild_w = 24.0 + 14.0 * vnoise(x as f64 / 40.0, z as f64 / 40.0, 41);
+    let hh = hash(x, z, 2) % 100;
+    let (score, thr) = rock_score(x, z);
+    let on_avenue = z < ENTRY[1] && z > -140 && (x as f64 - avenue_x(z)).abs() <= 1.6;
+    if !on_avenue && score >= thr - 0.2 && thr < 1.15 {
+        // Foothills: grass thinning to scree, with boulders and shrubs, before the cliffs begin.
+        let k = sstep(thr - 0.2, thr, score);
+        let stony = (hh as f64) < 12.0 + 55.0 * k;
+        let surface = if stony {
+            Cell::Block(if hh % 3 == 0 { "cobble" } else { "stone" })
+        } else {
+            Cell::Hook(&GARDEN_TURF)
+        };
+        let above = match hh % 20 {
+            0 => Cell::Hook(&WILD_BOULDER),
+            1 | 2 => Cell::Block("bush"),
+            3..=6 => Cell::Hook(&WILD_WEEDS),
+            _ => Cell::Air,
+        };
+        return Some(mk(Zone::Foothill, surface, above));
+    }
+    if !on_avenue && inside < wild_w {
+        let above = match hh {
+            0..=24 => Cell::Hook(&WILD_WEEDS),
+            25..=30 => Cell::Block("bush"),
+            31..=35 => Cell::Block("sunflower"),
+            36..=37 => Cell::Hook(&WILD_BOULDER),
+            38 => Cell::Hook(&WILD_BRAMBLE),
+            39..=65 => Cell::Block("tall_grass"),
+            _ => Cell::Air,
+        };
+        return Some(mk(Zone::Wilds, Cell::Hook(&GARDEN_TURF), above));
+    }
+    if on_avenue {
         return Some(mk(Zone::Avenue, Cell::Block("stone_brick"), Cell::Air));
     }
     let f = field_at(x, z);
@@ -786,6 +843,120 @@ fn canal_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
     }
 }
 
+/// Old-growth oaks grow along the coast, in the wild band. Anchors are on a jittered 16-block grid, found once.
+const TREE_GRID: i32 = 16;
+
+#[derive(Clone, Copy)]
+struct Tree {
+    x: i32,
+    z: i32,
+    y0: i32,
+    h: i32,
+    seed: u64,
+}
+
+fn trees() -> &'static std::collections::HashMap<(i32, i32), Tree> {
+    static T: std::sync::OnceLock<std::collections::HashMap<(i32, i32), Tree>> =
+        std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let mut m = std::collections::HashMap::new();
+        let n = BORDER_HALF / TREE_GRID + 1;
+        for gi in -n..=n {
+            for gj in -n..=n {
+                let h = hash(gi, gj, 50);
+                if h % 100 >= 85 {
+                    continue;
+                }
+                let x = gi * TREE_GRID + ((h >> 8) % TREE_GRID as u64) as i32;
+                let z = gj * TREE_GRID + ((h >> 20) % TREE_GRID as u64) as i32;
+                let inside = R_ISLAND - edge_r(x, z);
+                if !(7.0..=26.0).contains(&inside) {
+                    continue;
+                }
+                if let Some(c) = column(x, z) {
+                    if c.zone == Zone::Wilds {
+                        m.insert(
+                            (gi, gj),
+                            Tree {
+                                x,
+                                z,
+                                y0: c.top,
+                                h: 15 + ((h >> 32) % 8) as i32,
+                                seed: h,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        m
+    })
+}
+
+/// A tree's block at an offset from its trunk base (`dy` >= 1): flared roots, a 3x3 trunk, four limbs that bend
+/// outward, and a wide crown of leaves with gaps in it.
+fn oak_cell(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    let trunk = Cell::Block("trunk");
+    if dy <= 3 && dx.abs() <= 2 && dz.abs() <= 2 && dx.abs() + dz.abs() <= 3 {
+        return Some(trunk); // flared roots
+    }
+    if dy <= t.h && dx.abs() <= 1 && dz.abs() <= 1 {
+        return Some(trunk);
+    }
+    // Limbs.
+    let mut ends = [(0, 0, 0); 4];
+    for (k, (ux, uz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().enumerate() {
+        let start = t.h - 6 + (k as i32 * 2 + (t.seed >> (k * 5)) as i32 % 3) % 5;
+        let len = 6 + ((t.seed >> (10 + k * 3)) % 3) as i32;
+        for i in 2..=len {
+            let (lx, ly, lz) = (ux * i, start + i / 2, uz * i);
+            if (dx, dy, dz) == (lx, ly, lz) {
+                return Some(trunk);
+            }
+        }
+        ends[k] = (ux * len, start + len / 2 + 1, uz * len);
+    }
+    // Crown: one big blob over the top, a smaller one at the end of each limb.
+    let blob = |cx: i32, cy: i32, cz: i32, r: f64| {
+        let (a, b, c) = ((dx - cx) as f64, (dy - cy) as f64 * 1.5, (dz - cz) as f64);
+        a * a + b * b + c * c <= r * r
+    };
+    let in_crown =
+        blob(0, t.h + 2, 0, 7.5) || ends.iter().any(|&(ex, ey, ez)| blob(ex, ey + 1, ez, 5.0));
+    if in_crown {
+        let h = hash(dx + t.x, dy * 131 + dz + t.z, 51) % 100;
+        if h < 14 {
+            return None; // gap
+        }
+        return Some(Cell::Block(if h > 88 { "light_leaf" } else { "leaf" }));
+    }
+    None
+}
+
+/// The (x, z) of every old oak's trunk, sorted.
+pub fn tree_positions() -> Vec<[i32; 2]> {
+    let mut v: Vec<[i32; 2]> = trees().values().map(|t| [t.x, t.z]).collect();
+    v.sort();
+    v
+}
+
+fn tree_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
+    let (gi, gj) = (x.div_euclid(TREE_GRID), z.div_euclid(TREE_GRID));
+    for di in -1..=1 {
+        for dj in -1..=1 {
+            if let Some(t) = trees().get(&(gi + di, gj + dj)) {
+                let (dx, dy, dz) = (x - t.x, y - t.y0, z - t.z);
+                if dy >= 1 && dy <= t.h + 12 && dx.abs() <= 13 && dz.abs() <= 13 {
+                    if let Some(c) = oak_cell(t, dx, dy, dz) {
+                        return Some(c);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// The entry pad's landmark, built above the floor (`dy` = blocks above the pad): a notice board on two posts east of
 /// the spawn. The portal is a conjured effect at `RETURN_PORTAL`, not a block.
 fn landmark(x: i32, dy: i32, z: i32) -> Option<Cell> {
@@ -799,25 +970,35 @@ fn landmark(x: i32, dy: i32, z: i32) -> Option<Cell> {
     None
 }
 
-/// What is at (`x`, `y`, `z`).
+/// What is at (`x`, `y`, `z`). To read many cells of one column, call `column` once and use `cell_in`.
 pub fn cell(x: i32, y: i32, z: i32) -> Cell {
-    if let Some(k) = canal_cell(x, y, z) {
+    match column(x, z) {
+        Some(c) => cell_in(&c, x, y, z),
+        None => overlay(x, y, z).unwrap_or(Cell::Air),
+    }
+}
+
+/// Buildings, the aqueduct and trees: the things that stand above or cut through the columns.
+fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
+    canal_cell(x, y, z)
+        .or_else(|| building_cell(x, y, z))
+        .or_else(|| tree_cell(x, y, z))
+}
+
+/// The cell at (`x`, `y`, `z`) given that column's data `c` (from `column(x, z)`), which is much cheaper than `cell` for
+/// every y of one column.
+pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
+    if let Some(k) = overlay(x, y, z) {
         return k;
-    }
-    if let Some(b) = building_cell(x, y, z) {
-        return b;
-    }
-    let Some(c) = column(x, z) else {
-        return Cell::Air;
-    };
-    if let Some(w) = c.water {
-        if y > c.top && y <= w {
-            return Cell::Block("water");
-        }
     }
     if c.zone == Zone::Plaza && y > c.top {
         if let Some(l) = landmark(x, y - c.top, z) {
             return l;
+        }
+    }
+    if let Some(w) = c.water {
+        if y > c.top && y <= w {
+            return Cell::Block("water");
         }
     }
     if y > c.top + 1 || y < c.bottom {
@@ -1128,6 +1309,56 @@ mod tests {
             };
             assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
             assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);
+        }
+    }
+
+    #[test]
+    fn the_coast_is_wild_and_has_old_oaks() {
+        let field = [
+            Zone::HearthRows,
+            Zone::OrchardTerrace,
+            Zone::Wildmeadow,
+            Zone::RareBeds,
+        ];
+        for (x, z, c) in all_columns() {
+            if R_ISLAND - edge_r(x, z) < 22.0 {
+                assert!(!field.contains(&c.zone), "{x},{z} {:?}", c.zone);
+            }
+        }
+        let t = trees();
+        assert!(t.len() >= 20, "{} trees", t.len());
+        let mut trunk = 0;
+        let mut leaf = 0;
+        for tr in t.values() {
+            assert_eq!(zone_at(tr.x, tr.z), Zone::Wilds);
+            for dy in 1..=tr.h + 12 {
+                match cell(tr.x, tr.y0 + dy, tr.z) {
+                    Cell::Block("trunk") => trunk += 1,
+                    Cell::Block("leaf") | Cell::Block("light_leaf") => leaf += 1,
+                    _ => {}
+                }
+            }
+            // The trunk starts on solid ground and is 3 wide.
+            assert_eq!(cell(tr.x + 1, tr.y0 + 5, tr.z + 1), Cell::Block("trunk"));
+        }
+        assert!(trunk > 400 && leaf > 20, "{trunk} {leaf}");
+    }
+
+    #[test]
+    fn mountains_rise_through_foothills() {
+        let zones: Vec<Zone> = all_columns().into_iter().map(|c| c.2.zone).collect();
+        assert!(zones.contains(&Zone::Foothill) && zones.contains(&Zone::Wilds));
+        // Walking north along x = 40 from the fields: foothill before rock, rock never directly after farmland.
+        let mut last = zone_at(40, 0);
+        for z in (-205..0).rev() {
+            let zn = zone_at(40, z);
+            if zn == Zone::Rock {
+                assert!(
+                    matches!(last, Zone::Foothill | Zone::Rock | Zone::Void),
+                    "{z}: {last:?}"
+                );
+            }
+            last = zn;
         }
     }
 

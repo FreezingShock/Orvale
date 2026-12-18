@@ -26,3 +26,9 @@
 ## Update: buildings
 - Five hand-placed buildings (`BUILDINGS`): three windmills (tapered stone and plank tower, thatched cap, four sails of fence arms and birch cloth) and two barns (planks, trunk corners, gabled thatch roof, wide south door, hay). Each site is levelled and blended into the land (`ground_h`), zone `Building`. `gardenmap --elev cx cz out.ppm` draws a south view; looked at it for one windmill and one barn.
 - Not verified: block look in game, barn gable from the side.
+
+## Update: wild coast, old oaks, mountain transition (Nate 01:13 UTC)
+- `Zone::Wilds`: a 24-38 block band along the coast is grass with weeds, bushes, flowers, boulders and brambles: no farmland. ~25 hand-shaped old-growth oaks (`trees()`, 16-block jittered grid, 3x3 trunk with flared roots, four bending limbs, gappy crown) stand in it; read with `tree_positions()`.
+- Mountains: foothills (`Zone::Foothill`, grass thinning to scree with boulders) climb 6 blocks before cliffs that rise in 3-block ledges from the real ground, with grass patches on ledges. Mountains only where the north threshold allows (`rock_score`), the south stays open coast.
+- `cell_in(&Column, x, y, z)` is the cheap way to read a whole column: call `column` once.
+- Not seen in 3D. Part 2 (field variety, fences, more buildings and scarecrows, more terrain variation) comes next.
