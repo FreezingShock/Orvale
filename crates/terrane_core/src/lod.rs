@@ -289,20 +289,36 @@ pub fn coarse_push(lod: u32, dist: f32) -> f32 {
 #[derive(Default)]
 pub struct Hold {
     centers: Vec<[i32; 3]>,
+    /// The camera of the last `select`, to tell a jump from a step.
+    last: Option<(i32, i32, i32)>,
 }
+
+/// A camera that moves this many blocks along any axis between two selections has jumped (a teleport, or the character
+/// select handing over to the world): every ring is centred on it afresh. Held centres only make sense for a camera
+/// that moves in steps. After a jump the coarse rings (whose bands are hundreds of blocks wide) would keep the centres
+/// of the old place, so their boxes no longer nested in the finer rings, and a coarse chunk covering the player's feet
+/// was drawn at its coarse size ("brown wedges", 18 Dec 2026).
+pub const JUMP_BLOCKS: i32 = 3 * CS as i32;
 
 impl Hold {
     /// Forgets the held centres, so the next `select` centres every ring on its camera exactly as `select` would
     /// for a fresh `Hold`. For when the point the rings follow jumps back to the camera (a flight lead ends).
     pub fn recenter(&mut self) {
         self.centers.clear();
+        self.last = None;
     }
 
     /// Chunks to show for `cam`, keeping the previous centres while the camera stays inside the band.
     pub fn select(&mut self, cam: (i32, i32, i32), radius: i32, levels: u8) -> Vec<ChunkPos> {
         let radius = radius.max(MIN_RADIUS);
         let fresh = snapped(cam, levels);
-        if self.centers.len() != fresh.len() {
+        let jumped = self.last.is_some_and(|l| {
+            (l.0 - cam.0).abs() >= JUMP_BLOCKS
+                || (l.1 - cam.1).abs() >= JUMP_BLOCKS
+                || (l.2 - cam.2).abs() >= JUMP_BLOCKS
+        });
+        self.last = Some(cam);
+        if self.centers.len() != fresh.len() || jumped {
             self.centers = fresh;
         } else {
             let c = [cam.0, cam.1, cam.2];
@@ -740,6 +756,20 @@ mod tests {
     fn hold_matches_select_on_its_first_frame() {
         let cam = (1234, 70, -987);
         assert_eq!(Hold::default().select(cam, 6, 4), select(cam, 6, 4));
+    }
+
+    #[test]
+    fn a_jump_centres_every_ring_afresh() {
+        // The character select looks from far below the world, then the game starts at the spawn: the coarse rings' bands
+        // are hundreds of blocks tall, so without the jump rule they keep the old height and stop nesting in the finer
+        // rings. A coarse chunk then covered the spawn at its coarse size.
+        let mut hold = Hold::default();
+        hold.select((0, -408, 0), 10, 6);
+        let after = (9, 78, 85);
+        assert_eq!(hold.select(after, 10, 6), select(after, 10, 6));
+        // Same for a teleport inside the world.
+        let far = (3000, 130, 3000);
+        assert_eq!(hold.select(far, 10, 6), select(far, 10, 6));
     }
 
     #[test]
