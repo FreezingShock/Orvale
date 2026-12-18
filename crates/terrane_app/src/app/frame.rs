@@ -1337,6 +1337,8 @@ impl App {
     pub(super) fn camera_eye(&self) -> Vec3 {
         if let Some(scene) = self.game.scene() {
             Vec3::from_array(scene.eye)
+        } else if let Some((eye, _)) = self.title_stage_pose() {
+            eye
         } else if self.title_showing() {
             let plaza = &self.terrain.plan.landmarks[0];
             let ground = plaza.ground;
@@ -1352,12 +1354,35 @@ impl App {
     /// The title's view direction and its right and up vectors. The yaw turns with the wave clock, so a full turn
     /// takes about a minute in the game. A capture can pin the yaw in degrees with TERRANE_TITLE_YAW.
     fn title_view(&self) -> (Vec3, Vec3, Vec3) {
+        // A dimension's own cinematic path (`orvale_core::title_stage`) aims at its look point.
+        if let Some((eye, look)) = self.title_stage_pose() {
+            let fwd = (look - eye).try_normalize().unwrap_or(Vec3::X);
+            let right = fwd.cross(Vec3::Y).normalize_or_zero();
+            return (fwd, right, right.cross(fwd));
+        }
         let (sy, cy) = self.title_yaw().sin_cos();
         let (sp, cp) = TITLE_PITCH.sin_cos();
         let fwd = Vec3::new(cy * cp, sp, sy * cp);
         let right = fwd.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(fwd);
         (fwd, right, up)
+    }
+
+    /// The title's camera on a dimension's stage: the eye and the point it looks at. `None` in the main world
+    /// (the plaza orbit) or when no stage exists. `TERRANE_TITLE_T` pins the time in seconds for a capture.
+    fn title_stage_pose(&self) -> Option<(Vec3, Vec3)> {
+        if !self.title_showing() {
+            return None;
+        }
+        let stage = orvale_core::title_stage::stage_for(self.travel_dimension())?;
+        let pinned = self
+            .capture
+            .as_ref()
+            .and(std::env::var("TERRANE_TITLE_T").ok())
+            .and_then(|v| v.trim().parse::<f32>().ok());
+        let (eye, look) =
+            orvale_core::title_stage::sample(stage, pinned.unwrap_or(self.wave_clock()));
+        Some((Vec3::from_array(eye), Vec3::from_array(look)))
     }
 
     fn title_yaw(&self) -> f32 {
