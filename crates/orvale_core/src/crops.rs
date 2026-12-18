@@ -39,10 +39,23 @@ pub enum Crop {
     Carrot,
     /// A root crop (17 Dec 2026): planted from a potato, a leafy vine that flowers, with tubers pushing up round it.
     Potato,
+    /// A paddy crop (18 Dec 2026): sown from rice seeds, dense arching hills that bow under golden panicles.
+    Rice,
 }
 
 impl Crop {
-    pub const ALL: [Crop; 4] = [Crop::Wheat, Crop::Barley, Crop::Carrot, Crop::Potato];
+    pub const ALL: [Crop; 5] = [
+        Crop::Wheat,
+        Crop::Barley,
+        Crop::Carrot,
+        Crop::Potato,
+        Crop::Rice,
+    ];
+
+    /// Whether the crop has its own model file (`root_models`, `rice_models`) and not the cereal stand.
+    pub const fn own_model(self) -> bool {
+        matches!(self, Crop::Carrot | Crop::Potato | Crop::Rice)
+    }
 
     /// Whether the crop is a root crop: the harvested item is also what sows it, and there are no seeds.
     pub const fn is_root(self) -> bool {
@@ -92,6 +105,16 @@ impl Crop {
                 "potato_flower",
                 "potato_crop",
             ],
+            Crop::Rice => [
+                "rice_sprout",
+                "rice_seedling",
+                "rice_shoot",
+                "rice_tillering",
+                "rice_hill",
+                "rice_heading",
+                "rice_milk",
+                "rice_crop",
+            ],
         }
     }
 
@@ -102,6 +125,7 @@ impl Crop {
             Crop::Barley => "orvale:barley",
             Crop::Carrot => CARROT,
             Crop::Potato => POTATO,
+            Crop::Rice => RICE,
         }
     }
 
@@ -112,6 +136,7 @@ impl Crop {
             Crop::Barley => "orvale:barley_seeds",
             Crop::Carrot => CARROT,
             Crop::Potato => POTATO,
+            Crop::Rice => RICE_SEEDS,
         }
     }
 
@@ -120,7 +145,7 @@ impl Crop {
         match self {
             Crop::Wheat => Some("hay_bale"),
             Crop::Barley => Some("barley_bale"),
-            Crop::Carrot | Crop::Potato => None,
+            Crop::Carrot | Crop::Potato | Crop::Rice => None,
         }
     }
 
@@ -139,6 +164,10 @@ impl Crop {
 pub const CARROT: &str = "orvale:carrot";
 /// The potato: the harvest of a potato crop, and what sows one.
 pub const POTATO: &str = "orvale:potato";
+/// Rice: the harvest of a rice crop.
+pub const RICE: &str = "orvale:rice";
+/// Rice seeds: what sows a rice crop, and a second drop of the harvest like the cereals' seeds.
+pub const RICE_SEEDS: &str = "orvale:rice_seeds";
 
 /// The block name of each wheat stage before ripe, 0 to 6 (sprout to flower). Kept for the callers that only know wheat.
 pub const STAGE_BLOCKS: [&str; 7] = {

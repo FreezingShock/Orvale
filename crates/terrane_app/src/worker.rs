@@ -3281,6 +3281,14 @@ fn grow_crops(world: &mut World, sent: &mut HashSet<ChunkPos>, from: u64, to: u6
                 && orvale_core::farming::hydrated([x, y - 1, z], |c| {
                     orvale_core::farming::water(world.get_block(c[0], c[1], c[2]))
                 }));
+        // Rice is a paddy crop: it also needs standing water beside it (`garden_rules::paddy_wet`).
+        let hydrated = hydrated
+            && orvale_core::farming::crop_of(world.get_block(x, y, z)).map_or(true, |(crop, _)| {
+                !orvale_core::garden_rules::needs_paddy(crop)
+                    || orvale_core::garden_rules::paddy_wet(cell, |c| {
+                        orvale_core::farming::water(world.get_block(c[0], c[1], c[2]))
+                    })
+            });
         let next = match orvale_core::farming::crop_of(world.get_block(x, y, z)) {
             Some((crop, _)) if rich => orvale_core::crops::grow_with(
                 stage,

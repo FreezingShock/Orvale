@@ -1020,6 +1020,19 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
     },
     SkillItem {
         skill: "farming",
+        key: "orvale:rice",
+        name: "Rice",
+        source: "Cut ripe from the paddy.",
+        ladder: &[
+            &[],
+            &[stat("crop_yield", 1)],
+            &[],
+            &[],
+            &[stat("crop_yield", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
         key: "orvale:carrot",
         name: "Carrot",
         source: "Pulled ripe from the field.",

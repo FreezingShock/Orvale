@@ -267,6 +267,7 @@ impl App {
             }
         }
         // Farming XP from crop breaks last frame (queued by the break handler, which holds the GPU borrow).
+        self.hud.no_seed_drops = !orvale_core::garden_rules::drops_seeds(self.travel_dimension());
         let farming = std::mem::take(&mut self.hud.pending_farming_xp);
         self.farming_xp(farming);
         let Some(gpu) = self.gpu.as_mut() else { return };
@@ -650,24 +651,30 @@ impl App {
                                 t.get(Stat::MiningFortune) + mods.fortune * 100.0
                             }
                             orvale_core::buttons::Skill::Foraging => t.get(Stat::ForagingFortune),
-                            _ => t.get(Stat::FarmingFortune),
+                            _ => {
+                                t.get(Stat::FarmingFortune)
+                                    + orvale_core::gameplay::pipeline::farming_fortune(
+                                        &self.profile,
+                                    )
+                            }
                         }
                     });
                     let count = count
                         + fortune.map_or(0, |f| {
                             orvale_core::gameplay::loot::fortune_extra(block, rolled, f)
                         });
-                    // A ripe crop pays Farming XP, and a hoe adds one more set of drops (`garden_rules`).
+                    // A ripe crop pays Farming XP. Only a ripe crop gets the skill's extra-drop chance and Farming Fortune
+                    // (the hoe's own stat is part of Fortune): a young one, pulled early or replanted at once in the
+                    // Garden, gives back just what it is worth, so replanting is never a way to multiply drops.
                     let count = match orvale_core::farming::crop_of(block) {
                         Some((crop, stage)) => {
                             self.hud.pending_farming_xp +=
                                 u64::from(orvale_core::garden_rules::xp_for(crop, stage));
-                            count
-                                + u32::from(orvale_core::garden_rules::tool_bonus(
-                                    crop,
-                                    stage,
-                                    super::character::hoe_in_hand(&self.profile),
-                                ))
+                            if stage < orvale_core::crops::RIPE {
+                                1
+                            } else {
+                                count
+                            }
                         }
                         None => count,
                     };
@@ -688,6 +695,7 @@ impl App {
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
                     if let Some((key, n)) =
                         orvale_core::gameplay::loot::seeds_for_block(block, rolled, count)
+                            .filter(|_| !self.hud.no_seed_drops)
                     {
                         tiers.push((key, self.profile.collections.record(key, u32::from(n))));
                     }

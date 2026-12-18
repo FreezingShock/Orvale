@@ -41,7 +41,7 @@ const FORAGING: &[Attribute] = &[
     line("Sapling Luck", 0.05, true),
 ];
 const FARMING: &[Attribute] = &[
-    line("Crop Yield", 0.25, true),
+    line("Farming Fortune", 4.0, true),
     line("Harvest Speed", 0.1, true),
     line("Seed Luck", 0.05, true),
 ];
