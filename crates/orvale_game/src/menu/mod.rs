@@ -779,6 +779,9 @@ impl terrane_app::game::Game for Builtin {
             book.pose = Some(1.0);
             book.tip = name.split('+').find_map(|p| match p.strip_prefix("tip")? {
                 "head" => Some(book::HEAD_ICON),
+                n if n.starts_with("foot") => {
+                    n[4..].parse::<usize>().ok().map(|i| book::FOOT_TIP + i)
+                }
                 n => n.parse().ok(),
             });
             book.page = book::page_named(rest.trim_start_matches('_'));

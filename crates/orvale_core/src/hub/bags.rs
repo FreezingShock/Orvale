@@ -121,9 +121,7 @@ pub fn sacks(p: &Profile) -> PageView {
             ("Stored", sack::short(clamp(p.sacks.grand_total()))),
         ],
         slots,
-        note: Some(
-            "Deposit All puts the Pack's materials in. Withdraw empties every sack into the Pack.",
-        ),
+        note: None,
     }
 }
 
