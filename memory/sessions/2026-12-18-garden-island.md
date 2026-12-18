@@ -37,3 +37,6 @@
 - Fields come in three sizes (24, 38, 54 blocks) in broad patches with a hedgerow path where patches meet; paths and verges are narrower between small plots. New field kinds: sunflower beds, stubble with hay bales (both `Zone::Fallow`), flower meadows; some fields get plank fences (with gaps) and some hedges. Scarecrows are more common (every ~29th cell of crop fields, in sunflower and stubble fields too).
 - Buildings now ten: 4 windmills, 2 barns, 2 grain silos (round, thatched dome), 2 open sheds. Terrain gets winding ridges and knolls on top of the hills.
 - Not seen in 3D.
+
+## Update: split into modules (so threads do not collide)
+- `garden_layout.rs` became `garden_layout/` with `mod.rs` (constants, hooks, noise, terrain height, `column`, tests) and `mountains.rs`, `underside.rs`, `water.rs`, `trees.rs`, `buildings.rs`, `fields.rs`. No behaviour change (28 garden tests pass). Mountains and snow, underside and water threads each own their file; `mod.rs` `column`/`overlay` ask each module in turn.

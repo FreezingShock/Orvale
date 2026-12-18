@@ -1,0 +1,194 @@
+//! Fields: warped Voronoi cells in three sizes, their kinds and contents, and the winding avenue.
+use super::*;
+
+/// What a plot is planted with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Plot {
+    Ready(Crop),
+    Orchard,
+    Wild,
+    Rare,
+    Sunflower,
+    Stubble,
+    Meadow,
+}
+
+pub(super) const FIELD: f64 = 38.0;
+
+/// The field (a warped Voronoi cell about 38 blocks across) a point is in: its id, the distance to its seed point and
+/// the distances to the nearest two seeds, which give the distance to the field's edge.
+pub(super) struct FieldAt {
+    /// Width of the field's cell: 24, 38 or 54.
+    pub(super) scale: f64,
+    pub(super) id: (i32, i32),
+    pub(super) seed: (f64, f64),
+    pub(super) edge: f64,
+}
+
+pub(super) fn field_at(x: i32, z: i32) -> FieldAt {
+    let (fx, fz) = (x as f64, z as f64);
+    let wx = fx + 32.0 * (vnoise(fx / 48.0, fz / 48.0, 20) - 0.5);
+    let wz = fz + 32.0 * (vnoise(fx / 48.0, fz / 48.0, 21) - 0.5);
+    // Three field sizes in broad patches of land: small plots, ordinary fields and big open fields. Where the patches
+    // meet there is a hedgerow path.
+    let m = vnoise(fx / 110.0, fz / 110.0, 40);
+    let (field, tag) = if m > 0.58 {
+        (24.0, 1)
+    } else if m < 0.36 {
+        (54.0, 2)
+    } else {
+        (FIELD, 0)
+    };
+    let seam = (m - 0.58).abs().min((m - 0.36).abs()) < 0.012;
+    let (ci, cj) = ((wx / field).floor() as i32, (wz / field).floor() as i32);
+    let (mut f1, mut f2) = (f64::MAX, f64::MAX);
+    let (mut id, mut seed) = ((0, 0), (0.0, 0.0));
+    for di in -1..=1 {
+        for dj in -1..=1 {
+            let (i, j) = (ci + di, cj + dj);
+            let sx = (i as f64 + 0.15 + 0.7 * lattice(i, j, 23 + tag * 100)) * field;
+            let sz = (j as f64 + 0.15 + 0.7 * lattice(i, j, 24 + tag * 100)) * field;
+            let d = ((wx - sx) * (wx - sx) + (wz - sz) * (wz - sz)).sqrt();
+            if d < f1 {
+                f2 = f1;
+                f1 = d;
+                id = (i + tag as i32 * 1000, j);
+                seed = (sx, sz);
+            } else if d < f2 {
+                f2 = d;
+            }
+        }
+    }
+    FieldAt {
+        scale: field,
+        id,
+        seed,
+        edge: if seam { 0.0 } else { (f2 - f1) * 0.5 },
+    }
+}
+
+/// What a field is planted with, from its distance to the centre of the island (with some noise, so the tiers have
+/// ragged borders).
+pub(super) fn field_kind(id: (i32, i32), seed: (f64, f64)) -> Plot {
+    let r = (seed.0 * seed.0 + seed.1 * seed.1).sqrt() + 30.0 * (lattice(id.0, id.1, 25) - 0.5);
+    let v = hash(id.0, id.1, 29) % 100;
+    let crop = Crop::ALL[(hash(id.0, id.1, 26) % Crop::ALL.len() as u64) as usize];
+    if r <= 58.0 {
+        match v {
+            0..=63 => Plot::Ready(crop),
+            64..=79 => Plot::Sunflower,
+            _ => Plot::Stubble,
+        }
+    } else if r <= 98.0 {
+        match v {
+            0..=51 => Plot::Orchard,
+            52..=75 => Plot::Meadow,
+            76..=89 => Plot::Ready(crop),
+            _ => Plot::Sunflower,
+        }
+    } else if r <= 138.0 {
+        if v < 70 {
+            Plot::Wild
+        } else {
+            Plot::Meadow
+        }
+    } else if v < 82 {
+        Plot::Rare
+    } else {
+        Plot::Ready(crop)
+    }
+}
+
+pub(super) fn plot_zone(p: Plot) -> Zone {
+    match p {
+        Plot::Ready(_) => Zone::HearthRows,
+        Plot::Orchard | Plot::Meadow => Zone::OrchardTerrace,
+        Plot::Sunflower | Plot::Stubble => Zone::Fallow,
+        Plot::Wild => Zone::Wildmeadow,
+        Plot::Rare => Zone::RareBeds,
+    }
+}
+
+/// The ground block and the thing above it inside a field. Crop fields have a water channel every 9th row, so every
+/// row is within the hydration radius, and the rows run along x or z depending on the field.
+pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) {
+    let h = hash(x, z, 2);
+    let along_x = hash(f.id.0, f.id.1, 27) & 1 == 0;
+    let shift = (hash(f.id.0, f.id.1, 28) % 9) as i32;
+    let u = if along_x { z } else { x };
+    let channel = (u + shift).rem_euclid(9) == 4;
+    match p {
+        Plot::Ready(_) | Plot::Rare if channel => (Cell::Hook(&IRRIGATION_CHANNEL), Cell::Air),
+        Plot::Ready(c) => {
+            let above = if h % 29 == 0 {
+                Cell::Hook(&SCARECROW)
+            } else {
+                Cell::Crop(c, crops::RIPE)
+            };
+            (Cell::Block("wet_tilled_dirt"), above)
+        }
+        Plot::Rare => {
+            let crop = if (x + z) % 2 == 0 {
+                &GILDED_MAIZE
+            } else {
+                &FROSTBLOOM
+            };
+            (Cell::Block("wet_tilled_dirt"), Cell::Hook(crop))
+        }
+        Plot::Orchard => {
+            let above = match h % 90 {
+                0..=1 => Cell::Hook(&ORCHARD_TREE),
+                2..=7 => Cell::Hook(&BERRY_BUSH),
+                8..=15 => Cell::Block("sunflower"),
+                _ => Cell::Air,
+            };
+            (Cell::Hook(&GARDEN_TURF), above)
+        }
+        Plot::Sunflower => {
+            let above = if h % 23 == 0 {
+                Cell::Hook(&SCARECROW)
+            } else if (x + z) % 2 == 0 && h % 5 != 0 {
+                Cell::Block("sunflower")
+            } else {
+                Cell::Air
+            };
+            (Cell::Hook(&GARDEN_SOIL), above)
+        }
+        Plot::Stubble => {
+            let above = match h % 41 {
+                0 => Cell::Hook(&SCARECROW),
+                1..=3 => Cell::Block("hay_bale"),
+                _ => Cell::Air,
+            };
+            (Cell::Block("tilled_dirt"), above)
+        }
+        Plot::Meadow => {
+            let above = match h % 100 {
+                0..=7 => Cell::Block("sunflower"),
+                8..=14 => Cell::Block("bush"),
+                15..=44 => Cell::Block("tall_grass"),
+                45..=52 => Cell::Hook(&WILD_WEEDS),
+                _ => Cell::Air,
+            };
+            (Cell::Hook(&GARDEN_TURF), above)
+        }
+        Plot::Wild => {
+            let above = match h % 100 {
+                0..=2 => Cell::Hook(&WILD_STUMP),
+                3..=5 => Cell::Hook(&WILD_BOULDER),
+                6..=7 => Cell::Hook(&WILD_BRAMBLE),
+                8..=9 => Cell::Block("sunflower"),
+                10..=15 => Cell::Block("bush"),
+                16..=45 => Cell::Hook(&WILD_WEEDS),
+                _ => Cell::Air,
+            };
+            (Cell::Block("dirt"), above)
+        }
+    }
+}
+
+/// The x of the winding main avenue at a given z: it leaves the entry straight, then meanders north.
+pub(super) fn avenue_x(z: i32) -> f64 {
+    let run = (ENTRY[1] - z) as f64;
+    36.0 * (vnoise(z as f64 / 70.0, 0.5, 22) - 0.5) * sstep(10.0, 60.0, run)
+}
