@@ -322,23 +322,8 @@ fn ground_h(x: i32, z: i32) -> i32 {
     h
 }
 
-/// The top of a rock outcrop at a cell, if the cell is rock: the north rim, rising from the terraces to cliffs, with a
-/// few tall spires.
-fn rock_top(x: i32, z: i32) -> Option<i32> {
-    let d = dist(x, z) / R_ISLAND;
-    let b = north(z);
-    let score = d + 0.10 * (vnoise(x as f64 / 30.0, z as f64 / 30.0, 7) - 0.5);
-    let thr = 0.80 + 0.45 * (1.0 - b) * (1.0 - b);
-    if score < thr {
-        return None;
-    }
-    let rim = GROUND_Y + (3.0 + 11.0 * b) as i32;
-    let t = sstep(thr, thr + 0.17, score);
-    let cliff = t * 34.0 * (0.35 + 0.65 * vnoise(x as f64 / 14.0, z as f64 / 14.0, 8));
-    let n = vnoise(x as f64 / 40.0, z as f64 / 40.0, 9);
-    let spire = 20.0 * sstep(0.72, 0.85, n) * t;
-    Some((rim + 2 + (cliff + spire) as i32).min(TOP_Y - 1))
-}
+#[path = "garden_mountains.rs"]
+mod mountains;
 
 fn bottom_for(x: i32, z: i32, top: i32, inside_by: f64) -> i32 {
     crate::garden_underside::bottom(x, z, top, inside_by)
@@ -351,15 +336,8 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         return None;
     }
     let inside = R_ISLAND - er;
-    if let Some(top) = rock_top(x, z) {
-        let h = hash(x, z, 10) % 10;
-        let surface = Cell::Block(if h < 6 {
-            "stone"
-        } else if h < 9 {
-            "dark_stone"
-        } else {
-            "cobble"
-        });
+    if let Some(top) = mountains::top(x, z) {
+        let surface = mountains::surface(x, z, top);
         return Some(Column {
             zone: Zone::Rock,
             top,
