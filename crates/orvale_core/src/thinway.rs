@@ -193,16 +193,30 @@ pub fn dimension_blocks(id: u32) -> Option<terrane_core::gen::BlockFn> {
     }))
 }
 
-/// Where a dimension's arrivals stand: eye, yaw and pitch. The Garden's spawn is `garden_layout::SPAWN`.
-pub fn dimension_spawn(id: u32) -> Option<([f32; 3], f32, f32)> {
+/// Blocks from the way home that arrivals stand, so a walk-in never lands in the return portal.
+pub const ARRIVE_BACK: f32 = 12.0;
+/// The return portal opens when the player comes this close (blocks, level) and closes past `RETURN_FAR`.
+pub const RETURN_NEAR: f32 = 8.0;
+pub const RETURN_FAR: f32 = 11.0;
+
+/// The way home in a dimension (Nate, 18 Dec): a fixed portal in the middle that opens as the player comes near and
+/// closes as they leave, and sends them to the world spawn. Its feet centre and the way it faces.
+pub fn dimension_return(id: u32) -> Option<([f32; 3], [f32; 3])> {
     (id == 1).then(|| {
         let [x, y, z] = crate::garden_layout::SPAWN;
-        (
-            [x as f32 + 0.5, y as f32 + 1.62, z as f32 + 0.5],
-            0.0,
-            -0.15,
-        )
+        ([x as f32 + 0.5, y as f32, z as f32 + 0.5], [0.0, 0.0, 1.0])
     })
+}
+
+/// Where a dimension's arrivals stand: eye, yaw and pitch. In the Garden, `ARRIVE_BACK` blocks south of the return
+/// portal, facing it.
+pub fn dimension_spawn(id: u32) -> Option<([f32; 3], f32, f32)> {
+    let ([x, y, z], _) = dimension_return(id)?;
+    Some((
+        [x, y + 1.62, z + ARRIVE_BACK],
+        -std::f32::consts::FRAC_PI_2,
+        -0.1,
+    ))
 }
 
 #[cfg(test)]
@@ -213,6 +227,20 @@ mod dimension_tests {
     fn garden_spawn_stands_on_ground_inside_the_border() {
         let f = dimension_blocks(1).expect("garden blocks");
         let [x, y, z] = crate::garden_layout::SPAWN;
+        // The arrival spot stands on ground too, clear of the return portal.
+        let (eye, _, _) = dimension_spawn(1).unwrap();
+        let (ax, ay, az) = (
+            eye[0].floor() as i32,
+            (eye[1] - 1.62).floor() as i32,
+            eye[2].floor() as i32,
+        );
+        assert_ne!(
+            f(ax, ay - 1, az),
+            terrane_core::block::AIR,
+            "ground under the arrival"
+        );
+        assert_eq!(f(ax, ay, az), terrane_core::block::AIR);
+        assert!(ARRIVE_BACK > RETURN_FAR);
         assert_ne!(
             f(x, y - 1, z),
             terrane_core::block::AIR,

@@ -1,0 +1,266 @@
+# Dimension stress: many round trips through Ondra's Garden and its proximity return portal, plus the edge cases:
+# a gateway left standing (never walked through), walking off from the return portal before it opens, and walking
+# back to it. Every trip checks which world the player is in, and that ground is drawn after it.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_DIM_LOG=1 TERRANE_INPUT=<this file>
+#      TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Walking, not flying: the timings assume walking speed (about 4.3 blocks a second).
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+say /gamemode creative
+say /time noon
+wait_settled 30000
+expect dimension none
+# Edge 1: conjure the Garden's gateway and never walk in. It closes on its own; the staged Garden is dropped.
+conjure 3
+wait_ms 13000
+expect dimension none
+# Edge 2: conjure twice in a row: the second replaces the first's staged world.
+conjure 3
+wait 5
+conjure 3
+wait_ms 2500
+# Trip 1: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Trip 1: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 2: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Trip 2: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 3: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Edge 3: walk to the return portal, then back off before going through: it closes, and the player stays.
+key down KeyW
+wait_ms 1300
+key up KeyW
+wait_ms 1500
+key down KeyS
+wait_ms 2500
+key up KeyS
+wait_ms 1500
+expect dimension 1
+# Trip 3: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 4: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Trip 4: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 5: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Trip 5: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 6: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Trip 6: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 7: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Trip 7: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 8: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Trip 8: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 9: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Trip 9: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 10: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+expect chunks 30
+# Trip 10: home through the portal in the middle
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Last: walk through the gateway still standing, then settle and time it.
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_settled 30000
+shot stress_end_garden

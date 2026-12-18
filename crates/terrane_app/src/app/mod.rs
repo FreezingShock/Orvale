@@ -1710,13 +1710,9 @@ impl App {
             mode: self.mode.mode(),
             // The hall is never a place to wake up in, so a save made there keeps no pose.
             // Inside a dimension the save keeps the main-world spot the player left from: a relaunch wakes there.
-            pose: match self.travel_back() {
-                Some((back, yaw)) => Some(Pose {
-                    eye: [back[0], back[1] + 1.62, back[2]],
-                    yaw,
-                    pitch: 0.0,
-                    flying: false,
-                }),
+            // Inside a dimension the save keeps no pose: a relaunch wakes at the world spawn, where its way home leads.
+            pose: match self.travel_dimension() {
+                Some(_) => None,
                 None => (!in_hall(p.pos.to_array())).then(|| Pose {
                     eye: p.pos.to_array(),
                     yaw: p.yaw,
@@ -1930,6 +1926,14 @@ impl App {
     fn refresh_builtin_waypoints(&mut self) {
         // The window's terrain already holds this seed's plan (built once per switch). Building a new one here cost
         // tens of milliseconds, and load_player calls this twice per switch.
+        // In a dimension, Spawn points at its way home (the return portal).
+        if let Some((at, _)) = self
+            .travel_dimension()
+            .and_then(orvale_core::thinway::dimension_return)
+        {
+            self.waypoints.set_builtins(at, None);
+            return;
+        }
         let plaza = &self.terrain.plan.landmarks[0];
         let spawn = [
             plaza.x as f32 + 0.5,

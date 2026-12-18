@@ -12,7 +12,6 @@ key tap KeyR
 wait_ms 1500
 say /time noon
 stand -6.6 55 0.5 -1.5708 0
-hold
 wait 10
 conjure 3
 wait_ms 3000
@@ -26,7 +25,8 @@ expect chunks 50
 say /time noon
 wait_ms 500
 nobody
-# Spawn at (0, 65, 0). yaw = atan2(dz, dx).
+hold
+# Return portal at (0, 65, 0); arrivals stand 12 blocks south of it. yaw = atan2(dz, dx).
 stand 0.5 65 0.5 0 -0.1
 wait_ms 800
 shot g1_spawn_east

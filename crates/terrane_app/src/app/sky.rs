@@ -276,8 +276,11 @@ impl App {
             .sky
             .watch_biome(dt, || terrain.column(p.x as i32, p.z as i32, 0).biome)
         {
-            self.weather.set_biome(biome);
-            self.observe_biome(biome);
+            // A dimension's ground is authored: the terrain's biome there means nothing, so no card and no change.
+            if self.travel_dimension().is_none() {
+                self.weather.set_biome(biome);
+                self.observe_biome(biome);
+            }
         }
         let sun_y = self.sky.time.sun_dir(&self.sky.cal)[1];
         self.weather
