@@ -150,7 +150,7 @@ fn draw(p: &Painter, screen: Rect, u: &Unlock, t: Timeline, age: f32, armed: boo
     let a = t.alpha;
     let cx = screen.center().x;
     let lift = -14.0 * t.lift;
-    let top = screen.top() + TOP + lift;
+    let top = screen.top() + TOP + orvale_core::thinway::bar_extra() + lift;
     let full = full_height(u);
     let h = (full * t.open).max(2.0);
     let r = Rect::from_min_size(Pos2::new(cx - W * 0.5, top), Vec2::new(W, h));
