@@ -82,11 +82,6 @@ impl App {
         self.travel.inside.as_ref().map(|(d, _, _)| d.id)
     }
 
-    /// The spot to return to while inside a dimension: feet and yaw.
-    pub(super) fn travel_back(&self) -> Option<([f32; 3], f32)> {
-        self.travel.inside.as_ref().map(|(_, b, y)| (*b, *y))
-    }
-
     /// Throws away a trip that was not taken (the gateway closed, or another was conjured).
     pub(super) fn travel_cancel(&mut self) {
         if let Some(t) = self.travel.trip.take() {
@@ -139,6 +134,16 @@ impl App {
             gpu.reset_world();
             gpu.pool.begin_plain(trip.eye);
         }
+        // A dimension has its own sky: clear weather there, the world's own again at home.
+        self.weather.forced = if self.travel.inside.is_some() {
+            Some((
+                crate::app::weather::Forced::Kind(terrane_core::weather::Kind::Clear),
+                None,
+            ))
+        } else {
+            None
+        };
+        self.refresh_builtin_waypoints();
         dim_log(&format!(
             "dim: swap {:.1} ms, {} messages ready, preloaded {:.0} ms before",
             t0.elapsed().as_secs_f32() * 1e3,

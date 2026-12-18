@@ -12,7 +12,6 @@ key tap KeyR
 wait_ms 1500
 say /time noon
 stand -6.6 55 0.5 -1.5708 0
-hold
 wait 10
 conjure 3
 wait_ms 3000
@@ -26,23 +25,41 @@ expect chunks 50
 say /time noon
 wait_ms 500
 nobody
-# Spawn at (0, 65, 0). yaw = atan2(dz, dx).
-stand 0.5 65 0.5 0 -0.1
-wait_ms 800
-shot g1_spawn_east
-stand 0.5 65 0.5 1.5708 -0.1
-wait_ms 800
-shot g2_spawn_south
-stand 0.5 65 0.5 3.1416 -0.1
-wait_ms 800
-shot g3_spawn_west
-stand 0.5 65 0.5 -1.5708 -0.1
-wait_ms 800
-shot g4_spawn_north
-stand -30 85 -30 0.7854 -0.45
-wait_ms 1500
-shot g5_overlook
-stand -90 150 -90 0.7854 -0.6
+hold
+# The arrival view first (portal behind), then fixed angles around the middle.
+shot g0_arrival
+# The island from above the spawn (south edge, z 198), looking north over it, then higher and wider.
+stand 0.5 120 215 -1.5708 -0.45
 wait_settled 30000
-wait_ms 1500
-shot g6_high_wide
+wait_ms 1000
+shot g1_overview_spawn
+stand 0.5 220 290 -1.5708 -0.6
+wait_settled 30000
+wait_ms 1000
+shot g2_high_wide
+# Corners of the island, looking in toward the middle from above.
+stand -230 150 -230 0.7854 -0.5
+wait_settled 30000
+wait_ms 1000
+shot g3_northwest
+stand 230 150 -230 2.3562 -0.5
+wait_settled 30000
+wait_ms 1000
+shot g4_northeast
+# Ground-level views (flying at a low height so the varying ground never hides the camera).
+stand 0.5 82 150 -1.5708 -0.08
+wait_settled 30000
+wait_ms 1000
+shot g5_ground_from_spawn
+stand -120 84 0.5 0 -0.08
+wait_settled 30000
+wait_ms 1000
+shot g6_ground_west
+stand 120 84 -60 3.1416 -0.08
+wait_settled 30000
+wait_ms 1000
+shot g7_ground_east
+stand 0.5 84 -140 1.5708 -0.08
+wait_settled 30000
+wait_ms 1000
+shot g8_ground_north
