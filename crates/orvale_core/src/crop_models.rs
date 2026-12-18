@@ -38,7 +38,7 @@ fn lattice(crop: Crop) -> &'static [i32] {
     match crop {
         Crop::Wheat => &WHEAT_LATTICE,
         // Root crops are one plant in the middle of the cell (`root_model`); the cereal lattice is never asked for.
-        Crop::Barley | Crop::Carrot | Crop::Potato => &LATTICE,
+        Crop::Barley | Crop::Carrot | Crop::Potato | Crop::Rice => &LATTICE,
     }
 }
 /// How far the lower rank of short tillers stands from the tall stalks, on both axes.
@@ -174,7 +174,7 @@ fn tones(crop: Crop, stage: u8) -> Tones {
                 awn: [0xFF, 0xE6, 0xA0],
             },
         },
-        Crop::Barley | Crop::Carrot | Crop::Potato => match stage {
+        Crop::Barley | Crop::Carrot | Crop::Potato | Crop::Rice => match stage {
             0..=3 => Tones {
                 foot: BLEAF_D,
                 stalk: BLEAF,
@@ -436,6 +436,9 @@ pub fn model(crop: Crop, stage: u8, v: u8) -> Vec<Voxel> {
     if crop.is_root() {
         return crate::root_models::model(crop, stage, v);
     }
+    if crop == Crop::Rice {
+        return crate::rice_models::model(stage, v);
+    }
     let t = tones(crop, stage);
     let sh = shape(crop, stage);
     let mut m = Model::new();
@@ -621,6 +624,29 @@ pub const POTATO_SPRITES: [[&str; 8]; 2] = [
     ],
 ];
 
+pub const RICE_SPRITES: [[&str; 8]; 2] = [
+    [
+        "crop_rice_0",
+        "crop_rice_1",
+        "crop_rice_2",
+        "crop_rice_3",
+        "crop_rice_4",
+        "crop_rice_5",
+        "crop_rice_6",
+        "crop_rice_7",
+    ],
+    [
+        "crop_rice_0_b",
+        "crop_rice_1_b",
+        "crop_rice_2_b",
+        "crop_rice_3_b",
+        "crop_rice_4_b",
+        "crop_rice_5_b",
+        "crop_rice_6_b",
+        "crop_rice_7_b",
+    ],
+];
+
 /// The sprite name of `crop` at `stage`, variant `v`.
 pub fn sprite_name(crop: Crop, stage: u8, v: u8) -> &'static str {
     let table = match crop {
@@ -628,6 +654,7 @@ pub fn sprite_name(crop: Crop, stage: u8, v: u8) -> &'static str {
         Crop::Barley => &BARLEY_SPRITES,
         Crop::Carrot => &CARROT_SPRITES,
         Crop::Potato => &POTATO_SPRITES,
+        Crop::Rice => &RICE_SPRITES,
     };
     table[usize::from(v.min(VARIANTS - 1))][usize::from(stage.min(crate::crops::RIPE))]
 }
@@ -639,6 +666,7 @@ pub fn is_crop_sprite(name: &str) -> bool {
         "crop_barley_",
         "crop_carrot_",
         "crop_potato_",
+        "crop_rice_",
     ]
     .iter()
     .any(|p| name.starts_with(p))

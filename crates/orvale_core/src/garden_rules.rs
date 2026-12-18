@@ -112,7 +112,7 @@ pub struct CropRules {
 
 /// The rules of each crop, in `Crop::ALL` order. Wheat and barley are the baseline; roots pay a little more XP and grow
 /// faster on rich soil.
-pub const CROP_RULES: [CropRules; 4] = [
+pub const CROP_RULES: [CropRules; 5] = [
     CropRules {
         crop: Crop::Wheat,
         growth: 1.0,
@@ -149,6 +149,16 @@ pub const CROP_RULES: [CropRules; 4] = [
         rich_growth: 1.75,
         soil: Soil::Any,
         xp: 3,
+        tool: ToolRule::Hoe,
+        fortune: true,
+        replant: true,
+    },
+    CropRules {
+        crop: Crop::Rice,
+        growth: 1.0,
+        rich_growth: 1.5,
+        soil: Soil::Any,
+        xp: 2,
         tool: ToolRule::Hoe,
         fortune: true,
         replant: true,

@@ -1681,6 +1681,8 @@ mod tests {
             "orvale:wheat_seeds",
             "orvale:barley",
             "orvale:barley_seeds",
+            "orvale:rice",
+            "orvale:rice_seeds",
             "orvale:carrot",
             "orvale:potato",
             "orvale:golden_carrot",
