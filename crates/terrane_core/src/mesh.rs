@@ -79,7 +79,9 @@ pub struct Mesh {
     pub water_ramps: Vec<u32>,
     /// The feet of falling water in this chunk, one u32 each (see `water_falls`): bits 0-5 x, 6-11 y, 12-17 z of the
     /// lowest cell of a falling sheet, bits 18-25 the sheet's height in cells (to 255). The app throws splashes and
-    /// mist there. Empty without water.
+    /// mist there. Bit 26 (`FALL_TOP_OPEN`): the sheet reaches the chunk's top and goes on in the chunk above; bit 27
+    /// (`FALL_BOTTOM_OPEN`): it reaches the chunk's bottom and goes on below, so this piece is no foot. The app joins
+    /// the pieces of a tall fall. Empty without water.
     pub water_falls: Vec<u32>,
     /// One u64 per quad of `quads`, same order: bits 0-7 the fringe side and corner mask, bits 8-23 the block whose
     /// pattern the U-axis edges and corners show, bits 24-39 the block for the V-axis edges (see `blend::face_fringe`).
@@ -1114,33 +1116,59 @@ fn water_shows_side(p: &[BlockId], px: usize, py: usize, pz: usize) -> bool {
             })
 }
 
+/// Bit 26 of a `Mesh::water_falls` word: the sheet starts at the chunk's top and carries on in the chunk above.
+pub const FALL_TOP_OPEN: u32 = 1 << 26;
+/// Bit 27: the sheet reaches the chunk's bottom and carries on in the chunk below (the piece is not a foot).
+pub const FALL_BOTTOM_OPEN: u32 = 1 << 27;
+
 /// The feet of the falls in a chunk (`Mesh::water_falls`): in each column, every run of at least `FALL_MIN` water
-/// cells that show air beside them, one above another, ends at a foot. A run that carries on into the chunk below is
-/// left to that chunk, so a tall fall has one foot. Each ramp step (`water_ramp`) is a two-cell fall too.
+/// cells that show air beside them, one above another, ends at a foot. A fall taller than a chunk crosses chunk
+/// borders: a run that starts at the chunk's top and goes on above is flagged `FALL_TOP_OPEN` (of any length, since
+/// its other part is in the chunk above), and a run that goes on below the chunk is emitted as a `FALL_BOTTOM_OPEN`
+/// piece, no foot. The app adds the pieces up into one fall with one foot, as tall as the whole sheet. Each ramp step
+/// (`water_ramp`) is a two-cell fall too.
 fn water_falls(p: &[BlockId]) -> Vec<u32> {
     let mut out = Vec::new();
     for z in 0..CS {
         for x in 0..CS {
             let (px, pz) = (x + 1, z + 1);
             let mut run = 0usize;
+            let mut open_top = false;
             for y in (0..CS).rev() {
                 if water_shows_side(p, px, y + 1, pz) {
+                    if run == 0 {
+                        open_top = y == CS - 1 && water_shows_side(p, px, CS + 1, pz);
+                    }
                     run += 1;
                     continue;
                 }
-                if run >= FALL_MIN {
+                if run >= FALL_MIN || (open_top && run > 0) {
                     let foot = y + 1;
                     out.push(
                         x as u32
                             | (foot as u32) << 6
                             | (z as u32) << 12
-                            | (run.min(255) as u32) << 18,
+                            | (run.min(255) as u32) << 18
+                            | if open_top { FALL_TOP_OPEN } else { 0 },
                     );
                 }
                 run = 0;
             }
-            if run >= FALL_MIN && !water_shows_side(p, px, 0, pz) {
-                out.push(x as u32 | (z as u32) << 12 | (run.min(255) as u32) << 18);
+            if run > 0 {
+                let open = if open_top { FALL_TOP_OPEN } else { 0 };
+                if !water_shows_side(p, px, 0, pz) {
+                    if run >= FALL_MIN || open_top {
+                        out.push(x as u32 | (z as u32) << 12 | (run.min(255) as u32) << 18 | open);
+                    }
+                } else {
+                    out.push(
+                        x as u32
+                            | (z as u32) << 12
+                            | (run.min(255) as u32) << 18
+                            | open
+                            | FALL_BOTTOM_OPEN,
+                    );
+                }
             }
             // A ramp's step: a top cell whose corner drops under its own bottom to a lower water beside it (a river
             // stepping down, a river meeting the sea). Its foot is the lower water's top cell, two cells down.
@@ -1165,7 +1193,7 @@ fn water_falls(p: &[BlockId]) -> Vec<u32> {
                 }
                 let ramp = water_ramp_with(p, px, yp, pz, crate::block::water_surface(b), true);
                 if (0..4).any(|c| (ramp >> (8 * c)) & 255 < 16) {
-                    out.push(x as u32 | ((y - 2) as u32) << 6 | (z as u32) << 12 | 2 << 18);
+                    out.push(x as u32 | ((y - 1) as u32) << 6 | (z as u32) << 12 | 2 << 18);
                 }
             }
         }
@@ -1577,6 +1605,41 @@ mod tests {
         assert_eq!(f.len(), 1);
         let (x, y, z, h) = (f[0] & 63, (f[0] >> 6) & 63, (f[0] >> 12) & 63, f[0] >> 18);
         assert_eq!((x, y, z, h), (4, 2, 4, 5));
+    }
+
+    #[test]
+    fn a_fall_across_a_chunk_border_comes_in_flagged_pieces() {
+        // Water in one column from padded y 2 (stone under it at 1) to the top of the padding: the sheet goes on above.
+        let mut p = vec![0 as BlockId; P * P * P];
+        p[pidx(5, 1, 5)] = Block::Stone as BlockId;
+        for y in 2..P {
+            p[pidx(5, y, 5)] = WATER;
+        }
+        let f = water_falls(&p);
+        assert_eq!(f.len(), 1);
+        assert_ne!(f[0] & FALL_TOP_OPEN, 0);
+        assert_eq!(f[0] & FALL_BOTTOM_OPEN, 0);
+        // The foot plane is the stone's top (local y 1), the base of the lowest falling cell.
+        assert_eq!((f[0] >> 6) & 63, 1);
+        // Two cells only at the top of a chunk over a lower sheet: a stub, but flagged so the app can add it up.
+        let mut p = vec![0 as BlockId; P * P * P];
+        p[pidx(5, P - 4, 5)] = Block::Stone as BlockId;
+        for y in P - 3..P {
+            p[pidx(5, y, 5)] = WATER;
+        }
+        let f = water_falls(&p);
+        assert_eq!(f.len(), 1);
+        assert_eq!((f[0] >> 18) & 255, 2);
+        assert_ne!(f[0] & FALL_TOP_OPEN, 0);
+        // The upper chunk's piece: water down to padded y 0, beside air all the way: a bottom piece, no foot.
+        let mut p = vec![0 as BlockId; P * P * P];
+        for y in 0..6 {
+            p[pidx(5, y, 5)] = WATER;
+        }
+        let f = water_falls(&p);
+        assert_eq!(f.len(), 1);
+        assert_ne!(f[0] & FALL_BOTTOM_OPEN, 0);
+        assert_eq!((f[0] >> 18) & 255, 5);
     }
 
     fn area(q: u64) -> u64 {
