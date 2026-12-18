@@ -10,8 +10,8 @@
 //!   * strata: bands of stone, dark stone and cobble warped by noise, with clay seams, gravel and ore pockets;
 //!   * a dirt skin with mossy cobble just under the soil, and moss clinging to the rim faces;
 //!   * hanging roots (log columns) from the soil down past the rock, a few blocks long;
-//!   * waterfall exits: `FALL_DIRS` are rays from the centre; where one meets the rim a water channel runs down the
-//!     rock face and off the bottom of the island (the water thread owns how it flows; here it is a static column).
+//!   * waterfall exits: `FALL_DIRS` are rays from the centre; `garden_water` runs a stream out along each to the island's
+//!     edge, where it falls off and drops to the world floor (the water is generated there, not here).
 //! The lowest hanging point stays above `FLOOR_Y`, which is above the void-rescue line.
 use super::{Cell, GROUND_Y, TOP_Y};
 
@@ -126,10 +126,7 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
     if tail > 0 && y < core {
         return Some(Cell::Block(tail_block(x, z, inside)));
     }
-    // Waterfall channel down the rim face.
-    if is_fall(x, z, inside) && y >= bottom {
-        return Some(Cell::Block("water"));
-    }
+    // The rim falls are water now (garden_water): a stream runs off the island's edge and falls to the world floor.
     let from_top = top - y;
     // Just under the soil: dirt, and mossy cobble near the coast.
     if from_top <= SOIL_DEPTH + 3 {
@@ -241,10 +238,11 @@ mod tests {
     }
 
     #[test]
-    fn falls_exist_and_fill_the_channel() {
+    fn the_rim_has_no_water_in_the_rock() {
+        // The fall exits are marked, but the underside no longer cuts a water shaft: the stream in garden_water owns them.
         assert!(is_fall(140, -40, 2.0));
         let b = bottom(140, -40, 134, 2.0);
-        assert_eq!(cell(140, b, -40, 134, 2.0, b), Some(Cell::Block("water")));
+        assert_ne!(cell(140, b, -40, 134, 2.0, b), Some(Cell::Block("water")));
     }
 
     #[test]
