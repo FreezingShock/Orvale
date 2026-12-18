@@ -583,6 +583,9 @@ fn worker(
     let gen_seed = dim.as_ref().map_or(seed, |d| d.seed);
     // The designers' respawn rows for this world (empty for the main world).
     let respawn = orvale_core::thinway::respawn_table(dim.as_ref().map_or(0, |d| d.id));
+    let authored = dim
+        .as_ref()
+        .and_then(|d| orvale_core::thinway::dimension_blocks(d.id));
     if let Some(d) = dim.as_ref() {
         crate::pool::log_mark(&format!(
             "dim: start {} seed {} limit {:?}",
@@ -616,16 +619,25 @@ fn worker(
             crate::seed::saves_dir(),
         ))]
     })
-    .with_gen_cache(GenCache::open_default(
-        gen_seed,
-        // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
-        &format!(
-            "{}\0{}\0{}",
-            terrane_core::content::SpawnContent::source(&orvale_core::village::SPAWN),
-            orvale_core::ids::table_source(),
-            orvale_core::carpentry::woods_source()
-        ),
-    ));
+    // An authored dimension (its map from `thinway::dimension_blocks`) is cheap to build and changes with the map's
+    // code, so it keeps no generation cache.
+    .with_gen_cache(if authored.is_some() {
+        None
+    } else {
+        GenCache::open_default(
+            gen_seed,
+            // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
+            &format!(
+                "{}\0{}\0{}",
+                terrane_core::content::SpawnContent::source(&orvale_core::village::SPAWN),
+                orvale_core::ids::table_source(),
+                orvale_core::carpentry::woods_source()
+            ),
+        )
+    });
+    if let Some(f) = authored {
+        world = world.with_blocks(f);
+    }
     world.inner_leaves = leaf >= 3;
     // Connected ground (terrane_core::blend), on by default; TERRANE_BLEND=0 turns it off.
     if crate::block_art::blend_enabled() {

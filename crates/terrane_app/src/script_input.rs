@@ -23,6 +23,7 @@
 //!   chat type <text>              types text into the open box (spaces kept)
 //!   chat send                     sends the open box's line, as Enter
 //!   say <line>                    opens the box, types the line and sends it (`say /tp 0 80 0` runs a command)
+//!   stand_return                  in a dimension: stand in front of its return portal, facing it
 //!   conjure <slot>                conjure the gateway of this wheel slot, as a pick on the wheel does
 //!   expect dimension <id|none>    the dimension the player is in (none = the main world)
 //!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
@@ -209,6 +210,8 @@ pub enum Act {
     },
     Scroll(f32),
     Look(f64, f64),
+    /// Stands in front of the dimension's return portal, facing it (`stand_return`).
+    StandReturn,
     /// Conjures the gateway of this wheel slot, as picking it on the wheel does (`conjure <slot>`).
     Conjure(usize),
     /// Turns on flight for the rest of the run: no gravity and no falling, so a `stand` view holds still.
@@ -800,6 +803,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             min: num(min)?,
             max: num(max)?,
         }))),
+        ["stand_return"] => ops.push(Op::Act(Act::StandReturn)),
         ["conjure", slot] => ops.push(Op::Act(Act::Conjure(num(slot)?))),
         ["expect", "dimension", "none"] => ops.push(Op::Act(Act::Expect(Check::Dimension(None)))),
         ["expect", "dimension", id] => {

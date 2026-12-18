@@ -4803,6 +4803,7 @@ impl App {
             return;
         }
         let dt = gateway::step_override().unwrap_or(dt);
+        self.return_portal_step();
         let g = &mut self.gateway;
         g.cooldown = (g.cooldown - dt).max(0.0);
         let blocked = self.game.menu_open()
@@ -4853,6 +4854,7 @@ impl App {
             }
             if gate.gone() {
                 g.live = None;
+                g.fixed = false;
                 g.shape.clear();
                 if entered.is_none() {
                     // Closed without a walk-in (hurt, or it timed out): the staged world is not needed.
@@ -4910,9 +4912,9 @@ impl App {
         use terrane_core::gateway::{Gateway, Tint, RADIUS};
         let hold = &HOLDS[i];
         let free = !self.mode.mode().stocks_blocks();
-        // Home is shut while you are home; inside a dimension it opens the way back.
-        let home_open = i == 0 && self.travel.inside.is_some();
-        if (hold.lock.is_some() && !home_open) || (!free && self.gateway.cooldown > 0.0) {
+        // Inside a dimension the way home is its fixed portal; the wheel does not open others there yet.
+        let in_dim = self.travel_dimension().is_some();
+        if hold.lock.is_some() || in_dim || (!free && self.gateway.cooldown > 0.0) {
             self.play_event(orvale_core::sound::Event::Fizzle);
             return;
         }
@@ -4921,6 +4923,7 @@ impl App {
         let feet = Vec3::from_array(self.player.body.feet);
         let centre = feet + flat * 2.5 + Vec3::Y * (RADIUS + 0.1);
         let place = Place::facing(centre.to_array(), flat.to_array());
+        self.gateway.fixed = false;
         self.gateway.live = Some((
             Gateway::new(
                 place,
@@ -4944,21 +4947,76 @@ impl App {
     /// every Thinway leads home, to the spot the player left from. False when it leads nowhere built.
     fn travel_preload(&mut self, i: usize) -> bool {
         let hold = &orvale_core::thinway::HOLDS[i];
-        if let Some((back, yaw)) = self.travel_back() {
-            let plan = crate::worker::plan_for(self.seed);
-            self.travel_start(None, plan, [back[0], back[1] + 1.62, back[2]], yaw, 0.0);
-            return true;
-        }
         let Some(spec) = orvale_core::thinway::dimension(hold) else {
             return false;
         };
         let plan = crate::worker::plan_for(spec.seed);
+        let (eye, yaw, pitch) =
+            orvale_core::thinway::dimension_spawn(spec.id).unwrap_or_else(|| {
+                orvale_core::village::spawn_view(
+                    orvale_core::village::plaza_centre(&plan),
+                    plan.landmarks[0].ground,
+                )
+            });
+        self.travel_start(Some(spec), plan, eye, yaw, pitch);
+        true
+    }
+
+    /// In a dimension: a spot in front of its return portal, facing it (scripts walk home from here).
+    pub(super) fn return_approach(&self) -> Option<([f32; 3], f32)> {
+        self.travel_dimension()
+            .and_then(orvale_core::thinway::return_approach)
+    }
+
+    /// Stages the main world at its spawn plaza, for the way home.
+    fn travel_preload_home(&mut self) {
+        let plan = crate::worker::plan_for(self.seed);
         let (eye, yaw, pitch) = orvale_core::village::spawn_view(
             orvale_core::village::plaza_centre(&plan),
             plan.landmarks[0].ground,
         );
-        self.travel_start(Some(spec), plan, eye, yaw, pitch);
-        true
+        self.travel_start(None, plan, eye, yaw, pitch);
+    }
+
+    /// The way home inside a dimension (Nate, 18 Dec): a fixed portal at the middle that opens (with its conjure
+    /// animation) as the player comes within `RETURN_NEAR` and closes past `RETURN_FAR`. The main world is staged at
+    /// its spawn while it stands, so walking through is as quick as walking in.
+    fn return_portal_step(&mut self) {
+        /// Seconds into a gateway's life where a fixed one is held: just past fully open.
+        const HOLD_OPEN: f32 = terrane_core::gateway::SNAP + terrane_core::gateway::OPEN + 0.5;
+        use orvale_core::thinway::{dimension_return, HOLDS, RETURN_FAR, RETURN_NEAR};
+        use terrane_core::gateway::{Gateway, Tint, RADIUS};
+        let Some((at, facing)) = self.travel_dimension().and_then(dimension_return) else {
+            return;
+        };
+        let feet = self.player.body.feet;
+        let d = ((feet[0] - at[0]).powi(2) + (feet[2] - at[2]).powi(2)).sqrt();
+        let fixed_live = self.gateway.fixed && self.gateway.live.is_some();
+        if d < RETURN_NEAR && self.gateway.live.is_none() {
+            let home = &HOLDS[0];
+            let centre = [at[0], at[1] + RADIUS + 0.1, at[2]];
+            self.gateway.live = Some((
+                Gateway::new(
+                    Place::facing(centre, facing),
+                    Tint {
+                        rim: home.rim,
+                        heart: home.heart,
+                    },
+                ),
+                0,
+            ));
+            self.gateway.fixed = true;
+            self.play_event(orvale_core::sound::Event::ThinwayHum);
+            self.travel_preload_home();
+        } else if fixed_live {
+            let (g, _) = self.gateway.live.as_mut().unwrap();
+            if d > RETURN_FAR {
+                g.close();
+            } else if !g.is_closing() && g.t > HOLD_OPEN {
+                // Stays open while the player is near: the standing time is held just past fully open.
+                g.t = HOLD_OPEN;
+            }
+        }
     }
 
     /// Hurt while the hands are still conjuring: the conjuring breaks off.

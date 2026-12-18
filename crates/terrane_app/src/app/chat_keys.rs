@@ -731,7 +731,11 @@ impl App {
                 snow: self.weather.snow(),
                 overcast: self.weather.overcast(),
                 wind: self.weather.wind().1,
-                biome: self.world_stats.biome,
+                // A dimension is no biome of the world: the row stays empty there.
+                biome: self
+                    .world_stats
+                    .biome
+                    .filter(|_| self.travel.inside.is_none()),
                 moon_phase: sky.time.moon_phase(&sky.cal) as f32,
                 season_days_left: sky
                     .cal

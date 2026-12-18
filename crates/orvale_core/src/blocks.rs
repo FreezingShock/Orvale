@@ -1661,14 +1661,23 @@ const fn garden_def(i: usize) -> BlockDef {
     BlockDef {
         shape: Shape::Model,
         solid: false,
+        // The bloom lamp (index 13) is a light source.
+        light: if i == 13 { 12 } else { 0 },
         ..BlockDef::cube(
             crate::garden_blocks::NAMES[i],
             c,
-            if i == 3 { 0.4 } else { 0.6 },
-            if i == 3 || i >= 7 {
-                Material::Plant
+            if i == 14 || i == 12 {
+                1.5
+            } else if i == 3 {
+                0.4
             } else {
-                Material::Wood
+                0.6
+            },
+            // Hedge, weeds, thornbush, bramble and sunflower are plants; boulder, sundial, channel stone.
+            match i {
+                3 | 7 | 8 | 16 | 18 => Material::Plant,
+                10 | 12 | 14 => Material::Stone,
+                _ => Material::Wood,
             },
         )
     }
@@ -2601,7 +2610,7 @@ mod tests {
         );
         // The pressure plates are last of all (17 Dec, `plates.rs`), the dry grass and the red shrub just before them.
         assert_eq!(DEFS[DEFS.len() - 1].name, "rich_soil");
-        assert_eq!(DEFS[DEFS.len() - 10].name, "sprinkler");
+        assert_eq!(DEFS[DEFS.len() - 20].name, "sprinkler");
         let garden = crate::garden_blocks::COUNT;
         assert_eq!(
             DEFS[DEFS.len() - garden - 1].name,

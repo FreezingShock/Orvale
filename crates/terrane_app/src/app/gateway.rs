@@ -41,6 +41,9 @@ pub(crate) struct GatewayState {
     pub(crate) latched: bool,
     /// Seconds into the walk-through wash, and its colour.
     pub(crate) wash: Option<(f32, [u8; 3])>,
+    /// The standing gateway is a fixed one (a dimension's way home), not conjured: no arms, opens and closes by
+    /// proximity.
+    pub(crate) fixed: bool,
 }
 
 impl Default for GatewayState {
@@ -54,6 +57,7 @@ impl Default for GatewayState {
             cooldown: 0.0,
             latched: false,
             wash: None,
+            fixed: false,
         }
     }
 }
@@ -61,6 +65,9 @@ impl Default for GatewayState {
 impl GatewayState {
     /// The arms' pose while a gateway is being conjured.
     pub(crate) fn arms(&self) -> Option<Arms> {
+        if self.fixed {
+            return None;
+        }
         self.live
             .as_ref()
             .map(|(g, _)| g.arms())
