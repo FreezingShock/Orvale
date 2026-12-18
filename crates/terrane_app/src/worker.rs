@@ -3312,7 +3312,7 @@ fn grow_crops(world: &mut World, sent: &mut HashSet<ChunkPos>, from: u64, to: u6
                 from,
                 to,
                 hydrated,
-                orvale_core::garden_rules::ticks_per_stage(crop, true),
+                orvale_core::garden_rules::ticks_per_stage_now(crop),
             ),
             _ => orvale_core::crops::grow(stage, cell, from, to, hydrated),
         };
