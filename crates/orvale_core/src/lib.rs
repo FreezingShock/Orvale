@@ -117,6 +117,7 @@ pub use orvale_shell::taskbar;
 pub use orvale_shell::theme;
 pub mod fence_gates;
 pub mod garden_layout;
+pub mod garden_water;
 pub mod garden_underside;
 pub mod hinge;
 pub mod thinway;
