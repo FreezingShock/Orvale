@@ -153,8 +153,8 @@ mod tests {
 pub fn respawn_table(id: u32) -> terrane_core::dimension::RespawnTable {
     let t = terrane_core::dimension::RespawnTable::default();
     match id {
-        // Ondra's Garden: rows are added by the Garden content work.
-        1 => t,
+        // Ondra's Garden: the rows live in `garden_rules::INSTANT_BLOCKS`.
+        1 => crate::garden_rules::respawn_table(&crate::blocks::REGISTRY),
         _ => t,
     }
 }

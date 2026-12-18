@@ -1000,7 +1000,14 @@ fn worker(
                 if !log {
                     continue;
                 }
+                let edited = world.is_edited(at[0], at[1], at[2]);
                 world.set_block(at[0], at[1], at[2], AIR);
+                if !respawn.is_empty() && !edited {
+                    let below = world.get_block(at[0], at[1] - 1, at[2]);
+                    if let Some(s) = orvale_core::garden_rules::regrow_sapling(was, below) {
+                        world.set_block(at[0], at[1], at[2], s);
+                    }
+                }
                 remesh(&mut sent, at);
                 fluid.touch(at);
                 dirty = true;
@@ -2243,7 +2250,16 @@ fn break_block(
     } else {
         None
     };
+    let edited = world.is_edited(x, y, z);
     world.set_block(x, y, z, AIR);
+    // A layout tree felled at its foot leaves a sapling that grows back (designer rows only, never the player's own).
+    if !respawn.is_empty() && !edited {
+        if let Some(s) =
+            orvale_core::garden_rules::regrow_sapling(was, world.get_block(x, y - 1, z))
+        {
+            world.set_block(x, y, z, s);
+        }
+    }
     remesh(sent, hit.block);
     if let Some(o) = other {
         orvale_core::door_edits::clear(world, &mut |c| remesh(sent, c), o);
