@@ -1,4 +1,4 @@
-//! Huge old-growth oaks, four hand-shaped variants. Every variant has buttress roots with moss on top, a trunk that
+//! Huge old-growth oaks, four hand-shaped variants. Every variant has buttress roots of randomly turned logs, a trunk that
 //! tapers and bulges, long arching limbs, and canopy pads at the limb ends with leaf curtains hanging below them.
 //!
 //! `cell(seed, h, dx, dy, dz)` answers for one offset from the trunk base (`dy` >= 1). The shape is a pure function of
@@ -240,7 +240,7 @@ impl Plan {
         })
     }
 
-    /// Buttress roots: sloping ridges at the foot, topped with moss.
+    /// Buttress roots: sloping ridges at the foot, built of logs turned at random.
     fn root(&self, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if dy > 5 {
             return None;
@@ -258,8 +258,9 @@ impl Plan {
             let top = 4.6 - (along - 1.5).max(0.0) * 0.62 + (k % 2) as f64 * 0.6;
             let d = dy as f64;
             if d <= top {
-                let moss = d > top - 1.0 && hash(dx, dz, 72 ^ (self.seed & 0xffff)) % 100 < 45;
-                return Some(Cell::Block(if moss { "moss_block" } else { "trunk" }));
+                // Roots are logs lying every which way: upright, along x or along z.
+                let g = hash(dx * 7 + dy, dz, 72 ^ (self.seed & 0xffff)) % 3;
+                return Some(Cell::Block(["trunk", "trunk_x", "trunk_z"][g as usize]));
             }
         }
         None
