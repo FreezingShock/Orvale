@@ -89,7 +89,7 @@ pub(super) fn surface(x: i32, z: i32, top: i32) -> Cell {
         .max()
         .unwrap_or(0);
     let h = hash(x, z, 10) % 100;
-    let line = 108.0 + 14.0 * (fbm(x as f64, z as f64, 80) - 0.5);
+    let line = GROUND_Y as f64 + 44.0 + 14.0 * (fbm(x as f64, z as f64, 80) - 0.5);
     let t = top as f64;
     let high = t - line;
     if high > 0.0 {
