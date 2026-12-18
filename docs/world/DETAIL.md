@@ -17,6 +17,7 @@ How rich a place feels up close. Read before any pass on trees, plants, props, b
 13. A new detail must not cost load time: bench before and after, toggle if heavy. (manual)
 14. Old oaks have great trunks and drooping custom canopies; trees everywhere, never a bare stretch. (manual)
 15. More buildings, scarecrows and terrain variation; fields vary in size and look. (manual)
+16. A huge crown needs a wide tree scan: `old_oak::REACH` is 28, so `tree_cell` reads 5x5 grid cells, and where two trees overlap wood wins over leaves. Old oaks stay 26 blocks off the arrival line. (test: `all_variants_have_wood_and_leaves_in_reach`, `portal_and_spawn_stay_clear`)
 
 ## Ideas to try
 - Wear and weathering on paths and walls; moss on north faces; puddle and petal drift near water and cherry groves; a detail-density map per zone to find bare spots; per-building prop lists (barn: hay, cart, tools).
