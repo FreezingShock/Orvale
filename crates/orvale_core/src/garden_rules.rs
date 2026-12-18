@@ -170,6 +170,15 @@ pub fn rules(crop: Crop) -> &'static CropRules {
     &CROP_RULES[usize::from(crop.index())]
 }
 
+/// The Garden's dimension id (`thinway::dimension`).
+pub const GARDEN_DIM: u32 = 1;
+
+/// Whether a broken crop gives seeds in the dimension the player is in (`None` = the main world). The Garden gives
+/// none (Nate, 18 Dec): its seed bin hands out seeds, so seeds are never a drop there.
+pub fn drops_seeds(dim: Option<u32>) -> bool {
+    dim != Some(GARDEN_DIM)
+}
+
 /// Whether a paddy crop at `cell` stands beside standing water: water in any of the four cells next to it, at the soil's
 /// level or its own. Rice (and any later paddy crop) grows only then, on top of the usual hydration; the other crops
 /// ignore it. `is_water` answers for one cell.
@@ -240,6 +249,12 @@ mod tests {
             assert!(r.rich_growth >= r.growth && r.growth > 0.0);
             assert!(r.replant);
         }
+    }
+
+    #[test]
+    fn the_garden_drops_no_seeds_and_the_main_world_does() {
+        assert!(drops_seeds(None) && drops_seeds(Some(2)));
+        assert!(!drops_seeds(Some(GARDEN_DIM)));
     }
 
     #[test]

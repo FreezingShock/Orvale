@@ -672,6 +672,47 @@ pub fn is_crop_sprite(name: &str) -> bool {
     .any(|p| name.starts_with(p))
 }
 
+/// How tall `crop` stands at `stage`, in blocks above its cell's floor: the top of its model. A crop is aimed and cut
+/// only up to here (`ground::plant_along`), so a young crop's low box lets a swing pass over it to the ripe ones behind
+/// (Nate, 18 Dec: cutting down a bunch of old crops must not hit the young ones). Every stage is its own height.
+pub fn aim_height(crop: Crop, stage: u8) -> f32 {
+    use std::sync::OnceLock;
+    static HEIGHTS: OnceLock<Vec<[f32; 8]>> = OnceLock::new();
+    let table = HEIGHTS.get_or_init(|| {
+        Crop::ALL
+            .iter()
+            .map(|&c| {
+                let mut row = [0.0f32; 8];
+                for (s, h) in row.iter_mut().enumerate() {
+                    let top = (0..VARIANTS)
+                        .flat_map(|v| model(c, s as u8, v))
+                        .map(|vx| u32::from(vx.y) + 1)
+                        .max()
+                        .unwrap_or(1);
+                    // The model stands 1/16 sunk into the tilled dirt, so its top is that much lower in the cell.
+                    *h = (top as f32 / f32::from(GRID) - 1.0 / 16.0).max(0.05);
+                }
+                row
+            })
+            .collect()
+    });
+    table[usize::from(crop.index())][usize::from(stage.min(crate::crops::RIPE))]
+}
+
+/// Marks every crop stage block with its aim box (`terrane_core::block::mark_aim_box`): the whole cell across, as tall
+/// as the stage stands (`aim_height`). Once, at startup, with the model groups.
+pub fn register_aim_boxes() {
+    for crop in Crop::ALL {
+        for stage in 0..=crate::crops::RIPE {
+            if let Some(id) = crate::farming::crop_block(crop, stage) {
+                // A little wider than the plant's cell sprite, and the height of this stage's model.
+                let h = aim_height(crop, stage).clamp(0.05, 1.0);
+                terrane_core::block::mark_aim_box(id, [0.0, 0.0, 0.0, 1.0, h, 1.0]);
+            }
+        }
+    }
+}
+
 /// The variant a crop in cell `pos` shows, from its position alone.
 pub fn variant(pos: [i32; 3]) -> u8 {
     (crate::crops::hash(pos[0], pos[1], pos[2], 0, 0xC7) % u64::from(VARIANTS)) as u8
@@ -788,6 +829,44 @@ mod tests {
         for (name, v) in all() {
             let full = terrane_core::fine::mesh_greedy_box(&v, SIDE, GRID).len();
             assert!(full < 8000, "{name} full {full}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod aim_tests {
+    use super::*;
+
+    #[test]
+    fn every_stage_stands_taller_than_the_last_so_young_crops_are_aimed_under() {
+        for c in Crop::ALL {
+            for s in 1..=crate::crops::RIPE {
+                assert!(
+                    aim_height(c, s) > aim_height(c, s - 1),
+                    "{c:?} stage {s}: {} vs {}",
+                    aim_height(c, s),
+                    aim_height(c, s - 1)
+                );
+            }
+            assert!(aim_height(c, 0) < 0.2, "{c:?} sprout is low");
+        }
+    }
+
+    #[test]
+    fn a_swing_over_a_sprout_passes_and_one_at_a_ripe_crop_hits() {
+        // Boxes are marked at startup with the model groups (`models::register`).
+        crate::models::register();
+        for c in Crop::ALL {
+            let sprout = crate::farming::crop_block(c, 0).unwrap();
+            let ripe = crate::farming::crop_block(c, crate::crops::RIPE).unwrap();
+            let (sb, rb) = (
+                terrane_core::block::aim_box(sprout).expect("box"),
+                terrane_core::block::aim_box(ripe).expect("box"),
+            );
+            assert!(sb[4] < 0.2 && rb[4] > sb[4], "{c:?}");
+            // A ray at half a block height misses the sprout and meets the ripe crop.
+            assert!(terrane_core::model::ray_box([-1.0, 0.5, 0.5], [1.0, 0.0, 0.0], sb).is_none());
+            assert!(terrane_core::model::ray_box([-1.0, 0.5, 0.5], [1.0, 0.0, 0.0], rb).is_some());
         }
     }
 }

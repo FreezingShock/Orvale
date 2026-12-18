@@ -265,6 +265,7 @@ impl App {
             }
         }
         // Farming XP from crop breaks last frame (queued by the break handler, which holds the GPU borrow).
+        self.hud.no_seed_drops = !orvale_core::garden_rules::drops_seeds(self.travel_dimension());
         let farming = std::mem::take(&mut self.hud.pending_farming_xp);
         self.farming_xp(farming);
         let Some(gpu) = self.gpu.as_mut() else { return };
@@ -682,6 +683,7 @@ impl App {
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
                     if let Some((key, n)) =
                         orvale_core::gameplay::loot::seeds_for_block(block, rolled, count)
+                            .filter(|_| !self.hud.no_seed_drops)
                     {
                         tiers.push((key, self.profile.collections.record(key, u32::from(n))));
                     }
