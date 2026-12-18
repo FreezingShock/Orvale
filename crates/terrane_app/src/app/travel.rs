@@ -77,6 +77,15 @@ impl App {
         });
     }
 
+    /// The save folder name of the dimension the player is in (inside the world's folder), `None` in the main world.
+    pub(super) fn travel_dimension_dir(&self) -> Option<&str> {
+        self.travel
+            .inside
+            .as_ref()
+            .map(|(d, _, _)| d.save_dir.as_str())
+            .filter(|d| !d.is_empty())
+    }
+
     /// The dimension the player is in, `None` in the main world.
     pub(super) fn travel_dimension(&self) -> Option<u32> {
         self.travel.inside.as_ref().map(|(d, _, _)| d.id)
@@ -98,6 +107,8 @@ impl App {
         let t0 = Instant::now();
         let ready = trip.st.backlog.load(std::sync::atomic::Ordering::Relaxed);
         let age = trip.st.since.elapsed().as_secs_f32() * 1e3;
+        // The old world's chests, signs and banners go to its own folder before the world changes.
+        self.world_files_save();
         // Leaving home: remember the spot to come back to. Coming home: forget the dimension.
         match &trip.dim {
             Some(spec) => {
@@ -143,7 +154,7 @@ impl App {
         } else {
             None
         };
-        self.refresh_builtin_waypoints();
+        self.world_files_load();
         dim_log(&format!(
             "dim: swap {:.1} ms, {} messages ready, preloaded {:.0} ms before",
             t0.elapsed().as_secs_f32() * 1e3,

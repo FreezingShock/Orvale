@@ -34,7 +34,7 @@ wait 3
 expect dimension 1
 wait_near 8000
 expect chunks 30
-# Trip 1: home through the portal in the middle
+# Trip 1: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW
@@ -58,7 +58,7 @@ wait 3
 expect dimension 1
 wait_near 8000
 expect chunks 30
-# Trip 2: home through the portal in the middle
+# Trip 2: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW
@@ -94,7 +94,7 @@ wait_ms 2500
 key up KeyS
 wait_ms 1500
 expect dimension 1
-# Trip 3: home through the portal in the middle
+# Trip 3: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW
@@ -118,7 +118,7 @@ wait 3
 expect dimension 1
 wait_near 8000
 expect chunks 30
-# Trip 4: home through the portal in the middle
+# Trip 4: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW
@@ -142,7 +142,13 @@ wait 3
 expect dimension 1
 wait_near 8000
 expect chunks 30
-# Trip 5: home through the portal in the middle
+# Edge 4: step off the island into the void: the rescue puts the player back at the arrival spot, unhurt.
+stand 245 70 0.5 0 0
+wait_ms 6000
+expect dimension 1
+expect health 99 100
+wait_near 8000
+# Trip 5: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW
@@ -166,7 +172,7 @@ wait 3
 expect dimension 1
 wait_near 8000
 expect chunks 30
-# Trip 6: home through the portal in the middle
+# Trip 6: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW
@@ -190,7 +196,7 @@ wait 3
 expect dimension 1
 wait_near 8000
 expect chunks 30
-# Trip 7: home through the portal in the middle
+# Trip 7: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW
@@ -214,7 +220,7 @@ wait 3
 expect dimension 1
 wait_near 8000
 expect chunks 30
-# Trip 8: home through the portal in the middle
+# Trip 8: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW
@@ -238,7 +244,7 @@ wait 3
 expect dimension 1
 wait_near 8000
 expect chunks 30
-# Trip 9: home through the portal in the middle
+# Trip 9: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW
@@ -262,7 +268,7 @@ wait 3
 expect dimension 1
 wait_near 8000
 expect chunks 30
-# Trip 10: home through the portal in the middle
+# Trip 10: home through the return portal
 stand_return
 wait_ms 300
 key down KeyW

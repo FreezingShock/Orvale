@@ -260,6 +260,11 @@ pub fn dimension_spawn(id: u32) -> Option<([f32; 3], f32, f32)> {
     Some(([x, py + 1.62, z], dz.atan2(dx), -0.1))
 }
 
+/// Below this height a player in the dimension has fallen off its island: they are put back at the arrival spot.
+pub fn dimension_void_y(id: u32) -> Option<f32> {
+    (id == 1).then_some(crate::garden_layout::VOID_RESCUE_Y as f32)
+}
+
 /// A spot `ARRIVE_BACK` blocks in front of the return portal, facing it: where a test walks home from.
 pub fn return_approach(id: u32) -> Option<([f32; 3], f32)> {
     let ([px, py, pz], [dx, _, dz]) = dimension_return(id)?;
