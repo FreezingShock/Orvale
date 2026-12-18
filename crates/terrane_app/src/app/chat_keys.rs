@@ -389,6 +389,17 @@ impl App {
                 self.profile.xp.total = orvale_core::gameplay::xp::total_for(level);
                 self.say(now, format!("XP level set to {level}."));
             }
+            Action::SacksLevel(level) => {
+                self.profile.sacks.set_boost(level);
+                self.say(
+                    now,
+                    if level == 0 {
+                        "Sacks back to their earned levels.".to_string()
+                    } else {
+                        format!("Every sack is now at least level {level}.")
+                    },
+                );
+            }
             Action::Summon { kind, count, level } => {
                 match self.summon_creatures(&kind, count, level) {
                     Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),

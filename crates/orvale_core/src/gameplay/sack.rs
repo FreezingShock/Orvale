@@ -4,8 +4,9 @@
 //! materials, and each material belongs to exactly one sack. A sack holds up to its capacity of EACH material it
 //! accepts, not of all of them together. Every sack starts at `BASE` (128) per material. Reaching a collection tier in
 //! the sack's two anchor collections upgrades the capacity: when both anchors have reached tier N, the sack holds
-//! `BASE * 4^N` of each material (128, 512, 2,048, 8,192, 32,768, 131,072). The tier is derived from the Collections
-//! on every read and is never saved, so a sack can only grow, as the claimed collection tiers never fall.
+//! `BASE * 4^N` of each material. A sack's level is N + 1, I to VII, one per rarity (Common to Divine); the badge wears
+//! that rarity's colour. Capacity: 128, 512, 2k, 8k, 32k, 131k, 524k. The level is derived from the Collections on
+//! every read and never saved. Collections reach level VI; VII is the `/sacks` cheat's until a source is built.
 //!
 //! The moves are plain: `insert_inventory` puts the Pack's materials in (as far as each material has room),
 //! `pickup_all` takes everything out that the Pack has room for, and `take` pulls one material out. Nothing here
@@ -188,6 +189,17 @@ impl SackKind {
         }
     }
 
+    /// The glyph key the sack's tile and page header draw: the skill's own glyph, or the Flower glyph (`E0B3`).
+    pub const fn glyph(self) -> &'static str {
+        match self {
+            SackKind::Farming => "skill_farming",
+            SackKind::Flower => "glyph_E0B3",
+            SackKind::Foraging => "skill_foraging",
+            SackKind::Mining => "skill_mining",
+            SackKind::Combat => "skill_combat",
+        }
+    }
+
     /// An item the sack's tile shows as its icon.
     pub const fn icon_item(self) -> &'static str {
         match self {
@@ -215,7 +227,7 @@ pub fn static_key(key: &str) -> Option<&'static str> {
         .find(|k| *k == key)
 }
 
-/// The sack's upgrade tier (0 to `MAX_TIER`): the lowest collection tier its two anchors have claimed.
+/// The collection tier (0 to `MAX_TIER`) both of a sack's anchors have claimed.
 pub fn tier(kind: SackKind, c: &Collections) -> u32 {
     kind.anchors()
         .iter()
@@ -225,23 +237,54 @@ pub fn tier(kind: SackKind, c: &Collections) -> u32 {
         .min(MAX_TIER)
 }
 
-/// How many of each material a sack at `tier` holds.
-pub const fn capacity_at(tier: u32) -> u32 {
-    BASE << (2 * if tier > MAX_TIER { MAX_TIER } else { tier })
+/// The highest level the collections alone give (level 6); level 7 is only reached by the `/sacks` cheat for now.
+pub const MAX_EARNED_LEVEL: u32 = MAX_TIER + 1;
+/// The highest sack level: one per rarity, Common (I) to Divine (VII).
+pub const MAX_LEVEL: u32 = super::rarity::ALL.len() as u32;
+
+/// The sack's level, 1 to `MAX_LEVEL`: one more than its collection tier, or the `/sacks` cheat's level if higher.
+pub fn level(p: &Profile, kind: SackKind) -> u32 {
+    (tier(kind, &p.collections) + 1)
+        .max(p.sacks.boost)
+        .min(MAX_LEVEL)
+}
+
+/// How many of each material a sack of `level` holds: 128, then four times as many each level (131k at VI, 524k at VII).
+pub const fn capacity_at(level: u32) -> u32 {
+    let l = if level < 1 {
+        1
+    } else if level > MAX_LEVEL {
+        MAX_LEVEL
+    } else {
+        level
+    };
+    BASE << (2 * (l - 1))
+}
+
+/// A level's rarity, which colours the sack's badge: Common at I up to Divine at VII.
+pub fn rarity_of(level: u32) -> super::rarity::Rarity {
+    super::rarity::ALL[(level.clamp(1, MAX_LEVEL) - 1) as usize]
 }
 
 /// How many of each material `kind` holds now.
-pub fn capacity(kind: SackKind, c: &Collections) -> u32 {
-    capacity_at(tier(kind, c))
+pub fn capacity(p: &Profile, kind: SackKind) -> u32 {
+    capacity_at(level(p, kind))
 }
 
 /// What the sacks hold: a count per material (a material lives in one sack only).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sacks {
     held: BTreeMap<&'static str, u32>,
+    /// A level the `/sacks` cheat gave every sack (0 for none). Not saved: a load starts clean.
+    boost: u32,
 }
 
 impl Sacks {
+    /// Sets the cheat level (0 clears it).
+    pub fn set_boost(&mut self, level: u32) {
+        self.boost = level.min(MAX_LEVEL);
+    }
+
     /// How many of `key` are stored.
     pub fn count(&self, key: &str) -> u32 {
         self.held.get(key).copied().unwrap_or(0)
@@ -301,9 +344,7 @@ impl Sacks {
 
 /// How many more of `key` its sack takes now (0 for a material no sack takes).
 pub fn room(p: &Profile, key: &str) -> u32 {
-    kind_of(key).map_or(0, |k| {
-        capacity(k, &p.collections).saturating_sub(p.sacks.count(key))
-    })
+    kind_of(key).map_or(0, |k| capacity(p, k).saturating_sub(p.sacks.count(key)))
 }
 
 /// Moves up to `n` of `key` from the Pack into its sack. Returns how many moved: the least of `n`, what the bag holds
@@ -440,19 +481,37 @@ mod tests {
     }
 
     #[test]
-    fn capacity_grows_with_the_collection_tiers_of_both_anchors() {
-        let mut c = Collections::default();
-        assert_eq!(capacity(SackKind::Mining, &c), 128);
-        c.record("cobble", 40);
-        // Only one anchor is at tier II, so the sack stays at tier 0.
-        assert_eq!(tier(SackKind::Mining, &c), 0);
-        c.record("orvale:coal", 10);
-        assert_eq!(tier(SackKind::Mining, &c), 1);
-        assert_eq!(capacity(SackKind::Mining, &c), 512);
-        c.record("cobble", 2000);
-        c.record("orvale:coal", 2000);
-        assert_eq!(tier(SackKind::Mining, &c), MAX_TIER);
-        assert_eq!(capacity(SackKind::Mining, &c), 131_072);
+    fn level_and_capacity_follow_the_collection_tiers_and_the_cheat() {
+        let mut p = Profile::new();
+        assert_eq!(level(&p, SackKind::Mining), 1);
+        assert_eq!(capacity(&p, SackKind::Mining), 128);
+        p.collections.record("cobble", 40);
+        // Only one anchor is at tier II, so the sack stays at level I.
+        assert_eq!(level(&p, SackKind::Mining), 1);
+        p.collections.record("orvale:coal", 10);
+        assert_eq!(level(&p, SackKind::Mining), 2);
+        assert_eq!(capacity(&p, SackKind::Mining), 512);
+        p.collections.record("cobble", 2000);
+        p.collections.record("orvale:coal", 2000);
+        assert_eq!(level(&p, SackKind::Mining), MAX_EARNED_LEVEL);
+        assert_eq!(capacity(&p, SackKind::Mining), 131_072);
+        p.sacks.set_boost(7);
+        assert_eq!(level(&p, SackKind::Farming), 7);
+        assert_eq!(capacity(&p, SackKind::Farming), 524_288);
+        p.sacks.set_boost(0);
+        assert_eq!(level(&p, SackKind::Farming), 1);
+    }
+
+    #[test]
+    fn there_is_one_level_for_each_rarity_and_capacity_grows_fourfold() {
+        use super::super::rarity::ALL;
+        assert_eq!(MAX_LEVEL as usize, ALL.len());
+        for l in 1..=MAX_LEVEL {
+            assert_eq!(rarity_of(l), ALL[(l - 1) as usize]);
+            if l > 1 {
+                assert_eq!(capacity_at(l), capacity_at(l - 1) * 4);
+            }
+        }
     }
 
     #[test]

@@ -196,11 +196,11 @@ pub(super) fn stat_for(key: &str) -> crate::stats::Stat {
         "intelligence" => Stat::Intelligence,
         "mining_speed" => Stat::MiningSpeed,
         "breaking_power" => Stat::BreakingPower,
-        "mining_fortune" | "ore_luck" => Stat::MiningFortune,
+        "mining_fortune" | "mining_fortune" => Stat::MiningFortune,
         "chop_power" => Stat::ChopPower,
-        "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
-        "farming_fortune" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
-        "catch_luck" => Stat::FishingSpeed,
+        "foraging_fortune" => Stat::ForagingFortune,
+        "farming_fortune" | "farming_fortune" | "farming_fortune" => Stat::FarmingFortune,
+        "fishing_speed" => Stat::FishingSpeed,
         _ => Stat::XpGain,
     }
 }

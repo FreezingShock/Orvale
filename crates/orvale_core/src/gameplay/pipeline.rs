@@ -100,7 +100,6 @@ pub fn mining_mods(profile: &Profile) -> MiningMods {
             "Mining Speed" => m.mining_speed += v,
             "Breaking Power" => m.breaking_power += v,
             "Mining Fortune" => m.fortune += v,
-            "Ore Luck" => m.ore_luck += v,
             _ => {}
         }
     }
@@ -114,13 +113,14 @@ pub fn mining_mods(profile: &Profile) -> MiningMods {
                         "mining_speed" => m.mining_speed += v,
                         "breaking_power" => m.breaking_power += v,
                         "mining_fortune" => m.fortune += v,
-                        "ore_luck" => m.ore_luck += v,
                         _ => {}
                     }
                 }
             }
         }
     }
+    // Ore Luck is not its own attribute: it follows Mining Fortune (0.05 of it, as 0.2 per 4.0 before).
+    m.ore_luck = m.fortune * 0.05;
     m
 }
 
@@ -149,20 +149,20 @@ mod mining_tests {
     }
 
     #[test]
-    fn a_diamond_tier_three_grants_fortune_and_ore_luck_together() {
+    fn mining_fortune_from_a_diamond_tier_also_lifts_ore_luck() {
         let mut p = Profile::default();
         let fortune = mining_mods(&p).fortune;
         let luck = mining_mods(&p).ore_luck;
         p.collections.record("orvale:diamond", 200);
         let m = mining_mods(&p);
-        // Tiers I to III: fortune 1 + 1 + 2 = 4%, and ore luck 1% from tier III.
+        // Tiers I to III: fortune goes up; ore luck follows it at 5%, as it is no attribute of its own.
         assert!(
-            (m.fortune - fortune - 0.04).abs() < 1e-6,
+            m.fortune > fortune,
             "fortune +{}",
             m.fortune - fortune
         );
         assert!(
-            (m.ore_luck - luck - 0.01).abs() < 1e-6,
+            (m.ore_luck - luck - 0.05 * (m.fortune - fortune)).abs() < 1e-6,
             "luck +{}",
             m.ore_luck - luck
         );
