@@ -28,6 +28,9 @@ pub enum Link {
     Take(&'static str),
 }
 
+/// The Sack of Sacks' glyph key (`E0B2`).
+pub const SACK_OF_SACKS: &str = "glyph_E0B2";
+
 fn icon(key: &'static str) -> Option<Stack> {
     Some(Stack::Material { key, count: 1 })
 }
@@ -36,12 +39,9 @@ fn clamp(n: u64) -> u32 {
     n.min(u64::from(u32::MAX)) as u32
 }
 
-/// A roman numeral for a sack tier (0 is "Base").
-pub fn tier_name(tier: u32) -> String {
-    match tier {
-        0 => "Base".into(),
-        n => crate::gameplay::bestiary::roman(n).to_string(),
-    }
+/// A roman numeral for a sack's level (`sack::level`): a new sack is I.
+pub fn level_name(level: u32) -> String {
+    crate::gameplay::bestiary::roman(level).to_string()
 }
 
 /// The picker: Talismans, and the Sack of Sacks.
@@ -59,7 +59,7 @@ pub fn home(p: &Profile) -> PageView {
     .lit(!bag.is_empty());
     tal.bag = Some(Link::Open(Page::Pouch));
     let mut sacks = Slot::new(
-        "storage",
+        SACK_OF_SACKS,
         "Sack of Sacks",
         format!("{} items", sack::short(clamp(p.sacks.grand_total()))),
         "Holds every sack you own. Each keeps its own materials in bulk.",
@@ -81,16 +81,16 @@ pub fn home(p: &Profile) -> PageView {
 }
 
 /// What the next upgrade needs, in one tooltip line: both anchor collections at the next tier.
-fn upgrade_line(k: SackKind, tier: u32) -> String {
-    if tier >= sack::MAX_TIER {
+fn upgrade_line(k: SackKind, level: u32) -> String {
+    if level >= sack::MAX_EARNED_LEVEL {
         return "Fully upgraded".into();
     }
     let [a, b] = k.anchors();
     format!(
-        "{} + {} at tier {}",
+        "{} + {} at collection tier {}",
         sack::name_of(a),
         sack::name_of(b),
-        tier_name(tier + 1)
+        crate::gameplay::bestiary::roman(level)
     )
 }
 
@@ -99,27 +99,18 @@ pub fn sacks(p: &Profile) -> PageView {
     let slots = SackKind::ALL
         .into_iter()
         .map(|k| {
-            let tier = sack::tier(k, &p.collections);
-            let cap = sack::capacity_at(tier);
+            let level = sack::level(p, k);
+            let cap = sack::capacity_at(level);
             let held = p.sacks.total(k);
             let kinds = p.sacks.stored(k).len();
-            let mut s = Slot::new(
-                "storage",
-                k.name(),
-                if tier == 0 {
-                    format!("{} each", sack::short(cap))
-                } else {
-                    format!("Tier {}", tier_name(tier))
-                },
-                k.blurb(),
-            )
-            .line("Stored", format!("{} items", sack::short(clamp(held))))
-            .line("Kinds", format!("{kinds} / {}", k.accepts().len()))
-            .line("Holds each", sack::short(cap))
-            .line("Upgrade", upgrade_line(k, tier))
-            .hint("Click to see what is inside!")
-            .lit(held > 0);
-            s.stack = icon(k.icon_item());
+            let mut s = Slot::new(k.glyph(), k.name(), level_name(level), k.blurb())
+                .line("Stored", format!("{} items", sack::short(clamp(held))))
+                .line("Kinds", format!("{kinds} / {}", k.accepts().len()))
+                .line("Level", level_name(level))
+                .line("Holds each", sack::short(cap))
+                .line("Upgrade", upgrade_line(k, level))
+                .hint("Click to see what is inside!")
+                .lit(held > 0);
             s.bag = Some(Link::Open(Page::Sack(k)));
             s
         })
@@ -131,14 +122,14 @@ pub fn sacks(p: &Profile) -> PageView {
         ],
         slots,
         note: Some(
-            "Insert puts the Pack's materials in. Pick Up empties every sack into the Pack.",
+            "Deposit All puts the Pack's materials in. Withdraw empties every sack into the Pack.",
         ),
     }
 }
 
 /// One sack's contents: a slot for every material it takes, the stored count in the tag, empty ones dimmed.
 pub fn sack(p: &Profile, kind: SackKind) -> PageView {
-    let cap = sack::capacity(kind, &p.collections);
+    let cap = sack::capacity(p, kind);
     let slots = kind
         .accepts()
         .iter()

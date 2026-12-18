@@ -262,6 +262,11 @@ const XP_ARGS: &[ArgSpec] = &[ArgSpec {
     kind: Arg::Whole,
     optional: false,
 }];
+const SACKS_ARGS: &[ArgSpec] = &[ArgSpec {
+    name: "level",
+    kind: Arg::Whole,
+    optional: false,
+}];
 const OPS: &[Choice] = &[
     Choice {
         value: "give",
@@ -539,6 +544,11 @@ pub const SPECS: &[Spec] = &[
         args: XP_ARGS,
     },
     Spec {
+        name: "sacks",
+        summary: "Set every sack's level, 1 to 7 (0 puts them back); each level is a rarity",
+        args: SACKS_ARGS,
+    },
+    Spec {
         name: "summon",
         summary: "Put a creature down in front of you",
         args: SUMMON_ARGS,
@@ -658,6 +668,8 @@ pub enum Action {
     },
     /// Set the player's XP to the start of this level.
     XpLevel(u32),
+    /// Set every sack to this level (0 clears the cheat).
+    SacksLevel(u32),
     /// Put `count` creatures of the kind named `kind` down in front of the player, at `level` if given (hostiles
     /// only; otherwise the level of the ground they stand on).
     Summon {
@@ -707,6 +719,7 @@ impl Action {
                 | Action::Clear
                 | Action::Structure { .. }
                 | Action::XpLevel(_)
+                | Action::SacksLevel(_)
                 | Action::Attribute { .. }
                 | Action::AttributeList
                 | Action::Skill { .. }
@@ -811,6 +824,7 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             }
         }
         ("xp", [Value::Whole(n)]) if (0..=1000).contains(n) => Action::XpLevel(*n as u32),
+        ("sacks", [Value::Whole(n)]) if (0..=7).contains(n) => Action::SacksLevel(*n as u32),
         ("enchant", [Value::Choice(e)]) => Action::Enchant {
             enchant: e.to_string(),
             level: None,
@@ -1300,6 +1314,9 @@ mod tests {
         );
         assert_eq!(parse_line("/enchant clear"), Ok(Action::ClearEnchants));
         assert_eq!(parse_line("/xp 30"), Ok(Action::XpLevel(30)));
+        assert_eq!(parse_line("/sacks 4"), Ok(Action::SacksLevel(4)));
+        assert!(parse_line("/sacks 8").is_err());
+        assert!(Action::SacksLevel(2).needs_cheats());
         assert!(Action::XpLevel(3).needs_cheats());
         assert!(parse_line("/enchant keenedge 256").is_err());
         assert!(Action::ClearEnchants.needs_cheats());
