@@ -305,8 +305,8 @@ impl App {
         }
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
-        self.travel_hold();
-        let replaying = self.travel_replaying();
+        self.travel.hold();
+        let replaying = !self.travel.held.is_empty();
         crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
         let mut msgs = 0u32;
@@ -319,7 +319,7 @@ impl App {
             if n >= 48 && t_recv.elapsed().as_secs_f32() > budget {
                 break;
             }
-            let received = self.travel_next();
+            let received = self.travel.next(&self.from_world);
             // The world counted each mesh, solid and prop it sent (see `worker::send_batch`); this one is taken.
             if let Ok(Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..)) = &received {
                 self.backlog

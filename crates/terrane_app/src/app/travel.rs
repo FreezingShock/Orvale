@@ -105,10 +105,17 @@ impl App {
     /// Each frame while a trip is staged: move its finished chunks into the trip's hold so the staged world keeps
     /// generating at full speed. Cheap: messages are moved, not uploaded.
     pub(super) fn travel_hold(&mut self) {
+        self.travel.hold();
+    }
+}
+
+impl Travel {
+    /// See `App::travel_hold`.
+    pub(super) fn hold(&mut self) {
         if !predrain_on() {
             return;
         }
-        let Some(trip) = self.travel.trip.as_mut() else {
+        let Some(trip) = self.trip.as_mut() else {
             return;
         };
         while let Ok(m) = trip.st.from_world.try_recv() {
@@ -122,10 +129,10 @@ impl App {
     }
 
     /// The next message for the frame: held chunks first, then the live channel.
-    pub(super) fn travel_next(&mut self) -> Result<Msg, mpsc::TryRecvError> {
-        if let Some(m) = self.travel.held.pop_front() {
-            if self.travel.held.is_empty() {
-                if let Some(t) = self.travel.replay_since.take() {
+    pub(super) fn next(&mut self, live: &mpsc::Receiver<Msg>) -> Result<Msg, mpsc::TryRecvError> {
+        if let Some(m) = self.held.pop_front() {
+            if self.held.is_empty() {
+                if let Some(t) = self.replay_since.take() {
                     dim_log(&format!(
                         "dim: full, held chunks uploaded {:.0} ms after the walk-in",
                         t.elapsed().as_secs_f32() * 1e3
@@ -134,14 +141,11 @@ impl App {
             }
             return Ok(m);
         }
-        self.from_world.try_recv()
+        live.try_recv()
     }
+}
 
-    /// True while held chunks are replaying: the frame may upload more (the gateway wash covers it).
-    pub(super) fn travel_replaying(&self) -> bool {
-        !self.travel.held.is_empty()
-    }
-
+impl App {
     /// The save folder name of the dimension the player is in (inside the world's folder), `None` in the main world.
     pub(super) fn travel_dimension_dir(&self) -> Option<&str> {
         self.travel
