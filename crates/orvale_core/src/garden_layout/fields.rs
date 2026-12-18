@@ -77,7 +77,7 @@ pub(super) fn field_kind(id: (i32, i32), seed: (f64, f64)) -> Plot {
         match v {
             0..=63 => Plot::Ready(crop),
             64..=79 => Plot::Sunflower,
-            _ => Plot::Stubble,
+            _ => Plot::Ready(crop),
         }
     } else if r <= 98.0 {
         match v {
@@ -122,12 +122,37 @@ fn watered(f: &FieldAt, along_x: bool, shift: i32, x: i32, z: i32) -> bool {
         // (Not under the wild coast band, which replaces field cells.)
         R_ISLAND - edge_r(px, pz) >= 38.5
             && lift(px, pz) < 0.2
+            && !(pz < ENTRY[1] && pz > -140 && (px as f64 - avenue_x(pz)).abs() <= 1.6)
             && !BUILDINGS
                 .iter()
                 .any(|b| dist(px - b.x, pz - b.z) < b.r + 5.0)
             && g.id == f.id
             && g.edge >= (3.6 * (g.scale / 38.0).clamp(0.6, 1.4)).max(2.3)
     })
+}
+
+/// The outer rim of a field's planted ground: the first two blocks past its path and verge.
+fn on_rim(f: &FieldAt) -> bool {
+    let v = (3.6 * (f.scale / 38.0).clamp(0.6, 1.4)).max(2.3);
+    f.edge >= v && f.edge < v + 2.0
+}
+
+/// Whether (`x`, `z`) is on a field's outer rim (for the tests).
+#[cfg(test)]
+pub(super) fn on_rim_at(x: i32, z: i32) -> bool {
+    on_rim(&field_at(x, z))
+}
+
+/// Ground out of reach of the field's channels: not tilled, but grassed over with flowers and tall grass, so no
+/// plot has bare soil.
+fn bare_edge(h: u64) -> (Cell, Cell) {
+    let above = match h % 10 {
+        0..=3 => Cell::Block("tall_grass"),
+        4 | 5 => Cell::Block("sunflower"),
+        6 => Cell::Block("bush"),
+        _ => Cell::Air,
+    };
+    (Cell::Hook(&GARDEN_TURF), above)
 }
 
 /// The ground block and the thing above it inside a field. Crop fields have a water channel every 9th row, so every
@@ -147,20 +172,17 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
             };
             (Cell::Hook(hook), Cell::Air)
         }
+        Plot::Ready(_) if !watered(f, along_x, shift, x, z) => bare_edge(h),
         Plot::Ready(c) => {
-            let above = if !watered(f, along_x, shift, x, z) {
-                // Out of reach of this field's own channel rows (a sliver at its edge): bare soil, no crop.
-                Cell::Air
-            } else if h % 29 == 0 {
+            // Scarecrows stand on the outer rim of the field, never in the middle of the rows.
+            let above = if on_rim(f) && h % 6 == 0 {
                 Cell::Hook(&SCARECROW)
             } else {
                 Cell::Crop(c, crops::RIPE)
             };
             (Cell::Block("wet_tilled_dirt"), above)
         }
-        Plot::Rare if !watered(f, along_x, shift, x, z) => {
-            (Cell::Block("wet_tilled_dirt"), Cell::Air)
-        }
+        Plot::Rare if !watered(f, along_x, shift, x, z) => bare_edge(h),
         Plot::Rare => {
             let crop = if (x + z) % 2 == 0 {
                 &GILDED_MAIZE
@@ -178,7 +200,7 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
             (Cell::Hook(&GARDEN_TURF), above)
         }
         Plot::Sunflower => {
-            let above = if h % 23 == 0 {
+            let above = if on_rim(f) && h % 6 == 0 {
                 Cell::Hook(&SCARECROW)
             } else if (x + z) % 2 == 0 && h % 5 != 0 {
                 Cell::Block("sunflower")

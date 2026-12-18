@@ -273,7 +273,9 @@ fn old_oaks_stand_away_from_paths_and_important_places() {
                 if dx * dx + dz * dz > r * r {
                     continue;
                 }
-                let Some(c) = column(t.x + dx, t.z + dz) else { continue };
+                let Some(c) = column(t.x + dx, t.z + dz) else {
+                    continue;
+                };
                 if matches!(
                     c.zone,
                     Zone::Path
@@ -297,4 +299,36 @@ fn old_oaks_stand_away_from_paths_and_important_places() {
         bad.len(),
         &bad[..bad.len().min(6)]
     );
+}
+
+/// Every farm is filled: no tilled soil without a crop (or a channel or scarecrow) on it, and scarecrows stand on
+/// the outer rim of their field, never deep inside the rows.
+#[test]
+fn farms_are_full_and_scarecrows_stand_on_the_rim() {
+    let (mut bare, mut scare, mut deep) = (Vec::new(), 0, 0);
+    for (x, z, c) in tests::all_columns_pub() {
+        let tilled = matches!(
+            c.surface,
+            Cell::Block("wet_tilled_dirt") | Cell::Block("tilled_dirt")
+        );
+        if tilled && c.above == Cell::Air {
+            bare.push((x, z));
+        }
+        if c.above == Cell::Hook(&SCARECROW)
+            && matches!(c.zone, Zone::HearthRows | Zone::RareBeds | Zone::Fallow)
+        {
+            scare += 1;
+            if !fields::on_rim_at(x, z) {
+                deep += 1;
+            }
+        }
+    }
+    assert!(
+        bare.is_empty(),
+        "{} bare tilled cells, first {:?}",
+        bare.len(),
+        &bare[..bare.len().min(6)]
+    );
+    assert!(scare >= 10, "{scare} scarecrows");
+    assert_eq!(deep, 0, "{deep} scarecrows inside the rows");
 }
