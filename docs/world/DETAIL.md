@@ -1,0 +1,23 @@
+# Detail rulebook
+
+How rich a place feels up close. Read before any pass on trees, plants, props, buildings or the look. Newest from Nate wins.
+
+1. Far more intricate detail, everywhere: no flat, empty stretch of ground wider than a few blocks. (manual)
+2. Trees everywhere they belong, custom-built, mixed sizes and canopy heights; 3 sizes per species. (test: `trees_grow_everywhere_they_should`)
+3. Forest floor: fallen logs, stumps, mossy boulders, ferns, litter, moss. (manual)
+4. Ground plants come in clumps, not salt-and-pepper; weighted model variants per cell. (manual; `grasscensus` measures cover)
+5. Every land biome has its plants drawn. (test: `every_land_biome_has_its_plants_drawn`)
+6. Cover targets: meadow about 22-28% planted; sparse biomes stay sparse (desert dry grass 80% / red shrub 20%). (tool: `grasscensus`)
+7. Blocks for terrain, fine voxels (~1/10 block) for props and critters. (manual)
+8. Block art is code-made from world position; no image textures. Flat palette colours, grid-snapped shadows, fog into sky colour, blue-purple shade never black. (manual; `docs/game/BLOCK_ART.md`)
+9. The Orvale look: sunset palette, Marcellus and Spectral type, cairn mark. Never write "Farcairn". (manual)
+10. Leaves and grass colours follow each biome; maple red and cherry pink all year, thinner in winter with snow. (manual)
+11. Crop stages each have their own hitbox, lower when younger; crops regrow at the smallest stage. (manual)
+12. Every build adds life: scarecrows, lanterns, fences, barrels, signs, hedges near buildings. (manual)
+13. A new detail must not cost load time: bench before and after, toggle if heavy. (manual)
+
+## Ideas to try
+- Wear and weathering on paths and walls; moss on north faces; puddle and petal drift near water and cherry groves; a detail-density map per zone to find bare spots; per-building prop lists (barn: hay, cart, tools).
+
+## How to add a rule
+Append new rules from Nate with his date, marked test or manual. Work that teaches a lesson adds a rule in the same PR.
