@@ -3478,6 +3478,20 @@ fn schedule_channels(world: &mut World, jobs: &mut WetJobs, at: [i32; 3], clock:
             break;
         }
     }
+    // Water (or the air over it) may be what a fall lands in: the channels that drop onto this spot stand in the
+    // columns beside it, anywhere above.
+    let here = world.get_block(at[0], at[1], at[2]);
+    if terrane_core::block::is_water(here) || here == AIR || is_fall(here) {
+        for d in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+            for m in 0..=FALL_MAX {
+                let p = [at[0] + d[0], at[1] + m, at[2] + d[1]];
+                if is_channel(world.get_block(p[0], p[1], p[2])) {
+                    seeds.push(p);
+                    break;
+                }
+            }
+        }
+    }
     if seeds.is_empty() {
         return;
     }

@@ -34,3 +34,7 @@
 ## Fall shape fix (Nate's note on garden_lab_falls.png)
 - The ribbon's top cell is now a short variant (`*_top`, as tall as the high channel's water, voxel 9), so the fall starts at that water level. The landing channel cell is a new "fed" variant (`irrigation_channel_fed_*`) with the ribbon running down into its trough, so the fall goes into the block below. 8 more non-item blocks; `irrigation::change` picks them.
 - Verified: orvale_core tests pass; capture garden_lab_falls_v2.png.
+
+## Any height, water landings (Nate, 18 Dec 04:21 UTC)
+- `FALL_MAX` is now 128 (any height a player builds; only bounds the scan). A fall may land in a water block as well as a lower channel: ribbon from the water's top up to the channel end, from a channel on any side. The worker also seeds from edits to water or air that may sit under a fall.
+- Verified: new test `a_fall_can_be_any_height_and_can_land_in_water` (70-block drop into water); all irrigation tests pass. Not seen in game.

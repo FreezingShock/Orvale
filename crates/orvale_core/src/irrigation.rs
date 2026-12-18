@@ -13,8 +13,8 @@ use terrane_core::block::{is_water, BlockId};
 
 /// Longest run followed in each direction, so a long ditch never stalls the world thread.
 pub const RUN_LIMIT: i32 = 48;
-/// The most a waterfall may drop, in blocks.
-pub const FALL_MAX: i32 = 16;
+/// The most a waterfall may drop, in blocks (any height a player builds; the cap only bounds the scan).
+pub const FALL_MAX: i32 = 128;
 /// How many falls in a row are followed when asking whether a run is fed.
 const CHAIN_MAX: u32 = 8;
 
@@ -137,9 +137,9 @@ fn run_of(get: Get, at: [i32; 3], z: bool) -> (i32, i32) {
 /// The channel that feeds the run end `end` through a fall: water arrives flowing along `flow` (+1 or -1 along the
 /// axis), so the higher channel stands one column back, `d` blocks up, with every cell above `end` up to it clear.
 /// `end` must be the end of its run on that side. Returns the higher channel's cell and `d`.
-fn feeder(get: Get, end: [i32; 3], z: bool, flow: i32) -> Option<([i32; 3], i32)> {
+fn feeder(get: Get, end: [i32; 3], z: bool, flow: i32, need_end: bool) -> Option<([i32; 3], i32)> {
     let step = step_of(z);
-    if is_run(get(offset(end, step, -flow)), z) {
+    if need_end && is_run(get(offset(end, step, -flow)), z) {
         return None;
     }
     for d in 1..=FALL_MAX {
@@ -171,7 +171,7 @@ fn wet_at(get: Get, at: [i32; 3], z: bool, depth: u32) -> bool {
         return false;
     }
     for (k, flow) in [(lo, 1), (hi, -1)] {
-        if let Some((src, _)) = feeder(get, offset(at, step, k), z, flow) {
+        if let Some((src, _)) = feeder(get, offset(at, step, k), z, flow, true) {
             if wet_at(get, src, z, depth + 1) {
                 return true;
             }
@@ -193,7 +193,7 @@ pub fn change(mut get: impl FnMut([i32; 3]) -> BlockId, at: [i32; 3]) -> Option<
         let (lo, hi) = run_of(get, at, z);
         for (k, flow) in [(lo, 1), (hi, -1)] {
             if k == 0 {
-                if let Some((src, _)) = feeder(get, at, z, flow) {
+                if let Some((src, _)) = feeder(get, at, z, flow, true) {
                     if wet_at(get, src, z, 1) {
                         let want = fed_block(z, flow > 0);
                         return (want != cur).then_some(want);
@@ -208,7 +208,7 @@ pub fn change(mut get: impl FnMut([i32; 3]) -> BlockId, at: [i32; 3]) -> Option<
     if !clear(cur) {
         return None;
     }
-    // Look down for the channel this cell is above, then ask both ends' feeders.
+    // Look down for the channel or water this cell is above, then ask what feeds that spot.
     let mut below = None;
     for m in 1..=FALL_MAX {
         let p = [at[0], at[1] - m, at[2]];
@@ -216,29 +216,30 @@ pub fn change(mut get: impl FnMut([i32; 3]) -> BlockId, at: [i32; 3]) -> Option<
         if clear(b) {
             continue;
         }
-        if is_channel(b) {
-            below = Some(p);
+        if is_channel(b) || is_water(b) {
+            below = Some((p, b));
         }
         break;
     }
-    let want = match below {
-        Some(l) => {
-            let z = along_z(get(l));
-            let mut want = 0;
+    let mut want = 0;
+    if let Some((l, b)) = below {
+        // A channel is fed along its own axis; water takes a fall from a channel end on any side.
+        let axes: &[bool] = if is_channel(b) {
+            &[along_z(b)]
+        } else {
+            &[false, true]
+        };
+        'found: for &z in axes {
             for flow in [1, -1] {
-                if let Some((src, d)) = feeder(get, l, z, flow) {
-                    if at[1] <= l[1] + d {
-                        if wet_at(get, src, z, 0) {
-                            want = fall_block(z, flow > 0, at[1] == l[1] + d);
-                            break;
-                        }
+                if let Some((src, d)) = feeder(get, l, z, flow, is_channel(b)) {
+                    if at[1] <= l[1] + d && wet_at(get, src, z, 0) {
+                        want = fall_block(z, flow > 0, at[1] == l[1] + d);
+                        break 'found;
                     }
                 }
             }
-            want
         }
-        None => 0,
-    };
+    }
     (want != cur).then_some(want)
 }
 
@@ -277,7 +278,7 @@ pub fn pending(mut get: impl FnMut([i32; 3]) -> BlockId, seeds: &[[i32; 3]]) -> 
         for (k, flow) in [(lo, 1), (hi, -1)] {
             let end = offset(s, step, k);
             // The ribbon above this end, from the run that feeds it.
-            if let Some((_, d)) = feeder(get, end, z, flow) {
+            if let Some((_, d)) = feeder(get, end, z, flow, true) {
                 for m in 1..=d {
                     let c = [end[0], end[1] + m, end[2]];
                     if change(&mut *get, c).is_some() {
@@ -292,14 +293,17 @@ pub fn pending(mut get: impl FnMut([i32; 3]) -> BlockId, seeds: &[[i32; 3]]) -> 
                 m += 1;
             }
             let low = [col[0], col[1] - m, col[2]];
-            if m >= 1 && m <= FALL_MAX && is_run(get(low), z) {
+            let lands = is_run(get(low), z);
+            if m >= 1 && m <= FALL_MAX && (lands || is_water(get(low))) {
                 for y in low[1] + 1..=col[1] {
                     let c = [col[0], y, col[2]];
                     if change(&mut *get, c).is_some() {
                         out.push(c);
                     }
                 }
-                todo.push(low);
+                if lands {
+                    todo.push(low);
+                }
             }
         }
     }
@@ -412,6 +416,33 @@ mod tests {
             None,
             "the low run stays dry when the fall is blocked"
         );
+    }
+
+    #[test]
+    fn a_fall_can_be_any_height_and_can_land_in_water() {
+        let dry = block(false, false);
+        let w = Block::Water as BlockId;
+        // A wet run 70 blocks up that ends above a water source, and one fed by water at its end.
+        let mut cells: Vec<([i32; 3], BlockId)> = (0..3).map(|x| ([x, 80, 0], dry)).collect();
+        cells.push(([-1, 80, 0], w));
+        cells.push(([3, 10, 0], w));
+        let g = world(&cells);
+        assert_eq!(
+            change(&g, [3, 79, 0]),
+            Some(fall_block(false, true, false)),
+            "ribbon over the water"
+        );
+        assert_eq!(
+            change(&g, [3, 80, 0]),
+            Some(fall_block(false, true, true)),
+            "short cell at the top"
+        );
+        assert_eq!(
+            change(&g, [3, 11, 0]),
+            Some(fall_block(false, true, false)),
+            "ribbon reaches the water"
+        );
+        assert_eq!(change(&g, [3, 5, 0]), None, "nothing below the water");
     }
 
     #[test]
