@@ -202,7 +202,7 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
         Plot::Sunflower => {
             let above = if on_rim(f) && h % 6 == 0 {
                 Cell::Hook(&SCARECROW)
-            } else if (x + z) % 2 == 0 && h % 5 != 0 {
+            } else if h % 8 != 0 {
                 Cell::Block("sunflower")
             } else {
                 Cell::Air
