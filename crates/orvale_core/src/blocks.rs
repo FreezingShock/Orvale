@@ -1677,6 +1677,7 @@ const fn garden_def(i: usize) -> BlockDef {
             match i {
                 3 | 7 | 8 | 16 | 18 => Material::Plant,
                 10 | 12 | 14 | 19..=21 => Material::Stone,
+                22..=25 => Material::Plant,
                 _ => Material::Wood,
             },
         )

@@ -21,7 +21,7 @@ use terrane_core::fine::Voxel;
 type Rgb = [u8; 3];
 
 /// The model blocks, in id order.
-pub const NAMES: [&str; 22] = [
+pub const NAMES: [&str; 26] = [
     "sprinkler",
     "scarecrow",
     "trellis",
@@ -44,6 +44,10 @@ pub const NAMES: [&str; 22] = [
     "irrigation_channel_wet",
     "irrigation_channel_z",
     "irrigation_channel_z_wet",
+    "irrigation_fall_xp",
+    "irrigation_fall_xn",
+    "irrigation_fall_zp",
+    "irrigation_fall_zn",
 ];
 
 /// Rich soil, a cube; its id sits after the models.
@@ -53,7 +57,7 @@ pub const RICH_SOIL: &str = "rich_soil";
 pub const COUNT: usize = NAMES.len() + 1;
 
 /// The sprite of each model, `garden_` and the block's name, so a sprite never shares a name with a block.
-pub const SPRITES: [&str; 22] = [
+pub const SPRITES: [&str; 26] = [
     "garden_sprinkler",
     "garden_scarecrow",
     "garden_trellis",
@@ -76,10 +80,14 @@ pub const SPRITES: [&str; 22] = [
     "garden_irrigation_channel_wet",
     "garden_irrigation_channel_z",
     "garden_irrigation_channel_z_wet",
+    "garden_irrigation_fall_xp",
+    "garden_irrigation_fall_xn",
+    "garden_irrigation_fall_zp",
+    "garden_irrigation_fall_zn",
 ];
 
 /// The colour each block shows in the table (map and fallback).
-pub const COLORS: [Rgb; 23] = [
+pub const COLORS: [Rgb; 27] = [
     [196, 150, 70],
     [214, 176, 96],
     [150, 112, 74],
@@ -103,6 +111,10 @@ pub const COLORS: [Rgb; 23] = [
     [176, 168, 160],
     [176, 168, 160],
     [176, 168, 160],
+    [122, 196, 232],
+    [122, 196, 232],
+    [122, 196, 232],
+    [122, 196, 232],
 ];
 
 const BRASS: Rgb = [0xC4, 0x96, 0x46];
@@ -587,6 +599,23 @@ fn irrigation_channel(wet: bool, along_z: bool) -> Canvas {
     }
 }
 
+/// A little waterfall (18 Dec): a ribbon of water as wide as the trough, standing against the side of its cell nearest
+/// the higher channel, from top to bottom. `along_z` and `positive` say which way the water flows.
+fn irrigation_fall(along_z: bool, positive: bool) -> Canvas {
+    let mut c = Canvas::default();
+    for y in 0..16 {
+        for w in 4..=11 {
+            for t in 0..3 {
+                let along = if positive { t } else { 15 - t };
+                let (x, z) = if along_z { (w, along) } else { (along, w) };
+                let streak = hash(w, y, t) % 5 == 0;
+                c.set(x, y, z, if streak { WATER_LIGHT } else { WATER });
+            }
+        }
+    }
+    c
+}
+
 /// A crate with a lid, two straps and a purple label.
 fn shipping_crate() -> Canvas {
     let mut c = Canvas::default();
@@ -830,6 +859,10 @@ pub fn voxels(sprite: &str) -> Option<Vec<Voxel>> {
         "garden_irrigation_channel_wet" => irrigation_channel(true, false),
         "garden_irrigation_channel_z" => irrigation_channel(false, true),
         "garden_irrigation_channel_z_wet" => irrigation_channel(true, true),
+        "garden_irrigation_fall_xp" => irrigation_fall(false, true),
+        "garden_irrigation_fall_xn" => irrigation_fall(false, false),
+        "garden_irrigation_fall_zp" => irrigation_fall(true, true),
+        "garden_irrigation_fall_zn" => irrigation_fall(true, false),
         "garden_shipping_crate" => shipping_crate(),
         "garden_sundial" => sundial(),
         "garden_bloom_lamp" => bloom_lamp(),
@@ -861,7 +894,7 @@ pub fn sprite(block_name: &str) -> Option<&'static str> {
 
 /// Whether a model walks through (trellis, weeds, thornbush, bramble patch, old trellis, sunflower stalk); the stump, boulder and the rest collide.
 const fn walk_through(i: usize) -> bool {
-    matches!(i, 2 | 7 | 8 | 16 | 17 | 18)
+    matches!(i, 2 | 7 | 8 | 16 | 17 | 18 | 22..=25)
 }
 
 /// Tells the engine about the models. Called from `models::register`.
@@ -933,6 +966,18 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         out.push((at(x + 6, 1, -5), ch("irrigation_channel_wet")));
     }
     out.push((at(5, 1, -5), id("water")));
+    // A staircase of runs: a wet high run feeds a lower one through a little waterfall (`irrigation`).
+    let stone = id("stone");
+    for x in 0..4 {
+        out.push((at(x, 3, -9), ch("irrigation_channel_wet")));
+        out.push((at(x, 2, -9), stone));
+        out.push((at(x, 1, -9), stone));
+        out.push((at(x + 4, 1, -9), ch("irrigation_channel_wet")));
+        out.push((at(x + 4, 0, -9), stone));
+    }
+    out.push((at(-1, 3, -9), id("water")));
+    out.push((at(4, 2, -9), ch("irrigation_fall_xp")));
+    out.push((at(4, 3, -9), ch("irrigation_fall_xp")));
     for z in -5..-2 {
         out.push((at(14, 1, z), ch("irrigation_channel_z")));
     }
@@ -947,6 +992,7 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     vec![
         ("garden_lab_row", p(4.5, 2.8, 4.0), north, -0.45),
         ("garden_lab_channels", p(7.0, 5.5, 2.5), north, -0.75),
+        ("garden_lab_falls", p(5.0, 4.5, -4.5), north, -0.35),
         ("garden_lab_scarecrow", p(1.5, 2.4, 2.0), north, -0.25),
         ("garden_lab_wild", p(5.0, 2.8, 1.5), north, -0.5),
         ("garden_lab_hedges", p(2.5, 3.2, 6.5), north, -0.5),

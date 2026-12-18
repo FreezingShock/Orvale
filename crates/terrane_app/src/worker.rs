@@ -3448,11 +3448,11 @@ fn wet_delay(at: [i32; 3], cell: [i32; 3], clock: Instant) -> Duration {
     Duration::from_millis(60 * (d + 1) + (jitter * 110.0) as u64)
 }
 
-/// Irrigation channels along the lines through the changed cell `at` (or beside it) that should fill or drain get a job,
-/// due later the farther they are, so the water seems to run down the channel. Does nothing unless a channel is at or
-/// next to `at`.
+/// Irrigation channels, and the little waterfalls between them, that should fill, drain, appear or vanish because of the
+/// changed cell `at` get a job, due later the farther they are, so the water seems to run down the channel and over
+/// each fall. Does nothing unless a channel is at, beside or (through clear cells) below `at`.
 fn schedule_channels(world: &mut World, jobs: &mut WetJobs, at: [i32; 3], clock: Instant) {
-    use orvale_core::irrigation::{is_channel, RUN_LIMIT};
+    use orvale_core::irrigation::{is_channel, is_fall, pending, FALL_MAX};
     const SIDES: [[i32; 3]; 7] = [
         [0, 0, 0],
         [1, 0, 0],
@@ -3462,22 +3462,28 @@ fn schedule_channels(world: &mut World, jobs: &mut WetJobs, at: [i32; 3], clock:
         [0, 0, 1],
         [0, 0, -1],
     ];
-    let near: Vec<[i32; 3]> = SIDES
+    let mut seeds: Vec<[i32; 3]> = SIDES
         .iter()
         .map(|d| [at[0] + d[0], at[1] + d[1], at[2] + d[2]])
         .filter(|p| is_channel(world.get_block(p[0], p[1], p[2])))
         .collect();
-    for start in near {
-        for step in [[1, 0, 0], [0, 0, 1]] {
-            for k in -(RUN_LIMIT + 1)..=RUN_LIMIT + 1 {
-                let t = [start[0] + step[0] * k, start[1], start[2] + step[2] * k];
-                let get = |p: [i32; 3]| world.get_block(p[0], p[1], p[2]);
-                if orvale_core::irrigation::want(get, t).is_some() {
-                    jobs.entry(t)
-                        .or_insert_with(|| Instant::now() + wet_delay(at, t, clock));
-                }
-            }
+    // A fall column: the first channel below `at` through air or ribbon.
+    for m in 1..=FALL_MAX {
+        let p = [at[0], at[1] - m, at[2]];
+        let b = world.get_block(p[0], p[1], p[2]);
+        if is_channel(b) {
+            seeds.push(p);
         }
+        if b != AIR && !is_fall(b) {
+            break;
+        }
+    }
+    if seeds.is_empty() {
+        return;
+    }
+    for t in pending(|p| world.get_block(p[0], p[1], p[2]), &seeds) {
+        jobs.entry(t)
+            .or_insert_with(|| Instant::now() + wet_delay(at, t, clock));
     }
 }
 
@@ -3529,8 +3535,8 @@ fn apply_wetness(
 /// Sets one tilled cell to the wet or dry block its water says, now. Returns whether it changed.
 fn rehydrate_cell(world: &mut World, sent: &mut HashSet<ChunkPos>, t: [i32; 3]) -> bool {
     let id = world.get_block(t[0], t[1], t[2]);
-    // A channel fills or drains with the water along its run.
-    if let Some(want) = orvale_core::irrigation::want(|p| world.get_block(p[0], p[1], p[2]), t) {
+    // A channel fills or drains with the water along its run, and a fall ribbon appears or vanishes with its feeder.
+    if let Some(want) = orvale_core::irrigation::change(|p| world.get_block(p[0], p[1], p[2]), t) {
         world.set_block(t[0], t[1], t[2], want);
         remesh(sent, t);
         return true;

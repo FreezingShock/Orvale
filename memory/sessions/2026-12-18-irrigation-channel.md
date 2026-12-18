@@ -24,3 +24,9 @@
 - Touch rule now also counts water beside the channel's foot (`irrigation::TOUCHES`).
 - Result on the current map: 1217 field channels, 0 wet. No field channel run touches a lake, river or the aqueduct today, so nothing looks different yet; the path is only unit-tested on the runtime side.
 - Lab capture fixed: the game binary comes from `-p orvale_game` (not `terrane_app`), and the channels view moved back and up. Shot at /mnt/project-files/irrigation-channel/garden_lab_channels.png.
+
+## Waterfalls (Nate, 18 Dec 04:00 UTC)
+- A run's end can drop onto a lower, lined-up run that starts in the next column, any drop up to 16, with only air or ribbon between. While the high run is wet, a ribbon of water (four non-item blocks `irrigation_fall_xp/xn/zp/zn`, a thin water sheet the width of the trough) stands in those cells and the low run fills. Falls chain down any number of steps (`irrigation::change`, `feeder`, `pending`).
+- Worker: `schedule_channels` seeds from channels at, beside or below the edited cell and queues every channel and ribbon cell that changes, later the farther away; `rehydrate_cell` applies `irrigation::change`.
+- Verified: 7 `irrigation` unit tests (fill, chain, blocked fall, dry top, pending); lab capture `garden_lab_falls.png` shows a ribbon dropping from a high run onto a lower one.
+- Not verified: placing/breaking in game, ripple timing, Garden terraces (the generator does not place falls; only player-built or lab runs).
