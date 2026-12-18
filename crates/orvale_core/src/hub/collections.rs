@@ -23,10 +23,10 @@ impl Cat {
     /// The order on the Collections page: five on the top row, two centred below.
     pub const ALL: [Cat; 7] = [
         Cat::Combat,
-        Cat::Fishing,
-        Cat::Foraging,
         Cat::Mining,
+        Cat::Foraging,
         Cat::Farming,
+        Cat::Fishing,
         Cat::General,
         Cat::Special,
     ];
