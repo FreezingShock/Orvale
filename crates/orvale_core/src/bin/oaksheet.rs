@@ -5,8 +5,8 @@ use orvale_core::garden_layout::Cell;
 
 fn color(n: &str) -> [f32; 3] {
     match n {
-        "trunk" => [112.0, 78.0, 52.0],
-        "moss_block" => [96.0, 140.0, 72.0],
+        "trunk" | "trunk_x" | "trunk_z" => [112.0, 78.0, 52.0],
+
         "light_leaf" => [150.0, 190.0, 86.0],
         _ => [84.0, 140.0, 62.0],
     }

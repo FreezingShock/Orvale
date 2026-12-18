@@ -778,7 +778,7 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
                 Tool::Pick => vec![(Stat::MiningSpeed, scale), (Stat::BreakingPower, scale)],
                 Tool::Axe => vec![(Stat::ChopPower, sweep_of_tier(def.tier))],
                 Tool::Shovel => vec![(Stat::MiningSpeed, scale)],
-                Tool::Hoe => vec![(Stat::FarmingFortune, scale)],
+                Tool::Hoe => hoe_lines(def.tier),
                 Tool::Hand => Vec::new(),
             }
         }
@@ -797,6 +797,23 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
             c.stats.iter().map(|&(s, a, _)| (s, a)).collect()
         }),
     }
+}
+
+/// A hoe's lines by tier (Nate, 18 Dec). Farming Fortune climbs +10, 20, 30, 45, 60, 75, 90, 125 over the 8 tiers.
+/// Speed starts at Rare (tier 3): 25, 50, 75, 100, 150, 200. Pickup Range starts at Epic (tier 4): 2, 4, 6, 8, 10.
+fn hoe_lines(tier: u8) -> Vec<(Stat, f32)> {
+    const FORTUNE: [f32; 8] = [10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0, 125.0];
+    const SPEED: [f32; 6] = [25.0, 50.0, 75.0, 100.0, 150.0, 200.0];
+    const PICKUP: [f32; 5] = [2.0, 4.0, 6.0, 8.0, 10.0];
+    let t = usize::from(tier.clamp(1, 8));
+    let mut lines = vec![(Stat::FarmingFortune, FORTUNE[t - 1])];
+    if t >= 3 {
+        lines.push((Stat::Speed, SPEED[t - 3]));
+    }
+    if t >= 4 {
+        lines.push((Stat::PickupRange, PICKUP[t - 4]));
+    }
+    lines
 }
 
 /// The Sweep an axe of this tier adds. Each tier gives more than the one before it, by 1, 1, 1.5, 1.5, 2, 2...:
@@ -1658,5 +1675,26 @@ mod tests {
     #[test]
     fn line_text_has_the_sign_and_name() {
         assert_eq!(line_text(Stat::Health, 12.0), "+12 Health");
+    }
+}
+
+#[cfg(test)]
+mod hoe_tier_tests {
+    use super::*;
+
+    #[test]
+    fn hoes_climb_by_tier_with_speed_from_rare_and_pickup_from_epic() {
+        let f = |t| hoe_lines(t);
+        assert_eq!(f(1), vec![(Stat::FarmingFortune, 10.0)]);
+        assert_eq!(f(3)[1], (Stat::Speed, 25.0));
+        assert_eq!(f(4)[2], (Stat::PickupRange, 2.0));
+        assert_eq!(
+            f(8),
+            vec![
+                (Stat::FarmingFortune, 125.0),
+                (Stat::Speed, 200.0),
+                (Stat::PickupRange, 10.0)
+            ]
+        );
     }
 }

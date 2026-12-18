@@ -251,3 +251,50 @@ fn paths_are_one_network_and_end_in_trailheads() {
         );
     }
 }
+
+/// Old-growth oaks stand in open places: their trunk and root footprint is clear of paths, fields, channels, water,
+/// buildings and the spawn.
+#[test]
+fn old_oaks_stand_away_from_paths_and_important_places() {
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for t in forest()
+        .all()
+        .iter()
+        .filter(|t| t.species == trees::Species::OldOak)
+    {
+        n += 1;
+        if !trees::old_oak_site_ok(t.x, t.z) {
+            bad.push((t.x, t.z));
+        }
+        let r = trees::OAK_CLEAR;
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if dx * dx + dz * dz > r * r {
+                    continue;
+                }
+                let Some(c) = column(t.x + dx, t.z + dz) else { continue };
+                if matches!(
+                    c.zone,
+                    Zone::Path
+                        | Zone::Avenue
+                        | Zone::Plaza
+                        | Zone::HearthRows
+                        | Zone::RareBeds
+                        | Zone::Fallow
+                        | Zone::OrchardTerrace
+                        | Zone::Building
+                ) {
+                    bad.push((t.x + dx, t.z + dz));
+                }
+            }
+        }
+    }
+    assert!(n >= 20, "{n} old oaks");
+    assert!(
+        bad.is_empty(),
+        "{} problems, first {:?}",
+        bad.len(),
+        &bad[..bad.len().min(6)]
+    );
+}

@@ -47,19 +47,25 @@ pub enum Respawn {
     Instant,
 }
 
-/// Designer table: block id -> respawn rule. Missing ids never respawn.
+/// Designer table: block id -> respawn rule. A block with no row takes the table's fallback (`Never` unless
+/// `with_fallback` says otherwise), so a dimension can make every block of its map restore itself and list only the
+/// exceptions.
 #[derive(Clone, Debug, Default)]
-pub struct RespawnTable(HashMap<BlockId, Respawn>);
+pub struct RespawnTable(HashMap<BlockId, Respawn>, Respawn);
 
 impl RespawnTable {
     pub fn set(&mut self, id: BlockId, r: Respawn) {
         self.0.insert(id, r);
     }
+    /// A table where every block without a row takes `rule`.
+    pub fn with_fallback(rule: Respawn) -> Self {
+        Self(HashMap::new(), rule)
+    }
     pub fn get(&self, id: BlockId) -> Respawn {
-        self.0.get(&id).copied().unwrap_or_default()
+        self.0.get(&id).copied().unwrap_or(self.1)
     }
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.is_empty() && self.1 == Respawn::default()
     }
 }
 

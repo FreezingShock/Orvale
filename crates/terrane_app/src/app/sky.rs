@@ -42,6 +42,8 @@ pub(crate) struct Sky {
     since_save: f32,
     /// A place with a sky of its own (a dimension's cloud sea), or `None` for the world's day and night.
     pub(crate) realm: Option<orvale_core::sky_look::RealmSky>,
+    /// The dimension the player is in (top bar tab), `None` at home.
+    pub(crate) dimension: Option<u32>,
 }
 
 /// How often the world time is written to its save, in real seconds.
@@ -114,6 +116,7 @@ impl Default for Sky {
             saved_for: None,
             since_save: 0.0,
             realm: None,
+            dimension: None,
         }
     }
 }
@@ -295,6 +298,13 @@ impl App {
     pub(super) fn sky_step(&mut self, dt: f32) {
         let running = !self.game.menu_open();
         // A dimension may have a sky of its own. It snaps on arrival and on the way home (the swap hides it).
+        self.sky.dimension = self.travel_dimension();
+        let tab = self
+            .sky
+            .dimension
+            .and_then(orvale_core::thinway::hold_of_dimension)
+            .is_some();
+        orvale_core::thinway::set_bar_extra(if tab { 18.0 } else { 0.0 });
         let want = self
             .travel_dimension()
             .and_then(orvale_core::sky_look::realm);
@@ -543,6 +553,65 @@ fn hud(ctx: &Context, sky: &Sky) {
         ),
         rest_g,
         col(theme::CREAM),
+    );
+    if let Some(h) = sky.dimension.and_then(orvale_core::thinway::hold_of_dimension) {
+        dimension_tab(&painter, r, h);
+    }
+}
+
+/// The tab that hangs under the pill inside a dimension: the Hold's glyph and name in its own colour, on the same
+/// bevelled plate and lined border as the pill, tinted toward the Hold. Drawn before the pill's seam is covered, so
+/// the two read as one piece.
+fn dimension_tab(painter: &egui::Painter, pill: Rect, h: &orvale_core::thinway::Hold) {
+    let font = FontId::new(14.0, FontFamily::Name("tip-bold".into()));
+    let g = painter.layout_no_wrap(h.name.to_string(), font, col(h.rim));
+    const H: f32 = 24.0;
+    const GLYPH: f32 = 14.0;
+    let w = 12.0 + GLYPH + 7.0 + g.size().x + 12.0;
+    let tab = Rect::from_min_size(
+        Pos2::new(pill.center().x - w * 0.5, pill.bottom() - 1.0),
+        Vec2::new(w, H),
+    );
+    let cut = 5.0;
+    // Trapezoid: full width at the seam, bevelled lower corners.
+    let pts = vec![
+        tab.left_top(),
+        tab.right_top(),
+        Pos2::new(tab.right(), tab.bottom() - cut),
+        Pos2::new(tab.right() - cut, tab.bottom()),
+        Pos2::new(tab.left() + cut, tab.bottom()),
+        Pos2::new(tab.left(), tab.bottom() - cut),
+    ];
+    let mix = |a: Rgb, b: Rgb, t: f32| -> Rgb {
+        [0, 1, 2].map(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t) as u8)
+    };
+    painter.add(Shape::convex_polygon(
+        pts.clone(),
+        col(mix(theme::PANEL, h.rim, 0.14)),
+        Stroke::NONE,
+    ));
+    // The lined border inside, in the Hold's colour at low strength, as the pill's inner rule.
+    let inner = tab.shrink2(Vec2::new(3.0, 3.0));
+    painter.line_segment(
+        [Pos2::new(inner.left(), inner.bottom()), Pos2::new(inner.right(), inner.bottom())],
+        Stroke::new(1.0_f32, col(mix(theme::RULE, h.rim, 0.45))),
+    );
+    // The outline: down the sides and along the bottom, open at the seam so it joins the pill's edge.
+    let outline = col(mix(theme::STROKE, h.rim, 0.55));
+    painter.add(Shape::line(pts[1..].iter().chain(&pts[..1]).copied().take(5).collect::<Vec<_>>(), Stroke::new(1.0_f32, outline)));
+    painter.line_segment([pts[5], pts[0]], Stroke::new(1.0_f32, outline));
+    let y = tab.center().y;
+    crate::menu::sprite::draw_mono_centred(
+        painter,
+        orvale_core::glyphs::glyph(h.glyph),
+        h.rim,
+        Pos2::new(tab.left() + 12.0 + GLYPH * 0.5, y),
+        1.0,
+    );
+    painter.galley(
+        Pos2::new(tab.left() + 12.0 + GLYPH + 7.0, y - g.size().y / 2.0),
+        g,
+        col(h.rim),
     );
 }
 
