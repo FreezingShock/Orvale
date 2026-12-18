@@ -677,6 +677,7 @@ fn glyph_hue(key: &str) -> Rgb {
         "skill_enchanting" => Chat::LightPurple.rgb(),
         "skill_carpentry" => Chat::Blue.rgb(),
         "skill_special" => Chat::Gold.rgb(),
+        "skill_misc" => profile_page::misc_hue(),
         _ if key.starts_with("glyph_") => glyph_code_hue(&key[6..]),
         // The Bestiary: the paw, each family and each creature in its own chat colour.
         _ if orvale_core::hub::bestiary::colour_of(key).is_some() => {
