@@ -445,6 +445,12 @@ pub(crate) fn start_world_in(
 /// Blocks the camera must move before the view is selected again.
 const CAMERA_STEP: i32 = 4;
 
+/// Respawning blocks are on unless `TERRANE_RESPAWN=0` (an A/B switch for benches, not a player option).
+fn respawn_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_RESPAWN").as_deref() != Ok("0"))
+}
+
 /// Where a world saves: the seed's folder, or a dimension's folder inside it.
 fn dim_dir(seed: u64, dim: Option<&terrane_core::dimension::DimensionSpec>) -> std::path::PathBuf {
     let base = orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed);
@@ -575,6 +581,8 @@ fn worker(
     }
     // A dimension generates from its own seed; its saves still sit inside the main world's folder.
     let gen_seed = dim.as_ref().map_or(seed, |d| d.seed);
+    // The designers' respawn rows for this world (empty for the main world).
+    let respawn = orvale_core::thinway::respawn_table(dim.as_ref().map_or(0, |d| d.id));
     let authored = dim
         .as_ref()
         .and_then(|d| orvale_core::thinway::dimension_blocks(d.id));
@@ -1163,7 +1171,7 @@ fn worker(
                     sweep,
                 } => {
                     if let Some((block, cell)) =
-                        break_block(&mut world, &mut sent, eye, dir, expect, reach)
+                        break_block(&mut world, &mut sent, eye, dir, expect, reach, &respawn)
                     {
                         fluid.touch(cell);
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
@@ -2172,6 +2180,7 @@ fn break_block(
     dir: [f32; 3],
     expect: Option<[i32; 3]>,
     reach: f32,
+    respawn: &terrane_core::dimension::RespawnTable,
 ) -> Option<(BlockId, [i32; 3])> {
     let (cell, id) = aim_target(world, eye, dir, reach)?;
     if expect.is_some_and(|e| e != cell) {
@@ -2191,6 +2200,15 @@ fn break_block(
     }
     let [x, y, z] = hit.block;
     let was = world.get_block(x, y, z);
+    // A block the designers marked to respawn (`thinway::respawn_table`) drops as a break but stays: the cell is
+    // never edited, so nothing is saved. Cells the player placed or changed break as usual and never regrow.
+    if !respawn.is_empty()
+        && respawn.get(was) == terrane_core::dimension::Respawn::Instant
+        && respawn_enabled()
+        && !world.is_edited(x, y, z)
+    {
+        return Some((was, hit.block));
+    }
     // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
     if let Some((left, drop)) = orvale_core::carpets::peel(was) {
         world.set_block(x, y, z, left);
@@ -4256,7 +4274,15 @@ mod edit_tests {
                 ),
             };
             world.set_block(cell[0], cell[1], cell[2], lantern_id(state));
-            let broke = break_block(&mut world, &mut sent, eye, dir, None, reach());
+            let broke = break_block(
+                &mut world,
+                &mut sent,
+                eye,
+                dir,
+                None,
+                reach(),
+                &Default::default(),
+            );
             assert_eq!(broke, Some((lantern_id("lantern"), cell)), "{state}");
             assert_eq!(world.get_block(cell[0], cell[1], cell[2]), AIR, "{state}");
         }
@@ -4593,7 +4619,16 @@ mod edit_tests {
         let chunk = ChunkPos::new(0, 0, 7, 0);
         sent.insert(chunk);
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], None, reach()).is_some());
+        assert!(break_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, -1.0, 0.0],
+            None,
+            reach(),
+            &Default::default()
+        )
+        .is_some());
         assert_eq!(world.get_block(x, 250, z), AIR, "the aimed block is gone");
         assert_eq!(
             world.get_block(x, 249, z),
@@ -4654,8 +4689,16 @@ mod edit_tests {
         // Break the head: the foot goes too, and the drop is the bed item.
         let at_head = [x as f32 + 0.5, 252.62, z as f32 - 1.0 + 1.4];
         let down = [0.0, -0.85f32, -0.53];
-        let (id, _) =
-            break_block(&mut world, &mut sent, at_head, down, None, reach()).expect("broken");
+        let (id, _) = break_block(
+            &mut world,
+            &mut sent,
+            at_head,
+            down,
+            None,
+            reach(),
+            &Default::default(),
+        )
+        .expect("broken");
         assert_eq!(id, bed);
         assert_eq!(world.get_block(x, 251, z), AIR);
         assert_eq!(world.get_block(x, 251, z - 1), AIR);
@@ -5016,7 +5059,8 @@ mod edit_tests {
             eye,
             [0.0, 1.0, 0.0],
             None,
-            reach()
+            reach(),
+            &Default::default()
         )
         .is_none());
         assert_eq!(world.get_block(x, 250, z), Block::Stone as BlockId);
@@ -5113,7 +5157,16 @@ mod edit_tests {
             world.set_block(cx, 250, z, AIR);
         }
         let eye = [27.5, 250.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0], None, reach()).is_some());
+        assert!(break_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [1.0, 0.0, 0.0],
+            None,
+            reach(),
+            &Default::default()
+        )
+        .is_some());
         assert!(!sent.contains(&neighbour));
     }
 
@@ -5125,7 +5178,16 @@ mod edit_tests {
         world.set_block(x, 250, z, Block::Marble as BlockId);
         let mut sent: HashSet<ChunkPos> = HashSet::new();
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], None, reach()).is_none());
+        assert!(break_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, -1.0, 0.0],
+            None,
+            reach(),
+            &Default::default()
+        )
+        .is_none());
         assert_eq!(
             world.get_block(x, 250, z),
             Block::Marble as BlockId,
@@ -5266,5 +5328,51 @@ mod leaf_fall_tests {
         }
         world.set_block(0, 250, 0, terrane_core::block::Block::Leaf as BlockId);
         assert!(orphan_leaves(&mut world, [0, 249, 0]).is_empty());
+    }
+
+    #[test]
+    fn respawn_rows_keep_generated_blocks_and_never_player_ones() {
+        use terrane_core::dimension::{Respawn, RespawnTable};
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (5, 5);
+        let y = (0..250)
+            .rev()
+            .find(|&y| world.get_block(x, y, z) != AIR)
+            .expect("ground");
+        // Clear what grows above; the ground cell itself stays generated.
+        for up in 1..=3 {
+            world.set_block(x, y + up, z, AIR);
+            world.remove_plant(x, y + up, z);
+        }
+        let was = world.get_block(x, y, z);
+        assert!(!world.is_edited(x, y, z) && orvale_core::breaking::breakable(was));
+        let mut t = RespawnTable::default();
+        t.set(was, Respawn::Instant);
+        let eye = [x as f32 + 0.5, y as f32 + 2.5, z as f32 + 0.5];
+        let mut sent = HashSet::new();
+        let got = break_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, -1.0, 0.0],
+            None,
+            reach(),
+            &t,
+        );
+        assert_eq!(got, Some((was, [x, y, z])), "drops as a break");
+        assert_eq!(world.get_block(x, y, z), was, "and regrows at once");
+        assert!(!world.is_edited(x, y, z), "with no edit saved");
+        // The player places the same block: it is theirs now and breaks for good.
+        world.set_block(x, y, z, was);
+        break_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, -1.0, 0.0],
+            None,
+            reach(),
+            &t,
+        );
+        assert_eq!(world.get_block(x, y, z), AIR);
     }
 }

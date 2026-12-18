@@ -147,6 +147,17 @@ mod tests {
     }
 }
 
+/// The designer table of blocks that regrow when broken, for dimension `id` (0 = the main world). Data only: the
+/// rows are authored per block (Nate, 17 Dec), and a block not listed never respawns. Player-placed or changed cells
+/// never regrow, whatever the table says (the break path checks).
+pub fn respawn_table(id: u32) -> terrane_core::dimension::RespawnTable {
+    let t = terrane_core::dimension::RespawnTable::default();
+    match id {
+        // Ondra's Garden: rows are added by the Garden content work.
+        1 => t,
+        _ => t,
+    }
+}
 /// The Hold a Thinway leads to as a dimension of its own, or `None` while that Hold is not built (walking through
 /// shows the toast). Ondra's Garden is the first: a fixed seed, the same on every world, a square of `garden_layout::BORDER_HALF`, saved in
 /// `dim_garden` inside the world's folder. Its blocks come from `garden_layout` (`dimension_blocks`).
