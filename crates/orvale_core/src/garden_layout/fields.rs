@@ -186,8 +186,8 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
             (Cell::Hook(&GARDEN_TURF), above)
         }
         Plot::Cherry => {
-            // Rows of bushes three blocks apart along the field's rows, every fourth row across them, on turf; a few
-            // sunflowers and tall grass in the aisles. Most bushes are ripe; every stage shows (stage XP and picking).
+            // Rows of bushes three blocks apart along the field's rows, every fourth row across them, on turf;
+            // clear aisles, with a wild verge at the edge. Most bushes are ripe; every stage shows (stage XP and picking).
             let v = if along_x { x } else { z };
             let row = (u + shift).rem_euclid(4) == 0 && v.rem_euclid(3) == 0;
             let above = if row {
@@ -199,12 +199,15 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
                     _ => 3,
                 };
                 Cell::Block(crate::cherry_bush::STAGES[stage])
-            } else {
+            } else if f.edge < 3.0 {
+                // The wild verge round the field's edge keeps its grass and flowers; the aisles inside stay clear.
                 match h % 40 {
                     0..=2 => Cell::Block("sunflower"),
-                    3..=9 => Cell::Block("tall_grass"),
+                    3..=14 => Cell::Block("tall_grass"),
                     _ => Cell::Air,
                 }
+            } else {
+                Cell::Air
             };
             (Cell::Hook(&GARDEN_TURF), above)
         }
