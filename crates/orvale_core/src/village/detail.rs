@@ -883,6 +883,8 @@ mod tests {
     #[test]
     fn villagers_can_walk_to_every_bed_and_job_block() {
         use crate::villagers::path;
+        // Model blocks (the pressure plates at each door) walk-through only once the model table is registered.
+        crate::models::register();
         for seed in [7u64, 2026] {
             let mut w = Walk(seed);
             for (i, h) in HOUSES.iter().enumerate() {

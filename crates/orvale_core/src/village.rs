@@ -435,7 +435,13 @@ fn avenue_state(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     use crate::stairs::{stair_id, Half, Stair};
     let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect("avenue block");
     let roll = rand(seed ^ salt::VILLAGE_ROCK, dx * 5 + dy * 3, dz * 7 - dy);
-    let brick = || if roll < 0.25 { id("mossy_stone_brick") } else { id("stone_brick") };
+    let brick = || {
+        if roll < 0.25 {
+            id("mossy_stone_brick")
+        } else {
+            id("stone_brick")
+        }
+    };
     if dy == 0 {
         let (_, across) = layout::avenue(dx, dz, layout::AVENUE_TRIM)?;
         return match across.abs() {
@@ -468,7 +474,10 @@ fn avenue_state(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
                     .iter()
                     .position(|&n| n == "stone_brick")
                     .expect("stone brick stair"),
-                Stair { facing, half: Half::Top },
+                Stair {
+                    facing,
+                    half: Half::Top,
+                },
             ))
         }
         5 if s == 0 => Some(id("chain")),
@@ -2087,6 +2096,13 @@ fn house_state(h: &House, i: usize, dx: i32, dy: i32, dz: i32, seed: u64) -> Opt
         let door = terrane_core::door::Door::new(world_dir(h, 0, -1), world_dir(h, 1, 0))?;
         return Some(crate::doors::door_id(wood, door.index()));
     }
+    // A pressure plate of the village's wood in front of and behind each house door, so the door swings open for whoever
+    // walks through (`plates.rs`). Never in a cell that already holds a block.
+    if !h.smithy && lx == h.w / 2 && dy == 1 && (lz == -1 || lz == 1) {
+        if block(dx, dy, dz, seed).is_none() {
+            return Some(crate::plates::plate_id(wood, false));
+        }
+    }
     if wood == 0 {
         return None;
     }
@@ -2101,6 +2117,33 @@ fn house_state(h: &House, i: usize, dx: i32, dy: i32, dz: i32, seed: u64) -> Opt
 #[cfg(test)]
 mod interior_tests {
     use super::*;
+
+    #[test]
+    fn a_house_door_has_a_plate_of_the_village_wood_on_each_side() {
+        let seed = 7;
+        let wood = wood_for(terrane_core::terrain::spawn_biome(seed));
+        let plates = |h: &House, i: usize| {
+            let mut n = 0;
+            for dx in h.cx - 12..=h.cx + 12 {
+                for dz in h.cz - 12..=h.cz + 12 {
+                    if let Some(b) = house_state(h, i, dx, 1, dz, seed) {
+                        if crate::plates::plate_of(b) == Some((wood, false)) {
+                            n += 1;
+                        }
+                    }
+                }
+            }
+            n
+        };
+        for (i, h) in HOUSES.iter().enumerate() {
+            let n = plates(h, i);
+            if h.smithy {
+                assert_eq!(n, 0, "the smithy has no door");
+            } else {
+                assert!(n >= 1 && n <= 2, "house {i} has {n} plates");
+            }
+        }
+    }
 
     #[test]
     fn every_house_has_furniture_and_a_clear_way_in() {
