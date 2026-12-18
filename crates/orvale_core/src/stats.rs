@@ -226,7 +226,7 @@ pub const REGISTRY: &[Info] = &[
         name: "Foraging Fortune",
         group: Group::Foraging,
         text: "Chance of extra wood drops.",
-        keep: "Wiki Foraging Fortune. Already on the Foraging page as Wood Yield.",
+        keep: "Wiki Foraging Fortune. Already on the Foraging page.",
     },
     Info {
         stat: Stat::FarmingFortune,
@@ -1360,9 +1360,9 @@ fn collection_stat(key: &str) -> Option<Stat> {
         "health" => Stat::Health,
         "intelligence" => Stat::Intelligence,
         "chop_power" => Stat::ChopPower,
-        "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
-        "farming_fortune" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
-        "catch_luck" => Stat::FishingSpeed,
+        "foraging_fortune" => Stat::ForagingFortune,
+        "farming_fortune" => Stat::FarmingFortune,
+        "fishing_speed" => Stat::FishingSpeed,
         _ => return None,
     })
 }
