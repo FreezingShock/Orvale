@@ -199,24 +199,34 @@ pub const ARRIVE_BACK: f32 = 12.0;
 pub const RETURN_NEAR: f32 = 8.0;
 pub const RETURN_FAR: f32 = 11.0;
 
+/// The Garden's return portal cell. `garden_layout::RETURN_PORTAL` replaces `SPAWN` here once the map has it.
+fn garden_portal() -> [i32; 3] {
+    crate::garden_layout::SPAWN
+}
+
 /// The way home in a dimension (Nate, 18 Dec): a fixed portal in the middle that opens as the player comes near and
 /// closes as they leave, and sends them to the world spawn. Its feet centre and the way it faces.
 pub fn dimension_return(id: u32) -> Option<([f32; 3], [f32; 3])> {
     (id == 1).then(|| {
-        let [x, y, z] = crate::garden_layout::SPAWN;
+        let [x, y, z] = garden_portal();
         ([x as f32 + 0.5, y as f32, z as f32 + 0.5], [0.0, 0.0, 1.0])
     })
 }
 
-/// Where a dimension's arrivals stand: eye, yaw and pitch. In the Garden, `ARRIVE_BACK` blocks south of the return
-/// portal, facing it.
+/// Where a dimension's arrivals stand: eye, yaw and pitch, facing the return portal. In the Garden that is
+/// `garden_layout::SPAWN` (on the island's edge, Nate 18 Dec); while the spawn still sits within reach of the portal,
+/// arrivals stand `ARRIVE_BACK` blocks south of it instead, so a walk-in never lands in it.
 pub fn dimension_spawn(id: u32) -> Option<([f32; 3], f32, f32)> {
-    let ([x, y, z], _) = dimension_return(id)?;
-    Some((
-        [x, y + 1.62, z + ARRIVE_BACK],
-        -std::f32::consts::FRAC_PI_2,
-        -0.1,
-    ))
+    let ([px, py, pz], _) = dimension_return(id)?;
+    let [sx, sy, sz] = crate::garden_layout::SPAWN;
+    let (sx, sz) = (sx as f32 + 0.5, sz as f32 + 0.5);
+    let (x, y, z) = if (sx - px).hypot(sz - pz) > ARRIVE_BACK {
+        (sx, sy as f32, sz)
+    } else {
+        (px, py, pz + ARRIVE_BACK)
+    };
+    let yaw = (pz - z).atan2(px - x);
+    Some(([x, y + 1.62, z], yaw, -0.1))
 }
 
 #[cfg(test)]
