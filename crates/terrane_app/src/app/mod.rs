@@ -646,8 +646,16 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         let _ = t.join();
     }
     if app.script_failed {
-        std::process::exit(1);
+        // Returned to the binary, which exits with it after its heap profile (if any) is written.
+        SCRIPT_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+static SCRIPT_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Exit code for the binary once the window has closed: 1 when a scripted run had a failed check, else 0.
+pub fn exit_code() -> i32 {
+    SCRIPT_FAILED.load(std::sync::atomic::Ordering::Relaxed) as i32
 }
 
 /// The scripted-input run from TERRANE_INPUT (a script file). Shots go to TERRANE_INPUT_OUT, else captures/input.

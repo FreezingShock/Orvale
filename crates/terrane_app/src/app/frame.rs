@@ -17,6 +17,8 @@ use terrane_core::block::BlockId;
 /// more than the first 48. See the receive loop in `App::frame`.
 const UPLOAD_MAX_MSGS: u32 = 1024;
 const UPLOAD_BUDGET_SECS: f32 = 0.004;
+/// Upload time a frame may spend replaying a dimension's held chunks after the walk-in.
+const DIM_REPLAY_SECS: f32 = 0.012;
 
 const TITLE_TURN_RATE: f32 = 0.105;
 /// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
@@ -304,6 +306,8 @@ impl App {
         }
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
+        self.travel.hold();
+        let replaying = !self.travel.held.is_empty();
         crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
         let mut msgs = 0u32;
@@ -311,10 +315,12 @@ impl App {
         // here) take more, up to UPLOAD_MAX_MSGS, so a backlog after a teleport clears in a few frames, not seconds.
         // A slow machine stops at 48 or the first message past the budget, so frames stay even.
         for n in 0..UPLOAD_MAX_MSGS {
-            if n >= 48 && t_recv.elapsed().as_secs_f32() > UPLOAD_BUDGET_SECS {
+            // Right after a walk-in the gateway wash covers the frame: spend more on held chunks (DIM_REPLAY_SECS).
+            let budget = if replaying { DIM_REPLAY_SECS } else { UPLOAD_BUDGET_SECS };
+            if n >= 48 && t_recv.elapsed().as_secs_f32() > budget {
                 break;
             }
-            let received = self.from_world.try_recv();
+            let received = self.travel.next(&self.from_world);
             // The world counted each mesh, solid and prop it sent (see `worker::send_batch`); this one is taken.
             if let Ok(Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..)) = &received {
                 self.backlog

@@ -320,8 +320,9 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
             (
                 "Milestone",
                 format!(
-                    "{reached} / {}",
-                    crate::gameplay::collection::tiers_for(r.key).len()
+                    "{} / {}",
+                    roman(reached),
+                    roman(crate::gameplay::collection::tiers_for(r.key).len() as u32)
                 ),
             ),
         ],
