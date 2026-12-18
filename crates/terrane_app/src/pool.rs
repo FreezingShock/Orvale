@@ -428,6 +428,17 @@ const COMPACT_BELOW: f64 = 0.75;
 /// Compaction runs only while at least this share of the live pages is free space (below it, moving chunks gains little).
 const COMPACT_SLACK: f64 = 0.2;
 
+/// `TERRANE_SKIP_LOD=4,5`: levels the pool never shows (diagnostic, to bisect which level a stray slab belongs to).
+fn skip_lod(lod: u8) -> bool {
+    static SKIP: OnceLock<Vec<u8>> = OnceLock::new();
+    SKIP.get_or_init(|| {
+        std::env::var("TERRANE_SKIP_LOD")
+            .map(|v| v.split(',').filter_map(|t| t.trim().parse().ok()).collect())
+            .unwrap_or_default()
+    })
+    .contains(&lod)
+}
+
 fn compact_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("TERRANE_POOL_COMPACT").as_deref() != Ok("0"))
@@ -1140,18 +1151,19 @@ impl Pool {
                 continue;
             }
             per[(e.pos.lod as usize).min(7)] += 1;
-            if e.pos.lod >= 1 && lines.len() < max {
-                lines.push(format!(
+            if e.pos.lod >= 1 {
+                lines.push((e.pos.lod, format!(
                     "   L{} {},{},{} mask {:#04x} hidden {} rise {} verts {}",
                     e.pos.lod, e.pos.x, e.pos.y, e.pos.z, e.mask & 0xFF, e.hidden, e.rise, e.ranges.total
-                ));
+                )));
             }
         }
         let mut out = format!(
             "pool near {} blocks of {:.0},{:.0},{:.0}: chunks per level {:?}",
             reach, eye[0], eye[1], eye[2], per
         );
-        for l in lines {
+        lines.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, l) in lines.into_iter().take(max) {
             out.push('\n');
             out.push_str(&l);
         }
@@ -1415,6 +1427,11 @@ impl Pool {
         lamps: Vec<[f32; 3]>,
         fringe: &[u32],
     ) {
+        if skip_lod(pos.lod) {
+            // `TERRANE_SKIP_LOD=4,5`: diagnostic, these levels are never shown (to find which level a stray slab is).
+            self.remove_quiet(queue, pos);
+            return;
+        }
         if self.reveals.len() > MAX_REVEALS {
             // Footprints far from the player are forgotten: their chunks are long gone, and one that comes back
             // that far away is new ground again.
