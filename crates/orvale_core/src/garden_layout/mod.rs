@@ -28,6 +28,8 @@
 //! tests. A new module adds a `mod`, one `use`, and one early-out line in `column` or `overlay`.
 use crate::crops::{self, Crop};
 
+#[cfg(test)]
+mod audit;
 mod buildings;
 mod details;
 mod fields;
@@ -516,6 +518,10 @@ mod tests {
         REGISTRY.id_of(n).is_some()
     }
 
+    pub(super) fn all_columns_pub() -> Vec<(i32, i32, Column)> {
+        all_columns()
+    }
+
     fn all_columns() -> Vec<(i32, i32, Column)> {
         let mut v = Vec::new();
         for x in -BORDER_HALF..=BORDER_HALF {
@@ -840,7 +846,7 @@ mod tests {
             ));
         }
         assert!(by.len() == 5, "{by:?}");
-        assert!(forest().all().len() > 400, "{} trees", forest().all().len());
+        assert!(forest().all().len() > 440, "{} trees", forest().all().len());
         // The arrival line stays clear of trunks.
         for dz in -ARRIVAL_LINE..=2 {
             for dy in 1..=6 {

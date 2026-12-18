@@ -45,8 +45,18 @@ pub(super) struct Forest {
 /// A low, snowless rock cell at the foot of the mountains, where trees can still root.
 fn low_rock(x: i32, z: i32) -> bool {
     column(x, z).is_some_and(|c| {
-        c.zone == Zone::Rock && c.top < GROUND_Y + 40 && c.surface != Cell::Block("snow")
+        c.zone == Zone::Rock
+            && c.top < GROUND_Y + 40
+            && c.surface != Cell::Block("snow")
+            && gentle(x, z, c.top)
     })
+}
+
+/// Flat enough for a trunk to stand on solid ground: nothing within 2 blocks is more than a block off.
+fn gentle(x: i32, z: i32, top: i32) -> bool {
+    [(2, 0), (-2, 0), (0, 2), (0, -2), (1, 1), (-1, -1)]
+        .iter()
+        .all(|&(dx, dz)| column(x + dx, z + dz).is_some_and(|o| (o.top - top).abs() <= 1))
 }
 
 fn allowed(z: Zone) -> bool {
@@ -85,19 +95,28 @@ fn build_forest() -> Forest {
         }) {
             return;
         }
-        if let Some(c) = column(x, z).filter(|c| {
-            (1..=3).all(|dy| {
-                let y = c.top + dy;
-                crate::garden_water::footprint(x, z).is_none()
-                    && detail_cell(x, y, z)
-                        .or_else(|| building_cell(x, y, z))
-                        .is_none()
+        if let Some(c) = column(x, z)
+            .filter(|c| {
+                // Not buried in a slope: no neighbour more than a block higher.
+                [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .iter()
+                    .all(|&(dx, dz)| column(x + dx, z + dz).is_some_and(|o| o.top <= c.top + 1))
             })
-        }) {
+            .filter(|c| {
+                (1..=3).all(|dy| {
+                    let y = c.top + dy;
+                    crate::garden_water::footprint(x, z).is_none()
+                        && detail_cell(x, y, z)
+                            .or_else(|| building_cell(x, y, z))
+                            .is_none()
+                })
+            })
+        {
             if allowed(c.zone)
                 || (c.zone == Zone::Rock
                     && c.top < GROUND_Y + 40
-                    && c.surface != Cell::Block("snow"))
+                    && c.surface != Cell::Block("snow")
+                    && gentle(x, z, c.top))
             {
                 all.push(Tree {
                     x,
@@ -156,7 +175,9 @@ fn build_forest() -> Forest {
     }
     // 4. Copses round every building.
     for (bi, b) in BUILDINGS.iter().enumerate() {
-        for k in 0..5 {
+        // The great barn at the heart of the island keeps a light copse so it reads from the ground.
+        let copse = if b.x == 0 && b.z == -12 { 2 } else { 5 };
+        for k in 0..copse {
             let h = hash(bi as i32, k, 62);
             let a = [
                 (1, 0),
@@ -225,6 +246,30 @@ fn build_forest() -> Forest {
             if let Some((sp, th)) = pick {
                 add(x, z, sp, th, h, &mut all);
             }
+        }
+    }
+    // 6. A denser fill of small trees on the wild coast and mountain skirts, on 5-block cells, where the ground is gentle.
+    let n = BORDER_HALF / 5 + 1;
+    for gi in -n..=n {
+        for gj in -n..=n {
+            let h = hash(gi, gj, 64);
+            let x = gi * 5 + ((h >> 8) % 5) as i32;
+            let z = gj * 5 + ((h >> 20) % 5) as i32;
+            let Some(c) = column(x, z) else { continue };
+            let wild = matches!(c.zone, Zone::Wilds | Zone::Foothill)
+                || (c.zone == Zone::Rock
+                    && c.top < GROUND_Y + 40
+                    && c.surface != Cell::Block("snow")
+                    && gentle(x, z, c.top));
+            if !wild || h % 100 >= 55 {
+                continue;
+            }
+            let (sp, th) = match (h >> 32) % 10 {
+                0..=4 => (Species::Pine, 9 + ((h >> 40) % 5) as i32),
+                5..=7 => (Species::Birch, 6 + ((h >> 40) % 4) as i32),
+                _ => (Species::Oak, 6 + ((h >> 40) % 4) as i32),
+            };
+            add(x, z, sp, th, h, &mut all);
         }
     }
     let mut by_cell: HashMap<(i32, i32), Vec<Tree>> = HashMap::new();

@@ -316,7 +316,11 @@ impl App {
         // A slow machine stops at 48 or the first message past the budget, so frames stay even.
         for n in 0..UPLOAD_MAX_MSGS {
             // Right after a walk-in the gateway wash covers the frame: spend more on held chunks (DIM_REPLAY_SECS).
-            let budget = if replaying { DIM_REPLAY_SECS } else { UPLOAD_BUDGET_SECS };
+            let budget = if replaying {
+                DIM_REPLAY_SECS
+            } else {
+                UPLOAD_BUDGET_SECS
+            };
             if n >= 48 && t_recv.elapsed().as_secs_f32() > budget {
                 break;
             }
@@ -1108,9 +1112,8 @@ impl App {
             // Diagnostic only (`TERRANE_CPU_AFTER_SELECT=1`): draw on the CPU path once a scene has ended. It was the
             // stopgap for the 18 Dec wedges, which were a ring-centre fault (`lod::Hold`), not the draw path.
             static CPU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            gpu.cpu_draw = *CPU.get_or_init(|| {
-                std::env::var("TERRANE_CPU_AFTER_SELECT").as_deref() == Ok("1")
-            });
+            gpu.cpu_draw = *CPU
+                .get_or_init(|| std::env::var("TERRANE_CPU_AFTER_SELECT").as_deref() == Ok("1"));
         }
         // `TERRANE_POOL_DUMP=1`: every 5 s, the coarse chunks near the eye that still draw ground a finer level should
         // (to the chunk log), for tracing coarse slabs that stay after a world is opened.
