@@ -10,7 +10,7 @@ How rich a place feels up close. Read before any pass on trees, plants, props, b
 6. Cover targets: meadow about 22-28% planted; sparse biomes stay sparse (desert dry grass 80% / red shrub 20%). (tool: `grasscensus`)
 7. Blocks for terrain, fine voxels (~1/10 block) for props and critters. (manual)
 8. Block art is code-made from world position; no image textures. Flat palette colours, grid-snapped shadows, fog into sky colour, blue-purple shade never black. (manual; `docs/game/BLOCK_ART.md`)
-9. The Orvale look: sunset palette, Marcellus and Spectral type, cairn mark. Never write "Farcairn". (manual)
+9. The Orvale look: sunset palette, Marcellus and Spectral type, cairn mark. (manual)
 10. Leaves and grass colours follow each biome; maple red and cherry pink all year, thinner in winter with snow. (manual)
 11. Crop stages each have their own hitbox, lower when younger; crops regrow at the smallest stage. (manual)
 12. Every build adds life: scarecrows, lanterns, fences, barrels, signs, hedges near buildings. (manual)
