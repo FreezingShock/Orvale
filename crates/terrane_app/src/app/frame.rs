@@ -1051,7 +1051,12 @@ impl App {
             wx2: wx[2],
             rain_grid: self.rain.origin(),
             rain_top: self.rain.packed(),
-            look: [crate::look::flags() as f32, sky.moon_light, 0.0, 0.0],
+            look: [
+                crate::look::flags() as f32,
+                sky.moon_light,
+                sky.realm,
+                sky.cloud_top,
+            ],
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.

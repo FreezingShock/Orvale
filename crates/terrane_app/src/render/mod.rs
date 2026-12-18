@@ -82,7 +82,8 @@ pub(crate) struct Globals {
     pub(crate) rain_grid: [f32; 4],
     /// Each column's rain top, two 16-bit heights to a `u32`. See `rain_grid::RainGrid::packed`.
     pub(crate) rain_top: [[u32; 4]; crate::rain_grid::WORDS],
-    /// The lighting look: x the switch bits (`look.rs`), y the moon's light (0 to 1, phase and height), z/w unused.
+    /// The lighting look: x the switch bits (`look.rs`), y the moon's light (0 to 1, phase and height), z 1 in a realm with its own sky
+    /// (the cloud sea, atmosphere.wgsl), w the height of that realm's cloud tops.
     pub(crate) look: [f32; 4],
 }
 
