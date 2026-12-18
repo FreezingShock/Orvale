@@ -731,11 +731,10 @@ impl App {
                         tiers.push((key, self.profile.collections.record(key, 1)));
                     }
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
-                    if let Some((key, n)) =
-                        orvale_core::gameplay::loot::seeds_for_block(block, rolled, count)
-                            .filter(|_| {
-                                !self.hud.no_seed_drops || orvale_core::cherry_bush::is_bush(block)
-                            })
+                    if let Some((key, n)) = orvale_core::gameplay::loot::seeds_for_block(
+                        block, rolled, count,
+                    )
+                    .filter(|_| !self.hud.no_seed_drops || orvale_core::cherry_bush::is_bush(block))
                     {
                         tiers.push((key, self.profile.collections.record(key, u32::from(n))));
                     }

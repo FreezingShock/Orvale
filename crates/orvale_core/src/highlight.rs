@@ -81,6 +81,77 @@ pub fn parse_spec(spec: &str) -> Option<(Family, [u8; 3])> {
     Family::parse(word).map(|f| (f, rgb))
 }
 
+/// The colours `/highlight` takes by name.
+pub const COLOURS: &[(&str, [u8; 3])] = &[
+    ("green", GREEN),
+    ("lime", [170, 240, 80]),
+    ("yellow", [250, 225, 80]),
+    ("gold", [245, 180, 60]),
+    ("orange", [245, 140, 60]),
+    ("red", [235, 80, 80]),
+    ("pink", [245, 130, 200]),
+    ("purple", [175, 110, 245]),
+    ("blue", [90, 150, 250]),
+    ("cyan", [90, 225, 235]),
+    ("white", [245, 245, 245]),
+];
+
+/// `COLOURS` as command choices (the chat box suggests them).
+pub const COLOUR_CHOICES: &[terrane_core::command::Choice] = &{
+    use terrane_core::command::Choice;
+    let mut out = [Choice {
+        value: "",
+        blurb: "",
+    }; COLOURS.len()];
+    let mut i = 0;
+    while i < COLOURS.len() {
+        out[i] = Choice {
+            value: COLOURS[i].0,
+            blurb: "colour",
+        };
+        i += 1;
+    }
+    out
+};
+
+/// A colour by its name in `COLOURS`.
+pub fn colour(name: &str) -> Option<[u8; 3]> {
+    COLOURS.iter().find(|c| c.0 == name).map(|c| c.1)
+}
+
+/// What `/highlight` has turned on, in the order it was turned on.
+static ACTIVE: std::sync::Mutex<Vec<(Family, [u8; 3])>> = std::sync::Mutex::new(Vec::new());
+
+/// The `/highlight` toggle. `word` is a family word (`Family::parse`) or `off`. With no colour, a family that is on turns
+/// off and one that is off turns on in green; with a colour, it turns on (or changes to) that colour. Returns whether
+/// the family is on afterwards (`None` for an unknown word), and the whole list to hand to the renderer via `props`.
+pub fn toggle(word: &str, rgb: Option<[u8; 3]>) -> (Option<bool>, Vec<(Family, [u8; 3])>) {
+    let mut active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+    if word == "off" {
+        active.clear();
+        return (Some(false), Vec::new());
+    }
+    let Some(f) = Family::parse(word) else {
+        return (None, active.clone());
+    };
+    let at = active.iter().position(|a| a.0 == f);
+    let on = match (at, rgb) {
+        (Some(i), None) => {
+            active.remove(i);
+            false
+        }
+        (Some(i), Some(c)) => {
+            active[i].1 = c;
+            true
+        }
+        (None, c) => {
+            active.push((f, c.unwrap_or(GREEN)));
+            true
+        }
+    };
+    (Some(on), active.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +167,19 @@ mod tests {
             assert!(entries[*id as usize].name.starts_with("crop_wheat_"));
             assert_eq!(*rgba, [96, 230, 110, ALPHA]);
         }
+    }
+
+    #[test]
+    fn the_command_toggles() {
+        let (on, list) = toggle("barley", None);
+        assert_eq!(on, Some(true));
+        assert!(list.contains(&(Family::Crop(Crop::Barley), GREEN)));
+        let (on, _) = toggle("barley", colour("red"));
+        assert_eq!(on, Some(true));
+        let (on, list) = toggle("barley", None);
+        assert_eq!(on, Some(false));
+        assert!(!list.iter().any(|a| a.0 == Family::Crop(Crop::Barley)));
+        assert_eq!(toggle("nope", None).0, None);
     }
 
     #[test]
