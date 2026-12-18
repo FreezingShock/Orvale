@@ -38,6 +38,7 @@ const FARMING: &[&str] = &[
     "orvale:wheat_seeds",
     "orvale:wheat",
     "orvale:barley",
+    "orvale:rice",
     "orvale:carrot",
     "orvale:potato",
     "sugarcane",
@@ -361,6 +362,19 @@ pub fn deposit(p: &mut Profile, key: &str, n: u32) -> u32 {
     moved
 }
 
+/// Picks up `n` of `key` straight into its sack, ahead of the Pack. Returns how many went in: the least of `n` and
+/// what the sack has room for (0 for a material no sack takes).
+pub fn absorb(p: &mut Profile, key: &str, n: u32) -> u32 {
+    let Some(key) = static_key(key) else {
+        return 0;
+    };
+    let moved = n.min(room(p, key));
+    if moved > 0 {
+        p.sacks.add(key, moved);
+    }
+    moved
+}
+
 /// Puts the Pack's materials into the sacks, one sack (`Some`) or all five (`None`). Returns how many items moved.
 /// Gear and materials no sack takes stay in the bag; so does whatever a full sack has no room for.
 pub fn insert_inventory(p: &mut Profile, only: Option<SackKind>) -> u32 {
@@ -456,6 +470,16 @@ pub fn demo_fill(p: &mut Profile) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn absorb_fills_the_sack_then_leaves_the_rest() {
+        let mut p = Profile::default();
+        let cap = capacity(&p, SackKind::Farming);
+        assert_eq!(absorb(&mut p, "orvale:wheat", cap + 5), cap);
+        assert_eq!(absorb(&mut p, "orvale:wheat", 3), 0);
+        assert_eq!(absorb(&mut p, "diamond_nonexistent", 3), 0);
+        assert_eq!(p.inventory.count("orvale:wheat"), 0);
+    }
 
     #[test]
     fn every_accepted_key_is_a_real_collection_item_and_lives_in_one_sack() {
