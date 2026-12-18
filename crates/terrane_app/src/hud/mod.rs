@@ -435,6 +435,9 @@ pub struct Hud {
     /// A stack taken from the creative grid by a click, held on the pointer until a slot takes it. It is not in any
     /// slot, so closing the creative window gives it back to the bag.
     pub creative_hand: Option<orvale_core::gameplay::inventory::Stack>,
+    /// Whole stacks the Pack let go of this frame (a carried stack clicked or released on blank space). The app
+    /// throws each out of the player's hand like Ctrl+Q, since it knows the eye, look and collision.
+    pub throw_out: Vec<orvale_core::gameplay::inventory::Stack>,
     /// The creative grid's rectangle while the window is open (set by the game each frame). A bag or hotbar stack
     /// released over it is thrown away.
     pub creative_trash: Option<Rect>,
@@ -1185,6 +1188,38 @@ impl Hud {
         let Some(stack) = profile.inventory.take_one(slot) else {
             return;
         };
+        self.throw_stack(stack, slot, eye, look, now, solid, floor);
+    }
+
+    /// Throws the whole stack in bag slot `slot` (Ctrl+Q), as `throw_slot` throws one unit.
+    pub fn throw_slot_all(
+        &mut self,
+        profile: &mut Profile,
+        slot: usize,
+        eye: Vec3,
+        look: Vec3,
+        now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
+        floor: impl Fn(Vec3) -> Vec3,
+    ) {
+        let Some(stack) = profile.inventory.get(slot).cloned() else {
+            return;
+        };
+        profile.inventory.set_slot(slot, None);
+        self.throw_stack(stack, slot, eye, look, now, solid, floor);
+    }
+
+    /// Launches `stack` (already out of the bag) from the hand along `look`. `slot` only seeds the spread.
+    pub fn throw_stack(
+        &mut self,
+        stack: Stack,
+        slot: usize,
+        eye: Vec3,
+        look: Vec3,
+        now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
+        floor: impl Fn(Vec3) -> Vec3,
+    ) {
         self.cues.push(orvale_core::sound::Event::ItemDrop);
         let hand = eye - Vec3::Y * TOSS_HAND + look * 0.3;
         let seed = (slot as u32)
@@ -3240,6 +3275,25 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         return;
     }
     let p = pointer.map_or(d.goal, |q| q.to_vec2());
+    // A carried stack clicked (or a dragged one released) on blank space outside the Pack is thrown whole.
+    let blank = pointer.is_some_and(|q| {
+        !ctx.is_pointer_over_egui()
+            && !pack::panel_rect(ctx.content_rect()).contains(q)
+            && !hud.slots.iter().any(|(_, r)| r.contains(q))
+            && !hud.creative_trash.is_some_and(|r| r.contains(q))
+    });
+    let clicked = ctx.input(|i| i.pointer.primary_pressed());
+    if matches!(d.phase, Phase::Lift | Phase::Carry)
+        && blank
+        && ((d.held && clicked) || (!d.held && released))
+    {
+        // A dragged stack still sits in its slot; a click-held one already left it.
+        if !d.held {
+            slots::discard(profile, d.from);
+        }
+        hud.throw_out.push(d.stack);
+        return;
+    }
 
     match d.phase {
         Phase::Lift | Phase::Carry => {

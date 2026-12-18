@@ -186,6 +186,7 @@ impl App {
             self.hud.pickup_extra = orvale_core::stats::totals(&self.profile)
                 .get(orvale_core::stats::Stat::PickupRange)
                 - orvale_core::stats::Stat::PickupRange.base();
+            self.throw_released();
             // Thrown items fly and slide on the blocks before anything else looks at them.
             let collision = &self.collision;
             self.hud
