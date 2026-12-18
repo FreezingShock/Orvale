@@ -146,3 +146,15 @@ mod tests {
         }
     }
 }
+
+/// The designer table of blocks that regrow when broken, for dimension `id` (0 = the main world). Data only: the
+/// rows are authored per block (Nate, 17 Dec), and a block not listed never respawns. Player-placed or changed cells
+/// never regrow, whatever the table says (the break path checks).
+pub fn respawn_table(id: u32) -> terrane_core::dimension::RespawnTable {
+    let t = terrane_core::dimension::RespawnTable::default();
+    match id {
+        // Ondra's Garden: rows are added by the Garden content work.
+        1 => t,
+        _ => t,
+    }
+}
