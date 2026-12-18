@@ -409,8 +409,11 @@ pub fn wisdom_stat(skill: Skill) -> Option<Stat> {
 
 /// XP after the skill's Wisdom: each point adds 1%.
 pub fn xp_with_wisdom(profile: &Profile, skill: Skill, base: u64) -> u64 {
+    let t = totals(profile);
+    // XP Gain is a percent on every skill's XP, on top of the skill's own Wisdom.
+    let base = crate::gameplay::enchant::xp_with_wisdom(base, t.get(Stat::XpGain));
     match wisdom_stat(skill) {
-        Some(w) => crate::gameplay::enchant::xp_with_wisdom(base, totals(profile).get(w)),
+        Some(w) => crate::gameplay::enchant::xp_with_wisdom(base, t.get(w)),
         None => base,
     }
 }
@@ -524,6 +527,9 @@ pub enum Source {
     Bestiary,
     /// Claimed collection milestones (`gameplay/collection.rs`).
     Collections,
+    /// A skill level's attribute lines (`profile_page`): Combat, Foraging and Fishing. Mining and Farming read theirs in
+    /// `pipeline::mining_mods` and `pipeline::farming_fortune`, so they are not added here a second time.
+    Skill,
     /// The character's race (`race.rs`): its inherent buffs.
     Race,
     /// Foods eaten and still running (`food.rs`).
@@ -734,6 +740,7 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Hearth => [255, 176, 74],
         Source::Bestiary => [220, 90, 90],
         Source::Collections => [130, 214, 230],
+        Source::Skill => [150, 200, 255],
         Source::Race => [255, 214, 120],
         Source::Food => [255, 190, 110],
         Source::Cheat => [255, 255, 255],
@@ -1362,6 +1369,41 @@ pub fn bestiary_parts(profile: &Profile) -> Vec<Part> {
     }]
 }
 
+/// What each skill level adds, from the skill page's attribute lines: Combat (Strength, Attack Speed, Crit Damage),
+/// Foraging (Sweep as Chop Power, Foraging Fortune) and Fishing (Fishing Speed, Treasure Chance, Perfect Chance).
+/// Mining and Farming are left out: the game reads their lines through the Mining and Farming pipelines.
+pub fn skill_parts(profile: &Profile) -> Vec<Part> {
+    use crate::buttons::Skill;
+    use crate::profile_page;
+    let mut out = Vec::new();
+    for skill in [Skill::Combat, Skill::Foraging, Skill::Fishing] {
+        let level = profile_page::level(profile, skill);
+        if level == 0 {
+            continue;
+        }
+        for attr in profile_page::lines(skill) {
+            let stat = match attr.name {
+                "Strength" => Stat::Strength,
+                "Attack Speed" => Stat::AttackSpeed,
+                "Crit Damage" => Stat::CritDamage,
+                "Sweep" => Stat::ChopPower,
+                "Foraging Fortune" => Stat::ForagingFortune,
+                "Fishing Speed" => Stat::FishingSpeed,
+                "Treasure Chance" => Stat::TreasureChance,
+                "Perfect Chance" => Stat::PerfectChance,
+                _ => continue,
+            };
+            out.push(Part {
+                stat,
+                source: Source::Skill,
+                value: profile_page::value(*attr, level),
+                label: format!("{} level {level}", skill.name()),
+            });
+        }
+    }
+    out
+}
+
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
 fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     let mut counts: Vec<(&str, u8)> = Vec::new();
@@ -1435,6 +1477,7 @@ pub fn totals(profile: &Profile) -> Totals {
         .chain(bestiary_parts(profile))
         .chain(race_parts(profile))
         .chain(food_parts(profile))
+        .chain(skill_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
             values[i] += part.value;
@@ -1728,5 +1771,64 @@ mod held_hoe_tests {
         let after = totals(&p);
         assert_eq!(after.get(Stat::Speed) - before.get(Stat::Speed), 200.0);
         assert_eq!(after.get(Stat::PickupRange) - before.get(Stat::PickupRange), 10.0);
+    }
+}
+
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+    use crate::buttons::Skill;
+
+    fn at_level(skill: Skill, xp: u64) -> Profile {
+        let mut p = Profile::default();
+        p.buttons.skill_xp[skill.index()] = xp;
+        p
+    }
+
+    #[test]
+    fn combat_level_raises_strength_attack_speed_and_crit_damage() {
+        let base = totals(&Profile::default());
+        let p = at_level(Skill::Combat, 100_000);
+        let t = totals(&p);
+        assert!(t.get(Stat::Strength) > base.get(Stat::Strength));
+        assert!(t.get(Stat::AttackSpeed) > base.get(Stat::AttackSpeed));
+        assert!(t.get(Stat::CritDamage) > base.get(Stat::CritDamage));
+    }
+
+    #[test]
+    fn foraging_and_fishing_levels_raise_their_attributes() {
+        let base = totals(&Profile::default());
+        let f = totals(&at_level(Skill::Foraging, 100_000));
+        assert!(f.get(Stat::ForagingFortune) > base.get(Stat::ForagingFortune));
+        assert!(f.get(Stat::ChopPower) > base.get(Stat::ChopPower));
+        let s = totals(&at_level(Skill::Fishing, 100_000));
+        assert!(s.get(Stat::FishingSpeed) > base.get(Stat::FishingSpeed));
+        assert!(s.get(Stat::TreasureChance) > base.get(Stat::TreasureChance));
+    }
+
+    #[test]
+    fn mining_and_farming_levels_stay_with_their_pipelines() {
+        // Added by `pipeline::mining_mods` / `farming_fortune`, so adding them to the totals too would count twice.
+        let base = totals(&Profile::default());
+        let m = totals(&at_level(Skill::Mining, 100_000));
+        assert_eq!(m.get(Stat::MiningFortune), base.get(Stat::MiningFortune));
+        let f = totals(&at_level(Skill::Farming, 100_000));
+        assert_eq!(f.get(Stat::FarmingFortune), base.get(Stat::FarmingFortune));
+    }
+
+    #[test]
+    fn xp_gain_scales_every_skills_xp() {
+        let mut p = Profile::default();
+        assert_eq!(xp_with_wisdom(&p, Skill::Mining, 100), 100);
+        p.cheat_stats.push((Stat::XpGain, 50.0));
+        assert_eq!(xp_with_wisdom(&p, Skill::Mining, 100), 150);
+        assert_eq!(xp_with_wisdom(&p, Skill::General, 100), 150);
+    }
+
+    #[test]
+    fn every_source_reaches_the_totals_breakdown() {
+        let mut p = Profile::default();
+        p.cheat_stats.push((Stat::MagicFind, 10.0));
+        assert!(breakdown(&p, Stat::MagicFind).contains(&(Source::Cheat, 10.0)));
     }
 }
