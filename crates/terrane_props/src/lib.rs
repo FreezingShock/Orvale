@@ -10,6 +10,11 @@
 //! - The draw plan (which runs, which spans, how much a frame costs) is in `plan`, with no GPU, so it is tested
 //!   and benched on its own.
 //!
+//! - Highlights (`set_highlights`, `draw_highlights`): any prop id can be given a colour, and every placed copy of it
+//!   then draws with an outline and a glint, the enchanted-item look. The passes redraw the chunk runs of those ids with
+//!   the instance buffers already on the GPU: no new instance data, no per-frame CPU work beyond the draw calls, and a
+//!   change of the highlighted set is one small buffer write.
+//!
 //! The caller owns the window, the camera and the render pass. It writes the globals every frame with
 //! `write_globals` (the block shader's layout), calls `set_chunk` and `remove_chunk` when chunks change,
 //! and calls `draw` inside its own pass after the terrain.
@@ -106,6 +111,51 @@ pub struct PropLayer {
     /// `PropTraits::heavy` per library prop id.
     heavy: Vec<bool>,
     globals_bytes: usize,
+    hl: Highlights,
+}
+
+/// Bytes per highlight slot in the colour buffer: the dynamic-offset alignment every device accepts.
+const HL_SLOT: u64 = 256;
+/// Distinct prop ids that can be highlighted at once (each crop stage and variant is one id).
+pub const HL_SLOTS: usize = 512;
+
+/// The highlight passes and which prop ids take them.
+struct Highlights {
+    rim: wgpu::RenderPipeline,
+    glint: wgpu::RenderPipeline,
+    colours: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    /// The slot of each prop id that is highlighted, by prop id; empty when nothing is.
+    slot: Vec<Option<u16>>,
+}
+
+/// The parts of the highlight look to draw: the outline, the glint, or both (the enchant look's Options).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HighlightParts {
+    pub outline: bool,
+    pub glint: bool,
+}
+
+/// Turns a list of `(prop id, rgba)` into the slot table and the slot colours. A prop id listed twice keeps its last
+/// colour; ids past `HL_SLOTS` distinct ones are dropped. No GPU, so it is tested on its own.
+fn highlight_slots(list: &[(u32, [u8; 4])]) -> (Vec<Option<u16>>, Vec<[u8; 4]>) {
+    let mut slot: Vec<Option<u16>> = Vec::new();
+    let mut colours: Vec<[u8; 4]> = Vec::new();
+    for &(prop, rgba) in list {
+        let i = prop as usize;
+        if slot.len() <= i {
+            slot.resize(i + 1, None);
+        }
+        match slot[i] {
+            Some(k) => colours[usize::from(k)] = rgba,
+            None if colours.len() < HL_SLOTS => {
+                slot[i] = Some(colours.len() as u16);
+                colours.push(rgba);
+            }
+            None => {}
+        }
+    }
+    (slot, colours)
 }
 
 impl PropLayer {
@@ -236,6 +286,16 @@ impl PropLayer {
             cache: None,
         });
 
+        let hl = Highlights::new(
+            device,
+            format,
+            depth_format,
+            &shader,
+            &group_layout,
+            shadow_layout,
+            &buffers,
+        );
+
         Self {
             pipeline,
             globals,
@@ -248,7 +308,106 @@ impl PropLayer {
             traits: Vec::new(),
             heavy: Vec::new(),
             globals_bytes,
+            hl,
         }
+    }
+
+    /// Sets which prop ids are highlighted and in what colour (rgb, and the strongest alpha). Every placed copy of a
+    /// listed id, in every chunk, near and far, takes the outline and the glint. An empty list turns highlights off.
+    pub fn set_highlights(&mut self, queue: &wgpu::Queue, list: &[(u32, [u8; 4])]) {
+        let (slot, colours) = highlight_slots(list);
+        let mut bytes = vec![0u8; colours.len() * HL_SLOT as usize];
+        for (k, c) in colours.iter().enumerate() {
+            let v: [f32; 4] = c.map(|b| f32::from(b) / 255.0);
+            bytes[k * HL_SLOT as usize..k * HL_SLOT as usize + 16]
+                .copy_from_slice(bytemuck::cast_slice(&v));
+        }
+        if !bytes.is_empty() {
+            queue.write_buffer(&self.hl.colours, 0, &bytes);
+        }
+        self.hl.slot = if colours.is_empty() { Vec::new() } else { slot };
+    }
+
+    /// Whether any prop id is highlighted.
+    pub fn has_highlights(&self) -> bool {
+        !self.hl.slot.is_empty()
+    }
+
+    /// Draws the outline and then the glint over every highlighted prop in range, in the caller's pass, after `draw`
+    /// (it reads the depth the props wrote). Uses the globals `draw` was given. Returns the draw calls made.
+    pub fn draw_highlights<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        cam: [f32; 3],
+        lod: Lod,
+        shadow: &'a wgpu::BindGroup,
+        parts: HighlightParts,
+    ) -> u32 {
+        if self.hl.slot.is_empty() || !(parts.outline || parts.glint) {
+            return 0;
+        }
+        let mut calls = 0;
+        for (on, pipe) in [(parts.outline, &self.hl.rim), (parts.glint, &self.hl.glint)] {
+            if !on {
+                continue;
+            }
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, &self.globals_bg, &[]);
+            pass.set_bind_group(1, shadow, &[]);
+            pass.set_vertex_buffer(0, self.verts.slice(..));
+            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+            calls += self.for_each_highlighted_run(cam, lod, |slot, offset, buf, span, run| {
+                pass.set_bind_group(2, &self.hl.bind, &[slot as u32 * HL_SLOT as u32]);
+                pass.set_vertex_buffer(1, buf.slice(offset..));
+                pass.draw_indexed(span, run.0 as i32, run.1);
+            });
+        }
+        calls
+    }
+
+    /// Calls `f` for each run of a highlighted prop id in the visible chunks: its slot, the instance buffer and offset,
+    /// the index range, and (base vertex, instance range). The same detail choice as `draw`.
+    fn for_each_highlighted_run<'a>(
+        &'a self,
+        cam: [f32; 3],
+        lod: Lod,
+        mut f: impl FnMut(u16, u64, &'a wgpu::Buffer, std::ops::Range<u32>, (u32, std::ops::Range<u32>)),
+    ) -> u32 {
+        let spans = self.plan.spans();
+        let mut calls = 0;
+        for (planned, far) in self.plan.visible(cam, lod) {
+            let Some(chunk) = self.chunks.get(&planned.key) else {
+                continue;
+            };
+            let (offset, runs) = if far {
+                (chunk.far_offset, &planned.far_runs)
+            } else {
+                (0, &planned.runs)
+            };
+            let thin = !far
+                && !self.heavy.is_empty()
+                && distance_to_box(cam, planned.min, planned.max) > heavy_near();
+            for run in runs {
+                let Some(Some(slot)) = self.hl.slot.get(run.prop as usize).copied() else {
+                    continue;
+                };
+                let half =
+                    far || (thin && self.heavy.get(run.prop as usize).copied().unwrap_or(false));
+                let s = spans[mesh_index(run.prop, half)];
+                if s.index_count == 0 {
+                    continue;
+                }
+                f(
+                    slot,
+                    offset,
+                    &chunk.origins,
+                    s.first_index..s.first_index + s.index_count,
+                    (s.base_vertex as u32, run.start..run.start + run.count),
+                );
+                calls += 1;
+            }
+        }
+        calls
     }
 
     /// Writes the globals for this frame. `bytes` must be the `globals_bytes` the layer was made with.
@@ -394,6 +553,102 @@ impl PropLayer {
     }
 }
 
+impl Highlights {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+        shader: &wgpu::ShaderModule,
+        globals_layout: &wgpu::BindGroupLayout,
+        shadow_layout: &wgpu::BindGroupLayout,
+        buffers: &[Option<wgpu::VertexBufferLayout>],
+    ) -> Self {
+        let colours = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("props highlight colours"),
+            size: HL_SLOT * HL_SLOTS as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("props highlight layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(16),
+                },
+                count: None,
+            }],
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("props highlight"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &colours,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(16),
+                }),
+            }],
+        });
+        let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("props highlight"),
+            bind_group_layouts: &[Some(globals_layout), Some(shadow_layout), Some(&layout)],
+            immediate_size: 0,
+        });
+        let make = |label: &str, vs: &str, fs: &str, compare: wgpu::CompareFunction| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipe_layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some(vs),
+                    buffers,
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some(fs),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                // Tested against the world, never written: the passes add colour, not shape.
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(compare),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        Self {
+            rim: make("props highlight rim", "vs_hl_rim", "fs_hl_rim", wgpu::CompareFunction::Less),
+            glint: make(
+                "props highlight glint",
+                "vs_hl_glint",
+                "fs_hl_glint",
+                wgpu::CompareFunction::LessEqual,
+            ),
+            colours,
+            bind,
+            slot: Vec::new(),
+        }
+    }
+}
+
 /// `TERRANE_PROP_STATS=1` prints, about once a second, the prop instances and triangles one frame submitted, so an A/B
 /// of a plant switch can be read in counts and not only in milliseconds (the F3 triangle counter leaves props out).
 fn report_draw(insts: u64, tris: u64) {
@@ -490,6 +745,24 @@ mod tests {
             .map(|e| e.name.as_str())
             .collect();
         assert!(names.contains(&"vs_prop") && names.contains(&"fs_prop"));
+        for e in ["vs_hl_rim", "fs_hl_rim", "vs_hl_glint", "fs_hl_glint"] {
+            assert!(names.contains(&e), "{e} missing");
+        }
+    }
+
+    #[test]
+    fn highlight_slots_give_each_prop_one_colour() {
+        let (slot, colours) = super::highlight_slots(&[(3, [1, 2, 3, 4]), (7, [9; 4]), (3, [5; 4])]);
+        assert_eq!(slot.len(), 8);
+        assert_eq!(slot[3], Some(0));
+        assert_eq!(slot[7], Some(1));
+        assert_eq!(slot[0], None);
+        // A repeated id keeps one slot and takes its last colour.
+        assert_eq!(colours, vec![[5; 4], [9; 4]]);
+        let many: Vec<(u32, [u8; 4])> = (0..super::HL_SLOTS as u32 + 10).map(|i| (i, [1; 4])).collect();
+        let (slot, colours) = super::highlight_slots(&many);
+        assert_eq!(colours.len(), super::HL_SLOTS);
+        assert_eq!(slot[super::HL_SLOTS], None);
     }
 
     /// The vertex is the 8 bytes the layout declares, and the quantum is one the grids divide.

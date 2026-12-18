@@ -61,6 +61,7 @@ pub use orvale_shell::crash_report;
 pub mod creatures;
 pub mod crop_models;
 pub mod crops;
+pub mod highlight;
 pub mod door_edits;
 pub mod doors;
 pub mod dyes;

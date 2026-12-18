@@ -440,7 +440,16 @@ impl App {
         self.wind_aim = false;
         let (mut strength, mut clock) = (self.wind.strength(), 12.0);
         let mut rattle = None;
+        // `+hl=<family>[_rrggbb]` highlights a family of props (orvale_core::highlight), e.g. `+hl=wheat`; several
+        // `+hl=` parts add up. A preset without one clears the highlight, so a batch does not carry it over.
+        let mut hl = Vec::new();
         for part in name.split('+').skip(1) {
+            if let Some(f) = part
+                .strip_prefix("hl=")
+                .and_then(orvale_core::highlight::parse_spec)
+            {
+                hl.push(f);
+            }
             let xyz = |v: &str| -> Option<[f32; 3]> {
                 let n: Vec<f32> = v.split('_').filter_map(|s| s.parse().ok()).collect();
                 (n.len() == 3).then(|| [n[0], n[1], n[2]])
@@ -464,6 +473,7 @@ impl App {
                 rattle = Some(p);
             }
         }
+        crate::highlight::set(orvale_core::highlight::props(&hl));
         self.wind.freeze(strength, clock);
         if let Some(p) = rattle {
             self.wind.rattle(p, [74, 140, 52], 1.0);

@@ -22,6 +22,7 @@ pub mod follow;
 pub mod frame_stats;
 pub mod game;
 pub mod glass;
+pub mod highlight;
 pub mod godrays;
 pub mod gpu_ab;
 pub mod gpu_cull;
