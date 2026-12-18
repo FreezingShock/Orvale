@@ -38,7 +38,6 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Silo, 50, 58, 6.0),
     site(Kind::Shed, 62, -6, 6.0),
     site(Kind::Shed, 20, 96, 6.0),
-    site(Kind::Windmill, -128, -6, 7.0),
     site(Kind::GreatBarn, 0, -12, 14.0),
     site(Kind::Well, 12, 8, 4.0),
 ];
