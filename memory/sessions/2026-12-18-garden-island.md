@@ -22,3 +22,7 @@
 
 ## Not verified
 - Terrace look, pond containment in game, aqueduct arches and the waterfall (a static column of water blocks: depends on how the game treats water blocks) are unseen.
+
+## Update: buildings
+- Five hand-placed buildings (`BUILDINGS`): three windmills (tapered stone and plank tower, thatched cap, four sails of fence arms and birch cloth) and two barns (planks, trunk corners, gabled thatch roof, wide south door, hay). Each site is levelled and blended into the land (`ground_h`), zone `Building`. `gardenmap --elev cx cz out.ppm` draws a south view; looked at it for one windmill and one barn.
+- Not verified: block look in game, barn gable from the side.

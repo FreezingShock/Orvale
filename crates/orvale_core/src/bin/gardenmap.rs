@@ -2,7 +2,46 @@
 use orvale_core::garden_layout::{column, Cell, Zone, BORDER_HALF};
 use std::io::Write;
 
+/// `gardenmap --elev cx cz out.ppm`: a view from the south of the 41 x 41 blocks around (cx, cz), 8 pixels a block.
+fn elevation(cx: i32, cz: i32, out: &str) {
+    use orvale_core::garden_layout::cell;
+    let has = |n: &str| orvale_core::blocks::REGISTRY.id_of(n).is_some();
+    let y0 = orvale_core::garden_layout::column(cx, cz).map_or(64, |c| c.top);
+    let (w, h, k) = (41usize, 30usize, 8usize);
+    let mut img = vec![[150u8, 190, 235]; w * h * k * k];
+    for gy in 0..h {
+        for gx in 0..w {
+            let (x, y) = (cx + gx as i32 - 20, y0 + (h as i32 - 1 - gy as i32) - 2);
+            for z in (cz - 20..=cz + 20).rev() {
+                if let Some(n) = cell(x, y, z).name(&has) {
+                    let hh = n
+                        .bytes()
+                        .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+                    let rgb = [
+                        (hh & 255) as u8 / 2 + 90,
+                        ((hh >> 8) & 255) as u8 / 2 + 90,
+                        ((hh >> 16) & 255) as u8 / 2 + 90,
+                    ];
+                    for dy in 0..k {
+                        for dx in 0..k {
+                            img[(gy * k + dy) * w * k + gx * k + dx] = rgb;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    let mut f = std::fs::File::create(out).expect("create");
+    write!(f, "P6\n{} {}\n255\n", w * k, h * k).unwrap();
+    f.write_all(&img.concat()).unwrap();
+}
+
 fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    if a.get(1).map(String::as_str) == Some("--elev") {
+        return elevation(a[2].parse().unwrap(), a[3].parse().unwrap(), &a[4]);
+    }
     let out = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "garden_map.ppm".into());
@@ -22,6 +61,7 @@ fn main() {
                 Zone::Rock => [120, 120, 130],
                 Zone::Pond => [90, 150, 210],
                 Zone::Canal => [90, 150, 70],
+                Zone::Building => [190, 90, 60],
                 Zone::Void => [0, 0, 0],
             };
             match c.above {
