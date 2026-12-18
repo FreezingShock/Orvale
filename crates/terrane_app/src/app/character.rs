@@ -488,6 +488,36 @@ impl App {
         }
     }
 
+    /// Whether the selected hotbar stack is a hoe (any tier): a hoe adds a drop to a ripe crop (`garden_rules::tool_bonus`).
+    pub(super) fn held_hoe(&self) -> bool {
+        use orvale_core::gameplay::item::Layer;
+        match self.profile.hotbar.selected_stack(&self.profile.inventory) {
+            Some(orvale_core::gameplay::inventory::Stack::Gear(g)) => g
+                .def()
+                .is_some_and(|d| d.layer == Layer::Break(terrane_core::registry::Tool::Hoe)),
+            _ => false,
+        }
+    }
+
+    /// Farming skill XP from a harvest (with Wisdom), and the level-up effects when it crosses a level.
+    pub(super) fn farming_xp(&mut self, xp: u64) {
+        if xp == 0 {
+            return;
+        }
+        let skill = orvale_core::buttons::Skill::Farming;
+        let idx = skill.index();
+        let lv = |xp: u64| {
+            orvale_core::buttons::level_for(xp.saturating_sub(orvale_core::buttons::BASE[idx].xp))
+        };
+        let before = lv(self.profile.buttons.skill_xp[idx]);
+        let xp = orvale_core::stats::xp_with_wisdom(&self.profile, skill, xp);
+        self.profile.buttons.skill_xp[idx] = self.profile.buttons.skill_xp[idx].saturating_add(xp);
+        if lv(self.profile.buttons.skill_xp[idx]) > before {
+            self.play_event(orvale_core::sound::Event::LevelUp);
+            self.level_up_fx(orvale_core::buttons::look::colour(skill));
+        }
+    }
+
     /// The item key of the selected hotbar stack, if it is gear (a sword's `orvale:<metal>_sword`).
     fn held_item_key(&self) -> Option<&'static str> {
         match self
