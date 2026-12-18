@@ -18,4 +18,4 @@
 
 ## Next
 - Auto-collect (pickups go straight to a sack) with a per-sack toggle; a Fishing sack; a real sack icon.
-- Footer labels: the Collections thread is removing submenu footer labels, so Insert and Pick Up lose theirs when that lands.
+- Glyphs (18 Dec, E0B0 to E0B3): Deposit All, Withdraw, Sack of Sacks, Flower. The other sacks use their skill glyphs. Source in `tools/glyphs/new_glyphs.g7`.

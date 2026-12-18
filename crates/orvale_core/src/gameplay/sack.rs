@@ -188,6 +188,17 @@ impl SackKind {
         }
     }
 
+    /// The glyph key the sack's tile and page header draw: the skill's own glyph, or the Flower glyph (`E0B3`).
+    pub const fn glyph(self) -> &'static str {
+        match self {
+            SackKind::Farming => "skill_farming",
+            SackKind::Flower => "glyph_E0B3",
+            SackKind::Foraging => "skill_foraging",
+            SackKind::Mining => "skill_mining",
+            SackKind::Combat => "skill_combat",
+        }
+    }
+
     /// An item the sack's tile shows as its icon.
     pub const fn icon_item(self) -> &'static str {
         match self {

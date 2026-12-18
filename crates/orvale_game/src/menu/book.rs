@@ -694,6 +694,11 @@ fn glyph_code_hue(code: &str) -> Rgb {
     match code {
         "E010" | "E05B" => Chat::Red.rgb(),
         "E068" | "E02F" | "E030" => Chat::Green.rgb(),
+        // Your Bags: Deposit All, Withdraw, the Sack of Sacks and the Flower Sack.
+        "E0B0" => Chat::Yellow.rgb(),
+        "E0B1" => Chat::Gold.rgb(),
+        "E0B2" => Chat::Gray.rgb(),
+        "E0B3" => Chat::Red.rgb(),
         _ => Chat::Gold.rgb(),
     }
 }
@@ -1327,6 +1332,8 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
         let mark = match slot {
             FootSlot::Back(_) => Some(&GO_BACK),
             FootSlot::Close => Some(orvale_core::glyphs::glyph("2716")),
+            FootSlot::Insert => Some(orvale_core::glyphs::glyph("E0B0")),
+            FootSlot::Pickup => Some(orvale_core::glyphs::glyph("E0B1")),
             _ => None,
         };
         if let Some(g) = mark {
@@ -1342,29 +1349,6 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
                 [c + Vec2::new(4.0 * k, 0.0), c + Vec2::new(-4.0 * k, 8.0)],
                 stroke,
             );
-        }
-        if matches!(slot, FootSlot::Insert | FootSlot::Pickup) {
-            // A tray with an arrow: down into it to insert, up out of it to pick up.
-            let k = if matches!(slot, FootSlot::Insert) {
-                1.0
-            } else {
-                -1.0
-            };
-            p.line_segment(
-                [c + Vec2::new(0.0, -9.0 * k), c + Vec2::new(0.0, 2.0 * k)],
-                stroke,
-            );
-            p.line_segment(
-                [c + Vec2::new(-5.0, -3.0 * k), c + Vec2::new(0.0, 2.0 * k)],
-                stroke,
-            );
-            p.line_segment(
-                [c + Vec2::new(5.0, -3.0 * k), c + Vec2::new(0.0, 2.0 * k)],
-                stroke,
-            );
-            p.line_segment([c + Vec2::new(-8.0, 6.0), c + Vec2::new(8.0, 6.0)], stroke);
-            p.line_segment([c + Vec2::new(-8.0, 2.0), c + Vec2::new(-8.0, 6.0)], stroke);
-            p.line_segment([c + Vec2::new(8.0, 2.0), c + Vec2::new(8.0, 6.0)], stroke);
         }
         if matches!(slot, FootSlot::Switch(_, _)) {
             // Two arrows, one pointing each way: switch between the two halves.
@@ -1853,7 +1837,7 @@ fn bags_spec(page: bags::Page, profile: &Profile) -> PageSpec {
     spec.bag_foot = true;
     spec.banner = None;
     spec.label_h = 28.0;
-    spec.key = "storage";
+    spec.key = bags::SACK_OF_SACKS;
     match page {
         bags::Page::Sacks => {
             spec.title = "Sack of Sacks".into();
@@ -1862,6 +1846,7 @@ fn bags_spec(page: bags::Page, profile: &Profile) -> PageSpec {
         }
         bags::Page::Sack(k) => {
             spec.title = k.name().into();
+            spec.key = k.glyph();
             spec.back = BookPage::Bags(bags::Page::Sacks);
             spec.label_h = 0.0;
             spec.spread = false;
