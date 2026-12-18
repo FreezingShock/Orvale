@@ -24,6 +24,18 @@ pub(crate) struct Trip {
     held: std::collections::VecDeque<Msg>,
 }
 
+/// Most messages a trip holds (`TERRANE_DIM_HOLD_MAX`). Chunks come nearest first, so this is the near rings; past it
+/// the staged world's own back-pressure takes over and the rest streams after the walk-in. PC bench 18 Dec: holding
+/// everything (up to 7101 going home) cost +615 MB peak; about 85 KB a message.
+const HOLD_MAX: usize = 2560;
+
+fn hold_max() -> usize {
+    std::env::var("TERRANE_DIM_HOLD_MAX")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(HOLD_MAX)
+}
+
 /// Off with `TERRANE_DIM_PREDRAIN=0`: the staged world stops at the back-pressure limit as before.
 fn predrain_on() -> bool {
     std::env::var("TERRANE_DIM_PREDRAIN").map_or(true, |v| v != "0")
@@ -118,7 +130,11 @@ impl Travel {
         let Some(trip) = self.trip.as_mut() else {
             return;
         };
-        while let Ok(m) = trip.st.from_world.try_recv() {
+        let max = hold_max();
+        while trip.held.len() < max {
+            let Ok(m) = trip.st.from_world.try_recv() else {
+                break;
+            };
             if counts(&m) {
                 trip.st
                     .backlog
