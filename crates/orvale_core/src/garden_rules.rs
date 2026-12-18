@@ -92,8 +92,6 @@ pub struct CropRules {
     /// Growth speed on rich soil (always at least `growth`).
     pub rich_growth: f32,
     pub soil: Soil,
-    /// Farming XP for breaking one ripe crop. An unripe break gives none.
-    pub xp: u32,
     /// Whether Farming Fortune repeats the drop set (`loot::fortune_drops`).
     pub fortune: bool,
     /// A broken crop is replanted at stage 0 for free (Grower rule); false would leave the cell empty.
@@ -108,7 +106,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         growth: 1.0,
         rich_growth: 1.5,
         soil: Soil::Any,
-        xp: 2,
         fortune: true,
         replant: true,
     },
@@ -117,7 +114,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         growth: 1.0,
         rich_growth: 1.5,
         soil: Soil::Any,
-        xp: 2,
         fortune: true,
         replant: true,
     },
@@ -126,7 +122,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         growth: 1.0,
         rich_growth: 1.75,
         soil: Soil::Any,
-        xp: 3,
         fortune: true,
         replant: true,
     },
@@ -135,7 +130,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         growth: 1.0,
         rich_growth: 1.75,
         soil: Soil::Any,
-        xp: 3,
         fortune: true,
         replant: true,
     },
@@ -144,7 +138,6 @@ pub const CROP_RULES: [CropRules; 5] = [
         growth: 1.0,
         rich_growth: 1.5,
         soil: Soil::Any,
-        xp: 2,
         fortune: true,
         replant: true,
     },
@@ -179,13 +172,21 @@ pub fn needs_paddy(crop: Crop) -> bool {
     crop == Crop::Rice
 }
 
-/// Farming XP for breaking `crop` at `stage`: only a ripe crop pays.
-pub fn xp_for(crop: Crop, stage: u8) -> u32 {
-    if stage >= RIPE {
-        rules(crop).xp
-    } else {
-        0
+/// Farming XP for breaking a crop at `stage` (Nate, 18 Dec): ripe 4, the stage before 3, the one before that 2, any
+/// younger stage 1. The same for every crop.
+pub fn xp_for(_crop: Crop, stage: u8) -> u32 {
+    match RIPE.saturating_sub(stage.min(RIPE)) {
+        0 => 4,
+        1 => 3,
+        2 => 2,
+        _ => 1,
     }
+}
+
+/// What a break drops once the Garden has replanted the crop for the player: the replant takes one of the dropped
+/// crop, so one drop becomes none and five become four (Nate, 18 Dec).
+pub const fn after_replant(drop: u32, replanted: bool) -> u32 {
+    drop.saturating_sub(replanted as u32)
 }
 
 /// Ticks one stage of `crop` needs, on rich soil or plain.
@@ -198,6 +199,14 @@ pub fn ticks_per_stage(crop: Crop, rich_soil: bool) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replant_takes_one_drop() {
+        assert_eq!(after_replant(1, true), 0);
+        assert_eq!(after_replant(5, true), 4);
+        assert_eq!(after_replant(0, true), 0);
+        assert_eq!(after_replant(5, false), 5);
+    }
     use crate::blocks::REGISTRY;
     use terrane_core::{
         block::AIR,
@@ -250,10 +259,10 @@ mod tests {
     }
 
     #[test]
-    fn only_ripe_crops_pay_xp() {
+    fn xp_follows_the_stage() {
         for c in Crop::ALL {
-            assert_eq!(xp_for(c, RIPE - 1), 0);
-            assert!(xp_for(c, RIPE) > 0);
+            let xp: Vec<u32> = (0..=RIPE).map(|s| xp_for(c, s)).collect();
+            assert_eq!(xp, [1, 1, 1, 1, 1, 2, 3, 4]);
         }
     }
 

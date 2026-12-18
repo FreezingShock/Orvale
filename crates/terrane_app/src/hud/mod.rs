@@ -321,6 +321,8 @@ pub struct Hud {
     /// Whether broken crops give seeds where the player is (false in the Garden, `garden_rules::drops_seeds`). Set by
     /// the app each frame.
     pub no_seed_drops: bool,
+    /// The Garden replants a broken crop at once, so the replant takes one of the dropped crop (`garden_rules::after_replant`).
+    pub auto_replant: bool,
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
     /// Where the Pack's head-look points, from -1 to 1 on each axis, or `None` when the pointer is off the window.
@@ -1025,7 +1027,9 @@ impl Hud {
         };
         let rolled = loot::salted(cell, self.break_nonce);
         let n = if loot::crop_drops(block, cell).is_some() {
-            loot::main_drop_count(block, rolled, count)
+            let dropped = loot::main_drop_count(block, rolled, count);
+            // The crop's own item only; seeds and bonus drops are separate.
+            orvale_core::garden_rules::after_replant(dropped, self.auto_replant)
         } else {
             count.max(1)
         };
