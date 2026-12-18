@@ -118,6 +118,24 @@ pub fn note(h: &Hold) -> &'static str {
     }
 }
 
+/// Whether a slot can be conjured: inside a dimension only Home (Nate, 18 Dec), elsewhere the open Holds.
+pub fn open_in(h: &Hold, in_dimension: bool) -> bool {
+    if in_dimension {
+        h.key == "home"
+    } else {
+        h.lock.is_none()
+    }
+}
+
+/// `note`, inside a dimension: Home leads to the surface, the other Holds wait until you are home.
+pub fn note_in(h: &Hold, in_dimension: bool) -> &'static str {
+    match (in_dimension, h.key) {
+        (true, "home") => h.skill,
+        (true, _) if h.lock.is_none() => "Go home first",
+        _ => note(h),
+    }
+}
+
 /// The toast when a Thinway is walked through: the Holds are not built yet.
 pub fn arrival_toast(h: &Hold) -> String {
     format!(
@@ -220,7 +238,12 @@ pub fn dimension_blocks(id: u32) -> Option<terrane_core::gen::BlockFn> {
 }
 
 /// Blocks from the way home that arrivals stand, so a walk-in never lands in the return portal.
-pub const ARRIVE_BACK: f32 = 12.0;
+pub const ARRIVE_BACK: f32 = 5.0;
+/// Where a scripted walk home starts: far enough from the portal that it is not open yet.
+pub const APPROACH_BACK: f32 = 14.0;
+/// The home portal's colours inside a dimension (Nate, 18 Dec: gray), for the fixed one and a conjured one.
+pub const HOME_RIM: Rgb = [0xA4, 0xA4, 0xAC];
+pub const HOME_HEART: Rgb = [0x6C, 0x6C, 0x76];
 /// The return portal opens when the player comes this close (blocks, level) and closes past `RETURN_FAR`.
 pub const RETURN_NEAR: f32 = 8.0;
 pub const RETURN_FAR: f32 = 11.0;
@@ -265,11 +288,11 @@ pub fn dimension_void_y(id: u32) -> Option<f32> {
     (id == 1).then_some(crate::garden_layout::VOID_RESCUE_Y as f32)
 }
 
-/// A spot `ARRIVE_BACK` blocks in front of the return portal, facing it: where a test walks home from.
+/// A spot `APPROACH_BACK` blocks in front of the return portal, facing it: where a test walks home from.
 pub fn return_approach(id: u32) -> Option<([f32; 3], f32)> {
     let ([px, py, pz], [dx, _, dz]) = dimension_return(id)?;
     Some((
-        [px + dx * ARRIVE_BACK, py, pz + dz * ARRIVE_BACK],
+        [px + dx * APPROACH_BACK, py, pz + dz * APPROACH_BACK],
         (-dz).atan2(-dx),
     ))
 }
@@ -300,7 +323,7 @@ mod dimension_tests {
             "ground under the arrival"
         );
         assert_eq!(f(ax, ay, az), terrane_core::block::AIR);
-        assert!(ARRIVE_BACK > RETURN_FAR);
+        assert!(APPROACH_BACK > RETURN_FAR);
         assert_ne!(
             f(x, y - 1, z),
             terrane_core::block::AIR,
