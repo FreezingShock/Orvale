@@ -2,7 +2,7 @@
 //! back the moment they are broken, and what each crop is worth. Data only: nothing here reads the world, so the same
 //! answer comes out whatever order chunks load in. There is no player toggle; designers add rows here, one at a time.
 //!
-//! Respawn rule: only blocks the Garden's layout owns come back, and only while the cell is still as generated. A cell
+//! Respawn rule: every block the Garden's layout owns comes back, and only while the cell is still as generated. A cell
 //! the player has edited (their own field, a placed fence) never respawns, so a field can always be cleared
 //! (`terrane_core::dimension::break_block`, tested there). Crops are not respawn rows: a ripe crop is replanted at stage 0.
 
@@ -13,50 +13,24 @@ use terrane_core::{
     registry::Registry,
 };
 
-/// Blocks that come back at once when the Garden's layout breaks them: the ground and structure of the plots, and the
-/// wild props of the Wildmeadow (GARDEN_PLAN section 3). Names not in the registry yet are skipped, so a block can be
-/// listed before the thread that adds it merges.
-pub const INSTANT_BLOCKS: &[&str] = &[
-    // The mountain: rock and ores come back (Nate, 18 Dec). Which tiers unlock them is decided later.
-    "stone",
-    "granite",
-    "andesite",
-    "coal_ore",
-    "iron_ore",
-    "gold_ore",
-    "lapis_ore",
-    "redspark_ore",
-    "diamond_ore",
-    "emerald_ore",
-    "snow",
-    // Ground and structure.
-    "garden_turf",
-    "garden_soil",
-    "rich_soil",
-    "terrace_stone",
-    "plank_bridge",
-    "trellis",
-    "hedge",
-    "compost_heap",
-    // Wild props to clear (they come back, so the meadow is never used up).
-    "tall_weeds",
-    "thornbush",
-    "stump",
-    "boulder_moss",
-    "bramble_patch",
-    "old_trellis",
-    "sunflower_stalk",
-];
-
-/// The Garden's respawn table over `reg`: every listed block that exists is `Instant`, everything else `Never`.
+/// The Garden's respawn table (Nate, 18 Dec: the whole map is breakable and replaces itself): every block comes back the
+/// moment it is broken, while its cell is still as generated. Two kinds are left out because they have rules of their
+/// own: a crop is replanted at stage 0, and a tree log leaves a sapling that regrows (`regrow_sapling`). A cell the player
+/// placed or changed is an edit and never comes back, whatever the table says.
 pub fn respawn_table(reg: &Registry) -> RespawnTable {
-    let mut t = RespawnTable::default();
-    for name in INSTANT_BLOCKS {
-        if let Some(id) = reg.id_of(name) {
-            t.set(id, Respawn::Instant);
+    let mut t = RespawnTable::with_fallback(Respawn::Instant);
+    for id in 0..reg.len() as BlockId {
+        if crate::farming::crop_of(id).is_some() || is_log(id) {
+            t.set(id, Respawn::Never);
         }
     }
     t
+}
+
+/// A tree's wood (a log in any lying state), not its leaves.
+fn is_log(id: BlockId) -> bool {
+    let b = terrane_core::block::unvariant(id);
+    terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
 }
 
 /// The sapling a felled layout tree leaves (Nate, 18 Dec: trees leave a sapling that regrows after a while). `log` is the
@@ -69,11 +43,6 @@ pub fn regrow_sapling(log: BlockId, ground: BlockId) -> Option<BlockId> {
         .position(|sp| sp.wood_id() == log)?;
     crate::saplings::may_stand_on(k, ground)
         .then(|| crate::saplings::stage_id(k, crate::saplings::SPROUT))
-}
-
-/// The ids of the listed blocks that exist in `reg` (for tests and the layout builder).
-pub fn instant_ids(reg: &Registry) -> Vec<BlockId> {
-    INSTANT_BLOCKS.iter().filter_map(|n| reg.id_of(n)).collect()
 }
 
 /// Which soil a crop grows in. `Any` is tilled dirt or garden soil; `Rich` only grows on rich soil.
@@ -275,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn crops_never_respawn_and_listed_names_are_unique() {
+    fn crops_use_the_replant_rule_not_a_respawn_row() {
         let t = respawn_table(&REGISTRY);
         for c in Crop::ALL {
             for b in c.stage_blocks() {
@@ -283,10 +252,8 @@ mod tests {
                 assert_eq!(t.get(id), Respawn::Never, "{b}");
             }
         }
-        let mut names = INSTANT_BLOCKS.to_vec();
-        names.sort();
-        names.dedup();
-        assert_eq!(names.len(), INSTANT_BLOCKS.len());
+        let stone = REGISTRY.id_of("stone").unwrap();
+        assert_eq!(t.get(stone), Respawn::Instant);
     }
 
     #[test]

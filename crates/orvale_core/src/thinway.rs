@@ -151,6 +151,73 @@ pub const COOLDOWN: f32 = 5.0;
 mod tests {
     use super::*;
 
+    /// The same promise in a real Garden world: breaking sampled cells restores them with no edit saved, and a cell the
+    /// player placed breaks for good.
+    #[test]
+    fn broken_garden_cells_come_back_in_a_real_world() {
+        use terrane_core::{block::AIR, dimension::break_block};
+        let mut world = terrane_core::world::World::new(GARDEN_SEED, 1 << 28, None)
+            .with_blocks(dimension_blocks(1).expect("blocks"));
+        let table = respawn_table(1);
+        let (mut kinds, mut checked) = (std::collections::BTreeSet::new(), 0);
+        for x in (-96..=96).step_by(64) {
+            for z in (-96..=96).step_by(64) {
+                for y in (100..170).step_by(3) {
+                    let id = world.get_block(x, y, z);
+                    if id == AIR
+                        || crate::blocks::def(id).is_some_and(|d| d.name.contains("water"))
+                        || table.get(id) != terrane_core::dimension::Respawn::Instant
+                    {
+                        continue;
+                    }
+                    assert!(break_block(&mut world, &table, x, y, z, AIR), "{id}");
+                    assert_eq!(world.get_block(x, y, z), id);
+                    assert!(!world.is_edited(x, y, z));
+                    kinds.insert(id);
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 20 && kinds.len() > 3, "{checked} cells, {} kinds", kinds.len());
+        let (x, y, z) = (0, 100, 0);
+        world.set_block(x, y, z, crate::blocks::REGISTRY.id_of("stone").unwrap());
+        assert!(!break_block(&mut world, &table, x, y, z, AIR));
+        assert_eq!(world.get_block(x, y, z), AIR);
+    }
+
+    /// Nate, 18 Dec: the whole Garden map is breakable and replaces itself. Every kind of block the layout makes (sampled
+    /// over the whole island) can be broken by hand and, bar crops (replanted) and logs (a sapling), comes back.
+    #[test]
+    fn every_block_kind_of_the_garden_layout_breaks_and_restores() {
+        use terrane_core::dimension::Respawn;
+        let blocks = dimension_blocks(1).expect("garden blocks");
+        let table = respawn_table(1);
+        let half = crate::garden_layout::BORDER_HALF;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut out = vec![0; 300];
+        for x in (-half..=half).step_by(3) {
+            for z in (-half..=half).step_by(3) {
+                blocks(x, z, 0, 1, &mut out);
+                seen.extend(out.iter().copied());
+            }
+        }
+        assert!(seen.len() > 40, "the layout uses many kinds ({})", seen.len());
+        for id in seen {
+            let name = crate::blocks::def(id).map_or("?", |d| d.name);
+            if id == terrane_core::block::AIR || name.contains("water") {
+                continue;
+            }
+            assert!(crate::breaking::breakable(id), "{name} can be broken in the Garden");
+            let crop = crate::farming::crop_of(id).is_some();
+            let log = {
+                let b = terrane_core::block::unvariant(id);
+                terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
+            };
+            let want = if crop || log { Respawn::Never } else { Respawn::Instant };
+            assert_eq!(table.get(id), want, "{name}");
+        }
+    }
+
     #[test]
     fn eight_slots_with_real_glyphs_and_three_open() {
         assert_eq!(HOLDS.len(), 8);
