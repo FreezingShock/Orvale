@@ -3,7 +3,9 @@ use orvale_core::garden_layout::{column, Cell, Zone, BORDER_HALF};
 use std::io::Write;
 
 fn main() {
-    let out = std::env::args().nth(1).unwrap_or_else(|| "garden_map.ppm".into());
+    let out = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "garden_map.ppm".into());
     let n = (BORDER_HALF * 2 + 1) as usize;
     let mut px = vec![[20u8, 18, 36]; n * n];
     for z in -BORDER_HALF..=BORDER_HALF {

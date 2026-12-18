@@ -2,8 +2,10 @@
 //! fixtures a farm is made of, as fine-voxel models on the 16 grid, plus rich soil.
 //!
 //! Decisions:
-//! - Nine models, one state each, in `NAMES` order (block ids follow it): sprinkler, scarecrow, trellis, hedge, plank
-//!   bridge, compost heap, seed bin, tall weeds, thornbush. The block is its own item.
+//! - Nineteen models, one state each, in `NAMES` order (block ids follow it): batch 1 (18 Dec) sprinkler, scarecrow, trellis,
+//!   hedge, plank bridge, compost heap, seed bin, tall weeds, thornbush; batch 2 garden gate, irrigation channel,
+//!   shipping crate, sundial, bloom lamp, boulder (mossy), stump, bramble patch, old trellis, sunflower stalk. The block is
+//!   its own item.
 //! - Rich soil is a plain cube (`RICH_SOIL`, art in `block_art`), a darker loam than tilled dirt, and crops plant on it.
 //! - Solid fixtures (sprinkler, scarecrow, hedge, compost heap, seed bin) collide with their box; the trellis, the
 //!   weeds and the thornbush are walk-through; the plank bridge is a thin deck that stands anywhere (`free`), so it can
@@ -18,8 +20,8 @@ use terrane_core::fine::Voxel;
 
 type Rgb = [u8; 3];
 
-/// The nine model blocks, in id order.
-pub const NAMES: [&str; 9] = [
+/// The model blocks, in id order.
+pub const NAMES: [&str; 19] = [
     "sprinkler",
     "scarecrow",
     "trellis",
@@ -29,6 +31,16 @@ pub const NAMES: [&str; 9] = [
     "seed_bin",
     "tall_weeds",
     "thornbush",
+    "garden_wicket",
+    "irrigation_channel",
+    "shipping_crate",
+    "sundial",
+    "bloom_lamp",
+    "boulder_moss",
+    "cut_stump",
+    "bramble_patch",
+    "old_trellis",
+    "sunflower_stalk",
 ];
 
 /// Rich soil, a cube; its id sits after the models.
@@ -38,7 +50,7 @@ pub const RICH_SOIL: &str = "rich_soil";
 pub const COUNT: usize = NAMES.len() + 1;
 
 /// The sprite of each model, `garden_` and the block's name, so a sprite never shares a name with a block.
-pub const SPRITES: [&str; 9] = [
+pub const SPRITES: [&str; 19] = [
     "garden_sprinkler",
     "garden_scarecrow",
     "garden_trellis",
@@ -48,10 +60,20 @@ pub const SPRITES: [&str; 9] = [
     "garden_seed_bin",
     "garden_tall_weeds",
     "garden_thornbush",
+    "garden_garden_wicket",
+    "garden_irrigation_channel",
+    "garden_shipping_crate",
+    "garden_sundial",
+    "garden_bloom_lamp",
+    "garden_boulder_moss",
+    "garden_cut_stump",
+    "garden_bramble_patch",
+    "garden_old_trellis",
+    "garden_sunflower_stalk",
 ];
 
 /// The colour each block shows in the table (map and fallback).
-pub const COLORS: [Rgb; 10] = [
+pub const COLORS: [Rgb; 20] = [
     [196, 150, 70],
     [214, 176, 96],
     [150, 112, 74],
@@ -61,6 +83,16 @@ pub const COLORS: [Rgb; 10] = [
     [172, 126, 78],
     [104, 138, 70],
     [92, 62, 96],
+    [166, 124, 82],
+    [96, 150, 190],
+    [150, 112, 74],
+    [176, 168, 160],
+    [240, 190, 90],
+    [120, 128, 116],
+    [112, 80, 56],
+    [86, 56, 90],
+    [118, 92, 66],
+    [232, 184, 52],
     [64, 42, 46],
 ];
 
@@ -103,6 +135,19 @@ const THORN_STEM: Rgb = [0x6A, 0x46, 0x6E];
 const THORN_DEEP: Rgb = [0x4E, 0x36, 0x5A];
 const THORN_TIP: Rgb = [0xD8, 0xC0, 0xA0];
 const BERRY: Rgb = [0xC2, 0x3A, 0x5A];
+const STONE: Rgb = [0xA8, 0xA2, 0xA6];
+const STONE_DEEP: Rgb = [0x84, 0x7E, 0x92];
+const STONE_LIGHT: Rgb = [0xC8, 0xC4, 0xC8];
+const MOSS: Rgb = [0x6A, 0x9C, 0x58];
+const MOSS_DEEP: Rgb = [0x4E, 0x7E, 0x52];
+const LAMP_GLOW: Rgb = [0xFF, 0xDC, 0x84];
+const LAMP_CORE: Rgb = [0xFF, 0xF2, 0xC0];
+const PETAL: Rgb = [0xF2, 0xBE, 0x34];
+const PETAL_DEEP: Rgb = [0xD4, 0x92, 0x28];
+const DISC: Rgb = [0x5A, 0x42, 0x2E];
+const RING: Rgb = [0x9A, 0x70, 0x4C];
+const SEAM: Rgb = [0xC8, 0xA6, 0x84];
+const CRATE_BAND: Rgb = [0x7C, 0x5A, 0x8C];
 
 /// The block id of a name in this section.
 pub fn id_of(name: &str) -> Option<BlockId> {
@@ -450,6 +495,297 @@ fn thornbush() -> Canvas {
     c
 }
 
+/// A low picket gate: two posts, a hinged panel of pickets with a cross rail, a latch.
+fn garden_gate() -> Canvas {
+    let mut c = Canvas::default();
+    for z in 6..=9 {
+        for y in 0..=11 {
+            c.set(0, y, z, WOOD_DEEP);
+            c.set(1, y, z, WOOD_DEEP);
+            c.set(14, y, z, WOOD_DEEP);
+            c.set(15, y, z, WOOD_DEEP);
+        }
+        for x in [0, 1, 14, 15] {
+            c.set(x, 12, z, WOOD_LIGHT);
+        }
+    }
+    // Pickets with pointed tops, two rails behind.
+    for x in 3..=12 {
+        if (x - 3) % 2 == 0 {
+            for y in 1..=10 {
+                c.set(x, y, 7, WOOD);
+                c.set(x + 1, y, 7, WOOD);
+            }
+            c.set(x, 11, 7, WOOD_LIGHT);
+        }
+    }
+    for x in 2..=13 {
+        for y in [3, 4, 8, 9] {
+            c.set(x, y, 8, WOOD_DEEP);
+        }
+    }
+    c.set(12, 6, 6, BRASS);
+    c.set(12, 5, 6, BRASS_LIGHT);
+    c
+}
+
+/// A stone trough of clear water, always full: lip, floor, a lighter ripple on top.
+fn irrigation_channel() -> Canvas {
+    let mut c = Canvas::default();
+    for x in 0..16 {
+        for z in 0..16 {
+            let lip = z <= 2 || z >= 13;
+            for y in 0..=3 {
+                if lip {
+                    c.set(x, y, z, if y == 3 { STONE_LIGHT } else { STONE });
+                } else if y == 0 {
+                    c.set(x, y, z, STONE_DEEP);
+                }
+            }
+            if !lip {
+                c.set(x, 1, z, WATER);
+                c.set(
+                    x,
+                    2,
+                    z,
+                    if hash(x, 2, z) % 6 == 0 {
+                        WATER_LIGHT
+                    } else {
+                        WATER
+                    },
+                );
+            }
+        }
+    }
+    c
+}
+
+/// A crate with a lid, two straps and a purple label.
+fn shipping_crate() -> Canvas {
+    let mut c = Canvas::default();
+    for x in 1..=14 {
+        for z in 1..=14 {
+            for y in 0..=12 {
+                let rgb = if y == 0 || y == 12 {
+                    WOOD_DEEP
+                } else if (x == 4 || x == 5 || x == 10 || x == 11) && y % 12 != 0 {
+                    CRATE_BAND
+                } else if y % 4 == 0 {
+                    SEAM
+                } else if hash(x, y, z) % 8 == 0 {
+                    WOOD_DEEP
+                } else {
+                    WOOD_LIGHT
+                };
+                c.set(x, y, z, rgb);
+            }
+        }
+    }
+    c.fill((6, 9), (4, 8), (15, 15), HAT_BAND);
+    c
+}
+
+/// A round stone pedestal with a dial plate and a slanted brass gnomon.
+fn sundial() -> Canvas {
+    let mut c = Canvas::default();
+    c.fill((4, 11), (0, 5), (4, 11), STONE);
+    c.fill((5, 10), (6, 6), (5, 10), STONE_LIGHT);
+    c.fill((3, 12), (0, 1), (3, 12), STONE_DEEP);
+    c.fill((3, 12), (7, 8), (3, 12), STONE_LIGHT);
+    for (x, z) in [
+        (7, 3),
+        (8, 3),
+        (12, 7),
+        (12, 8),
+        (7, 12),
+        (8, 12),
+        (3, 7),
+        (3, 8),
+    ] {
+        c.set(x, 9, z, BRASS_DEEP);
+    }
+    for i in 0..5 {
+        c.set(7, 9 + i, 7 + i / 2, BRASS_LIGHT);
+        c.set(8, 9 + i, 7 + i / 2, BRASS);
+    }
+    c
+}
+
+/// A flower-shaped lamp on a stem: a glowing bloom of gold petals round a pale core.
+fn bloom_lamp() -> Canvas {
+    let mut c = Canvas::default();
+    c.fill((5, 10), (0, 1), (5, 10), STONE_DEEP);
+    c.fill((7, 8), (2, 8), (7, 8), VINE_DEEP);
+    c.set(6, 4, 7, VINE);
+    c.set(9, 6, 8, VINE);
+    c.fill((4, 11), (9, 12), (4, 11), LAMP_GLOW);
+    c.fill((5, 10), (13, 13), (5, 10), LAMP_GLOW);
+    c.fill((6, 9), (10, 11), (6, 9), LAMP_CORE);
+    c.fill((6, 9), (14, 14), (6, 9), LAMP_CORE);
+    for (x, z) in [
+        (3, 7),
+        (3, 8),
+        (12, 7),
+        (12, 8),
+        (7, 3),
+        (8, 3),
+        (7, 12),
+        (8, 12),
+    ] {
+        c.set(x, 10, z, PETAL);
+        c.set(x, 11, z, PETAL_DEEP);
+    }
+    c
+}
+
+/// A rounded boulder, grey with moss on top and in the lower cracks.
+fn boulder_moss() -> Canvas {
+    let mut c = Canvas::default();
+    for x in 0..16 {
+        for z in 0..16 {
+            let dx = x as f32 - 7.5;
+            let dz = z as f32 - 7.5;
+            let r = (dx * dx + dz * dz).sqrt();
+            let top = (11.0 - r * 0.9) as i32 + (hash(x, 0, z) % 2) as i32;
+            for y in 0..=top.clamp(-1, 12) {
+                let h = hash(x, y, z);
+                let rgb = if y == top && h % 5 != 0 {
+                    MOSS
+                } else if y >= top - 1 && h % 4 == 0 {
+                    MOSS_DEEP
+                } else if y < 3 && h % 7 == 0 {
+                    MOSS_DEEP
+                } else if h % 6 == 0 {
+                    STONE_DEEP
+                } else if y > 6 {
+                    STONE_LIGHT
+                } else {
+                    STONE
+                };
+                c.set(x, y, z, rgb);
+            }
+        }
+    }
+    c
+}
+
+/// A cut stump: bark sides, flat top with growth rings, two root flares and a moss patch.
+fn stump() -> Canvas {
+    let mut c = Canvas::default();
+    for x in 2..=13 {
+        for z in 2..=13 {
+            let dx = x as f32 - 7.5;
+            let dz = z as f32 - 7.5;
+            let r = (dx * dx + dz * dz).sqrt();
+            if r > 6.3 {
+                continue;
+            }
+            let flare = r > 5.0;
+            let top = if flare { 2 } else { 8 };
+            for y in 0..=top {
+                let rgb = if y == top && !flare {
+                    match r as i32 {
+                        0 | 2 => RING,
+                        1 | 3 => SEAM,
+                        _ => WOOD_LIGHT,
+                    }
+                } else if hash(x, y, z) % 5 == 0 {
+                    POST_LIGHT
+                } else {
+                    POST
+                };
+                c.set(x, y, z, rgb);
+            }
+        }
+    }
+    for (x, z) in [(4, 4), (5, 4), (4, 5)] {
+        c.set(x, 8, z, MOSS);
+    }
+    c.set(4, 7, 4, MOSS_DEEP);
+    c.set(11, 3, 11, MOSS);
+    c
+}
+
+/// A low tangle of purple canes grown over each other with pale thorns, flat enough to step into.
+fn bramble_patch() -> Canvas {
+    let mut c = Canvas::default();
+    for x in 0..16 {
+        for z in 0..16 {
+            let h = hash(x / 2, 3, z / 2);
+            if h % 2 == 0 {
+                continue;
+            }
+            let top = 1 + (h % 4) as i32 + ((x + z) % 3 == 0) as i32;
+            for y in 0..top {
+                c.set(
+                    x,
+                    y,
+                    z,
+                    if (x + y + z) % 2 == 0 {
+                        THORN_STEM
+                    } else {
+                        THORN_DEEP
+                    },
+                );
+            }
+            if h % 7 == 0 {
+                c.set(x, top, z, THORN_TIP);
+            }
+            if h % 17 == 0 {
+                c.set(x, top, z, BERRY);
+            }
+        }
+    }
+    c
+}
+
+/// An old, leaning trellis: lattice missing slats, bare weathered wood, a few dead vine strands.
+fn old_trellis() -> Canvas {
+    let mut c = Canvas::default();
+    for z in 7..=8 {
+        for y in 0..=15 {
+            c.set(1, y, z, WOOD_DEEP);
+            c.set(14, y, z, WOOD_DEEP);
+        }
+        for x in 2..=13i32 {
+            for y in 1..=14i32 {
+                let slat = (x + y).rem_euclid(5) == 0 || (x - y).rem_euclid(5) == 0;
+                if slat && hash(x, y, 9) % 3 != 0 {
+                    c.set(
+                        x,
+                        y,
+                        z,
+                        if hash(x, y, z) % 2 == 0 {
+                            WOOD_DEEP
+                        } else {
+                            SEAM
+                        },
+                    );
+                }
+            }
+        }
+    }
+    for (x, y) in [(4, 3), (5, 4), (9, 9), (10, 10), (6, 12)] {
+        c.set(x, y, 9, WEED_DRY);
+    }
+    c
+}
+
+/// A tall sunflower: a green stalk with leaves, a big gold head ringed by petals round a dark disc.
+fn sunflower_stalk() -> Canvas {
+    let mut c = Canvas::default();
+    c.fill((7, 8), (0, 11), (7, 8), VINE_DEEP);
+    c.fill((6, 7), (3, 4), (6, 6), VINE);
+    c.fill((8, 9), (6, 7), (9, 9), VINE);
+    c.fill((5, 10), (12, 14), (8, 9), PETAL);
+    c.fill((4, 11), (13, 13), (8, 9), PETAL);
+    c.fill((6, 9), (13, 13), (8, 9), PETAL_DEEP);
+    c.fill((6, 9), (12, 14), (9, 9), DISC);
+    c.fill((7, 8), (14, 15), (8, 9), PETAL);
+    c.fill((7, 8), (11, 11), (8, 9), PETAL);
+    c
+}
+
 /// The model of a sprite.
 pub fn voxels(sprite: &str) -> Option<Vec<Voxel>> {
     let c = match sprite {
@@ -462,6 +798,16 @@ pub fn voxels(sprite: &str) -> Option<Vec<Voxel>> {
         "garden_seed_bin" => seed_bin(),
         "garden_tall_weeds" => tall_weeds(),
         "garden_thornbush" => thornbush(),
+        "garden_garden_wicket" => garden_gate(),
+        "garden_irrigation_channel" => irrigation_channel(),
+        "garden_shipping_crate" => shipping_crate(),
+        "garden_sundial" => sundial(),
+        "garden_bloom_lamp" => bloom_lamp(),
+        "garden_boulder_moss" => boulder_moss(),
+        "garden_cut_stump" => stump(),
+        "garden_bramble_patch" => bramble_patch(),
+        "garden_old_trellis" => old_trellis(),
+        "garden_sunflower_stalk" => sunflower_stalk(),
         _ => return None,
     };
     Some(c.done())
@@ -483,9 +829,9 @@ pub fn sprite(block_name: &str) -> Option<&'static str> {
         .map(|i| SPRITES[i])
 }
 
-/// Whether a model walks through (weeds, thornbush, trellis).
+/// Whether a model walks through (trellis, weeds, thornbush, bramble patch, old trellis, sunflower stalk); the stump, boulder and the rest collide.
 const fn walk_through(i: usize) -> bool {
-    matches!(i, 2 | 7 | 8)
+    matches!(i, 2 | 7 | 8 | 16 | 17 | 18)
 }
 
 /// Tells the engine about the models. Called from `models::register`.
@@ -525,8 +871,14 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
             }
         }
     }
-    for (i, x) in (0..NAMES.len() as i32).zip(0..) {
-        out.push((at(x, 1, 0), id(NAMES[i as usize])));
+    for (i, n) in NAMES.iter().enumerate() {
+        // Two rows: the first nine on z = 0, batch 2 on z = -2.
+        let (x, z) = if i < 9 {
+            (i as i32, 0)
+        } else {
+            (i as i32 - 9, -2)
+        };
+        out.push((at(x, 1, z), id(n)));
     }
     for x in 0..5 {
         out.push((at(x, 1, 3), id("hedge")));
@@ -555,6 +907,7 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     vec![
         ("garden_lab_row", p(4.5, 2.8, 4.0), north, -0.45),
         ("garden_lab_scarecrow", p(1.5, 2.4, 2.0), north, -0.25),
+        ("garden_lab_wild", p(5.0, 2.8, 1.5), north, -0.5),
         ("garden_lab_hedges", p(2.5, 3.2, 6.5), north, -0.5),
         ("garden_lab_bridge", p(5.5, 3.0, 9.5), north, -0.5),
         ("garden_lab_soil", p(12.0, 3.2, 7.5), north, -0.65),
