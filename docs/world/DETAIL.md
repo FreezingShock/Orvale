@@ -2,6 +2,8 @@
 
 How rich a place feels up close. Read before any pass on trees, plants, props, buildings or the look. Newest from Nate wins.
 
+Check your work with `tools/snap.sh` (3D views of any spot, the Garden included, in seconds a view; see `docs/kb/PATTERNS.md`).
+
 1. Far more intricate detail, everywhere: no flat, empty stretch of ground wider than a few blocks. (manual)
 2. Trees everywhere they belong, custom-built, mixed sizes and canopy heights; 3 sizes per species. (test: `trees_grow_everywhere_they_should`)
 3. Forest floor: fallen logs, stumps, mossy boulders, ferns, litter, moss. (manual)
