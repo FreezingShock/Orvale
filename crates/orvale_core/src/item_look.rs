@@ -940,6 +940,9 @@ fn material_look(key: &str) -> Option<Look> {
         // Rice: a golden sheaf with bowed panicles, and its seeds in a pale pouch with a green cord.
         "orvale:rice" => small(forge::rice_sheaf(), [0xE8, 0xBE, 0x4C]),
         "orvale:rice_seeds" => small(forge::rice_seed_pouch(), [0xF2, 0xEA, 0xC8]),
+        // Corn: a husked ear with silk, and its seeds in a tan pouch with a gold cord.
+        "orvale:corn" => small(forge::corn_cob(), [0xF8, 0xCE, 0x3A]),
+        "orvale:corn_seeds" => small(forge::corn_seed_pouch(), [0xD2, 0xB0, 0x72]),
         // The root crops: an orange carrot with its green tuft, and a lumpy tan potato.
         "orvale:carrot" => small(forge::carrot(), [0xFA, 0xA6, 0x48]),
         "orvale:potato" => small(forge::potato(), [0xEC, 0xCA, 0x88]),
@@ -1678,6 +1681,8 @@ mod tests {
             "orvale:barley_seeds",
             "orvale:rice",
             "orvale:rice_seeds",
+            "orvale:corn",
+            "orvale:corn_seeds",
             "orvale:carrot",
             "orvale:potato",
             "orvale:golden_carrot",

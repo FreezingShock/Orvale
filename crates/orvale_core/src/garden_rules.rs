@@ -69,7 +69,7 @@ pub struct CropRules {
 
 /// The rules of each crop, in `Crop::ALL` order. Wheat and barley are the baseline; roots pay a little more XP and grow
 /// faster on rich soil.
-pub const CROP_RULES: [CropRules; 5] = [
+pub const CROP_RULES: [CropRules; 6] = [
     CropRules {
         crop: Crop::Wheat,
         growth: 1.0,
@@ -106,6 +106,15 @@ pub const CROP_RULES: [CropRules; 5] = [
         crop: Crop::Rice,
         growth: 1.0,
         rich_growth: 1.5,
+        soil: Soil::Any,
+        fortune: true,
+        replant: true,
+    },
+    // Corn is tall and slow: it needs a little longer than the grains, and rich soil helps it most.
+    CropRules {
+        crop: Crop::Corn,
+        growth: 0.8,
+        rich_growth: 1.4,
         soil: Soil::Any,
         fortune: true,
         replant: true,
@@ -238,7 +247,8 @@ mod tests {
     #[test]
     fn rich_soil_is_faster_and_plain_is_the_base() {
         for c in Crop::ALL {
-            assert_eq!(ticks_per_stage(c, false), crate::crops::TICKS_PER_STAGE);
+            let base = (crate::crops::TICKS_PER_STAGE as f32 / rules(c).growth).round() as u64;
+            assert_eq!(ticks_per_stage(c, false), base);
             assert!(ticks_per_stage(c, true) < ticks_per_stage(c, false));
         }
     }
