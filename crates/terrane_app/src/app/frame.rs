@@ -1071,6 +1071,15 @@ impl App {
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
         gpu.pool.instant = self.capture.is_some();
         gpu.advance_pool(dt, self.spawn_settle);
+        if self.game.scene().is_some() {
+            self.scene_seen = true;
+        } else if self.scene_seen && !gpu.cpu_draw {
+            static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let keep = *KEEP.get_or_init(|| {
+                std::env::var("TERRANE_CULL_AFTER_SELECT").as_deref() == Ok("1")
+            });
+            gpu.cpu_draw = !keep;
+        }
         // `TERRANE_POOL_DUMP=1`: every 5 s, the coarse chunks near the eye that still draw ground a finer level should
         // (to the chunk log), for tracing coarse slabs that stay after a world is opened.
         let dump_clock = self.started.elapsed().as_secs_f32();
@@ -1079,7 +1088,7 @@ impl App {
             let e = self.player.pos;
             crate::pool::log_mark(&gpu.pool.dump_uncovered([e.x, e.y, e.z], 160.0, 14));
             crate::pool::log_mark(&gpu.pool.check_pages(10));
-            crate::pool::log_mark(&gpu.pool.verify_records(&gpu.device, &gpu.queue, 10));
+            crate::pool::log_mark(&gpu.pool.verify_records(&gpu.device, &gpu.queue, &frustum, 10));
         }
         // With TERRANE_GPU_TIME=f3, GPU pass timing runs while F3 shows the compact or full preset (see `gpu_time.rs`).
         if let Some(t) = gpu.timer.as_mut() {

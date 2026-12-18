@@ -99,13 +99,14 @@ impl Gpu {
         lap.end(crate::frame_stats::SHADOW);
         // The GPU culler sets each chunk's draw from the frustum. On the CPU path the frustum test runs
         // in the draw. Culling off draws every chunk.
+        let gpu_path = self.culler.is_some() && !self.cpu_draw;
         let cpu_frustum =
-            (self.culler.is_none() && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
+            (!gpu_path && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
         // Nearest chunks first, so the depth test rejects hidden terrain before it is shaded (pool.rs `sort_opaque`).
         let eye = [g.cam[0], g.cam[1], g.cam[2]];
         self.pool.write_order(&self.queue, eye);
         let mut calls = 0;
-        if let Some(c) = self.culler.as_mut() {
+        if let Some(c) = self.culler.as_mut().filter(|_| gpu_path) {
             c.write_params(&self.queue, frustum, eye);
             let timing = self
                 .timer
@@ -152,9 +153,9 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             pass.set_pipeline(&self.world_pipeline);
-            calls += match self.culler {
-                Some(_) => self.pool.draw_indirect(&mut pass, OPAQUE),
-                None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE, eye),
+            calls += match gpu_path {
+                true => self.pool.draw_indirect(&mut pass, OPAQUE),
+                false => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE, eye),
             };
             self.stamp_main(&mut pass, gpu_time::SPLIT_TERRAIN);
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
@@ -164,12 +165,12 @@ impl Gpu {
                 *LEAVES_OFF.get_or_init(|| std::env::var("TERRANE_LEAVES").as_deref() == Ok("off"));
             if !leaves_off {
                 pass.set_pipeline(&self.leaf_pipeline);
-                calls += match self.culler {
-                    Some(_) => {
+                calls += match gpu_path {
+                    true => {
                         self.pool.draw_indirect(&mut pass, LEAVES)
                             + self.pool.draw_plain_leaves(&mut pass, eye)
                     }
-                    None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
+                    false => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
                 };
             }
             self.stamp_main(&mut pass, gpu_time::SPLIT_LEAVES);
