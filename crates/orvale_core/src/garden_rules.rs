@@ -170,6 +170,21 @@ pub fn rules(crop: Crop) -> &'static CropRules {
     &CROP_RULES[usize::from(crop.index())]
 }
 
+/// Whether a paddy crop at `cell` stands beside standing water: water in any of the four cells next to it, at the soil's
+/// level or its own. Rice (and any later paddy crop) grows only then, on top of the usual hydration; the other crops
+/// ignore it. `is_water` answers for one cell.
+pub fn paddy_wet(cell: [i32; 3], mut is_water: impl FnMut([i32; 3]) -> bool) -> bool {
+    let [x, y, z] = cell;
+    [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        .into_iter()
+        .any(|(dx, dz)| is_water([x + dx, y - 1, z + dz]) || is_water([x + dx, y, z + dz]))
+}
+
+/// Whether `crop` needs standing water beside it (`paddy_wet`).
+pub fn needs_paddy(crop: Crop) -> bool {
+    crop == Crop::Rice
+}
+
 /// Farming XP for breaking `crop` at `stage`: only a ripe crop pays.
 pub fn xp_for(crop: Crop, stage: u8) -> u32 {
     if stage >= RIPE {
@@ -225,6 +240,18 @@ mod tests {
             assert!(r.rich_growth >= r.growth && r.growth > 0.0);
             assert!(r.replant);
         }
+    }
+
+    #[test]
+    fn paddy_needs_water_beside_it_and_only_rice_asks() {
+        let c = [5, 10, 5];
+        assert!(!paddy_wet(c, |_| false));
+        assert!(paddy_wet(c, |p| p == [6, 9, 5]));
+        assert!(paddy_wet(c, |p| p == [5, 10, 4]));
+        // Diagonal or two away is not beside it.
+        assert!(!paddy_wet(c, |p| p == [6, 9, 6] || p == [7, 9, 5]));
+        assert!(needs_paddy(Crop::Rice));
+        assert!(Crop::ALL.into_iter().filter(|&c| needs_paddy(c)).count() == 1);
     }
 
     #[test]

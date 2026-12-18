@@ -44,11 +44,11 @@ const STAGES: [(i32, usize, i32, i32); 8] = [
     (3, 2, 1, 0),  // 0 sprout
     (5, 3, 1, 0),  // 1 seedling
     (8, 3, 2, 0),  // 2 shoot
-    (12, 5, 3, 0), // 3 tillering
-    (15, 6, 3, 0), // 4 the hill fills out
-    (18, 6, 4, 3), // 5 panicles pushing out
-    (20, 6, 4, 5), // 6 panicles opening and bowing
-    (22, 6, 5, 7), // 7 ripe, heavy golden panicles
+    (12, 4, 3, 0), // 3 tillering
+    (15, 4, 3, 0), // 4 the hill fills out
+    (18, 4, 4, 3), // 5 panicles pushing out
+    (20, 4, 4, 5), // 6 panicles opening and bowing
+    (22, 4, 5, 7), // 7 ripe, heavy golden panicles
 ];
 
 /// Where the four hills of a cell stand, in a loose square so a row of cells does not read as a grid. The second
@@ -88,7 +88,7 @@ fn hill(m: &mut Model, hx: i32, hz: i32, stage: u8, v: u8, p: u32) {
             // Straight up from the foot, then arching out more and more toward the tip.
             let out = arch(out_max, k, l);
             // Odd blades stand one cell out from the hill's middle, so the foot is a clump and not one thick pole.
-            let foot = i32::from(i % 2 == 1);
+            let foot = i32::from(stage > 2);
             let (x, y, z) = (hx + d.0 * (out + foot), k, hz + d.1 * (out + foot));
             let base = if stage == RIPE {
                 TURN
@@ -112,18 +112,20 @@ fn hill(m: &mut Model, hx: i32, hz: i32, stage: u8, v: u8, p: u32) {
             };
             m.add(x, y, z, c);
         }
-        // A panicle on every other blade: from the tip it hangs down and out, bowed over by its grain.
+        // A panicle on every other blade: a thin stem rises two cells above the blade's tip, then the head arcs out and
+        // hangs down, a single string of grains with a short fringe, bowed over by its weight.
         if panicle > 0 && i % 2 == 0 {
             let out = arch(out_max, l - 1, l) + i32::from(i % 2 == 1);
             let (tx, tz) = (hx + d.0 * out, hz + d.1 * out);
+            let (px, pz) = (-d.1, d.0);
+            let top = l + 1;
+            let stem = if stage < 6 { GRAIN_G } else { TURN };
+            m.set(tx, l, tz, stem);
+            m.set(tx, top, tz, stem);
             for k in 0..panicle {
-                // Up a little first, then over and down: a bowed arc of grain.
-                let (ox, dy) = match k {
-                    0 => (0, 0),
-                    1 => (1, 0),
-                    2 => (1, -1),
-                    _ => (2 + (k - 3), -(k - 1)),
-                };
+                // From the stem top: out, out, then down and out, down, down.
+                let (ox, dy) =
+                    [(0, 1), (1, 1), (2, 0), (2, -1), (3, -2), (3, -3), (3, -4)][k.min(6) as usize];
                 let col = if stage < 6 {
                     GRAIN_G
                 } else if stage == 6 {
@@ -132,14 +134,17 @@ fn hill(m: &mut Model, hx: i32, hz: i32, stage: u8, v: u8, p: u32) {
                     } else {
                         GRAIN_G
                     }
-                } else if k % 3 == 1 {
+                } else if k % 2 == 1 {
                     GRAIN_L
-                } else if k > 1 {
-                    GRAIN
                 } else {
-                    GRAIN_P
+                    GRAIN
                 };
-                m.set(tx + d.0 * ox, l - 1 + dy.max(-(l - 3)), tz + d.1 * ox, col);
+                let (gx, gy, gz) = (tx + d.0 * ox, top + dy - 1, tz + d.1 * ox);
+                m.set(gx, gy.max(3), gz, col);
+                // A grain to the side on every third cell: the fringe that makes the head read as a head.
+                if stage >= 6 && k % 3 == 2 {
+                    m.add(gx + px, gy.max(3), gz + pz, GRAIN_P);
+                }
             }
         }
     }
