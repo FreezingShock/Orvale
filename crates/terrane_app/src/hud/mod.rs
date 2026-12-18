@@ -1294,6 +1294,15 @@ impl Hud {
                 if now - flight.start < FLY_TIME {
                     return true;
                 }
+                // A material a sack takes goes into its sack first; only what the sack has no room for reaches the Pack.
+                if let Stack::Material { key, count } = &mut d.stack {
+                    let moved = orvale_core::gameplay::sack::absorb(profile, key, *count);
+                    *count -= moved;
+                    if *count == 0 {
+                        taken.push((model::colour(&d.stack), Vec::new()));
+                        return false;
+                    }
+                }
                 let before: Vec<Option<Stack>> = profile.inventory.slots().to_vec();
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
                     let changed = (0..before.len())
