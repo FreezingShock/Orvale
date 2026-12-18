@@ -253,6 +253,15 @@ impl World {
         self
     }
 
+    /// Makes the whole world authored: every block comes from `f` (see `gen::BlockFn`), not the terrain. Edits,
+    /// saves and the border work as in any world. Do not give such a world a generation cache keyed only by seed.
+    pub fn with_blocks(mut self, f: crate::gen::BlockFn) -> Self {
+        if let Some(g) = Arc::get_mut(&mut self.gen) {
+            g.authored = Some(f);
+        }
+        self
+    }
+
     /// Hands the world authored zones (`zone.rs`). Their chunks replace the terrain, are never cached, and so never
     /// reach the cache or a seed's saves.
     pub fn with_zones(mut self, zones: Vec<Arc<crate::zone::LazyZone>>) -> Self {

@@ -57,7 +57,8 @@ pub fn cta_text(text: &str) -> String {
 /// Draws a CTA line centred on `centre_x`, its text's middle at `cy`, at `alpha` (0..=1).
 pub fn draw_cta(p: &egui::Painter, centre_x: f32, cy: f32, text: &str, alpha: f32) {
     let c = orvale_core::chat_palette::Chat::Yellow.rgb();
-    let col = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (alpha.clamp(0.0, 1.0) * 255.0) as u8);
+    let col =
+        Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (alpha.clamp(0.0, 1.0) * 255.0) as u8);
     let g = p.layout_no_wrap(cta_text(text), terrane_app::hud::tip_bold(14.0), col);
     let pos = pos2(centre_x - g.size().x / 2.0, cy - g.size().y / 2.0);
     p.galley(pos, g, Color32::WHITE);
@@ -407,7 +408,13 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
     }
     if let Some(text) = bar.footer {
         divider(p, pos2(at.x, y + BAR_GAP), width, rgb);
-        draw_cta(p, at.x + width / 2.0, y + BAR_GAP + DIVIDER_H + 9.0, text, 1.0);
+        draw_cta(
+            p,
+            at.x + width / 2.0,
+            y + BAR_GAP + DIVIDER_H + 9.0,
+            text,
+            1.0,
+        );
     }
     tip_progress_height(bar)
 }

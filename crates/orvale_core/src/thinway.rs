@@ -158,3 +158,25 @@ pub fn respawn_table(id: u32) -> terrane_core::dimension::RespawnTable {
         _ => t,
     }
 }
+/// The Hold a Thinway leads to as a dimension of its own, or `None` while that Hold is not built (walking through
+/// shows the toast). Ondra's Garden is the first: a fixed seed, the same on every world, endless for now (the map brings its border), saved in
+/// `dim_garden` inside the world's folder. Its layout is a test plate (the spawn plaza on its seed) until the Garden
+/// layout lands (dimensions plan, PR 7).
+pub fn dimension(h: &Hold) -> Option<terrane_core::dimension::DimensionSpec> {
+    match h.key {
+        "ondras_garden" => Some(terrane_core::dimension::DimensionSpec {
+            id: 1,
+            seed: GARDEN_SEED,
+            // 0: the main world's budget (Nate, 17 Dec: same budget on the MacBook).
+            budget: 0,
+            // No border while the ground is the placeholder plaza: its village sits about 180 blocks from the
+            // origin, so a 160 border left the spawn in empty air (PC run, 18 Dec). The Garden map brings its own.
+            limit: None,
+            save_dir: "dim_garden".into(),
+        }),
+        _ => None,
+    }
+}
+
+/// The Garden's seed: fixed, so every world has the same Garden and its generation cache is shared.
+pub const GARDEN_SEED: u64 = 0x0DDA_6A2D;

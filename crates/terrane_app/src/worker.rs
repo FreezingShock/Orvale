@@ -547,8 +547,11 @@ fn worker(
     let plate_lab = std::env::var_os("TERRANE_PLATE_LAB").is_some();
     // The cake lab (TERRANE_CAKE_LAB): the carrot cake whole and with each slice eaten (`orvale_core::cake::lab_cells`).
     let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
+    // The garden lab (TERRANE_GARDEN_LAB): the Garden's blocks in a row, hedges, a bridge and soils (`orvale_core::garden_blocks::lab_cells`).
+    let garden_lab = std::env::var_os("TERRANE_GARDEN_LAB").is_some();
     let store = if gallery
         || candle_lab
+        || garden_lab
         || cake_lab
         || lab
         || carpentry
@@ -745,6 +748,11 @@ fn worker(
     }
     if candle_lab {
         for ([x, y, z], id) in orvale_core::candles::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if garden_lab {
+        for ([x, y, z], id) in orvale_core::garden_blocks::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }

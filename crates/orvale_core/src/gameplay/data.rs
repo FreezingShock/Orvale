@@ -4988,6 +4988,54 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             ("orvale:sap", 1),
         ],
     ),
+    // The Garden's blocks (18 Dec 2026, `garden_blocks`): fixtures a farm is built from.
+    makes(
+        "sprinkler",
+        "Sprinkler",
+        1,
+        &[("orvale:iron_ingot", 3), ("orvale:stick", 1)],
+    ),
+    makes(
+        "scarecrow",
+        "Scarecrow",
+        1,
+        &[("hay_bale", 1), ("orvale:stick", 3)],
+    ),
+    makes(
+        "trellis",
+        "Trellis",
+        2,
+        &[("orvale:stick", 6), ("orvale:sap", 1)],
+    ),
+    makes("hedge", "Hedge", 2, &[("grass", 4), ("orvale:sap", 1)]),
+    makes(
+        "plank_bridge",
+        "Plank Bridge",
+        4,
+        &[("plank", 3), ("orvale:stick", 2)],
+    ),
+    makes(
+        "compost_heap",
+        "Compost Heap",
+        1,
+        &[("plank", 4), ("dirt", 2), ("grass", 2)],
+    ),
+    makes(
+        "seed_bin",
+        "Seed Bin",
+        1,
+        &[("plank", 5), ("orvale:wheat_seeds", 2)],
+    ),
+    makes(
+        "rich_soil",
+        "Rich Soil",
+        2,
+        &[
+            ("dirt", 2),
+            ("orvale:bone_meal", 2),
+            ("orvale:fertilizer", 1),
+        ],
+    ),
     // Bales (14 Dec 2026): nine sheaves pack into a bale, and a bale breaks back into nine. Barley straw thatches too.
     makes("hay_bale", "Hay Bale", 1, &[("orvale:wheat", 9)]),
     alt(

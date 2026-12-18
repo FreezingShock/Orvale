@@ -150,6 +150,7 @@ impl App {
             }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
+            Act::Conjure(slot) => self.gateway_conjure(slot),
             Act::FaceCrowd { dist, role } => {
                 let ok = self.face_crowd(dist, &role);
                 run.record(ok, format!("face_crowd {dist} {role}"));
@@ -520,6 +521,13 @@ impl App {
             Check::Chunks(min) => {
                 let n = self.gpu.as_ref().map_or(0, |g| g.pool.chunks.len());
                 (n >= *min, format!("expect chunks at least {min} (got {n})"))
+            }
+            Check::Dimension(want) => {
+                let now = self.travel_dimension();
+                (
+                    now == *want,
+                    format!("expect dimension {want:?} (got {now:?})"),
+                )
             }
             Check::Mana { min, max } => {
                 let mana = self.mana_left();

@@ -36,6 +36,7 @@ mod sky;
 mod splash;
 mod swings;
 mod switcher;
+mod travel;
 mod weather;
 
 use crate::capture::Capture;
@@ -119,6 +120,8 @@ struct App {
     switch_gate: switch_gate::SwitchGate,
     /// The next world, started and generating at its spawn while the old one still runs (`TERRANE_SWITCH_PREFETCH`).
     staged: Option<Staged>,
+    /// Thinway travel to and from a dimension (`travel.rs`).
+    travel: travel::Travel,
     /// When the latest switch was asked for, and when it swapped: for the click-to-filled log line.
     switch_asked: Option<Instant>,
     /// The listed world to make active when the next switch has saved the old one (`open_world`).
@@ -175,6 +178,8 @@ struct App {
     sent_centre: [i32; 3],
     /// The preload point last sent to the world (`Cmd::Preload`).
     sent_preload: Option<([i32; 3], (i32, u8))>,
+    /// When the pool dump last ran (`TERRANE_POOL_DUMP`).
+    pool_dump_at: f32,
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -463,6 +468,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         pending_switch: None,
         switch_gate: Default::default(),
         staged: None,
+        travel: Default::default(),
         switch_asked: None,
         next_world: None,
         play_id: None,
@@ -503,6 +509,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         hz: pacing::FALLBACK_HZ,
         sent_centre: [i32::MAX; 3],
         sent_preload: None,
+        pool_dump_at: 0.0,
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
@@ -1702,12 +1709,21 @@ impl App {
             seed: self.seed,
             mode: self.mode.mode(),
             // The hall is never a place to wake up in, so a save made there keeps no pose.
-            pose: (!in_hall(p.pos.to_array())).then(|| Pose {
-                eye: p.pos.to_array(),
-                yaw: p.yaw,
-                pitch: p.pitch,
-                flying: p.flying(),
-            }),
+            // Inside a dimension the save keeps the main-world spot the player left from: a relaunch wakes there.
+            pose: match self.travel_back() {
+                Some((back, yaw)) => Some(Pose {
+                    eye: [back[0], back[1] + 1.62, back[2]],
+                    yaw,
+                    pitch: 0.0,
+                    flying: false,
+                }),
+                None => (!in_hall(p.pos.to_array())).then(|| Pose {
+                    eye: p.pos.to_array(),
+                    yaw: p.yaw,
+                    pitch: p.pitch,
+                    flying: p.flying(),
+                }),
+            },
             profile: self.saved_profile(),
             grid: *orvale_core::gameplay::slots::pack_cells(&self.hud.grid),
             drops: self

@@ -178,6 +178,10 @@ pub fn block_category(name: &str) -> Category {
         | "maple_fern" | "bracken" | "tall_fern" | "tall_maple_fern" | "double_tall_grass"
         | "dry_grass" | "red_shrub" => Category::Decor,
         n if n.ends_with("_carpet") => Category::Decor,
+        // The Garden's fixtures are decor (rich soil stays a block).
+        n if crate::garden_blocks::is_garden(n) && n != crate::garden_blocks::RICH_SOIL => {
+            Category::Decor
+        }
         // The carrot cake is food you put down and eat.
         "carrot_cake" | "cherry_pie" => Category::Food,
         // Candles of every wax are lamps.

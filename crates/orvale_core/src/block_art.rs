@@ -232,6 +232,8 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         // Tilled dirt: the same soil, turned. Dry is lighter and drier; wet is darker, the same grain.
         "tilled_dirt" => Art::same(P::Soil, [122, 92, 66], [94, 70, 50], [146, 112, 82]).seed(5),
         "wet_tilled_dirt" => Art::same(P::Soil, [74, 50, 60], [58, 38, 50], [96, 68, 80]).seed(5),
+        // Rich soil: loam, darker and finer than tilled dirt, a purple cast in the shade.
+        "rich_soil" => Art::same(P::Soil, [70, 48, 46], [54, 36, 44], [92, 66, 62]).seed(9),
         "path" => Art::same(P::Plaster, [150, 124, 100], [118, 96, 80], [176, 152, 126]).seed(3),
         "packed_earth" => {
             Art::same(P::Plaster, [128, 98, 76], [100, 76, 64], [150, 124, 100]).seed(7)

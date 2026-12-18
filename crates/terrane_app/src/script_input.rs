@@ -23,6 +23,8 @@
 //!   chat type <text>              types text into the open box (spaces kept)
 //!   chat send                     sends the open box's line, as Enter
 //!   say <line>                    opens the box, types the line and sends it (`say /tp 0 80 0` runs a command)
+//!   conjure <slot>                conjure the gateway of this wheel slot, as a pick on the wheel does
+//!   expect dimension <id|none>    the dimension the player is in (none = the main world)
 //!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
 //!   expect count <item> <n>       the bag holds exactly n of <item>
@@ -172,6 +174,8 @@ pub enum Check {
         min: f32,
         max: f32,
     },
+    /// The dimension the player is in (`expect dimension <id|none>`), `None` for the main world.
+    Dimension(Option<u32>),
     /// The player's mana left is within `min` and `max` (inclusive).
     Mana {
         min: f32,
@@ -205,6 +209,8 @@ pub enum Act {
     },
     Scroll(f32),
     Look(f64, f64),
+    /// Conjures the gateway of this wheel slot, as picking it on the wheel does (`conjure <slot>`).
+    Conjure(usize),
     /// Turns on flight for the rest of the run: no gravity and no falling, so a `stand` view holds still.
     Hold,
     /// Keeps the player's own figure out of the frame for the rest of the run (overhead views).
@@ -794,6 +800,11 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             min: num(min)?,
             max: num(max)?,
         }))),
+        ["conjure", slot] => ops.push(Op::Act(Act::Conjure(num(slot)?))),
+        ["expect", "dimension", "none"] => ops.push(Op::Act(Act::Expect(Check::Dimension(None)))),
+        ["expect", "dimension", id] => {
+            ops.push(Op::Act(Act::Expect(Check::Dimension(Some(num(id)?)))))
+        }
         ["expect", "mana", min, max] => ops.push(Op::Act(Act::Expect(Check::Mana {
             min: num(min)?,
             max: num(max)?,
