@@ -146,14 +146,14 @@ pub fn stack_of(key: &str) -> Option<crate::gameplay::inventory::Stack> {
 }
 
 /// The milestone reached for `count` (0 to 5), and what the next one needs (None at the top).
-fn milestone(count: u32) -> (u32, Option<u32>) {
-    crate::gameplay::collection::collection_tier(count)
+fn milestone(key: &str, count: u32) -> (u32, Option<u32>) {
+    crate::gameplay::collection::tier_of(key, count)
 }
 
 /// The item's slot: its milestone from the count, a progress bar to the next, and its family.
 fn slot(r: &Row) -> Slot {
     let found = r.count > 0;
-    let (reached, next) = milestone(r.count);
+    let (reached, next) = milestone(r.key, r.count);
     let blurb = if r.blurb.is_empty() {
         format!("A {} material.", r.family)
     } else {
@@ -205,8 +205,21 @@ pub(super) fn stat_for(key: &str) -> crate::stats::Stat {
     }
 }
 
+/// A number with thousands commas (5,000).
+fn comma(n: u32) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// A milestone's reward rows: stat boosts, then recipes, then Hearth XP.
-fn reward_rows(rewards: &[Reward]) -> Vec<SlotReward> {
+fn reward_rows(rewards: &[Reward], hearth_xp: u32) -> Vec<SlotReward> {
     let mut out: Vec<SlotReward> = rewards
         .iter()
         .map(|r| match r {
@@ -218,6 +231,7 @@ fn reward_rows(rewards: &[Reward]) -> Vec<SlotReward> {
                 name: stat_name(stat),
                 amount: *amount,
             },
+            Reward::FarmingXp(n) => SlotReward::Line(format!("&8+&3{} &7Farming XP", comma(*n))),
         })
         .collect();
     out.sort_by_key(|r| match r {
@@ -226,9 +240,7 @@ fn reward_rows(rewards: &[Reward]) -> Vec<SlotReward> {
         SlotReward::HearthXp(_) | SlotReward::HearthXpRow(_) | SlotReward::HearthXpStep { .. } => 2,
         SlotReward::Head(_) | SlotReward::HeadCentre(_) | SlotReward::Line(_) => 3,
     });
-    out.push(SlotReward::HearthXp(
-        crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
-    ));
+    out.push(SlotReward::HearthXp(hearth_xp));
     out
 }
 
@@ -265,14 +277,17 @@ pub fn cat_of(key: &str) -> Option<Cat> {
 /// One material's page: a slot for each of its five milestones, with what each grants.
 pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
     let r = rows(p).into_iter().find(|r| r.key == key)?;
-    let (reached, _) = milestone(r.count);
+    let (reached, _) = milestone(r.key, r.count);
     let stack = stack_of(r.key);
-    let slots = COLLECTION_TIERS
+    let slots = crate::gameplay::collection::tiers_for(r.key)
         .iter()
         .enumerate()
         .map(|(i, &need)| {
             let done = r.count >= need;
-            let rows = reward_rows(&rewards_at(r.key, i));
+            let rows = reward_rows(
+                &rewards_at(r.key, i),
+                crate::gameplay::collection::hearth_xp_for(r.key),
+            );
             let mut s = Slot::new(
                 "dust",
                 format!("{} {}", r.name, roman(i as u32 + 1)),
@@ -304,7 +319,10 @@ pub fn material(p: &Profile, key: &str) -> Option<super::PageView> {
             ("Collected", r.count.to_string()),
             (
                 "Milestone",
-                format!("{reached} / {}", COLLECTION_TIERS.len()),
+                format!(
+                    "{reached} / {}",
+                    crate::gameplay::collection::tiers_for(r.key).len()
+                ),
             ),
         ],
         slots,
@@ -407,7 +425,10 @@ mod tests {
         for r in rows(&p) {
             assert!(stack_of(r.key).is_some(), "{} has no real item", r.key);
             let page = material(&p, r.key).expect("page");
-            assert_eq!(page.slots.len(), 5);
+            assert_eq!(
+                page.slots.len(),
+                crate::gameplay::collection::tiers_for(r.key).len()
+            );
             let has =
                 |i: usize, f: &dyn Fn(&SlotReward) -> bool| page.slots[i].rewards.iter().any(f);
             assert!(has(0, &|r| matches!(
@@ -426,7 +447,11 @@ mod tests {
                     ..
                 }
             )));
-            assert!(has(4, &|r| matches!(r, SlotReward::HearthXp(5))));
+            let xp = crate::gameplay::collection::hearth_xp_for(r.key);
+            assert!(has(
+                4,
+                &|r| matches!(r, SlotReward::HearthXp(n) if *n == xp)
+            ));
             assert!(slot(&r).progress.is_some());
         }
     }
