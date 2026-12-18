@@ -2,6 +2,8 @@
 
 Shape of land, water and biomes. Read before touching landforms, rivers, biomes, mountains or island edges. Newest from Nate wins.
 
+Check your work with `tools/snap.sh` (3D views of any spot, the Garden included, in seconds a view; see `docs/kb/PATTERNS.md`).
+
 1. Sea level is 47 (water top 48). Foam only at the coast. (manual)
 2. Water: mostly narrow fordable rivers, few wide ones; rivers reach the sea and never climb; levels step down with generated falls. (test: `tests/water_banks.rs`, `tests/river_fluid.rs`, `rivers_never_climb`)
 3. Banks hold the water; lakes sit in basins at their own flat level. (test: `water_is_contained`, `every_lake_has_water_and_a_level_at_or_under_the_ground`)

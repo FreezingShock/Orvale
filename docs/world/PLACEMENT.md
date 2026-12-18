@@ -1,6 +1,8 @@
 # Placement rulebook
 
 Where things go. Read before you place a building, tree, path, crop field or prop. Rules from Nate; newest wins.
+
+Check your work with `tools/snap.sh` (3D views of any spot, the Garden included, in seconds a view; see `docs/kb/PATTERNS.md`).
 Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **manual** = check the capture yourself.
 
 1. Nothing floats. Every block, tree and prop touches ground or a support. (test: `garden_layout` trees/buildings tests; floating-tree scan)
