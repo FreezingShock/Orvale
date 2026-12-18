@@ -1633,6 +1633,10 @@ impl App {
                     {
                         orvale_core::hub::hearth::demo_fill(&mut self.profile, n);
                     }
+                    // `+sacks` fills the sacks for the Your Bags pages.
+                    if p.name.split('+').any(|s| s == "sacks") {
+                        orvale_core::gameplay::sack::demo_fill(&mut self.profile);
+                    }
                     crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,

@@ -224,7 +224,7 @@ impl Inventory {
     }
 
     /// Room left for material `key`: the gap in partial stacks plus every empty slot.
-    fn room_for(&self, key: &str) -> u64 {
+    pub fn room_for(&self, key: &str) -> u64 {
         let partial: u64 = self
             .slots
             .iter()
