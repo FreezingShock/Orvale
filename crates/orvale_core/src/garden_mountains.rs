@@ -85,9 +85,7 @@ pub(super) fn top(x: i32, z: i32) -> Option<i32> {
 pub(super) fn surface(x: i32, z: i32, top: i32) -> Cell {
     let slope = [(1, 0), (-1, 0), (0, 1), (0, -1)]
         .iter()
-        .map(|&(dx, dz)| {
-            self::top(x + dx, z + dz).map_or(0, |t| (t - top).abs())
-        })
+        .map(|&(dx, dz)| self::top(x + dx, z + dz).map_or(0, |t| (t - top).abs()))
         .max()
         .unwrap_or(0);
     let h = hash(x, z, 10) % 100;
