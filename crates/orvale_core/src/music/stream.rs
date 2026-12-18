@@ -183,6 +183,7 @@ mod with_device {
                 || m.biome != self.last.biome
                 || m.season != self.last.season
                 || m.raining != self.last.raining
+                || m.realm != self.last.realm
                 || (m.hour - self.last.hour).abs() > 0.1;
             if !changed {
                 return;
