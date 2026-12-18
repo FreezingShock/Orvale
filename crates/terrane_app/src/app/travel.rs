@@ -19,6 +19,18 @@ pub(crate) struct Trip {
     eye: [f32; 3],
     yaw: f32,
     pitch: f32,
+    /// Finished chunks taken off the staged world's channel during the conjure, so its back-pressure
+    /// (`worker::MESH_BACKLOG`) never stops it: the whole view is generated and meshed before the walk-in.
+    held: std::collections::VecDeque<Msg>,
+}
+
+/// Off with `TERRANE_DIM_PREDRAIN=0`: the staged world stops at the back-pressure limit as before.
+fn predrain_on() -> bool {
+    std::env::var("TERRANE_DIM_PREDRAIN").map_or(true, |v| v != "0")
+}
+
+fn counts(m: &Msg) -> bool {
+    matches!(m, Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..))
 }
 
 /// Where the player is: in a dimension, with the main-world spot to return to.
@@ -26,6 +38,10 @@ pub(crate) struct Trip {
 pub(crate) struct Travel {
     pub trip: Option<Trip>,
     pub inside: Option<(DimensionSpec, [f32; 3], f32)>,
+    /// Chunks held during the conjure, replayed into the pool first after the walk-in.
+    pub held: std::collections::VecDeque<Msg>,
+    /// When the walk-in happened, while held chunks are still replaying (for the `dim: full` line).
+    pub replay_since: Option<Instant>,
 }
 
 fn dim_log(text: &str) {
@@ -82,9 +98,54 @@ impl App {
             eye,
             yaw,
             pitch,
+            held: Default::default(),
         });
     }
 
+    /// Each frame while a trip is staged: move its finished chunks into the trip's hold so the staged world keeps
+    /// generating at full speed. Cheap: messages are moved, not uploaded.
+    pub(super) fn travel_hold(&mut self) {
+        self.travel.hold();
+    }
+}
+
+impl Travel {
+    /// See `App::travel_hold`.
+    pub(super) fn hold(&mut self) {
+        if !predrain_on() {
+            return;
+        }
+        let Some(trip) = self.trip.as_mut() else {
+            return;
+        };
+        while let Ok(m) = trip.st.from_world.try_recv() {
+            if counts(&m) {
+                trip.st
+                    .backlog
+                    .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            trip.held.push_back(m);
+        }
+    }
+
+    /// The next message for the frame: held chunks first, then the live channel.
+    pub(super) fn next(&mut self, live: &mpsc::Receiver<Msg>) -> Result<Msg, mpsc::TryRecvError> {
+        if let Some(m) = self.held.pop_front() {
+            if self.held.is_empty() {
+                if let Some(t) = self.replay_since.take() {
+                    dim_log(&format!(
+                        "dim: full, held chunks uploaded {:.0} ms after the walk-in",
+                        t.elapsed().as_secs_f32() * 1e3
+                    ));
+                }
+            }
+            return Ok(m);
+        }
+        live.try_recv()
+    }
+}
+
+impl App {
     /// The save folder name of the dimension the player is in (inside the world's folder), `None` in the main world.
     pub(super) fn travel_dimension_dir(&self) -> Option<&str> {
         self.travel
@@ -109,9 +170,17 @@ impl App {
 
     /// The player walked through: swap to the staged world now. False when no trip was staged.
     pub(super) fn travel_enter(&mut self) -> bool {
-        let Some(trip) = self.travel.trip.take() else {
+        self.travel_hold();
+        let Some(mut trip) = self.travel.trip.take() else {
             return false;
         };
+        let held = std::mem::take(&mut trip.held);
+        let held_n = held.len();
+        // Replayed messages are taken off the backlog again by the frame, so count them back on.
+        let held_counted = held.iter().filter(|m| counts(m)).count();
+        trip.st
+            .backlog
+            .fetch_add(held_counted, std::sync::atomic::Ordering::Relaxed);
         let t0 = Instant::now();
         let ready = trip.st.backlog.load(std::sync::atomic::Ordering::Relaxed);
         let age = trip.st.since.elapsed().as_secs_f32() * 1e3;
@@ -163,10 +232,13 @@ impl App {
             None
         };
         self.world_files_load();
+        self.travel.held = held;
+        self.travel.replay_since = (held_n > 0).then(Instant::now);
         dim_log(&format!(
-            "dim: swap {:.1} ms, {} messages ready, preloaded {:.0} ms before",
+            "dim: swap {:.1} ms, {} messages ready, {} held, preloaded {:.0} ms before",
             t0.elapsed().as_secs_f32() * 1e3,
             ready,
+            held_n,
             age
         ));
         true
