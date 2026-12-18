@@ -90,7 +90,11 @@ fn build_forest() -> Forest {
         }
         let gap = if species == Species::OldOak { 7 } else { 4 };
         if all.iter().any(|t| {
-            let g = if t.species == Species::OldOak { 11 } else { gap };
+            let g = if t.species == Species::OldOak {
+                11
+            } else {
+                gap
+            };
             (t.x - x).abs() < g && (t.z - z).abs() < g
         }) {
             return;
