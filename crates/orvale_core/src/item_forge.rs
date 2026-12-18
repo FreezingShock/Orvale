@@ -2007,7 +2007,12 @@ pub fn corn_cob() -> Vec<Piece> {
     for k in 0..4i32 {
         let (dx, dz) = [(1, 0), (-1, 0), (0, 1), (0, -1)][k as usize];
         for t in 0..4i32 {
-            put(dx * (3 + t / 2), -2 - t, dz * (3 + t / 2), HUSK[(t % 3) as usize]);
+            put(
+                dx * (3 + t / 2),
+                -2 - t,
+                dz * (3 + t / 2),
+                HUSK[(t % 3) as usize],
+            );
         }
     }
     for y in -7..=-5i32 {

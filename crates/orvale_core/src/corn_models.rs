@@ -49,22 +49,19 @@ const DIR8: [(i32, i32); 8] = [
 
 /// Per stage: (stalk height in cells, leaves per stalk, leaf length).
 const STAGES: [(i32, usize, i32); 8] = [
-    (3, 2, 2),   // 0 sprout
-    (6, 3, 3),   // 1 seedling
-    (10, 4, 4),  // 2 shoot
-    (14, 5, 5),  // 3 knee high
-    (19, 6, 6),  // 4 shoulder high
-    (23, 6, 7),  // 5 tassel
-    (26, 6, 7),  // 6 silk
-    (29, 6, 7),  // 7 ripe
+    (3, 2, 2),  // 0 sprout
+    (6, 3, 3),  // 1 seedling
+    (10, 4, 4), // 2 shoot
+    (14, 5, 5), // 3 knee high
+    (19, 6, 6), // 4 shoulder high
+    (23, 6, 7), // 5 tassel
+    (26, 6, 7), // 6 silk
+    (29, 6, 7), // 7 ripe
 ];
 
 /// Where the three stalks of a cell stand, in a loose square so a row of cells does not read as a grid. The second
 /// variant shifts them a little.
-pub const STALKS: [[(i32, i32); 3]; 2] = [
-    [(5, 5), (14, 7), (8, 15)],
-    [(6, 7), (15, 5), (6, 14)],
-];
+pub const STALKS: [[(i32, i32); 3]; 2] = [[(5, 5), (14, 7), (8, 15)], [(6, 7), (15, 5), (6, 14)]];
 
 pub fn model(stage: u8, v: u8) -> Vec<Voxel> {
     let stage = stage.min(RIPE);
@@ -100,7 +97,10 @@ fn stalk(m: &mut Model, sx: i32, sz: i32, stage: u8, v: u8, p: u32) {
     }
     // Leaves in a spiral, the lowest longest; each rises off the stalk, arches and droops over its tip.
     for i in 0..leaves {
-        let h = hash(i as u32 * 29 + p * 71 + u32::from(v) * 13, u32::from(stage) * 17 + 3);
+        let h = hash(
+            i as u32 * 29 + p * 71 + u32::from(v) * 13,
+            u32::from(stage) * 17 + 3,
+        );
         let d = DIR8[(i * 3 + rot) % 8];
         let span = (height - 5).max(1);
         let y0 = 1 + (i as i32 * span) / leaves as i32;

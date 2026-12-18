@@ -343,3 +343,16 @@ fn farms_are_full_and_each_field_has_one_scarecrow_on_the_grass() {
         "more than one scarecrow in a field"
     );
 }
+
+#[test]
+fn several_fields_grow_corn_ripe() {
+    use crate::crops::Crop;
+    let mut cells = 0;
+    for (_x, _z, c) in tests::all_columns_pub() {
+        if let Cell::Crop(Crop::Corn, stage) = c.above {
+            assert_eq!(stage, crate::crops::RIPE, "corn must be ripe");
+            cells += 1;
+        }
+    }
+    assert!(cells >= 600, "only {cells} corn cells in the Garden");
+}
