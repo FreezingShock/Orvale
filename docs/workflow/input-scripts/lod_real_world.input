@@ -1,0 +1,36 @@
+# Title, world list (first row, double click), the select, Play, then ground level and high views, to look for coarse LOD slabs that never refine.
+# Needs TERRANE_PLAY_WORLDS=1, TERRANE_SAVES_DIR=<a private copy of the saves>, cheats = true, TERRANE_CHUNK_LOG=<file>,
+# TERRANE_STREAM_LOG=1 and TERRANE_POOL_DUMP=1 (every 5 s a "pool dump" in the chunk log: the coarse chunks near the player that
+# still draw ground the finer level should). Coordinates are window pixels at 1280x720; the row and the select Play are Nate's world list and carousel.
+wait_ms 3000
+click left 640 470
+wait_ms 2500
+shot 0_list
+click left 600 228
+wait_ms 120
+click left 600 228
+wait_ms 15000
+shot 1_select_15s
+click left 640 656
+wait_ms 3000
+shot 2_play_3s
+wait_ms 8000
+shot 3_play_11s
+wait_ms 19000
+shot 4_play_30s
+key tap KeyF
+wait_ms 300
+stand 7.5 150 83.5 0 -0.6
+wait_ms 3000
+shot 5_high_a
+stand 7.5 150 83.5 1.57 -0.6
+wait_ms 2000
+shot 6_high_b
+stand 7.5 150 83.5 3.14 -0.6
+wait_ms 2000
+shot 7_high_c
+stand 7.5 150 83.5 -1.57 -0.6
+wait_ms 2000
+shot 8_high_d
+log end
+quit
