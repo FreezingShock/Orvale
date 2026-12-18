@@ -186,10 +186,10 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
             (Cell::Hook(&GARDEN_TURF), above)
         }
         Plot::Cherry => {
-            // Rows of bushes three blocks apart along the field's rows, every fourth row across them, on turf;
+            // Rows of bushes one block apart (a single-block aisle between rows), a bush every other block along a row, on turf;
             // clear aisles, with a wild verge at the edge. Most bushes are ripe; every stage shows (stage XP and picking).
             let v = if along_x { x } else { z };
-            let row = (u + shift).rem_euclid(4) == 0 && v.rem_euclid(3) == 0;
+            let row = (u + shift).rem_euclid(2) == 0 && v.rem_euclid(2) == 0;
             let above = if row {
                 let r = hash(x, z, 31) % 100;
                 let stage = match r {
