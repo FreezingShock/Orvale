@@ -33,7 +33,7 @@ mod details;
 mod fields;
 mod mountains;
 mod trees;
-mod underside;
+pub mod underside;
 mod water;
 
 use buildings::*;
@@ -309,7 +309,7 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         return Some(c);
     }
     let top = ground_h(x, z);
-    let bottom = bottom_for(top, inside);
+    let bottom = bottom_for(x, z, top, inside);
     let mk = |zone, surface, above| Column {
         zone,
         top,
@@ -459,7 +459,8 @@ pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
         y if y == c.top + 1 => c.above,
         y if y == c.top => c.surface,
         y if c.zone != Zone::Rock && y >= c.top - 3 => Cell::Hook(&GARDEN_SOIL),
-        _ => Cell::Block("stone"),
+        _ => crate::garden_underside::cell(x, y, z, c.top, R_ISLAND - edge_r(x, z), c.bottom)
+            .unwrap_or(Cell::Block("stone")),
     }
 }
 

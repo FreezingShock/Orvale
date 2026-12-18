@@ -53,7 +53,7 @@ pub(super) fn rock_column(x: i32, z: i32, inside: f64) -> Option<Column> {
         top,
         surface,
         above,
-        bottom: bottom_for(top, inside),
+        bottom: bottom_for(x, z, top, inside),
         water: None,
     })
 }
