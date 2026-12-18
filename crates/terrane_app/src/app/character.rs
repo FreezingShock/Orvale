@@ -4833,6 +4833,7 @@ impl App {
         // The standing gateway: step it, build its shape, and see whether the player stepped through.
         let feet = self.player.body.feet;
         let mut entered = None;
+        let mut gone_unused = false;
         if let Some((gate, slot)) = g.live.as_mut() {
             let mut cues = Vec::new();
             gate.step(dt, &mut g.sparks, |c| cues.push(c));
@@ -4853,6 +4854,10 @@ impl App {
             if gate.gone() {
                 g.live = None;
                 g.shape.clear();
+                if entered.is_none() {
+                    // Closed without a walk-in (hurt, or it timed out): the staged world is not needed.
+                    gone_unused = true;
+                }
             }
         } else {
             g.sparks.step(dt);
@@ -4871,6 +4876,12 @@ impl App {
                 terrane_core::color::mix_rgb(hold.rim, [255, 250, 235], 0.35),
             ));
             sounds.push(Event::ThinwayEnter);
+            if self.travel_enter() {
+                for s in sounds {
+                    self.play_event(s);
+                }
+                return;
+            }
             let text = orvale_core::thinway::arrival_toast(hold);
             let now = self.wave_clock();
             self.notify_tone(
@@ -4880,6 +4891,9 @@ impl App {
                 None,
                 now,
             );
+        }
+        if gone_unused {
+            self.travel_cancel();
         }
         for s in sounds {
             self.play_event(s);
@@ -4891,12 +4905,14 @@ impl App {
 
     /// A slot was chosen on the Hemwheel: conjure its Thinway 2.5 blocks ahead, or fizzle if it is shut or the
     /// wheel is cooling down (creative never waits).
-    fn gateway_conjure(&mut self, i: usize) {
+    pub(super) fn gateway_conjure(&mut self, i: usize) {
         use orvale_core::thinway::{COOLDOWN, HOLDS};
         use terrane_core::gateway::{Gateway, Tint, RADIUS};
         let hold = &HOLDS[i];
         let free = !self.mode.mode().stocks_blocks();
-        if hold.lock.is_some() || (!free && self.gateway.cooldown > 0.0) {
+        // Home is shut while you are home; inside a dimension it opens the way back.
+        let home_open = i == 0 && self.travel.inside.is_some();
+        if (hold.lock.is_some() && !home_open) || (!free && self.gateway.cooldown > 0.0) {
             self.play_event(orvale_core::sound::Event::Fizzle);
             return;
         }
@@ -4918,6 +4934,31 @@ impl App {
         if !free {
             self.gateway.cooldown = COOLDOWN;
         }
+        // A Thinway to a built Hold (or home, from inside one) starts that world now, so it is there at the walk-in.
+        if !self.travel_preload(i) {
+            self.travel_cancel();
+        }
+    }
+
+    /// The Thinway of HOLDS[i] is being conjured: start the world it leads to (`travel.rs`). Inside a dimension
+    /// every Thinway leads home, to the spot the player left from. False when it leads nowhere built.
+    fn travel_preload(&mut self, i: usize) -> bool {
+        let hold = &orvale_core::thinway::HOLDS[i];
+        if let Some((back, yaw)) = self.travel_back() {
+            let plan = crate::worker::plan_for(self.seed);
+            self.travel_start(None, plan, [back[0], back[1] + 1.62, back[2]], yaw, 0.0);
+            return true;
+        }
+        let Some(spec) = orvale_core::thinway::dimension(hold) else {
+            return false;
+        };
+        let plan = crate::worker::plan_for(spec.seed);
+        let (eye, yaw, pitch) = orvale_core::village::spawn_view(
+            orvale_core::village::plaza_centre(&plan),
+            plan.landmarks[0].ground,
+        );
+        self.travel_start(Some(spec), plan, eye, yaw, pitch);
+        true
     }
 
     /// Hurt while the hands are still conjuring: the conjuring breaks off.

@@ -1,0 +1,42 @@
+# Thinway round trip to Ondra's Garden (dimensions plan PR 3): conjure the Garden's gateway, walk through, check the
+# swap, then conjure Home from inside and walk back. Timing lines are `dim:` in the pool log (TERRANE_DIM_LOG=1 prints).
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_DIM_LOG=1 TERRANE_INPUT=<this file>
+#      TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: a walk-in that does not swap, a swap with no ground for seconds, a way home that stays shut.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+stand -6.6 55 0.5 -1.5708 0
+hold
+wait 10
+expect dimension none
+shot 00_home
+conjure 3
+wait_ms 3000
+shot 01_conjured
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 2
+expect dimension 1
+shot 02_arrived_frame
+wait_near 8000
+shot 03_garden_near
+wait_settled 30000
+shot 04_garden_settled
+conjure 0
+wait_ms 3000
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 2
+expect dimension none
+shot 05_home_frame
+wait_near 8000
+shot 06_home_near
