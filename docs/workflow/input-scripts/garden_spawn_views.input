@@ -1,0 +1,48 @@
+# Ondra's Garden spawn views at noon: walk in through the Thinway, then stand at a few angles and one high wide shot.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_DIM_LOG=1 TERRANE_INPUT=<this file>
+#      TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+say /time noon
+stand -6.6 55 0.5 -1.5708 0
+hold
+wait 10
+conjure 3
+wait_ms 3000
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 2
+expect dimension 1
+wait_settled 30000
+expect chunks 50
+say /time noon
+wait_ms 500
+nobody
+# Spawn at (0, 65, 0). yaw = atan2(dz, dx).
+stand 0.5 65 0.5 0 -0.1
+wait_ms 800
+shot g1_spawn_east
+stand 0.5 65 0.5 1.5708 -0.1
+wait_ms 800
+shot g2_spawn_south
+stand 0.5 65 0.5 3.1416 -0.1
+wait_ms 800
+shot g3_spawn_west
+stand 0.5 65 0.5 -1.5708 -0.1
+wait_ms 800
+shot g4_spawn_north
+stand -30 85 -30 0.7854 -0.45
+wait_ms 1500
+shot g5_overlook
+stand -90 150 -90 0.7854 -0.6
+wait_settled 30000
+wait_ms 1500
+shot g6_high_wide
