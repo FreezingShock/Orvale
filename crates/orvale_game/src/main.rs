@@ -21,6 +21,6 @@ fn main() {
     let code = terrane_app::app::exit_code();
     #[cfg(feature = "heap-profile")]
     drop(_heap_profile); // writes dhat-heap.json before the exit below skips destructors
-    // Exit now: a scripted run must end even if a stray thread is still alive.
+                         // Exit now: a scripted run must end even if a stray thread is still alive.
     std::process::exit(code);
 }

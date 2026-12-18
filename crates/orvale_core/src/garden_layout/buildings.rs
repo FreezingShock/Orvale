@@ -30,6 +30,7 @@ pub(super) const fn site(kind: Kind, x: i32, z: i32, r: f64) -> Building {
 #[rustfmt::skip]
 pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Windmill, 34, -34, 7.0),
+    site(Kind::Windmill, -98, -30, 7.0),
     site(Kind::Barn, -30, -24, 9.0),
     site(Kind::Windmill, 90, 98, 7.0),
     site(Kind::Barn, -60, 72, 9.0),

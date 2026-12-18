@@ -315,7 +315,11 @@ impl App {
         // A slow machine stops at 48 or the first message past the budget, so frames stay even.
         for n in 0..UPLOAD_MAX_MSGS {
             // Right after a walk-in the gateway wash covers the frame: spend more on held chunks (DIM_REPLAY_SECS).
-            let budget = if replaying { DIM_REPLAY_SECS } else { UPLOAD_BUDGET_SECS };
+            let budget = if replaying {
+                DIM_REPLAY_SECS
+            } else {
+                UPLOAD_BUDGET_SECS
+            };
             if n >= 48 && t_recv.elapsed().as_secs_f32() > budget {
                 break;
             }
