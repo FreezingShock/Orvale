@@ -28,6 +28,8 @@
 //! tests. A new module adds a `mod`, one `use`, and one early-out line in `column` or `overlay`.
 use crate::crops::{self, Crop};
 
+#[cfg(test)]
+mod audit;
 mod buildings;
 mod details;
 mod fields;
@@ -513,6 +515,10 @@ mod tests {
 
     fn has(n: &str) -> bool {
         REGISTRY.id_of(n).is_some()
+    }
+
+    pub(super) fn all_columns_pub() -> Vec<(i32, i32, Column)> {
+        all_columns()
     }
 
     fn all_columns() -> Vec<(i32, i32, Column)> {

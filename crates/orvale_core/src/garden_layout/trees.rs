@@ -88,15 +88,23 @@ fn build_forest() -> Forest {
         }) {
             return;
         }
-        if let Some(c) = column(x, z).filter(|c| {
-            (1..=3).all(|dy| {
-                let y = c.top + dy;
-                crate::garden_water::footprint(x, z).is_none()
-                    && detail_cell(x, y, z)
-                        .or_else(|| building_cell(x, y, z))
-                        .is_none()
+        if let Some(c) = column(x, z)
+            .filter(|c| {
+                // Not buried in a slope: no neighbour more than a block higher.
+                [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .iter()
+                    .all(|&(dx, dz)| column(x + dx, z + dz).is_some_and(|o| o.top <= c.top + 1))
             })
-        }) {
+            .filter(|c| {
+                (1..=3).all(|dy| {
+                    let y = c.top + dy;
+                    crate::garden_water::footprint(x, z).is_none()
+                        && detail_cell(x, y, z)
+                            .or_else(|| building_cell(x, y, z))
+                            .is_none()
+                })
+            })
+        {
             if allowed(c.zone)
                 || (c.zone == Zone::Rock
                     && c.top < GROUND_Y + 40
