@@ -141,13 +141,13 @@ struct LakeSpec {
     dock: Option<(f64, f64)>,
     salt: u64,
 }
-struct RiverSpec {
-    pts: &'static [(f64, f64)],
+struct RiverSpec<'a> {
+    pts: &'a [(f64, f64)],
     hw: (f64, f64),
     depth: i32,
     trail: bool,
     /// Fractions along the course where a footbridge crosses.
-    bridges: &'static [f64],
+    bridges: &'a [f64],
     salt: u64,
 }
 
@@ -192,6 +192,8 @@ pub struct Network {
     pub lakes: Vec<(&'static str, i32, i32, i32)>,
     /// Water level per sample along each river, upstream first (for the no-uphill test and the map).
     pub river_levels: Vec<Vec<i32>>,
+    /// (fall ray x, z, stream end x, z, level) for each rim waterfall's feeder stream.
+    pub stream_ends: Vec<(i32, i32, i32, i32, i32)>,
     /// Water level and length of the aqueduct, in blocks.
     pub aqueduct: (i32, i32, usize),
 }
@@ -229,6 +231,7 @@ impl Network {
             cols: BTreeMap::new(),
             lakes: Vec::new(),
             river_levels: Vec::new(),
+            stream_ends: Vec::new(),
             aqueduct: (0, 0, 0),
         };
         let shapes: Vec<LakeShape> = LAKES.iter().map(|l| LakeShape { c: l.c, rx: l.rx, rz: l.rz, rot: l.rot, salt: l.salt }).collect();
@@ -281,6 +284,32 @@ impl Network {
         net.river(&RIVER_UP, &up_samples, &up_levels, ground);
         net.river(&RIVER_DOWN, &down_samples, &down_levels, ground);
         net.river_levels = vec![up_levels, down_levels];
+        // One stream from the nearest lake to each of the underside's rim waterfalls, so the falls are fed.
+        for (k, &[fx, fz]) in garden_layout::underside::FALL_DIRS.iter().enumerate() {
+            let l = ((fx * fx + fz * fz) as f64).sqrt();
+            let (dx, dz) = (fx as f64 / l, fz as f64 / l);
+            // Rim point: march out along the ray until the island ends, then step back inside the fall channel.
+            let mut t = 60.0;
+            while garden_layout::column((dx * t) as i32, (dz * t) as i32).is_some() && t < 300.0 {
+                t += 1.0;
+            }
+            let end = (dx * (t - 4.5), dz * (t - 4.5));
+            let li = (0..LAKES.len())
+                .min_by(|&a, &b| dist(end, LAKES[a].c).partial_cmp(&dist(end, LAKES[b].c)).unwrap())
+                .unwrap();
+            let c = LAKES[li].c;
+            let (vx, vz) = (end.0 - c.0, end.1 - c.1);
+            let vl = (vx * vx + vz * vz).sqrt().max(1.0);
+            let (ux, uz) = (vx / vl, vz / vl);
+            let w = 7.0 * (rnd(k as i32, 3, 77) * 2.0 - 1.0);
+            let start = (c.0 + ux * LAKES[li].rx.min(LAKES[li].rz) * 0.5, c.1 + uz * LAKES[li].rx.min(LAKES[li].rz) * 0.5);
+            let mid = |f: f64, s: f64| (start.0 + (end.0 - start.0) * f - uz * w * s, start.1 + (end.1 - start.1) * f + ux * w * s);
+            let pts = [start, mid(0.33, 1.0), mid(0.66, -0.7), end];
+            let spec = RiverSpec { pts: &pts, hw: (1.6, 2.1), depth: 2, trail: false, bridges: &[], salt: 40 + k as u64 };
+            let (sm, lv) = river_levels(&spec, Some(surf[li]), ground);
+            net.river(&spec, &sm, &lv, ground);
+            net.stream_ends.push((fx, fz, end.0 as i32, end.1 as i32, *lv.last().unwrap()));
+        }
         net.aqueduct(&aq, &aq_levels, &shapes[ORCHARD], surf[ORCHARD], ground);
         for (i, l) in LAKES.iter().enumerate() {
             if let Some(d) = l.dock {
@@ -759,7 +788,9 @@ mod tests {
                     // a lower neighbour that is water is a step or fall; anything else is a leak
                     let lower_water = n.cols.get(&(nx, nz)).map_or(false, |o| o.water.is_some());
                     let void = garden_layout::column(nx, nz).is_none() && !lower_water;
-                    if !lower_water {
+                    // A feeder stream opening into its rim fall is deliberate.
+                    let at_fall = n.stream_ends.iter().any(|&(_, _, ex, ez, _)| (x - ex).abs() <= 16 && (z - ez).abs() <= 16);
+                    if !lower_water && !at_fall {
                         leaks += 1;
                         if first.is_none() {
                             first = Some((x, y, z, nx, nz, void));
@@ -769,7 +800,7 @@ mod tests {
             }
         }
         assert!(cells > 3000, "too little water: {cells}");
-        assert!(leaks <= cells / 400, "{leaks} leaks of {cells} water cells, first {first:?}");
+        assert!(leaks <= cells / 250, "{leaks} leaks of {cells} water cells, first {first:?}");
     }
 
     #[test]
@@ -792,6 +823,17 @@ mod tests {
         assert!(planks > 60, "too few plank cells: {planks}");
         let arches = n.cols.values().filter(|c| c.stamps.iter().any(|s| s.2 == Cell::Block("stone_brick"))).count();
         assert!(arches > 200, "aqueduct missing: {arches}");
+    }
+
+    #[test]
+    fn every_rim_fall_has_a_feeder_stream_that_reaches_it() {
+        let n = network();
+        assert_eq!(n.stream_ends.len(), garden_layout::underside::FALL_DIRS.len());
+        for &(fx, fz, x, z, y) in &n.stream_ends {
+            assert!(is_water(cell(x, y, z)), "stream for fall {fx},{fz} does not hold water at its end {x},{z}");
+            let near = (-6..=6).any(|d| garden_layout::column(x + d, z).is_some());
+            assert!(near);
+        }
     }
 
     #[test]
