@@ -15,3 +15,10 @@
 
 ## Next
 - PC: lod_real_world.input default with TERRANE_POOL_DUMP=1; read `pool sync` and `pool verify` lines.
+
+## Later 18 Dec: stopgap
+- PC on 93f63df8: wedges unchanged, no stale code words, GPU records and draw args correct while the wedges show. So the
+  wrong picture comes from how the GPU executes the indirect draws, not from the data we hand it. Cause still open.
+- Stopgap: after a scene (character select) has been up, `Gpu::cpu_draw` makes the world draw on the CPU path (same as
+  TERRANE_AB_NO_INDIRECT=1). `TERRANE_CULL_AFTER_SELECT=1` keeps the GPU path for A/B. Perf: PC showed ~135 vs 145 fps once; needs a bench.
+- Readback now also flags chunks in view whose culler count is 0 twice in a row ("CULLED IN VIEW").
