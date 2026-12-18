@@ -3,8 +3,7 @@
 //!
 //! Rules:
 //! - A *run* is the channels in a straight line along one axis that touch end to end.
-//! - A run is wet when water touches any cell of it: beside it, above it, below it, at either end or beside its foot.
-//! - So water set against one channel flows into every channel lined up with it, and dries again when the water goes.
+//! - Every channel is its own infinite water source: placed anywhere, it fills itself and never drains.
 //! - Wet and dry channels both water tilled dirt like water does (`farming::hydrated_by`).
 //! - Little waterfalls: where a run ends and another run, lower down and lined up with it, starts in the next column
 //!   (any drop up to `FALL_MAX`), with nothing in the cells between, a ribbon of water falls from the high end onto the
@@ -155,29 +154,11 @@ fn feeder(get: Get, end: [i32; 3], z: bool, flow: i32, need_end: bool) -> Option
     None
 }
 
-/// Whether the run through `at` is wet: touched by water, or fed by a wet run through a fall.
-fn wet_at(get: Get, at: [i32; 3], z: bool, depth: u32) -> bool {
-    let step = step_of(z);
-    let (lo, hi) = run_of(get, at, z);
-    for k in lo..=hi {
-        let p = offset(at, step, k);
-        for d in TOUCHES {
-            if is_water(get(offset(p, d, 1))) {
-                return true;
-            }
-        }
-    }
-    if depth >= CHAIN_MAX {
-        return false;
-    }
-    for (k, flow) in [(lo, 1), (hi, -1)] {
-        if let Some((src, _)) = feeder(get, offset(at, step, k), z, flow, true) {
-            if wet_at(get, src, z, depth + 1) {
-                return true;
-            }
-        }
-    }
-    false
+/// Whether the run through `at` is full of water. Every channel is its own infinite source (Nate, 18 Dec): it needs no
+/// lake or stream, and it never drains. (Water touching a run and falls from higher runs agree with this, so the old
+/// rules are now only visible in what the channel feeds: the soil, the falls and the water blocks it lands in.)
+fn wet_at(_get: Get, _at: [i32; 3], _z: bool, _depth: u32) -> bool {
+    true
 }
 
 /// What the block at `at` should be, or `None` when it is already right or is not a channel or a place a fall can
@@ -322,41 +303,13 @@ mod tests {
     }
 
     #[test]
-    fn water_at_one_end_wets_the_whole_run_and_only_that_run() {
-        let w = Block::Water as BlockId;
+    fn every_channel_fills_itself_and_stays_full() {
         let dry = block(false, false);
-        let mut cells: Vec<([i32; 3], BlockId)> = (0..5).map(|x| ([x, 10, 0], dry)).collect();
-        cells.push(([-1, 10, 0], w));
-        cells.push(([7, 10, 0], dry)); // a gap at x = 5, 6: a separate run
-        let g = world(&cells);
-        for x in 0..5 {
-            assert_eq!(want(&g, [x, 10, 0]), Some(block(false, true)), "x {x}");
-        }
-        assert_eq!(want(&g, [7, 10, 0]), None, "the far run stays dry");
-    }
-
-    #[test]
-    fn a_wet_run_dries_when_the_water_goes() {
-        let wet = block(false, true);
-        let cells: Vec<_> = (0..3).map(|x| ([x, 10, 0], wet)).collect();
-        assert_eq!(want(world(&cells), [1, 10, 0]), Some(block(false, false)));
-    }
-
-    #[test]
-    fn a_turned_channel_does_not_join_a_run() {
-        let w = Block::Water as BlockId;
-        let cells = [
-            ([0, 10, 0], block(false, false)),
-            ([1, 10, 0], block(true, false)),
-            ([2, 10, 0], w),
-        ];
-        let g = world(&cells);
-        assert_eq!(want(&g, [0, 10, 0]), None, "a z channel breaks the x run");
-        assert_eq!(
-            want(&g, [1, 10, 0]),
-            Some(block(true, true)),
-            "water beside it wets it"
-        );
+        let g = world(&[([0, 10, 0], dry), ([5, 10, 5], block(true, false))]);
+        assert_eq!(change(&g, [0, 10, 0]), Some(block(false, true)));
+        assert_eq!(change(&g, [5, 10, 5]), Some(block(true, true)));
+        let wet = world(&[([0, 10, 0], block(false, true))]);
+        assert_eq!(change(&wet, [0, 10, 0]), None);
     }
 
     fn drop_world(water_at_top: bool) -> Vec<([i32; 3], BlockId)> {
@@ -404,17 +357,25 @@ mod tests {
     }
 
     #[test]
-    fn a_dry_top_run_feeds_nothing_and_a_block_in_the_way_stops_the_fall() {
+    fn a_block_in_the_way_stops_the_fall() {
         let g = world(&drop_world(false));
-        assert_eq!(change(&g, [5, 7, 0]), None);
-        assert_eq!(change(&g, [4, 9, 0]), None, "no ribbon without water");
+        assert_eq!(
+            change(&g, [4, 9, 0]),
+            Some(fall_block(false, true, false)),
+            "a channel is its own water"
+        );
         let mut cells = drop_world(true);
         cells.push(([4, 9, 0], Block::Stone as BlockId));
         let g = world(&cells);
         assert_eq!(
-            change(&g, [5, 7, 0]),
+            change(&g, [4, 8, 0]),
             None,
-            "the low run stays dry when the fall is blocked"
+            "no ribbon when the fall is blocked"
+        );
+        assert_eq!(
+            change(&g, [4, 7, 0]),
+            Some(block(false, true)),
+            "the low start is plain water, not fed"
         );
     }
 
