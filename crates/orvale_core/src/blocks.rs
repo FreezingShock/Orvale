@@ -1676,7 +1676,7 @@ const fn garden_def(i: usize) -> BlockDef {
             // Hedge, weeds, thornbush, bramble and sunflower are plants; boulder, sundial, channel stone.
             match i {
                 3 | 7 | 8 | 16 | 18 => Material::Plant,
-                10 | 12 | 14 => Material::Stone,
+                10 | 12 | 14 | 19..=21 => Material::Stone,
                 _ => Material::Wood,
             },
         )
@@ -2619,7 +2619,10 @@ mod tests {
         );
         // The pressure plates are last of all (17 Dec, `plates.rs`), the dry grass and the red shrub just before them.
         assert_eq!(DEFS[DEFS.len() - 1].name, "rich_soil");
-        assert_eq!(DEFS[DEFS.len() - 20].name, "sprinkler");
+        assert_eq!(
+            DEFS[DEFS.len() - crate::garden_blocks::COUNT].name,
+            "sprinkler"
+        );
         let garden = crate::garden_blocks::COUNT;
         assert_eq!(
             DEFS[DEFS.len() - garden - 1].name,

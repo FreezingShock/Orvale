@@ -52,6 +52,7 @@ pub mod cooking;
 pub mod furnace_face;
 pub mod garden_blocks;
 pub mod iron_bars;
+pub mod irrigation;
 pub mod ladder;
 pub mod plates;
 pub mod villagers;

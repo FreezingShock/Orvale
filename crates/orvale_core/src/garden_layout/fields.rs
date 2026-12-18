@@ -118,7 +118,14 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
     let u = if along_x { z } else { x };
     let channel = (u + shift).rem_euclid(9) == 4;
     match p {
-        Plot::Ready(_) | Plot::Rare if channel => (Cell::Hook(&IRRIGATION_CHANNEL), Cell::Air),
+        Plot::Ready(_) | Plot::Rare if channel => {
+            let hook = if along_x {
+                &IRRIGATION_CHANNEL
+            } else {
+                &IRRIGATION_CHANNEL_Z
+            };
+            (Cell::Hook(hook), Cell::Air)
+        }
         Plot::Ready(c) => {
             let above = if h % 29 == 0 {
                 Cell::Hook(&SCARECROW)
