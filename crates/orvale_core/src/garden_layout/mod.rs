@@ -32,6 +32,7 @@ use crate::crops::{self, Crop};
 mod audit;
 mod buildings;
 mod details;
+mod feeders;
 mod fields;
 mod mountains;
 pub mod old_oak;
@@ -40,6 +41,7 @@ pub mod underside;
 
 use buildings::*;
 use details::*;
+use feeders::*;
 use fields::*;
 use mountains::*;
 use trees::*;
@@ -456,7 +458,8 @@ pub fn cell(x: i32, y: i32, z: i32) -> Cell {
 
 /// Buildings, the aqueduct and trees: the things that stand above or cut through the columns.
 fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
-    crate::garden_water::overlay(x, y, z)
+    feeder_cell(x, y, z)
+        .or_else(|| crate::garden_water::overlay(x, y, z))
         .or_else(|| detail_cell(x, y, z))
         .or_else(|| building_cell(x, y, z))
         .or_else(|| tree_cell(x, y, z))

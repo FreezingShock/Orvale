@@ -123,6 +123,7 @@ pub mod garden_water;
 pub use garden_layout::underside as garden_underside;
 pub mod hinge;
 pub mod thinway;
+pub mod title_stage;
 pub mod tier_card;
 pub mod trapdoors;
 pub use orvale_shell::update;
