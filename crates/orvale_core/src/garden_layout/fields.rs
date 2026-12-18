@@ -131,18 +131,6 @@ fn watered(f: &FieldAt, along_x: bool, shift: i32, x: i32, z: i32) -> bool {
     })
 }
 
-/// The outer rim of a field's planted ground: the first two blocks past its path and verge.
-fn on_rim(f: &FieldAt) -> bool {
-    let v = (3.6 * (f.scale / 38.0).clamp(0.6, 1.4)).max(2.3);
-    f.edge >= v && f.edge < v + 2.0
-}
-
-/// Whether (`x`, `z`) is on a field's outer rim (for the tests).
-#[cfg(test)]
-pub(super) fn on_rim_at(x: i32, z: i32) -> bool {
-    on_rim(&field_at(x, z))
-}
-
 /// Ground out of reach of the field's channels: not tilled, but grassed over with flowers and tall grass, so no
 /// plot has bare soil.
 fn bare_edge(h: u64) -> (Cell, Cell) {
@@ -174,12 +162,7 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
         }
         Plot::Ready(_) if !watered(f, along_x, shift, x, z) => bare_edge(h),
         Plot::Ready(c) => {
-            // Scarecrows stand on the outer rim of the field, never in the middle of the rows.
-            let above = if on_rim(f) && h % 6 == 0 {
-                Cell::Hook(&SCARECROW)
-            } else {
-                Cell::Crop(c, crops::RIPE)
-            };
+            let above = Cell::Crop(c, crops::RIPE);
             (Cell::Block("wet_tilled_dirt"), above)
         }
         Plot::Rare if !watered(f, along_x, shift, x, z) => bare_edge(h),
@@ -200,9 +183,7 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
             (Cell::Hook(&GARDEN_TURF), above)
         }
         Plot::Sunflower => {
-            let above = if on_rim(f) && h % 6 == 0 {
-                Cell::Hook(&SCARECROW)
-            } else if h % 8 != 0 {
+            let above = if h % 8 != 0 {
                 Cell::Block("sunflower")
             } else {
                 Cell::Air

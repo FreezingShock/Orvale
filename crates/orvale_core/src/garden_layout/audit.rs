@@ -301,11 +301,12 @@ fn old_oaks_stand_away_from_paths_and_important_places() {
     );
 }
 
-/// Every farm is filled: no tilled soil without a crop (or a channel or scarecrow) on it, and scarecrows stand on
-/// the outer rim of their field, never deep inside the rows.
+/// Every farm is filled: no tilled soil without a crop (or a channel) on it. Each planted field has one scarecrow,
+/// on the grass between the field and its path, and none inside the rows.
 #[test]
-fn farms_are_full_and_scarecrows_stand_on_the_rim() {
-    let (mut bare, mut scare, mut deep) = (Vec::new(), 0, 0);
+fn farms_are_full_and_each_field_has_one_scarecrow_on_the_grass() {
+    use std::collections::HashMap;
+    let mut bare = Vec::new();
     for (x, z, c) in tests::all_columns_pub() {
         let tilled = matches!(
             c.surface,
@@ -314,14 +315,10 @@ fn farms_are_full_and_scarecrows_stand_on_the_rim() {
         if tilled && c.above == Cell::Air {
             bare.push((x, z));
         }
-        if c.above == Cell::Hook(&SCARECROW)
-            && matches!(c.zone, Zone::HearthRows | Zone::RareBeds | Zone::Fallow)
-        {
-            scare += 1;
-            if !fields::on_rim_at(x, z) {
-                deep += 1;
-            }
-        }
+        assert!(
+            !(c.above == Cell::Hook(&SCARECROW) && c.zone != Zone::Path),
+            "a scarecrow stands in the rows at {x},{z}"
+        );
     }
     assert!(
         bare.is_empty(),
@@ -329,6 +326,20 @@ fn farms_are_full_and_scarecrows_stand_on_the_rim() {
         bare.len(),
         &bare[..bare.len().min(6)]
     );
-    assert!(scare >= 10, "{scare} scarecrows");
-    assert_eq!(deep, 0, "{deep} scarecrows inside the rows");
+    let mut per_field: HashMap<(i32, i32), u32> = HashMap::new();
+    for (x, z) in details::scarecrow_cells() {
+        let c = column(x, z).unwrap();
+        assert_eq!(cell(x, c.top + 1, z), Cell::Hook(&SCARECROW), "{x},{z}");
+        assert_eq!(c.zone, Zone::Path);
+        *per_field.entry(field_at(x, z).id).or_default() += 1;
+    }
+    assert!(
+        per_field.len() >= 15,
+        "{} fields with a scarecrow",
+        per_field.len()
+    );
+    assert!(
+        per_field.values().all(|&n| n == 1),
+        "more than one scarecrow in a field"
+    );
 }
