@@ -43,7 +43,10 @@ fn main() {
                 px[yy * n + xx] = color(cell(xx as i32 - BORDER_HALF, y, z));
             }
         }
-        let big: Vec<[u8; 3]> = (0..h * 3).flat_map(|r| (0..n).map(move |c| (r / 3, c))).map(|(r, c)| px[r * n + c]).collect();
+        let big: Vec<[u8; 3]> = (0..h * 3)
+            .flat_map(|r| (0..n).map(move |c| (r / 3, c)))
+            .map(|(r, c)| px[r * n + c])
+            .collect();
         ppm(&format!("{out}/slice_z{z}.ppm"), n, h * 3, &big);
     }
     let mut px = vec![[20u8, 18, 36]; n * n];
@@ -51,8 +54,11 @@ fn main() {
         for x in -BORDER_HALF..=BORDER_HALF {
             if let Some(c) = column(x, z) {
                 let k = ((c.bottom - 24) as f32 / 40.0).clamp(0.0, 1.0);
-                px[(z + BORDER_HALF) as usize * n + (x + BORDER_HALF) as usize] =
-                    [(60.0 + 180.0 * k) as u8, (50.0 + 140.0 * k) as u8, (90.0 + 80.0 * k) as u8];
+                px[(z + BORDER_HALF) as usize * n + (x + BORDER_HALF) as usize] = [
+                    (60.0 + 180.0 * k) as u8,
+                    (50.0 + 140.0 * k) as u8,
+                    (90.0 + 80.0 * k) as u8,
+                ];
             }
         }
     }

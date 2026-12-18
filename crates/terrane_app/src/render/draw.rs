@@ -100,8 +100,7 @@ impl Gpu {
         // The GPU culler sets each chunk's draw from the frustum. On the CPU path the frustum test runs
         // in the draw. Culling off draws every chunk.
         let gpu_path = self.culler.is_some() && !self.cpu_draw;
-        let cpu_frustum =
-            (!gpu_path && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
+        let cpu_frustum = (!gpu_path && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
         // Nearest chunks first, so the depth test rejects hidden terrain before it is shaded (pool.rs `sort_opaque`).
         let eye = [g.cam[0], g.cam[1], g.cam[2]];
         self.pool.write_order(&self.queue, eye);

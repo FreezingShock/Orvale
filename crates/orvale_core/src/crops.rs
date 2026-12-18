@@ -216,11 +216,25 @@ pub fn hydrated(pos: [i32; 3], is_water: impl Fn([i32; 3]) -> bool) -> bool {
 /// not step in one frame. The answer depends on the position and the two ticks alone, never on which chunk loaded
 /// first. With `SCAN_TICKS` windows a crop moves at most one stage per check.
 pub fn grow(stage: u8, pos: [i32; 3], from: u64, to: u64, hydrated: bool) -> u8 {
+    grow_with(stage, pos, from, to, hydrated, TICKS_PER_STAGE)
+}
+
+/// `grow` with the crop's own stage period in ticks (rich soil shortens it, `garden_rules::ticks_per_stage`). With
+/// `TICKS_PER_STAGE` it is exactly `grow`, so the phase and every result of plain soil are unchanged.
+pub fn grow_with(
+    stage: u8,
+    pos: [i32; 3],
+    from: u64,
+    to: u64,
+    hydrated: bool,
+    ticks_per_stage: u64,
+) -> u8 {
+    let ticks_per_stage = ticks_per_stage.max(1);
     if !hydrated || stage >= RIPE || to <= from {
         return stage;
     }
-    let phase = hash(pos[0], pos[1], pos[2], 0, 0x51) % TICKS_PER_STAGE;
-    let period = |t: u64| (t + phase) / TICKS_PER_STAGE;
+    let phase = hash(pos[0], pos[1], pos[2], 0, 0x51) % ticks_per_stage;
+    let period = |t: u64| (t + phase) / ticks_per_stage;
     if period(to) > period(from) {
         stage + 1
     } else {
@@ -310,6 +324,29 @@ mod tests {
             t += SCAN_TICKS;
         }
         s
+    }
+
+    #[test]
+    fn grow_with_the_base_period_is_grow() {
+        for t in (0..TICKS_PER_STAGE * 3).step_by(SCAN_TICKS as usize) {
+            assert_eq!(
+                grow(2, [4, 5, 6], t, t + SCAN_TICKS, true),
+                grow_with(2, [4, 5, 6], t, t + SCAN_TICKS, true, TICKS_PER_STAGE)
+            );
+        }
+    }
+
+    #[test]
+    fn a_shorter_period_reaches_ripe_sooner() {
+        let run = |period: u64| {
+            let (mut s, mut t) = (0, 0);
+            while s < RIPE && t < TICKS_PER_STAGE * 20 {
+                s = grow_with(s, [1, 2, 3], t, t + SCAN_TICKS, true, period);
+                t += SCAN_TICKS;
+            }
+            t
+        };
+        assert!(run(TICKS_PER_STAGE / 2) < run(TICKS_PER_STAGE));
     }
 
     #[test]
