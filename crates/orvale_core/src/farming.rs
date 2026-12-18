@@ -379,8 +379,22 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     }
     out.push((at(1, 1, -4), bale(Crop::Wheat)));
     out.push((at(2, 0, -4), bale(Crop::Barley)));
+    // A big ripe wheat field east of the rest, 20 by 20 (400 plants), for highlight and plant-cost benches (18 Dec).
+    for x in BIG_FIELD_X0..BIG_FIELD_X0 + 20 {
+        for z in -10..10 {
+            out.push((at(x, -1, z), stone));
+            out.push((at(x, 0, z), wet));
+            out.push((
+                at(x, 1, z),
+                crop_block(Crop::Wheat, crate::crops::RIPE).expect("ripe wheat"),
+            ));
+        }
+    }
     out
 }
+
+/// The west edge of the big wheat field, in blocks east of `LAB_BASE`.
+const BIG_FIELD_X0: i32 = 17;
 
 /// The lab's water source (its cell) as the wetness spreads from it.
 pub fn lab_water() -> [i32; 3] {
@@ -413,6 +427,18 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("farm_lab_fields", [6.0, 3.2, 0.5], [11.0, 1.0, 0.5]),
         look("farm_lab_fields_high", [4.0, 9.0, 0.5], [11.0, 0.5, 0.5]),
         look("farm_lab_wheat_field", [6.0, 2.0, -4.5], [14.0, 1.4, -4.5]),
+        // The big 20 x 20 wheat field: from its west edge at a stroll's height, and from above it.
+        look("farm_lab_big_field", [14.5, 4.0, -0.5], [27.0, 1.0, -0.5]),
+        look(
+            "farm_lab_big_field_high",
+            [13.0, 14.0, -0.5],
+            [27.0, 0.0, -0.5],
+        ),
+        look(
+            "farm_lab_big_field_close",
+            [15.5, 2.4, -0.5],
+            [19.0, 1.4, -0.5],
+        ),
         look("farm_lab_barley_field", [6.0, 2.0, 4.5], [14.0, 1.4, 4.5]),
         look("farm_lab_barley_close", [7.0, 2.0, 1.2], [9.5, 1.5, 3.0]),
         // The root crops' stage rows, low and close: carrots from the channel side, potatoes from beyond the floor.

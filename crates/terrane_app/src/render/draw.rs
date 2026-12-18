@@ -34,6 +34,10 @@ impl Gpu {
     ) -> Option<u32> {
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
+        // A new highlighted set (crate::highlight): one small buffer write, then nothing until it changes.
+        if let Some(list) = crate::highlight::take() {
+            self.props.set_highlights(&self.queue, &list);
+        }
         // The outline's width depends on the eye, so its quads are rebuilt from this frame's camera.
         self.build_outline([g.cam[0], g.cam[1], g.cam[2]]);
         let mut lap = crate::frame_stats::Lap::start();
@@ -181,6 +185,18 @@ impl Gpu {
                 crate::render::PROP_LOD,
                 &self.shadow_bind,
             );
+            // Highlighted props (crate::highlight): outline, then glint, over the props just drawn. Nothing is drawn, and
+            // nothing is walked, while no prop is highlighted.
+            if self.props.has_highlights() && crate::highlight::enabled() {
+                let (outline, glint) = crate::hud::model::shine_parts();
+                self.props.draw_highlights(
+                    &mut pass,
+                    [g.cam[0], g.cam[1], g.cam[2]],
+                    crate::render::PROP_LOD,
+                    &self.shadow_bind,
+                    terrane_props::HighlightParts { outline, glint },
+                );
+            }
             // The seabed's rocks and seagrass, in their own layer with their own reach.
             self.sea_props
                 .write_globals(&self.queue, bytemuck::bytes_of(g));

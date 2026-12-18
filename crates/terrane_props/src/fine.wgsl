@@ -112,9 +112,18 @@ struct VOut {
 // negative xf.w mirroring it across x first.
 // Contact occlusion (PROP_AO_SHADE, contact_ao) is in atmosphere.wgsl: the prop layer and a turning door share it.
 
-@vertex
-fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> VOut {
-    var out: VOut;
+// Where one vertex of a prop instance lands: the placement, the distance thinning and the wind. `vs_prop` and the
+// highlight passes (`vs_hl_rim`, `vs_hl_glint`) share it, so a highlight follows the swayed, thinned prop exactly.
+struct Placed {
+    world: vec3<f32>,
+    local: vec3<f32>,
+    anchor: vec3<f32>,
+    // The thinning scale: under 0.02 the prop is gone and the vertex is collapsed.
+    s: f32,
+};
+
+fn place_prop(pos: vec4<u32>, origin4: vec4<f32>, xf: vec4<f32>) -> Placed {
+    var out: Placed;
     let origin = origin4.xyz;
     // origin4.w packs the wind sway (0 to 1) and, plus 2, the seasonal flag.
     let seasonal = step(1.5, origin4.w);
@@ -131,6 +140,7 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
         xf_off = vec3<f32>(xf.x, 0.0, xf.y);
     }
     let anchor = origin + xf_off;
+    out.anchor = anchor;
     // Thinning with distance: each prop has a fixed hash, and the share kept falls from all to a quarter between
     // THIN_START and THIN_END (horizontal blocks). A prop going out does not blink: it shrinks into the ground over
     // an eighth of the range, and grows back the same way. The hash is the prop's own, so nothing shimmers as the
@@ -144,15 +154,10 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
         let keep = 1.125 - 0.875 * smoothstep(THIN_START, THIN_END, d);
         s = clamp((keep - hash21(origin.xz)) * 8.0, 0.0, 1.0);
     }
+    out.s = s;
     if (s < 0.02) {
-        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.local = local;
         out.world = origin;
-        out.face = 0u;
-        out.albedo = vec3<f32>(0.0);
-        out.seasonal = 0.0;
-        out.cell = 0.0;
-        out.center = origin;
-        out.ao = 0.0;
         return out;
     }
     if (s < 1.0) {
@@ -174,7 +179,31 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
         let press = touched.y * sway;
         local = vec3<f32>(local.x + floor(push.x * 10.0 + 0.5) / 10.0, local.y * (1.0 - 0.38 * press), local.z + floor(push.y * 10.0 + 0.5) / 10.0);
     }
-    let world = anchor + local;
+    out.local = local;
+    out.world = anchor + local;
+    return out;
+}
+
+@vertex
+fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> VOut {
+    var out: VOut;
+    let origin = origin4.xyz;
+    let seasonal = step(1.5, origin4.w);
+    let placed = place_prop(pos, origin4, xf);
+    if (placed.s < 0.02) {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.world = origin;
+        out.face = 0u;
+        out.albedo = vec3<f32>(0.0);
+        out.seasonal = 0.0;
+        out.cell = 0.0;
+        out.center = origin;
+        out.ao = 0.0;
+        return out;
+    }
+    let local = placed.local;
+    let anchor = placed.anchor;
+    let world = placed.world;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
     out.face = pos.w;
@@ -222,4 +251,104 @@ fn fs_prop(in: VOut) -> @location(0) vec4<f32> {
     if (in.center.y < SEA_F + 0.5) { lit = mix(lit, SEA_WATER, 0.12); }
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
+}
+
+// ---------------------------------------------------------------- highlight
+// A highlighted prop (terrane_props `PropLayer::set_highlights`): the same look as an enchanted held item
+// (terrane_app actor.wgsl, kind GLINT): an outline round it in one colour, and a glint shell over it with a pale tint
+// that breathes, a bright band sweeping across in screen steps and a few sparkles. Both passes redraw the prop's own
+// mesh with the instance data it already has, so they follow the wind and the thinning exactly, and cost nothing on
+// the CPU per frame. The colour comes from a 256-byte slot per highlighted prop id (a dynamic offset into one buffer).
+struct Highlight {
+    // The colour, and the strongest alpha in w.
+    rgba: vec4<f32>,
+};
+@group(2) @binding(0) var<uniform> hl: Highlight;
+
+struct HOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+};
+
+// The rim stands this far off each face, in blocks, plus HL_RIM_PER_BLOCK per block of distance, so it keeps about
+// the same width on the screen near and far. It is drawn HL_RIM_BACK blocks behind the prop (along the view ray, so its
+// place on the screen does not move): the prop covers its inner part and only the edge round the silhouette shows.
+const HL_RIM = 0.012;
+const HL_RIM_PER_BLOCK = 0.0009;
+const HL_RIM_BACK = 0.35;
+// The glint shell is grown a hair over the prop so it wins the depth test against it.
+const HL_GLINT = 0.006;
+const HL_GLINT_PER_BLOCK = 0.0005;
+
+// The prop vertex grown outward by `r`: along the face's normal and, in the face's plane, away from the quad's middle
+// (the corner order is terrane_core::fine `pack`'s: (0,0), (1,0), (1,1), (0,1) in the face's u and w axes), so the
+// grown faces close round the edges with no notches. `back` pushes it away from the eye along the view ray.
+// `front_only` drops the faces that look away from the eye (the glint: a thin plant would take it twice otherwise).
+fn hl_vertex(vi: u32, pos: vec4<u32>, origin4: vec4<f32>, xf: vec4<f32>, base: f32, per_block: f32, back: f32, front_only: bool) -> HOut {
+    var out: HOut;
+    let placed = place_prop(pos, origin4, xf);
+    var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
+    var n = normals[min(pos.w, 5u)];
+    if (xf.w != 0.0) {
+        let nx = n.x * select(1.0, -1.0, xf.w < 0.0);
+        n = vec3<f32>(nx * cos(xf.z) - n.z * sin(xf.z), n.y, nx * sin(xf.z) + n.z * cos(xf.z));
+    }
+    if (placed.s < 0.02 || (front_only && dot(n, g.cam.xyz - placed.world) <= 0.0)) {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.world = placed.world;
+        return out;
+    }
+    let face = min(pos.w, 5u);
+    let a = face / 2u;
+    let sign_n = select(1.0, -1.0, (face & 1u) == 1u);
+    let corner = vi & 3u;
+    let su = select(-1.0, 1.0, corner == 1u || corner == 2u);
+    let sw = select(-1.0, 1.0, corner >= 2u);
+    var axes = array<vec3<f32>, 3>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0));
+    var o = axes[a] * sign_n + axes[(a + 1u) % 3u] * su + axes[(a + 2u) % 3u] * sw;
+    // A turned or mirrored prop: turn the offset with it.
+    if (xf.w != 0.0) {
+        let ox = o.x * select(1.0, -1.0, xf.w < 0.0);
+        let c = cos(xf.z);
+        let sn = sin(xf.z);
+        o = vec3<f32>(ox * c - o.z * sn, o.y, ox * sn + o.z * c);
+    }
+    let dist = max(distance(placed.world, g.cam.xyz), 1.0);
+    let grown = placed.world + o * (base + per_block * dist) * placed.s;
+    let at = g.cam.xyz + (grown - g.cam.xyz) * (1.0 + back / dist);
+    out.clip = g.view_proj * vec4<f32>(at, 1.0);
+    out.world = grown;
+    return out;
+}
+
+@vertex
+fn vs_hl_rim(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
+    return hl_vertex(vi, pos, origin4, xf, HL_RIM, HL_RIM_PER_BLOCK, HL_RIM_BACK, false);
+}
+
+@vertex
+fn vs_hl_glint(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
+    return hl_vertex(vi, pos, origin4, xf, HL_GLINT, HL_GLINT_PER_BLOCK, 0.0, true);
+}
+
+@fragment
+fn fs_hl_rim(in: HOut) -> @location(0) vec4<f32> {
+    // Flat, a touch brighter than the colour, as the held item's rim; fog takes it with the distance.
+    return vec4<f32>(sky_fog(hl.rgba.rgb * 1.1, in.world), hl.rgba.a);
+}
+
+@fragment
+fn fs_hl_glint(in: HOut) -> @location(0) vec4<f32> {
+    // The held item's glint (actor.wgsl kind GLINT), step for step; keep them in step. Its steps are half a fine voxel
+    // here (not the held item's 0.016): a placed prop is seen from metres away, and finer steps would shimmer.
+    let p = in.world - g.cam.xyz;
+    let q = floor(vec2<f32>(dot(p, g.right.xyz), dot(p, g.up.xyz)) / 0.05);
+    let s = (q.x * 0.6 + q.y * 0.8) * 0.05;
+    let t = g.sky_time.z;
+    let cyc = fract(s / 0.55 - t * 0.5);
+    let band = smoothstep(0.0, 0.06, cyc) * (1.0 - smoothstep(0.06, 0.3, cyc));
+    let spark = step(0.94, fract(s / 0.17 + t * 0.23 + q.x * 0.013)) * 0.5;
+    let strength = clamp(0.10 + 0.04 * sin(t * 1.7 + s * 9.0) + band * 0.55 + spark, 0.0, 1.0);
+    let rgb = mix(hl.rgba.rgb, vec3<f32>(1.0), band * 0.35 + spark * 0.3);
+    return vec4<f32>(sky_fog(rgb, in.world), hl.rgba.a * strength);
 }

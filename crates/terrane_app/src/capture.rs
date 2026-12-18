@@ -386,9 +386,16 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             continue;
         }
         // The farm lab: the wet and dry tilled rows from two views. Run with TERRANE_FARM_LAB=1.
-        if base == "farm_lab" {
+        // A single view by its own name (e.g. `farm_lab_big_field+hl=wheat`) runs only that view.
+        if base.starts_with("farm_lab") {
             let rest = &name[base.len()..];
-            for (view, eye, yaw, pitch) in orvale_core::farming::lab_views() {
+            let one = orvale_core::farming::lab_views()
+                .into_iter()
+                .any(|v| v.0 == base);
+            for (view, eye, yaw, pitch) in orvale_core::farming::lab_views()
+                .into_iter()
+                .filter(|v| !one || v.0 == base)
+            {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
