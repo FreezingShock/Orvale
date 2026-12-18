@@ -72,16 +72,12 @@ fn buff(key: &'static str, amount: u32, before: Option<u32>) -> Buff {
             Some(Stat::BreakingPower),
         ),
         "mining_fortune" => ("Mining Fortune", "gem_spread", Some(Stat::MiningFortune)),
-        "ore_luck" => ("Ore Luck", "treasure_chance", None),
         "health" => ("Health", "spark", Some(Stat::Health)),
         "intelligence" => ("Intelligence", "spark", Some(Stat::Intelligence)),
+        "foraging_fortune" => ("Foraging Fortune", "spark", Some(Stat::ForagingFortune)),
         "chop_power" => ("Sweep", "spark", Some(Stat::ChopPower)),
-        "wood_yield" => ("Wood Yield", "spark", Some(Stat::ForagingFortune)),
-        "sapling_luck" => ("Sapling Luck", "spark", Some(Stat::ForagingFortune)),
         "farming_fortune" => ("Farming Fortune", "spark", Some(Stat::FarmingFortune)),
-        "harvest_speed" => ("Harvest Speed", "spark", Some(Stat::FarmingFortune)),
-        "seed_luck" => ("Seed Luck", "spark", Some(Stat::FarmingFortune)),
-        "catch_luck" => ("Catch Luck", "spark", Some(Stat::FishingSpeed)),
+        "fishing_speed" => ("Fishing Speed", "spark", Some(Stat::FishingSpeed)),
         _ => ("Bonus", "spark", None),
     };
     let colour = stat.map_or(Chat::LightPurple.rgb(), crate::stats::colour);

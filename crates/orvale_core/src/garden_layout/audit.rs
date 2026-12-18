@@ -146,3 +146,32 @@ fn feeder_ditches_bring_water_to_field_channels() {
     assert!(wet >= 12, "{wet} wet feeder cells of {cols}");
     assert!(dry_floating.is_empty(), "{dry_floating:?}");
 }
+
+/// Field channels step down between terraces: a run ends and a lower run starts in the next column with clear air
+/// between, so the irrigation rule makes a little waterfall.
+#[test]
+fn channels_fall_between_terraces() {
+    let is_ch = |c: Cell, want: &str| matches!(c, Cell::Hook(h) if h.want == want);
+    let mut falls = 0;
+    for x in -BORDER_HALF..=BORDER_HALF {
+        for z in -BORDER_HALF..=BORDER_HALF {
+            let Some(c) = column(x, z) else { continue };
+            let y = c.top;
+            // A lower run's first cell along +x: channel here, none behind it.
+            if is_ch(cell(x, y, z), "irrigation_channel")
+                && !is_ch(cell(x - 1, y, z), "irrigation_channel")
+            {
+                for d in 1..=16 {
+                    if !matches!(cell(x, y + d, z), Cell::Air) {
+                        break;
+                    }
+                    if is_ch(cell(x - 1, y + d, z), "irrigation_channel") {
+                        falls += 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    assert!(falls >= 3, "{falls} channel falls");
+}
