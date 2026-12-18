@@ -125,7 +125,10 @@ pub fn paint_hearth_xp_row(p: &Painter, x: f32, y: f32, name_x: f32, n: u32, rig
         name_x,
         "Hearth XP",
         col,
-        &[(format!("+{n}"), col)],
+        &[(
+            format!("+{}", crate::hud_tip_bar::commas(u64::from(n))),
+            col,
+        )],
         right,
     );
 }

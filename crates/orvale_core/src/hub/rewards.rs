@@ -153,7 +153,7 @@ pub fn milestone_rows(key: &str, index: usize) -> Vec<Row> {
             }),
             Reward::FarmingXp(n) => stats.push(Row::Line {
                 sprite: "farming",
-                text: format!("&8+&3{} &7Farming XP", comma(n)),
+                text: format!("&6+{} Farming XP", comma(n)),
             }),
             Reward::Recipe(k) => recipes.push(Row::Recipe {
                 key: k,
@@ -162,8 +162,9 @@ pub fn milestone_rows(key: &str, index: usize) -> Vec<Row> {
             }),
         }
     }
+    // Hearth XP sits right under the attributes, ahead of the recipes (Nate, 18 Dec).
+    stats.push(Row::HearthXpRow(collection::hearth_xp_for(key)));
     stats.extend(recipes);
-    stats.push(Row::HearthXp(collection::hearth_xp_for(key)));
     stats
 }
 
@@ -372,7 +373,13 @@ mod tests {
             .rows
             .iter()
             .any(|r| matches!(r, Row::Recipe { key, .. } if *key == "orvale:slate_boots")));
-        assert_eq!(v.rows.last(), Some(&Row::HearthXp(5)));
+        // Hearth XP sits right under the stats, ahead of the recipes.
+        let at = |f: &dyn Fn(&Row) -> bool| v.rows.iter().position(|r| f(r)).unwrap();
+        assert!(
+            at(&|r| matches!(r, Row::Stat { .. })) < at(&|r| matches!(r, Row::HearthXpRow(5)))
+                && at(&|r| matches!(r, Row::HearthXpRow(5)))
+                    < at(&|r| matches!(r, Row::Recipe { .. }))
+        );
         assert_eq!(
             view(Of::Milestone("cobble", 2), &p).unwrap().status,
             Status::Next

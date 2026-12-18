@@ -18,6 +18,7 @@
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
 //! - `talisman <item> <prefix|->` (one per talisman in the Talismans bag), `talisman_room <n>` (its capacity)
+//! - `sack <key> <count>` (one per material stored in the Sack of Sacks; the sack is the material's own, `gameplay/sack.rs`)
 //! - Gear lines (`bag`, `equip`, `drop`) may end in one more word, the enchants: `orvale:keenedge*5,orvale:siphon*2`
 //! - `enchanting <xp>`: the Enchanting skill's XP, a whole number
 //! - `player_xp <xp>`: the player's XP total (`gameplay/xp.rs`)
@@ -259,6 +260,10 @@ pub fn encode_body(s: &Snapshot) -> String {
     let _ = writeln!(o, "talisman_room {}", bag.capacity());
     for gear in bag.items() {
         let _ = writeln!(o, "talisman {} {}", gear.item, gear_tail(gear));
+    }
+    // The sacks' contents. Older builds skip the unknown first word, so no version bump.
+    for (key, count) in s.profile.sacks.items() {
+        let _ = writeln!(o, "sack {key} {count}");
     }
     // The Enchanting skill. Older builds skip the unknown first word, so no version bump.
     if s.profile.enchanting.xp != 0 {
@@ -746,6 +751,16 @@ impl Reader {
             ["player_xp", xp] => self.set(xp.parse().ok(), |r, xp: u64| {
                 r.profile.xp.total = xp;
             }),
+            ["sack", key, n] => match n.parse::<u32>() {
+                Ok(n) => {
+                    // A material no sack takes in this build is dropped, as an unknown item is.
+                    if !self.profile.sacks.restore(&collect_key(key), n) {
+                        self.dropped.insert((*key).to_owned());
+                    }
+                    true
+                }
+                Err(_) => false,
+            },
             ["talisman_room", n] => self.set(n.parse().ok(), |r, n: usize| {
                 r.profile.talismans.set_capacity(n)
             }),
@@ -1340,6 +1355,18 @@ pub(crate) mod tests {
         let back = decode(&frame_at(5, body)).expect("reads");
         assert_eq!(back.snapshot.grid, [None; 4]);
         assert_eq!(back.snapshot.profile.inventory.count("orvale:oak_log"), 12);
+    }
+
+    #[test]
+    fn the_sacks_round_trip_and_an_unknown_material_is_named() {
+        let mut s = sample();
+        s.profile.sacks.restore("cobble", 128);
+        s.profile.sacks.restore("poppy", 7);
+        let back = decode(&encode(&s, 1)).expect("reads back");
+        assert_eq!(back.snapshot.profile.sacks, s.profile.sacks);
+        assert!(back.notes.is_empty());
+        let text = String::from_utf8(encode(&s, 1)).unwrap_or_default();
+        assert!(text.contains("sack cobble 128"));
     }
 
     #[test]

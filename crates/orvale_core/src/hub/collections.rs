@@ -199,7 +199,7 @@ pub(super) fn stat_for(key: &str) -> crate::stats::Stat {
         "mining_fortune" | "ore_luck" => Stat::MiningFortune,
         "chop_power" => Stat::ChopPower,
         "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
-        "crop_yield" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
+        "farming_fortune" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
         "catch_luck" => Stat::FishingSpeed,
         _ => Stat::XpGain,
     }
@@ -231,16 +231,19 @@ fn reward_rows(rewards: &[Reward], hearth_xp: u32) -> Vec<SlotReward> {
                 name: stat_name(stat),
                 amount: *amount,
             },
-            Reward::FarmingXp(n) => SlotReward::Line(format!("&8+&3{} &7Farming XP", comma(*n))),
+            Reward::FarmingXp(n) => SlotReward::Line(format!("&6+{} Farming XP", comma(*n))),
         })
         .collect();
+    // Hearth XP joins before the sort so it lands right under the attributes, ahead of the recipes (Nate, 18 Dec).
+    out.push(SlotReward::HearthXpRow(hearth_xp));
     out.sort_by_key(|r| match r {
         SlotReward::Stat { .. } | SlotReward::StatGain { .. } | SlotReward::StatStep { .. } => 0,
-        SlotReward::Recipe(_) => 1,
-        SlotReward::HearthXp(_) | SlotReward::HearthXpRow(_) | SlotReward::HearthXpStep { .. } => 2,
-        SlotReward::Head(_) | SlotReward::HeadCentre(_) | SlotReward::Line(_) => 3,
+        SlotReward::HearthXp(_) | SlotReward::HearthXpRow(_) | SlotReward::HearthXpStep { .. } => 1,
+        SlotReward::Recipe(_) => 2,
+        SlotReward::Head(_) | SlotReward::HeadCentre(_) => 3,
+        // Farming XP is the one line here: it reads with the attributes.
+        SlotReward::Line(_) => 0,
     });
-    out.push(SlotReward::HearthXp(hearth_xp));
     out
 }
 
@@ -451,7 +454,7 @@ mod tests {
             let xp = crate::gameplay::collection::hearth_xp_for(r.key);
             assert!(has(
                 4,
-                &|r| matches!(r, SlotReward::HearthXp(n) if *n == xp)
+                &|r| matches!(r, SlotReward::HearthXpRow(n) if *n == xp)
             ));
             assert!(slot(&r).progress.is_some());
         }

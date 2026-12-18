@@ -381,7 +381,8 @@ impl App {
                 self.toggle_pack();
             }
             if is(Action::Drop) && interact {
-                self.drop_selected();
+                let whole = Mods::from_keys(&self.input.keys).ctrl;
+                self.drop_selected(whole);
             }
             if is(Action::SwordAbility) && !self.hud.pack_open && !self.chat.open {
                 self.sword_ability();
@@ -884,9 +885,9 @@ impl App {
         self.grab(true);
     }
 
-    /// Q throws one unit of what is selected out of the hand, along the look direction: the Pack's selected bag slot
+    /// Q throws one unit (Ctrl+Q the whole stack) of what is selected out of the hand, along the look direction: the Pack's selected bag slot
     /// when it is open, otherwise the bag slot the selected hotbar key points at.
-    fn drop_selected(&mut self) {
+    fn drop_selected(&mut self, whole: bool) {
         let slot = if self.hud.pack_open {
             Some(self.hud.selected)
         } else {
@@ -897,15 +898,34 @@ impl App {
         let look = self.player.forward();
         let now = self.started.elapsed().as_secs_f32();
         let collision = &self.collision;
-        self.hud.throw_slot(
-            &mut self.profile,
-            slot,
-            eye,
-            look,
-            now,
-            |x, y, z| collision.solid_at(x, y, z),
-            |spot| super::frame::floor_of(collision, spot),
-        );
+        let solid = |x, y, z| collision.solid_at(x, y, z);
+        let floor = |spot| super::frame::floor_of(collision, spot);
+        if whole {
+            self.hud
+                .throw_slot_all(&mut self.profile, slot, eye, look, now, solid, floor);
+        } else {
+            self.hud
+                .throw_slot(&mut self.profile, slot, eye, look, now, solid, floor);
+        }
+    }
+
+    /// Throws every stack the Pack let go of this frame, whole, as Ctrl+Q does.
+    pub(super) fn throw_released(&mut self) {
+        let eye = self.player.pos;
+        let look = self.player.forward();
+        let now = self.started.elapsed().as_secs_f32();
+        let collision = &self.collision;
+        for stack in std::mem::take(&mut self.hud.throw_out) {
+            self.hud.throw_stack(
+                stack,
+                0,
+                eye,
+                look,
+                now,
+                |x, y, z| collision.solid_at(x, y, z),
+                |spot| super::frame::floor_of(collision, spot),
+            );
+        }
     }
 
     /// The scroll wheel moves the hotbar selection one key a notch, in play only.

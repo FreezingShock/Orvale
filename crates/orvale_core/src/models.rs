@@ -778,6 +778,7 @@ pub fn is_variant(id: BlockId) -> bool {
             || (crate::ladder::is_ladder(id) && d.name != "ladder")
             || (crate::chains::is_chain(id) && d.name != "chain")
             || crate::cooking::is_variant(id)
+            || crate::irrigation::is_fall(id)
             || (crate::irrigation::is_channel(id) && d.name != "irrigation_channel")
             || crate::cake::base_name(d.name).is_some_and(|b| b != d.name)
             || crate::plates::base_name(d.name).is_some()

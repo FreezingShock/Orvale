@@ -78,7 +78,7 @@ fn buff(key: &'static str, amount: u32, before: Option<u32>) -> Buff {
         "chop_power" => ("Sweep", "spark", Some(Stat::ChopPower)),
         "wood_yield" => ("Wood Yield", "spark", Some(Stat::ForagingFortune)),
         "sapling_luck" => ("Sapling Luck", "spark", Some(Stat::ForagingFortune)),
-        "crop_yield" => ("Farming Fortune", "spark", Some(Stat::FarmingFortune)),
+        "farming_fortune" => ("Farming Fortune", "spark", Some(Stat::FarmingFortune)),
         "harvest_speed" => ("Harvest Speed", "spark", Some(Stat::FarmingFortune)),
         "seed_luck" => ("Seed Luck", "spark", Some(Stat::FarmingFortune)),
         "catch_luck" => ("Catch Luck", "spark", Some(Stat::FishingSpeed)),

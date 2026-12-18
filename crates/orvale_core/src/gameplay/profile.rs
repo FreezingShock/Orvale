@@ -101,6 +101,8 @@ pub struct Profile {
     pub collections: super::collection::Collections,
     /// The Talismans bag: no slots, sorted, up to its capacity (`gameplay/talisman.rs`).
     pub talismans: super::talisman::TalismanBag,
+    /// The five sacks and what they hold (`gameplay/sack.rs`). Saved as `sack` lines.
+    pub sacks: super::sack::Sacks,
     /// The Enchanting skill's XP (`gameplay/enchant.rs`). The table trains it; the button line does not.
     pub enchanting: super::enchant::Enchanting,
     /// Player XP and levels (`gameplay/xp.rs`), apart from the skills; the enchanting table spends it.
@@ -328,6 +330,7 @@ impl Profile {
             buttons: crate::buttons::Ledger::default(),
             collections: super::collection::Collections::default(),
             talismans: super::talisman::TalismanBag::default(),
+            sacks: super::sack::Sacks::default(),
             enchanting: super::enchant::Enchanting::default(),
             xp: super::xp::PlayerXp::default(),
             hearth: super::hearth::Ledger::default(),

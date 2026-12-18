@@ -24,3 +24,17 @@
 - Touch rule now also counts water beside the channel's foot (`irrigation::TOUCHES`).
 - Result on the current map: 1217 field channels, 0 wet. No field channel run touches a lake, river or the aqueduct today, so nothing looks different yet; the path is only unit-tested on the runtime side.
 - Lab capture fixed: the game binary comes from `-p orvale_game` (not `terrane_app`), and the channels view moved back and up. Shot at /mnt/project-files/irrigation-channel/garden_lab_channels.png.
+
+## Waterfalls (Nate, 18 Dec 04:00 UTC)
+- A run's end can drop onto a lower, lined-up run that starts in the next column, any drop up to 16, with only air or ribbon between. While the high run is wet, a ribbon of water (four non-item blocks `irrigation_fall_xp/xn/zp/zn`, a thin water sheet the width of the trough) stands in those cells and the low run fills. Falls chain down any number of steps (`irrigation::change`, `feeder`, `pending`).
+- Worker: `schedule_channels` seeds from channels at, beside or below the edited cell and queues every channel and ribbon cell that changes, later the farther away; `rehydrate_cell` applies `irrigation::change`.
+- Verified: 7 `irrigation` unit tests (fill, chain, blocked fall, dry top, pending); lab capture `garden_lab_falls.png` shows a ribbon dropping from a high run onto a lower one.
+- Not verified: placing/breaking in game, ripple timing, Garden terraces (the generator does not place falls; only player-built or lab runs).
+
+## Fall shape fix (Nate's note on garden_lab_falls.png)
+- The ribbon's top cell is now a short variant (`*_top`, as tall as the high channel's water, voxel 9), so the fall starts at that water level. The landing channel cell is a new "fed" variant (`irrigation_channel_fed_*`) with the ribbon running down into its trough, so the fall goes into the block below. 8 more non-item blocks; `irrigation::change` picks them.
+- Verified: orvale_core tests pass; capture garden_lab_falls_v2.png.
+
+## Any height, water landings (Nate, 18 Dec 04:21 UTC)
+- `FALL_MAX` is now 128 (any height a player builds; only bounds the scan). A fall may land in a water block as well as a lower channel: ribbon from the water's top up to the channel end, from a channel on any side. The worker also seeds from edits to water or air that may sit under a fall.
+- Verified: new test `a_fall_can_be_any_height_and_can_land_in_water` (70-block drop into water); all irrigation tests pass. Not seen in game.

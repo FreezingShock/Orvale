@@ -1361,7 +1361,7 @@ fn collection_stat(key: &str) -> Option<Stat> {
         "intelligence" => Stat::Intelligence,
         "chop_power" => Stat::ChopPower,
         "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
-        "crop_yield" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
+        "farming_fortune" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
         "catch_luck" => Stat::FishingSpeed,
         _ => return None,
     })
