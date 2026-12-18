@@ -407,7 +407,7 @@ impl Ledger {
         }
     }
 
-    /// Skill level from XP: level n needs 25 * n * (n + 1) / 2 XP in total (25, 75, 150, ...).
+    /// Skill level from XP: level n needs `xp_for(n)` XP in total (50, 175, 375, ... from Nate's table).
     pub fn skill_level(&self, s: Skill) -> u32 {
         level_for(self.skill_xp[s.index()])
     }
@@ -438,8 +438,84 @@ impl Ledger {
 
 /// Total skill XP that reaches level `n`.
 pub const fn xp_for(n: u32) -> u64 {
-    25 * n as u64 * (n as u64 + 1) / 2
+    if n <= 50 {
+        SKILL_CUMULATIVE_XP[n as usize]
+    } else {
+        // Past the table (levels 51 to 100): the last step (4,000,000) repeats.
+        SKILL_CUMULATIVE_XP[50] + (n as u64 - 50) * 4_000_000
+    }
 }
+
+/// XP to go from level n-1 to n, levels 0 to 50 (Nate's table, 18 Dec). One curve for every skill.
+pub const SKILL_STEP_XP: [u64; 51] = {
+    let mut t = [0u64; 51];
+    let head: [u64; 20] = [
+        50, 125, 200, 300, 500, 750, 1_000, 1_500, 2_000, 3_500, 5_000, 7_500, 10_000, 15_000,
+        20_000, 30_000, 50_000, 75_000, 100_000, 200_000,
+    ];
+    let mut i = 0;
+    while i < 20 {
+        t[i + 1] = head[i];
+        i += 1;
+    }
+    // Levels 21 to 28: 300k up to 1M in 100k steps.
+    let mut n = 21;
+    while n <= 44 {
+        t[n] = if n <= 27 { 100_000 * (n as u64 - 18) } else { 1_000_000 + 100_000 * (n as u64 - 28) };
+        n += 1;
+    }
+    t[45] = 2_750_000;
+    t[46] = 2_900_000;
+    t[47] = 3_100_000;
+    t[48] = 3_400_000;
+    t[49] = 3_700_000;
+    t[50] = 4_000_000;
+    t
+};
+
+/// Total XP at the start of each level, 0 to 50 (the table's Cumulative column; level 50 is 55,172,425).
+pub const SKILL_CUMULATIVE_XP: [u64; 51] = {
+    let mut t = [0u64; 51];
+    let mut n = 1;
+    while n <= 50 {
+        t[n] = t[n - 1] + SKILL_STEP_XP[n];
+        n += 1;
+    }
+    t
+};
+
+/// Coins paid for reaching level n (table's Coins column, level 1 to 50). Stored only: the game has no coin currency yet.
+pub const SKILL_LEVEL_COINS: [u32; 51] = {
+    let mut t = [0u32; 51];
+    let head: [u32; 9] = [100, 250, 500, 750, 1000, 2000, 3000, 4000, 5000];
+    let mut i = 0;
+    while i < 9 {
+        t[i + 1] = head[i];
+        i += 1;
+    }
+    let mid: [u32; 11] = [7500, 10000, 15000, 20000, 25000, 30000, 40000, 50000, 65000, 80000, 100000];
+    i = 0;
+    while i < 11 {
+        t[10 + i] = mid[i];
+        i += 1;
+    }
+    // Levels 21 to 36: 125k, +25k each level.
+    let mut n = 21;
+    while n <= 36 {
+        t[n] = 125_000 + 25_000 * (n as u32 - 21);
+        n += 1;
+    }
+    // 37 to 44: 550k, +50k each.
+    while n <= 44 {
+        t[n] = 550_000 + 50_000 * (n as u32 - 37);
+        n += 1;
+    }
+    while n <= 50 {
+        t[n] = 1_000_000;
+        n += 1;
+    }
+    t
+};
 
 /// The number a skill shows the player. Every skill starts at Lv 1, so a level of 0 (no XP yet) reads as Lv 1. Every
 /// other level reads as itself, so the XP thresholds, the tier gates and the perk values do not move.
@@ -791,20 +867,31 @@ mod tests {
     fn skill_levels_climb() {
         let mut l = Ledger::default();
         assert_eq!(l.skill_level(Skill::General), 0);
-        l.skill_xp[0] = 25;
+        l.skill_xp[0] = 50;
         assert_eq!(l.skill_level(Skill::General), 1);
-        l.skill_xp[0] = 74;
+        l.skill_xp[0] = 174;
         assert_eq!(l.skill_level(Skill::General), 1);
-        l.skill_xp[0] = 75;
+        l.skill_xp[0] = 175;
         assert_eq!(l.skill_level(Skill::General), 2);
-        l.skill_xp[0] = 100;
-        assert_eq!(l.skill_progress(Skill::General), (2, 25, 75));
+        l.skill_xp[0] = 200;
+        assert_eq!(l.skill_progress(Skill::General), (2, 25, 200));
         l.skill_xp[0] = 0;
-        assert_eq!(l.skill_progress(Skill::General), (1, 0, 75));
-        l.skill_xp[0] = 25;
-        assert_eq!(l.skill_progress(Skill::General), (1, 0, 50));
+        assert_eq!(l.skill_progress(Skill::General), (1, 0, 175));
         l.skill_xp[0] = u64::MAX;
         assert_eq!(l.skill_level(Skill::General), MAX_SKILL_LEVEL);
+    }
+
+    #[test]
+    fn level_table_matches_nates_numbers() {
+        for (n, c) in [(1, 50u64), (4, 675), (10, 9_925), (20, 522_425), (28, 5_722_425), (44, 35_322_425), (50, 55_172_425)] {
+            assert_eq!(xp_for(n), c, "cumulative at {n}");
+        }
+        assert_eq!(SKILL_STEP_XP[21], 300_000);
+        assert_eq!(SKILL_STEP_XP[43], 2_500_000);
+        for (n, c) in [(1, 100u32), (9, 5000), (10, 7500), (20, 100_000), (21, 125_000), (36, 500_000), (37, 550_000), (44, 900_000), (45, 1_000_000), (50, 1_000_000)] {
+            assert_eq!(SKILL_LEVEL_COINS[n], c, "coins at {n}");
+        }
+        assert_eq!(xp_for(51), xp_for(50) + 4_000_000);
     }
 
     #[test]
