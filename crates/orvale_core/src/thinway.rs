@@ -178,7 +178,11 @@ mod tests {
                 }
             }
         }
-        assert!(checked > 20 && kinds.len() > 3, "{checked} cells, {} kinds", kinds.len());
+        assert!(
+            checked > 20 && kinds.len() > 3,
+            "{checked} cells, {} kinds",
+            kinds.len()
+        );
         let (x, y, z) = (0, 100, 0);
         world.set_block(x, y, z, crate::blocks::REGISTRY.id_of("stone").unwrap());
         assert!(!break_block(&mut world, &table, x, y, z, AIR));
@@ -201,19 +205,30 @@ mod tests {
                 seen.extend(out.iter().copied());
             }
         }
-        assert!(seen.len() > 40, "the layout uses many kinds ({})", seen.len());
+        assert!(
+            seen.len() > 40,
+            "the layout uses many kinds ({})",
+            seen.len()
+        );
         for id in seen {
             let name = crate::blocks::def(id).map_or("?", |d| d.name);
             if id == terrane_core::block::AIR || name.contains("water") {
                 continue;
             }
-            assert!(crate::breaking::breakable(id), "{name} can be broken in the Garden");
+            assert!(
+                crate::breaking::breakable(id),
+                "{name} can be broken in the Garden"
+            );
             let crop = crate::farming::crop_of(id).is_some();
             let log = {
                 let b = terrane_core::block::unvariant(id);
                 terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
             };
-            let want = if crop || log { Respawn::Never } else { Respawn::Instant };
+            let want = if crop || log {
+                Respawn::Never
+            } else {
+                Respawn::Instant
+            };
             assert_eq!(table.get(id), want, "{name}");
         }
     }
@@ -305,20 +320,30 @@ pub fn dimension_blocks(id: u32) -> Option<terrane_core::gen::BlockFn> {
     let air = terrane_core::block::AIR;
     Some(std::sync::Arc::new(move |x, z, y0, step, out| {
         let has = |n: &str| ids.contains_key(n);
+        let id_of = |c: crate::garden_layout::Cell| {
+            c.name(&has)
+                .and_then(|n| ids.get(n).copied())
+                .unwrap_or(air)
+        };
         // Each column is worked out once; cells well above its top are air (landmarks rise at most `LANDMARK_UP`).
         let Some(c) = crate::garden_layout::column(x, z) else {
-            out.fill(air);
+            // Open void is air, except where water leaves the island and falls to the world floor.
+            if crate::garden_water::network().touches(x, z) {
+                for (i, b) in out.iter_mut().enumerate() {
+                    *b = id_of(crate::garden_layout::cell(x, y0 + i as i32 * step, z));
+                }
+            } else {
+                out.fill(air);
+            }
             return;
         };
         for (i, b) in out.iter_mut().enumerate() {
             let y = y0 + i as i32 * step;
-            *b = if y > c.top + LANDMARK_UP || y < c.bottom {
+            // Below `c.bottom` is void, except for fill the water module puts under reshaped ground: `cell_in` knows.
+            *b = if y > c.top + LANDMARK_UP {
                 air
             } else {
-                crate::garden_layout::cell_in(&c, x, y, z)
-                    .name(&has)
-                    .and_then(|n| ids.get(n).copied())
-                    .unwrap_or(air)
+                id_of(crate::garden_layout::cell_in(&c, x, y, z))
             };
         }
     }))
@@ -434,6 +459,10 @@ mod dimension_tests {
             (90, -150),
             (300, 0),
             (6, 198),
+            // Water falling off the edge over open void, and the ground dug under the south lake.
+            (-201, -85),
+            (51, -205),
+            (-92, 99),
         ] {
             // The whole height the layout uses (the island sits at GROUND_Y 128 since #1617).
             let mut col = [terrane_core::block::AIR; (crate::garden_layout::TOP_Y + 16) as usize];

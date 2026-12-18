@@ -273,7 +273,9 @@ fn old_oaks_stand_away_from_paths_and_important_places() {
                 if dx * dx + dz * dz > r * r {
                     continue;
                 }
-                let Some(c) = column(t.x + dx, t.z + dz) else { continue };
+                let Some(c) = column(t.x + dx, t.z + dz) else {
+                    continue;
+                };
                 if matches!(
                     c.zone,
                     Zone::Path

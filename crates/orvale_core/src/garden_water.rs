@@ -124,6 +124,8 @@ struct Col {
     /// Distance outside the water's edge (<= 0 inside it). Used to pick between overlapping sources.
     e: f64,
     water: Option<Water>,
+    /// Where a higher neighbour pours in: the cells above the surface up to this y hold a settled fall.
+    fall: Option<i32>,
     land: Option<Land>,
     /// Explicit cells, last wins: (y_lo, y_hi, cell). They beat water and land.
     stamps: Vec<(i32, i32, Cell)>,
@@ -278,6 +280,10 @@ pub struct Network {
     pub stream_ends: Vec<(i32, i32, i32, i32, i32)>,
     /// Water level and length of the aqueduct, in blocks.
     pub aqueduct: (i32, i32, usize),
+    /// Water over open void: the tails of the falls that leave the island, and the floor pads they land in.
+    void: BTreeMap<(i32, i32), Vec<(i32, i32, Cell)>>,
+    /// (x, z, level) where water leaves the island edge and falls to the world floor.
+    pub tails: Vec<(i32, i32, i32)>,
 }
 
 struct LakeShape {
@@ -317,6 +323,8 @@ impl Network {
             river_levels: Vec::new(),
             stream_ends: Vec::new(),
             aqueduct: (0, 0, 0),
+            void: BTreeMap::new(),
+            tails: Vec::new(),
         };
         let shapes: Vec<LakeShape> = LAKES
             .iter()
@@ -377,15 +385,15 @@ impl Network {
         // Aqueduct samples and level: constant slope down from the reservoir's level.
         let aq = spline(AQUEDUCT, 1.0);
         let aq_levels: Vec<i32> = (0..aq.len())
-            .map(|i| surf[RESERVOIR] - (i / AQ_SLOPE_LEN) as i32)
+            .map(|i| surf[RESERVOIR] - 2 * (i / (2 * AQ_SLOPE_LEN)) as i32)
             .collect();
         let aq_end = *aq_levels.last().unwrap();
         surf[ORCHARD] = ring_level(ORCHARD).min(aq_end - 2);
         // River from the spring pool down to the mill lake.
         let (up_samples, up_levels) = river_levels(&RIVER_UP, Some(surf[SPRING]), ground);
-        surf[MILL] = ring_level(MILL).min(*up_levels.last().unwrap());
+        surf[MILL] = no_single_step(ring_level(MILL), *up_levels.last().unwrap());
         let (down_samples, down_levels) = river_levels(&RIVER_DOWN, Some(surf[MILL]), ground);
-        surf[SOUTH] = ring_level(SOUTH).min(*down_levels.last().unwrap());
+        surf[SOUTH] = no_single_step(ring_level(SOUTH), *down_levels.last().unwrap());
 
         for (i, l) in LAKES.iter().enumerate() {
             net.lake(i, l, &shapes[i], surf[i], ground);
@@ -404,7 +412,8 @@ impl Network {
             while garden_layout::column((dx * t) as i32, (dz * t) as i32).is_some() && t < 300.0 {
                 t += 1.0;
             }
-            let end = (dx * (t - 4.5), dz * (t - 4.5));
+            // The stream runs on past the last ground column, so its water leaves the island over the edge.
+            let end = (dx * (t + 2.0), dz * (t + 2.0));
             let li = (0..LAKES.len())
                 .min_by(|&a, &b| {
                     dist(end, LAKES[a].c)
@@ -454,6 +463,7 @@ impl Network {
                 net.dock(&shapes[i], d, surf[i], ground);
             }
         }
+        net.settle(ground);
         net.seal(ground);
         net
     }
@@ -473,6 +483,7 @@ impl Network {
                     bot: g.3,
                     e: f64::MAX,
                     water: None,
+                    fall: None,
                     land: None,
                     stamps: Vec::new(),
                 },
@@ -637,7 +648,16 @@ impl Network {
         }
         // Footbridges: a plank deck three wide across the water, rails, and gravel approaches.
         for &f in r.bridges {
-            let i = ((n as f64 * f) as usize).clamp(2, n - 3);
+            let want = ((n as f64 * f) as usize).clamp(2, n - 3);
+            // Cross where the water is level: never over a step, where the river is a fall.
+            let calm = |i: usize| {
+                let (lo, hi) = (i.saturating_sub(9), (i + 9).min(n - 1));
+                levels[lo] == levels[hi]
+            };
+            let i = (0..60)
+                .flat_map(|d| [want + d, want.saturating_sub(d)])
+                .find(|&i| i >= 2 && i + 3 < n && calm(i))
+                .unwrap_or(want);
             let (p, t) = (samples[i], tangent(samples, i));
             let nrm = (-t.1, t.0);
             let reach = hw_at(i) + 3.5;
@@ -773,7 +793,7 @@ impl Network {
         levels: &[i32],
         start_lake: &LakeShape,
         end_lake: &LakeShape,
-        end_surf: i32,
+        _end_surf: i32,
         ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
     ) {
         // Stop at the first sample whose cell is in the end lake's water.
@@ -818,8 +838,8 @@ impl Network {
             let Some(c) = self.col_mut(x, z, ground) else {
                 continue;
             };
-            if i < i0 + 3 && c.water.is_some() {
-                continue; // the mouth: still the lake's own water
+            if c.water.is_some() {
+                continue; // a lake's own water (the mouth, or the far shore): the channel does not build over it
             }
             c.land = None;
             let moss = rnd(x, z, 95) < 0.3;
@@ -830,10 +850,14 @@ impl Network {
             });
             let clear_to = top.max(surf) + 3;
             if d <= 1.5 {
+                // Its water is a water column like any other, so `settle` makes the steps and the spill into falls.
                 c.stamps
                     .push((surf - 2, surf - 1, Cell::Block("stone_brick")));
-                c.stamps.push((surf, surf, Cell::Block("water")));
-                c.stamps.push((surf + 1, clear_to, Cell::Air));
+                c.water = Some(Water {
+                    surf,
+                    bed: surf - 1,
+                });
+                c.e = -1.0;
             } else {
                 c.stamps.push((surf - 2, surf + 1, brick));
                 c.stamps.push((surf + 2, clear_to, Cell::Air));
@@ -863,56 +887,92 @@ impl Network {
                 }
             }
         }
-        // The spill: a three-wide sheet falling from the channel's end into the lake.
-        let last = n - 1;
-        let (p, t) = (s[last], tangent(s, last));
-        let nrm = (-t.1, t.0);
-        let surf = levels[last];
-        for step in 1..=6 {
-            let mut hit = false;
-            for k in -1..=1 {
-                let q = (
-                    p.0 + t.0 * step as f64 + nrm.0 * k as f64,
-                    p.1 + t.1 * step as f64 + nrm.1 * k as f64,
-                );
-                let (x, z) = (q.0.floor() as i32, q.1.floor() as i32);
-                if end_lake.probe(x, z).0 <= 0.0 {
-                    if let Some(c) = self.cols.get_mut(&(x, z)) {
-                        c.stamps.push((end_surf + 1, surf, Cell::Block("water")));
-                        hit = true;
+        // The spill into the lake is not drawn here: the channel's last column is a water column, so `settle` makes the
+        // lake columns beside it a fall.
+        let surf = levels[n - 1];
+        self.aqueduct = (levels[0], surf, n);
+    }
+
+    /// Turn the water into the state the fluid rules settle to (`terrane_core::fluid`), so nothing creeps when an edit
+    /// wakes it: where water pours over a drop into a lower neighbour, that neighbour's cells above its surface are a
+    /// fall (7 at the top, 8 below), and where water reaches the island's edge it falls off as a column to the world
+    /// floor (y 0, with solid below) and spreads there in a small pad (amount 8 minus the steps from the column).
+    fn settle(&mut self, ground: &dyn Fn(i32, i32) -> Option<GroundCol>) {
+        let surfs: BTreeMap<(i32, i32), i32> = self
+            .cols
+            .iter()
+            .filter_map(|(&k, c)| c.water.map(|w| (k, w.surf)))
+            .collect();
+        for (&(x, z), &surf) in &surfs {
+            let up = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .filter_map(|&(dx, dz)| surfs.get(&(x + dx, z + dz)).copied())
+                .max();
+            if let Some(u) = up.filter(|&u| u > surf) {
+                self.cols.get_mut(&(x, z)).unwrap().fall = Some(u);
+            }
+        }
+        // Water leaving the island: every void neighbour of a water column is the head of a fall to the floor.
+        let mut tails: BTreeMap<(i32, i32), i32> = BTreeMap::new();
+        for (&(x, z), &surf) in &surfs {
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, nz) = (x + dx, z + dz);
+                if ground(nx, nz).is_none() && !surfs.contains_key(&(nx, nz)) {
+                    let e = tails.entry((nx, nz)).or_insert(surf);
+                    *e = (*e).max(surf);
+                }
+            }
+        }
+        let mut pad: BTreeMap<(i32, i32), usize> = BTreeMap::new();
+        for (&(x, z), &top) in &tails {
+            let v = self.void.entry((x, z)).or_default();
+            v.push((0, top - 1, flow(8)));
+            v.push((top, top, flow(7)));
+            self.tails.push((x, z, top));
+            for dz in -7i32..=7 {
+                for dx in -7i32..=7 {
+                    let k = dx.abs() + dz.abs();
+                    if k <= 7 {
+                        let a = pad.entry((x + dx, z + dz)).or_insert(0);
+                        *a = (*a).max(8 - k as usize);
                     }
                 }
             }
-            if hit {
-                break;
+        }
+        for ((x, z), a) in pad {
+            if !tails.contains_key(&(x, z)) {
+                self.void.entry((x, z)).or_default().push((0, 0, flow(a)));
             }
         }
-        self.aqueduct = (levels[0], surf, n);
     }
 
     /// Wall every body of water in: any dry neighbour of a water column is raised to at least the water's surface plus
     /// one, so no water sits above open air (the overlapping sources of two rivers, or a stream cut into a slope, can
     /// leave a low bank). Stream ends opening into a rim fall are left open on purpose.
     fn seal(&mut self, ground: &dyn Fn(i32, i32) -> Option<GroundCol>) {
-        let waters: Vec<((i32, i32), i32)> = self
+        let waters: Vec<((i32, i32), i32, i32)> = self
             .cols
             .iter()
-            .filter_map(|(&k, c)| c.water.map(|w| (k, w.surf)))
+            .filter_map(|(&k, c)| c.water.map(|w| (k, c.fall.unwrap_or(w.surf), w.bed)))
             .collect();
-        let ends = self.stream_ends.clone();
-        for ((x, z), surf) in waters {
-            if ends
-                .iter()
-                .any(|&(_, _, ex, ez, _)| (x - ex).abs() <= 5 && (z - ez).abs() <= 5)
-            {
-                continue;
-            }
+        for ((x, z), surf, bed) in waters {
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let (nx, nz) = (x + dx, z + dz);
                 let Some(c) = self.col_mut(nx, nz, ground) else {
                     continue;
                 };
-                if c.water.is_some() || !c.stamps.is_empty() {
+                if c.water.is_some() {
+                    continue;
+                }
+                if !c.stamps.is_empty() {
+                    // A structure stands here (a pier, a wall, a deck): plug whatever it leaves open up to the level.
+                    // Only as low as the water itself reaches: an aqueduct's arches stand under its channel.
+                    let from = (c.land.map_or(c.old, |l| l.top) + 1).max(bed);
+                    for y in from..=surf {
+                        if !c.stamps.iter().any(|&(lo, hi, _)| y >= lo && y <= hi) {
+                            c.stamps.insert(0, (y, y, Cell::Block("stone_brick")));
+                        }
+                    }
                     continue;
                 }
                 let top = c.land.map_or(c.old, |l| l.top);
@@ -938,6 +998,36 @@ impl Network {
     /// Trails that lie across a footprint must not be left half-buried: nothing more to do yet, but the hook keeps the
     /// order of passes explicit (water, structures, then trails).
 
+    /// Whether the module holds any cell in this column, over the island or over open void.
+    pub fn touches(&self, x: i32, z: i32) -> bool {
+        self.void.contains_key(&(x, z)) || self.cols.contains_key(&(x, z))
+    }
+
+    /// Every settled fall inside the island: (x, z, surface of the pool at its foot, top of the fall).
+    pub fn falls(&self) -> Vec<(i32, i32, i32, i32)> {
+        self.cols
+            .iter()
+            .filter_map(|(&(x, z), c)| Some((x, z, c.water?.surf, c.fall?)))
+            .collect()
+    }
+
+    /// A one-line description of what the module holds at a column, for the debugging tools.
+    pub fn describe(&self, x: i32, z: i32) -> String {
+        match self.cols.get(&(x, z)) {
+            None => "none".into(),
+            Some(c) => format!(
+                "old {} bot {} e {:.1} water {:?} fall {:?} land {:?} stamps {}",
+                c.old,
+                c.bot,
+                c.e,
+                c.water,
+                c.fall,
+                c.land.map(|l| l.top),
+                c.stamps.len()
+            ),
+        }
+    }
+
     /// The footprint kind at a column, if the water module touches it.
     pub fn kind(&self, x: i32, z: i32) -> Option<Kind> {
         let c = self.cols.get(&(x, z))?;
@@ -954,6 +1044,13 @@ impl Network {
     }
 
     pub fn overlay(&self, x: i32, y: i32, z: i32) -> Option<Cell> {
+        if let Some(v) = self.void.get(&(x, z)) {
+            for &(lo, hi, cell) in v.iter().rev() {
+                if y >= lo && y <= hi {
+                    return Some(cell);
+                }
+            }
+        }
         let c = self.cols.get(&(x, z))?;
         for &(lo, hi, cell) in c.stamps.iter().rev() {
             if y >= lo && y <= hi {
@@ -972,8 +1069,18 @@ impl Network {
                 }))
             } else if y > w.bed && y <= w.surf {
                 Some(Cell::Block("water"))
-            } else if y > w.surf && y <= c.old.max(w.surf) + 3 {
+            } else if let Some(top) = c.fall.filter(|&t| y > w.surf && y <= t) {
+                // A settled fall: the top cell is fed sideways (7), every cell under it is falling water (8).
+                Some(flow(if y == top { 7 } else { 8 }))
+            } else if y > w.surf && y <= c.old.max(c.fall.unwrap_or(0)).max(w.surf) + 3 {
                 Some(Cell::Air)
+            } else if y < w.bed && y > c.old {
+                // Water held above the old ground (a lake on a levee): solid under the bed.
+                Some(if y >= w.bed - 2 {
+                    Cell::Hook(&GARDEN_SOIL)
+                } else {
+                    Cell::Block("stone")
+                })
             } else if y < w.bed && y >= w.bed - 6 && y < c.bot {
                 Some(Cell::Block("stone"))
             } else {
@@ -1011,16 +1118,46 @@ impl Network {
 }
 
 /// Resampled course of a river and its water level at each sample (never rising, dropping in whole blocks).
+const FLOW: [&str; 8] = [
+    "flowing_water_1",
+    "flowing_water_2",
+    "flowing_water_3",
+    "flowing_water_4",
+    "flowing_water_5",
+    "flowing_water_6",
+    "flowing_water_7",
+    "flowing_water_8",
+];
+/// Flowing water of amount 1 to 8 as a cell.
+fn flow(amount: usize) -> Cell {
+    Cell::Block(FLOW[amount - 1])
+}
+
+/// A lake level that is never exactly one block under its inflow: that would be a step the fluid cannot settle.
+fn no_single_step(want: i32, inflow: i32) -> i32 {
+    let s = want.min(inflow);
+    if inflow - s == 1 {
+        inflow
+    } else {
+        s
+    }
+}
+
 fn river_levels(
     r: &RiverSpec,
     start: Option<i32>,
     ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
 ) -> (Vec<(f64, f64)>, Vec<i32>) {
     let s = spline(r.pts, 1.0);
+    // Samples past the island's edge take the last ground seen, so the level there is not dragged to the plain.
+    let mut seen = garden_layout::GROUND_Y;
     let g: Vec<i32> = s
         .iter()
         .map(|p| {
-            ground(p.0.floor() as i32, p.1.floor() as i32).map_or(garden_layout::GROUND_Y, |c| c.0)
+            if let Some(c) = ground(p.0.floor() as i32, p.1.floor() as i32) {
+                seen = c.0;
+            }
+            seen
         })
         .collect();
     let n = s.len();
@@ -1034,7 +1171,8 @@ fn river_levels(
         // Flat ground still gets a gentle fall (1 block per 45), so the river cuts a shallow bed rather than pooling.
         let raw = (avg - 1).min(first - (i / 45) as i32);
         let drop = prev - raw;
-        if i > 0 && drop > 0 && (drop >= 3 || i - last_drop >= 4) {
+        // Steps are at least 2 blocks: a 1-block step cannot be a settled fall (it would creep over the pool).
+        if i > 0 && drop >= 2 && (drop >= 3 || i - last_drop >= 4) {
             prev = raw;
             last_drop = i;
         }
@@ -1067,6 +1205,92 @@ pub fn cell(x: i32, y: i32, z: i32) -> Cell {
 /// What the water module does to this column, if anything. Other generators should leave these columns alone.
 pub fn footprint(x: i32, z: i32) -> Option<Kind> {
     network().kind(x, z)
+}
+
+/// The fluid rules (`terrane_core::fluid`) run over the Garden's water to see whether it is already settled: every
+/// cell that would change when an edit wakes it. Empty means no water creeps, floats or spills. Returns
+/// (cell, id now, id after), for the water the module generates (its columns, falls and tails).
+pub fn unsettled() -> Vec<([i32; 3], u16, u16)> {
+    settle_check(false)
+}
+
+/// The same check over every water cell in the whole Garden, the layout's own ponds and ditches included.
+pub fn unsettled_island() -> Vec<([i32; 3], u16, u16)> {
+    settle_check(true)
+}
+
+fn settle_check(whole_island: bool) -> Vec<([i32; 3], u16, u16)> {
+    use std::collections::BTreeMap as Map;
+    use terrane_core::block::{Block, AIR, FLOW_BASE};
+    struct World {
+        now: Map<[i32; 3], u16>,
+        was: Map<[i32; 3], u16>,
+    }
+    fn id_of(c: Cell) -> u16 {
+        let has = |b: &str| crate::blocks::REGISTRY.id_of(b).is_some();
+        match c {
+            Cell::Air => AIR,
+            other => match other.name(&has) {
+                None => AIR,
+                Some("water") => Block::Water as u16,
+                Some(n) if n.starts_with("flowing_water_") => {
+                    FLOW_BASE + (n.as_bytes()[n.len() - 1] - b'1') as u16
+                }
+                Some(_) => 1,
+            },
+        }
+    }
+    impl terrane_core::fluid::Cells for World {
+        fn block(&mut self, p: [i32; 3]) -> u16 {
+            if let Some(&b) = self.now.get(&p) {
+                return b;
+            }
+            let b = if p[1] < 0 {
+                1
+            } else {
+                id_of(cell(p[0], p[1], p[2]))
+            };
+            self.was.insert(p, b);
+            b
+        }
+        fn put(&mut self, p: [i32; 3], b: u16) {
+            let _ = self.block(p);
+            self.now.insert(p, b);
+        }
+    }
+    let n = network();
+    let mut w = World {
+        now: Map::new(),
+        was: Map::new(),
+    };
+    let mut fluid = terrane_core::fluid::Fluid::new();
+    let mut keys: Vec<(i32, i32)> = n.cols.keys().chain(n.void.keys()).copied().collect();
+    if whole_island {
+        let h = garden_layout::BORDER_HALF;
+        keys = (-h..=h)
+            .flat_map(|z| (-h..=h).map(move |x| (x, z)))
+            .collect();
+    }
+    for (x, z) in keys {
+        for y in 0..=garden_layout::TOP_Y {
+            let c = if whole_island {
+                cell(x, y, z)
+            } else {
+                n.overlay(x, y, z).unwrap_or(Cell::Air)
+            };
+            if terrane_core::block::is_water(id_of(c)) {
+                fluid.touch([x, y, z]);
+            }
+        }
+    }
+    fluid.settle(&mut w);
+    w.now
+        .iter()
+        .filter_map(|(&p, &b)| {
+            let was = *w.was.get(&p).unwrap_or(&AIR);
+            (was != b).then_some((p, was, b))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1122,42 +1346,107 @@ mod tests {
         assert!(end > orchard, "the spill must fall into the lake");
     }
 
-    /// Water must be held: at a water cell's own height, a horizontal neighbour is water, solid, or a deliberate fall
-    /// (a neighbour column of the water network that sits lower). It may not open onto plain air.
+    /// The real fluid rules (`terrane_core::fluid`) are run over everything the module generates: any cell that
+    /// would change when an edit wakes the water is a leak, a floating cube, a cut-off fall or a source with no pool.
     #[test]
-    fn water_is_contained() {
+    fn generated_water_is_settled() {
+        let u = unsettled();
+        assert!(
+            u.is_empty(),
+            "{} cells would move; first {:?}",
+            u.len(),
+            &u[..u.len().min(6)]
+        );
+    }
+
+    /// Slower: the same over every water cell on the island, the layout's ponds and ditches included.
+    #[test]
+    #[ignore = "about a minute; run with --ignored"]
+    fn all_garden_water_is_settled() {
+        let u = unsettled_island();
+        assert!(
+            u.is_empty(),
+            "{} cells would move; first {:?}",
+            u.len(),
+            &u[..u.len().min(6)]
+        );
+    }
+
+    /// Water cells (source or flowing) that hang: nothing solid or watery under them, other than the world floor.
+    #[test]
+    fn no_water_floats() {
         let n = network();
-        let (mut cells, mut leaks) = (0, 0);
-        let mut first = None;
-        for (&(x, z), c) in n.cols.iter() {
-            let Some(w) = c.water else { continue };
-            let y = w.surf;
-            cells += 1;
-            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let (nx, nz) = (x + dx, z + dz);
-                if matches!(cell(nx, y, nz), Cell::Air) {
-                    // a lower neighbour that is water is a step or fall; anything else is a leak
-                    let lower_water = n.cols.get(&(nx, nz)).map_or(false, |o| o.water.is_some());
-                    let void = garden_layout::column(nx, nz).is_none() && !lower_water;
-                    // A feeder stream opening into its rim fall is deliberate.
-                    let at_fall = n
-                        .stream_ends
-                        .iter()
-                        .any(|&(_, _, ex, ez, _)| (x - ex).abs() <= 6 && (z - ez).abs() <= 6);
-                    if !lower_water && !at_fall {
-                        leaks += 1;
-                        if first.is_none() {
-                            first = Some((x, y, z, nx, nz, void));
-                        }
-                    }
+        let is_w = |c: Cell| matches!(c, Cell::Block(b) if b == "water" || b.starts_with("flowing_water_"));
+        let keys: Vec<(i32, i32)> = n.cols.keys().chain(n.void.keys()).copied().collect();
+        let mut bad = Vec::new();
+        for (x, z) in keys {
+            for y in 1..=garden_layout::TOP_Y {
+                if is_w(cell(x, y, z)) && matches!(cell(x, y - 1, z), Cell::Air) {
+                    bad.push((x, y, z));
                 }
             }
         }
-        assert!(cells > 3000, "too little water: {cells}");
         assert!(
-            leaks <= cells / 400,
-            "{leaks} leaks of {cells} water cells, first {first:?}"
+            bad.is_empty(),
+            "{} floating water cells, first {:?}",
+            bad.len(),
+            &bad[..bad.len().min(6)]
         );
+    }
+
+    /// Every fall off the island goes all the way to the world floor, one column per water cell on the edge.
+    #[test]
+    fn falls_off_the_edge_reach_the_floor() {
+        let n = network();
+        assert!(n.tails.len() >= 5, "only {} tails", n.tails.len());
+        for &(x, z, top) in &n.tails {
+            assert!(
+                garden_layout::column(x, z).is_none(),
+                "tail {x},{z} is over ground"
+            );
+            for y in 0..top {
+                assert_eq!(cell(x, y, z), flow(8), "tail {x},{z} breaks at {y}");
+            }
+            assert_eq!(cell(x, top, z), flow(7));
+            assert_eq!(cell(x, top + 1, z), Cell::Air);
+        }
+    }
+
+    /// A river that drops more than a block pours into the lower water as a settled fall (7 on top, 8 under).
+    #[test]
+    fn steps_in_a_river_are_falls() {
+        let n = network();
+        let falls: Vec<_> = n.cols.iter().filter(|(_, c)| c.fall.is_some()).collect();
+        assert!(falls.len() > 20, "too few falls: {}", falls.len());
+        for (&(x, z), c) in falls {
+            let (w, top) = (c.water.unwrap(), c.fall.unwrap());
+            assert!(top > w.surf);
+            assert_eq!(cell(x, top, z), flow(7), "fall top at {x},{z}");
+            for y in w.surf + 1..top {
+                assert_eq!(cell(x, y, z), flow(8), "fall column at {x},{y},{z}");
+            }
+            assert!(
+                is_water(cell(x, w.surf, z)),
+                "no pool at the foot of the fall at {x},{z}"
+            );
+        }
+    }
+
+    /// Nothing is clipped into rock: no fall or channel cell sits where the layout keeps a solid block.
+    #[test]
+    fn falls_are_not_inside_rock() {
+        let n = network();
+        for (&(x, z), c) in n.cols.iter() {
+            let Some(top) = c.fall else { continue };
+            let w = c.water.unwrap();
+            for y in w.surf + 1..=top {
+                let here = cell(x, y, z);
+                assert!(
+                    matches!(here, Cell::Block(b) if b.starts_with("flowing_water_")),
+                    "{x},{y},{z} is {here:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1200,13 +1489,16 @@ mod tests {
             n.stream_ends.len(),
             garden_layout::underside::FALL_DIRS.len()
         );
-        for &(fx, fz, x, z, y) in &n.stream_ends {
+        for &(fx, fz, x, z, _) in &n.stream_ends {
+            // the stream ends past the island's edge; water must leave the island within a few blocks of that point
+            let near = n
+                .tails
+                .iter()
+                .any(|&(tx, tz, _)| (tx - x).abs() <= 8 && (tz - z).abs() <= 8);
             assert!(
-                is_water(cell(x, y, z)),
-                "stream for fall {fx},{fz} does not hold water at its end {x},{z}"
+                near,
+                "the stream for fall {fx},{fz} never leaves the island near {x},{z}"
             );
-            let near = (-6..=6).any(|d| garden_layout::column(x + d, z).is_some());
-            assert!(near);
         }
     }
 

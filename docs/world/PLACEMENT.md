@@ -35,8 +35,11 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 28. Great oaks and big crowns stand well clear of hero buildings so the barn reads from the ground (about 40 blocks from the great barn). (manual: snap.sh from the south-east)
 29. Field irrigation rows that end near water get a feeder ditch to it, so channels start wet; rows that end at a terrace step line up with a lower run for a channel fall. (test: `feeder_ditches_bring_water_to_field_channels`, `channels_fall_between_terraces`)
 
+30. Generated water is settled: run the fluid rules over it and nothing moves. No cube hangs over air, no source opens onto air, every fall is 7 on top and 8 below and lands in water, and water that reaches the island edge falls off as a column to the world floor (y 0) with a small pad. (test: `garden_water::generated_water_is_settled`, `no_water_floats`, `falls_off_the_edge_reach_the_floor`, `steps_in_a_river_are_falls`; `all_garden_water_is_settled` is the slow whole-island version; Nate, 18 Dec.) Steps in a river are at least 2 blocks: a 1-block step cannot settle. Check by hand with `cargo run --release -p orvale_core --bin gardenwaterscan` and `gardenslice x z y0 y1`.
+
 ## Lessons (Garden, 18 Dec)
 - A new overlay (water, mountains) changes the ground other generators were tuned to: re-run the audit tests after merging, and move sites rather than loosening a test.
+- Water the fluid sim has not seen is only safe if it already is what the sim would make: generate flow cells (7 and 8) for falls, never a source block hanging in air. The world builder (`thinway::dimension_blocks`) must ask the overlay for void columns and for cells under `bottom`, or falls off the edge and fill under dug ground silently vanish.
 - Keep one overlay owner per cell: an overlay that calls `column()` is safe, a `column()` that calls the overlay deadlocks the `OnceLock`.
 - A hard cutoff in a height function (a radius test that clips where the bump is not zero) makes a cliff; test with the neighbour-step scan.
 - Windmill sails and eaves may overhang a slope; audit the base block, not every block.
