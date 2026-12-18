@@ -32,6 +32,7 @@ mod buildings;
 mod details;
 mod fields;
 mod mountains;
+pub mod old_oak;
 mod trees;
 pub mod underside;
 
