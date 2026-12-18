@@ -672,7 +672,7 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         ladder: &[&[], &[], &[], &[], &[]],
     },
     SkillItem {
-        skill: "combat",
+        skill: "farming",
         key: "orvale:raw_mutton",
         name: "Raw Mutton",
         source: "Cut from a sheep.",
