@@ -79,7 +79,10 @@ impl BiomeCard {
         let name_w = plate::measure(&painter, name, font.clone());
         let width = name_w + 2.0 * (PAD + LINE_GAP + LINE_LEN);
         let r = Rect::from_min_size(
-            Pos2::new(screen.center().x - width * 0.5, screen.top() + TOP + orvale_core::thinway::bar_extra()),
+            Pos2::new(
+                screen.center().x - width * 0.5,
+                screen.top() + TOP + orvale_core::thinway::bar_extra(),
+            ),
             Vec2::new(width, H),
         );
         let a = t.alpha;

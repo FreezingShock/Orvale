@@ -69,7 +69,7 @@ pub struct CropRules {
 
 /// The rules of each crop, in `Crop::ALL` order. Wheat and barley are the baseline; roots pay a little more XP and grow
 /// faster on rich soil.
-pub const CROP_RULES: [CropRules; 6] = [
+pub const CROP_RULES: [CropRules; 7] = [
     CropRules {
         crop: Crop::Wheat,
         growth: 1.0,
@@ -114,6 +114,15 @@ pub const CROP_RULES: [CropRules; 6] = [
     CropRules {
         crop: Crop::Corn,
         growth: 0.8,
+        rich_growth: 1.4,
+        soil: Soil::Any,
+        fortune: true,
+        replant: true,
+    },
+    // Onions are quick and steady: a touch faster than the grains, and they like rich soil.
+    CropRules {
+        crop: Crop::Onion,
+        growth: 1.1,
         rich_growth: 1.4,
         soil: Soil::Any,
         fortune: true,
@@ -214,6 +223,28 @@ mod tests {
             *collection::tiers_for("orvale:corn").first().unwrap(),
         );
         assert_eq!(first.len(), 1, "the first tier is claimed");
+    }
+
+    /// Onions are wired like corn: seeds sow them, replant at stage 0, collection, Uncommon, Farming Sack.
+    #[test]
+    fn onion_is_wired_like_the_other_crops() {
+        use crate::gameplay::{collection, rarity, sack};
+        assert_eq!(Crop::of_seeds("orvale:onion_seeds"), Some(Crop::Onion));
+        let sprout = crate::farming::crop_block(Crop::Onion, 0).expect("onion sprout");
+        let ripe = crate::farming::crop_block(Crop::Onion, RIPE).expect("onion crop");
+        assert_eq!(crate::farming::crop_at_stage(ripe, 0), Some(sprout));
+        assert_eq!(Crop::Onion.item(), "orvale:onion");
+        assert_eq!(sack::kind_of("orvale:onion"), Some(sack::SackKind::Farming));
+        assert!(collection::SKILL_ITEMS
+            .iter()
+            .any(|i| i.key == "orvale:onion"));
+        assert_eq!(
+            rarity::MATERIAL_RARITY
+                .iter()
+                .find(|(k, _)| *k == "orvale:onion")
+                .map(|e| e.1),
+            Some(rarity::Rarity::Uncommon)
+        );
     }
 
     #[test]

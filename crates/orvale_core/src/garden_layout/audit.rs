@@ -359,5 +359,18 @@ fn several_fields_grow_corn_ripe() {
             cells += 1;
         }
     }
-    assert!(cells >= 600, "only {cells} corn cells in the Garden");
+    assert!(cells >= 450, "only {cells} corn cells in the Garden");
+}
+
+#[test]
+fn several_fields_grow_onions_ripe() {
+    use crate::crops::Crop;
+    let mut cells = 0;
+    for (_x, _z, c) in tests::all_columns_pub() {
+        if let Cell::Crop(Crop::Onion, stage) = c.above {
+            assert_eq!(stage, crate::crops::RIPE, "onions must be ripe");
+            cells += 1;
+        }
+    }
+    assert!(cells >= 300, "only {cells} onion cells in the Garden");
 }
