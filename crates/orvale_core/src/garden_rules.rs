@@ -178,6 +178,29 @@ pub fn ticks_per_stage(crop: Crop, rich_soil: bool) -> u64 {
 mod tests {
     use super::*;
 
+    /// Nate, 18 Dec: corn is a full citizen like the other crops: seeds sow it, it is replanted at stage 0, it counts in
+    /// the collections and it goes in the Farming Sack.
+    #[test]
+    fn corn_is_wired_like_the_other_crops() {
+        use crate::gameplay::{collection, sack};
+        assert_eq!(Crop::of_seeds("orvale:corn_seeds"), Some(Crop::Corn));
+        assert!(crate::farming::is_seed("orvale:corn_seeds"));
+        let sprout = crate::farming::crop_block(Crop::Corn, 0).expect("corn sprout");
+        assert_eq!(REGISTRY.id_of("corn_sprout"), Some(sprout));
+        let ripe = crate::farming::crop_block(Crop::Corn, RIPE).expect("corn crop");
+        assert_eq!(crate::farming::crop_at_stage(ripe, 0), Some(sprout), "replants at stage 0");
+        assert_eq!(respawn_table(&REGISTRY).get(ripe), Respawn::Never, "a crop is replanted, not restored");
+        assert_eq!(Crop::Corn.item(), "orvale:corn");
+        assert_eq!(sack::kind_of("orvale:corn"), Some(sack::SackKind::Farming));
+        assert!(collection::SKILL_ITEMS.iter().any(|i| i.key == "orvale:corn" && i.skill == "farming"));
+        assert_eq!(collection::tiers_for("orvale:corn"), collection::tiers_for("orvale:wheat"));
+        assert_eq!(collection::hearth_xp_for("orvale:corn"), 4);
+        let mut c = collection::Collections::default();
+        let first = c.record("orvale:corn", *collection::tiers_for("orvale:corn").first().unwrap());
+        assert_eq!(first.len(), 1, "the first tier is claimed");
+    }
+
+
     #[test]
     fn a_replant_takes_one_drop() {
         assert_eq!(after_replant(1, true), 0);
