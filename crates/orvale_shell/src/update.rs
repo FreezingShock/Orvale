@@ -65,6 +65,46 @@ pub fn build_failed_for(built: Option<&str>, failed: Option<&str>, head: &str) -
     !head.is_empty() && failed.map(str::trim) == Some(head) && built.map(str::trim) != Some(head)
 }
 
+/// Whether a git error text looks like a network problem (worth a retry) rather than a repository problem.
+pub fn is_network_error(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    [
+        "timed out",
+        "could not resolve",
+        "unable to access",
+        "connection",
+        "network is unreachable",
+        "early eof",
+        "the remote end hung up",
+        "rpc failed",
+        "transfer closed",
+        "ssl",
+        "tls",
+        "proxy",
+        "http/2 stream",
+        "gnutls",
+        "operation too slow",
+        "temporary failure",
+    ]
+    .iter()
+    .any(|k| t.contains(k))
+}
+
+/// One short line a player can read for a git failure: network trouble is named as such, anything else keeps git's
+/// own first line.
+pub fn friendly_error(text: &str) -> String {
+    if is_network_error(text) {
+        "the connection dropped. Check your Wi-Fi or VPN and press Update again; nothing was lost."
+            .into()
+    } else {
+        text.lines()
+            .next()
+            .unwrap_or("unknown error")
+            .trim()
+            .to_string()
+    }
+}
+
 /// Whether a line of cargo output says a crate was compiled.
 pub fn is_compiling_line(line: &str) -> bool {
     line.trim_start().starts_with("Compiling ")
@@ -79,6 +119,29 @@ pub fn build_fraction(compiled: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_errors_are_told_from_repo_errors() {
+        for e in [
+            "fatal: unable to access 'https://github.com/x/': Could not resolve host: github.com",
+            "error: RPC failed; curl 56 OpenSSL SSL_read: Connection was reset",
+            "fatal: the remote end hung up unexpectedly\nfatal: early EOF",
+            "timed out: the network stopped answering",
+            "error: HTTP/2 stream 1 was not closed cleanly",
+            "fatal: unable to access: Operation too slow. Less than 1000 bytes/sec transferred",
+        ] {
+            assert!(is_network_error(e), "{e}");
+        }
+        for e in [
+            "fatal: Not possible to fast-forward, aborting.",
+            "fatal: Unable to create '.git/index.lock': File exists.",
+            "error: Your local changes would be overwritten",
+        ] {
+            assert!(!is_network_error(e), "{e}");
+        }
+        assert!(friendly_error("early EOF").contains("connection dropped"));
+        assert_eq!(friendly_error("fatal: nope\nmore"), "fatal: nope");
+    }
 
     #[test]
     fn counts_become_status() {
