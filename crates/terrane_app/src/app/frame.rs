@@ -269,6 +269,7 @@ impl App {
         // Farming XP from crop breaks last frame (queued by the break handler, which holds the GPU borrow).
         self.hud.no_seed_drops = !orvale_core::garden_rules::drops_seeds(self.travel_dimension());
         let farming = std::mem::take(&mut self.hud.pending_farming_xp);
+        let farming = farming + self.profile.collections.take_pending_xp();
         self.farming_xp(farming);
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
