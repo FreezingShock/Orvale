@@ -176,6 +176,26 @@ pub fn respawn_table(id: u32) -> terrane_core::dimension::RespawnTable {
         _ => t,
     }
 }
+/// How far the top bar's dimension tab pushes the cards under the pill down, in points (0 at home). The sky step sets it
+/// each frame; the biome, block and tier cards add it to their top.
+pub fn bar_extra() -> f32 {
+    f32::from_bits(BAR_EXTRA.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// See `bar_extra`.
+pub fn set_bar_extra(v: f32) {
+    BAR_EXTRA.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+static BAR_EXTRA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The Hold whose dimension has this id (the one the player is standing in), for the top bar's tab.
+pub fn hold_of_dimension(id: u32) -> Option<&'static Hold> {
+    HOLDS
+        .iter()
+        .find(|h| dimension(h).is_some_and(|d| d.id == id))
+}
+
 /// The Hold a Thinway leads to as a dimension of its own, or `None` while that Hold is not built (walking through
 /// shows the toast). Ondra's Garden is the first: a fixed seed, the same on every world, a square of `garden_layout::BORDER_HALF`, saved in
 /// `dim_garden` inside the world's folder. Its blocks come from `garden_layout` (`dimension_blocks`).
