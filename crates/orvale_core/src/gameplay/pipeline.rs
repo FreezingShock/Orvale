@@ -156,11 +156,7 @@ mod mining_tests {
         p.collections.record("orvale:diamond", 200);
         let m = mining_mods(&p);
         // Tiers I to III: fortune goes up; ore luck follows it at 5%, as it is no attribute of its own.
-        assert!(
-            m.fortune > fortune,
-            "fortune +{}",
-            m.fortune - fortune
-        );
+        assert!(m.fortune > fortune, "fortune +{}", m.fortune - fortune);
         assert!(
             (m.ore_luck - luck - 0.05 * (m.fortune - fortune)).abs() < 1e-6,
             "luck +{}",

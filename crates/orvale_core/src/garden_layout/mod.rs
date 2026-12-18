@@ -471,8 +471,8 @@ pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
     let k = raw_cell_in(c, x, y, z);
     if let Cell::Hook(h) = k {
         let along_z = h.want == IRRIGATION_CHANNEL_Z.want;
-        if (along_z || h.want == IRRIGATION_CHANNEL.want) && channel_run_is_wet([x, y, z], along_z)
-        {
+        // Every Garden channel is generated full: they are their own infinite water source (Nate, 18 Dec).
+        if along_z || h.want == IRRIGATION_CHANNEL.want {
             return Cell::Hook(if along_z {
                 &IRRIGATION_CHANNEL_Z_WET
             } else {
@@ -481,58 +481,6 @@ pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
         }
     }
     k
-}
-
-/// Whether the straight run of dry field channels through `at` is touched by water (the rule of `irrigation::want`:
-/// water on any of the six sides of any cell of the run), so a channel next to a lake, stream or the aqueduct starts
-/// full. The verdict is a pure function of the layout; it is remembered for the whole run so the walk happens once.
-fn channel_run_is_wet(at: [i32; 3], along_z: bool) -> bool {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    static MEMO: OnceLock<Mutex<HashMap<[i32; 3], bool>>> = OnceLock::new();
-    let memo = MEMO.get_or_init(Default::default);
-    if let Some(&w) = memo.lock().unwrap().get(&at) {
-        return w;
-    }
-    let want = if along_z {
-        IRRIGATION_CHANNEL_Z.want
-    } else {
-        IRRIGATION_CHANNEL.want
-    };
-    let raw = |x: i32, z: i32, y: i32| column(x, z).map(|c| raw_cell_in(&c, x, y, z));
-    let step = if along_z { [0, 1] } else { [1, 0] };
-    let at_k = |k: i32| [at[0] + step[0] * k, at[2] + step[1] * k];
-    let is_run = |k: i32| {
-        let [x, z] = at_k(k);
-        matches!(raw(x, z, at[1]), Some(Cell::Hook(h)) if h.want == want)
-    };
-    let limit = crate::irrigation::RUN_LIMIT;
-    let (mut lo, mut hi) = (0, 0);
-    while lo > -limit && is_run(lo - 1) {
-        lo -= 1;
-    }
-    while hi < limit && is_run(hi + 1) {
-        hi += 1;
-    }
-    let mut wet = false;
-    'run: for k in lo..=hi {
-        let [x, z] = at_k(k);
-        for d in crate::irrigation::TOUCHES {
-            if matches!(
-                raw(x + d[0], z + d[2], at[1] + d[1]),
-                Some(Cell::Block("water"))
-            ) {
-                wet = true;
-                break 'run;
-            }
-        }
-    }
-    let mut memo = memo.lock().unwrap();
-    for k in lo..=hi {
-        let [x, z] = at_k(k);
-        memo.insert([x, at[1], z], wet);
-    }
-    wet
 }
 
 fn raw_cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
@@ -708,6 +656,8 @@ mod tests {
                     ripe += 1;
                 }
                 (Cell::Block("wet_tilled_dirt"), Cell::Hook(h)) if *h == SCARECROW => {}
+                // Soil out of reach of the field's own channels stays bare.
+                (Cell::Block("wet_tilled_dirt"), Cell::Air) => {}
                 (Cell::Hook(h), Cell::Air)
                     if [
                         IRRIGATION_CHANNEL.want,

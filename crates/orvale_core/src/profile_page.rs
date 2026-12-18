@@ -38,9 +38,7 @@ const FORAGING: &[Attribute] = &[
     line("Sweep", 0.05, false),
     line("Foraging Fortune", 4.0, true),
 ];
-const FARMING: &[Attribute] = &[
-    line("Farming Fortune", 4.0, true),
-];
+const FARMING: &[Attribute] = &[line("Farming Fortune", 4.0, true)];
 const FISHING: &[Attribute] = &[
     line("Fishing Speed", 0.1, true),
     line("Treasure Chance", 0.05, true),
