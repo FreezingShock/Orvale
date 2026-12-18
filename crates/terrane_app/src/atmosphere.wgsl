@@ -387,6 +387,15 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let mist = morning_light() * 0.14 * low * smoothstep(50.0, 160.0, dist);
     var amount = 1.0 - (1.0 - fog) * (1.0 - mist);
     var fogc = sky_color(normalize(dir));
+    // Looking steeply down, the horizontal part of `dir` shrinks to nothing, so the flattening above makes its heading
+    // swing through every compass point (and straight up at the exact nadir) inside a few pixels. In a cloud-sea realm,
+    // where the fog is thick even on the ground underfoot, that drew a dark blue dot with a rainbow tail wherever the
+    // eye looked straight down. Past 80 degrees down the colour eases to the one for a fixed heading; it is a blend of
+    // colours, so it has no point where it can break. Anything shallower is untouched.
+    let steep = smoothstep(0.03, 0.18, length(dir.xz));
+    if (steep < 1.0) {
+        fogc = mix(sky_color(normalize(vec3<f32>(0.35, dir.y, 0.0))), fogc, steep);
+    }
     if (look_on(LOOK_HAZE)) {
         // Aerial depth (LOOK_HAZE): a little more haze over distance, warm and light-filled toward the sun, cooler and
         // bluer away from it. Still the sky's own colour family, so far hills keep reading as silhouettes.
