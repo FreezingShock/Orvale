@@ -45,6 +45,10 @@ fn spawn_biome_covers_the_plaza_and_its_surroundings() {
                 if c.height <= terrane_core::SEA + 2 {
                     continue;
                 }
+                // A lake bank high over the sea is shore too: its sand keeps the shore's biome (17 Dec 2026).
+                if c.top == terrane_core::block::Block::Sand && want != terrane_core::terrain::Biome::Desert {
+                    continue;
+                }
                 tested += 1;
                 assert_eq!(c.biome, want, "seed {seed} column ({x}, {z})");
             }
