@@ -1196,12 +1196,19 @@ impl Pool {
         };
         for e in self.chunks.values().filter(|e| e.pos.lod > 0) {
             let size = (CS as i32 * e.pos.cell()) as f32;
-            let mid = [
-                (e.pos.x as f32 + 0.5) * size,
-                (e.pos.y as f32 + 0.5) * size,
-                (e.pos.z as f32 + 0.5) * size,
+            // Distance from the eye to the chunk's box, not its middle: a level 4 or 5 chunk is hundreds of blocks
+            // wide, and its middle is far from a player standing on it.
+            let lo = [
+                e.pos.x as f32 * size,
+                e.pos.y as f32 * size,
+                e.pos.z as f32 * size,
             ];
-            if (mid[0] - eye[0]).hypot(mid[2] - eye[2]) > reach || (mid[1] - eye[1]).abs() > reach {
+            let mut d2 = 0.0f32;
+            for a in 0..3 {
+                let g = (lo[a] - eye[a]).max(eye[a] - (lo[a] + size)).max(0.0);
+                d2 += g * g;
+            }
+            if d2.sqrt() > reach {
                 continue;
             }
             let (m, _) = self.cover_mask_ruled(e.pos);
