@@ -1923,8 +1923,13 @@ impl App {
         }
         self.mining.wood_speed = self.profile.buttons.wood_speed();
         let mining = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
-        self.mining.mine_bonus = mining.mining_speed;
-        self.mining.ore_bonus = mining.breaking_power;
+        // Mining Speed and Breaking Power from gear, talismans, enchants and food (the totals) add to the skill level's
+        // and collections' share (`mining_mods`); both are fractions here, the stats are percent points.
+        let gear = orvale_core::stats::totals(&self.profile);
+        self.mining.mine_bonus =
+            mining.mining_speed + gear.get(orvale_core::stats::Stat::MiningSpeed) / 100.0;
+        self.mining.ore_bonus =
+            mining.breaking_power + gear.get(orvale_core::stats::Stat::BreakingPower) / 100.0;
         let swing_k = orvale_core::stats::swing_scale(
             orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::AttackSpeed),
         );
