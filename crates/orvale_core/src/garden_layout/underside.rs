@@ -13,7 +13,7 @@
 //!   * waterfall exits: `FALL_DIRS` are rays from the centre; where one meets the rim a water channel runs down the
 //!     rock face and off the bottom of the island (the water thread owns how it flows; here it is a static column).
 //! The lowest hanging point stays above `FLOOR_Y`, which is above the void-rescue line.
-use crate::garden_layout::{Cell, GROUND_Y, TOP_Y};
+use super::{Cell, GROUND_Y, TOP_Y};
 
 /// No hanging rock or root goes below this.
 pub const FLOOR_Y: i32 = 26;
@@ -212,4 +212,9 @@ mod tests {
             assert!(cell(30, y, 30, 70, 100.0, b).is_some(), "hole at {y}");
         }
     }
+}
+
+/// The lowest solid y of a column (the island's belly), for `column`.
+pub(super) fn bottom_for(x: i32, z: i32, top: i32, inside: f64) -> i32 {
+    bottom(x, z, top, inside)
 }

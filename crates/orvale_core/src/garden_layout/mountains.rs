@@ -23,7 +23,7 @@ const MASSIFS: [(f64, f64, f64, f64, f64); 13] = [
 ];
 
 /// The foot of the mountains: the rim ground, higher in the north.
-fn base(z: i32) -> f64 {
+pub(super) fn base(z: i32) -> f64 {
     GROUND_Y as f64 + 3.0 + 11.0 * north(z)
 }
 
@@ -40,14 +40,14 @@ fn ridged(x: f64, z: f64, salt: u64) -> f64 {
 }
 
 /// Height above the base at a cell (0 outside every massif).
-fn lift(x: i32, z: i32) -> f64 {
+pub(super) fn lift(x: i32, z: i32) -> f64 {
     let (xf, zf) = (x as f64, z as f64);
     let wx = xf + 22.0 * (vnoise(xf / 45.0, zf / 45.0, 21) - 0.5);
     let wz = zf + 22.0 * (vnoise(xf / 45.0, zf / 45.0, 22) - 0.5);
     let mut sum = 0.0;
     for (i, &(cx, cz, r, peak, ang)) in MASSIFS.iter().enumerate() {
         let (dx, dz) = (wx - cx, wz - cz);
-        if dx * dx + dz * dz > r * r * 1.6 {
+        if dx * dx + dz * dz > r * r * 1.9 {
             continue;
         }
         // Stretch along the ridge angle so each massif is a ridge with spurs, not a cone.
@@ -78,7 +78,7 @@ pub(super) fn top(x: i32, z: i32) -> Option<i32> {
     if h < 2.0 {
         return None;
     }
-    Some(((base(z) + h) as i32).min(TOP_Y - 3))
+    Some(((GROUND_Y as f64 + low_h(x, z) + h) as i32).min(TOP_Y - 3))
 }
 
 /// The surface block: grass on low gentle foothills, scree and banded rock on slopes, snow above a ragged snow line.
@@ -120,4 +120,27 @@ pub(super) fn surface(x: i32, z: i32, top: i32) -> Cell {
         (_, 8..=19) => "cobble",
         _ => "stone",
     })
+}
+
+/// The foothill ground and plants at a cell, if it is in the foothills: grass thinning to scree with boulders and
+/// shrubs before the cliffs begin. `hh` is a per-cell roll of 0 to 99.
+pub(super) fn foothill_cells(x: i32, z: i32, hh: u64) -> Option<(Cell, Cell)> {
+    let m = lift(x, z);
+    if !(0.2..2.0).contains(&m) {
+        return None;
+    }
+    let k = sstep(0.2, 2.0, m);
+    let stony = (hh as f64) < 12.0 + 55.0 * k;
+    let surface = if stony {
+        Cell::Block(if hh % 3 == 0 { "cobble" } else { "stone" })
+    } else {
+        Cell::Hook(&GARDEN_TURF)
+    };
+    let above = match hh % 20 {
+        0 => Cell::Hook(&WILD_BOULDER),
+        1 | 2 => Cell::Block("bush"),
+        3..=6 => Cell::Hook(&WILD_WEEDS),
+        _ => Cell::Air,
+    };
+    Some((surface, above))
 }

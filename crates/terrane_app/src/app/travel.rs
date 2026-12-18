@@ -32,7 +32,11 @@ fn dim_log(text: &str) {
     // Memory at each step, for the trim work (audit item 3): heap the program holds, and the OS working set (Windows).
     let (heap, _) = crate::mem_log::heap_bytes();
     let (_, ws) = crate::mem_log::os_bytes();
-    let text = &format!("{text} | heap {} MB, working set {} MB", heap >> 20, ws >> 20);
+    let text = &format!(
+        "{text} | heap {} MB, working set {} MB",
+        heap >> 20,
+        ws >> 20
+    );
     crate::pool::log_mark(text);
     if std::env::var_os("TERRANE_DIM_LOG").is_some() {
         eprintln!("{text}");
