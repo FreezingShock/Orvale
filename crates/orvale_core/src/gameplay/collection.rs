@@ -1051,10 +1051,16 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         name: "Rice",
         source: "Cut ripe from the paddy.",
         ladder: &[
-            &[],
+            &[recipe("orvale:rice_seeds")],
             &[stat("crop_yield", 1)],
-            &[],
-            &[],
+            &[stat("seed_luck", 1)],
+            &[stat("harvest_speed", 1)],
+            &[stat("crop_yield", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("harvest_speed", 1)],
+            &[stat("crop_yield", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("harvest_speed", 1)],
             &[stat("crop_yield", 2)],
         ],
     },
@@ -1199,7 +1205,7 @@ const CACTUS_TIERS: [u32; 9] = [100, 250, 500, 1000, 2500, 5000, 10_000, 25_000,
 /// The counts `key` needs for each tier. Most items use `COLLECTION_TIERS`; the Farming crops have their own.
 pub fn tiers_for(key: &str) -> &'static [u32] {
     match key {
-        "orvale:wheat" | "orvale:barley" => &WHEAT_TIERS,
+        "orvale:wheat" | "orvale:barley" | "orvale:rice" => &WHEAT_TIERS,
         "orvale:carrot" => &CARROT_TIERS,
         "orvale:potato" => &POTATO_TIERS,
         "orvale:wheat_seeds" => &SEED_TIERS,
@@ -1213,7 +1219,7 @@ pub fn tiers_for(key: &str) -> &'static [u32] {
 /// Hearth XP one tier of `key` gives: 4 for the Farming crops, 5 for everything else.
 pub fn hearth_xp_for(key: &str) -> u32 {
     match key {
-        "orvale:wheat" | "orvale:barley" | "orvale:carrot" | "orvale:potato"
+        "orvale:wheat" | "orvale:barley" | "orvale:rice" | "orvale:carrot" | "orvale:potato"
         | "orvale:wheat_seeds" | "sugarcane" | "cactus" | "orvale:raw_mutton" => 4,
         _ => HEARTH_XP_PER_MILESTONE,
     }
@@ -1479,6 +1485,7 @@ mod tests {
     fn farming_crops_use_the_reference_counts_and_every_reward_resolves() {
         assert_eq!(tiers_for("orvale:wheat").len(), 11);
         assert_eq!(tiers_for("orvale:barley"), tiers_for("orvale:wheat"));
+        assert_eq!(tiers_for("orvale:rice"), tiers_for("orvale:wheat"));
         assert_eq!(tiers_for("orvale:carrot")[3], 1750);
         assert_eq!(tiers_for("orvale:potato")[1], 200);
         assert_eq!(tiers_for("orvale:wheat_seeds").len(), 7);
