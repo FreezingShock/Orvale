@@ -4953,10 +4953,13 @@ impl App {
             return false;
         };
         let plan = crate::worker::plan_for(spec.seed);
-        let (eye, yaw, pitch) = orvale_core::village::spawn_view(
-            orvale_core::village::plaza_centre(&plan),
-            plan.landmarks[0].ground,
-        );
+        let (eye, yaw, pitch) =
+            orvale_core::thinway::dimension_spawn(spec.id).unwrap_or_else(|| {
+                orvale_core::village::spawn_view(
+                    orvale_core::village::plaza_centre(&plan),
+                    plan.landmarks[0].ground,
+                )
+            });
         self.travel_start(Some(spec), plan, eye, yaw, pitch);
         true
     }

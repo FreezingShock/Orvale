@@ -362,7 +362,7 @@ fn build_one(
         let mut props = ground_props(world, pos, &chunk, plants, &padded);
         // The seabed's rocks and seagrass are drawn by the prop layer too, after the plants.
         // Nothing of the sea grows in an authored zone either.
-        if !world.gen().in_zone(pos) {
+        if !world.gen().in_zone(pos) && world.gen().authored.is_none() {
             props.extend(plants.seabed(&seabed::props(world.gen(), pos)));
         }
         let prop_light = prop_tags(pos, &props, &padded, light.as_deref());
@@ -436,9 +436,9 @@ fn ground_props(
     let cols = gen.columns(0, p.x, p.z);
     let (y0, y1) = (p.y * cs, p.y * cs + cs);
     let plan = &gen.terrain.plan;
-    // An authored zone (the character hall) grows nothing: the world's plants are not its. Blocks the game draws as
+    // An authored zone (the character hall) or authored world grows nothing: the world's plants are not its. Blocks the game draws as
     // props (walls, lanterns, stairs) are still found by the scan below.
-    let mut props = if gen.in_zone(p) {
+    let mut props = if gen.in_zone(p) || gen.authored.is_some() {
         Vec::new()
     } else {
         plants.candidates(plan, p, cols.as_slice(), y0, y1)
