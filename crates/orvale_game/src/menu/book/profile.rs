@@ -299,7 +299,7 @@ fn slot_face(p: &Painter, rect: Rect, hot: f32, pressed: bool, gold: bool, accen
     face
 }
 
-/// The Misc tile: the same slot as a skill, with Speed's glyph in the centre. It opens the Misc subpage.
+/// The Misc tile: the same slot as a skill, with the star glyph in the centre. It opens the Misc subpage.
 fn misc_slot(ui: &mut Ui, p: &Painter, rect: Rect, profile: &Profile, nav: &mut Nav) {
     let (resp, hot, _on) = hover(ui, Id::unique("pf_misc"), rect, false);
     let face = slot_face(
@@ -315,7 +315,7 @@ fn misc_slot(ui: &mut Ui, p: &Painter, rect: Rect, profile: &Profile, nav: &mut 
     let side = 14.0 * px;
     terrane_app::menu::sprite::draw_mono(
         p,
-        stats::Stat::Speed.icon(),
+        stats::Stat::PerfectYield.icon(),
         profile_page::misc_hue(),
         face.center() - Vec2::splat(side / 2.0),
         px,
