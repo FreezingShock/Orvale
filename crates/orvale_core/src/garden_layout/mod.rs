@@ -254,6 +254,16 @@ fn edge_r(x: i32, z: i32) -> f64 {
 /// The continuous height of the ground in blocks above `GROUND_Y`, before terracing: a bowl that rises toward the
 /// rim (more on the north side) with hills and hollows laid over it. Flat at the entry.
 fn raw_h(x: i32, z: i32) -> f64 {
+    let low = low_h(x, z);
+    let k = sstep(0.2, 2.0, lift(x, z));
+    let land = low + 2.0 * k;
+    let w = sstep(18.0, 48.0, dist(x - ENTRY[0], z - ENTRY[1]));
+    let entry_raw = (ENTRY_Y - GROUND_Y) as f64;
+    entry_raw + (land - entry_raw) * w
+}
+
+/// The lowland height above `GROUND_Y` before mountains: bowl, hills, ridges and knolls.
+pub(super) fn low_h(x: i32, z: i32) -> f64 {
     let (fx, fz) = (x as f64, z as f64);
     let d = dist(x, z) / R_ISLAND;
     let bowl = (3.0 + 11.0 * north(z)) * sstep(0.25, 0.78, d);
@@ -263,11 +273,7 @@ fn raw_h(x: i32, z: i32) -> f64 {
     let ridge = 3.0 * (1.0 - (2.0 * vnoise(fx / 55.0, fz / 55.0, 13) - 1.0).abs());
     let knoll = 4.0 * sstep(0.74, 0.9, vnoise(fx / 25.0, fz / 25.0, 14));
     let hills = (6.0 * (n - 0.5) + ridge + knoll - 1.5) * sstep(0.08, 0.35, d);
-    let (score, thr) = rock_score(x, z);
-    let foot = 6.0 * sstep(thr - 0.22, thr, score) * sstep(1.02, 0.94, thr);
-    let w = sstep(18.0, 48.0, dist(x - ENTRY[0], z - ENTRY[1]));
-    let entry_raw = (ENTRY_Y - GROUND_Y) as f64;
-    entry_raw + (bowl + hills + foot - entry_raw) * w
+    bowl + hills
 }
 
 /// The y of the top ground layer: the height field cut into terraces. Each terrace is flat and the risers between
@@ -305,8 +311,17 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         return None;
     }
     let inside = R_ISLAND - er;
-    if let Some(c) = rock_column(x, z, inside) {
-        return Some(c);
+    let on_site = BUILDINGS.iter().any(|b| dist(x - b.x, z - b.z) < b.r + 5.0);
+    if let Some(top) = mountains::top(x, z).filter(|_| !on_site) {
+        let surface = mountains::surface(x, z, top);
+        return Some(Column {
+            zone: Zone::Rock,
+            top,
+            surface,
+            above: Cell::Air,
+            bottom: bottom_for(x, z, top, inside),
+            water: None,
+        });
     }
     let top = ground_h(x, z);
     let bottom = bottom_for(x, z, top, inside);

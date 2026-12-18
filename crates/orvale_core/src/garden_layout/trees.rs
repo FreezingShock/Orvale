@@ -42,6 +42,13 @@ pub(super) struct Forest {
     all: Vec<Tree>,
 }
 
+/// A low, snowless rock cell at the foot of the mountains, where trees can still root.
+fn low_rock(x: i32, z: i32) -> bool {
+    column(x, z).is_some_and(|c| {
+        c.zone == Zone::Rock && c.top < GROUND_Y + 40 && c.surface != Cell::Block("snow")
+    })
+}
+
 fn allowed(z: Zone) -> bool {
     !matches!(
         z,
@@ -71,8 +78,20 @@ fn build_forest() -> Forest {
         }) {
             return;
         }
-        if let Some(c) = column(x, z) {
-            if allowed(c.zone) {
+        if let Some(c) = column(x, z).filter(|c| {
+            (1..=3).all(|dy| {
+                let y = c.top + dy;
+                canal_cell(x, y, z)
+                    .or_else(|| detail_cell(x, y, z))
+                    .or_else(|| building_cell(x, y, z))
+                    .is_none()
+            })
+        }) {
+            if allowed(c.zone)
+                || (c.zone == Zone::Rock
+                    && c.top < GROUND_Y + 40
+                    && c.surface != Cell::Block("snow"))
+            {
                 all.push(Tree {
                     x,
                     z,
@@ -106,7 +125,7 @@ fn build_forest() -> Forest {
             let x = gi * GRID + ((h >> 8) % GRID as u64) as i32;
             let z = gj * GRID + ((h >> 20) % GRID as u64) as i32;
             let inside = R_ISLAND - edge_r(x, z);
-            if (7.0..=26.0).contains(&inside) && zone_at(x, z) == Zone::Wilds {
+            if (7.0..=26.0).contains(&inside) && (zone_at(x, z) == Zone::Wilds || low_rock(x, z)) {
                 add(
                     x,
                     z,
@@ -168,6 +187,13 @@ fn build_forest() -> Forest {
                     45..=62 => Some((Species::Birch, hh)),
                     _ => None,
                 },
+                Zone::Rock if c.top < GROUND_Y + 45 && c.surface != Cell::Block("snow") => {
+                    match roll {
+                        0..=40 => Some((Species::Pine, 11 + ((h >> 32) % 7) as i32)),
+                        41..=52 => Some((Species::Birch, hh)),
+                        _ => None,
+                    }
+                }
                 Zone::Foothill => match roll {
                     0..=44 => Some((Species::Pine, 11 + ((h >> 32) % 7) as i32)),
                     45..=54 => Some((Species::Birch, hh)),

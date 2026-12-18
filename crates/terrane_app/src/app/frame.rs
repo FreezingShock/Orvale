@@ -1086,6 +1086,7 @@ impl App {
             self.pool_dump_at = dump_clock;
             let e = self.player.pos;
             crate::pool::log_mark(&gpu.pool.dump_uncovered([e.x, e.y, e.z], 160.0, 14));
+            crate::pool::log_mark(&gpu.pool.dump_near([e.x, e.y, e.z], 120.0, 12));
             crate::pool::log_mark(&gpu.pool.check_pages(10));
             crate::pool::log_mark(
                 &gpu.pool

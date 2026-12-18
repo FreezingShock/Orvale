@@ -62,7 +62,13 @@ fn main() {
                 Zone::OrchardTerrace => [70, 160, 90],
                 Zone::Wildmeadow => [110, 100, 50],
                 Zone::RareBeds => [150, 90, 170],
-                Zone::Rock => [120, 120, 130],
+                Zone::Rock => match c.surface {
+                    Cell::Block("snow") => [245, 248, 255],
+                    Cell::Block("grass") => [80, 140, 70],
+                    Cell::Block("gravel") => [150, 145, 140],
+                    Cell::Block("dark_stone") => [80, 80, 95],
+                    _ => [125, 125, 135],
+                },
                 Zone::Pond => [90, 150, 210],
                 Zone::Canal => [90, 150, 70],
                 Zone::Building => [190, 90, 60],
@@ -87,10 +93,39 @@ fn main() {
             {
                 rgb = [60, 200, 240];
             }
-            let k = 0.6 + (c.top - 60) as f32 / 90.0;
+            // Hillshade from the north-west so ridges and spurs read.
+            let h = |dx: i32, dz: i32| column(x + dx, z + dz).map_or(c.top, |o| o.top);
+            let shade = ((h(-1, -1) - h(1, 1)) as f32 * 0.05).clamp(-0.35, 0.35);
+            let k = 0.6 + (c.top - 60) as f32 / 140.0 + shade;
             rgb = rgb.map(|v| ((v as f32) * k).min(255.0) as u8);
             px[(z + BORDER_HALF) as usize * n + (x + BORDER_HALF) as usize] = rgb;
         }
+    }
+    if let Some(side) = std::env::args().nth(2) {
+        // Side elevation from the south (max top over z per x), painted by surface, 2 px per block.
+        let (w, hh) = (n, 100usize);
+        let mut img = vec![[150u8, 190, 235]; w * hh];
+        for x in -BORDER_HALF..=BORDER_HALF {
+            for z in -BORDER_HALF..=BORDER_HALF {
+                let Some(c) = column(x, z) else { continue };
+                let rgb = px[(z + BORDER_HALF) as usize * n + (x + BORDER_HALF) as usize];
+                let y = ((c.top - 55).clamp(0, 99)) as usize;
+                let row = hh - 1 - y;
+                let col = (x + BORDER_HALF) as usize;
+                // Nearer (larger z) columns paint over farther ones at the same height.
+                for r in row..hh.min(row + 1 + 0) {
+                    img[r * w + col] = rgb;
+                }
+                for r in row..hh {
+                    if img[r * w + col] == [150, 190, 235] {
+                        img[r * w + col] = rgb.map(|v| v / 2);
+                    }
+                }
+            }
+        }
+        let mut g = std::fs::File::create(side).expect("create");
+        write!(g, "P6\n{} {}\n255\n", w, hh).unwrap();
+        g.write_all(&img.concat()).unwrap();
     }
     let mut f = std::fs::File::create(out).expect("create");
     write!(f, "P6\n{} {}\n255\n", n * 2, n * 2).unwrap();
