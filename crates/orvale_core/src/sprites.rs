@@ -1870,6 +1870,9 @@ fn tuned_sway(name: &str) -> f32 {
         "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
         // The crops stand straight on the grid (Nate, 14 Dec 2026): a gentle sway only. One and a half blocks high,
         // and the lean grows with the square of the height, so this keeps the tips within a cell or two.
+        // Root crops are under a block high (carrot tops 0.95), and the lean grows with the square of the height and is
+        // cut to voxel steps (0.1), so at 0.22 their tips rounded to no movement: they get more (Nate, 18 Dec).
+        n if n.starts_with("crop_carrot_") || n.starts_with("crop_potato_") => 0.55,
         n if crate::crop_models::is_crop_sprite(n) => 0.22,
         "grass_short" | "grass_short_sparse" | "fern" | "fern_maple" | "bracken" => 0.55,
         "red_shrub" => 0.3,

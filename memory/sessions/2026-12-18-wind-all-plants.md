@@ -14,3 +14,6 @@
 
 ## Next
 - PC GPU check of flowers, saplings, cherry bush with wind on/off; tune values in `tuned_sway`/`sway_of`.
+
+## Follow-up: carrots barely swayed
+- Cause: crops share sway 0.22, lean grows with height squared and is cut to 0.1-block steps; carrots top out at ~0.95 block (wheat 1.4), so their tip lean rounded to zero most of the time. Fix: carrot and potato sway 0.55 (`tuned_sway`). Unverified on screen.
