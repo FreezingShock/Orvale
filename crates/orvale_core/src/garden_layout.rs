@@ -340,8 +340,8 @@ fn rock_top(x: i32, z: i32) -> Option<i32> {
     Some((rim + 2 + (cliff + spire) as i32).min(TOP_Y - 1))
 }
 
-fn bottom_for(top: i32, inside_by: f64) -> i32 {
-    top - 6 - (inside_by / 3.0).clamp(0.0, 30.0) as i32
+fn bottom_for(x: i32, z: i32, top: i32, inside_by: f64) -> i32 {
+    crate::garden_underside::bottom(x, z, top, inside_by)
 }
 
 /// The column at (`x`, `z`), or `None` for open void.
@@ -365,11 +365,11 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
             top,
             surface,
             above: Cell::Air,
-            bottom: bottom_for(top, inside),
+            bottom: bottom_for(x, z, top, inside),
         });
     }
     let top = ground_h(x, z);
-    let bottom = bottom_for(top, inside);
+    let bottom = bottom_for(x, z, top, inside);
     let mk = |zone, surface, above| Column {
         zone,
         top,
@@ -434,7 +434,8 @@ pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
         y if y == c.top + 1 => c.above,
         y if y == c.top => c.surface,
         y if c.zone != Zone::Rock && y >= c.top - 3 => Cell::Hook(&GARDEN_SOIL),
-        _ => Cell::Block("stone"),
+        _ => crate::garden_underside::cell(x, y, z, c.top, R_ISLAND - edge_r(x, z), c.bottom)
+            .unwrap_or(Cell::Block("stone")),
     }
 }
 
