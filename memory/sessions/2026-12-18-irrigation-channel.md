@@ -38,3 +38,7 @@
 ## Any height, water landings (Nate, 18 Dec 04:21 UTC)
 - `FALL_MAX` is now 128 (any height a player builds; only bounds the scan). A fall may land in a water block as well as a lower channel: ribbon from the water's top up to the channel end, from a channel on any side. The worker also seeds from edits to water or air that may sit under a fall.
 - Verified: new test `a_fall_can_be_any_height_and_can_land_in_water` (70-block drop into water); all irrigation tests pass. Not seen in game.
+
+## Infinite source (Nate, 18 Dec 05:10 UTC)
+- Every channel is its own infinite water source: `irrigation::wet_at` is always true, so a placed channel fills itself, never drains, hydrates soil, and feeds falls and the water blocks below them with no lake or stream. Water touching a run no longer matters. Tests rewritten (`every_channel_fills_itself_and_stays_full`, falls need no water).
+- Left to the map thread: Garden-generated channels should use the wet hooks everywhere (`garden_layout::channel_run_is_wet` is still the old touch rule); I did not edit garden_layout.
