@@ -187,7 +187,11 @@ mod tests {
     #[test]
     fn authored_world_reads_its_function_and_keeps_edits() {
         let s = spec(5);
-        let f: crate::gen::BlockFn = Arc::new(|_, y, _| if y < 10 { 1 } else { AIR });
+        let f: crate::gen::BlockFn = Arc::new(|_, _, y0, step, out| {
+            for (i, b) in out.iter_mut().enumerate() {
+                *b = if y0 + i as i32 * step < 10 { 1 } else { AIR };
+            }
+        });
         let mut w = s
             .open(Arc::new(WorldPlan::new(s.seed)), None)
             .unwrap()
