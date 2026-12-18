@@ -325,7 +325,8 @@ mod dimension_tests {
             (300, 0),
             (6, 198),
         ] {
-            let mut col = [terrane_core::block::AIR; 160];
+            // The whole height the layout uses (the island sits at GROUND_Y 128 since #1617).
+            let mut col = [terrane_core::block::AIR; (crate::garden_layout::TOP_Y + 16) as usize];
             g(x, z, 0, 1, &mut col);
             for (y, &b) in col.iter().enumerate() {
                 let want = crate::garden_layout::cell(x, y as i32, z)
@@ -335,6 +336,26 @@ mod dimension_tests {
                         i as terrane_core::block::BlockId
                     });
                 assert_eq!(b, want, "({x}, {y}, {z})");
+            }
+        }
+    }
+
+    /// `LANDMARK_UP` must cover everything the layout builds above a column's top (trees, spires), or the
+    /// dimension would cut it off. Coarse grid over the whole island.
+    #[test]
+    fn landmarks_fit_under_the_column_cutoff() {
+        let has = |_: &str| true;
+        for x in (-260..=260).step_by(3) {
+            for z in (-260..=260).step_by(3) {
+                let Some(c) = crate::garden_layout::column(x, z) else {
+                    continue;
+                };
+                for y in c.top + LANDMARK_UP + 1..=crate::garden_layout::TOP_Y + 16 {
+                    assert!(
+                        crate::garden_layout::cell(x, y, z).name(&has).is_none(),
+                        "block above the cutoff at ({x}, {y}, {z})"
+                    );
+                }
             }
         }
     }
