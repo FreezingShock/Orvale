@@ -117,6 +117,18 @@ hooks! {
     IRRIGATION_CHANNEL_Z = "irrigation_channel_z", "water";
     IRRIGATION_CHANNEL_WET = "irrigation_channel_wet", "water";
     IRRIGATION_CHANNEL_Z_WET = "irrigation_channel_z_wet", "water";
+    IRRIGATION_FALL_XP = "irrigation_fall_xp", "water";
+    IRRIGATION_FALL_XN = "irrigation_fall_xn", "water";
+    IRRIGATION_FALL_ZP = "irrigation_fall_zp", "water";
+    IRRIGATION_FALL_ZN = "irrigation_fall_zn", "water";
+    IRRIGATION_FALL_XP_TOP = "irrigation_fall_xp_top", "water";
+    IRRIGATION_FALL_XN_TOP = "irrigation_fall_xn_top", "water";
+    IRRIGATION_FALL_ZP_TOP = "irrigation_fall_zp_top", "water";
+    IRRIGATION_FALL_ZN_TOP = "irrigation_fall_zn_top", "water";
+    IRRIGATION_FED_XP = "irrigation_channel_fed_xp", "water";
+    IRRIGATION_FED_XN = "irrigation_channel_fed_xn", "water";
+    IRRIGATION_FED_ZP = "irrigation_channel_fed_zp", "water";
+    IRRIGATION_FED_ZN = "irrigation_channel_fed_zn", "water";
     NOTICE_BOARD = "notice_board", "plank";
     HEDGE = "hedge", "leaf";
     SCARECROW = "scarecrow", "plank_fence";
@@ -473,6 +485,11 @@ pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
         let along_z = h.want == IRRIGATION_CHANNEL_Z.want;
         // Every Garden channel is generated full: they are their own infinite water source (Nate, 18 Dec).
         if along_z || h.want == IRRIGATION_CHANNEL.want {
+            if let Some(f) = fall_into(c, x, z) {
+                if y == c.top && f.fed {
+                    return Cell::Hook(fed_hook(f.along_z, f.positive));
+                }
+            }
             return Cell::Hook(if along_z {
                 &IRRIGATION_CHANNEL_Z_WET
             } else {
@@ -480,7 +497,120 @@ pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
             });
         }
     }
+    if k == Cell::Air {
+        if let Some(f) = fall_into(c, x, z) {
+            if y >= f.lo && y <= f.hi {
+                return Cell::Hook(fall_hook(f.along_z, f.positive, y == f.hi));
+            }
+        }
+    }
     k
+}
+
+/// A little waterfall that lands in a column: the ribbon cells `lo..=hi`, the way it flows, and whether it lands on a
+/// channel (whose first cell then shows the fall running into it) or on water.
+#[derive(Clone, Copy)]
+struct FallInto {
+    lo: i32,
+    hi: i32,
+    along_z: bool,
+    positive: bool,
+    fed: bool,
+}
+
+fn fall_hook(along_z: bool, positive: bool, top: bool) -> &'static Hook {
+    match (top, along_z, positive) {
+        (false, false, true) => &IRRIGATION_FALL_XP,
+        (false, false, false) => &IRRIGATION_FALL_XN,
+        (false, true, true) => &IRRIGATION_FALL_ZP,
+        (false, true, false) => &IRRIGATION_FALL_ZN,
+        (true, false, true) => &IRRIGATION_FALL_XP_TOP,
+        (true, false, false) => &IRRIGATION_FALL_XN_TOP,
+        (true, true, true) => &IRRIGATION_FALL_ZP_TOP,
+        (true, true, false) => &IRRIGATION_FALL_ZN_TOP,
+    }
+}
+
+fn fed_hook(along_z: bool, positive: bool) -> &'static Hook {
+    match (along_z, positive) {
+        (false, true) => &IRRIGATION_FED_XP,
+        (false, false) => &IRRIGATION_FED_XN,
+        (true, true) => &IRRIGATION_FED_ZP,
+        (true, false) => &IRRIGATION_FED_ZN,
+    }
+}
+
+/// Whether a column's surface is a Garden channel, and which way it runs.
+fn channel_axis(c: &Column, x: i32, z: i32) -> Option<bool> {
+    match raw_cell_in(c, x, c.top, z) {
+        Cell::Hook(h) if h.want == IRRIGATION_CHANNEL.want => Some(false),
+        Cell::Hook(h) if h.want == IRRIGATION_CHANNEL_Z.want => Some(true),
+        _ => None,
+    }
+}
+
+/// The waterfall that lands in column (`x`, `z`), if a generated channel ends beside it, higher up, with nothing in
+/// between: the same rule as `irrigation::change` applies to a built world, so the world agrees with what it generated.
+/// The answer is a pure function of the layout and is remembered, because it is asked for every cell of the column.
+fn fall_into(c: &Column, x: i32, z: i32) -> Option<FallInto> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    let landing_axis = channel_axis(c, x, z);
+    if landing_axis.is_none() && c.water.is_none() && crate::garden_water::footprint(x, z).is_none()
+    {
+        return None;
+    }
+    static MEMO: OnceLock<Mutex<HashMap<(i32, i32), Option<FallInto>>>> = OnceLock::new();
+    let memo = MEMO.get_or_init(Default::default);
+    if let Some(&f) = memo.lock().unwrap().get(&(x, z)) {
+        return f;
+    }
+    // A channel lands the fall on its own top; water on its highest water cell (a pond or an overlay stream or lake).
+    let base = if landing_axis.is_some() {
+        Some(c.top)
+    } else {
+        (c.top - 8..=c.top + 60)
+            .rev()
+            .find(|&y| raw_cell_in(c, x, y, z) != Cell::Air)
+            .filter(|&y| raw_cell_in(c, x, y, z) == Cell::Block("water"))
+    };
+    let mut found = None;
+    let Some(base) = base else {
+        memo.lock().unwrap().insert((x, z), None);
+        return None;
+    };
+    'search: for along_z in [false, true] {
+        if landing_axis.is_some_and(|a| a != along_z) {
+            continue;
+        }
+        for flow in [1, -1] {
+            let (dx, dz) = if along_z { (0, flow) } else { (flow, 0) };
+            let Some(c2) = column(x - dx, z - dz) else {
+                continue;
+            };
+            if channel_axis(&c2, x - dx, z - dz) != Some(along_z)
+                || c2.top <= base
+                || c2.top - base > 60
+            {
+                continue;
+            }
+            // Nothing in the way between the landing and the high channel's level.
+            if (base + 1..=c2.top).any(|y| raw_cell_in(c, x, y, z) != Cell::Air) {
+                continue;
+            }
+            // The high run must end here: the cell beside it at its own level is the (clear) ribbon top.
+            found = Some(FallInto {
+                lo: base + 1,
+                hi: c2.top,
+                along_z,
+                positive: flow > 0,
+                fed: landing_axis.is_some(),
+            });
+            break 'search;
+        }
+    }
+    memo.lock().unwrap().insert((x, z), found);
+    found
 }
 
 fn raw_cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
@@ -692,6 +822,62 @@ mod tests {
         }
         eprintln!("field channels: {dry} dry, {wet} wet");
         assert!(dry > 100, "{dry}");
+    }
+
+    /// Generated falls: where a generated channel ends above a lower channel or water, the ribbon cells exist from the
+    /// start and the built world's own rule (`irrigation::change`) agrees with them.
+    #[test]
+    fn generated_channel_falls_have_ribbons() {
+        let (mut ribbons, mut fed) = (0, 0);
+        for (x, z, c) in all_columns() {
+            let Some(f) = fall_into(&c, x, z) else {
+                continue;
+            };
+            for y in f.lo..=f.hi {
+                match cell_in(&c, x, y, z) {
+                    Cell::Hook(h) if h.want.starts_with("irrigation_fall_") => ribbons += 1,
+                    other => panic!("{x},{y},{z}: {other:?} in a fall"),
+                }
+            }
+            if f.fed {
+                assert!(
+                    matches!(cell_in(&c, x, c.top, z), Cell::Hook(h) if h.want.starts_with("irrigation_channel_fed_"))
+                );
+                fed += 1;
+            }
+        }
+        // The built world's rule agrees: nothing in a generated fall wants to change.
+        let has = |n: &str| crate::blocks::REGISTRY.id_of(n).is_some();
+        let get = |p: [i32; 3]| {
+            let Some(c) = column(p[0], p[2]) else {
+                return 0;
+            };
+            cell_in(&c, p[0], p[1], p[2])
+                .name(&has)
+                .and_then(|n| crate::blocks::REGISTRY.id_of(n))
+                .unwrap_or(0)
+        };
+        for (x, z, c) in all_columns() {
+            let Some(f) = fall_into(&c, x, z) else {
+                continue;
+            };
+            for y in f.lo..=f.hi {
+                assert_eq!(
+                    crate::irrigation::change(get, [x, y, z]),
+                    None,
+                    "ribbon {x},{y},{z}"
+                );
+            }
+            if f.fed {
+                assert_eq!(
+                    crate::irrigation::change(get, [x, c.top, z]),
+                    None,
+                    "landing {x},{z}"
+                );
+            }
+        }
+        eprintln!("falls: {ribbons} ribbon cells, {fed} landings on channels");
+        assert!(ribbons > 0, "the Garden generates at least one fall");
     }
 
     #[test]

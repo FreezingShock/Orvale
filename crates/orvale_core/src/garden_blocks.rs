@@ -1035,6 +1035,35 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         out.push((at(x + 4, 0, -9), stone));
     }
     out.push((at(-1, 3, -9), id("water")));
+    // A fall that lands in a pond, and a channel run that meets the pond's side (faces must stay).
+    for x in 0..4 {
+        for y in 0..4 {
+            out.push((at(x, y, -14), stone));
+        }
+        out.push((at(x, 4, -14), ch("irrigation_channel_wet")));
+    }
+    out.push((at(4, 3, -14), ch("irrigation_fall_xp")));
+    out.push((at(4, 4, -14), ch("irrigation_fall_xp_top")));
+    for x in 4..=6 {
+        for z in -15..=-13 {
+            out.push((at(x, 0, z), stone));
+            out.push((at(x, 1, z), id("water")));
+            out.push((at(x, 2, z), id("water")));
+        }
+    }
+    // A control pond with no fall or channel beside it, to compare the water's look.
+    for x in 12..=14 {
+        for z in -15..=-13 {
+            out.push((at(x, 0, z), stone));
+            out.push((at(x, 1, z), id("water")));
+            out.push((at(x, 2, z), id("water")));
+        }
+    }
+    for x in 7..=9 {
+        out.push((at(x, 0, -14), stone));
+        out.push((at(x, 1, -14), stone));
+        out.push((at(x, 2, -14), ch("irrigation_channel_wet")));
+    }
     out.push((at(4, 2, -9), ch("irrigation_fall_xp")));
     out.push((at(4, 3, -9), ch("irrigation_fall_xp_top")));
     for z in -5..-2 {
@@ -1052,6 +1081,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         ("garden_lab_row", p(4.5, 2.8, 4.0), north, -0.45),
         ("garden_lab_channels", p(7.0, 5.5, 2.5), north, -0.75),
         ("garden_lab_falls", p(5.0, 4.5, -4.5), north, -0.35),
+        ("garden_lab_water", p(5.5, 5.0, -10.5), north, -0.4),
+        ("garden_lab_water_top", p(9.0, 11.0, -11.5), north, -0.95),
         ("garden_lab_scarecrow", p(1.5, 2.4, 2.0), north, -0.25),
         ("garden_lab_wild", p(5.0, 2.8, 1.5), north, -0.5),
         ("garden_lab_hedges", p(2.5, 3.2, 6.5), north, -0.5),
