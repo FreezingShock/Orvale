@@ -183,18 +183,20 @@ impl Sky {
     /// This frame's sky values. `quality` is the cloud quality, `seed` the world seed (the stars and the
     /// weather are placed from it).
     pub(crate) fn uniforms(&mut self, quality: u8, seed: u64) -> SkyUniforms {
-        // A realm holds its own golden-hour sun, with the moon below the horizon; the world's clock runs on unseen.
-        let (sun, moon, hour) = match self.realm {
-            Some(r) => (
-                Vec3::from_array(r.sun).normalize(),
-                Vec3::new(-0.3, -0.6, 0.2).normalize(),
-                r.hour,
-            ),
-            None => (
-                Vec3::from_array(self.time.sun_dir(&self.cal)),
-                Vec3::from_array(self.time.moon_dir(&self.cal)),
-                self.time.hour() as f32,
-            ),
+        // A realm holds a golden-hour sun by day: fixed in the sky while the world's sun is up, then sinking through
+        // the realm's own sunset as the world's sun sets, so night, the moon and the stars come as everywhere.
+        let real_sun = Vec3::from_array(self.time.sun_dir(&self.cal));
+        let real_hour = self.time.hour() as f32;
+        let moon = Vec3::from_array(self.time.moon_dir(&self.cal));
+        let (sun, hour) = match self.realm {
+            Some(r) => {
+                let k = smooth(-0.15, 0.25, real_sun.y);
+                let e = -0.40 + (r.sun[1] + 0.40) * k;
+                let flat = Vec3::new(r.sun[0], 0.0, r.sun[2]).normalize_or(Vec3::X);
+                let sun = (flat * (1.0 - e * e).sqrt() + Vec3::Y * e).normalize();
+                (sun, if real_sun.y > 0.25 { r.hour } else { real_hour })
+            }
+            None => (real_sun, real_hour),
         };
         let phase = self.time.moon_phase(&self.cal) as f32;
         let sun_light = smooth(-0.02, 0.10, sun.y);
