@@ -4239,11 +4239,35 @@ mod tests {
         );
     }
 
+    /// A material no sack takes, so a pickup test reaches the Pack.
+    fn dust(count: u32) -> Stack {
+        Stack::Material {
+            key: "orvale:stick",
+            count,
+        }
+    }
+
+    #[test]
+    fn a_sack_material_is_picked_up_into_its_sack_before_the_pack() {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        hud.spawn(oak_log(3), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        hud.pick_up(&mut profile, Vec3::new(10.5, 4.0, 10.0), 1.0);
+        hud.pick_up(
+            &mut profile,
+            Vec3::new(10.5, 4.0, 10.0),
+            1.0 + FLY_TIME + 0.01,
+        );
+        assert!(hud.drops.is_empty());
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 0);
+        assert_eq!(profile.sacks.count("orvale:oak_log"), 3);
+    }
+
     #[test]
     fn a_drop_is_picked_up_in_range_after_the_delay() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
-        hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        hud.spawn(dust(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
         // Too soon after landing: left on the ground, not flying.
         hud.pick_up(&mut profile, Vec3::new(10.0, 4.0, 10.0), 0.1);
         assert_eq!(hud.drops.len(), 1);
@@ -4254,25 +4278,21 @@ mod tests {
         // Near, after the delay: it starts to fly, and is taken on arrival.
         hud.pick_up(&mut profile, Vec3::new(10.5, 4.0, 10.0), 1.0);
         assert!(hud.drops[0].flight.is_some());
-        assert_eq!(
-            profile.inventory.count("orvale:oak_log"),
-            0,
-            "not taken yet"
-        );
+        assert_eq!(profile.inventory.count("orvale:stick"), 0, "not taken yet");
         hud.pick_up(
             &mut profile,
             Vec3::new(10.5, 4.0, 10.0),
             1.0 + FLY_TIME + 0.01,
         );
         assert!(hud.drops.is_empty());
-        assert_eq!(profile.inventory.count("orvale:oak_log"), 1);
+        assert_eq!(profile.inventory.count("orvale:stick"), 1);
     }
 
     #[test]
     fn a_drop_near_the_player_flies_to_them_on_an_arc() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
-        hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        hud.spawn(dust(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
         // 1.8 blocks off: inside the attraction range, so it flies.
         let feet = Vec3::new(11.8, 4.0, 10.0);
         hud.pick_up(&mut profile, feet, 1.0);
@@ -4290,7 +4310,7 @@ mod tests {
     fn a_drop_outside_the_attraction_range_is_left_alone() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
-        hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        hud.spawn(dust(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
         // 2.5 blocks off: beyond ATTRACT_RANGE, so it does not fly.
         hud.pick_up(&mut profile, Vec3::new(12.5, 4.0, 10.0), 1.0);
         assert!(hud.drops[0].flight.is_none());
@@ -4338,7 +4358,7 @@ mod tests {
                 .inventory
                 .set_slot(slot, Some(Stack::Gear(Gear::new("orvale:oak_axe"))));
         }
-        hud.spawn(oak_log(1), Vec3::new(0.0, 0.0, 0.0), 0.0);
+        hud.spawn(dust(1), Vec3::new(0.0, 0.0, 0.0), 0.0);
         hud.pick_up(&mut profile, Vec3::ZERO, 5.0);
         // Arrival: the bag is full, so the drop stays and goes back to the ground.
         hud.pick_up(&mut profile, Vec3::ZERO, 5.0 + FLY_TIME + 0.01);
