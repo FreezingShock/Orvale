@@ -2027,7 +2027,8 @@ impl App {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
         // The Speed attribute (100 is base) scales ground speed, so a held hoe's Speed line speeds the player up.
-        let speed_stat = orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Speed);
+        let speed_stat =
+            orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Speed);
         input.speed = self.character.speed * self.cheat_speed * (speed_stat / 100.0).max(0.1);
         input.jump_scale = orvale_core::stats::totals(&self.profile)
             .get(orvale_core::stats::Stat::JumpHeight)

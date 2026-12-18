@@ -389,7 +389,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         // A single view by its own name (e.g. `farm_lab_big_field+hl=wheat`) runs only that view.
         if base.starts_with("farm_lab") {
             let rest = &name[base.len()..];
-            let one = orvale_core::farming::lab_views().into_iter().any(|v| v.0 == base);
+            let one = orvale_core::farming::lab_views()
+                .into_iter()
+                .any(|v| v.0 == base);
             for (view, eye, yaw, pitch) in orvale_core::farming::lab_views()
                 .into_iter()
                 .filter(|v| !one || v.0 == base)

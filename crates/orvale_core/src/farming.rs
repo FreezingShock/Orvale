@@ -369,7 +369,10 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         for z in -10..10 {
             out.push((at(x, -1, z), stone));
             out.push((at(x, 0, z), wet));
-            out.push((at(x, 1, z), crop_block(Crop::Wheat, crate::crops::RIPE).expect("ripe wheat")));
+            out.push((
+                at(x, 1, z),
+                crop_block(Crop::Wheat, crate::crops::RIPE).expect("ripe wheat"),
+            ));
         }
     }
     out
@@ -411,8 +414,16 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("farm_lab_wheat_field", [6.0, 2.0, -4.5], [14.0, 1.4, -4.5]),
         // The big 20 x 20 wheat field: from its west edge at a stroll's height, and from above it.
         look("farm_lab_big_field", [14.5, 4.0, -0.5], [27.0, 1.0, -0.5]),
-        look("farm_lab_big_field_high", [13.0, 14.0, -0.5], [27.0, 0.0, -0.5]),
-        look("farm_lab_big_field_close", [15.5, 2.4, -0.5], [19.0, 1.4, -0.5]),
+        look(
+            "farm_lab_big_field_high",
+            [13.0, 14.0, -0.5],
+            [27.0, 0.0, -0.5],
+        ),
+        look(
+            "farm_lab_big_field_close",
+            [15.5, 2.4, -0.5],
+            [19.0, 1.4, -0.5],
+        ),
         look("farm_lab_barley_field", [6.0, 2.0, 4.5], [14.0, 1.4, 4.5]),
         look("farm_lab_barley_close", [7.0, 2.0, 1.2], [9.5, 1.5, 3.0]),
         // The root crops' stage rows, low and close: carrots from the channel side, potatoes from beyond the floor.

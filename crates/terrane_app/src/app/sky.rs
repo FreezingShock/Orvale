@@ -564,7 +564,10 @@ fn hud(ctx: &Context, sky: &Sky) {
         rest_g,
         col(theme::CREAM),
     );
-    if let Some(h) = sky.dimension.and_then(orvale_core::thinway::hold_of_dimension) {
+    if let Some(h) = sky
+        .dimension
+        .and_then(orvale_core::thinway::hold_of_dimension)
+    {
         dimension_tab(&painter, r, h);
     }
 }
@@ -603,12 +606,23 @@ fn dimension_tab(painter: &egui::Painter, pill: Rect, h: &orvale_core::thinway::
     // The lined border inside, in the Hold's colour at low strength, as the pill's inner rule.
     let inner = tab.shrink2(Vec2::new(3.0, 3.0));
     painter.line_segment(
-        [Pos2::new(inner.left(), inner.bottom()), Pos2::new(inner.right(), inner.bottom())],
+        [
+            Pos2::new(inner.left(), inner.bottom()),
+            Pos2::new(inner.right(), inner.bottom()),
+        ],
         Stroke::new(1.0_f32, col(mix(theme::RULE, h.rim, 0.45))),
     );
     // The outline: down the sides and along the bottom, open at the seam so it joins the pill's edge.
     let outline = col(mix(theme::STROKE, h.rim, 0.55));
-    painter.add(Shape::line(pts[1..].iter().chain(&pts[..1]).copied().take(5).collect::<Vec<_>>(), Stroke::new(1.0_f32, outline)));
+    painter.add(Shape::line(
+        pts[1..]
+            .iter()
+            .chain(&pts[..1])
+            .copied()
+            .take(5)
+            .collect::<Vec<_>>(),
+        Stroke::new(1.0_f32, outline),
+    ));
     painter.line_segment([pts[5], pts[0]], Stroke::new(1.0_f32, outline));
     let y = tab.center().y;
     crate::menu::sprite::draw_mono_centred(

@@ -635,7 +635,12 @@ impl Highlights {
             })
         };
         Self {
-            rim: make("props highlight rim", "vs_hl_rim", "fs_hl_rim", wgpu::CompareFunction::Less),
+            rim: make(
+                "props highlight rim",
+                "vs_hl_rim",
+                "fs_hl_rim",
+                wgpu::CompareFunction::Less,
+            ),
             glint: make(
                 "props highlight glint",
                 "vs_hl_glint",
@@ -752,14 +757,17 @@ mod tests {
 
     #[test]
     fn highlight_slots_give_each_prop_one_colour() {
-        let (slot, colours) = super::highlight_slots(&[(3, [1, 2, 3, 4]), (7, [9; 4]), (3, [5; 4])]);
+        let (slot, colours) =
+            super::highlight_slots(&[(3, [1, 2, 3, 4]), (7, [9; 4]), (3, [5; 4])]);
         assert_eq!(slot.len(), 8);
         assert_eq!(slot[3], Some(0));
         assert_eq!(slot[7], Some(1));
         assert_eq!(slot[0], None);
         // A repeated id keeps one slot and takes its last colour.
         assert_eq!(colours, vec![[5; 4], [9; 4]]);
-        let many: Vec<(u32, [u8; 4])> = (0..super::HL_SLOTS as u32 + 10).map(|i| (i, [1; 4])).collect();
+        let many: Vec<(u32, [u8; 4])> = (0..super::HL_SLOTS as u32 + 10)
+            .map(|i| (i, [1; 4]))
+            .collect();
         let (slot, colours) = super::highlight_slots(&many);
         assert_eq!(colours.len(), super::HL_SLOTS);
         assert_eq!(slot[super::HL_SLOTS], None);

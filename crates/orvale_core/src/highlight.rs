@@ -28,12 +28,9 @@ impl Family {
     /// Whether a prop name belongs to the family.
     pub fn has(self, name: &str) -> bool {
         match self {
-            Family::Crop(c) => {
-                (0..crate::crop_models::VARIANTS).any(|v| {
-                    (0..=crate::crops::RIPE)
-                        .any(|s| crate::crop_models::sprite_name(c, s, v) == name)
-                })
-            }
+            Family::Crop(c) => (0..crate::crop_models::VARIANTS).any(|v| {
+                (0..=crate::crops::RIPE).any(|s| crate::crop_models::sprite_name(c, s, v) == name)
+            }),
             Family::Ripe(c) => (0..crate::crop_models::VARIANTS)
                 .any(|v| crate::crop_models::sprite_name(c, crate::crops::RIPE, v) == name),
             Family::AllCrops => crate::crop_models::is_crop_sprite(name),
@@ -103,7 +100,10 @@ mod tests {
 
     #[test]
     fn specs_parse() {
-        assert_eq!(parse_spec("wheat"), Some((Family::Crop(Crop::Wheat), GREEN)));
+        assert_eq!(
+            parse_spec("wheat"),
+            Some((Family::Crop(Crop::Wheat), GREEN))
+        );
         assert_eq!(
             parse_spec("ripe_corn_ffcc33"),
             Some((Family::Ripe(Crop::Corn), [0xff, 0xcc, 0x33]))
