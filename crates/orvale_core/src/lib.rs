@@ -69,6 +69,7 @@ pub mod fishing;
 pub mod fishing_fx;
 pub mod food;
 pub mod gameplay;
+pub mod garden_rules;
 pub mod glyphs;
 pub use orvale_shell::graphics_preset;
 pub mod ground;
