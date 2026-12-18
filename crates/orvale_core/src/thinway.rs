@@ -148,7 +148,7 @@ mod tests {
 }
 
 /// The Hold a Thinway leads to as a dimension of its own, or `None` while that Hold is not built (walking through
-/// shows the toast). Ondra's Garden is the first: a fixed seed, the same on every world, a 320-block square, saved in
+/// shows the toast). Ondra's Garden is the first: a fixed seed, the same on every world, endless for now (the map brings its border), saved in
 /// `dim_garden` inside the world's folder. Its layout is a test plate (the spawn plaza on its seed) until the Garden
 /// layout lands (dimensions plan, PR 7).
 pub fn dimension(h: &Hold) -> Option<terrane_core::dimension::DimensionSpec> {
@@ -158,7 +158,9 @@ pub fn dimension(h: &Hold) -> Option<terrane_core::dimension::DimensionSpec> {
             seed: GARDEN_SEED,
             // 0: the main world's budget (Nate, 17 Dec: same budget on the MacBook).
             budget: 0,
-            limit: Some(terrane_core::bounds::Limit::square(160)),
+            // No border while the ground is the placeholder plaza: its village sits about 180 blocks from the
+            // origin, so a 160 border left the spawn in empty air (PC run, 18 Dec). The Garden map brings its own.
+            limit: None,
             save_dir: "dim_garden".into(),
         }),
         _ => None,

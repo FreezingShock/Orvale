@@ -183,4 +183,19 @@ mod tests {
         assert_eq!(w.get_block(x2, y2, z2), id2);
         assert!(!w.is_edited(x2, y2, z2));
     }
+
+    #[test]
+    fn authored_world_reads_its_function_and_keeps_edits() {
+        let s = spec(5);
+        let f: crate::gen::BlockFn = Arc::new(|_, y, _| if y < 10 { 1 } else { AIR });
+        let mut w = s
+            .open(Arc::new(WorldPlan::new(s.seed)), None)
+            .unwrap()
+            .with_blocks(f);
+        assert_eq!(w.get_block(3, 9, -4), 1);
+        assert_eq!(w.get_block(3, 10, -4), AIR);
+        w.set_block(3, 9, -4, AIR);
+        assert_eq!(w.get_block(3, 9, -4), AIR);
+        assert!(w.is_edited(3, 9, -4));
+    }
 }
