@@ -70,7 +70,11 @@ fn depth(x: i32, z: i32, inside: f64) -> i32 {
         + 4.0 * (vnoise(x as f64 / 13.0, z as f64 / 13.0, 22) - 0.5);
     // Stalactite spires: sparse peaks of a finer noise, stronger inland.
     let sp = vnoise(x as f64 / 6.0, z as f64 / 6.0, 23);
-    let spire = if sp > 0.66 { (sp - 0.66) / 0.34 * (6.0 + 14.0 * t) } else { 0.0 };
+    let spire = if sp > 0.66 {
+        (sp - 0.66) / 0.34 * (6.0 + 14.0 * t)
+    } else {
+        0.0
+    };
     (cone + lump + spire).max(4.0) as i32
 }
 
@@ -98,7 +102,11 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
         return None;
     }
     let tail = root_tail(x, z, inside);
-    let core = if tail > 0 { (bottom + tail).min(top - 6) } else { bottom };
+    let core = if tail > 0 {
+        (bottom + tail).min(top - 6)
+    } else {
+        bottom
+    };
     // Hanging root: a log column from the core down to `bottom`.
     if tail > 0 && y < core {
         return Some(Cell::Block("willow_log"));
@@ -110,11 +118,13 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
     let from_top = top - y;
     // Just under the soil: dirt, and mossy cobble near the coast.
     if from_top <= SOIL_DEPTH + 3 {
-        return Some(Cell::Block(if inside < 18.0 && hash(x, z + y, 26) % 3 == 0 {
-            "mossy_cobble"
-        } else {
-            "dirt"
-        }));
+        return Some(Cell::Block(
+            if inside < 18.0 && hash(x, z + y, 26) % 3 == 0 {
+                "mossy_cobble"
+            } else {
+                "dirt"
+            },
+        ));
     }
     // Strata, warped by noise so the bands wander.
     let warp = 5.0 * vnoise(x as f64 / 22.0, z as f64 / 22.0, 27);
@@ -122,7 +132,11 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
     let h = hash(x, z, 28 + y as u64 * 7) % 100;
     let near_face = inside < 6.0 || y - bottom <= 1;
     // Rare pockets first.
-    let vein = vnoise(x as f64 / 7.0 + y as f64 / 5.0, z as f64 / 7.0 - y as f64 / 6.0, 29);
+    let vein = vnoise(
+        x as f64 / 7.0 + y as f64 / 5.0,
+        z as f64 / 7.0 - y as f64 / 6.0,
+        29,
+    );
     if vein > 0.86 && h < 60 {
         return Some(Cell::Block("coal_ore"));
     }
