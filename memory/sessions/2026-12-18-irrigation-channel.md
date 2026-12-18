@@ -30,3 +30,7 @@
 - Worker: `schedule_channels` seeds from channels at, beside or below the edited cell and queues every channel and ribbon cell that changes, later the farther away; `rehydrate_cell` applies `irrigation::change`.
 - Verified: 7 `irrigation` unit tests (fill, chain, blocked fall, dry top, pending); lab capture `garden_lab_falls.png` shows a ribbon dropping from a high run onto a lower one.
 - Not verified: placing/breaking in game, ripple timing, Garden terraces (the generator does not place falls; only player-built or lab runs).
+
+## Fall shape fix (Nate's note on garden_lab_falls.png)
+- The ribbon's top cell is now a short variant (`*_top`, as tall as the high channel's water, voxel 9), so the fall starts at that water level. The landing channel cell is a new "fed" variant (`irrigation_channel_fed_*`) with the ribbon running down into its trough, so the fall goes into the block below. 8 more non-item blocks; `irrigation::change` picks them.
+- Verified: orvale_core tests pass; capture garden_lab_falls_v2.png.

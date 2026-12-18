@@ -1676,8 +1676,8 @@ const fn garden_def(i: usize) -> BlockDef {
             // Hedge, weeds, thornbush, bramble and sunflower are plants; boulder, sundial, channel stone.
             match i {
                 3 | 7 | 8 | 16 | 18 => Material::Plant,
-                10 | 12 | 14 | 19..=21 => Material::Stone,
-                22..=25 => Material::Plant,
+                10 | 12 | 14 | 19..=21 | 30..=33 => Material::Stone,
+                22..=29 => Material::Plant,
                 _ => Material::Wood,
             },
         )

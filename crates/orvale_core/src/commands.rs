@@ -1220,7 +1220,14 @@ mod tests {
 
     #[test]
     fn moves_and_gifts_need_cheats_but_home_setting_and_clear_do_not() {
-        for line in ["/home", "/back", "/spawn", "/clear", "/give oak_log", "/speed 2"] {
+        for line in [
+            "/home",
+            "/back",
+            "/spawn",
+            "/clear",
+            "/give oak_log",
+            "/speed 2",
+        ] {
             assert!(parse_line(line).unwrap().needs_cheats(), "{line}");
         }
         for line in ["/sethome", "/speed", "/teleport 1 2 3"] {

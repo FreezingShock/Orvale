@@ -101,9 +101,15 @@ pub fn family_key(key: &str) -> String {
         | "irrigation_fall_xp"
         | "irrigation_fall_xn"
         | "irrigation_fall_zp"
-        | "irrigation_fall_zn" => {
-            return "irrigation_channel".to_string()
-        }
+        | "irrigation_fall_zn"
+        | "irrigation_fall_xp_top"
+        | "irrigation_fall_xn_top"
+        | "irrigation_fall_zp_top"
+        | "irrigation_fall_zn_top"
+        | "irrigation_channel_fed_xp"
+        | "irrigation_channel_fed_xn"
+        | "irrigation_channel_fed_zp"
+        | "irrigation_channel_fed_zn" => return "irrigation_channel".to_string(),
         "furnace_lit" => return "furnace".to_string(),
         "wet_tilled_dirt" => return "tilled_dirt".to_string(),
         n if n.ends_with("_sapling_grown") => return n.trim_end_matches("_grown").to_string(),

@@ -33,10 +33,11 @@ pub const TOUCHES: [[i32; 3]; 10] = [
     [0, -1, -1],
 ];
 
-/// The eight ids: the channel along x dry, along x wet, along z dry, along z wet, then the fall ribbon flowing toward
-/// +x, -x, +z and -z.
-fn ids() -> &'static [BlockId; 8] {
-    static IDS: std::sync::OnceLock<[BlockId; 8]> = std::sync::OnceLock::new();
+/// The sixteen ids: the channel along x dry, along x wet, along z dry, along z wet; the fall ribbon flowing toward
+/// +x, -x, +z, -z; the same four for the top cell of a fall (as tall as the high channel's water); and the wet channel
+/// with a fall running into its first cell, flowing toward +x, -x, +z, -z.
+fn ids() -> &'static [BlockId; 16] {
+    static IDS: std::sync::OnceLock<[BlockId; 16]> = std::sync::OnceLock::new();
     IDS.get_or_init(|| {
         let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect(n);
         [
@@ -48,23 +49,31 @@ fn ids() -> &'static [BlockId; 8] {
             id("irrigation_fall_xn"),
             id("irrigation_fall_zp"),
             id("irrigation_fall_zn"),
+            id("irrigation_fall_xp_top"),
+            id("irrigation_fall_xn_top"),
+            id("irrigation_fall_zp_top"),
+            id("irrigation_fall_zn_top"),
+            id("irrigation_channel_fed_xp"),
+            id("irrigation_channel_fed_xn"),
+            id("irrigation_channel_fed_zp"),
+            id("irrigation_channel_fed_zn"),
         ]
     })
 }
 
-/// Whether `id` is any of the four channel blocks.
+/// Whether `id` is any channel block (dry, wet or fed by a fall).
 pub fn is_channel(id: BlockId) -> bool {
-    ids()[..4].contains(&id)
+    ids()[..4].contains(&id) || ids()[12..].contains(&id)
 }
 
-/// Whether `id` is one of the four waterfall ribbons.
+/// Whether `id` is one of the waterfall ribbons.
 pub fn is_fall(id: BlockId) -> bool {
-    ids()[4..].contains(&id)
+    ids()[4..12].contains(&id)
 }
 
 /// Whether the channel `id` runs along z.
 fn along_z(id: BlockId) -> bool {
-    id == ids()[2] || id == ids()[3]
+    id == ids()[2] || id == ids()[3] || id == ids()[14] || id == ids()[15]
 }
 
 /// The channel block for an axis and wetness.
@@ -72,9 +81,15 @@ pub fn block(along_z: bool, wet: bool) -> BlockId {
     ids()[usize::from(along_z) * 2 + usize::from(wet)]
 }
 
-/// The waterfall ribbon for an axis and the way the water flows (`positive` = toward +x or +z).
-fn fall_block(along_z: bool, positive: bool) -> BlockId {
-    ids()[4 + usize::from(along_z) * 2 + usize::from(!positive)]
+/// The waterfall ribbon for an axis and the way the water flows (`positive` = toward +x or +z); `top` is the cell level
+/// with the high channel.
+fn fall_block(along_z: bool, positive: bool, top: bool) -> BlockId {
+    ids()[4 + usize::from(top) * 4 + usize::from(along_z) * 2 + usize::from(!positive)]
+}
+
+/// The wet channel with a waterfall running into its first cell.
+fn fed_block(along_z: bool, positive: bool) -> BlockId {
+    ids()[12 + usize::from(along_z) * 2 + usize::from(!positive)]
 }
 
 /// The channel a player looking along `look` places: it runs the way they face.
@@ -173,6 +188,20 @@ pub fn change(mut get: impl FnMut([i32; 3]) -> BlockId, at: [i32; 3]) -> Option<
     let cur = get(at);
     if is_channel(cur) {
         let z = along_z(cur);
+        // The first cell of a run that a wet fall drops onto shows the fall running into it.
+        let step = step_of(z);
+        let (lo, hi) = run_of(get, at, z);
+        for (k, flow) in [(lo, 1), (hi, -1)] {
+            if k == 0 {
+                if let Some((src, _)) = feeder(get, at, z, flow) {
+                    if wet_at(get, src, z, 1) {
+                        let want = fed_block(z, flow > 0);
+                        return (want != cur).then_some(want);
+                    }
+                }
+            }
+        }
+        let _ = step;
         let want = block(z, wet_at(get, at, z, 0));
         return (want != cur).then_some(want);
     }
@@ -200,7 +229,7 @@ pub fn change(mut get: impl FnMut([i32; 3]) -> BlockId, at: [i32; 3]) -> Option<
                 if let Some((src, d)) = feeder(get, l, z, flow) {
                     if at[1] <= l[1] + d {
                         if wet_at(get, src, z, 0) {
-                            want = fall_block(z, flow > 0);
+                            want = fall_block(z, flow > 0, at[1] == l[1] + d);
                             break;
                         }
                     }
@@ -348,14 +377,24 @@ mod tests {
             Some(wet),
             "and the lowest, one step down"
         );
-        let ribbon = fall_block(false, true);
-        for y in 8..=10 {
+        let ribbon = fall_block(false, true, false);
+        for y in 8..=9 {
             assert_eq!(change(&g, [4, y, 0]), Some(ribbon), "ribbon at y {y}");
         }
+        assert_eq!(
+            change(&g, [4, 10, 0]),
+            Some(fall_block(false, true, true)),
+            "the top cell is the short one"
+        );
+        assert_eq!(
+            change(&g, [4, 7, 0]),
+            Some(fed_block(false, true)),
+            "the landing cell shows the fall"
+        );
         assert_eq!(change(&g, [4, 11, 0]), None, "none above the high run");
         assert_eq!(
             change(&g, [8, 7, 0]),
-            Some(ribbon),
+            Some(fall_block(false, true, true)),
             "a one-block fall between the low runs"
         );
     }
