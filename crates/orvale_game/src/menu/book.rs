@@ -35,6 +35,9 @@ mod viewer;
 
 /// The slot index `Book::tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
+
+/// A held footer tooltip (`+tipfoot1` in a capture): `book.tip` is `FOOT_TIP + slot`.
+pub const FOOT_TIP: usize = 5000;
 /// The corner cut of the header's sharp chips.
 const SHARP_CUT: f32 = 2.0;
 
@@ -1293,6 +1296,76 @@ fn foot_hue(s: &FootSlot) -> Rgb {
     }
 }
 
+/// A footer button's tooltip: title, key, lines. Footer buttons carry no labels, so this is their name.
+fn foot_tip(slot: &FootSlot, live: bool) -> (String, Option<&'static str>, Vec<String>) {
+    match slot {
+        FootSlot::Back(to) => (
+            "Go Back".into(),
+            None,
+            vec![
+                format!("Return to {}.", back_name(*to)),
+                "Your place on this page is kept.".into(),
+            ],
+        ),
+        FootSlot::Close => (
+            "Close".into(),
+            Some("M"),
+            vec![
+                "Close the Hearthbook and return to the game.".into(),
+                "Everything is saved as you go.".into(),
+            ],
+        ),
+        FootSlot::Switch(_, name) => (
+            format!("Switch to {name}"),
+            None,
+            vec![format!("Show the {name} half of this page.")],
+        ),
+        FootSlot::Toggle(_) => (
+            "Other Page".into(),
+            None,
+            vec!["Flip to the other page of this list.".into()],
+        ),
+        FootSlot::Step(d, _) => {
+            let (t, l) = if *d < 0 {
+                ("Previous Page", "Go back one page.")
+            } else {
+                ("Next Page", "Go forward one page.")
+            };
+            let mut lines = vec![l.to_string()];
+            if !live {
+                lines.push("There is no page that way.".into());
+            }
+            (t.into(), None, lines)
+        }
+        FootSlot::Insert => (
+            "Deposit All".into(),
+            None,
+            vec![
+                "Move every item in your Pack that a sack accepts into its sack.".into(),
+                "Stops per item when a sack is full; the rest stays in your Pack.".into(),
+            ],
+        ),
+        FootSlot::Pickup => (
+            "Withdraw".into(),
+            None,
+            vec![
+                "Take stored items back into your Pack: one sack on its page, every sack here."
+                    .into(),
+                "Stops when your Pack is full.".into(),
+            ],
+        ),
+    }
+}
+
+/// The name of the page a Go Back button returns to, for its tooltip.
+fn back_name(to: BookPage) -> &'static str {
+    match to {
+        BookPage::Main => "the Hearthbook home",
+        BookPage::Tile(_) => "the previous page",
+        _ => "the previous page",
+    }
+}
+
 /// The slots at the foot of a page, centred as a row of Hearthbook tiles: the home row's square and name band, with the
 /// name under each tile. Back (a green arrow, Resume's glyph mirrored) and Close (a red X, the cross glyph) draw their
 /// glyph; the paging and switch arrows keep their line strokes. They rise in with the page's last beat.
@@ -1354,6 +1427,34 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
         };
         if let Some(g) = mark {
             terrane_app::menu::sprite::draw_mono_centred(&p, g, hue, c, PX.floor().max(1.0));
+        }
+        let held = ui
+            .ctx()
+            .data(|d| d.get_temp::<Option<usize>>(Id::unique("book_foot_hold")))
+            .flatten()
+            == Some(i);
+        if (resp.hovered() && self::live(ui)) || held {
+            let at = if held {
+                Some(rect.center() + Vec2::new(0.0, -8.0))
+            } else {
+                ui.ctx().input(|x| x.pointer.hover_pos())
+            };
+            if let Some(at) = at {
+                let (title, key, lines) = foot_tip(slot, live);
+                let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+                terrane_app::hud::show_label_tip(
+                    ui.ctx(),
+                    &terrane_app::hud::LabelTip {
+                        title: &title,
+                        title_rgb: hue,
+                        key,
+                        lines: &lines,
+                        accent: hue,
+                        bar: None,
+                    },
+                    at,
+                );
+            }
         }
         if resp.clicked() && live {
             match slot {
@@ -2416,6 +2517,8 @@ fn tier_pill(p: &Painter, centre: Pos2, text: &str, rgb: Rgb) {
         2.0,
         col(lerp(rgb, [255, 255, 255], 0.25), 0.55),
     );
+    // The pixel font's glyphs sit about a point low in their line box: lift the ink to the pill's middle.
+    let centre = centre + Vec2::new(0.0, -1.0);
     let shadow = centre + Vec2::new(1.0, 1.0);
     p.text(
         shadow,
@@ -2920,6 +3023,14 @@ impl Book {
         // The figure is drawn only with liquid glass, as the Pack's own cutout is: the solid panel would cover it.
         hud.preview_rect = figure.filter(|_| terrane_app::menu::liquid::on(ctx));
         hud.menu_typing = typing && frame.live;
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                Id::unique("book_foot_hold"),
+                self.tip
+                    .and_then(|t| t.checked_sub(FOOT_TIP))
+                    .filter(|i| *i < 8),
+            )
+        });
         if frame.live {
             tooltip(ctx, self.tip.is_some(), format!("{:?}", self.page), tips);
         } else {
