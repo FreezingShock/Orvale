@@ -251,18 +251,41 @@ impl WaterFx {
                         [f[0], f[1] + 0.2, f[2]],
                         hash(self.pool.spin, i as u32, 9) * 6.283,
                     );
-                    FOAM.emit_count(&mut self.pool, &lift, n, Some(tint));
+                    // A taller drop lands wider and harder: a broader foam band, bigger puffs, spray and mist thrown higher.
+                    let g = (f[3] / 6.0).clamp(1.0, 2.2);
+                    let foam = Burst {
+                        shape: Shape::Disc {
+                            radius: 1.5 * (f[3] / 6.0).clamp(0.8, 2.0),
+                        },
+                        size: [FOAM.size[0] * g.sqrt(), FOAM.size[1] * g.sqrt()],
+                        push: [0.0, FOAM.push[1] * g.sqrt(), 0.0],
+                        ..FOAM
+                    };
+                    foam.emit_count(&mut self.pool, &lift, n, Some(tint));
                 }
                 // Spray and mist rise well over the drop's own height: at a short fall they hung over the lip as a pale
                 // box and cut the river off from the fall (Nate, 14 Dec). They grow in from 1 and 3 blocks of drop.
                 let tall = |lo: f32, hi: f32| ((f[3] - lo) / (hi - lo)).clamp(0.0, 1.0);
                 let n = self.take(45.0 * k * tall(1.0, 4.0), dt);
                 if n > 0 {
-                    SPRAY_V2.emit_count(&mut self.pool, &place, n, None);
+                    let g = (f[3] / 6.0).clamp(1.0, 2.2);
+                    Burst {
+                        speed: [SPRAY_V2.speed[0] * g, SPRAY_V2.speed[1] * g],
+                        push: [0.0, SPRAY_V2.push[1] * g, 0.0],
+                        ..SPRAY_V2
+                    }
+                    .emit_count(&mut self.pool, &place, n, None);
                 }
                 let n = self.take(16.0 * k * tall(3.0, 7.0), dt);
                 if n > 0 {
-                    MIST_V2.emit_count(&mut self.pool, &place, n, None);
+                    let g = (f[3] / 6.0).clamp(1.0, 2.2);
+                    Burst {
+                        shape: Shape::Disc { radius: 1.1 * g },
+                        push: [0.0, MIST_V2.push[1] * g, 0.0],
+                        size: [MIST_V2.size[0] * g.sqrt(), MIST_V2.size[1] * g.sqrt()],
+                        ..MIST_V2
+                    }
+                    .emit_count(&mut self.pool, &place, n, None);
                 }
                 continue;
             }
