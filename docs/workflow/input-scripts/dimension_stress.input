@@ -173,8 +173,9 @@ expect chunks 30
 stand 245 70 0.5 0 0
 wait_ms 6000
 expect dimension 1
-expect health 99 100
-wait_near 8000
+# Unhurt: health stays at its full value (well above any fall damage's leftover); creative max is above 100.
+expect health 100 100000
+wait_settled 30000
 # Trip 5: home through the return portal
 stand_return
 wait_ms 300

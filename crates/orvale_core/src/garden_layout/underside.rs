@@ -13,10 +13,10 @@
 //!   * waterfall exits: `FALL_DIRS` are rays from the centre; where one meets the rim a water channel runs down the
 //!     rock face and off the bottom of the island (the water thread owns how it flows; here it is a static column).
 //! The lowest hanging point stays above `FLOOR_Y`, which is above the void-rescue line.
-use crate::garden_layout::{Cell, GROUND_Y, TOP_Y};
+use super::{Cell, GROUND_Y, TOP_Y};
 
 /// No hanging rock or root goes below this.
-pub const FLOOR_Y: i32 = 26;
+pub const FLOOR_Y: i32 = 30;
 /// How far the topsoil reaches below the surface (matches `garden_layout`).
 pub const SOIL_DEPTH: i32 = 3;
 /// Waterfall rays: (dx, dz) from the centre. A column is a fall exit when it is near the rim along one of them.
@@ -65,13 +65,13 @@ pub fn is_fall(x: i32, z: i32, inside: f64) -> bool {
 fn depth(x: i32, z: i32, inside: f64) -> i32 {
     let t = (inside / 190.0).clamp(0.0, 1.0);
     // Cone: pointed, so the belly keeps tapering all the way to the middle.
-    let cone = 5.0 + 27.0 * t.sqrt() * (0.55 + 0.45 * t);
-    let lump = 14.0 * (vnoise(x as f64 / 38.0, z as f64 / 38.0, 21) - 0.5)
+    let cone = 8.0 + 62.0 * t.sqrt() * (0.55 + 0.45 * t);
+    let lump = 22.0 * (vnoise(x as f64 / 38.0, z as f64 / 38.0, 21) - 0.5)
         + 4.0 * (vnoise(x as f64 / 13.0, z as f64 / 13.0, 22) - 0.5);
     // Stalactite spires: sparse peaks of a finer noise, stronger inland.
     let sp = vnoise(x as f64 / 6.0, z as f64 / 6.0, 23);
     let spire = if sp > 0.66 {
-        (sp - 0.66) / 0.34 * (6.0 + 14.0 * t)
+        (sp - 0.66) / 0.34 * (8.0 + 24.0 * t)
     } else {
         0.0
     };
@@ -81,10 +81,25 @@ fn depth(x: i32, z: i32, inside: f64) -> i32 {
 /// A hanging root, if one grows at this column: how many blocks it reaches below the rock. Roots start from the soil
 /// and run down along or below the rock; here we only need the tail that hangs past the bottom.
 fn root_tail(x: i32, z: i32, inside: f64) -> i32 {
-    if inside < 10.0 || hash(x, z, 24) % 41 != 0 {
+    let moss = inside < 45.0 && hash(x, z, 31) % 9 == 0;
+    let root = inside >= 10.0 && hash(x, z, 24) % 41 == 0;
+    if !moss && !root {
         return 0;
     }
-    3 + (hash(x, z, 25) % 8) as i32
+    if moss {
+        2 + (hash(x, z, 25) % 7) as i32
+    } else {
+        4 + (hash(x, z, 25) % 14) as i32
+    }
+}
+
+/// Moss drips hang near the coast; roots hang inland. Both start at the rock's lowest point.
+fn tail_block(x: i32, z: i32, inside: f64) -> &'static str {
+    if inside < 45.0 && hash(x, z, 31) % 9 == 0 {
+        "moss_block"
+    } else {
+        "willow_log"
+    }
 }
 
 /// The lowest solid y in the column, hanging roots included. `top` is the surface y; `inside` is blocks from the rim.
@@ -109,7 +124,7 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
     };
     // Hanging root: a log column from the core down to `bottom`.
     if tail > 0 && y < core {
-        return Some(Cell::Block("willow_log"));
+        return Some(Cell::Block(tail_block(x, z, inside)));
     }
     // Waterfall channel down the rim face.
     if is_fall(x, z, inside) && y >= bottom {
@@ -126,29 +141,38 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
             },
         ));
     }
-    // Strata, warped by noise so the bands wander.
-    let warp = 5.0 * vnoise(x as f64 / 22.0, z as f64 / 22.0, 27);
+    // Strata, warped by noise so the bands wander. Deeper rock is darker.
+    let warp = 6.0 * vnoise(x as f64 / 22.0, z as f64 / 22.0, 27);
     let band = ((y as f64 + warp) / 4.0).floor() as i32;
     let h = hash(x, z, 28 + y as u64 * 7) % 100;
-    let near_face = inside < 6.0 || y - bottom <= 1;
-    // Rare pockets first.
-    let vein = vnoise(
-        x as f64 / 7.0 + y as f64 / 5.0,
-        z as f64 / 7.0 - y as f64 / 6.0,
-        29,
-    );
+    let deep = y < GROUND_Y - 40;
+    let face = inside < 8.0 || y - bottom <= 1;
+    let vein = vnoise(x as f64 / 7.0 + y as f64 / 5.0, z as f64 / 7.0 - y as f64 / 6.0, 29);
     if vein > 0.86 && h < 60 {
         return Some(Cell::Block("coal_ore"));
     }
-    if vein < 0.07 && h < 50 && y < GROUND_Y - 6 {
+    if vein < 0.07 && h < 50 {
         return Some(Cell::Block("iron_ore"));
     }
-    if near_face && h > 90 {
-        return Some(Cell::Block("moss_block"));
+    // Glow crystals in clusters on the underside faces, and moss clinging to them.
+    if y - bottom <= 2 || face {
+        let g = vnoise(x as f64 / 9.0, z as f64 / 9.0 + y as f64 / 7.0, 32);
+        if g > 0.82 && h < 55 {
+            return Some(Cell::Block("glow_stone"));
+        }
+        if h > 82 {
+            return Some(Cell::Block("moss_block"));
+        }
     }
-    Some(Cell::Block(match band.rem_euclid(6) {
+    Some(Cell::Block(match band.rem_euclid(8) {
         0 => "stone",
-        1 => "dark_stone",
+        1 => {
+            if deep {
+                "dark_stone"
+            } else {
+                "andesite"
+            }
+        }
         2 => {
             if h > 70 {
                 "gravel"
@@ -158,13 +182,27 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
         }
         3 => "cobble",
         4 => {
-            if h > 55 {
+            if h > 50 {
                 "clay"
             } else {
                 "dark_stone"
             }
         }
-        _ => "stone",
+        5 => {
+            if h > 60 {
+                "calcite"
+            } else {
+                "andesite"
+            }
+        }
+        6 => {
+            if inside < 30.0 && h > 40 {
+                "mossy_cobble"
+            } else {
+                "stone"
+            }
+        }
+        _ => "dark_stone",
     }))
 }
 
@@ -180,9 +218,9 @@ mod tests {
         for i in 0..4000 {
             let (x, z) = ((i * 37) % 400 - 200, (i * 91) % 400 - 200);
             for inside in [0.0, 5.0, 40.0, 120.0, 200.0] {
-                let b = bottom(x, z, 70, inside);
-                assert!(b >= FLOOR_Y && b <= 64, "bottom {b}");
-                assert_eq!(b, bottom(x, z, 70, inside));
+                let b = bottom(x, z, 134, inside);
+                assert!(b >= FLOOR_Y && b <= 128, "bottom {b}");
+                assert_eq!(b, bottom(x, z, 134, inside));
             }
         }
     }
@@ -192,8 +230,8 @@ mod tests {
         let (mut coast, mut inland) = (0, 0);
         for i in 0..2000 {
             let (x, z) = ((i * 13) % 300, (i * 29) % 300);
-            coast += 70 - bottom(x, z, 70, 2.0);
-            inland += 70 - bottom(x, z, 70, 150.0);
+            coast += 134 - bottom(x, z, 134, 2.0);
+            inland += 134 - bottom(x, z, 134, 150.0);
         }
         assert!(inland > coast + 2000 * 10);
     }
@@ -201,15 +239,20 @@ mod tests {
     #[test]
     fn falls_exist_and_fill_the_channel() {
         assert!(is_fall(140, -40, 2.0));
-        let b = bottom(140, -40, 70, 2.0);
-        assert_eq!(cell(140, b, -40, 70, 2.0, b), Some(Cell::Block("water")));
+        let b = bottom(140, -40, 134, 2.0);
+        assert_eq!(cell(140, b, -40, 134, 2.0, b), Some(Cell::Block("water")));
     }
 
     #[test]
     fn column_below_soil_is_solid() {
-        let b = bottom(30, 30, 70, 100.0);
-        for y in b..(70 - SOIL_DEPTH) {
-            assert!(cell(30, y, 30, 70, 100.0, b).is_some(), "hole at {y}");
+        let b = bottom(30, 30, 134, 100.0);
+        for y in b..(134 - SOIL_DEPTH) {
+            assert!(cell(30, y, 30, 134, 100.0, b).is_some(), "hole at {y}");
         }
     }
+}
+
+/// The lowest solid y of a column (the island's belly), for `column`.
+pub(super) fn bottom_for(x: i32, z: i32, top: i32, inside: f64) -> i32 {
+    bottom(x, z, top, inside)
 }

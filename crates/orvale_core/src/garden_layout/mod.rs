@@ -9,45 +9,81 @@
 //! One large island about 410 blocks across, terraced, open to the south:
 //!   * The ENTRY is on the south edge: a stone pad with the return portal at its rim (`RETURN_PORTAL`) and the spawn
 //!     just in front of it (`SPAWN`), facing north (`FACING`) with the whole island ahead.
-//!   * The centre is a low bowl (y 64) that rises in steps of 1 to 2 blocks toward the rim: terraced fields, which step
-//!     up to a rock rim with outcrops and spires on the north side.
-//!   * Plots of 8x8 on a 10-block grid with a 1-block grass path between them; stone avenues run along both axes. Each
-//!     plot is flat at its own height, and a path cell takes the lower of the plots it touches.
-//!   * A plot's tier is its distance from the centre: Hearth Rows (ready, irrigated, ripe crops), Orchard Terrace,
-//!     Wildmeadow (raw dirt with wild props, the clear-your-own-field zone) and Rare Beds near the rim.
+//!   * The land is a smooth height field (a bowl with hills, ridges and knolls) cut into flat terraces with 1-block
+//!     risers that follow the contours. A grassy foothill band and ledged cliffs form the mountains on the north side;
+//!     the other coasts are a wild band of grass, vegetation and old oaks.
+//!   * Fields are warped Voronoi cells in three sizes, with winding paths and verges between them and a meandering
+//!     avenue from the entry. A field's tier is its distance from the centre: Hearth Rows (ready, irrigated, ripe
+//!     crops), Orchard Terrace, Wildmeadow (raw dirt with wild props, the clear-your-own-field zone) and Rare Beds,
+//!     with sunflower beds, stubble and meadows among them.
+//!   * Ponds, a flat aqueduct with a waterfall off the coast, ten buildings and the oaks.
 //!
 //! Blocks that do not exist yet are `Hook`s: a named slot with a fallback block that exists today. When the block lands
 //! in the registry, `Cell::name` returns it with no change here.
+//!
+//! The file is split by who edits what, so threads do not collide: `mountains.rs` (rock rim, foothills, cliffs, snow),
+//! `underside.rs` (how deep and what shape the island is below), `water.rs` (ponds, aqueduct, waterfall, lakes),
+//! `trees.rs` (old oaks and other trees), `buildings.rs`, `fields.rs` (field layout and contents). This file holds the
+//! shared constants, hooks, noise helpers, the terrain height field, `column` (which asks each module in turn) and the
+//! tests. A new module adds a `mod`, one `use`, and one early-out line in `column` or `overlay`.
 use crate::crops::{self, Crop};
+
+mod buildings;
+mod details;
+mod fields;
+mod mountains;
+mod trees;
+pub mod underside;
+
+use buildings::*;
+use details::*;
+use fields::*;
+use mountains::*;
+use trees::*;
+use underside::*;
+
+pub use trees::tree_positions;
 
 /// Half the width of the square world border, in blocks. The island (radius about 205) fits with room to spare.
 pub const BORDER_HALF: i32 = 256;
+
 /// The y of the flat bowl at the centre. Plots and paths rise above it toward the rim.
-pub const GROUND_Y: i32 = 64;
+pub const GROUND_Y: i32 = 128;
+
 /// The (x, z) of the middle of the entry pad on the south edge.
 pub const ENTRY: [i32; 2] = [0, 192];
+
 /// The y of the entry pad's top layer (the floor).
-pub const ENTRY_Y: i32 = 67;
+pub const ENTRY_Y: i32 = 131;
+
 /// The arrival and the return portal are one place: the rim of the entry pad on the south edge. The dimension code
 /// conjures the portal here (an effect, not a block) and steps arrivals out in front of it, facing the island. Nothing
 /// is built within `PORTAL_CLEAR` blocks of it, nor along the `ARRIVAL_LINE` blocks inward from it.
 pub const SPAWN: [i32; 3] = [0, ENTRY_Y + 1, 198];
+
 /// Same spot as `SPAWN`, named for the portal.
 pub const RETURN_PORTAL: [i32; 3] = SPAWN;
+
 /// Radius kept open around `SPAWN`.
 pub const PORTAL_CLEAR: i32 = 3;
+
 /// Length of the clear line running inward (north) from `SPAWN`.
 pub const ARRIVAL_LINE: i32 = 12;
+
 /// The (x, z) direction the player faces on arrival: north, toward the island.
 pub const FACING: [i32; 2] = [0, -1];
+
 /// The highest y the layout uses (the tallest spire), for callers that scan a column.
-pub const TOP_Y: i32 = 150;
+pub const TOP_Y: i32 = 214;
+
 /// Below this y the player has fallen into the void; the game puts them back at `SPAWN`.
 pub const VOID_RESCUE_Y: i32 = 24;
+
 /// The fixed seed the Garden uses for its generator cache and chunk plan (same on every install).
 pub const FIXED_SEED: u64 = 0x6172_6465_6E00_0001;
 
 const R_ISLAND: f64 = 205.0;
+
 const PAD_R: i32 = 11;
 
 /// A slot for a block that is not built yet, with the block used until it is.
@@ -66,6 +102,7 @@ macro_rules! hooks {
         pub const ALL_HOOKS: &[&Hook] = &[$(&$id),*];
     };
 }
+
 hooks! {
     GARDEN_TURF = "garden_turf", "grass";
     GARDEN_SOIL = "garden_soil", "dirt";
@@ -80,9 +117,9 @@ hooks! {
     ORCHARD_TREE = "orchard_tree", "cherry_bush";
     GILDED_MAIZE = "gilded_maize_ripe", "wheat_crop";
     FROSTBLOOM = "frostbloom_ripe", "barley_crop";
-    WILD_STUMP = "stump", "trunk";
-    WILD_BOULDER = "boulder_moss", "cobble";
-    WILD_BRAMBLE = "thornbush", "bush";
+    WILD_STUMP = "cut_stump", "trunk";
+    WILD_BOULDER = "mossy_boulder", "cobble";
+    WILD_BRAMBLE = "bramble_patch", "bush";
     WILD_WEEDS = "tall_weeds", "tall_grass";
 }
 
@@ -126,15 +163,18 @@ pub enum Zone {
     RareBeds,
     /// The rock rim, outcrops and spires.
     Rock,
-}
-
-/// What a plot is planted with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Plot {
-    Ready(Crop),
-    Orchard,
-    Wild,
-    Rare,
+    /// A pond with a sand bank.
+    Pond,
+    /// Resting fields: sunflower beds and harvested stubble with hay.
+    Fallow,
+    /// The wild coast: grass and vegetation with old oaks, never farmland.
+    Wilds,
+    /// The grassy, rocky slope between the fields and the mountain cliffs.
+    Foothill,
+    /// The flattened ground of a building (windmill or barn).
+    Building,
+    /// The ground under the raised aqueduct (the aqueduct itself is `canal_cell`).
+    Canal,
 }
 
 /// One column: the ground, what sits on it, and how deep it goes.
@@ -149,6 +189,8 @@ pub struct Column {
     pub above: Cell,
     /// The lowest solid y. Below it is the void.
     pub bottom: i32,
+    /// The y of the water surface above `top`, for a pond: every cell from `top + 1` up to it is water.
+    pub water: Option<i32>,
 }
 
 fn hash(x: i32, z: i32, salt: u64) -> u64 {
@@ -206,127 +248,71 @@ fn edge_r(x: i32, z: i32) -> f64 {
     dist(x, z) + 36.0 * (vnoise(x as f64 / 70.0, z as f64 / 70.0, 5) - 0.5) * fade
 }
 
-fn plot_kind(px: i32, pz: i32) -> Plot {
-    let r = dist(px * 10 + 5, pz * 10 + 5);
-    if r <= 60.0 {
-        Plot::Ready(Crop::ALL[(hash(px, pz, 1) % Crop::ALL.len() as u64) as usize])
-    } else if r <= 100.0 {
-        Plot::Orchard
-    } else if r <= 140.0 {
-        Plot::Wild
-    } else {
-        Plot::Rare
-    }
+/// The continuous height of the ground in blocks above `GROUND_Y`, before terracing: a bowl that rises toward the
+/// rim (more on the north side) with hills and hollows laid over it. Flat at the entry.
+fn raw_h(x: i32, z: i32) -> f64 {
+    let low = low_h(x, z);
+    let k = sstep(0.2, 2.0, lift(x, z));
+    let land = low + 2.0 * k;
+    let w = sstep(18.0, 48.0, dist(x - ENTRY[0], z - ENTRY[1]));
+    let entry_raw = (ENTRY_Y - GROUND_Y) as f64;
+    entry_raw + (land - entry_raw) * w
 }
 
-fn plot_zone(p: Plot) -> Zone {
-    match p {
-        Plot::Ready(_) => Zone::HearthRows,
-        Plot::Orchard => Zone::OrchardTerrace,
-        Plot::Wild => Zone::Wildmeadow,
-        Plot::Rare => Zone::RareBeds,
-    }
+/// The lowland height above `GROUND_Y` before mountains: bowl, hills, ridges and knolls.
+pub(super) fn low_h(x: i32, z: i32) -> f64 {
+    let (fx, fz) = (x as f64, z as f64);
+    let d = dist(x, z) / R_ISLAND;
+    let bowl = (3.0 + 11.0 * north(z)) * sstep(0.25, 0.78, d);
+    let n = 0.6 * vnoise(fx / 38.0, fz / 38.0, 6)
+        + 0.25 * vnoise(fx / 17.0, fz / 17.0, 11)
+        + 0.15 * vnoise(fx / 8.0, fz / 8.0, 12);
+    let ridge = 3.0 * (1.0 - (2.0 * vnoise(fx / 55.0, fz / 55.0, 13) - 1.0).abs());
+    let knoll = 4.0 * sstep(0.74, 0.9, vnoise(fx / 25.0, fz / 25.0, 14));
+    let hills = (6.0 * (n - 0.5) + ridge + knoll - 1.5) * sstep(0.08, 0.35, d);
+    // Calmer land round the lakes, so the water's banks can meet it without cliffs.
+    let calm = LAKE_CALM
+        .iter()
+        .map(|&(cx, cz, r)| sstep(r, r * 0.45, dist(x - cx, z - cz)))
+        .fold(0.0, f64::max);
+    bowl + hills * (1.0 - 0.8 * calm)
 }
 
-/// The ground block and the thing above it for local plot cell (`lx`, `lz` in 1..=8). `h` picks props.
-fn plot_cells(p: Plot, lx: i32, lz: i32, h: u64) -> (Cell, Cell) {
-    let channel = lz == 4;
-    match p {
-        Plot::Ready(_) | Plot::Rare if channel => (Cell::Hook(&IRRIGATION_CHANNEL), Cell::Air),
-        Plot::Ready(c) => {
-            let above = if (lx, lz) == (6, 6) && h % 4 == 0 {
-                Cell::Hook(&SCARECROW)
-            } else {
-                Cell::Crop(c, crops::RIPE)
-            };
-            (Cell::Block("wet_tilled_dirt"), above)
-        }
-        Plot::Rare => {
-            let crop = if (lx + lz) % 2 == 0 {
-                &GILDED_MAIZE
-            } else {
-                &FROSTBLOOM
-            };
-            (Cell::Block("wet_tilled_dirt"), Cell::Hook(crop))
-        }
-        Plot::Orchard => {
-            let above = match (lx, lz) {
-                (4, 4) => Cell::Hook(&ORCHARD_TREE),
-                (2, 2) | (6, 2) | (2, 6) | (6, 6) => Cell::Hook(&BERRY_BUSH),
-                _ if h % 7 == 0 => Cell::Block("sunflower"),
-                _ => Cell::Air,
-            };
-            (Cell::Hook(&GARDEN_TURF), above)
-        }
-        Plot::Wild => {
-            let above = match h % 100 {
-                0..=2 => Cell::Hook(&WILD_STUMP),
-                3..=5 => Cell::Hook(&WILD_BOULDER),
-                6..=7 => Cell::Hook(&WILD_BRAMBLE),
-                8..=9 => Cell::Block("sunflower"),
-                10..=15 => Cell::Block("bush"),
-                16..=45 => Cell::Hook(&WILD_WEEDS),
-                _ => Cell::Air,
-            };
-            (Cell::Block("dirt"), above)
-        }
-    }
-}
+/// Lake centres and the radius over which the land is calmed (kept in step with `garden_water`'s lake list).
+const LAKE_CALM: [(i32, i32, f64); 5] = [
+    (-42, -168, 60.0),
+    (96, -92, 60.0),
+    (-72, 12, 70.0),
+    (-68, 150, 80.0),
+    (104, 58, 70.0),
+];
 
-/// The y of a plot's flat top: the bowl at 64 rising gently toward the rim, more on the north side. Steps between
-/// neighbouring plots are 2 blocks at most. The entry pad and its surroundings are one fixed level.
-fn tile_h(px: i32, pz: i32) -> i32 {
-    let (cx, cz) = (px * 10 + 5, pz * 10 + 5);
-    if dist(cx - ENTRY[0], cz - ENTRY[1]) < 24.0 {
-        return ENTRY_Y;
-    }
-    let d = dist(cx, cz) / R_ISLAND;
-    let b = north(cz);
-    let base = (3.0 + 11.0 * b) * sstep(0.25, 0.78, d)
-        + 2.5 * (vnoise(cx as f64 / 45.0, cz as f64 / 45.0, 6) - 0.5) * sstep(0.2, 0.5, d);
-    GROUND_Y + (base + 0.5).floor() as i32
-}
-
-/// The y of the top ground layer at a cell: the plot's own height inside a plot, the lowest neighbouring plot on a
-/// path or avenue.
-fn ground_h(x: i32, z: i32) -> i32 {
+/// The y of the top ground layer: the height field cut into terraces. Each terrace is flat and the risers between
+/// them are one block, so the steps follow the contours of the land instead of a grid.
+fn ground_natural(x: i32, z: i32) -> i32 {
     if dist(x - ENTRY[0], z - ENTRY[1]) <= PAD_R as f64 + 1.5 {
         return ENTRY_Y;
     }
-    let (px, pz) = (x.div_euclid(10), z.div_euclid(10));
-    let (lx, lz) = (x.rem_euclid(10), z.rem_euclid(10));
-    let xs: &[i32] = if x.abs() <= 1 {
-        &[-1, 0]
-    } else if lx == 0 {
-        &[px - 1, px]
-    } else if lx == 9 {
-        &[px, px + 1]
-    } else {
-        &[px]
-    };
-    let zs: &[i32] = if z.abs() <= 1 {
-        &[-1, 0]
-    } else if lz == 0 {
-        &[pz - 1, pz]
-    } else if lz == 9 {
-        &[pz, pz + 1]
-    } else {
-        &[pz]
-    };
-    let mut h = i32::MAX;
-    for &tx in xs {
-        for &tz in zs {
-            h = h.min(tile_h(tx, tz));
-        }
-    }
-    h
+    let r = raw_h(x, z);
+    let f = r.floor();
+    GROUND_Y + (f + sstep(0.3, 0.7, r - f) + 0.5).floor() as i32
 }
 
-#[path = "garden_mountains.rs"]
-mod mountains;
-
-fn bottom_for(x: i32, z: i32, top: i32, inside_by: f64) -> i32 {
-    crate::garden_underside::bottom(x, z, top, inside_by)
+/// The y of the top ground layer, with each building's site levelled and blended into the land around it.
+fn ground_h(x: i32, z: i32) -> i32 {
+    let natural = ground_natural(x, z);
+    for b in BUILDINGS {
+        let d = dist(x - b.x, z - b.z);
+        if d < b.r + 5.0 {
+            let y0 = ground_natural(b.x, b.z);
+            if d <= b.r {
+                return y0;
+            }
+            let w = 1.0 - (d - b.r) / 5.0;
+            return natural + ((y0 - natural) as f64 * w).round() as i32;
+        }
+    }
+    natural
 }
 
 /// The column at (`x`, `z`), or `None` for open void.
@@ -336,7 +322,8 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         return None;
     }
     let inside = R_ISLAND - er;
-    if let Some(top) = mountains::top(x, z) {
+    let on_site = BUILDINGS.iter().any(|b| dist(x - b.x, z - b.z) < b.r + 5.0);
+    if let Some(top) = mountains::top(x, z).filter(|_| !on_site) {
         let surface = mountains::surface(x, z, top);
         return Some(Column {
             zone: Zone::Rock,
@@ -344,6 +331,7 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
             surface,
             above: Cell::Air,
             bottom: bottom_for(x, z, top, inside),
+            water: None,
         });
     }
     let top = ground_h(x, z);
@@ -354,7 +342,11 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         surface,
         above,
         bottom,
+        water: None,
     };
+    if let Some(surface) = building_ground(x, z) {
+        return Some(mk(Zone::Building, surface, Cell::Air));
+    }
     let (ex, ez) = (x - ENTRY[0], z - ENTRY[1]);
     if d2(ex, ez) <= PAD_R * PAD_R {
         let ring = d2(ex, ez) >= 9 * 9;
@@ -365,15 +357,73 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         };
         return Some(mk(Zone::Plaza, Cell::Hook(&TERRACE_STONE), above));
     }
-    if x.abs() <= 1 || z.abs() <= 1 {
+    let wild_w = 24.0 + 14.0 * vnoise(x as f64 / 40.0, z as f64 / 40.0, 41);
+    let hh = hash(x, z, 2) % 100;
+    let on_avenue = z < ENTRY[1] && z > -140 && (x as f64 - avenue_x(z)).abs() <= 1.6;
+    if !on_avenue {
+        if let Some((surface, above)) = foothill_cells(x, z, hh) {
+            return Some(mk(Zone::Foothill, surface, above));
+        }
+    }
+    if !on_avenue && inside < wild_w {
+        let above = match hh {
+            0..=24 => Cell::Hook(&WILD_WEEDS),
+            25..=30 => Cell::Block("bush"),
+            31..=35 => Cell::Block("sunflower"),
+            36..=37 => Cell::Hook(&WILD_BOULDER),
+            38 => Cell::Hook(&WILD_BRAMBLE),
+            39..=65 => Cell::Block("tall_grass"),
+            _ => Cell::Air,
+        };
+        return Some(mk(Zone::Wilds, Cell::Hook(&GARDEN_TURF), above));
+    }
+    if on_avenue {
         return Some(mk(Zone::Avenue, Cell::Block("stone_brick"), Cell::Air));
     }
-    let (lx, lz) = (x.rem_euclid(10), z.rem_euclid(10));
-    if lx == 0 || lx == 9 || lz == 0 || lz == 9 {
-        return Some(mk(Zone::Path, Cell::Hook(&GARDEN_TURF), Cell::Air));
+    let f = field_at(x, z);
+    let h = hash(x, z, 2);
+    // Paths and verges are narrower between small plots.
+    let sw = (f.scale / 38.0).clamp(0.6, 1.4);
+    let (path_w, verge_w, fence_w) = (
+        (1.7 * sw).max(1.1),
+        (3.6 * sw).max(2.3),
+        (2.7 * sw).max(1.7),
+    );
+    if f.edge < path_w {
+        return Some(mk(Zone::Path, Cell::Block("path"), Cell::Air));
     }
-    let p = plot_kind(x.div_euclid(10), z.div_euclid(10));
-    let (surface, above) = plot_cells(p, lx, lz, hash(x, z, 2));
+    if f.edge < verge_w {
+        let kind = field_kind(f.id, f.seed);
+        let roll = hash(f.id.0, f.id.1, 30) % 100;
+        let farmed = !matches!(kind, Plot::Wild | Plot::Meadow);
+        if f.edge >= fence_w && h % 11 != 0 {
+            if roll < 30 && farmed {
+                return Some(mk(
+                    Zone::Path,
+                    Cell::Hook(&GARDEN_TURF),
+                    Cell::Block("plank_fence"),
+                ));
+            }
+            if (52..64).contains(&roll) && farmed {
+                return Some(mk(
+                    Zone::Path,
+                    Cell::Hook(&GARDEN_TURF),
+                    Cell::Block("cobble"),
+                ));
+            }
+            if (30..52).contains(&roll) && !matches!(kind, Plot::Wild) {
+                return Some(mk(Zone::Path, Cell::Hook(&GARDEN_TURF), Cell::Hook(&HEDGE)));
+            }
+        }
+        let above = match h % 14 {
+            0 => Cell::Block("sunflower"),
+            1 | 2 => Cell::Hook(&WILD_WEEDS),
+            _ => Cell::Air,
+        };
+        return Some(mk(Zone::Path, Cell::Hook(&GARDEN_TURF), above));
+    }
+    let p = field_kind(f.id, f.seed);
+    let (surface, above) = field_cells(p, &f, x, z);
     Some(mk(plot_zone(p), surface, above))
 }
 
@@ -390,19 +440,36 @@ fn landmark(x: i32, dy: i32, z: i32) -> Option<Cell> {
     None
 }
 
-/// What is at (`x`, `y`, `z`).
+/// What is at (`x`, `y`, `z`). To read many cells of one column, call `column` once and use `cell_in`.
 pub fn cell(x: i32, y: i32, z: i32) -> Cell {
     match column(x, z) {
         Some(c) => cell_in(&c, x, y, z),
-        None => Cell::Air,
+        None => overlay(x, y, z).unwrap_or(Cell::Air),
     }
 }
 
-/// `cell` with the column already worked out, so a chunk builder works each column out once, not once per cell.
+/// Buildings, the aqueduct and trees: the things that stand above or cut through the columns.
+fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
+    crate::garden_water::overlay(x, y, z)
+        .or_else(|| detail_cell(x, y, z))
+        .or_else(|| building_cell(x, y, z))
+        .or_else(|| tree_cell(x, y, z))
+}
+
+/// The cell at (`x`, `y`, `z`) given that column's data `c` (from `column(x, z)`), which is much cheaper than `cell` for
+/// every y of one column.
 pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
+    if let Some(k) = overlay(x, y, z) {
+        return k;
+    }
     if c.zone == Zone::Plaza && y > c.top {
         if let Some(l) = landmark(x, y - c.top, z) {
             return l;
+        }
+    }
+    if let Some(w) = c.water {
+        if y > c.top && y <= w {
+            return Cell::Block("water");
         }
     }
     if y > c.top + 1 || y < c.bottom {
@@ -527,12 +594,12 @@ mod tests {
     #[test]
     fn walkable_ground_steps_by_two_at_most() {
         for (x, z, c) in all_columns() {
-            if matches!(c.zone, Zone::Rock) {
+            if matches!(c.zone, Zone::Rock | Zone::Pond) {
                 continue;
             }
             for (dx, dz) in [(1, 0), (0, 1)] {
                 if let Some(o) = column(x + dx, z + dz) {
-                    if o.zone != Zone::Rock {
+                    if !matches!(o.zone, Zone::Rock | Zone::Pond) {
                         assert!((o.top - c.top).abs() <= 2, "{x},{z} {} vs {}", c.top, o.top);
                     }
                 }
@@ -544,8 +611,7 @@ mod tests {
     fn terrain_has_varied_heights_and_rock() {
         let tops: Vec<i32> = all_columns().into_iter().map(|c| c.2.top).collect();
         let (lo, hi) = (tops.iter().min().unwrap(), tops.iter().max().unwrap());
-        assert!(*lo <= 66 && *hi >= 100, "{lo}..{hi}");
-        assert_eq!(column(0, 0).unwrap().top, GROUND_Y);
+        assert!(*lo <= GROUND_Y + 2 && *hi >= GROUND_Y + 36, "{lo}..{hi}");
     }
 
     #[test]
@@ -599,6 +665,10 @@ mod tests {
             Zone::Wildmeadow,
             Zone::RareBeds,
             Zone::Rock,
+            Zone::Fallow,
+            Zone::Wilds,
+            Zone::Foothill,
+            Zone::Building,
         ] {
             assert!(zones.contains(&z), "{z:?}");
         }
@@ -673,6 +743,127 @@ mod tests {
         );
         assert_eq!(cell(6, ENTRY_Y + 3, ENTRY[1]), Cell::Hook(&NOTICE_BOARD));
         assert_eq!(cell(6, ENTRY_Y + 1, ENTRY[1]), Cell::Air);
+    }
+
+    #[test]
+    fn buildings_stand_on_level_ground_with_real_blocks() {
+        for b in BUILDINGS {
+            let y0 = column(b.x, b.z).unwrap().top;
+            assert_eq!(zone_at(b.x, b.z), Zone::Building);
+            for dx in -(b.r as i32)..=(b.r as i32) {
+                for dz in -(b.r as i32)..=(b.r as i32) {
+                    if dist(dx, dz) <= b.r {
+                        assert_eq!(column(b.x + dx, b.z + dz).unwrap().top, y0);
+                    }
+                }
+            }
+            let (mut solid, mut air) = (0, 0);
+            for dy in 1..=20 {
+                for dx in -13..=13 {
+                    for dz in -13..=13 {
+                        match cell(b.x + dx, y0 + dy, b.z + dz) {
+                            Cell::Air => air += 1,
+                            c => {
+                                solid += 1;
+                                if let Some(n) = c.name(&has) {
+                                    assert!(has(n), "{n}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(
+                solid > 150 && air > 1000,
+                "{:?} {solid} {air}",
+                b.kind == Kind::Barn
+            );
+            // The door is open: the cell inside the south door is walkable (air above the floor).
+            let door = match b.kind {
+                Kind::Windmill => (0, 4),
+                Kind::Barn | Kind::Silo => (0, 3),
+                Kind::Shed => (0, 2),
+                Kind::GreatBarn => (0, 5),
+                Kind::Well => (0, 0),
+            };
+            assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
+            assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);
+        }
+    }
+
+    #[test]
+    fn the_coast_is_wild_and_has_old_oaks() {
+        let field = [
+            Zone::HearthRows,
+            Zone::OrchardTerrace,
+            Zone::Wildmeadow,
+            Zone::RareBeds,
+        ];
+        for (x, z, c) in all_columns() {
+            if R_ISLAND - edge_r(x, z) < 22.0 {
+                assert!(!field.contains(&c.zone), "{x},{z} {:?}", c.zone);
+            }
+        }
+        let old: Vec<&Tree> = forest()
+            .all()
+            .iter()
+            .filter(|t| t.species == Species::OldOak)
+            .collect();
+        assert!(old.len() >= 25, "{} old oaks", old.len());
+        let (mut trunk, mut leaf) = (0, 0);
+        for tr in &old {
+            for dy in 1..=tr.h + 12 {
+                match cell(tr.x, tr.y0 + dy, tr.z) {
+                    Cell::Block("trunk") => trunk += 1,
+                    Cell::Block("leaf") | Cell::Block("light_leaf") => leaf += 1,
+                    _ => {}
+                }
+            }
+            // The trunk starts on solid ground and is 3 wide.
+            assert_eq!(cell(tr.x + 1, tr.y0 + 5, tr.z + 1), Cell::Block("trunk"));
+        }
+        assert!(trunk > 400 && leaf > 20, "{trunk} {leaf}");
+    }
+
+    #[test]
+    fn trees_grow_everywhere_they_should() {
+        use std::collections::BTreeMap;
+        let mut by: BTreeMap<String, usize> = BTreeMap::new();
+        for t in forest().all() {
+            *by.entry(format!("{:?}", t.species)).or_default() += 1;
+            // Every tree stands on ground and has a trunk block just above it.
+            assert!(column(t.x, t.z).is_some());
+            assert!(matches!(
+                cell(t.x, t.y0 + 1, t.z),
+                Cell::Block("trunk") | Cell::Block("birch")
+            ));
+        }
+        assert!(by.len() == 5, "{by:?}");
+        assert!(forest().all().len() > 400, "{} trees", forest().all().len());
+        // The arrival line stays clear of trunks.
+        for dz in -ARRIVAL_LINE..=2 {
+            for dy in 1..=6 {
+                assert_eq!(cell(SPAWN[0], ENTRY_Y + dy, SPAWN[2] + dz), Cell::Air);
+            }
+        }
+    }
+
+    #[test]
+    fn mountains_rise_through_foothills() {
+        let zones: Vec<Zone> = all_columns().into_iter().map(|c| c.2.zone).collect();
+        assert!(zones.contains(&Zone::Foothill) && zones.contains(&Zone::Wilds));
+        // Walking north along x = 40 from the fields: foothill before rock, rock never directly after farmland.
+        let mut last = zone_at(40, 0);
+        for z in (-205..0).rev() {
+            let zn = zone_at(40, z);
+            if zn == Zone::Rock {
+                assert!(
+                    matches!(last, Zone::Foothill | Zone::Rock | Zone::Void),
+                    "{z}: {last:?}"
+                );
+            }
+            last = zn;
+        }
     }
 
     #[test]

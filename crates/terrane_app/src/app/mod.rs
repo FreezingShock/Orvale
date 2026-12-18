@@ -181,8 +181,7 @@ struct App {
     /// When the pool dump last ran (`TERRANE_POOL_DUMP`).
     pool_dump_at: f32,
     /// A scene (the character select) has been up since launch. After it ends the chunks are drawn on the CPU path
-    /// unless `TERRANE_CULL_AFTER_SELECT=1`: the GPU culler path shows coarse slabs over the world after a select
-    /// (18 Dec, cause not found yet), the CPU path does not.
+    /// only if `TERRANE_CPU_AFTER_SELECT=1` (diagnostic).
     scene_seen: bool,
     frames: u32,
     fps_at: Instant,
