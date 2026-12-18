@@ -264,6 +264,9 @@ impl App {
                 _ => self.world_saved_again(),
             }
         }
+        // Farming XP from crop breaks last frame (queued by the break handler, which holds the GPU borrow).
+        let farming = std::mem::take(&mut self.hud.pending_farming_xp);
+        self.farming_xp(farming);
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
         {
@@ -648,6 +651,20 @@ impl App {
                         + fortune.map_or(0, |f| {
                             orvale_core::gameplay::loot::fortune_extra(block, rolled, f)
                         });
+                    // A ripe crop pays Farming XP, and a hoe adds one more set of drops (`garden_rules`).
+                    let count = match orvale_core::farming::crop_of(block) {
+                        Some((crop, stage)) => {
+                            self.hud.pending_farming_xp +=
+                                u64::from(orvale_core::garden_rules::xp_for(crop, stage));
+                            count
+                                + u32::from(orvale_core::garden_rules::tool_bonus(
+                                    crop,
+                                    stage,
+                                    super::character::hoe_in_hand(&self.profile),
+                                ))
+                        }
+                        None => count,
+                    };
                     // Collections count what the break gives, the same drops the world spawns.
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)

@@ -316,6 +316,8 @@ pub struct Hud {
     pub drops: Vec<Drop>,
     /// Fresh per break: salts the crop-drop rolls so the same plant gives different drops each time.
     pub break_nonce: u32,
+    /// Farming XP earned by crop breaks this frame; the app pays it out before it borrows the GPU (`farming_xp`).
+    pub pending_farming_xp: u64,
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
     /// Where the Pack's head-look points, from -1 to 1 on each axis, or `None` when the pointer is off the window.
