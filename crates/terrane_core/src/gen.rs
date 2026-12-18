@@ -162,8 +162,9 @@ pub struct Generator {
     pub authored: Option<BlockFn>,
 }
 
-/// The block at world cell (x, y, z) for an authored world. Must be pure: generation runs on many threads.
-pub type BlockFn = Arc<dyn Fn(i32, i32, i32) -> BlockId + Send + Sync>;
+/// One column of an authored world: `f(x, z, y0, step, out)` fills `out[i]` with the block at (x, y0 + i * step, z).
+/// A column at a time, so the game works out each column once per chunk. Must be pure: generation runs on many threads.
+pub type BlockFn = Arc<dyn Fn(i32, i32, i32, i32, &mut [BlockId]) + Send + Sync>;
 
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
@@ -1358,14 +1359,18 @@ fn authored_chunk(f: &BlockFn, pos: ChunkPos) -> Chunk {
     let (ox, oy, oz) = pos.origin();
     let air = B::Air as BlockId;
     let mut c = Chunk::uniform(air);
-    for y in 0..CS {
-        for z in 0..CS {
-            for x in 0..CS {
-                let b = f(
-                    ox + x as i32 * cell,
-                    oy + y as i32 * cell,
-                    oz + z as i32 * cell,
-                );
+    let mut col = [air; CS];
+    for z in 0..CS {
+        for x in 0..CS {
+            col.fill(air);
+            f(
+                ox + x as i32 * cell,
+                oz + z as i32 * cell,
+                oy,
+                cell,
+                &mut col,
+            );
+            for (y, &b) in col.iter().enumerate() {
                 if b != air {
                     c.set(crate::chunk::idx(x, y, z), b);
                 }
