@@ -117,3 +117,32 @@ fn nothing_stands_in_the_water() {
     }
     assert!(bad.is_empty(), "{} problems, first: {:?}", bad.len(), &bad);
 }
+
+/// Some field channels are fed by a feeder ditch from real water and start wet; ditches never float.
+#[test]
+fn feeder_ditches_bring_water_to_field_channels() {
+    let cols = feeders::feeder_columns();
+    let mut wet = 0;
+    let mut dry_floating = Vec::new();
+    for x in -BORDER_HALF..=BORDER_HALF {
+        for z in -BORDER_HALF..=BORDER_HALF {
+            if feeders::feeder_cell(x, column(x, z).map_or(0, |c| c.top), z).is_none() {
+                continue;
+            }
+            let c = column(x, z).unwrap();
+            let top_cell = (c.top - 3..=c.top + 3)
+                .find(|&y| matches!(feeders::feeder_cell(x, y, z), Some(Cell::Hook(h)) if h.want.starts_with("irrigation_channel")));
+            let Some(y) = top_cell else { continue };
+            if y > c.top + 1 && !matches!(cell(x, y - 1, z), Cell::Hook(_) | Cell::Block(_)) {
+                dry_floating.push((x, z, y, c.top));
+            }
+            if matches!(cell_in(&c, x, y, z), Cell::Hook(h) if h.want.ends_with("_wet")) {
+                wet += 1;
+            }
+        }
+    }
+    eprintln!("FEEDERS {cols} columns, {wet} wet");
+    assert!(cols >= 24, "{cols} feeder columns");
+    assert!(wet >= 12, "{wet} wet feeder cells of {cols}");
+    assert!(dry_floating.is_empty(), "{dry_floating:?}");
+}
