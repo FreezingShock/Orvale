@@ -17,6 +17,20 @@ use terrane_core::block::BlockId;
 /// more than the first 48. See the receive loop in `App::frame`.
 const UPLOAD_MAX_MSGS: u32 = 1024;
 const UPLOAD_BUDGET_SECS: f32 = 0.004;
+
+/// Seconds a frame may spend taking chunks. A direct capture (TERRANE_CAPTURE_DIRECT, tools/snap.sh) takes a generous
+/// second: nobody watches its frames, and on the software GPU a frame is slow, so the small budget made a view wait
+/// for many frames to take its chunks in.
+fn upload_budget() -> f32 {
+    static B: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *B.get_or_init(|| {
+        if std::env::var_os("TERRANE_CAPTURE_DIRECT").is_some() {
+            1.0
+        } else {
+            UPLOAD_BUDGET_SECS
+        }
+    })
+}
 /// Upload time a frame may spend replaying a dimension's held chunks after the walk-in.
 const DIM_REPLAY_SECS: f32 = 0.012;
 
@@ -321,7 +335,7 @@ impl App {
             let budget = if replaying {
                 DIM_REPLAY_SECS
             } else {
-                UPLOAD_BUDGET_SECS
+                upload_budget()
             };
             if n >= 48 && t_recv.elapsed().as_secs_f32() > budget {
                 break;
@@ -1161,7 +1175,18 @@ impl App {
         if let (Some(shot), Some(c)) = (shot.as_ref(), self.capture.as_mut()) {
             let rgba = shot.read(&gpu.device);
             match c.save(&rgba, shot.width, shot.height) {
-                Ok(path) => eprintln!("saved {}", path.display()),
+                Ok(path) => {
+                    // Time since launch, and since the previous picture: what a view costs (see tools/snap.sh).
+                    static LAST_MS: std::sync::Mutex<f32> = std::sync::Mutex::new(0.0);
+                    let now = crate::startup::elapsed_ms();
+                    let prev = std::mem::replace(&mut *LAST_MS.lock().unwrap(), now);
+                    eprintln!(
+                        "saved {} (at {:.1} s, +{:.1} s)",
+                        path.display(),
+                        now / 1e3,
+                        (now - prev) / 1e3
+                    );
+                }
                 Err(e) => {
                     eprintln!("capture failed: {e}");
                     c.done = true;
