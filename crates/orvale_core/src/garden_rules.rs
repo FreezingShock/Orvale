@@ -17,6 +17,18 @@ use terrane_core::{
 /// wild props of the Wildmeadow (GARDEN_PLAN section 3). Names not in the registry yet are skipped, so a block can be
 /// listed before the thread that adds it merges.
 pub const INSTANT_BLOCKS: &[&str] = &[
+    // The mountain: rock and ores come back (Nate, 18 Dec). Which tiers unlock them is decided later.
+    "stone",
+    "granite",
+    "andesite",
+    "coal_ore",
+    "iron_ore",
+    "gold_ore",
+    "lapis_ore",
+    "redspark_ore",
+    "diamond_ore",
+    "emerald_ore",
+    "snow",
     // Ground and structure.
     "garden_turf",
     "garden_soil",
@@ -45,6 +57,18 @@ pub fn respawn_table(reg: &Registry) -> RespawnTable {
         }
     }
     t
+}
+
+/// The sapling a felled layout tree leaves (Nate, 18 Dec: trees leave a sapling that regrows after a while). `log` is the
+/// block that was broken, `ground` the block under it; only the log standing on soil a sapling may stand on leaves one, so
+/// the upper logs of a tree leave nothing. The sapling then grows by the normal sapling rules (`saplings::grow`).
+pub fn regrow_sapling(log: BlockId, ground: BlockId) -> Option<BlockId> {
+    let log = terrane_core::block::unvariant(log);
+    let k = crate::saplings::KINDS
+        .iter()
+        .position(|sp| sp.wood_id() == log)?;
+    crate::saplings::may_stand_on(k, ground)
+        .then(|| crate::saplings::stage_id(k, crate::saplings::SPROUT))
 }
 
 /// The ids of the listed blocks that exist in `reg` (for tests and the layout builder).
@@ -167,6 +191,21 @@ mod tests {
         dimension::{break_block, DimensionSpec},
         plan::WorldPlan,
     };
+
+    #[test]
+    fn a_felled_base_log_leaves_its_kinds_sapling_and_upper_logs_leave_none() {
+        let oak = terrane_core::tree::Species::Oak.wood_id();
+        let grass = REGISTRY.id_of("grass").unwrap();
+        let stone = REGISTRY.id_of("stone").unwrap();
+        let s = regrow_sapling(oak, grass).expect("sapling");
+        assert_eq!(
+            crate::saplings::kind_of(s).map(|k| k.1),
+            Some(crate::saplings::SPROUT)
+        );
+        assert!(regrow_sapling(oak, oak).is_none());
+        assert!(regrow_sapling(oak, stone).is_none());
+        assert!(regrow_sapling(grass, grass).is_none());
+    }
 
     #[test]
     fn rules_follow_crop_all_order() {

@@ -153,8 +153,8 @@ mod tests {
 pub fn respawn_table(id: u32) -> terrane_core::dimension::RespawnTable {
     let t = terrane_core::dimension::RespawnTable::default();
     match id {
-        // Ondra's Garden: rows are added by the Garden content work.
-        1 => t,
+        // Ondra's Garden: the rows live in `garden_rules::INSTANT_BLOCKS`.
+        1 => crate::garden_rules::respawn_table(&crate::blocks::REGISTRY),
         _ => t,
     }
 }
@@ -258,6 +258,11 @@ pub fn dimension_spawn(id: u32) -> Option<([f32; 3], f32, f32)> {
     let ([px, py, pz], [dx, _, dz]) = dimension_return(id)?;
     let (x, z) = (px + dx * ARRIVE_BACK, pz + dz * ARRIVE_BACK);
     Some(([x, py + 1.62, z], dz.atan2(dx), -0.1))
+}
+
+/// Below this height a player in the dimension has fallen off its island: they are put back at the arrival spot.
+pub fn dimension_void_y(id: u32) -> Option<f32> {
+    (id == 1).then_some(crate::garden_layout::VOID_RESCUE_Y as f32)
 }
 
 /// A spot `ARRIVE_BACK` blocks in front of the return portal, facing it: where a test walks home from.

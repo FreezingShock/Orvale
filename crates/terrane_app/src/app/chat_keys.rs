@@ -1300,7 +1300,7 @@ impl App {
 
     /// Writes `signs.dat` when the writing changed since the last write.
     pub(super) fn save_signs(&mut self) {
-        let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), self.seed);
+        let folder = self.world_folder();
         if let Err(e) = self.sign_saver.save(&folder, &self.sign_texts) {
             eprintln!("signs not saved: {e}");
         }

@@ -5008,6 +5008,22 @@ impl App {
         let Some((at, facing)) = self.travel_dimension().and_then(dimension_return) else {
             return;
         };
+        // Fell off the island (past its edge or through a hole): back to the arrival spot, unhurt.
+        let id = self.travel_dimension().unwrap_or(0);
+        if let (Some(void), Some((eye, yaw, pitch))) = (
+            orvale_core::thinway::dimension_void_y(id),
+            orvale_core::thinway::dimension_spawn(id),
+        ) {
+            if self.player.body.feet[1] < void {
+                self.player.set_eye(Vec3::from_array(eye));
+                self.player.yaw = yaw;
+                self.player.pitch = pitch;
+                self.player.body.vel = [0.0; 3];
+                self.fall = Default::default();
+                self.sent_centre = [i32::MAX; 3];
+                return;
+            }
+        }
         let feet = self.player.body.feet;
         let d = ((feet[0] - at[0]).powi(2) + (feet[2] - at[2]).powi(2)).sqrt();
         let fixed_live = self.gateway.fixed && self.gateway.live.is_some();
