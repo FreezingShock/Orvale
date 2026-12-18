@@ -1030,7 +1030,12 @@ impl App {
             wx2: wx[2],
             rain_grid: self.rain.origin(),
             rain_top: self.rain.packed(),
-            look: [crate::look::flags() as f32, sky.moon_light, 0.0, 0.0],
+            look: [
+                crate::look::flags() as f32,
+                sky.moon_light,
+                sky.realm,
+                sky.cloud_top,
+            ],
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
@@ -1094,9 +1099,8 @@ impl App {
             // Diagnostic only (`TERRANE_CPU_AFTER_SELECT=1`): draw on the CPU path once a scene has ended. It was the
             // stopgap for the 18 Dec wedges, which were a ring-centre fault (`lod::Hold`), not the draw path.
             static CPU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            gpu.cpu_draw = *CPU.get_or_init(|| {
-                std::env::var("TERRANE_CPU_AFTER_SELECT").as_deref() == Ok("1")
-            });
+            gpu.cpu_draw = *CPU
+                .get_or_init(|| std::env::var("TERRANE_CPU_AFTER_SELECT").as_deref() == Ok("1"));
         }
         // `TERRANE_POOL_DUMP=1`: every 5 s, the coarse chunks near the eye that still draw ground a finer level should
         // (to the chunk log), for tracing coarse slabs that stay after a world is opened.
