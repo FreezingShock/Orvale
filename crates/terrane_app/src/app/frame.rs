@@ -268,6 +268,7 @@ impl App {
         }
         // Farming XP from crop breaks last frame (queued by the break handler, which holds the GPU borrow).
         self.hud.no_seed_drops = !orvale_core::garden_rules::drops_seeds(self.travel_dimension());
+        self.hud.auto_replant = self.hud.no_seed_drops;
         let farming = std::mem::take(&mut self.hud.pending_farming_xp);
         self.farming_xp(farming);
         let Some(gpu) = self.gpu.as_mut() else { return };
@@ -683,6 +684,7 @@ impl App {
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
                     {
                         let n = orvale_core::gameplay::loot::main_drop_count(block, rolled, count);
+                        let n = orvale_core::garden_rules::after_replant(n, self.hud.auto_replant);
                         if n > 0 {
                             tiers.push((key, self.profile.collections.record(key, n)));
                         }
