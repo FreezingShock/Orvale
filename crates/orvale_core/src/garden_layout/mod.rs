@@ -29,6 +29,7 @@
 use crate::crops::{self, Crop};
 
 mod buildings;
+mod details;
 mod fields;
 mod mountains;
 mod trees;
@@ -36,6 +37,7 @@ mod underside;
 mod water;
 
 use buildings::*;
+use details::*;
 use fields::*;
 use mountains::*;
 use trees::*;
@@ -382,6 +384,13 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
                     Cell::Block("plank_fence"),
                 ));
             }
+            if (52..64).contains(&roll) && farmed {
+                return Some(mk(
+                    Zone::Path,
+                    Cell::Hook(&GARDEN_TURF),
+                    Cell::Block("cobble"),
+                ));
+            }
             if (30..52).contains(&roll) && !matches!(kind, Plot::Wild) {
                 return Some(mk(Zone::Path, Cell::Hook(&GARDEN_TURF), Cell::Hook(&HEDGE)));
             }
@@ -422,6 +431,7 @@ pub fn cell(x: i32, y: i32, z: i32) -> Cell {
 /// Buildings, the aqueduct and trees: the things that stand above or cut through the columns.
 fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
     canal_cell(x, y, z)
+        .or_else(|| detail_cell(x, y, z))
         .or_else(|| building_cell(x, y, z))
         .or_else(|| tree_cell(x, y, z))
 }
@@ -753,6 +763,8 @@ mod tests {
                 Kind::Windmill => (0, 4),
                 Kind::Barn | Kind::Silo => (0, 3),
                 Kind::Shed => (0, 2),
+                Kind::GreatBarn => (0, 5),
+                Kind::Well => (0, 0),
             };
             assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
             assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);
@@ -772,12 +784,14 @@ mod tests {
                 assert!(!field.contains(&c.zone), "{x},{z} {:?}", c.zone);
             }
         }
-        let t = trees();
-        assert!(t.len() >= 20, "{} trees", t.len());
-        let mut trunk = 0;
-        let mut leaf = 0;
-        for tr in t.values() {
-            assert_eq!(zone_at(tr.x, tr.z), Zone::Wilds);
+        let old: Vec<&Tree> = forest()
+            .all()
+            .iter()
+            .filter(|t| t.species == Species::OldOak)
+            .collect();
+        assert!(old.len() >= 25, "{} old oaks", old.len());
+        let (mut trunk, mut leaf) = (0, 0);
+        for tr in &old {
             for dy in 1..=tr.h + 12 {
                 match cell(tr.x, tr.y0 + dy, tr.z) {
                     Cell::Block("trunk") => trunk += 1,
@@ -789,6 +803,29 @@ mod tests {
             assert_eq!(cell(tr.x + 1, tr.y0 + 5, tr.z + 1), Cell::Block("trunk"));
         }
         assert!(trunk > 400 && leaf > 20, "{trunk} {leaf}");
+    }
+
+    #[test]
+    fn trees_grow_everywhere_they_should() {
+        use std::collections::BTreeMap;
+        let mut by: BTreeMap<String, usize> = BTreeMap::new();
+        for t in forest().all() {
+            *by.entry(format!("{:?}", t.species)).or_default() += 1;
+            // Every tree stands on ground and has a trunk block just above it.
+            assert!(column(t.x, t.z).is_some());
+            assert!(matches!(
+                cell(t.x, t.y0 + 1, t.z),
+                Cell::Block("trunk") | Cell::Block("birch")
+            ));
+        }
+        assert!(by.len() == 5, "{by:?}");
+        assert!(forest().all().len() > 400, "{} trees", forest().all().len());
+        // The arrival line stays clear of trunks.
+        for dz in -ARRIVAL_LINE..=2 {
+            for dy in 1..=6 {
+                assert_eq!(cell(SPAWN[0], ENTRY_Y + dy, SPAWN[2] + dz), Cell::Air);
+            }
+        }
     }
 
     #[test]

@@ -137,7 +137,6 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
         }
         Plot::Orchard => {
             let above = match h % 90 {
-                0..=1 => Cell::Hook(&ORCHARD_TREE),
                 2..=7 => Cell::Hook(&BERRY_BUSH),
                 8..=15 => Cell::Block("sunflower"),
                 _ => Cell::Air,

@@ -40,3 +40,9 @@
 
 ## Update: split into modules (so threads do not collide)
 - `garden_layout.rs` became `garden_layout/` with `mod.rs` (constants, hooks, noise, terrain height, `column`, tests) and `mountains.rs`, `underside.rs`, `water.rs`, `trees.rs`, `buildings.rs`, `fields.rs`. No behaviour change (28 garden tests pass). Mountains and snow, underside and water threads each own their file; `mod.rs` `column`/`overlay` ask each module in turn.
+
+## Update: trees everywhere, central green (Nate 01:30 UTC)
+- `trees.rs` rewritten: five species (giant old oak, medium oak, birch, foothill pine, fruit tree) from five sources: six giant oaks round the central green, old oaks on the coast, a tree-lined avenue (alternating sides every 9 blocks), copses round every building, and an 8-block jittered scatter by ground type. Trees keep clear of building sites and the arrival line. A per-column cache keeps `cell_in` cheap.
+- Central green: a Great Barn (17x11, loft, double doors, hay, lanterns) at (0,-12), a well with a thatched roof at (12,8) with four lamp posts, cobble apron, giant oaks round it. `details.rs` adds lamp posts along the avenue.
+- Fields: some get low cobble walls as well as fences and hedges.
+- Not seen in 3D.

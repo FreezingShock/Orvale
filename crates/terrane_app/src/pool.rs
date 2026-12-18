@@ -1721,10 +1721,8 @@ impl Pool {
                         (at, at + 2, at + 3)
                     };
                     if inst_at < args.len() {
-                        let in_view = frustum.contains_box(
-                            glam::Vec3::from(got.min),
-                            glam::Vec3::from(got.max),
-                        );
+                        let in_view = frustum
+                            .contains_box(glam::Vec3::from(got.min), glam::Vec3::from(got.max));
                         let dropped = in_view && args[at] == 0;
                         if dropped {
                             now_dropped.insert((e.pos, kind, got.first));

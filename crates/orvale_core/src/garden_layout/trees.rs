@@ -1,116 +1,366 @@
-//! Old-growth oaks along the coast, found once and read by `cell`.
+//! Trees: giant old oaks along the coast and round the central green, medium oaks, birches, pines in the foothills,
+//! fruit trees in the orchards, a tree-lined avenue and copses round the buildings. Found once from the layout, then
+//! read by `cell`.
 use super::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
-/// Old-growth oaks grow along the coast, in the wild band. Anchors are on a jittered 16-block grid, found once.
-pub(super) const TREE_GRID: i32 = 16;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Species {
+    /// Giant: 3x3 trunk with flared roots, four limbs, a huge crown.
+    OldOak,
+    Oak,
+    Birch,
+    Pine,
+    Fruit,
+}
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Tree {
     pub(super) x: i32,
     pub(super) z: i32,
     pub(super) y0: i32,
     pub(super) h: i32,
     pub(super) seed: u64,
+    pub(super) species: Species,
 }
 
-pub(super) fn trees() -> &'static std::collections::HashMap<(i32, i32), Tree> {
-    static T: std::sync::OnceLock<std::collections::HashMap<(i32, i32), Tree>> =
-        std::sync::OnceLock::new();
-    T.get_or_init(|| {
-        let mut m = std::collections::HashMap::new();
-        let n = BORDER_HALF / TREE_GRID + 1;
-        for gi in -n..=n {
-            for gj in -n..=n {
-                let h = hash(gi, gj, 50);
-                if h % 100 >= 85 {
-                    continue;
-                }
-                let x = gi * TREE_GRID + ((h >> 8) % TREE_GRID as u64) as i32;
-                let z = gj * TREE_GRID + ((h >> 20) % TREE_GRID as u64) as i32;
-                let inside = R_ISLAND - edge_r(x, z);
-                if !(7.0..=26.0).contains(&inside) {
-                    continue;
-                }
-                if let Some(c) = column(x, z) {
-                    if c.zone == Zone::Wilds {
-                        m.insert(
-                            (gi, gj),
-                            Tree {
-                                x,
-                                z,
-                                y0: c.top,
-                                h: 15 + ((h >> 32) % 8) as i32,
-                                seed: h,
-                            },
-                        );
-                    }
-                }
+const GRID: i32 = 16;
+
+/// Giant oaks round the central green (x, z), each with a trunk height.
+const CENTRAL_OAKS: [(i32, i32, i32); 6] = [
+    (-30, -4, 24),
+    (28, -16, 23),
+    (-22, 22, 22),
+    (24, 20, 25),
+    (-6, 34, 22),
+    (8, -44, 24),
+];
+
+pub(super) struct Forest {
+    by_cell: HashMap<(i32, i32), Vec<Tree>>,
+    all: Vec<Tree>,
+}
+
+fn allowed(z: Zone) -> bool {
+    !matches!(
+        z,
+        Zone::Pond | Zone::Canal | Zone::Rock | Zone::Plaza | Zone::Building | Zone::Avenue
+    )
+}
+
+pub(super) fn forest() -> &'static Forest {
+    static F: std::sync::OnceLock<Forest> = std::sync::OnceLock::new();
+    F.get_or_init(build_forest)
+}
+
+fn build_forest() -> Forest {
+    let mut all: Vec<Tree> = Vec::new();
+    let mut add = |x: i32, z: i32, species: Species, h: i32, seed: u64, all: &mut Vec<Tree>| {
+        // Keep the arrival line clear, keep trees at least 4 blocks apart (giants 7).
+        if (x - SPAWN[0]).abs() <= 6 && (SPAWN[2] - ARRIVAL_LINE - 4..=SPAWN[2] + 4).contains(&z) {
+            return;
+        }
+        if BUILDINGS.iter().any(|b| dist(x - b.x, z - b.z) < b.r + 4.0) {
+            return;
+        }
+        let gap = if species == Species::OldOak { 7 } else { 4 };
+        if all.iter().any(|t| {
+            let g = if t.species == Species::OldOak { 7 } else { gap };
+            (t.x - x).abs() < g && (t.z - z).abs() < g
+        }) {
+            return;
+        }
+        if let Some(c) = column(x, z) {
+            if allowed(c.zone) {
+                all.push(Tree {
+                    x,
+                    z,
+                    y0: c.top,
+                    h,
+                    seed,
+                    species,
+                });
             }
         }
-        m
-    })
+    };
+    // 1. Giants round the central green first, so nothing small crowds them out.
+    for (i, &(x, z, h)) in CENTRAL_OAKS.iter().enumerate() {
+        add(
+            x,
+            z,
+            Species::OldOak,
+            h,
+            hash(x, z, 60 + i as u64),
+            &mut all,
+        );
+    }
+    // 2. Old-growth oaks along the coast.
+    let n = BORDER_HALF / GRID + 1;
+    for gi in -n..=n {
+        for gj in -n..=n {
+            let h = hash(gi, gj, 50);
+            if h % 100 >= 85 {
+                continue;
+            }
+            let x = gi * GRID + ((h >> 8) % GRID as u64) as i32;
+            let z = gj * GRID + ((h >> 20) % GRID as u64) as i32;
+            let inside = R_ISLAND - edge_r(x, z);
+            if (7.0..=26.0).contains(&inside) && zone_at(x, z) == Zone::Wilds {
+                add(
+                    x,
+                    z,
+                    Species::OldOak,
+                    15 + ((h >> 32) % 8) as i32,
+                    h,
+                    &mut all,
+                );
+            }
+        }
+    }
+    // 3. The tree-lined avenue: an oak on alternating sides every 9 blocks.
+    let mut z = ENTRY[1] - 34;
+    let mut side = 1;
+    while z > -138 {
+        let x = (avenue_x(z) + 5.0 * side as f64).round() as i32;
+        let h = hash(x, z, 61);
+        add(x, z, Species::Oak, 8 + (h % 4) as i32, h, &mut all);
+        side = -side;
+        z -= 9;
+    }
+    // 4. Copses round every building.
+    for (bi, b) in BUILDINGS.iter().enumerate() {
+        for k in 0..5 {
+            let h = hash(bi as i32, k, 62);
+            let a = [
+                (1, 0),
+                (1, 1),
+                (0, 1),
+                (-1, 1),
+                (-1, 0),
+                (-1, -1),
+                (0, -1),
+                (1, -1),
+            ][((h >> 4) % 8) as usize];
+            let d = b.r as i32 + 5 + ((h >> 12) % 7) as i32;
+            let (x, z) = (b.x + a.0 * d, b.z + a.1 * d);
+            let species = if h % 3 == 0 {
+                Species::Birch
+            } else {
+                Species::Oak
+            };
+            add(x, z, species, 7 + ((h >> 20) % 5) as i32, h, &mut all);
+        }
+    }
+    // 5. Scatter on an 8-block jittered grid, by what the ground is.
+    let n = BORDER_HALF / 8 + 1;
+    for gi in -n..=n {
+        for gj in -n..=n {
+            let h = hash(gi, gj, 63);
+            let x = gi * 8 + ((h >> 8) % 8) as i32;
+            let z = gj * 8 + ((h >> 20) % 8) as i32;
+            let Some(c) = column(x, z) else { continue };
+            let roll = h % 100;
+            let hh = 7 + ((h >> 32) % 5) as i32;
+            let pick = match c.zone {
+                Zone::Wilds => match roll {
+                    0..=44 => Some((Species::Oak, hh)),
+                    45..=62 => Some((Species::Birch, hh)),
+                    _ => None,
+                },
+                Zone::Foothill => match roll {
+                    0..=44 => Some((Species::Pine, 11 + ((h >> 32) % 7) as i32)),
+                    45..=54 => Some((Species::Birch, hh)),
+                    _ => None,
+                },
+                Zone::OrchardTerrace => {
+                    let f = field_at(x, z);
+                    match field_kind(f.id, f.seed) {
+                        Plot::Orchard if roll < 24 => {
+                            Some((Species::Fruit, 4 + (h >> 32) as i32 % 2))
+                        }
+                        Plot::Meadow if roll < 22 => Some((Species::Oak, hh)),
+                        _ => None,
+                    }
+                }
+                Zone::Wildmeadow if roll < 5 => Some((Species::Oak, hh)),
+                Zone::Path if matches!(c.surface, Cell::Hook(_)) && roll < 7 => {
+                    Some((Species::Oak, hh))
+                }
+                _ => None,
+            };
+            if let Some((sp, th)) = pick {
+                add(x, z, sp, th, h, &mut all);
+            }
+        }
+    }
+    let mut by_cell: HashMap<(i32, i32), Vec<Tree>> = HashMap::new();
+    for t in &all {
+        by_cell
+            .entry((t.x.div_euclid(GRID), t.z.div_euclid(GRID)))
+            .or_default()
+            .push(*t);
+    }
+    Forest { by_cell, all }
 }
 
-/// A tree's block at an offset from its trunk base (`dy` >= 1): flared roots, a 3x3 trunk, four limbs that bend
-/// outward, and a wide crown of leaves with gaps in it.
-pub(super) fn oak_cell(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+impl Forest {
+    pub(super) fn all(&self) -> &[Tree] {
+        &self.all
+    }
+}
+
+/// The (x, z) of every tree's trunk, sorted.
+pub fn tree_positions() -> Vec<[i32; 2]> {
+    let mut v: Vec<[i32; 2]> = forest().all().iter().map(|t| [t.x, t.z]).collect();
+    v.sort();
+    v
+}
+
+fn crown(dx: i32, dy: i32, dz: i32, cx: i32, cy: i32, cz: i32, rh: f64, rv: f64) -> bool {
+    let (a, b, c) = (
+        (dx - cx) as f64 / rh,
+        (dy - cy) as f64 / rv,
+        (dz - cz) as f64 / rh,
+    );
+    a * a + b * b + c * c <= 1.0
+}
+
+fn leaf_of(t: &Tree, x: i32, y: i32, z: i32, name: &'static str, gaps: u64) -> Option<Cell> {
+    let h = hash(x, y * 131 + z, 51 ^ (t.seed & 0xff)) % 100;
+    if h < gaps {
+        return None;
+    }
+    Some(Cell::Block(if name == "leaf" && h > 88 {
+        "light_leaf"
+    } else {
+        name
+    }))
+}
+
+/// A tree's block at an offset from its trunk base (`dy` >= 1), if any.
+pub(super) fn tree_block(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    let (wx, wz) = (t.x + dx, t.z + dz);
+    match t.species {
+        Species::OldOak => oak_cell(t, dx, dy, dz, wx, wz),
+        Species::Oak => {
+            if dx == 0 && dz == 0 && dy <= t.h {
+                return Some(Cell::Block("trunk"));
+            }
+            // Two short limbs just under the crown.
+            if dy == t.h - 1 && ((dx.abs() == 1 && dz == 0) || (dz.abs() == 1 && dx == 0)) {
+                return Some(Cell::Block("trunk"));
+            }
+            if crown(dx, dy, dz, 0, t.h + 1, 0, 4.6, 3.6) {
+                return leaf_of(t, wx, dy, wz, "leaf", 10);
+            }
+            None
+        }
+        Species::Birch => {
+            if dx == 0 && dz == 0 && dy <= t.h {
+                return Some(Cell::Block("birch"));
+            }
+            if crown(dx, dy, dz, 0, t.h, 0, 3.3, 3.0) {
+                return leaf_of(t, wx, dy, wz, "light_leaf", 14);
+            }
+            None
+        }
+        Species::Pine => {
+            if dx == 0 && dz == 0 && dy <= t.h + 2 {
+                return Some(Cell::Block("trunk"));
+            }
+            if dy >= 3 && dy <= t.h + 3 {
+                let left = (t.h + 3 - dy) as f64;
+                let mut r = (left * 3.2 / t.h as f64).round() as i32;
+                if dy % 2 == 1 {
+                    r -= 1;
+                }
+                if r >= 1 && dx * dx + dz * dz <= r * r + 1 {
+                    return leaf_of(t, wx, dy, wz, "pine_leaf", 6);
+                }
+            }
+            None
+        }
+        Species::Fruit => {
+            if dx == 0 && dz == 0 && dy <= t.h {
+                return Some(Cell::Block("trunk"));
+            }
+            if crown(dx, dy, dz, 0, t.h + 1, 0, 3.1, 2.6) {
+                let hh = hash(wx, dy * 131 + wz, 52) % 100;
+                if hh < 12 {
+                    return None;
+                }
+                return Some(Cell::Block(if hh > 90 { "autumn_leaf" } else { "leaf" }));
+            }
+            None
+        }
+    }
+}
+
+/// An old-growth oak: flared roots, a 3x3 trunk, four limbs that bend outward and a wide crown with gaps. The crown
+/// grows with the height.
+fn oak_cell(t: &Tree, dx: i32, dy: i32, dz: i32, wx: i32, wz: i32) -> Option<Cell> {
     let trunk = Cell::Block("trunk");
     if dy <= 3 && dx.abs() <= 2 && dz.abs() <= 2 && dx.abs() + dz.abs() <= 3 {
-        return Some(trunk); // flared roots
+        return Some(trunk);
     }
     if dy <= t.h && dx.abs() <= 1 && dz.abs() <= 1 {
         return Some(trunk);
     }
-    // Limbs.
+    let big = 3.0 + t.h as f64 * 0.3;
+    let small = 2.0 + t.h as f64 * 0.2;
     let mut ends = [(0, 0, 0); 4];
     for (k, (ux, uz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().enumerate() {
         let start = t.h - 6 + (k as i32 * 2 + (t.seed >> (k * 5)) as i32 % 3) % 5;
-        let len = 6 + ((t.seed >> (10 + k * 3)) % 3) as i32;
+        let len = 6 + ((t.seed >> (10 + k * 3)) % 3) as i32 + t.h / 10;
         for i in 2..=len {
-            let (lx, ly, lz) = (ux * i, start + i / 2, uz * i);
-            if (dx, dy, dz) == (lx, ly, lz) {
+            if (dx, dy, dz) == (ux * i, start + i / 2, uz * i) {
                 return Some(trunk);
             }
         }
         ends[k] = (ux * len, start + len / 2 + 1, uz * len);
     }
-    // Crown: one big blob over the top, a smaller one at the end of each limb.
-    let blob = |cx: i32, cy: i32, cz: i32, r: f64| {
-        let (a, b, c) = ((dx - cx) as f64, (dy - cy) as f64 * 1.5, (dz - cz) as f64);
-        a * a + b * b + c * c <= r * r
-    };
-    let in_crown =
-        blob(0, t.h + 2, 0, 7.5) || ends.iter().any(|&(ex, ey, ez)| blob(ex, ey + 1, ez, 5.0));
+    let in_crown = crown(dx, dy, dz, 0, t.h + 2, 0, big, big * 0.66)
+        || ends
+            .iter()
+            .any(|&(ex, ey, ez)| crown(dx, dy, dz, ex, ey + 1, ez, small, small * 0.66));
     if in_crown {
-        let h = hash(dx + t.x, dy * 131 + dz + t.z, 51) % 100;
-        if h < 14 {
-            return None; // gap
-        }
-        return Some(Cell::Block(if h > 88 { "light_leaf" } else { "leaf" }));
+        return leaf_of(t, wx, dy, wz, "leaf", 14);
     }
     None
 }
 
-/// The (x, z) of every old oak's trunk, sorted.
-pub fn tree_positions() -> Vec<[i32; 2]> {
-    let mut v: Vec<[i32; 2]> = trees().values().map(|t| [t.x, t.z]).collect();
-    v.sort();
-    v
+thread_local! {
+    /// The trees near the column read last: `cell_in` reads a column's cells one after another.
+    static NEAR: RefCell<((i32, i32), Vec<Tree>)> = const { RefCell::new(((i32::MAX, 0), Vec::new())) };
 }
 
 pub(super) fn tree_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
-    let (gi, gj) = (x.div_euclid(TREE_GRID), z.div_euclid(TREE_GRID));
-    for di in -1..=1 {
-        for dj in -1..=1 {
-            if let Some(t) = trees().get(&(gi + di, gj + dj)) {
-                let (dx, dy, dz) = (x - t.x, y - t.y0, z - t.z);
-                if dy >= 1 && dy <= t.h + 12 && dx.abs() <= 13 && dz.abs() <= 13 {
-                    if let Some(c) = oak_cell(t, dx, dy, dz) {
-                        return Some(c);
+    NEAR.with(|n| {
+        let mut n = n.borrow_mut();
+        if n.0 != (x, z) {
+            n.0 = (x, z);
+            n.1.clear();
+            let (gi, gj) = (x.div_euclid(GRID), z.div_euclid(GRID));
+            for di in -1..=1 {
+                for dj in -1..=1 {
+                    if let Some(v) = forest().by_cell.get(&(gi + di, gj + dj)) {
+                        n.1.extend(
+                            v.iter()
+                                .filter(|t| (x - t.x).abs() <= 16 && (z - t.z).abs() <= 16),
+                        );
                     }
                 }
             }
         }
-    }
-    None
+        for t in &n.1 {
+            let dy = y - t.y0;
+            if dy >= 1 && dy <= t.h + 14 {
+                if let Some(c) = tree_block(t, x - t.x, dy, z - t.z) {
+                    return Some(c);
+                }
+            }
+        }
+        None
+    })
 }

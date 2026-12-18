@@ -7,6 +7,10 @@ pub(super) enum Kind {
     Barn,
     Silo,
     Shed,
+    /// The big barn on the central green.
+    GreatBarn,
+    /// A stone well with a little thatched roof.
+    Well,
 }
 
 pub(super) struct Building {
@@ -35,6 +39,8 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Shed, 62, -6, 6.0),
     site(Kind::Shed, 20, 96, 6.0),
     site(Kind::Windmill, -128, -6, 7.0),
+    site(Kind::GreatBarn, 0, -12, 14.0),
+    site(Kind::Well, 12, 8, 4.0),
 ];
 
 /// The floor block of a building site: stone inside a mill, planks inside a barn, packed path around.
@@ -47,11 +53,24 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::Barn => dx.abs() <= 5 && dz.abs() <= 3,
                 Kind::Silo => dx.abs() <= 3 && dz.abs() <= 3,
                 Kind::Shed => dx.abs() <= 3 && dz.abs() <= 2,
+                Kind::GreatBarn => dx.abs() <= 8 && dz.abs() <= 5,
+                Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
             };
             return Some(match (inside, b.kind) {
                 (true, Kind::Windmill) => Cell::Block("stone_brick"),
                 (true, Kind::Barn | Kind::Shed) => Cell::Block("plank"),
                 (true, Kind::Silo) => Cell::Block("stone_brick"),
+                (true, Kind::GreatBarn) => Cell::Block("plank"),
+                (true, Kind::Well) => {
+                    if dx == 0 && dz == 0 {
+                        Cell::Block("water")
+                    } else {
+                        Cell::Block("cobble")
+                    }
+                }
+                (false, Kind::GreatBarn) if (6..=13).contains(&dz) && dx.abs() <= 4 => {
+                    Cell::Block("cobble")
+                }
                 _ => Cell::Block("path"),
             });
         }
@@ -76,6 +95,8 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Barn => barn_cell(dx, dy, dz),
             Kind::Silo => silo_cell(dx, dy, dz),
             Kind::Shed => shed_cell(dx, dy, dz),
+            Kind::GreatBarn => great_barn_cell(dx, dy, dz),
+            Kind::Well => well_cell(dx, dy, dz),
         };
     }
     None
@@ -238,4 +259,72 @@ pub(super) fn barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return Some(Cell::Air);
     }
     None
+}
+
+/// The great barn: 17 by 11, walls 6 high on a stone foot with trunk posts every 4 blocks, a hay loft at 6, wide double
+/// doors on the south, a gabled thatch roof with a plank ridge, hay and lanterns inside.
+pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    if dx.abs() > 9 || dz.abs() > 6 {
+        return None;
+    }
+    let roof_dy = 7 + (6 - dz.abs());
+    if dy == roof_dy {
+        return Some(Cell::Block(if dz == 0 { "plank" } else { "thatch" }));
+    }
+    if dx.abs() > 8 || dz.abs() > 5 || dy > roof_dy {
+        return None;
+    }
+    let wall = dx.abs() == 8 || dz.abs() == 5;
+    if wall {
+        // Double doors on the south side, a hay door in the north gable, windows in the long walls.
+        if dz == 5 && dx.abs() <= 2 && dy <= 5 {
+            return Some(if dx.abs() == 2 && dy == 5 {
+                Cell::Block("trunk")
+            } else {
+                Cell::Air
+            });
+        }
+        if dz == -5 && dx.abs() <= 1 && (7..=9).contains(&dy) {
+            return Some(Cell::Air);
+        }
+        if dz.abs() == 5 && dx.abs() < 8 && dy == 3 && dx % 4 == 2 {
+            return Some(Cell::Air);
+        }
+        if dy == 1 {
+            return Some(Cell::Block("stone_brick"));
+        }
+        if dx.abs() == 8 && dz.abs() == 5 || (dz.abs() == 5 && dx % 4 == 0) {
+            return Some(Cell::Block("trunk"));
+        }
+        return Some(Cell::Block("plank"));
+    }
+    // Inside: a hay loft over the back half, hay and lanterns below.
+    if dy == 6 && dz <= 0 {
+        return Some(if dx == 0 && dz == -1 {
+            Cell::Air // loft hatch
+        } else {
+            Cell::Block("plank")
+        });
+    }
+    if dy == 1 && dz <= -2 && dx.abs() <= 6 && (dx + dz) % 3 != 0 {
+        return Some(Cell::Block("hay_bale"));
+    }
+    if dy == 5 && dz == 2 && dx.abs() == 6 {
+        return Some(Cell::Block("lantern"));
+    }
+    Some(Cell::Air)
+}
+
+/// A well: a cobble curb round the water, four posts and a little thatched roof.
+pub(super) fn well_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    if dx.abs() > 2 || dz.abs() > 2 {
+        return None;
+    }
+    let ring = dx.abs() <= 1 && dz.abs() <= 1;
+    match dy {
+        1 if ring && (dx != 0 || dz != 0) => Some(Cell::Block("cobble")),
+        2..=3 if dx.abs() == 1 && dz.abs() == 1 => Some(Cell::Block("plank_fence")),
+        4 => Some(Cell::Block("thatch")),
+        _ => None,
+    }
 }
