@@ -1121,6 +1121,43 @@ impl Pool {
         (m, ruled)
     }
 
+    /// `TERRANE_POOL_DUMP=1`: every chunk whose box lies within `reach` blocks of `eye`, per level: how many, and for
+    /// levels above 0 the first few with their coverage mask, rise and whether they are hidden. Shows which levels the
+    /// pool really holds around the player (a coarse level that stays here is a selection fault, not a draw fault).
+    pub fn dump_near(&self, eye: [f32; 3], reach: f32, max: usize) -> String {
+        let mut per: [usize; 8] = [0; 8];
+        let mut lines = Vec::new();
+        for e in self.chunks.values() {
+            let size = (CS as i32 * e.pos.cell()) as f32;
+            let o = e.pos.origin();
+            let o = [o.0 as f32, o.1 as f32, o.2 as f32];
+            let mut d2 = 0.0f32;
+            for a in 0..3 {
+                let g = (o[a] - eye[a]).max(eye[a] - (o[a] + size)).max(0.0);
+                d2 += g * g;
+            }
+            if d2.sqrt() > reach {
+                continue;
+            }
+            per[(e.pos.lod as usize).min(7)] += 1;
+            if e.pos.lod >= 1 && lines.len() < max {
+                lines.push(format!(
+                    "   L{} {},{},{} mask {:#04x} hidden {} rise {} verts {}",
+                    e.pos.lod, e.pos.x, e.pos.y, e.pos.z, e.mask & 0xFF, e.hidden, e.rise, e.ranges.total
+                ));
+            }
+        }
+        let mut out = format!(
+            "pool near {} blocks of {:.0},{:.0},{:.0}: chunks per level {:?}",
+            reach, eye[0], eye[1], eye[2], per
+        );
+        for l in lines {
+            out.push('\n');
+            out.push_str(&l);
+        }
+        out
+    }
+
     /// A diagnostic for coarse ground that stays drawn next to the camera (`TERRANE_POOL_DUMP=1`, see `app/frame.rs`):
     /// every coarse chunk within `reach` blocks of `eye` whose coverage mask leaves an octant undrawn by the finer
     /// level, with what each such octant's finer chunk is in the pool: absent, empty, hidden, or drawn. A coarse chunk
