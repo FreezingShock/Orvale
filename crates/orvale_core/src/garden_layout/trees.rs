@@ -393,58 +393,228 @@ pub(super) fn tree_block(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let (wx, wz) = (t.x + dx, t.z + dz);
     match t.species {
         Species::OldOak => old_oak::cell(t.seed, t.h, dx, dy, dz),
-        Species::Oak => {
-            if dx == 0 && dz == 0 && dy <= t.h {
-                return Some(Cell::Block("trunk"));
-            }
-            // Two short limbs just under the crown.
-            if dy == t.h - 1 && ((dx.abs() == 1 && dz == 0) || (dz.abs() == 1 && dx == 0)) {
-                return Some(Cell::Block("trunk"));
-            }
-            if crown(dx, dy, dz, 0, t.h + 1, 0, 4.6, 3.6) {
-                return leaf_of(t, wx, dy, wz, "leaf", 10);
-            }
-            None
+        Species::Oak => oak_block(t, dx, dy, dz),
+        Species::Birch => birch_block(t, dx, dy, dz),
+        Species::Pine => pine_block(t, dx, dy, dz),
+        Species::Fruit => fruit_block(t, dx, dy, dz),
+    }
+}
+
+const DIRS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+
+/// A tree's own roll number `k`, the same on every machine.
+fn tp(t: &Tree, k: u64) -> u64 {
+    hash(t.x, t.z, 900 + k * 7919 + (t.seed & 0xffff))
+}
+
+/// Roots: up to three arms of wood on the ground round the foot (one or two blocks long, each with a raised block
+/// where it leaves the trunk some of the time). They touch the trunk, so nothing floats.
+fn root_cell(t: &Tree, dx: i32, dy: i32, dz: i32) -> bool {
+    if dy > 2 || (dx == 0 && dz == 0) {
+        return false;
+    }
+    for i in 0..3 {
+        let q = tp(t, 10 + i);
+        if (q >> 16) % 3 == 0 {
+            continue;
         }
-        Species::Birch => {
-            if dx == 0 && dz == 0 && dy <= t.h {
-                return Some(Cell::Block("birch"));
+        let (ax, az) = DIRS[(q % 4) as usize];
+        let len = 1 + ((q >> 8) % 2) as i32;
+        for k in 1..=len {
+            if dx == ax * k && dz == az * k && dy == 1 {
+                return true;
             }
-            if crown(dx, dy, dz, 0, t.h, 0, 3.3, 3.0) {
-                return leaf_of(t, wx, dy, wz, "light_leaf", 14);
-            }
-            None
         }
-        Species::Pine => {
-            if dx == 0 && dz == 0 && dy <= t.h + 2 {
-                return Some(Cell::Block("trunk"));
-            }
-            if dy >= 3 && dy <= t.h + 3 {
-                let left = (t.h + 3 - dy) as f64;
-                let mut r = (left * 3.2 / t.h as f64).round() as i32;
-                if dy % 2 == 1 {
-                    r -= 1;
-                }
-                if r >= 1 && dx * dx + dz * dz <= r * r + 1 {
-                    return leaf_of(t, wx, dy, wz, "pine_leaf", 6);
-                }
-            }
-            None
-        }
-        Species::Fruit => {
-            if dx == 0 && dz == 0 && dy <= t.h {
-                return Some(Cell::Block("trunk"));
-            }
-            if crown(dx, dy, dz, 0, t.h + 1, 0, 3.1, 2.6) {
-                let hh = hash(wx, dy * 131 + wz, 52) % 100;
-                if hh < 12 {
-                    return None;
-                }
-                return Some(Cell::Block(if hh > 90 { "autumn_leaf" } else { "leaf" }));
-            }
-            None
+        if dy == 2 && dx == ax && dz == az && (q >> 24) % 2 == 0 {
+            return true;
         }
     }
+    false
+}
+
+/// A medium oak: a main crown and two off-centre lobes, a limb running to each lobe, and roots. Size, lobe place and
+/// height come from the tree's own rolls, so no two match.
+fn oak_block(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    let r = tp(t, 1);
+    let rh = 4.0 + (r % 9) as f64 * 0.1;
+    let rv = 3.2 + ((r >> 8) % 5) as f64 * 0.1;
+    let mut lobes = [(0, 0, 0, 0.0); 2];
+    for (i, l) in lobes.iter_mut().enumerate() {
+        let q = tp(t, 2 + i as u64);
+        let d = ((q + 8 * i as u64) % 16) as usize;
+        let off = 2 + ((q >> 8) % 2) as i32;
+        *l = (
+            COS16[d] * off / 100,
+            t.h + ((q >> 16) % 3) as i32,
+            SIN16[d] * off / 100,
+            2.6 + ((q >> 20) % 6) as f64 * 0.1,
+        );
+    }
+    if dx == 0 && dz == 0 && dy <= t.h || root_cell(t, dx, dy, dz) {
+        return Some(Cell::Block("trunk"));
+    }
+    for &(ox, oy, oz, _) in &lobes {
+        let n = ox.abs().max(oz.abs()).max(1);
+        for s in 1..=n {
+            let y = t.h - 1 + (oy + 1 - t.h) * s / n;
+            if dx == ox * s / n && dz == oz * s / n && dy == y {
+                return Some(Cell::Block("trunk"));
+            }
+        }
+    }
+    let (wx, wz) = (t.x + dx, t.z + dz);
+    let mut inside = crown(dx, dy, dz, 0, t.h + 1, 0, rh, rv);
+    for &(ox, oy, oz, lr) in &lobes {
+        inside |= crown(dx, dy, dz, ox, oy + 1, oz, lr, lr * 0.85);
+    }
+    if inside {
+        return leaf_of(t, wx, dy, wz, "leaf", 10);
+    }
+    None
+}
+
+/// A birch: slim, with roots on some, one or two side twigs with small tufts, an occasional twin stem, and either a
+/// tall narrow crown or a rounder one.
+fn birch_block(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    let r = tp(t, 1);
+    let (rh, rv) = if r % 2 == 0 { (2.4, 3.6) } else { (3.0, 3.0) };
+    let (wx, wz) = (t.x + dx, t.z + dz);
+    let mut crowns: Vec<(i32, i32, i32, f64, f64)> = vec![(0, t.h, 0, rh, rv)];
+    if dx == 0 && dz == 0 && dy <= t.h || ((r >> 16) % 2 == 0 && root_cell(t, dx, dy, dz)) {
+        return Some(Cell::Block("birch"));
+    }
+    if (r >> 8) % 4 == 0 {
+        let side = if (r >> 12) % 2 == 0 { 1 } else { -1 };
+        if dx == side && dz == 0 && dy <= t.h - 2 {
+            return Some(Cell::Block("birch"));
+        }
+        crowns.push((side, t.h - 2, 0, 2.2, 2.4));
+    }
+    for i in 0..2 {
+        let q = tp(t, 2 + i);
+        if q % 3 == 0 {
+            continue;
+        }
+        let y = (t.h / 2 + 1 + ((q >> 4) % (t.h as u64 / 2).max(1)) as i32).min(t.h - 1);
+        let (ax, az) = DIRS[((q >> 12) % 4) as usize];
+        if dx == ax && dz == az && dy == y {
+            return Some(Cell::Block("birch"));
+        }
+        crowns.push((ax, y + 1, az, 1.7, 1.5));
+    }
+    if crowns
+        .iter()
+        .any(|&(cx, cy, cz, h, v)| crown(dx, dy, dz, cx, cy, cz, h, v))
+    {
+        return leaf_of(t, wx, dy, wz, "light_leaf", 14);
+    }
+    None
+}
+
+/// A fruit tree: a short trunk with roots and two limbs, under a crown with an extra lobe.
+fn fruit_block(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    let r = tp(t, 1);
+    let (ax, az) = DIRS[(r % 4) as usize];
+    let (wx, wz) = (t.x + dx, t.z + dz);
+    if dx == 0 && dz == 0 && dy <= t.h
+        || root_cell(t, dx, dy, dz)
+        || (dy == t.h - 1 && ((dx == ax && dz == az) || (dx == -ax && dz == -az)))
+    {
+        return Some(Cell::Block("trunk"));
+    }
+    let rh = 3.0 + ((r >> 8) % 4) as f64 * 0.15;
+    let lobe = (ax * 2, t.h + 1 + ((r >> 16) % 2) as i32, az * 2);
+    if crown(dx, dy, dz, 0, t.h + 1, 0, rh, 2.6)
+        || crown(dx, dy, dz, lobe.0, lobe.1, lobe.2, 2.2, 2.0)
+    {
+        let hh = hash(wx, dy * 131 + wz, 52) % 100;
+        if hh < 12 {
+            return None;
+        }
+        return Some(Cell::Block(if hh > 90 { "autumn_leaf" } else { "leaf" }));
+    }
+    None
+}
+
+/// A pine: slender, classic or broad, with tiers whose skirts droop, a different wobble for every tier and side, a
+/// solid crown from the lowest tier to a capped spire, roots, and dead lower branch stubs with a tuft. All of it is
+/// integer or exact arithmetic, so every machine builds the same tree.
+fn pine_block(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    let r = tp(t, 1);
+    let kind = r % 10;
+    let maxr = match kind {
+        0..=2 => 2.2 + ((r >> 8) % 5) as f64 * 0.1,
+        3..=6 => 2.9 + ((r >> 8) % 6) as f64 * 0.1,
+        _ => 3.6 + ((r >> 8) % 5) as f64 * 0.1,
+    };
+    let clear = 2 + ((r >> 16) % 3) as i32;
+    let (first, top) = (clear + 1, t.h + 3);
+    let period = if kind < 3 { 2 } else { 3 };
+    let skirt = 0.6 + ((r >> 24) % 7) as f64 * 0.1;
+    if dx == 0 && dz == 0 && dy <= t.h + 2 || root_cell(t, dx, dy, dz) {
+        return Some(Cell::Block("trunk"));
+    }
+    let (wx, wz) = (t.x + dx, t.z + dz);
+    // Dead lower branches.
+    for i in 0..2 {
+        let q = tp(t, 5 + i);
+        let y = 2 + (q % (clear as u64 - 1).max(1)) as i32;
+        let (ax, az) = DIRS[((q >> 8) % 4) as usize];
+        let len = 1 + ((q >> 12) % 2) as i32;
+        for k in 1..=len {
+            if dx == ax * k && dz == az * k && dy == y {
+                return Some(Cell::Block("trunk"));
+            }
+        }
+        if dx == ax * (len + 1) && dz == az * (len + 1) && (dy == y || dy == y + 1) {
+            return Some(Cell::Block("pine_leaf"));
+        }
+    }
+    // The radius of the crown at height `y`, and whether it is a tier's skirt layer.
+    let layer = |y: i32, ox: i32, oz: i32| -> Option<(f64, bool)> {
+        if y < first || y > top {
+            return None;
+        }
+        let frac = (y - first) as f64 / (top - first).max(1) as f64;
+        let prof = if kind >= 7 {
+            1.0 - 0.7 * frac - 0.3 * frac * frac
+        } else {
+            1.0 - frac
+        };
+        let k = (y - first) % period;
+        let tier = ((y - first) / period) as u64;
+        let jit = (hash(t.x, t.z, 700 + tier + (t.seed & 0xff)) % 70) as f64 / 100.0 - 0.35;
+        let oct = u64::from(ox >= 0) + 2 * u64::from(oz >= 0) + 4 * u64::from(ox.abs() > oz.abs());
+        let wob = ((hash(t.x, t.z, 800 + tier * 8 + oct + (t.seed & 0xff)) % 100) as f64 - 50.0)
+            / 100.0
+            * 0.5;
+        let mut rr =
+            (1.0 + (maxr - 1.0) * prof) * (1.0 - 0.38 * k as f64 / period as f64) + jit + wob;
+        if k == 0 {
+            rr += skirt;
+        }
+        Some((rr.max(1.0), k == 0))
+    };
+    let d = ((dx * dx + dz * dz) as f64).sqrt();
+    let drop = |y: i32| 7 + (20 * (top - y).max(0) / (top - first).max(1)) as u64;
+    if let Some((rr, _)) = layer(dy, dx, dz) {
+        if d <= rr + 0.4 {
+            let ragged = d > rr - 0.7 && hash(wx, dy * 131 + wz, 61) % 100 < drop(dy);
+            if !ragged {
+                return leaf_of(t, wx, dy, wz, "pine_leaf", 0);
+            }
+        }
+    }
+    // The skirt of the tier above hangs one block lower at its rim.
+    if let Some((rr, true)) = layer(dy + 1, dx, dz) {
+        if rr > 2.0 && d > rr - 1.2 && d <= rr + 0.4 {
+            return leaf_of(t, wx, dy, wz, "pine_leaf", 0);
+        }
+    }
+    if dx == 0 && dz == 0 && (dy == top + 1 || dy == top + 2) {
+        return leaf_of(t, wx, dy, wz, "pine_leaf", 0);
+    }
+    None
 }
 
 thread_local! {
