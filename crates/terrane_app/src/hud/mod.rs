@@ -1039,7 +1039,11 @@ impl Hud {
             // The crop's own item only; seeds and bonus drops are separate.
             orvale_core::garden_rules::after_replant(dropped, self.auto_replant)
         } else {
-            count.max(1)
+            // A cherry bush is replanted too, taking one of its own cherry.
+            orvale_core::garden_rules::after_replant(
+                count.max(1),
+                self.auto_replant && orvale_core::cherry_bush::is_bush(block),
+            )
         };
         if let Some(key) = loot::material_for_block(block, cell).filter(|_| n > 0) {
             self.spawn_from(
@@ -1059,7 +1063,8 @@ impl Hud {
         }
         // Ripe wheat's seeds scatter the other way from its wheat.
         if let Some((key, n)) =
-            loot::seeds_for_block(block, rolled, count).filter(|_| !self.no_seed_drops)
+            loot::seeds_for_block(block, rolled, count)
+                .filter(|_| !self.no_seed_drops || orvale_core::cherry_bush::is_bush(block))
         {
             self.spawn_from(
                 Stack::Material {
