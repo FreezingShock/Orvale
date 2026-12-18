@@ -414,9 +414,14 @@ fn landmark(x: i32, dy: i32, z: i32) -> Option<Cell> {
 
 /// What is at (`x`, `y`, `z`).
 pub fn cell(x: i32, y: i32, z: i32) -> Cell {
-    let Some(c) = column(x, z) else {
-        return Cell::Air;
-    };
+    match column(x, z) {
+        Some(c) => cell_in(&c, x, y, z),
+        None => Cell::Air,
+    }
+}
+
+/// `cell` with the column already worked out, so a chunk builder works each column out once, not once per cell.
+pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
     if c.zone == Zone::Plaza && y > c.top {
         if let Some(l) = landmark(x, y - c.top, z) {
             return l;
