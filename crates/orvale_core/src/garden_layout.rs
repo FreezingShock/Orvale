@@ -21,8 +21,13 @@ use crate::crops::{self, Crop};
 pub const BORDER_HALF: i32 = 160;
 /// The y of the top ground layer everywhere in the Garden.
 pub const GROUND_Y: i32 = 64;
-/// Where the player stands on arrival: the middle of the plaza, one above the floor.
-pub const SPAWN: [i32; 3] = [0, GROUND_Y + 1, 0];
+/// The middle of the plaza, one above the floor: the return portal's spot. The dimension code conjures the portal here
+/// (an effect, not a block) when the player is near. Nothing is ever built within `PORTAL_CLEAR` blocks of it.
+pub const RETURN_PORTAL: [i32; 3] = [0, GROUND_Y + 1, 0];
+/// Radius kept open around `RETURN_PORTAL`.
+pub const PORTAL_CLEAR: i32 = 4;
+/// Where the player stands on arrival: just off the portal, on the plaza.
+pub const SPAWN: [i32; 3] = [0, GROUND_Y + 1, 3];
 /// Below this y the player has fallen into the void; the game puts them back at `SPAWN`.
 pub const VOID_RESCUE_Y: i32 = 24;
 /// The fixed seed the Garden uses for its generator cache and chunk plan (same on every install).
@@ -65,7 +70,6 @@ hooks! {
     PLANK_BRIDGE = "plank_bridge", "plank";
     IRRIGATION_CHANNEL = "irrigation_channel", "water";
     NOTICE_BOARD = "notice_board", "plank";
-    RETURN_THINWAY_FRAME = "thinway_frame", "marble";
     HEDGE = "hedge", "leaf";
     SCARECROW = "scarecrow", "plank_fence";
     SEED_BIN = "seed_bin", "plank";
@@ -328,16 +332,9 @@ fn satellite_column(i: usize, dx: i32, dz: i32, bottom: i32) -> Column {
     mk(Cell::Hook(&GARDEN_TURF), above)
 }
 
-/// The plaza's two landmarks, built above the floor (`dy` = blocks above the ground layer): the return Thinway arch
-/// at z = -10 (open in the middle, 3 wide and 3 tall inside) and the notice board at x = 8 (two posts and a board).
+/// The plaza's one landmark, built above the floor (`dy` = blocks above the ground layer): the notice board at x = 8
+/// (two posts and a board). The return portal is a conjured effect at `RETURN_PORTAL`, not a block.
 fn landmark(x: i32, dy: i32, z: i32) -> Option<Cell> {
-    if z == -10 && (-2..=2).contains(&x) {
-        return match (x, dy) {
-            (-2 | 2, 1..=3) | (-1..=1, 4) if x != 0 || dy != 4 => Some(Cell::Block("marble")),
-            (0, 4) => Some(Cell::Hook(&RETURN_THINWAY_FRAME)),
-            _ => None,
-        };
-    }
     if x == 8 && (-1..=1).contains(&z) {
         return match (z, dy) {
             (-1 | 1, 1..=2) => Some(Cell::Block("plank_fence")),
@@ -424,8 +421,8 @@ mod tests {
     fn spawn_is_clear_ground_in_the_plaza() {
         assert_eq!(zone_at(0, 0), Zone::Plaza);
         assert_eq!(cell(0, GROUND_Y, 0), Cell::Block("marble"));
-        assert_eq!(cell(0, SPAWN[1], 0), Cell::Air);
-        assert_eq!(cell(0, SPAWN[1] + 1, 0), Cell::Air);
+        assert_eq!(cell(SPAWN[0], SPAWN[1], SPAWN[2]), Cell::Air);
+        assert_eq!(cell(SPAWN[0], SPAWN[1] + 1, SPAWN[2]), Cell::Air);
     }
 
     #[test]
@@ -560,15 +557,16 @@ mod tests {
 
     #[test]
     fn plaza_landmarks_are_structures_not_lone_blocks() {
-        // The return arch: two pillars, a lintel, and walk-through space between them.
-        assert_eq!(cell(-2, GROUND_Y + 3, -10), Cell::Block("marble"));
-        assert_eq!(
-            cell(0, GROUND_Y + 4, -10),
-            Cell::Hook(&RETURN_THINWAY_FRAME)
-        );
-        for dy in 1..=3 {
-            assert_eq!(cell(0, GROUND_Y + dy, -10), Cell::Air);
+        // The return portal's spot stays open: nothing within PORTAL_CLEAR, and the spawn is beside it, not on it.
+        for dx in -PORTAL_CLEAR..=PORTAL_CLEAR {
+            for dz in -PORTAL_CLEAR..=PORTAL_CLEAR {
+                for dy in 1..=5 {
+                    assert_eq!(cell(dx, GROUND_Y + dy, dz), Cell::Air);
+                }
+            }
         }
+        assert_eq!(zone_at(SPAWN[0], SPAWN[2]), Zone::Plaza);
+        assert_ne!([SPAWN[0], SPAWN[2]], [RETURN_PORTAL[0], RETURN_PORTAL[2]]);
         // The notice board: posts with the board across them.
         assert_eq!(cell(8, GROUND_Y + 2, 1), Cell::Block("plank_fence"));
         assert_eq!(cell(8, GROUND_Y + 3, 0), Cell::Hook(&NOTICE_BOARD));
