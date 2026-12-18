@@ -384,6 +384,12 @@ impl Weather {
             Some(f) => f,
             None => s.fog,
         };
+        // A realm's showers leave a soft mist over the wet ground, thin enough to stay cosy.
+        let fog_t = if self.realm && fog_banks_on() && self.held_fog.is_none() {
+            fog_t.max(0.4 * self.wet)
+        } else {
+            fog_t
+        };
         ease(&mut self.fog, fog_t, FOG_SECS);
         // Puddles fill while it rains hard on soaked ground, and outlast the wet look: they take ~12 minutes to go.
         if !puddles_on() {
