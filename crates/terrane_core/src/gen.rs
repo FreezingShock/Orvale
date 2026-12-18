@@ -157,7 +157,14 @@ pub struct Generator {
     /// Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water
     /// (`TERRANE_FINE_WATER=1`). Off by default: terrain stays as it was, and the exact search costs load time.
     pub exact_near_sea: bool,
+    /// An authored world (`World::with_blocks`): the block at each world cell comes from this function instead of the
+    /// terrain. Coarse chunks sample it at each coarse cell's lowest corner. Same for every seed and load order.
+    pub authored: Option<BlockFn>,
 }
+
+/// The block at world cell (x, y, z) for an authored world. Must be pure: generation runs on many threads.
+pub type BlockFn = Arc<dyn Fn(i32, i32, i32) -> BlockId + Send + Sync>;
+
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
         Self {
@@ -171,6 +178,7 @@ impl Generator {
             zones: Vec::new(),
             only_zones: std::sync::atomic::AtomicBool::new(false),
             exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
+            authored: None,
         }
     }
     /// The exact water depth at each world point in `pts` (water level minus whole-block ground, 0..=255), the value
@@ -551,6 +559,9 @@ impl Generator {
         }
         if self.outside(pos) {
             return Chunk::uniform(B::Air as BlockId);
+        }
+        if let Some(f) = &self.authored {
+            return authored_chunk(f, pos);
         }
         self.build(pos, true)
     }
@@ -1339,4 +1350,27 @@ mod ring_cache_tests {
             }
         }
     }
+}
+
+/// A chunk of an authored world: each cell takes the block at its lowest corner. All air stays a uniform chunk.
+fn authored_chunk(f: &BlockFn, pos: ChunkPos) -> Chunk {
+    let cell = pos.cell();
+    let (ox, oy, oz) = pos.origin();
+    let air = B::Air as BlockId;
+    let mut c = Chunk::uniform(air);
+    for y in 0..CS {
+        for z in 0..CS {
+            for x in 0..CS {
+                let b = f(
+                    ox + x as i32 * cell,
+                    oy + y as i32 * cell,
+                    oz + z as i32 * cell,
+                );
+                if b != air {
+                    c.set(crate::chunk::idx(x, y, z), b);
+                }
+            }
+        }
+    }
+    c
 }
