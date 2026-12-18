@@ -289,7 +289,13 @@ impl Page {
             })
         };
         let records = 2 * PAGE_SLOTS as u64;
-        let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let storage = wgpu::BufferUsages::STORAGE
+            | wgpu::BufferUsages::COPY_DST
+            | if pool_dump_on() {
+                wgpu::BufferUsages::COPY_SRC
+            } else {
+                wgpu::BufferUsages::empty()
+            };
         let indirect = wgpu::BufferUsages::INDIRECT
             | wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC;
@@ -437,6 +443,7 @@ impl Pool {
         // Trim runs every frame, not only when a chunk arrives: after a flight ends or a seed switch nothing is inserted
         // for a while, and the emptied pages must still go back (long-play audit 13 Dec: 65 pages held at idle).
         self.trim(device);
+        self.sync_codes(queue);
         if !compact_on() || self.clock - self.last_compact < COMPACT_EVERY {
             return;
         }
@@ -581,6 +588,7 @@ impl Pool {
                     bytemuck::bytes_of(&Record::default()),
                 );
             }
+            e.coded.set(e.code());
             a.ranges.free(old_first, span);
             e.page = dst;
             e.first = first;
@@ -609,6 +617,8 @@ pub struct Entry {
     pub span: u32,
     /// The leaf part is stored four vertices a quad and drawn with the shared index buffer (leaf_index.rs).
     pub indexed: bool,
+    /// The code last written to this chunk's records (`Pool::sync_codes` rewrites them if `code()` moved on).
+    coded: std::cell::Cell<u32>,
     /// Vertices skipped between the opaque and the indexed leaf part (0 to 2), for 4-vertex alignment.
     pub pad: u32,
     pub ranges: Ranges,
@@ -731,6 +741,9 @@ pub struct Pool {
     /// Counts the times a page was given fresh buffers (`trim`, a retired page coming back). Bind groups made on the
     /// old buffers are stale after that, so the GPU culler remakes its own when this changes.
     page_epoch: u32,
+    /// Stale code words `sync_codes` has rewritten.
+    pub synced: usize,
+    verify_prev: HashSet<(ChunkPos, usize, u32)>,
     /// The shared indices of the indexed leaf draw, and how many quads they cover.
     leaf_indices: Option<(wgpu::Buffer, u32)>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
@@ -997,6 +1010,7 @@ impl Pool {
                     // (offset 32) carries the rise and the glow.
                     let count = if hidden { 0 } else { e.counts[kind] };
                     queue.write_buffer(&p.records, base + 28, &count.to_le_bytes());
+                    e.coded.set(e.code());
                     let code = e.code()
                         | if kind == LEAVES && e.indexed {
                             INDEXED_BIT
@@ -1271,6 +1285,7 @@ impl Pool {
     fn write_code(&self, queue: &wgpu::Queue, e: &Entry) {
         let p = &self.pages[e.page];
         let code = e.code();
+        e.coded.set(code);
         for (kind, slot) in e.slots.iter().enumerate() {
             let Some(slot) = *slot else { continue };
             let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
@@ -1510,6 +1525,7 @@ impl Pool {
                 first,
                 span,
                 indexed,
+                coded: std::cell::Cell::new(code),
                 pad,
                 ranges,
                 lamps,
@@ -1601,6 +1617,146 @@ impl Pool {
     }
 
     /// Forgets every chunk. Records are left as they are: slots above the high-water marks are never read.
+    /// `TERRANE_POOL_DUMP=1`: reads every page's records and draw arguments back from the GPU and compares them with
+    /// what each chunk should have (`make_record`), and the culler's draw arguments with the records. Blocks the frame
+    /// for a moment; for diagnosis only. Returns the counts and up to `max` faults.
+    pub fn verify_records(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, max: usize) -> String {
+        let slots = PAGE_SLOTS as u64;
+        let mut faults: Vec<String> = Vec::new();
+        let (mut bad_rec, mut bad_args, mut checked, mut persistent) = (0, 0, 0, 0);
+        let mut now_bad: HashSet<(ChunkPos, usize, u32)> = HashSet::new();
+        let mut staged = Vec::new();
+        let mut enc = device.create_command_encoder(&Default::default());
+        for p in &self.pages {
+            let rb = 2 * slots * RECORD_BYTES;
+            let ab = 2 * slots * 16 + slots * 4;
+            let mk = |size: u64| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("verify"),
+                    size,
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            };
+            let (r, a) = (mk(rb), mk(ab.min(p.args.size())));
+            enc.copy_buffer_to_buffer(&p.records, 0, &r, 0, rb);
+            enc.copy_buffer_to_buffer(&p.args, 0, &a, 0, ab.min(p.args.size()));
+            staged.push((r, a));
+        }
+        queue.submit([enc.finish()]);
+        let mut maps = Vec::new();
+        for (r, a) in &staged {
+            for b in [r, a] {
+                let (tx, rx) = std::sync::mpsc::channel();
+                b.slice(..).map_async(wgpu::MapMode::Read, move |res| {
+                    let _ = tx.send(res);
+                });
+                maps.push(rx);
+            }
+        }
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
+        for rx in maps {
+            let _ = rx.recv();
+        }
+        let sorted = sort_opaque();
+        for e in self.chunks.values() {
+            let (r, a) = &staged[e.page];
+            let rd = r.slice(..).get_mapped_range().expect("mapped");
+            let ad = a.slice(..).get_mapped_range().expect("mapped");
+            let recs: &[Record] = bytemuck::cast_slice(&rd);
+            let args: &[u32] = bytemuck::cast_slice(&ad);
+            for kind in [OPAQUE, LEAVES] {
+                let Some(slot) = e.slots[kind] else { continue };
+                checked += 1;
+                let want = make_record(
+                    e.pos,
+                    &e.ranges,
+                    e.indexed,
+                    kind,
+                    e.first,
+                    e.pad,
+                    e.hidden,
+                    e.code(),
+                );
+                let got = recs[(kind as u64 * slots) as usize + slot as usize];
+                if got.first != want.first
+                    || got.count != want.count
+                    || got.lod != want.lod
+                    || got.min != want.min
+                    || got.max != want.max
+                {
+                    bad_rec += 1;
+                    if faults.len() < max {
+                        faults.push(format!(
+                            "record chunk {},{},{} lod {} kind {kind} slot {slot}: first {}/{} count {}/{} code {:#x}/{:#x} (got/want)",
+                            e.pos.x, e.pos.y, e.pos.z, e.pos.lod, got.first, want.first,
+                            got.count, want.count, got.lod, want.lod
+                        ));
+                    }
+                }
+                // Draw arguments (plain 4-word draws, identity order): first vertex and first instance follow the record.
+                let plain = !(kind == LEAVES && crate::leaf_index::enabled());
+                if !sorted && plain && got.count > 0 {
+                    let at = (kind as u64 * slots * 4) as usize + slot as usize * 4;
+                    if at + 3 < args.len() && (args[at + 2] != got.first || args[at + 3] != got.lod) {
+                        bad_args += 1;
+                        now_bad.insert((e.pos, kind, got.first));
+                        if self.verify_prev.contains(&(e.pos, kind, got.first)) {
+                            persistent += 1;
+                            if faults.len() < max {
+                                faults.push(format!("PERSISTENT args chunk {},{},{} lod {} kind {kind}", e.pos.x, e.pos.y, e.pos.z, e.pos.lod));
+                            }
+                        }
+                        if faults.len() < max {
+                            faults.push(format!(
+                                "args chunk {},{},{} lod {} kind {kind} slot {slot}: first {}/{} inst {:#x}/{:#x} (args/record)",
+                                e.pos.x, e.pos.y, e.pos.z, e.pos.lod, args[at + 2], got.first,
+                                args[at + 3], got.lod
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        for (r, a) in &staged {
+            r.unmap();
+            a.unmap();
+        }
+        self.verify_prev = now_bad;
+        let mut out = format!(
+            "pool verify: {checked} parts, {bad_rec} bad records, {bad_args} bad draw args, {persistent} of them also bad 5 s ago"
+        );
+        for f in faults {
+            out.push_str("\n   ");
+            out.push_str(&f);
+        }
+        out
+    }
+
+    /// Safety net: rewrites the code word of any chunk whose records disagree with `code()` (a mask or rise change that
+    /// missed its write). The GPU culler draws with the record's code, the CPU path with a fresh one, so a stale word
+    /// shows only on the GPU path. Logs how many it fixed (`TERRANE_CHUNK_LOG`). `TERRANE_POOL_SYNC=0` turns it off.
+    pub fn sync_codes(&mut self, queue: &wgpu::Queue) {
+        static ON: OnceLock<bool> = OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_POOL_SYNC").as_deref() != Ok("0")) {
+            return;
+        }
+        let mut fixed = 0;
+        for e in self.chunks.values() {
+            if e.code() != e.coded.get() {
+                self.write_code(queue, e);
+                fixed += 1;
+            }
+        }
+        if fixed > 0 {
+            self.synced += fixed;
+            log_mark(&format!("pool sync: rewrote {fixed} stale code words"));
+        }
+    }
+
     /// See `page_epoch`.
     pub fn page_epoch(&self) -> u32 {
         self.page_epoch
@@ -1884,6 +2040,7 @@ mod tests {
             first: 0,
             span: 0,
             indexed: false,
+            coded: std::cell::Cell::new(0),
             pad: 0,
             ranges: Ranges {
                 solid: 0,
