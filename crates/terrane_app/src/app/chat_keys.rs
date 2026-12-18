@@ -404,8 +404,8 @@ impl App {
                 self.say(now, format!("Running speed set to {}x.", coord::tidy(m)));
             }
             Action::Clear => {
-                self.chat.log.clear();
-                self.say(now, "Chat cleared.");
+                let n = self.profile.inventory.clear_all();
+                self.say(now, format!("Cleared {n} items from your inventory."));
             }
             Action::ShowSeed => {
                 let seed = self.seed;

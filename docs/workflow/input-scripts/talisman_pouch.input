@@ -1,5 +1,5 @@
 # Talismans pouch: shift-click a talisman in, drag one in, shift-click one back out.
-# Coordinates are window pixels at 1280x720: Talismans tile (565, 258); hotbar cells 0 and 1 (416, 585), (472, 585);
+# Coordinates are window pixels at 1280x720: Talismans tile (565, 258), then its slot on the Your Bags picker (515, 226); hotbar cells 0 and 1 (416, 585), (472, 585);
 # the pouch's first place (418, 182). Lavapipe runs at 1-2 fps, so the waits are in frames (a flight needs ~40).
 # Run: see docs/workflow/scripted-input.md.
 wait_ms 6000
@@ -10,6 +10,12 @@ give orvale:wolf_fang 1
 key tap KeyM
 wait 45
 mouse move 565 258
+wait 3
+mouse down left
+mouse up left
+wait_ms 1500
+# Your Bags picker: the Talismans slot (515, 226) opens the pouch.
+mouse move 515 226
 wait 3
 mouse down left
 mouse up left

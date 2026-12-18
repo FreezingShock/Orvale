@@ -570,7 +570,7 @@ pub const SPECS: &[Spec] = &[
     },
     Spec {
         name: "clear",
-        summary: "Empty the chat",
+        summary: "Empty your inventory",
         args: &[],
     },
     Spec {
@@ -704,6 +704,7 @@ impl Action {
                 | Action::Give { .. }
                 | Action::Enchant { .. }
                 | Action::ClearEnchants
+                | Action::Clear
                 | Action::Structure { .. }
                 | Action::XpLevel(_)
                 | Action::Attribute { .. }
@@ -1219,10 +1220,10 @@ mod tests {
 
     #[test]
     fn moves_and_gifts_need_cheats_but_home_setting_and_clear_do_not() {
-        for line in ["/home", "/back", "/spawn", "/give oak_log", "/speed 2"] {
+        for line in ["/home", "/back", "/spawn", "/clear", "/give oak_log", "/speed 2"] {
             assert!(parse_line(line).unwrap().needs_cheats(), "{line}");
         }
-        for line in ["/sethome", "/clear", "/speed", "/teleport 1 2 3"] {
+        for line in ["/sethome", "/speed", "/teleport 1 2 3"] {
             let cheats = parse_line(line).unwrap().needs_cheats();
             assert_eq!(cheats, line.starts_with("/teleport"), "{line}");
         }

@@ -6,6 +6,7 @@
 //! Systems that are not built yet show their designed content as locked slots with what opens them. The Map tile
 //! has no page: it opens the world map. Design: `docs/game/HEARTHBOOK.md`.
 pub mod accent;
+pub mod bags;
 pub mod bestiary;
 pub mod collections;
 pub mod hearth;
@@ -106,7 +107,7 @@ impl Tile {
             Tile::Crafting => "Workbench",
             Tile::Storage => "Storage",
             Tile::Pets => "Companions",
-            Tile::Talismans => "Talismans",
+            Tile::Talismans => "Your Bags",
             Tile::Bestiary => "Bestiary",
         }
     }
@@ -124,7 +125,7 @@ impl Tile {
             Tile::Crafting => "Make gear and reforge it at the bench.",
             Tile::Storage => "Your pack, the barn and the family satchels.",
             Tile::Pets => "Critters who follow you. The one at your side lends you its stats.",
-            Tile::Talismans => "Charms you carry. The best of each family adds to your stats.",
+            Tile::Talismans => "Your talismans, and the sacks that hold your materials in bulk.",
             Tile::Bestiary => {
                 "Every creature you have fought. Kills raise its tier and its rewards."
             }
@@ -202,6 +203,8 @@ pub struct Slot {
     pub counts: Vec<(&'static str, String, String)>,
     /// A second tooltip bar: label, amount, end (a creature's overall progress).
     pub progress2: Option<(String, u64, u64)>,
+    /// Clicking goes to a Your Bags page, or takes a stack out of a sack (`bags::Link`).
+    pub bag: Option<bags::Link>,
 }
 
 impl Slot {
@@ -235,6 +238,7 @@ impl Slot {
             tag2: None,
             counts: Vec::new(),
             progress2: None,
+            bag: None,
         }
     }
     fn tag2(mut self, t: impl Into<String>) -> Slot {
@@ -509,11 +513,7 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             None => "Nobody at your side".into(),
         },
         Tile::Bestiary => bestiary::badge(p),
-        Tile::Talismans => format!(
-            "{} / {} in the bag",
-            p.talismans.len(),
-            p.talismans.capacity()
-        ),
+        Tile::Talismans => format!("{} / {} charms", p.talismans.len(), p.talismans.capacity()),
     }
 }
 
@@ -605,6 +605,10 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
                 format!("{} / {}", p.talismans.len(), p.talismans.capacity()),
             ),
             v("Counted", crate::gameplay::talisman::tally(p).0.to_string()),
+            v(
+                "Sack items",
+                crate::gameplay::sack::short(p.sacks.grand_total().min(u32::MAX as u64) as u32),
+            ),
         ],
     }
 }
