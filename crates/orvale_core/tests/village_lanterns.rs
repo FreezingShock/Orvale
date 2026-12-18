@@ -148,4 +148,3 @@ fn the_village_has_each_kind_of_lantern() {
 fn the_lanterns_are_the_same_every_call() {
     assert_eq!(lanterns(), lanterns());
 }
-

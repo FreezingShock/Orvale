@@ -134,6 +134,8 @@ const BLOCK_FAMILIES: &[&str] = &[
     "thatch",
     "hay_bale",
     "barley_bale",
+    // The Garden (18 Dec 2026).
+    "rich_soil",
     // Ore and ingot storage (15 Dec 2026).
     "iron_bars_block",
     "iron_block",

@@ -49,6 +49,7 @@ pub mod container_lab;
 pub mod containers;
 pub mod cooking;
 pub mod furnace_face;
+pub mod garden_blocks;
 pub mod iron_bars;
 pub mod ladder;
 pub mod plates;
