@@ -946,7 +946,7 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     let north = -std::f32::consts::FRAC_PI_2;
     vec![
         ("garden_lab_row", p(4.5, 2.8, 4.0), north, -0.45),
-        ("garden_lab_channels", p(7.0, 4.2, 0.5), north, -0.6),
+        ("garden_lab_channels", p(7.0, 5.5, 2.5), north, -0.75),
         ("garden_lab_scarecrow", p(1.5, 2.4, 2.0), north, -0.25),
         ("garden_lab_wild", p(5.0, 2.8, 1.5), north, -0.5),
         ("garden_lab_hedges", p(2.5, 3.2, 6.5), north, -0.5),

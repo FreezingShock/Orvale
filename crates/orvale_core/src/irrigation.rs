@@ -3,13 +3,28 @@
 //!
 //! Rules:
 //! - A *run* is the channels in a straight line along one axis that touch end to end.
-//! - A run is wet when water touches any cell of it: beside it, above it, below it or at either end.
+//! - A run is wet when water touches any cell of it: beside it, above it, below it, at either end or beside its foot.
 //! - So water set against one channel flows into every channel lined up with it, and dries again when the water goes.
 //! - Wet and dry channels both water tilled dirt like water does (`farming::hydrated_by`).
 use terrane_core::block::{is_water, BlockId};
 
 /// Longest run followed in each direction, so a long ditch never stalls the world thread.
 pub const RUN_LIMIT: i32 = 48;
+
+/// The cells that touch a channel cell: its six sides, and the four cells beside its foot, where a lake or river that
+/// is level with the channel's base meets the drains.
+pub const TOUCHES: [[i32; 3]; 10] = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+    [1, -1, 0],
+    [-1, -1, 0],
+    [0, -1, 1],
+    [0, -1, -1],
+];
 
 /// The four ids: along x dry, along x wet, along z dry, along z wet.
 fn ids() -> &'static [BlockId; 4] {
@@ -70,14 +85,7 @@ pub fn want(mut get: impl FnMut([i32; 3]) -> BlockId, at: [i32; 3]) -> Option<Bl
     let mut wet = false;
     'run: for k in lo..=hi {
         let p = at_k(k);
-        for d in [
-            [1, 0, 0],
-            [-1, 0, 0],
-            [0, 1, 0],
-            [0, -1, 0],
-            [0, 0, 1],
-            [0, 0, -1],
-        ] {
+        for d in TOUCHES {
             if is_water(get([p[0] + d[0], p[1] + d[1], p[2] + d[2]])) {
                 wet = true;
                 break 'run;

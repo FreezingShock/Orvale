@@ -18,3 +18,9 @@
 
 ## Next
 - Optionally make Garden channels start wet when a lake or aqueduct touches them (the layout is dry today).
+
+## Follow-up (same day)
+- Garden field channels now start wet when water touches their run (`garden_layout::cell_in` -> `channel_run_is_wet`, same rule as `irrigation::want`, remembered per run). Hooks `IRRIGATION_CHANNEL_WET` / `_Z_WET`.
+- Touch rule now also counts water beside the channel's foot (`irrigation::TOUCHES`).
+- Result on the current map: 1217 field channels, 0 wet. No field channel run touches a lake, river or the aqueduct today, so nothing looks different yet; the path is only unit-tested on the runtime side.
+- Lab capture fixed: the game binary comes from `-p orvale_game` (not `terrane_app`), and the channels view moved back and up. Shot at /mnt/project-files/irrigation-channel/garden_lab_channels.png.
