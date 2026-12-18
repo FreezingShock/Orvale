@@ -33,7 +33,7 @@ fn ppm(path: &str, w: usize, h: usize, px: &[[u8; 3]]) {
 fn main() {
     let out = std::env::args().nth(1).unwrap_or_else(|| ".".into());
     let n = (BORDER_HALF * 2 + 1) as usize;
-    let (y0, y1) = (16i32, 120i32);
+    let (y0, y1) = (16i32, 184i32);
     let h = (y1 - y0) as usize;
     for z in [-120, 0, 120] {
         let mut px = vec![[0u8; 3]; n * h];

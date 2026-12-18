@@ -48,13 +48,13 @@ pub use trees::tree_positions;
 pub const BORDER_HALF: i32 = 256;
 
 /// The y of the flat bowl at the centre. Plots and paths rise above it toward the rim.
-pub const GROUND_Y: i32 = 64;
+pub const GROUND_Y: i32 = 128;
 
 /// The (x, z) of the middle of the entry pad on the south edge.
 pub const ENTRY: [i32; 2] = [0, 192];
 
 /// The y of the entry pad's top layer (the floor).
-pub const ENTRY_Y: i32 = 67;
+pub const ENTRY_Y: i32 = 131;
 
 /// The arrival and the return portal are one place: the rim of the entry pad on the south edge. The dimension code
 /// conjures the portal here (an effect, not a block) and steps arrivals out in front of it, facing the island. Nothing
@@ -74,7 +74,7 @@ pub const ARRIVAL_LINE: i32 = 12;
 pub const FACING: [i32; 2] = [0, -1];
 
 /// The highest y the layout uses (the tallest spire), for callers that scan a column.
-pub const TOP_Y: i32 = 150;
+pub const TOP_Y: i32 = 214;
 
 /// Below this y the player has fallen into the void; the game puts them back at `SPAWN`.
 pub const VOID_RESCUE_Y: i32 = 24;
@@ -611,7 +611,7 @@ mod tests {
     fn terrain_has_varied_heights_and_rock() {
         let tops: Vec<i32> = all_columns().into_iter().map(|c| c.2.top).collect();
         let (lo, hi) = (tops.iter().min().unwrap(), tops.iter().max().unwrap());
-        assert!(*lo <= 66 && *hi >= 100, "{lo}..{hi}");
+        assert!(*lo <= GROUND_Y + 2 && *hi >= GROUND_Y + 36, "{lo}..{hi}");
     }
 
     #[test]
