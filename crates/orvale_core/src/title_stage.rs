@@ -65,8 +65,8 @@ pub fn stage_for(dimension: Option<u32>) -> Option<&'static Stage> {
 /// The ground height at an (x, z) of a dimension, for stage heights. The Garden's is its layout's top layer.
 pub fn ground(dimension: u32, x: i32, z: i32) -> f32 {
     match dimension {
-        1 => crate::garden_layout::column(x, z)
-            .map_or(crate::garden_layout::GROUND_Y, |c| c.top) as f32,
+        1 => crate::garden_layout::column(x, z).map_or(crate::garden_layout::GROUND_Y, |c| c.top)
+            as f32,
         _ => 64.0,
     }
 }

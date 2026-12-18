@@ -1823,8 +1823,49 @@ fn build_world_entries() -> Vec<Entry> {
     out
 }
 
-/// How far a plant bends in the wind, 0 (stiff) to 1, by sprite name.
-fn sway_of(name: &str) -> f32 {
+/// How far a plant bends in the wind, 0 (stiff) to 1, for a sprite of `kind`.
+///
+/// Wind is automatic: the explicit table below tunes known plants, and anything else that is a plant by kind (every
+/// `Grass` and `Flower` sprite) or by name (saplings, cane tops, bushes, garden weeds) gets a default sway, so a new
+/// plant model moves without anyone remembering to list it. Only a name in `STIFF_PLANTS`, or a thing that is not a
+/// plant, stays still. Blocks stacked in a column (cane stems, cactus) stay still: each block's foot is fixed, so a
+/// swaying stem would tear from the one above it; only the free top moves.
+fn sway_of(name: &str, kind: Kind) -> f32 {
+    let t = tuned_sway(name);
+    if t > 0.0 {
+        return t;
+    }
+    if STIFF_PLANTS.contains(&name) {
+        return 0.0;
+    }
+    match kind {
+        Kind::Grass | Kind::Flower => return 0.6,
+        _ => {}
+    }
+    // Plants made as model blocks or garden props, by a word in the name.
+    if name.starts_with("model_sapling_") {
+        0.45
+    } else if name == "model_cane_top" {
+        0.5
+    } else if name.starts_with("model_cherry_bush") {
+        0.3
+    } else if matches!(
+        name,
+        "garden_tall_weeds"
+            | "garden_sunflower_stalk"
+            | "garden_thornbush"
+            | "garden_bramble_patch"
+    ) {
+        0.4
+    } else {
+        0.0
+    }
+}
+
+/// Plants that must not sway (none yet): a name here keeps the default from applying.
+const STIFF_PLANTS: &[&str] = &[];
+
+fn tuned_sway(name: &str) -> f32 {
     match crate::grass_models::family_of(name) {
         "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
         // The crops stand straight on the grid (Nate, 14 Dec 2026): a gentle sway only. One and a half blocks high,
@@ -1844,7 +1885,12 @@ fn sway_of(name: &str) -> f32 {
 
 /// The wind sway of every prop in `world_library`, by prop id.
 pub fn world_sway() -> Vec<f32> {
-    let mut out: Vec<f32> = world_entries().iter().map(|e| sway_of(e.name)).collect();
+    let kinds: std::collections::HashMap<&str, Kind> =
+        all().iter().map(|s| (s.name, s.kind)).collect();
+    let mut out: Vec<f32> = world_entries()
+        .iter()
+        .map(|e| sway_of(e.name, kinds.get(e.name).copied().unwrap_or(Kind::Prop)))
+        .collect();
     out.extend(crate::sea_props::sways());
     out
 }
@@ -1908,6 +1954,23 @@ pub fn world_library() -> Library {
 mod tests {
     use super::*;
     use terrane_core::fine::{coarse, mesh_greedy_box};
+
+    #[test]
+    fn every_plant_sprite_sways() {
+        for s in all() {
+            let plant = matches!(s.kind, Kind::Grass | Kind::Flower)
+                || s.name.starts_with("model_sapling_")
+                || s.name.starts_with("crop_")
+                || s.name.starts_with("model_cherry_bush");
+            if plant && !STIFF_PLANTS.contains(&s.name) {
+                assert!(
+                    sway_of(s.name, s.kind) > 0.0,
+                    "{} is a plant but stiff in wind",
+                    s.name
+                );
+            }
+        }
+    }
 
     #[test]
     fn templates_fit_and_are_nonempty() {
