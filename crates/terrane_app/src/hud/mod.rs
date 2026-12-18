@@ -1062,9 +1062,8 @@ impl Hud {
             );
         }
         // Ripe wheat's seeds scatter the other way from its wheat.
-        if let Some((key, n)) =
-            loot::seeds_for_block(block, rolled, count)
-                .filter(|_| !self.no_seed_drops || orvale_core::cherry_bush::is_bush(block))
+        if let Some((key, n)) = loot::seeds_for_block(block, rolled, count)
+            .filter(|_| !self.no_seed_drops || orvale_core::cherry_bush::is_bush(block))
         {
             self.spawn_from(
                 Stack::Material {

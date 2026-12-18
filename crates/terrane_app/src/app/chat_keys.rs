@@ -434,6 +434,17 @@ impl App {
                     self.say(now, line);
                 }
             }
+            Action::Highlight { crop, rgb } => {
+                let (on, list) = orvale_core::highlight::toggle(&crop, rgb);
+                crate::highlight::set(orvale_core::highlight::props(&list));
+                let line = match on {
+                    None => format!("No crop called {crop}."),
+                    Some(_) if crop == "off" => "Highlights off.".to_string(),
+                    Some(true) => format!("Highlighting {crop}."),
+                    Some(false) => format!("{crop} highlight off."),
+                };
+                self.say(now, line);
+            }
             Action::ShowTime => {
                 let r = self.time_reading();
                 self.say(now, format!("It is {r}."));

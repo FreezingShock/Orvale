@@ -453,6 +453,52 @@ const WEATHER_ARGS: &[ArgSpec] = &[
         optional: true,
     },
 ];
+const HIGHLIGHT_CROPS: &[Choice] = &[
+    Choice {
+        value: "wheat",
+        blurb: "every wheat stage",
+    },
+    Choice {
+        value: "barley",
+        blurb: "every barley stage",
+    },
+    Choice {
+        value: "carrot",
+        blurb: "every carrot stage",
+    },
+    Choice {
+        value: "potato",
+        blurb: "every potato stage",
+    },
+    Choice {
+        value: "rice",
+        blurb: "every rice stage",
+    },
+    Choice {
+        value: "corn",
+        blurb: "every corn stage",
+    },
+    Choice {
+        value: "crops",
+        blurb: "every crop",
+    },
+    Choice {
+        value: "off",
+        blurb: "turn every highlight off",
+    },
+];
+const HIGHLIGHT_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "crop",
+        kind: Arg::Choice(HIGHLIGHT_CROPS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "colour",
+        kind: Arg::Choice(crate::highlight::COLOUR_CHOICES),
+        optional: true,
+    },
+];
 const TIME_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "when",
     kind: Arg::Choice(TIMES),
@@ -584,6 +630,11 @@ pub const SPECS: &[Spec] = &[
         args: &[],
     },
     Spec {
+        name: "highlight",
+        summary: "Outline and glint a crop (again turns it off); colour by name or rrggbb",
+        args: HIGHLIGHT_ARGS,
+    },
+    Spec {
         name: "help",
         summary: "List commands or explain one",
         args: HELP_ARGS,
@@ -604,6 +655,12 @@ pub enum Action {
     SetSeed(u64),
     /// Lines for the chat to show.
     Say(Vec<String>),
+    /// Toggle the highlight on a crop family (`orvale_core::highlight`), with a colour or the default green.
+    /// `crop` "off" clears them all.
+    Highlight {
+        crop: String,
+        rgb: Option<[u8; 3]>,
+    },
     /// Show the date and time.
     ShowTime,
     /// Move the clock forward to this hour (0-24).
@@ -862,6 +919,14 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
         ("speed", [Value::Number(m)]) => Action::Speed(Some(speed_multiplier(*m)?)),
         ("seed", []) => Action::ShowSeed,
         ("seed", [Value::Whole(n)]) => Action::SetSeed(*n),
+        ("highlight", [Value::Choice(c)]) => Action::Highlight {
+            crop: c.to_string(),
+            rgb: None,
+        },
+        ("highlight", [Value::Choice(c), Value::Choice(col)]) => Action::Highlight {
+            crop: c.to_string(),
+            rgb: crate::highlight::colour(col),
+        },
         ("time", []) => Action::ShowTime,
         ("time", [Value::Choice("skip")]) => Action::SkipDay,
         ("time", [Value::Choice(when)]) => {
