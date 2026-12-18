@@ -217,9 +217,16 @@ fn reward_list(
 ) {
     let p = faded(ui.painter(), b);
     let r = r.translate(Vec2::new(0.0, b.rise));
-    pack::section_title(&p, r.min, r.width(), "Rewards", 1.0);
-    let mut y = r.top() + pack::SECTION_TITLE_H;
-    let dark_plus = DARK_PLUS;
+    crate::hud_tip_bar::heading_divider(
+        &p,
+        r.left(),
+        r.right(),
+        r.top(),
+        "&6Rewards",
+        orvale_core::chat_palette::Chat::Gold.rgb(),
+        1.0,
+    );
+    let mut y = r.top() + 26.0;
     for (i, row) in v.rows.iter().enumerate() {
         if y + ROW_H > r.bottom() + 2.0 {
             break;
@@ -236,7 +243,10 @@ fn reward_list(
                     r.left() + tip::ICON_BOX + tip::ICON_GAP,
                     name,
                     c,
-                    &[("+".to_string(), dark_plus), (amount.to_string(), c)],
+                    &[(
+                        format!("+{}", crate::hud_tip_bar::commas(u64::from(*amount))),
+                        c,
+                    )],
                     r.right(),
                 );
             }
@@ -251,7 +261,10 @@ fn reward_list(
                     r.left() + tip::ICON_BOX + tip::ICON_GAP,
                     name,
                     c,
-                    &[(format!("+{amount}"), c)],
+                    &[(
+                        format!("+{}", crate::hud_tip_bar::commas(u64::from(*amount))),
+                        c,
+                    )],
                     r.right(),
                 );
             }
