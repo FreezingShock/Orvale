@@ -13,3 +13,6 @@
 
 ## Next
 - If upload frames hitch past the wash, lower DIM_REPLAY_SECS or upload to a second pool during the conjure.
+
+## Also in this PR: heap profile on failed scripted runs
+- A scripted run with a failed check called process::exit(1) inside terrane_app, so dhat-heap.json was never written (PC run, main 86fd9745). Now the app sets a flag (`app::exit_code()`); orvale_game's main drops the profiler first, then exits with that code. main always ends with process::exit, so a stray thread cannot keep the exe alive after a run.
