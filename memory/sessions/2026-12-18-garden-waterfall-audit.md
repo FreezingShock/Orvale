@@ -15,3 +15,6 @@
 
 ## Next
 - A GPU look; mist/spray fx at the floor pad are not generated (the pad sits at y 0, far below the island).
+
+## Also
+- The new rim streams take a few old-oak sites at the coast (`the_coast_is_wild_and_has_old_oaks` fell to 24 of 25). Fixed by a second sweep of candidate sites in `trees.rs` (other hash), not by loosening the test.

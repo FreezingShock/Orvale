@@ -178,7 +178,11 @@ mod tests {
                 }
             }
         }
-        assert!(checked > 20 && kinds.len() > 3, "{checked} cells, {} kinds", kinds.len());
+        assert!(
+            checked > 20 && kinds.len() > 3,
+            "{checked} cells, {} kinds",
+            kinds.len()
+        );
         let (x, y, z) = (0, 100, 0);
         world.set_block(x, y, z, crate::blocks::REGISTRY.id_of("stone").unwrap());
         assert!(!break_block(&mut world, &table, x, y, z, AIR));
@@ -201,19 +205,30 @@ mod tests {
                 seen.extend(out.iter().copied());
             }
         }
-        assert!(seen.len() > 40, "the layout uses many kinds ({})", seen.len());
+        assert!(
+            seen.len() > 40,
+            "the layout uses many kinds ({})",
+            seen.len()
+        );
         for id in seen {
             let name = crate::blocks::def(id).map_or("?", |d| d.name);
             if id == terrane_core::block::AIR || name.contains("water") {
                 continue;
             }
-            assert!(crate::breaking::breakable(id), "{name} can be broken in the Garden");
+            assert!(
+                crate::breaking::breakable(id),
+                "{name} can be broken in the Garden"
+            );
             let crop = crate::farming::crop_of(id).is_some();
             let log = {
                 let b = terrane_core::block::unvariant(id);
                 terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
             };
-            let want = if crop || log { Respawn::Never } else { Respawn::Instant };
+            let want = if crop || log {
+                Respawn::Never
+            } else {
+                Respawn::Instant
+            };
             assert_eq!(table.get(id), want, "{name}");
         }
     }
