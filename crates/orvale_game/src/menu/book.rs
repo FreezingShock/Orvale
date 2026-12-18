@@ -3102,22 +3102,18 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             t.rewards[0],
             SlotReward::Head(_) | SlotReward::HeadCentre(_)
         ) {
-            p.line_segment(
-                [Pos2::new(x0, cy), Pos2::new(right, cy)],
-                Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
-            );
-            plate::text(
+            // "Rewards" sits in the shared divider, `[ Rewards ]` with a fading rule either side, centred.
+            crate::hud_tip_bar::heading_divider(
                 &p,
-                Pos2::new(x0, cy + 13.0),
-                Align2::LEFT_CENTER,
-                "Rewards",
-                body_font(terrane_app::menu::tooltip::LINE_SIZE),
-                theme::MUTED,
+                x0,
+                right,
+                cy,
+                "&6Rewards",
+                orvale_core::chat_palette::Chat::Gold.rgb(),
                 a,
             );
             cy += 26.0;
         }
-        let dark_plus = DARK_PLUS;
         for r in &t.rewards {
             match r {
                 SlotReward::Head(text) => {
@@ -3190,13 +3186,10 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         x0 + 22.0,
                         name,
                         Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-                        &[
-                            ("+".to_string(), dark_plus),
-                            (
-                                amount.to_string(),
-                                Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-                            ),
-                        ],
+                        &[(
+                            format!("+{}", crate::hud_tip_bar::commas(u64::from(*amount))),
+                            Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                        )],
                         right,
                     );
                 }
@@ -3211,7 +3204,10 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         x0 + 22.0,
                         name,
                         c,
-                        &[(format!("+{amount}"), c)],
+                        &[(
+                            format!("+{}", crate::hud_tip_bar::commas(u64::from(*amount))),
+                            c,
+                        )],
                         right,
                     );
                 }
