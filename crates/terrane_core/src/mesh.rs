@@ -1121,6 +1121,22 @@ pub const FALL_TOP_OPEN: u32 = 1 << 26;
 /// Bit 27: the sheet reaches the chunk's bottom and carries on in the chunk below (the piece is not a foot).
 pub const FALL_BOTTOM_OPEN: u32 = 1 << 27;
 
+/// Bits 28-31 of a `Mesh::water_falls` word: which sides of the lowest falling cell are open air (+x, -x, +z, -z). The
+/// app throws foam out that way, so it lands outside the sheet and not inside it.
+pub const FALL_OUT_SHIFT: u32 = 28;
+
+/// The open-air sides of the cell at padded (px, py, pz), as the four bits at `FALL_OUT_SHIFT`.
+fn fall_out_mask(p: &[BlockId], px: usize, py: usize, pz: usize) -> u32 {
+    [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)]
+        .iter()
+        .enumerate()
+        .map(|(i, &(dx, dz))| {
+            let n = p[pidx((px as i32 + dx) as usize, py, (pz as i32 + dz) as usize)];
+            ((n == AIR) as u32) << (FALL_OUT_SHIFT + i as u32)
+        })
+        .sum()
+}
+
 /// The feet of the falls in a chunk (`Mesh::water_falls`): in each column, every run of at least `FALL_MIN` water
 /// cells that show air beside them, one above another, ends at a foot. A fall taller than a chunk crosses chunk
 /// borders: a run that starts at the chunk's top and goes on above is flagged `FALL_TOP_OPEN` (of any length, since
@@ -1149,6 +1165,7 @@ fn water_falls(p: &[BlockId]) -> Vec<u32> {
                             | (foot as u32) << 6
                             | (z as u32) << 12
                             | (run.min(255) as u32) << 18
+                            | fall_out_mask(p, px, y + 2, pz)
                             | if open_top { FALL_TOP_OPEN } else { 0 },
                     );
                 }
@@ -1158,7 +1175,13 @@ fn water_falls(p: &[BlockId]) -> Vec<u32> {
                 let open = if open_top { FALL_TOP_OPEN } else { 0 };
                 if !water_shows_side(p, px, 0, pz) {
                     if run >= FALL_MIN || open_top {
-                        out.push(x as u32 | (z as u32) << 12 | (run.min(255) as u32) << 18 | open);
+                        out.push(
+                            x as u32
+                                | (z as u32) << 12
+                                | (run.min(255) as u32) << 18
+                                | fall_out_mask(p, px, 1, pz)
+                                | open,
+                        );
                     }
                 } else {
                     out.push(
@@ -1603,7 +1626,12 @@ mod tests {
         }
         let f = water_falls(&p);
         assert_eq!(f.len(), 1);
-        let (x, y, z, h) = (f[0] & 63, (f[0] >> 6) & 63, (f[0] >> 12) & 63, f[0] >> 18);
+        let (x, y, z, h) = (
+            f[0] & 63,
+            (f[0] >> 6) & 63,
+            (f[0] >> 12) & 63,
+            (f[0] >> 18) & 255,
+        );
         assert_eq!((x, y, z, h), (4, 2, 4, 5));
     }
 

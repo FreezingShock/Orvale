@@ -32,6 +32,8 @@ pub struct FallFoot {
     pub h: f32,
     pub top_open: bool,
     pub bottom_open: bool,
+    /// The way the open air lies from the sheet (unit-ish, x and z), zero for a ramp step.
+    pub out: [f32; 2],
 }
 
 /// World positions of a chunk's fall pieces (`Mesh::water_falls`). The point is the bottom of the lowest falling cell,
@@ -63,6 +65,16 @@ pub fn fall_feet(pos: ChunkPos, falls: &[u32]) -> Vec<FallFoot> {
                 h: ((f >> 18) & 255) as f32 * cell,
                 top_open: f & terrane_core::mesh::FALL_TOP_OPEN != 0,
                 bottom_open: f & terrane_core::mesh::FALL_BOTTOM_OPEN != 0,
+                out: {
+                    let b = |i: u32| ((f >> (terrane_core::mesh::FALL_OUT_SHIFT + i)) & 1) as f32;
+                    let v = [b(0) - b(1), b(2) - b(3)];
+                    let l = (v[0] * v[0] + v[1] * v[1]).sqrt();
+                    if l > 0.0 {
+                        [v[0] / l, v[1] / l]
+                    } else {
+                        [0.0, 0.0]
+                    }
+                },
             }
         })
         .collect()
@@ -838,7 +850,18 @@ impl Renderer {
                     return None;
                 }
                 let h = fall_height_in(&self.falls, pos, f)?;
-                Some((d2, [f.at[0], f.at[1], f.at[2], h]))
+                // Foam, spray and mist start in the open air beside the sheet, not inside its cell, so they are not
+                // seen through (or hidden by) the water. The farther out, the broader the foam disc (`water_fx`).
+                let off = 0.6 + 0.75 * (h / 6.0).clamp(0.8, 2.0);
+                Some((
+                    d2,
+                    [
+                        f.at[0] + f.out[0] * off,
+                        f.at[1],
+                        f.at[2] + f.out[1] * off,
+                        h,
+                    ],
+                ))
             })
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1242,6 +1265,7 @@ mod fall_tests {
             h,
             top_open,
             bottom_open,
+            out: [0.0, 0.0],
         }
     }
 

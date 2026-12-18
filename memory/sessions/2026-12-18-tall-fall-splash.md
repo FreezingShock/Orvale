@@ -17,3 +17,6 @@
 ## Pass 2
 - Foam disc, puff size and lift, spray speed and push, mist disc, size and rise now grow with the whole fall's height (g = height/6 clamped 1 to 2.2; foam disc 0.8x to 2x). Each staircase step still throws by its own drop. A 6-block drop is unchanged.
 - Garden: its rim falls (`underside.rs` FALL_DIRS) are water columns running down the island's underside into the void with no pool, so there is no landing water for foam; my two attempts at a DIM=garden capture only showed the underside from below. Not captured.
+
+## Pass 3 (Nate: particles outside the waterfall, not submerged)
+- Foam, spray and mist were centred in the sheet's own cell, so half of them sat inside the translucent water. Mesher now stores which sides of the lowest falling cell are open air (bits 28-31); `falls_near` moves the throw point out that way by 0.6 + 0.75 x height scale (blocks). Ramp steps have no direction and stay put. Capture -261,238 (after_outside_s2.png): foam in front of the sheet on the pool.
