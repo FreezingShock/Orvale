@@ -12,3 +12,7 @@
 
 ## Next
 - Re-run after 1617; 3D look at a fall; check the 22 remaining leaks near the south lake.
+
+## Follow-up (same day)
+- Fixed all water leaks: reshaped ground now fills down to the layout's `bottom` (south lake dug through thin coast), and `seal()` raises any dry neighbour of water to surf+1. Test back to 1/400 with a 6-block stream-end exemption; zero leaks left.
+- Aqueduct now opens straight out of the reservoir: no wall or floor across the mouth (`i0`). Picture: garden-water/reservoir_start.png.

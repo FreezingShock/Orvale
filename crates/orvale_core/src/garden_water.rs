@@ -26,7 +26,7 @@ const TRAIL_FROM: f64 = 3.0;
 const TRAIL_TO: f64 = 5.0;
 
 /// What the ground callback answers: top y, the surface block, the block above it.
-pub type GroundCol = (i32, Cell, Cell);
+pub type GroundCol = (i32, Cell, Cell, i32);
 
 fn hash(x: i32, z: i32, salt: u64) -> u64 {
     let mut h = (x as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -111,6 +111,8 @@ struct Land {
 struct Col {
     /// The layout's own top here, before reshaping.
     old: i32,
+    /// The layout's lowest solid y here; below it is void, so reshaped ground must be filled down to meet it.
+    bot: i32,
     /// Distance outside the water's edge (<= 0 inside it). Used to pick between overlapping sources.
     e: f64,
     water: Option<Water>,
@@ -310,20 +312,20 @@ impl Network {
             net.river(&spec, &sm, &lv, ground);
             net.stream_ends.push((fx, fz, end.0 as i32, end.1 as i32, *lv.last().unwrap()));
         }
-        net.aqueduct(&aq, &aq_levels, &shapes[ORCHARD], surf[ORCHARD], ground);
+        net.aqueduct(&aq, &aq_levels, &shapes[RESERVOIR], &shapes[ORCHARD], surf[ORCHARD], ground);
         for (i, l) in LAKES.iter().enumerate() {
             if let Some(d) = l.dock {
                 net.dock(&shapes[i], d, surf[i], ground);
             }
         }
-        net.trails_pass();
+        net.seal(ground);
         net
     }
 
     fn col_mut(&mut self, x: i32, z: i32, ground: &dyn Fn(i32, i32) -> Option<GroundCol>) -> Option<&mut Col> {
         if !self.cols.contains_key(&(x, z)) {
             let g = ground(x, z)?;
-            self.cols.insert((x, z), Col { old: g.0, e: f64::MAX, water: None, land: None, stamps: Vec::new() });
+            self.cols.insert((x, z), Col { old: g.0, bot: g.3, e: f64::MAX, water: None, land: None, stamps: Vec::new() });
         }
         self.cols.get_mut(&(x, z))
     }
@@ -529,7 +531,7 @@ impl Network {
         }
     }
 
-    fn aqueduct(&mut self, s: &[(f64, f64)], levels: &[i32], end_lake: &LakeShape, end_surf: i32, ground: &dyn Fn(i32, i32) -> Option<GroundCol>) {
+    fn aqueduct(&mut self, s: &[(f64, f64)], levels: &[i32], start_lake: &LakeShape, end_lake: &LakeShape, end_surf: i32, ground: &dyn Fn(i32, i32) -> Option<GroundCol>) {
         // Stop at the first sample whose cell is in the end lake's water.
         let mut n = s.len();
         for (i, p) in s.iter().enumerate() {
@@ -539,8 +541,14 @@ impl Network {
             }
         }
         let n = n.max(8);
+        // Begin at the reservoir's shore: samples inside its water are the lake itself, so the channel opens straight
+        // out of the lake with no wall or floor across the mouth.
+        let mut i0 = 0;
+        while i0 + 8 < n && start_lake.probe(s[i0].0.floor() as i32, s[i0].1.floor() as i32).0 <= 0.0 {
+            i0 += 1;
+        }
         let mut best: BTreeMap<(i32, i32), (f64, usize)> = BTreeMap::new();
-        for (i, &p) in s[..n].iter().enumerate() {
+        for (i, &p) in s[..n].iter().enumerate().skip(i0) {
             let (cx, cz) = (p.0.floor() as i32, p.1.floor() as i32);
             for z in cz - 4..=cz + 4 {
                 for x in cx - 4..=cx + 4 {
@@ -559,6 +567,9 @@ impl Network {
             let Some(g) = ground(x, z) else { continue };
             let top = g.0;
             let Some(c) = self.col_mut(x, z, ground) else { continue };
+            if i < i0 + 3 && c.water.is_some() {
+                continue; // the mouth: still the lake's own water
+            }
             c.land = None;
             let moss = rnd(x, z, 95) < 0.3;
             let brick = Cell::Block(if moss { "mossy_stone_brick" } else { "stone_brick" });
@@ -612,9 +623,41 @@ impl Network {
         self.aqueduct = (levels[0], surf, n);
     }
 
+    /// Wall every body of water in: any dry neighbour of a water column is raised to at least the water's surface plus
+    /// one, so no water sits above open air (the overlapping sources of two rivers, or a stream cut into a slope, can
+    /// leave a low bank). Stream ends opening into a rim fall are left open on purpose.
+    fn seal(&mut self, ground: &dyn Fn(i32, i32) -> Option<GroundCol>) {
+        let waters: Vec<((i32, i32), i32)> = self.cols.iter().filter_map(|(&k, c)| c.water.map(|w| (k, w.surf))).collect();
+        let ends = self.stream_ends.clone();
+        for ((x, z), surf) in waters {
+            if ends.iter().any(|&(_, _, ex, ez, _)| (x - ex).abs() <= 5 && (z - ez).abs() <= 5) {
+                continue;
+            }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, nz) = (x + dx, z + dz);
+                let Some(c) = self.col_mut(nx, nz, ground) else { continue };
+                if c.water.is_some() || !c.stamps.is_empty() {
+                    continue;
+                }
+                let top = c.land.map_or(c.old, |l| l.top);
+                if top > surf {
+                    continue;
+                }
+                let old = c.old;
+                let mut l = c.land.unwrap_or(Land { top, surface: Cell::Block("gravel"), above: Cell::Air });
+                l.top = surf + 1;
+                l.above = Cell::Air;
+                if l.top > old {
+                    l.surface = Cell::Block("gravel");
+                }
+                c.land = Some(l);
+            }
+        }
+    }
+
     /// Trails that lie across a footprint must not be left half-buried: nothing more to do yet, but the hook keeps the
     /// order of passes explicit (water, structures, then trails).
-    fn trails_pass(&mut self) {}
+    
 
     /// The footprint kind at a column, if the water module touches it.
     pub fn kind(&self, x: i32, z: i32) -> Option<Kind> {
@@ -646,6 +689,8 @@ impl Network {
                 Some(Cell::Block("water"))
             } else if y > w.surf && y <= c.old.max(w.surf) + 3 {
                 Some(Cell::Air)
+            } else if y < w.bed && y >= w.bed - 6 && y < c.bot {
+                Some(Cell::Block("stone"))
             } else {
                 None
             };
@@ -663,6 +708,10 @@ impl Network {
         if y > c.old {
             // raised ground: soil under the surface
             return Some(Cell::Hook(&GARDEN_SOIL));
+        }
+        // Dug-down ground over a thin column: fill so nothing hangs over void.
+        if y < c.bot && y >= l.top - 6 {
+            return Some(if y >= l.top - 3 { Cell::Hook(&GARDEN_SOIL) } else { Cell::Block("stone") });
         }
         None
     }
@@ -694,7 +743,7 @@ fn river_levels(r: &RiverSpec, start: Option<i32>, ground: &dyn Fn(i32, i32) -> 
 
 fn default_ground(x: i32, z: i32) -> Option<GroundCol> {
     let c = garden_layout::column(x, z)?;
-    Some((c.top, c.surface, c.above))
+    Some((c.top, c.surface, c.above, c.bottom))
 }
 
 /// The Garden's water, built on first use from the layout's ground.
@@ -789,7 +838,7 @@ mod tests {
                     let lower_water = n.cols.get(&(nx, nz)).map_or(false, |o| o.water.is_some());
                     let void = garden_layout::column(nx, nz).is_none() && !lower_water;
                     // A feeder stream opening into its rim fall is deliberate.
-                    let at_fall = n.stream_ends.iter().any(|&(_, _, ex, ez, _)| (x - ex).abs() <= 16 && (z - ez).abs() <= 16);
+                    let at_fall = n.stream_ends.iter().any(|&(_, _, ex, ez, _)| (x - ex).abs() <= 6 && (z - ez).abs() <= 6);
                     if !lower_water && !at_fall {
                         leaks += 1;
                         if first.is_none() {
@@ -800,7 +849,7 @@ mod tests {
             }
         }
         assert!(cells > 3000, "too little water: {cells}");
-        assert!(leaks <= cells / 250, "{leaks} leaks of {cells} water cells, first {first:?}");
+        assert!(leaks <= cells / 400, "{leaks} leaks of {cells} water cells, first {first:?}");
     }
 
     #[test]
