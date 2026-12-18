@@ -26,6 +26,18 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 21. Nothing cuts into a mountainside: buildings and paths sit on ground, never half inside rock. (manual)
 22. Irrigation channels sit level with the fields they feed. (test: `hearth_rows_are_ready_and_irrigated`; level check manual)
 23. The island is raised for a deep, complete underside. (test: `inland_is_deeper_than_coast`)
+24. Buildings: the lowest wall block touches its own column's ground, the ground is not above the floor, and no rock lies under the site. (test: `garden_layout::audit::buildings_touch_the_ground_and_do_not_cut_slopes`)
+25. No building site (radius plus 1) and no tree trunk lies on the water footprint (lake, river, bank, trail, bridge); the bank blend reshapes the ground there. (test: `nothing_stands_in_the_water`)
+26. Lamp posts and props stand on their own column's ground. (test: `props_stand_on_the_ground`)
+27. Trees on mountain rock only on gentle ground (nothing within 2 blocks more than 1 off); trunks never beside terrain more than 1 block higher. A tree on a slope looks like it floats. (test: `trees_stand_free_of_the_terrain`)
+28. Great oaks and big crowns stand well clear of hero buildings so the barn reads from the ground (about 40 blocks from the great barn). (manual: snap.sh from the south-east)
+29. Field irrigation rows that end near water get a feeder ditch to it, so channels start wet; rows that end at a terrace step line up with a lower run for a channel fall. (test: `feeder_ditches_bring_water_to_field_channels`, `channels_fall_between_terraces`)
+
+## Lessons (Garden, 18 Dec)
+- A new overlay (water, mountains) changes the ground other generators were tuned to: re-run the audit tests after merging, and move sites rather than loosening a test.
+- Keep one overlay owner per cell: an overlay that calls `column()` is safe, a `column()` that calls the overlay deadlocks the `OnceLock`.
+- A hard cutoff in a height function (a radius test that clips where the bump is not zero) makes a cliff; test with the neighbour-step scan.
+- Windmill sails and eaves may overhang a slope; audit the base block, not every block.
 
 ## Ideas to try
 - Max slope beside a trunk as a test; doors face the path; a bench or lantern every N path blocks; a "footprint overlap" scan across all structures.
