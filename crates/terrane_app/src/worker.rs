@@ -541,8 +541,11 @@ fn worker(
     let plate_lab = std::env::var_os("TERRANE_PLATE_LAB").is_some();
     // The cake lab (TERRANE_CAKE_LAB): the carrot cake whole and with each slice eaten (`orvale_core::cake::lab_cells`).
     let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
+    // The garden lab (TERRANE_GARDEN_LAB): the Garden's blocks in a row, hedges, a bridge and soils (`orvale_core::garden_blocks::lab_cells`).
+    let garden_lab = std::env::var_os("TERRANE_GARDEN_LAB").is_some();
     let store = if gallery
         || candle_lab
+        || garden_lab
         || cake_lab
         || lab
         || carpentry
@@ -572,6 +575,9 @@ fn worker(
     }
     // A dimension generates from its own seed; its saves still sit inside the main world's folder.
     let gen_seed = dim.as_ref().map_or(seed, |d| d.seed);
+    let authored = dim
+        .as_ref()
+        .and_then(|d| orvale_core::thinway::dimension_blocks(d.id));
     if let Some(d) = dim.as_ref() {
         crate::pool::log_mark(&format!(
             "dim: start {} seed {} limit {:?}",
@@ -605,16 +611,25 @@ fn worker(
             crate::seed::saves_dir(),
         ))]
     })
-    .with_gen_cache(GenCache::open_default(
-        gen_seed,
-        // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
-        &format!(
-            "{}\0{}\0{}",
-            terrane_core::content::SpawnContent::source(&orvale_core::village::SPAWN),
-            orvale_core::ids::table_source(),
-            orvale_core::carpentry::woods_source()
-        ),
-    ));
+    // An authored dimension (its map from `thinway::dimension_blocks`) is cheap to build and changes with the map's
+    // code, so it keeps no generation cache.
+    .with_gen_cache(if authored.is_some() {
+        None
+    } else {
+        GenCache::open_default(
+            gen_seed,
+            // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
+            &format!(
+                "{}\0{}\0{}",
+                terrane_core::content::SpawnContent::source(&orvale_core::village::SPAWN),
+                orvale_core::ids::table_source(),
+                orvale_core::carpentry::woods_source()
+            ),
+        )
+    });
+    if let Some(f) = authored {
+        world = world.with_blocks(f);
+    }
     world.inner_leaves = leaf >= 3;
     // Connected ground (terrane_core::blend), on by default; TERRANE_BLEND=0 turns it off.
     if crate::block_art::blend_enabled() {
@@ -737,6 +752,11 @@ fn worker(
     }
     if candle_lab {
         for ([x, y, z], id) in orvale_core::candles::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if garden_lab {
+        for ([x, y, z], id) in orvale_core::garden_blocks::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }

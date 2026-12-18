@@ -148,9 +148,8 @@ mod tests {
 }
 
 /// The Hold a Thinway leads to as a dimension of its own, or `None` while that Hold is not built (walking through
-/// shows the toast). Ondra's Garden is the first: a fixed seed, the same on every world, endless for now (the map brings its border), saved in
-/// `dim_garden` inside the world's folder. Its layout is a test plate (the spawn plaza on its seed) until the Garden
-/// layout lands (dimensions plan, PR 7).
+/// shows the toast). Ondra's Garden is the first: a fixed seed, the same on every world, a square of `garden_layout::BORDER_HALF`, saved in
+/// `dim_garden` inside the world's folder. Its blocks come from `garden_layout` (`dimension_blocks`).
 pub fn dimension(h: &Hold) -> Option<terrane_core::dimension::DimensionSpec> {
     match h.key {
         "ondras_garden" => Some(terrane_core::dimension::DimensionSpec {
@@ -158,9 +157,10 @@ pub fn dimension(h: &Hold) -> Option<terrane_core::dimension::DimensionSpec> {
             seed: GARDEN_SEED,
             // 0: the main world's budget (Nate, 17 Dec: same budget on the MacBook).
             budget: 0,
-            // No border while the ground is the placeholder plaza: its village sits about 180 blocks from the
-            // origin, so a 160 border left the spawn in empty air (PC run, 18 Dec). The Garden map brings its own.
-            limit: None,
+            // The Garden map's own border; its spawn is at the origin, well inside.
+            limit: Some(terrane_core::bounds::Limit::square(
+                crate::garden_layout::BORDER_HALF,
+            )),
             save_dir: "dim_garden".into(),
         }),
         _ => None,
@@ -168,4 +168,58 @@ pub fn dimension(h: &Hold) -> Option<terrane_core::dimension::DimensionSpec> {
 }
 
 /// The Garden's seed: fixed, so every world has the same Garden and its generation cache is shared.
-pub const GARDEN_SEED: u64 = 0x0DDA_6A2D;
+pub const GARDEN_SEED: u64 = crate::garden_layout::FIXED_SEED;
+
+/// The blocks of an authored dimension, for `World::with_blocks`: the Garden's fixed map (`garden_layout`), its cell
+/// names resolved to block ids once. A hook whose block is not in the table yet takes its fallback. `None` for a
+/// world generated as terrain.
+pub fn dimension_blocks(id: u32) -> Option<terrane_core::gen::BlockFn> {
+    if id != 1 {
+        return None;
+    }
+    let ids: std::collections::HashMap<&'static str, terrane_core::block::BlockId> =
+        crate::ids::BLOCK_NAMES
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (*n, i as terrane_core::block::BlockId))
+            .collect();
+    let air = terrane_core::block::AIR;
+    Some(std::sync::Arc::new(move |x, y, z| {
+        let has = |n: &str| ids.contains_key(n);
+        crate::garden_layout::cell(x, y, z)
+            .name(&has)
+            .and_then(|n| ids.get(n).copied())
+            .unwrap_or(air)
+    }))
+}
+
+/// Where a dimension's arrivals stand: eye, yaw and pitch. The Garden's spawn is `garden_layout::SPAWN`.
+pub fn dimension_spawn(id: u32) -> Option<([f32; 3], f32, f32)> {
+    (id == 1).then(|| {
+        let [x, y, z] = crate::garden_layout::SPAWN;
+        (
+            [x as f32 + 0.5, y as f32 + 1.62, z as f32 + 0.5],
+            0.0,
+            -0.15,
+        )
+    })
+}
+
+#[cfg(test)]
+mod dimension_tests {
+    use super::*;
+
+    #[test]
+    fn garden_spawn_stands_on_ground_inside_the_border() {
+        let f = dimension_blocks(1).expect("garden blocks");
+        let [x, y, z] = crate::garden_layout::SPAWN;
+        assert_ne!(
+            f(x, y - 1, z),
+            terrane_core::block::AIR,
+            "ground under the spawn"
+        );
+        assert_eq!(f(x, y, z), terrane_core::block::AIR, "feet in air");
+        let lim = dimension(&HOLDS[3]).unwrap().limit.unwrap();
+        assert!(lim.contains_block(x, z));
+    }
+}

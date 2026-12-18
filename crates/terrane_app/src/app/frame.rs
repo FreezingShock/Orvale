@@ -1079,6 +1079,7 @@ impl App {
             let e = self.player.pos;
             crate::pool::log_mark(&gpu.pool.dump_uncovered([e.x, e.y, e.z], 160.0, 14));
             crate::pool::log_mark(&gpu.pool.check_pages(10));
+            crate::pool::log_mark(&gpu.pool.verify_records(&gpu.device, &gpu.queue, 10));
         }
         // With TERRANE_GPU_TIME=f3, GPU pass timing runs while F3 shows the compact or full preset (see `gpu_time.rs`).
         if let Some(t) = gpu.timer.as_mut() {
