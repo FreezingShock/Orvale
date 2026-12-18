@@ -235,8 +235,12 @@ pub(super) fn tier_up_effects<G: crate::game::Game + ?Sized>(
 ) {
     use orvale_core::gameplay::collection::{rewards_at, Reward};
     for reward in rewards_at(key, tier as usize - 1) {
-        if let Reward::Recipe(r) = reward {
-            collections.unlock_recipe(r);
+        match reward {
+            Reward::Recipe(r) => {
+                collections.unlock_recipe(r);
+            }
+            Reward::FarmingXp(n) => collections.add_pending_xp(n),
+            Reward::Stat { .. } => {}
         }
     }
     if show {

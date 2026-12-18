@@ -14,6 +14,8 @@ pub enum Reward {
     Recipe(&'static str),
     /// A permanent boost, by stat key (see `MINING_STATS`), with its amount in whole percent.
     Stat { stat: &'static str, amount: u32 },
+    /// Farming skill XP, granted once when the tier is claimed (a harvest pays 2 or 3, so this is a big step).
+    FarmingXp(u32),
 }
 
 /// The rewards for each tier of one item's ladder, in tier order. Shorter than `COLLECTION_TIERS` means the
@@ -408,11 +410,13 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         name: "Wheat Seeds",
         source: "Ripe wheat, one to three.",
         ladder: &[
-            &[],
+            &[stat("seed_luck", 1)],
+            &[recipe("orvale:barley_seeds")],
+            &[stat("seed_luck", 1)],
             &[stat("crop_yield", 1)],
-            &[],
-            &[stat("crop_yield", 2), recipe("orvale:verdant_boots")],
-            &[stat("crop_yield", 3), recipe("orvale:verdant_leggings")],
+            &[stat("seed_luck", 1)],
+            &[stat("harvest_speed", 1)],
+            &[stat("seed_luck", 2), recipe("orvale:azure_hoe")],
         ],
     },
     SkillItem {
@@ -668,11 +672,22 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         ladder: &[&[], &[], &[], &[], &[]],
     },
     SkillItem {
-        skill: "combat",
+        skill: "farming",
         key: "orvale:raw_mutton",
         name: "Raw Mutton",
         source: "Cut from a sheep.",
-        ladder: &[&[], &[], &[], &[], &[]],
+        ladder: &[
+            &[],
+            &[stat("harvest_speed", 1)],
+            &[],
+            &[stat("crop_yield", 1)],
+            &[stat("harvest_speed", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("crop_yield", 1)],
+            &[stat("harvest_speed", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("crop_yield", 2)],
+        ],
     },
     SkillItem {
         skill: "combat",
@@ -998,10 +1013,16 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         name: "Wheat",
         source: "Cut ripe from the field.",
         ladder: &[
-            &[],
+            &[recipe("thatch")],
             &[stat("crop_yield", 1)],
-            &[],
-            &[],
+            &[recipe("orvale:wheat_bread")],
+            &[recipe("hay_bale")],
+            &[stat("harvest_speed", 1), recipe("orvale:wheat_pretzel")],
+            &[stat("crop_yield", 1), recipe("wheat_from_bale")],
+            &[recipe("orvale:honey_biscuit")],
+            &[stat("harvest_speed", 1)],
+            &[recipe("orvale:verdant_hoe")],
+            &[stat("crop_yield", 1)],
             &[stat("crop_yield", 2)],
         ],
     },
@@ -1010,6 +1031,25 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         key: "orvale:barley",
         name: "Barley",
         source: "Cut ripe from the field.",
+        ladder: &[
+            &[recipe("orvale:barley_seeds")],
+            &[stat("crop_yield", 1)],
+            &[recipe("orvale:barley_bread")],
+            &[recipe("barley_bale")],
+            &[stat("harvest_speed", 1)],
+            &[stat("crop_yield", 1), recipe("barley_from_bale")],
+            &[recipe("thatch_barley")],
+            &[stat("harvest_speed", 1)],
+            &[recipe("orvale:sunbrass_hoe")],
+            &[stat("crop_yield", 1)],
+            &[stat("crop_yield", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
+        key: "orvale:rice",
+        name: "Rice",
+        source: "Cut ripe from the paddy.",
         ladder: &[
             &[],
             &[stat("crop_yield", 1)],
@@ -1024,11 +1064,15 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         name: "Carrot",
         source: "Pulled ripe from the field.",
         ladder: &[
-            &[],
             &[stat("crop_yield", 1)],
-            &[],
-            &[],
+            &[stat("harvest_speed", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("harvest_speed", 1)],
+            &[stat("crop_yield", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("harvest_speed", 1)],
             &[stat("crop_yield", 2)],
+            &[Reward::FarmingXp(10000)],
         ],
     },
     SkillItem {
@@ -1037,11 +1081,15 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         name: "Potato",
         source: "Dug ripe from the field.",
         ladder: &[
-            &[],
             &[stat("crop_yield", 1)],
-            &[],
-            &[],
+            &[stat("harvest_speed", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("crop_yield", 1)],
+            &[stat("harvest_speed", 1)],
+            &[stat("crop_yield", 1)],
+            &[stat("seed_luck", 1)],
             &[stat("crop_yield", 2)],
+            &[Reward::FarmingXp(10000)],
         ],
     },
     SkillItem {
@@ -1063,11 +1111,15 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         name: "Cactus",
         source: "Cut from the desert sand.",
         ladder: &[
-            &[],
             &[stat("seed_luck", 1)],
-            &[],
-            &[],
-            &[stat("seed_luck", 2)],
+            &[stat("harvest_speed", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("crop_yield", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("harvest_speed", 1)],
+            &[stat("seed_luck", 1)],
+            &[stat("crop_yield", 1)],
+            &[Reward::FarmingXp(5000)],
         ],
     },
     SkillItem {
@@ -1076,10 +1128,14 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
         name: "Sugarcane",
         source: "Cut from the shores, where it grows beside water.",
         ladder: &[
-            &[],
             &[stat("seed_luck", 1)],
-            &[],
-            &[],
+            &[recipe("orvale:paper")],
+            &[Reward::FarmingXp(500)],
+            &[stat("crop_yield", 1)],
+            &[stat("harvest_speed", 1)],
+            &[stat("seed_luck", 1)],
+            &[Reward::FarmingXp(10000)],
+            &[stat("crop_yield", 1)],
             &[stat("seed_luck", 2)],
         ],
     },
@@ -1125,6 +1181,51 @@ pub fn rewards_at(key: &str, index: usize) -> Vec<Reward> {
 /// Hearth Level adds it up from the milestones reached (`hub::hearth_sources`).
 pub const HEARTH_XP_PER_MILESTONE: u32 = 5;
 
+/// The counts the Farming crops need, tier by tier (Nate, 18 Dec: the reference table's numbers). Wheat is the baseline
+/// for barley. Everything not listed uses `COLLECTION_TIERS`.
+const WHEAT_TIERS: [u32; 11] = [
+    50, 100, 250, 500, 1000, 2500, 10_000, 15_000, 25_000, 50_000, 100_000,
+];
+const CARROT_TIERS: [u32; 9] = [100, 250, 500, 1750, 5000, 10_000, 25_000, 50_000, 100_000];
+const POTATO_TIERS: [u32; 9] = [100, 200, 500, 1750, 5000, 10_000, 25_000, 50_000, 100_000];
+const SEED_TIERS: [u32; 7] = [50, 100, 250, 1000, 2500, 5000, 25_000];
+const CANE_TIERS: [u32; 9] = [100, 250, 500, 1000, 2000, 5000, 10_000, 20_000, 50_000];
+/// Raw chicken's counts in the reference; mutton has none there, so it borrows them (Nate's coordinator, 18 Dec).
+const MEAT_TIERS: [u32; 10] = [
+    50, 100, 250, 1000, 2500, 5000, 10_000, 25_000, 50_000, 100_000,
+];
+const CACTUS_TIERS: [u32; 9] = [100, 250, 500, 1000, 2500, 5000, 10_000, 25_000, 50_000];
+
+/// The counts `key` needs for each tier. Most items use `COLLECTION_TIERS`; the Farming crops have their own.
+pub fn tiers_for(key: &str) -> &'static [u32] {
+    match key {
+        "orvale:wheat" | "orvale:barley" => &WHEAT_TIERS,
+        "orvale:carrot" => &CARROT_TIERS,
+        "orvale:potato" => &POTATO_TIERS,
+        "orvale:wheat_seeds" => &SEED_TIERS,
+        "sugarcane" => &CANE_TIERS,
+        "cactus" => &CACTUS_TIERS,
+        "orvale:raw_mutton" => &MEAT_TIERS,
+        _ => &COLLECTION_TIERS,
+    }
+}
+
+/// Hearth XP one tier of `key` gives: 4 for the Farming crops, 5 for everything else.
+pub fn hearth_xp_for(key: &str) -> u32 {
+    match key {
+        "orvale:wheat" | "orvale:barley" | "orvale:carrot" | "orvale:potato"
+        | "orvale:wheat_seeds" | "sugarcane" | "cactus" | "orvale:raw_mutton" => 4,
+        _ => HEARTH_XP_PER_MILESTONE,
+    }
+}
+
+/// The tier `key` reaches at `count`, and the count its next tier needs (None at the top).
+pub fn tier_of(key: &str, count: u32) -> (u32, Option<u32>) {
+    let t = tiers_for(key);
+    let reached = t.iter().filter(|&&n| count >= n).count();
+    (reached as u32, t.get(reached).copied())
+}
+
 /// The count an item needs for each tier, I to V. The tier shown on a collection is how many of these it has reached.
 pub const COLLECTION_TIERS: [u32; 5] = [10, 40, 150, 400, 1000];
 
@@ -1144,6 +1245,8 @@ pub struct Collections {
     buffs: BTreeSet<String>,
     /// Items the player starred in the Hearthbook's recipe viewer, by key, for a quick list.
     favourites: BTreeSet<String>,
+    /// Farming XP from claimed tiers, waiting for the game to add it to the skill (not saved).
+    pending_xp: u64,
 }
 
 impl Collections {
@@ -1180,7 +1283,7 @@ impl Collections {
     }
 
     fn claim_up_to(&mut self, key: &str, count: u32) -> Vec<u32> {
-        let reached = collection_tier(count).0;
+        let reached = tier_of(key, count).0;
         let mut newly = Vec::new();
         let current = self.claimed.entry(key.to_owned()).or_insert(0);
         while *current < reached {
@@ -1197,7 +1300,7 @@ impl Collections {
         }
         if tier > 0 {
             self.claimed
-                .insert(key.to_owned(), tier.min(COLLECTION_TIERS.len() as u32));
+                .insert(key.to_owned(), tier.min(tiers_for(key).len() as u32));
         }
     }
 
@@ -1209,6 +1312,16 @@ impl Collections {
             .map(|k| (k, self.count(k), self.claimed_tier(k)))
             .filter(|&(_, c, t)| c > 0 || t > 0)
             .collect()
+    }
+
+    /// Queues Farming XP from a claimed tier.
+    pub fn add_pending_xp(&mut self, xp: u32) {
+        self.pending_xp += u64::from(xp);
+    }
+
+    /// The queued Farming XP, emptied.
+    pub fn take_pending_xp(&mut self) -> u64 {
+        std::mem::take(&mut self.pending_xp)
     }
 
     /// Unlocks a recipe. Returns false if it was already unlocked.
@@ -1313,7 +1426,7 @@ mod tests {
                 item.key
             );
             assert!(
-                item.ladder.len() <= COLLECTION_TIERS.len(),
+                item.ladder.len() <= tiers_for(item.key).len(),
                 "{} has too many tiers",
                 item.name
             );
@@ -1343,7 +1456,7 @@ mod tests {
         }
         for item in SKILL_ITEMS {
             assert!(
-                item.ladder.len() <= COLLECTION_TIERS.len(),
+                item.ladder.len() <= tiers_for(item.key).len(),
                 "{} has too many tiers",
                 item.name
             );
@@ -1360,5 +1473,35 @@ mod tests {
         assert!(!c.unlock_recipe("wood_plank"));
         assert!(c.unlock_buff("wood_plank"));
         assert!(c.recipe_unlocked("wood_plank") && c.buff_unlocked("wood_plank"));
+    }
+
+    #[test]
+    fn farming_crops_use_the_reference_counts_and_every_reward_resolves() {
+        assert_eq!(tiers_for("orvale:wheat").len(), 11);
+        assert_eq!(tiers_for("orvale:barley"), tiers_for("orvale:wheat"));
+        assert_eq!(tiers_for("orvale:carrot")[3], 1750);
+        assert_eq!(tiers_for("orvale:potato")[1], 200);
+        assert_eq!(tiers_for("orvale:wheat_seeds").len(), 7);
+        assert_eq!(tiers_for("orvale:raw_mutton").len(), 10);
+        assert_eq!(tiers_for("orvale:oak_log"), &COLLECTION_TIERS);
+        assert_eq!(hearth_xp_for("orvale:wheat"), 4);
+        assert_eq!(hearth_xp_for("orvale:coal"), 5);
+        for item in SKILL_ITEMS.iter().filter(|i| i.skill == "farming") {
+            for tier in item.ladder.iter() {
+                for r in tier.iter() {
+                    if let Reward::Recipe(k) = r {
+                        assert!(
+                            crate::gameplay::recipe::by_key(k).is_some(),
+                            "{} rewards unknown recipe {k}",
+                            item.name
+                        );
+                    }
+                }
+            }
+        }
+        let mut c = Collections::default();
+        assert_eq!(c.record("orvale:wheat", 250), vec![1, 2, 3]);
+        assert_eq!(tier_of("orvale:wheat", 250), (3, Some(500)));
+        assert_eq!(c.record("orvale:carrot", 99), Vec::<u32>::new());
     }
 }

@@ -71,6 +71,20 @@ pub struct MiningMods {
     pub ore_luck: f32,
 }
 
+/// The Farming Fortune a profile's Farming level adds (points, like the stat: 100 = one drop). Added to the
+/// `Stat::FarmingFortune` total (gear, hoe, talismans, collection rewards) when a crop is broken; the Farming page's
+/// "Farming Fortune" line shows the same number (`profile_page`).
+pub fn farming_fortune(profile: &Profile) -> f32 {
+    use crate::buttons::Skill;
+    use crate::profile_page;
+    let level = profile_page::level(profile, Skill::Farming);
+    profile_page::lines(Skill::Farming)
+        .iter()
+        .filter(|a| a.name == "Farming Fortune")
+        .map(|a| profile_page::value(*a, level))
+        .sum()
+}
+
 /// The Mining bonuses a profile has: its Mining skill level's attribute values plus every stat reward its claimed
 /// collection tiers grant. Attribute values come from `profile_page`, so the page and the game read one formula.
 pub fn mining_mods(profile: &Profile) -> MiningMods {

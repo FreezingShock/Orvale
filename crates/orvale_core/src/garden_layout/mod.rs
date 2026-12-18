@@ -34,6 +34,7 @@ mod buildings;
 mod details;
 mod fields;
 mod mountains;
+pub mod old_oak;
 mod trees;
 pub mod underside;
 
@@ -111,6 +112,9 @@ hooks! {
     TERRACE_STONE = "terrace_stone", "stone_brick";
     PLANK_BRIDGE = "plank_bridge", "plank";
     IRRIGATION_CHANNEL = "irrigation_channel", "water";
+    IRRIGATION_CHANNEL_Z = "irrigation_channel_z", "water";
+    IRRIGATION_CHANNEL_WET = "irrigation_channel_wet", "water";
+    IRRIGATION_CHANNEL_Z_WET = "irrigation_channel_z_wet", "water";
     NOTICE_BOARD = "notice_board", "plank";
     HEDGE = "hedge", "leaf";
     SCARECROW = "scarecrow", "plank_fence";
@@ -461,6 +465,74 @@ fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
 /// The cell at (`x`, `y`, `z`) given that column's data `c` (from `column(x, z)`), which is much cheaper than `cell` for
 /// every y of one column.
 pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
+    let k = raw_cell_in(c, x, y, z);
+    if let Cell::Hook(h) = k {
+        let along_z = h.want == IRRIGATION_CHANNEL_Z.want;
+        if (along_z || h.want == IRRIGATION_CHANNEL.want) && channel_run_is_wet([x, y, z], along_z)
+        {
+            return Cell::Hook(if along_z {
+                &IRRIGATION_CHANNEL_Z_WET
+            } else {
+                &IRRIGATION_CHANNEL_WET
+            });
+        }
+    }
+    k
+}
+
+/// Whether the straight run of dry field channels through `at` is touched by water (the rule of `irrigation::want`:
+/// water on any of the six sides of any cell of the run), so a channel next to a lake, stream or the aqueduct starts
+/// full. The verdict is a pure function of the layout; it is remembered for the whole run so the walk happens once.
+fn channel_run_is_wet(at: [i32; 3], along_z: bool) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static MEMO: OnceLock<Mutex<HashMap<[i32; 3], bool>>> = OnceLock::new();
+    let memo = MEMO.get_or_init(Default::default);
+    if let Some(&w) = memo.lock().unwrap().get(&at) {
+        return w;
+    }
+    let want = if along_z {
+        IRRIGATION_CHANNEL_Z.want
+    } else {
+        IRRIGATION_CHANNEL.want
+    };
+    let raw = |x: i32, z: i32, y: i32| column(x, z).map(|c| raw_cell_in(&c, x, y, z));
+    let step = if along_z { [0, 1] } else { [1, 0] };
+    let at_k = |k: i32| [at[0] + step[0] * k, at[2] + step[1] * k];
+    let is_run = |k: i32| {
+        let [x, z] = at_k(k);
+        matches!(raw(x, z, at[1]), Some(Cell::Hook(h)) if h.want == want)
+    };
+    let limit = crate::irrigation::RUN_LIMIT;
+    let (mut lo, mut hi) = (0, 0);
+    while lo > -limit && is_run(lo - 1) {
+        lo -= 1;
+    }
+    while hi < limit && is_run(hi + 1) {
+        hi += 1;
+    }
+    let mut wet = false;
+    'run: for k in lo..=hi {
+        let [x, z] = at_k(k);
+        for d in crate::irrigation::TOUCHES {
+            if matches!(
+                raw(x + d[0], z + d[2], at[1] + d[1]),
+                Some(Cell::Block("water"))
+            ) {
+                wet = true;
+                break 'run;
+            }
+        }
+    }
+    let mut memo = memo.lock().unwrap();
+    for k in lo..=hi {
+        let [x, z] = at_k(k);
+        memo.insert([x, at[1], z], wet);
+    }
+    wet
+}
+
+fn raw_cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
     if let Some(k) = overlay(x, y, z) {
         return k;
     }
@@ -633,11 +705,40 @@ mod tests {
                     ripe += 1;
                 }
                 (Cell::Block("wet_tilled_dirt"), Cell::Hook(h)) if *h == SCARECROW => {}
-                (Cell::Hook(h), Cell::Air) if *h == IRRIGATION_CHANNEL => chan += 1,
+                (Cell::Hook(h), Cell::Air)
+                    if [
+                        IRRIGATION_CHANNEL.want,
+                        IRRIGATION_CHANNEL_Z.want,
+                        IRRIGATION_CHANNEL_WET.want,
+                        IRRIGATION_CHANNEL_Z_WET.want,
+                    ]
+                    .contains(&h.want) =>
+                {
+                    chan += 1
+                }
                 other => panic!("hearth cell {x},{z}: {other:?}"),
             }
         }
         assert!(ripe > 1000 && chan > 100, "{ripe} ripe, {chan} channel");
+    }
+
+    /// Channels start wet only when water touches their run, and the answer does not depend on the order asked.
+    #[test]
+    fn field_channels_start_wet_only_beside_water() {
+        let (mut dry, mut wet) = (0, 0);
+        for (x, z, c) in all_columns() {
+            if !matches!(c.surface, Cell::Hook(h) if h.want.starts_with("irrigation_channel")) {
+                continue;
+            }
+            let k = cell_in(&c, x, c.top, z);
+            assert_eq!(k, cell_in(&c, x, c.top, z), "{x},{z} is stable");
+            match k {
+                Cell::Hook(h) if h.want.ends_with("_wet") => wet += 1,
+                _ => dry += 1,
+            }
+        }
+        eprintln!("field channels: {dry} dry, {wet} wet");
+        assert!(dry > 100, "{dry}");
     }
 
     #[test]

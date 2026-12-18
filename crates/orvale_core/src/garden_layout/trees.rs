@@ -78,6 +78,13 @@ fn build_forest() -> Forest {
         if (x - SPAWN[0]).abs() <= 6 && (SPAWN[2] - ARRIVAL_LINE - 4..=SPAWN[2] + 4).contains(&z) {
             return;
         }
+        // A huge oak's crown reaches far: keep it off the arrival line and the portal.
+        if species == Species::OldOak
+            && (x - SPAWN[0]).abs() <= 26
+            && (SPAWN[2] - ARRIVAL_LINE - 26..=SPAWN[2] + 26).contains(&z)
+        {
+            return;
+        }
         if BUILDINGS.iter().any(|b| dist(x - b.x, z - b.z) < b.r + 4.0) {
             return;
         }
@@ -313,7 +320,7 @@ fn leaf_of(t: &Tree, x: i32, y: i32, z: i32, name: &'static str, gaps: u64) -> O
 pub(super) fn tree_block(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let (wx, wz) = (t.x + dx, t.z + dz);
     match t.species {
-        Species::OldOak => oak_cell(t, dx, dy, dz, wx, wz),
+        Species::OldOak => old_oak::cell(t.seed, t.h, dx, dy, dz),
         Species::Oak => {
             if dx == 0 && dz == 0 && dy <= t.h {
                 return Some(Cell::Block("trunk"));
@@ -368,39 +375,6 @@ pub(super) fn tree_block(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
 }
 
-/// An old-growth oak: flared roots, a 3x3 trunk, four limbs that bend outward and a wide crown with gaps. The crown
-/// grows with the height.
-fn oak_cell(t: &Tree, dx: i32, dy: i32, dz: i32, wx: i32, wz: i32) -> Option<Cell> {
-    let trunk = Cell::Block("trunk");
-    if dy <= 3 && dx.abs() <= 2 && dz.abs() <= 2 && dx.abs() + dz.abs() <= 3 {
-        return Some(trunk);
-    }
-    if dy <= t.h && dx.abs() <= 1 && dz.abs() <= 1 {
-        return Some(trunk);
-    }
-    let big = 3.0 + t.h as f64 * 0.3;
-    let small = 2.0 + t.h as f64 * 0.2;
-    let mut ends = [(0, 0, 0); 4];
-    for (k, (ux, uz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().enumerate() {
-        let start = t.h - 6 + (k as i32 * 2 + (t.seed >> (k * 5)) as i32 % 3) % 5;
-        let len = 6 + ((t.seed >> (10 + k * 3)) % 3) as i32 + t.h / 10;
-        for i in 2..=len {
-            if (dx, dy, dz) == (ux * i, start + i / 2, uz * i) {
-                return Some(trunk);
-            }
-        }
-        ends[k] = (ux * len, start + len / 2 + 1, uz * len);
-    }
-    let in_crown = crown(dx, dy, dz, 0, t.h + 2, 0, big, big * 0.66)
-        || ends
-            .iter()
-            .any(|&(ex, ey, ez)| crown(dx, dy, dz, ex, ey + 1, ez, small, small * 0.66));
-    if in_crown {
-        return leaf_of(t, wx, dy, wz, "leaf", 14);
-    }
-    None
-}
-
 thread_local! {
     /// The trees near the column read last: `cell_in` reads a column's cells one after another.
     static NEAR: RefCell<((i32, i32), Vec<Tree>)> = const { RefCell::new(((i32::MAX, 0), Vec::new())) };
@@ -413,24 +387,30 @@ pub(super) fn tree_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
             n.0 = (x, z);
             n.1.clear();
             let (gi, gj) = (x.div_euclid(GRID), z.div_euclid(GRID));
-            for di in -1..=1 {
-                for dj in -1..=1 {
+            for di in -2..=2 {
+                for dj in -2..=2 {
                     if let Some(v) = forest().by_cell.get(&(gi + di, gj + dj)) {
-                        n.1.extend(
-                            v.iter()
-                                .filter(|t| (x - t.x).abs() <= 16 && (z - t.z).abs() <= 16),
-                        );
+                        n.1.extend(v.iter().filter(|t| {
+                            (x - t.x).abs() <= old_oak::REACH && (z - t.z).abs() <= old_oak::REACH
+                        }));
                     }
                 }
             }
         }
+        // Wood beats leaves where two trees overlap, so a neighbour's crown never eats a trunk.
+        let mut leaf = None;
         for t in &n.1 {
             let dy = y - t.y0;
-            if dy >= 1 && dy <= t.h + 14 {
-                if let Some(c) = tree_block(t, x - t.x, dy, z - t.z) {
-                    return Some(c);
+            if dy >= 1 && dy <= t.h + old_oak::ABOVE {
+                match tree_block(t, x - t.x, dy, z - t.z) {
+                    Some(Cell::Block(b)) if !b.contains("leaf") => return Some(Cell::Block(b)),
+                    Some(c) => leaf = leaf.or(Some(c)),
+                    None => {}
                 }
             }
+        }
+        if leaf.is_some() {
+            return leaf;
         }
         None
     })

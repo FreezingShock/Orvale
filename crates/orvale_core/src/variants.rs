@@ -95,6 +95,9 @@ pub fn family_key(key: &str) -> String {
     }
     match key {
         "anvil_z" => return "anvil".to_string(),
+        "irrigation_channel_wet" | "irrigation_channel_z" | "irrigation_channel_z_wet" => {
+            return "irrigation_channel".to_string()
+        }
         "furnace_lit" => return "furnace".to_string(),
         "wet_tilled_dirt" => return "tilled_dirt".to_string(),
         n if n.ends_with("_sapling_grown") => return n.trim_end_matches("_grown").to_string(),

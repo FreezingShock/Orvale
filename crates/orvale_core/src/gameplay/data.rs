@@ -94,6 +94,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:rice",
+        name: "Rice",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:rice_seeds",
+        name: "Rice Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:carrot",
         name: "Carrot",
         family: Family::Oak,
@@ -4931,6 +4941,7 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         2,
         &[("orvale:barley", 1)],
     ),
+    makes("orvale:rice_seeds", "Rice Seeds", 2, &[("orvale:rice", 1)]),
     // Bread (16 Dec 2026): three flour of one kind bake into that loaf at the grid.
     makes(
         "orvale:wheat_bread",

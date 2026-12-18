@@ -364,6 +364,39 @@ pub fn has_tall_colliders() -> bool {
     TALL_COLLIDERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+static AIM_BOXES: std::sync::RwLock<Vec<(BlockId, [f32; 6])>> = std::sync::RwLock::new(Vec::new());
+static ANY_AIM_BOX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Gives block `b` an aim box smaller than its cell (`[min x, min y, min z, max x, max y, max z]` in block units from
+/// the cell's corner): the aim hits only that box and a ray through the rest of the cell goes on. For a plant that
+/// is not a model state (a young crop is low, so a swing passes over it). Air cannot be marked. A second mark of the
+/// same block replaces the first.
+pub fn mark_aim_box(b: BlockId, bounds: [f32; 6]) {
+    if b == AIR {
+        return;
+    }
+    let mut boxes = AIM_BOXES.write().unwrap();
+    match boxes.iter_mut().find(|(id, _)| *id == b) {
+        Some(e) => e.1 = bounds,
+        None => boxes.push((b, bounds)),
+    }
+    ANY_AIM_BOX.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The aim box of `b`, when it has one (`mark_aim_box`). One relaxed load when no block is marked.
+#[inline]
+pub fn aim_box(b: BlockId) -> Option<[f32; 6]> {
+    if !ANY_AIM_BOX.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    AIM_BOXES
+        .read()
+        .unwrap()
+        .iter()
+        .find(|(id, _)| *id == b)
+        .map(|e| e.1)
+}
+
 /// Gives block `b` a collision box smaller (or taller) than its cell. Air cannot be marked.
 pub fn mark_collider(b: BlockId, bounds: [f32; 6]) {
     if b == AIR {
