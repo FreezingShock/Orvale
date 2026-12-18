@@ -1091,10 +1091,12 @@ impl App {
         if self.game.scene().is_some() {
             self.scene_seen = true;
         } else if self.scene_seen && !gpu.cpu_draw {
-            static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            let keep = *KEEP
-                .get_or_init(|| std::env::var("TERRANE_CULL_AFTER_SELECT").as_deref() == Ok("1"));
-            gpu.cpu_draw = !keep;
+            // Diagnostic only (`TERRANE_CPU_AFTER_SELECT=1`): draw on the CPU path once a scene has ended. It was the
+            // stopgap for the 18 Dec wedges, which were a ring-centre fault (`lod::Hold`), not the draw path.
+            static CPU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            gpu.cpu_draw = *CPU.get_or_init(|| {
+                std::env::var("TERRANE_CPU_AFTER_SELECT").as_deref() == Ok("1")
+            });
         }
         // `TERRANE_POOL_DUMP=1`: every 5 s, the coarse chunks near the eye that still draw ground a finer level should
         // (to the chunk log), for tracing coarse slabs that stay after a world is opened.
