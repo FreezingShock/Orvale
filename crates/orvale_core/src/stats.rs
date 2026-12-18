@@ -233,7 +233,7 @@ pub const REGISTRY: &[Info] = &[
         name: "Farming Fortune",
         group: Group::Farming,
         text: "Chance of extra crop drops.",
-        keep: "Wiki Farming Fortune. Already on the Farming page as Crop Yield.",
+        keep: "Wiki Farming Fortune. Already on the Farming page, where Farming levels add to it.",
     },
     Info {
         stat: Stat::FishingSpeed,
@@ -388,6 +388,8 @@ impl Stat {
             Stat::AttackSpeed => 10.0,
             Stat::ManaRegen | Stat::PickupRange => 2.0,
             Stat::MiningFortune | Stat::ForagingFortune | Stat::FarmingFortune => 100.0,
+            Stat::CritChance => 30.0,
+            Stat::CritDamage => 50.0,
             _ => self.body().map_or(0.0, Attribute::base),
         }
     }
@@ -418,6 +420,7 @@ pub fn is_percent(stat: Stat) -> bool {
     matches!(
         stat,
         Stat::CritChance
+            | Stat::CritDamage
             | Stat::PerfectChance
             | Stat::XpGain
             | Stat::PerfectYield
@@ -840,9 +843,9 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::AttackSpeed, "E001"),
     (Stat::MiningSpeed, "E015"),
     (Stat::BreakingPower, "E005"),
-    (Stat::MiningFortune, "E016"),
+    (Stat::MiningFortune, "E053"),
     (Stat::ChopPower, "E02E"),
-    (Stat::FarmingFortune, "E02B"),
+    (Stat::FarmingFortune, "E051"),
     (Stat::ForagingFortune, "E054"),
     (Stat::FishingSpeed, "E00C"),
     (Stat::TreasureChance, "E025"),
@@ -890,7 +893,7 @@ pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
         Stat::FishingSpeed => Aqua,
         Stat::TreasureChance => Gold,
         Stat::PerfectChance | Stat::PerfectYield => LightPurple,
-        Stat::MagicFind => LightPurple,
+        Stat::MagicFind => Aqua,
         Stat::Respiration => Blue,
         Stat::JumpHeight => Green,
         Stat::ManaRegen => Blue,

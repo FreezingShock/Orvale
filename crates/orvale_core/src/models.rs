@@ -554,6 +554,7 @@ pub fn register() {
     let garden = crate::garden_blocks::groups();
     groups.extend(garden.iter().map(|g| g.as_slice()));
     model::register(&groups);
+    crate::crop_models::register_aim_boxes();
     terrane_core::flames::register(crate::candles::flames());
     // Every block table entry with a `light` level is a light source at that level (lanterns, the burning furnace in
     // every facing, glow stone, and any later source such as candles): one place, so a new source needs only its

@@ -1603,7 +1603,7 @@ mod tests {
         assert_eq!(blood.rarity, Rarity::Legendary, "at the table cap");
         let sight = c.iter().find(|x| x.name == "TRUESIGHT").unwrap();
         assert_eq!(sight.rarity, Rarity::Common, "I of VI");
-        assert!(blood.text.contains("+40 Crit Damage"), "{}", blood.text);
+        assert!(blood.text.contains("+40% Crit Damage"), "{}", blood.text);
     }
 
     #[test]

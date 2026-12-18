@@ -23,6 +23,7 @@ pub mod catalog;
 pub mod cheats;
 pub mod cherry_bush;
 pub mod leaf_fall;
+pub mod rice_models;
 pub mod root_models;
 pub mod saplings;
 pub mod snow_layers;

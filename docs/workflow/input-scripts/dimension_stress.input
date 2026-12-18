@@ -3,7 +3,7 @@
 # back to it. Every trip checks which world the player is in, and that ground is drawn after it.
 # Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_DIM_LOG=1 TERRANE_INPUT=<this file>
 #      TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
-# Each way home starts 12 blocks in front of the portal (stand_return), wherever the arrival spot is. Walking, not flying: the timings assume walking speed (about 4.3 blocks a second).
+# Each way home starts 14 blocks in front of the portal (stand_return), wherever the arrival spot is. Walking, not flying: the timings assume walking speed (about 4.3 blocks a second).
 wait_ms 3000
 click left 640 466
 wait_ms 9000
@@ -353,3 +353,31 @@ wait 3
 expect dimension 1
 wait_settled 30000
 shot stress_end_garden
+# Home by the wheel (Nate, 18 Dec): from inside the Garden, conjure Home (gray) and walk through.
+wait_ms 1000
+conjure 0
+wait_ms 2500
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension none
+wait_settled 30000
+expect chunks 30
+shot stress_home_by_wheel
+# And the wheel's other Holds stay shut inside the Garden.
+conjure 3
+wait_ms 2500
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_ms 500
+conjure 3
+wait_ms 2500
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1

@@ -379,10 +379,12 @@ pub use hearth::{hearth_level, HearthLevel};
 pub use crate::gameplay::collection::{collection_tier, COLLECTION_TIERS};
 
 fn roman(n: u32) -> &'static str {
-    ["0", "I", "II", "III", "IV", "V", "VI", "VII"]
-        .get(n as usize)
-        .copied()
-        .unwrap_or("+")
+    [
+        "0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI",
+    ]
+    .get(n as usize)
+    .copied()
+    .unwrap_or("+")
 }
 
 /// Level, fill to the next level, and an "xp / next" label for a total XP.

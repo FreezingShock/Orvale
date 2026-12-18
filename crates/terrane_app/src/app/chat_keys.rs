@@ -682,7 +682,7 @@ impl App {
         // The gateway wheel, the walk-through wash and the snap's flash share this pass too.
         let gate = &self.gateway;
         let gate_slots = if gate.shown > 0.01 {
-            Self::gateway_slots()
+            Self::gateway_slots(self.travel.inside.is_some())
         } else {
             Vec::new()
         };
