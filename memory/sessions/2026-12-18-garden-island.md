@@ -32,3 +32,8 @@
 - Mountains: foothills (`Zone::Foothill`, grass thinning to scree with boulders) climb 6 blocks before cliffs that rise in 3-block ledges from the real ground, with grass patches on ledges. Mountains only where the north threshold allows (`rock_score`), the south stays open coast.
 - `cell_in(&Column, x, y, z)` is the cheap way to read a whole column: call `column` once.
 - Not seen in 3D. Part 2 (field variety, fences, more buildings and scarecrows, more terrain variation) comes next.
+
+## Update: field variety, more buildings, terrain (Nate 01:13 UTC, part 2)
+- Fields come in three sizes (24, 38, 54 blocks) in broad patches with a hedgerow path where patches meet; paths and verges are narrower between small plots. New field kinds: sunflower beds, stubble with hay bales (both `Zone::Fallow`), flower meadows; some fields get plank fences (with gaps) and some hedges. Scarecrows are more common (every ~29th cell of crop fields, in sunflower and stubble fields too).
+- Buildings now ten: 4 windmills, 2 barns, 2 grain silos (round, thatched dome), 2 open sheds. Terrain gets winding ridges and knolls on top of the hills.
+- Not seen in 3D.

@@ -66,10 +66,14 @@ fn main() {
                 Zone::Pond => [90, 150, 210],
                 Zone::Canal => [90, 150, 70],
                 Zone::Building => [190, 90, 60],
+                Zone::Fallow => [200, 180, 80],
                 Zone::Wilds => [60, 130, 60],
                 Zone::Foothill => [120, 140, 90],
                 Zone::Void => [0, 0, 0],
             };
+            if c.zone == Zone::Path && matches!(c.surface, Cell::Hook(_)) {
+                rgb = [90, 160, 80];
+            }
             match c.above {
                 Cell::Crop(..) => rgb = [230, 200, 70],
                 Cell::Hook(_) | Cell::Block(_) => rgb = rgb.map(|v| v.saturating_sub(35)),

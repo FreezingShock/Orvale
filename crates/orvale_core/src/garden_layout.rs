@@ -128,6 +128,8 @@ pub enum Zone {
     Rock,
     /// A pond with a sand bank.
     Pond,
+    /// Resting fields: sunflower beds and harvested stubble with hay.
+    Fallow,
     /// The wild coast: grass and vegetation with old oaks, never farmland.
     Wilds,
     /// The grassy, rocky slope between the fields and the mountain cliffs.
@@ -145,6 +147,9 @@ enum Plot {
     Orchard,
     Wild,
     Rare,
+    Sunflower,
+    Stubble,
+    Meadow,
 }
 
 /// One column: the ground, what sits on it, and how deep it goes.
@@ -227,7 +232,9 @@ fn raw_h(x: i32, z: i32) -> f64 {
     let n = 0.6 * vnoise(fx / 38.0, fz / 38.0, 6)
         + 0.25 * vnoise(fx / 17.0, fz / 17.0, 11)
         + 0.15 * vnoise(fx / 8.0, fz / 8.0, 12);
-    let hills = 6.0 * (n - 0.5) * sstep(0.08, 0.35, d);
+    let ridge = 3.0 * (1.0 - (2.0 * vnoise(fx / 55.0, fz / 55.0, 13) - 1.0).abs());
+    let knoll = 4.0 * sstep(0.74, 0.9, vnoise(fx / 25.0, fz / 25.0, 14));
+    let hills = (6.0 * (n - 0.5) + ridge + knoll - 1.5) * sstep(0.08, 0.35, d);
     let (score, thr) = rock_score(x, z);
     let foot = 6.0 * sstep(thr - 0.22, thr, score) * sstep(1.02, 0.94, thr);
     let w = sstep(18.0, 48.0, dist(x - ENTRY[0], z - ENTRY[1]));
@@ -267,6 +274,8 @@ fn ground_h(x: i32, z: i32) -> i32 {
 enum Kind {
     Windmill,
     Barn,
+    Silo,
+    Shed,
 }
 
 struct Building {
@@ -279,37 +288,22 @@ struct Building {
 
 /// Hand-placed buildings, all facing south (toward the entry). Sites are on open ground away from ponds and the
 /// aqueduct.
+const fn site(kind: Kind, x: i32, z: i32, r: f64) -> Building {
+    Building { kind, x, z, r }
+}
+
+#[rustfmt::skip]
 const BUILDINGS: &[Building] = &[
-    Building {
-        kind: Kind::Windmill,
-        x: 34,
-        z: -34,
-        r: 7.0,
-    },
-    Building {
-        kind: Kind::Barn,
-        x: -42,
-        z: -22,
-        r: 9.0,
-    },
-    Building {
-        kind: Kind::Windmill,
-        x: 96,
-        z: 72,
-        r: 7.0,
-    },
-    Building {
-        kind: Kind::Barn,
-        x: -86,
-        z: 92,
-        r: 9.0,
-    },
-    Building {
-        kind: Kind::Windmill,
-        x: -30,
-        z: 150,
-        r: 7.0,
-    },
+    site(Kind::Windmill, 34, -34, 7.0),
+    site(Kind::Barn, -42, -22, 9.0),
+    site(Kind::Windmill, 96, 72, 7.0),
+    site(Kind::Barn, -86, 92, 9.0),
+    site(Kind::Windmill, -30, 150, 7.0),
+    site(Kind::Silo, -58, -40, 6.0),
+    site(Kind::Silo, 70, 58, 6.0),
+    site(Kind::Shed, 62, -6, 6.0),
+    site(Kind::Shed, 20, 96, 6.0),
+    site(Kind::Windmill, -128, -6, 7.0),
 ];
 
 /// The floor block of a building site: stone inside a mill, planks inside a barn, packed path around.
@@ -320,10 +314,13 @@ fn building_ground(x: i32, z: i32) -> Option<Cell> {
             let inside = match b.kind {
                 Kind::Windmill => dx.abs() <= 4 && dz.abs() <= 4,
                 Kind::Barn => dx.abs() <= 5 && dz.abs() <= 3,
+                Kind::Silo => dx.abs() <= 3 && dz.abs() <= 3,
+                Kind::Shed => dx.abs() <= 3 && dz.abs() <= 2,
             };
             return Some(match (inside, b.kind) {
                 (true, Kind::Windmill) => Cell::Block("stone_brick"),
-                (true, Kind::Barn) => Cell::Block("plank"),
+                (true, Kind::Barn | Kind::Shed) => Cell::Block("plank"),
+                (true, Kind::Silo) => Cell::Block("stone_brick"),
                 _ => Cell::Block("path"),
             });
         }
@@ -346,6 +343,8 @@ fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
         return match b.kind {
             Kind::Windmill => windmill_cell(dx, dy, dz),
             Kind::Barn => barn_cell(dx, dy, dz),
+            Kind::Silo => silo_cell(dx, dy, dz),
+            Kind::Shed => shed_cell(dx, dy, dz),
         };
     }
     None
@@ -418,6 +417,62 @@ fn windmill_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     None
 }
 
+/// A round grain silo: a stone-footed tower of planks with trunk bands, 16 high, a south door and a thatched dome.
+fn silo_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    let d = dx * dx + dz * dz;
+    if dy <= 16 && d <= 10 {
+        if d >= 6 {
+            if dx == 0 && dz == 3 && dy <= 2 {
+                return Some(Cell::Air);
+            }
+            return Some(Cell::Block(if dy <= 4 {
+                "stone_brick"
+            } else if dy % 4 == 0 {
+                "trunk"
+            } else {
+                "plank"
+            }));
+        }
+        return Some(Cell::Air);
+    }
+    let cap = dy - 16;
+    if (1..=4).contains(&cap) {
+        let r2 = [10, 8, 5, 2][(cap - 1) as usize];
+        if d <= r2 {
+            return Some(Cell::Block("thatch"));
+        }
+    }
+    None
+}
+
+/// A small open-fronted shed 7 by 5 with a thatched roof, hay and a post.
+fn shed_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    if dx.abs() > 4 || dz.abs() > 3 {
+        return None;
+    }
+    if dy == 4 {
+        return Some(Cell::Block("thatch"));
+    }
+    if dx.abs() > 3 || dz.abs() > 2 || dy > 3 {
+        return None;
+    }
+    if dz == 2 {
+        // Open south front: two posts only.
+        return Some(if dx.abs() == 3 {
+            Cell::Block("trunk")
+        } else {
+            Cell::Air
+        });
+    }
+    if dx.abs() == 3 || dz == -2 {
+        return Some(Cell::Block("plank"));
+    }
+    if dy == 1 && dz == -1 && dx.abs() <= 1 {
+        return Some(Cell::Block("hay_bale"));
+    }
+    Some(Cell::Air)
+}
+
 fn barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     // 11 by 7, walls 4 high, gabled roof along x with a ridge at dy 8.
     if dx.abs() > 6 || dz.abs() > 4 {
@@ -459,6 +514,8 @@ const FIELD: f64 = 38.0;
 /// The field (a warped Voronoi cell about 38 blocks across) a point is in: its id, the distance to its seed point and
 /// the distances to the nearest two seeds, which give the distance to the field's edge.
 struct FieldAt {
+    /// Width of the field's cell: 24, 38 or 54.
+    scale: f64,
     id: (i32, i32),
     seed: (f64, f64),
     edge: f64,
@@ -468,19 +525,30 @@ fn field_at(x: i32, z: i32) -> FieldAt {
     let (fx, fz) = (x as f64, z as f64);
     let wx = fx + 32.0 * (vnoise(fx / 48.0, fz / 48.0, 20) - 0.5);
     let wz = fz + 32.0 * (vnoise(fx / 48.0, fz / 48.0, 21) - 0.5);
-    let (ci, cj) = ((wx / FIELD).floor() as i32, (wz / FIELD).floor() as i32);
+    // Three field sizes in broad patches of land: small plots, ordinary fields and big open fields. Where the patches
+    // meet there is a hedgerow path.
+    let m = vnoise(fx / 110.0, fz / 110.0, 40);
+    let (field, tag) = if m > 0.58 {
+        (24.0, 1)
+    } else if m < 0.36 {
+        (54.0, 2)
+    } else {
+        (FIELD, 0)
+    };
+    let seam = (m - 0.58).abs().min((m - 0.36).abs()) < 0.012;
+    let (ci, cj) = ((wx / field).floor() as i32, (wz / field).floor() as i32);
     let (mut f1, mut f2) = (f64::MAX, f64::MAX);
     let (mut id, mut seed) = ((0, 0), (0.0, 0.0));
     for di in -1..=1 {
         for dj in -1..=1 {
             let (i, j) = (ci + di, cj + dj);
-            let sx = (i as f64 + 0.15 + 0.7 * lattice(i, j, 23)) * FIELD;
-            let sz = (j as f64 + 0.15 + 0.7 * lattice(i, j, 24)) * FIELD;
+            let sx = (i as f64 + 0.15 + 0.7 * lattice(i, j, 23 + tag * 100)) * field;
+            let sz = (j as f64 + 0.15 + 0.7 * lattice(i, j, 24 + tag * 100)) * field;
             let d = ((wx - sx) * (wx - sx) + (wz - sz) * (wz - sz)).sqrt();
             if d < f1 {
                 f2 = f1;
                 f1 = d;
-                id = (i, j);
+                id = (i + tag as i32 * 1000, j);
                 seed = (sx, sz);
             } else if d < f2 {
                 f2 = d;
@@ -488,9 +556,10 @@ fn field_at(x: i32, z: i32) -> FieldAt {
         }
     }
     FieldAt {
+        scale: field,
         id,
         seed,
-        edge: (f2 - f1) * 0.5,
+        edge: if seam { 0.0 } else { (f2 - f1) * 0.5 },
     }
 }
 
@@ -498,21 +567,39 @@ fn field_at(x: i32, z: i32) -> FieldAt {
 /// ragged borders).
 fn field_kind(id: (i32, i32), seed: (f64, f64)) -> Plot {
     let r = (seed.0 * seed.0 + seed.1 * seed.1).sqrt() + 30.0 * (lattice(id.0, id.1, 25) - 0.5);
+    let v = hash(id.0, id.1, 29) % 100;
+    let crop = Crop::ALL[(hash(id.0, id.1, 26) % Crop::ALL.len() as u64) as usize];
     if r <= 58.0 {
-        Plot::Ready(Crop::ALL[(hash(id.0, id.1, 26) % Crop::ALL.len() as u64) as usize])
+        match v {
+            0..=63 => Plot::Ready(crop),
+            64..=79 => Plot::Sunflower,
+            _ => Plot::Stubble,
+        }
     } else if r <= 98.0 {
-        Plot::Orchard
+        match v {
+            0..=51 => Plot::Orchard,
+            52..=75 => Plot::Meadow,
+            76..=89 => Plot::Ready(crop),
+            _ => Plot::Sunflower,
+        }
     } else if r <= 138.0 {
-        Plot::Wild
-    } else {
+        if v < 70 {
+            Plot::Wild
+        } else {
+            Plot::Meadow
+        }
+    } else if v < 82 {
         Plot::Rare
+    } else {
+        Plot::Ready(crop)
     }
 }
 
 fn plot_zone(p: Plot) -> Zone {
     match p {
         Plot::Ready(_) => Zone::HearthRows,
-        Plot::Orchard => Zone::OrchardTerrace,
+        Plot::Orchard | Plot::Meadow => Zone::OrchardTerrace,
+        Plot::Sunflower | Plot::Stubble => Zone::Fallow,
         Plot::Wild => Zone::Wildmeadow,
         Plot::Rare => Zone::RareBeds,
     }
@@ -529,7 +616,7 @@ fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) {
     match p {
         Plot::Ready(_) | Plot::Rare if channel => (Cell::Hook(&IRRIGATION_CHANNEL), Cell::Air),
         Plot::Ready(c) => {
-            let above = if h % 61 == 0 {
+            let above = if h % 29 == 0 {
                 Cell::Hook(&SCARECROW)
             } else {
                 Cell::Crop(c, crops::RIPE)
@@ -549,6 +636,34 @@ fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) {
                 0..=1 => Cell::Hook(&ORCHARD_TREE),
                 2..=7 => Cell::Hook(&BERRY_BUSH),
                 8..=15 => Cell::Block("sunflower"),
+                _ => Cell::Air,
+            };
+            (Cell::Hook(&GARDEN_TURF), above)
+        }
+        Plot::Sunflower => {
+            let above = if h % 23 == 0 {
+                Cell::Hook(&SCARECROW)
+            } else if (x + z) % 2 == 0 && h % 5 != 0 {
+                Cell::Block("sunflower")
+            } else {
+                Cell::Air
+            };
+            (Cell::Hook(&GARDEN_SOIL), above)
+        }
+        Plot::Stubble => {
+            let above = match h % 41 {
+                0 => Cell::Hook(&SCARECROW),
+                1..=3 => Cell::Block("hay_bale"),
+                _ => Cell::Air,
+            };
+            (Cell::Block("tilled_dirt"), above)
+        }
+        Plot::Meadow => {
+            let above = match h % 100 {
+                0..=7 => Cell::Block("sunflower"),
+                8..=14 => Cell::Block("bush"),
+                15..=44 => Cell::Block("tall_grass"),
+                45..=52 => Cell::Hook(&WILD_WEEDS),
                 _ => Cell::Air,
             };
             (Cell::Hook(&GARDEN_TURF), above)
@@ -706,10 +821,32 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     }
     let f = field_at(x, z);
     let h = hash(x, z, 2);
-    if f.edge < 1.7 {
+    // Paths and verges are narrower between small plots.
+    let sw = (f.scale / 38.0).clamp(0.6, 1.4);
+    let (path_w, verge_w, fence_w) = (
+        (1.7 * sw).max(1.1),
+        (3.6 * sw).max(2.3),
+        (2.7 * sw).max(1.7),
+    );
+    if f.edge < path_w {
         return Some(mk(Zone::Path, Cell::Block("path"), Cell::Air));
     }
-    if f.edge < 3.6 {
+    if f.edge < verge_w {
+        let kind = field_kind(f.id, f.seed);
+        let roll = hash(f.id.0, f.id.1, 30) % 100;
+        let farmed = !matches!(kind, Plot::Wild | Plot::Meadow);
+        if f.edge >= fence_w && h % 11 != 0 {
+            if roll < 30 && farmed {
+                return Some(mk(
+                    Zone::Path,
+                    Cell::Hook(&GARDEN_TURF),
+                    Cell::Block("plank_fence"),
+                ));
+            }
+            if (30..52).contains(&roll) && !matches!(kind, Plot::Wild) {
+                return Some(mk(Zone::Path, Cell::Hook(&GARDEN_TURF), Cell::Hook(&HEDGE)));
+            }
+        }
         let above = match h % 14 {
             0 => Cell::Block("sunflower"),
             1 | 2 => Cell::Hook(&WILD_WEEDS),
@@ -1193,6 +1330,11 @@ mod tests {
             Zone::Wildmeadow,
             Zone::RareBeds,
             Zone::Rock,
+            Zone::Fallow,
+            Zone::Wilds,
+            Zone::Foothill,
+            Zone::Building,
+            Zone::Pond,
         ] {
             assert!(zones.contains(&z), "{z:?}");
         }
@@ -1305,7 +1447,8 @@ mod tests {
             // The door is open: the cell inside the south door is walkable (air above the floor).
             let door = match b.kind {
                 Kind::Windmill => (0, 4),
-                Kind::Barn => (0, 3),
+                Kind::Barn | Kind::Silo => (0, 3),
+                Kind::Shed => (0, 2),
             };
             assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
             assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);
