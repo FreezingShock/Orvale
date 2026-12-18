@@ -80,9 +80,9 @@ hooks! {
     ORCHARD_TREE = "orchard_tree", "cherry_bush";
     GILDED_MAIZE = "gilded_maize_ripe", "wheat_crop";
     FROSTBLOOM = "frostbloom_ripe", "barley_crop";
-    WILD_STUMP = "stump", "trunk";
-    WILD_BOULDER = "boulder_moss", "cobble";
-    WILD_BRAMBLE = "thornbush", "bush";
+    WILD_STUMP = "cut_stump", "trunk";
+    WILD_BOULDER = "mossy_boulder", "cobble";
+    WILD_BRAMBLE = "bramble_patch", "bush";
     WILD_WEEDS = "tall_weeds", "tall_grass";
 }
 
