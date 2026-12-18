@@ -30,37 +30,37 @@ hold
 # The arrival view first (portal behind), then fixed angles around the middle.
 shot g0_arrival
 # The island from above the spawn (south edge, z 198), looking north over it, then higher and wider.
-stand 0.5 120 215 -1.5708 -0.45
+stand 0.5 184 215 -1.5708 -0.45
 wait_settled 30000
 wait_ms 1000
 shot g1_overview_spawn
-stand 0.5 220 290 -1.5708 -0.6
+stand 0.5 284 290 -1.5708 -0.6
 wait_settled 30000
 wait_ms 1000
 shot g2_high_wide
 # Corners of the island, looking in toward the middle from above.
-stand -230 150 -230 0.7854 -0.5
+stand -230 214 -230 0.7854 -0.5
 wait_settled 30000
 wait_ms 1000
 shot g3_northwest
-stand 230 150 -230 2.3562 -0.5
+stand 230 214 -230 2.3562 -0.5
 wait_settled 30000
 wait_ms 1000
 shot g4_northeast
 # Ground-level views (flying at a low height so the varying ground never hides the camera).
-stand 0.5 82 150 -1.5708 -0.08
+stand 0.5 146 150 -1.5708 -0.08
 wait_settled 30000
 wait_ms 1000
 shot g5_ground_from_spawn
-stand -120 84 0.5 0 -0.08
+stand -120 148 0.5 0 -0.08
 wait_settled 30000
 wait_ms 1000
 shot g6_ground_west
-stand 120 84 -60 3.1416 -0.08
+stand 120 148 -60 3.1416 -0.08
 wait_settled 30000
 wait_ms 1000
 shot g7_ground_east
-stand 0.5 165 -140 1.5708 -0.35
+stand 0.5 229 -140 1.5708 -0.35
 wait_settled 30000
 wait_ms 1000
 shot g8_north_mountains
