@@ -28,6 +28,9 @@ pub enum Link {
     Take(&'static str),
 }
 
+/// The Sack of Sacks' glyph key (`E0B2`).
+pub const SACK_OF_SACKS: &str = "glyph_E0B2";
+
 fn icon(key: &'static str) -> Option<Stack> {
     Some(Stack::Material { key, count: 1 })
 }
@@ -59,7 +62,7 @@ pub fn home(p: &Profile) -> PageView {
     .lit(!bag.is_empty());
     tal.bag = Some(Link::Open(Page::Pouch));
     let mut sacks = Slot::new(
-        "storage",
+        SACK_OF_SACKS,
         "Sack of Sacks",
         format!("{} items", sack::short(clamp(p.sacks.grand_total()))),
         "Holds every sack you own. Each keeps its own materials in bulk.",
@@ -104,7 +107,7 @@ pub fn sacks(p: &Profile) -> PageView {
             let held = p.sacks.total(k);
             let kinds = p.sacks.stored(k).len();
             let mut s = Slot::new(
-                "storage",
+                k.glyph(),
                 k.name(),
                 if tier == 0 {
                     format!("{} each", sack::short(cap))
@@ -119,7 +122,6 @@ pub fn sacks(p: &Profile) -> PageView {
             .line("Upgrade", upgrade_line(k, tier))
             .hint("Click to see what is inside!")
             .lit(held > 0);
-            s.stack = icon(k.icon_item());
             s.bag = Some(Link::Open(Page::Sack(k)));
             s
         })
@@ -131,7 +133,7 @@ pub fn sacks(p: &Profile) -> PageView {
         ],
         slots,
         note: Some(
-            "Insert puts the Pack's materials in. Pick Up empties every sack into the Pack.",
+            "Deposit All puts the Pack's materials in. Withdraw empties every sack into the Pack.",
         ),
     }
 }

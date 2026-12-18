@@ -281,3 +281,39 @@ XXXXXXX
 XXXXXXX
 XXXXXXX
 X.X.X.X
+
+@ E0B0 deposit yellow | Your Bags: Deposit All (Pack items into the sacks)
+...X...
+...X...
+...X...
+.XXXXX.
+..XXX..
+X.....X
+XXXXXXX
+
+@ E0B1 withdraw gold | Your Bags: Withdraw (sack items into the Pack)
+...X...
+..XXX..
+.XXXXX.
+...X...
+...X...
+X.....X
+XXXXXXX
+
+@ E0B2 sack_of_sacks gray | Your Bags: the Sack of Sacks
+.X...X.
+..XXX..
+.XXXXX.
+XXXXXXX
+XX...XX
+XXXXXXX
+.XXXXX.
+
+@ E0B3 flower red | Your Bags: Flower Sack
+..XXX..
+.XX.XX.
+..XXX..
+.X.X.X.
+..XXX..
+...X...
+...X...
