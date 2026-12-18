@@ -1623,7 +1623,12 @@ impl Pool {
     /// `TERRANE_POOL_DUMP=1`: reads every page's records and draw arguments back from the GPU and compares them with
     /// what each chunk should have (`make_record`), and the culler's draw arguments with the records. Blocks the frame
     /// for a moment; for diagnosis only. Returns the counts and up to `max` faults.
-    pub fn verify_records(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, max: usize) -> String {
+    pub fn verify_records(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        max: usize,
+    ) -> String {
         let slots = PAGE_SLOTS as u64;
         let mut faults: Vec<String> = Vec::new();
         let (mut bad_rec, mut bad_args, mut checked, mut persistent) = (0, 0, 0, 0);
@@ -1704,13 +1709,17 @@ impl Pool {
                 let plain = !(kind == LEAVES && crate::leaf_index::enabled());
                 if !sorted && plain && got.count > 0 {
                     let at = (kind as u64 * slots * 4) as usize + slot as usize * 4;
-                    if at + 3 < args.len() && (args[at + 2] != got.first || args[at + 3] != got.lod) {
+                    if at + 3 < args.len() && (args[at + 2] != got.first || args[at + 3] != got.lod)
+                    {
                         bad_args += 1;
                         now_bad.insert((e.pos, kind, got.first));
                         if self.verify_prev.contains(&(e.pos, kind, got.first)) {
                             persistent += 1;
                             if faults.len() < max {
-                                faults.push(format!("PERSISTENT args chunk {},{},{} lod {} kind {kind}", e.pos.x, e.pos.y, e.pos.z, e.pos.lod));
+                                faults.push(format!(
+                                    "PERSISTENT args chunk {},{},{} lod {} kind {kind}",
+                                    e.pos.x, e.pos.y, e.pos.z, e.pos.lod
+                                ));
                             }
                         }
                         if faults.len() < max {

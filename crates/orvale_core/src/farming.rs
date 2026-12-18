@@ -174,6 +174,37 @@ pub fn water(id: BlockId) -> bool {
     is_water(id)
 }
 
+/// Whether tilled dirt at `cell` is kept wet, reading block ids from `block_at`: water or the Garden's irrigation
+/// channel (always full, never drains) in the same layer or one below, as `hydrated` does, or a sprinkler
+/// (`garden_blocks`, 18 Dec 2026) in the same layer or one above, since it stands on the ground beside the field.
+/// All three reach `HYDRATION_RADIUS` blocks on each horizontal axis.
+pub fn hydrated_by(cell: [i32; 3], mut block_at: impl FnMut([i32; 3]) -> BlockId) -> bool {
+    use std::sync::OnceLock;
+    static FIXTURES: OnceLock<[BlockId; 2]> = OnceLock::new();
+    let [channel, sprinkler] = *FIXTURES.get_or_init(|| {
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).expect(n);
+        [id("irrigation_channel"), id("sprinkler")]
+    });
+    let [x, y, z] = cell;
+    let r = HYDRATION_RADIUS;
+    for dy in [-1, 0, 1] {
+        for dz in -r..=r {
+            for dx in -r..=r {
+                let id = block_at([x + dx, y + dy, z + dz]);
+                let wet = if dy == 1 {
+                    id == sprinkler
+                } else {
+                    is_water(id) || id == channel || id == sprinkler && dy == 0
+                };
+                if wet {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// One draw in `0..1` for a use of tilled dirt at `cell`: `roll` tells one step or landing from the next. Used by
 /// trampling; the wetness and drying rolls use `crops::unit` directly.
 pub fn crop_draw(cell: [i32; 3], roll: u64) -> f32 {
@@ -407,6 +438,27 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn channel_and_sprinkler_water_like_water() {
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).unwrap();
+        let (channel, sprinkler) = (id("irrigation_channel"), id("sprinkler"));
+        let water = terrane_core::block::Block::Water as BlockId;
+        let soil = [10, 20, 10];
+        let with = |b: BlockId, at: [i32; 3]| move |p: [i32; 3]| if p == at { b } else { 0 };
+        // A channel in the soil's layer or one below, four blocks over.
+        assert!(hydrated_by(soil, with(channel, [14, 20, 10])));
+        assert!(hydrated_by(soil, with(channel, [14, 19, 10])));
+        assert!(!hydrated_by(soil, with(channel, [15, 20, 10])));
+        assert!(!hydrated_by(soil, with(channel, [14, 21, 10])));
+        // A sprinkler standing on the ground beside the field is one layer above the soil.
+        assert!(hydrated_by(soil, with(sprinkler, [14, 21, 10])));
+        assert!(hydrated_by(soil, with(sprinkler, [10, 20, 14])));
+        assert!(!hydrated_by(soil, with(sprinkler, [15, 21, 10])));
+        assert!(!hydrated_by(soil, with(sprinkler, [14, 19, 10])));
+        assert!(hydrated_by(soil, with(water, [14, 19, 10])));
+        assert!(!hydrated_by(soil, with(id("hedge"), [14, 20, 10])));
+    }
 
     #[test]
     fn water_keeps_tilled_dirt_wet_within_four_blocks_in_its_layer_or_one_below() {

@@ -1335,8 +1335,8 @@ fn worker(
                             .map(|(crop, _)| crop)
                     });
                     let own_row = orvale_core::farming::resow_crop(sides);
-                    let wet = orvale_core::farming::hydrated([x, y - 1, z], |c| {
-                        orvale_core::farming::water(world.get_block(c[0], c[1], c[2]))
+                    let wet = orvale_core::farming::hydrated_by([x, y - 1, z], |c| {
+                        world.get_block(c[0], c[1], c[2])
                     });
                     if let (true, true, Some(crop)) =
                         (tillable && world.get_block(x, y, z) == AIR, wet, own_row)
@@ -2872,9 +2872,8 @@ fn use_on(
             if world.get_block(x, y + 1, z) != AIR {
                 return None;
             }
-            let wet = orvale_core::farming::hydrated(hit.block, |p| {
-                terrane_core::block::is_water(world.get_block(p[0], p[1], p[2]))
-            });
+            let wet =
+                orvale_core::farming::hydrated_by(hit.block, |p| world.get_block(p[0], p[1], p[2]));
             world.set_block(x, y, z, orvale_core::farming::tilled_for(wet));
             remesh(sent, hit.block);
             Some(hit.block)
@@ -3372,7 +3371,7 @@ fn wet_delay(at: [i32; 3], cell: [i32; 3], clock: Instant) -> Duration {
 /// already waiting keeps its time, so a steady stream of changes does not push a cell back forever.
 fn schedule_wetness(world: &mut World, jobs: &mut WetJobs, at: [i32; 3], clock: Instant) {
     let r = orvale_core::farming::HYDRATION_RADIUS;
-    for dy in 0..=1 {
+    for dy in -1..=1 {
         for dz in -r..=r {
             for dx in -r..=r {
                 let t = [at[0] + dx, at[1] + dy, at[2] + dz];
@@ -3380,9 +3379,8 @@ fn schedule_wetness(world: &mut World, jobs: &mut WetJobs, at: [i32; 3], clock: 
                 if !orvale_core::farming::is_tilled(id) {
                     continue;
                 }
-                let wet = orvale_core::farming::hydrated(t, |p| {
-                    terrane_core::block::is_water(world.get_block(p[0], p[1], p[2]))
-                });
+                let wet =
+                    orvale_core::farming::hydrated_by(t, |p| world.get_block(p[0], p[1], p[2]));
                 if orvale_core::farming::tilled_for(wet) != id {
                     jobs.entry(t)
                         .or_insert_with(|| Instant::now() + wet_delay(at, t, clock));
@@ -3419,9 +3417,7 @@ fn rehydrate_cell(world: &mut World, sent: &mut HashSet<ChunkPos>, t: [i32; 3]) 
     if !orvale_core::farming::is_tilled(id) {
         return false;
     }
-    let wet = orvale_core::farming::hydrated(t, |p| {
-        terrane_core::block::is_water(world.get_block(p[0], p[1], p[2]))
-    });
+    let wet = orvale_core::farming::hydrated_by(t, |p| world.get_block(p[0], p[1], p[2]));
     let want = orvale_core::farming::tilled_for(wet);
     if want == id {
         return false;
@@ -3475,9 +3471,8 @@ fn rehydrate(world: &mut World, sent: &mut HashSet<ChunkPos>, at: [i32; 3]) -> b
                 if !orvale_core::farming::is_tilled(id) {
                     continue;
                 }
-                let wet = orvale_core::farming::hydrated(t, |p| {
-                    terrane_core::block::is_water(world.get_block(p[0], p[1], p[2]))
-                });
+                let wet =
+                    orvale_core::farming::hydrated_by(t, |p| world.get_block(p[0], p[1], p[2]));
                 let want = orvale_core::farming::tilled_for(wet);
                 if want != id {
                     world.set_block(t[0], t[1], t[2], want);
