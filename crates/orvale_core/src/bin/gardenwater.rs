@@ -50,7 +50,10 @@ fn top(x: i32, z: i32) -> Option<(i32, [f32; 3])> {
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let out = a.get(1).cloned().unwrap_or_else(|| "garden_water.ppm".into());
+    let out = a
+        .get(1)
+        .cloned()
+        .unwrap_or_else(|| "garden_water.ppm".into());
     let num = |i: usize, d: i32| a.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     let (cx, cz, half, sc) = (num(2, 0), num(3, 0), num(4, gl::BORDER_HALF), num(5, 2));
     let n = (half * 2 + 1) as usize;
@@ -71,7 +74,11 @@ fn main() {
                 continue;
             }
             let (w, nn) = (hgt[z * n + x - 1], hgt[(z - 1) * n + x]);
-            let sh = if w == i32::MIN || nn == i32::MIN { 0 } else { (h - w) + (h - nn) };
+            let sh = if w == i32::MIN || nn == i32::MIN {
+                0
+            } else {
+                (h - w) + (h - nn)
+            };
             let k = (0.78 + 0.07 * sh as f32 + (h - 60) as f32 / 140.0).clamp(0.45, 1.3);
             for c in px[z * n + x].iter_mut() {
                 *c = (*c * k).min(255.0);

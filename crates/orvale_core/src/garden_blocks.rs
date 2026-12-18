@@ -21,7 +21,7 @@ use terrane_core::fine::Voxel;
 type Rgb = [u8; 3];
 
 /// The model blocks, in id order.
-pub const NAMES: [&str; 19] = [
+pub const NAMES: [&str; 34] = [
     "sprinkler",
     "scarecrow",
     "trellis",
@@ -41,6 +41,21 @@ pub const NAMES: [&str; 19] = [
     "bramble_patch",
     "old_trellis",
     "sunflower_stalk",
+    "irrigation_channel_wet",
+    "irrigation_channel_z",
+    "irrigation_channel_z_wet",
+    "irrigation_fall_xp",
+    "irrigation_fall_xn",
+    "irrigation_fall_zp",
+    "irrigation_fall_zn",
+    "irrigation_fall_xp_top",
+    "irrigation_fall_xn_top",
+    "irrigation_fall_zp_top",
+    "irrigation_fall_zn_top",
+    "irrigation_channel_fed_xp",
+    "irrigation_channel_fed_xn",
+    "irrigation_channel_fed_zp",
+    "irrigation_channel_fed_zn",
 ];
 
 /// Rich soil, a cube; its id sits after the models.
@@ -50,7 +65,7 @@ pub const RICH_SOIL: &str = "rich_soil";
 pub const COUNT: usize = NAMES.len() + 1;
 
 /// The sprite of each model, `garden_` and the block's name, so a sprite never shares a name with a block.
-pub const SPRITES: [&str; 19] = [
+pub const SPRITES: [&str; 34] = [
     "garden_sprinkler",
     "garden_scarecrow",
     "garden_trellis",
@@ -70,10 +85,25 @@ pub const SPRITES: [&str; 19] = [
     "garden_bramble_patch",
     "garden_old_trellis",
     "garden_sunflower_stalk",
+    "garden_irrigation_channel_wet",
+    "garden_irrigation_channel_z",
+    "garden_irrigation_channel_z_wet",
+    "garden_irrigation_fall_xp",
+    "garden_irrigation_fall_xn",
+    "garden_irrigation_fall_zp",
+    "garden_irrigation_fall_zn",
+    "garden_irrigation_fall_xp_top",
+    "garden_irrigation_fall_xn_top",
+    "garden_irrigation_fall_zp_top",
+    "garden_irrigation_fall_zn_top",
+    "garden_irrigation_channel_fed_xp",
+    "garden_irrigation_channel_fed_xn",
+    "garden_irrigation_channel_fed_zp",
+    "garden_irrigation_channel_fed_zn",
 ];
 
 /// The colour each block shows in the table (map and fallback).
-pub const COLORS: [Rgb; 20] = [
+pub const COLORS: [Rgb; 35] = [
     [196, 150, 70],
     [214, 176, 96],
     [150, 112, 74],
@@ -94,6 +124,21 @@ pub const COLORS: [Rgb; 20] = [
     [118, 92, 66],
     [232, 184, 52],
     [64, 42, 46],
+    [176, 168, 160],
+    [176, 168, 160],
+    [176, 168, 160],
+    [122, 196, 232],
+    [122, 196, 232],
+    [122, 196, 232],
+    [122, 196, 232],
+    [122, 196, 232],
+    [122, 196, 232],
+    [122, 196, 232],
+    [122, 196, 232],
+    [176, 168, 160],
+    [176, 168, 160],
+    [176, 168, 160],
+    [176, 168, 160],
 ];
 
 const BRASS: Rgb = [0xC4, 0x96, 0x46];
@@ -529,35 +574,90 @@ fn garden_gate() -> Canvas {
     c
 }
 
-/// A stone trough of clear water, always full: lip, floor, a lighter ripple on top.
-fn irrigation_channel() -> Canvas {
+/// The irrigation channel (rebuilt 18 Dec): a dry stone base 14/16 high, level with tilled dirt, with a trough along x
+/// and a drain through each lip, a step below the trough floor, so water leaves it toward both sides. `wet` fills the
+/// trough and the drains with water. The z variants are the same block turned (`Canvas::turned`).
+fn irrigation_channel(wet: bool, along_z: bool) -> Canvas {
     let mut c = Canvas::default();
     for x in 0..16 {
         for z in 0..16 {
-            let lip = z <= 2 || z >= 13;
-            for y in 0..=3 {
-                if lip {
-                    c.set(x, y, z, if y == 3 { STONE_LIGHT } else { STONE });
-                } else if y == 0 {
+            let lip = z <= 3 || z >= 12;
+            let drain = lip && (6..=9).contains(&x);
+            for y in 0..=13 {
+                let rgb = if y == 13 && lip {
+                    STONE_LIGHT
+                } else if y == 0 || hash(x, y, z) % 9 == 0 {
+                    STONE_DEEP
+                } else {
+                    STONE
+                };
+                if y <= 6 {
+                    c.set(x, y, z, rgb);
+                } else if lip {
+                    if !(drain && y <= 9) {
+                        c.set(x, y, z, rgb);
+                    }
+                } else if y == 7 {
                     c.set(x, y, z, STONE_DEEP);
                 }
             }
-            if !lip {
-                c.set(x, 1, z, WATER);
-                c.set(
-                    x,
-                    2,
-                    z,
-                    if hash(x, 2, z) % 6 == 0 {
+            if wet {
+                if !lip {
+                    c.set(x, 8, z, WATER);
+                    let top = if hash(x, 9, z) % 6 == 0 {
                         WATER_LIGHT
                     } else {
                         WATER
-                    },
-                );
+                    };
+                    c.set(x, 9, z, top);
+                } else if drain {
+                    c.set(x, 7, z, WATER);
+                }
+            }
+        }
+    }
+    if along_z {
+        c.turned(1)
+    } else {
+        c
+    }
+}
+
+/// A little waterfall (18 Dec): a ribbon of water as wide as the trough, standing against the side of its cell nearest
+/// the higher channel. `along_z` and `positive` say which way the water flows. The `top` cell, level with the high
+/// channel's water, is only as tall as that water (voxel 9), so the fall starts at the water's surface.
+fn irrigation_fall(along_z: bool, positive: bool, top: bool) -> Canvas {
+    let mut c = Canvas::default();
+    for y in 0..=(if top { 9 } else { 15 }) {
+        for w in 4..=11 {
+            for t in 0..3 {
+                let along = if positive { t } else { 15 - t };
+                let (x, z) = if along_z { (w, along) } else { (along, w) };
+                let streak = hash(w, y, t) % 5 == 0;
+                c.set(x, y, z, if streak { WATER_LIGHT } else { WATER });
             }
         }
     }
     c
+}
+
+/// A wet channel whose first cell is hit by a waterfall: the ribbon runs down into the trough, to the water.
+fn irrigation_channel_fed(along_z: bool, positive: bool) -> Canvas {
+    let mut c = irrigation_channel(true, false);
+    for y in 8..=15 {
+        for w in 4..=11 {
+            for t in 0..3 {
+                let x = if positive { t } else { 15 - t };
+                let streak = hash(w, y, t) % 5 == 0;
+                c.set(x, y, w, if streak { WATER_LIGHT } else { WATER });
+            }
+        }
+    }
+    if along_z {
+        c.turned(1)
+    } else {
+        c
+    }
 }
 
 /// A crate with a lid, two straps and a purple label.
@@ -799,7 +899,22 @@ pub fn voxels(sprite: &str) -> Option<Vec<Voxel>> {
         "garden_tall_weeds" => tall_weeds(),
         "garden_thornbush" => thornbush(),
         "garden_garden_wicket" => garden_gate(),
-        "garden_irrigation_channel" => irrigation_channel(),
+        "garden_irrigation_channel" => irrigation_channel(false, false),
+        "garden_irrigation_channel_wet" => irrigation_channel(true, false),
+        "garden_irrigation_channel_z" => irrigation_channel(false, true),
+        "garden_irrigation_channel_z_wet" => irrigation_channel(true, true),
+        "garden_irrigation_fall_xp" => irrigation_fall(false, true, false),
+        "garden_irrigation_fall_xn" => irrigation_fall(false, false, false),
+        "garden_irrigation_fall_zp" => irrigation_fall(true, true, false),
+        "garden_irrigation_fall_zn" => irrigation_fall(true, false, false),
+        "garden_irrigation_fall_xp_top" => irrigation_fall(false, true, true),
+        "garden_irrigation_fall_xn_top" => irrigation_fall(false, false, true),
+        "garden_irrigation_fall_zp_top" => irrigation_fall(true, true, true),
+        "garden_irrigation_fall_zn_top" => irrigation_fall(true, false, true),
+        "garden_irrigation_channel_fed_xp" => irrigation_channel_fed(false, true),
+        "garden_irrigation_channel_fed_xn" => irrigation_channel_fed(false, false),
+        "garden_irrigation_channel_fed_zp" => irrigation_channel_fed(true, true),
+        "garden_irrigation_channel_fed_zn" => irrigation_channel_fed(true, false),
         "garden_shipping_crate" => shipping_crate(),
         "garden_sundial" => sundial(),
         "garden_bloom_lamp" => bloom_lamp(),
@@ -831,7 +946,7 @@ pub fn sprite(block_name: &str) -> Option<&'static str> {
 
 /// Whether a model walks through (trellis, weeds, thornbush, bramble patch, old trellis, sunflower stalk); the stump, boulder and the rest collide.
 const fn walk_through(i: usize) -> bool {
-    matches!(i, 2 | 7 | 8 | 16 | 17 | 18)
+    matches!(i, 2 | 7 | 8 | 16 | 17 | 18 | 22..=29)
 }
 
 /// Tells the engine about the models. Called from `models::register`.
@@ -896,6 +1011,35 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         }
     }
     out.push((at(10, 2, 3), plank));
+    // The irrigation channel (rebuilt 18 Dec): a dry run, a wet run fed by water at its end, and a run along z.
+    let ch = |n: &str| id(n);
+    for x in 0..4 {
+        out.push((at(x, 1, -5), ch("irrigation_channel")));
+        out.push((at(x + 6, 1, -5), ch("irrigation_channel_wet")));
+    }
+    out.push((at(5, 1, -5), id("water")));
+    // A staircase of runs: a wet high run feeds a lower one through a little waterfall (`irrigation`).
+    let stone = id("stone");
+    for x in 0..4 {
+        out.push((at(x, 3, -9), ch("irrigation_channel_wet")));
+        out.push((at(x, 2, -9), stone));
+        out.push((at(x, 1, -9), stone));
+        out.push((
+            at(x + 4, 1, -9),
+            ch(if x == 0 {
+                "irrigation_channel_fed_xp"
+            } else {
+                "irrigation_channel_wet"
+            }),
+        ));
+        out.push((at(x + 4, 0, -9), stone));
+    }
+    out.push((at(-1, 3, -9), id("water")));
+    out.push((at(4, 2, -9), ch("irrigation_fall_xp")));
+    out.push((at(4, 3, -9), ch("irrigation_fall_xp_top")));
+    for z in -5..-2 {
+        out.push((at(14, 1, z), ch("irrigation_channel_z")));
+    }
     out
 }
 
@@ -906,6 +1050,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     let north = -std::f32::consts::FRAC_PI_2;
     vec![
         ("garden_lab_row", p(4.5, 2.8, 4.0), north, -0.45),
+        ("garden_lab_channels", p(7.0, 5.5, 2.5), north, -0.75),
+        ("garden_lab_falls", p(5.0, 4.5, -4.5), north, -0.35),
         ("garden_lab_scarecrow", p(1.5, 2.4, 2.0), north, -0.25),
         ("garden_lab_wild", p(5.0, 2.8, 1.5), north, -0.5),
         ("garden_lab_hedges", p(2.5, 3.2, 6.5), north, -0.5),

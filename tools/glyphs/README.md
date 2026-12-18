@@ -8,4 +8,4 @@
    `tools/codex/build.py` already turns into SVG paths and the OrvaleIcons font.
 `new_glyphs.g7` is the source of truth for the glyphs added on 11 Dec (E02F to E046). They are already pasted into
 `crates/orvale_core/src/glyphs.rs`; after an edit, regenerate with `rust` and replace those entries. Style rules:
-`docs/game/GLYPH_STYLE.md`. Codes still free: E04B-E04F, E05C-E05F, E064-E065, E069, E0A0+.
+`docs/game/GLYPH_STYLE.md`. Codes still free: E04B-E04F, E05C-E05F, E064-E065, E0A0+.

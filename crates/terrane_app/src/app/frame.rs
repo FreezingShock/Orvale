@@ -17,6 +17,20 @@ use terrane_core::block::BlockId;
 /// more than the first 48. See the receive loop in `App::frame`.
 const UPLOAD_MAX_MSGS: u32 = 1024;
 const UPLOAD_BUDGET_SECS: f32 = 0.004;
+
+/// Seconds a frame may spend taking chunks. A direct capture (TERRANE_CAPTURE_DIRECT, tools/snap.sh) takes a generous
+/// second: nobody watches its frames, and on the software GPU a frame is slow, so the small budget made a view wait
+/// for many frames to take its chunks in.
+fn upload_budget() -> f32 {
+    static B: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *B.get_or_init(|| {
+        if std::env::var_os("TERRANE_CAPTURE_DIRECT").is_some() {
+            1.0
+        } else {
+            UPLOAD_BUDGET_SECS
+        }
+    })
+}
 /// Upload time a frame may spend replaying a dimension's held chunks after the walk-in.
 const DIM_REPLAY_SECS: f32 = 0.012;
 
@@ -186,6 +200,7 @@ impl App {
             self.hud.pickup_extra = orvale_core::stats::totals(&self.profile)
                 .get(orvale_core::stats::Stat::PickupRange)
                 - orvale_core::stats::Stat::PickupRange.base();
+            self.throw_released();
             // Thrown items fly and slide on the blocks before anything else looks at them.
             let collision = &self.collision;
             self.hud
@@ -267,7 +282,10 @@ impl App {
             }
         }
         // Farming XP from crop breaks last frame (queued by the break handler, which holds the GPU borrow).
+        self.hud.no_seed_drops = !orvale_core::garden_rules::drops_seeds(self.travel_dimension());
+        self.hud.auto_replant = self.hud.no_seed_drops;
         let farming = std::mem::take(&mut self.hud.pending_farming_xp);
+        let farming = farming + self.profile.collections.take_pending_xp();
         self.farming_xp(farming);
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
@@ -315,7 +333,11 @@ impl App {
         // A slow machine stops at 48 or the first message past the budget, so frames stay even.
         for n in 0..UPLOAD_MAX_MSGS {
             // Right after a walk-in the gateway wash covers the frame: spend more on held chunks (DIM_REPLAY_SECS).
-            let budget = if replaying { DIM_REPLAY_SECS } else { UPLOAD_BUDGET_SECS };
+            let budget = if replaying {
+                DIM_REPLAY_SECS
+            } else {
+                upload_budget()
+            };
             if n >= 48 && t_recv.elapsed().as_secs_f32() > budget {
                 break;
             }
@@ -650,24 +672,30 @@ impl App {
                                 t.get(Stat::MiningFortune) + mods.fortune * 100.0
                             }
                             orvale_core::buttons::Skill::Foraging => t.get(Stat::ForagingFortune),
-                            _ => t.get(Stat::FarmingFortune),
+                            _ => {
+                                t.get(Stat::FarmingFortune)
+                                    + orvale_core::gameplay::pipeline::farming_fortune(
+                                        &self.profile,
+                                    )
+                            }
                         }
                     });
                     let count = count
                         + fortune.map_or(0, |f| {
                             orvale_core::gameplay::loot::fortune_extra(block, rolled, f)
                         });
-                    // A ripe crop pays Farming XP, and a hoe adds one more set of drops (`garden_rules`).
+                    // A ripe crop pays Farming XP. Only a ripe crop gets the skill's extra-drop chance and Farming Fortune
+                    // (the hoe's own stat is part of Fortune): a young one, pulled early or replanted at once in the
+                    // Garden, gives back just what it is worth, so replanting is never a way to multiply drops.
                     let count = match orvale_core::farming::crop_of(block) {
                         Some((crop, stage)) => {
                             self.hud.pending_farming_xp +=
                                 u64::from(orvale_core::garden_rules::xp_for(crop, stage));
-                            count
-                                + u32::from(orvale_core::garden_rules::tool_bonus(
-                                    crop,
-                                    stage,
-                                    super::character::hoe_in_hand(&self.profile),
-                                ))
+                            if stage < orvale_core::crops::RIPE {
+                                1
+                            } else {
+                                count
+                            }
                         }
                         None => count,
                     };
@@ -676,6 +704,7 @@ impl App {
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
                     {
                         let n = orvale_core::gameplay::loot::main_drop_count(block, rolled, count);
+                        let n = orvale_core::garden_rules::after_replant(n, self.hud.auto_replant);
                         if n > 0 {
                             tiers.push((key, self.profile.collections.record(key, n)));
                         }
@@ -688,6 +717,7 @@ impl App {
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
                     if let Some((key, n)) =
                         orvale_core::gameplay::loot::seeds_for_block(block, rolled, count)
+                            .filter(|_| !self.hud.no_seed_drops)
                     {
                         tiers.push((key, self.profile.collections.record(key, u32::from(n))));
                     }
@@ -1036,7 +1066,12 @@ impl App {
             wx2: wx[2],
             rain_grid: self.rain.origin(),
             rain_top: self.rain.packed(),
-            look: [crate::look::flags() as f32, sky.moon_light, 0.0, 0.0],
+            look: [
+                crate::look::flags() as f32,
+                sky.moon_light,
+                sky.realm,
+                sky.cloud_top,
+            ],
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
@@ -1100,9 +1135,8 @@ impl App {
             // Diagnostic only (`TERRANE_CPU_AFTER_SELECT=1`): draw on the CPU path once a scene has ended. It was the
             // stopgap for the 18 Dec wedges, which were a ring-centre fault (`lod::Hold`), not the draw path.
             static CPU: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            gpu.cpu_draw = *CPU.get_or_init(|| {
-                std::env::var("TERRANE_CPU_AFTER_SELECT").as_deref() == Ok("1")
-            });
+            gpu.cpu_draw = *CPU
+                .get_or_init(|| std::env::var("TERRANE_CPU_AFTER_SELECT").as_deref() == Ok("1"));
         }
         // `TERRANE_POOL_DUMP=1`: every 5 s, the coarse chunks near the eye that still draw ground a finer level should
         // (to the chunk log), for tracing coarse slabs that stay after a world is opened.
@@ -1142,7 +1176,18 @@ impl App {
         if let (Some(shot), Some(c)) = (shot.as_ref(), self.capture.as_mut()) {
             let rgba = shot.read(&gpu.device);
             match c.save(&rgba, shot.width, shot.height) {
-                Ok(path) => eprintln!("saved {}", path.display()),
+                Ok(path) => {
+                    // Time since launch, and since the previous picture: what a view costs (see tools/snap.sh).
+                    static LAST_MS: std::sync::Mutex<f32> = std::sync::Mutex::new(0.0);
+                    let now = crate::startup::elapsed_ms();
+                    let prev = std::mem::replace(&mut *LAST_MS.lock().unwrap(), now);
+                    eprintln!(
+                        "saved {} (at {:.1} s, +{:.1} s)",
+                        path.display(),
+                        now / 1e3,
+                        (now - prev) / 1e3
+                    );
+                }
                 Err(e) => {
                     eprintln!("capture failed: {e}");
                     c.done = true;
@@ -1318,6 +1363,8 @@ impl App {
     pub(super) fn camera_eye(&self) -> Vec3 {
         if let Some(scene) = self.game.scene() {
             Vec3::from_array(scene.eye)
+        } else if let Some((eye, _)) = self.title_stage_pose() {
+            eye
         } else if self.title_showing() {
             let plaza = &self.terrain.plan.landmarks[0];
             let ground = plaza.ground;
@@ -1333,12 +1380,35 @@ impl App {
     /// The title's view direction and its right and up vectors. The yaw turns with the wave clock, so a full turn
     /// takes about a minute in the game. A capture can pin the yaw in degrees with TERRANE_TITLE_YAW.
     fn title_view(&self) -> (Vec3, Vec3, Vec3) {
+        // A dimension's own cinematic path (`orvale_core::title_stage`) aims at its look point.
+        if let Some((eye, look)) = self.title_stage_pose() {
+            let fwd = (look - eye).try_normalize().unwrap_or(Vec3::X);
+            let right = fwd.cross(Vec3::Y).normalize_or_zero();
+            return (fwd, right, right.cross(fwd));
+        }
         let (sy, cy) = self.title_yaw().sin_cos();
         let (sp, cp) = TITLE_PITCH.sin_cos();
         let fwd = Vec3::new(cy * cp, sp, sy * cp);
         let right = fwd.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(fwd);
         (fwd, right, up)
+    }
+
+    /// The title's camera on a dimension's stage: the eye and the point it looks at. `None` in the main world
+    /// (the plaza orbit) or when no stage exists. `TERRANE_TITLE_T` pins the time in seconds for a capture.
+    fn title_stage_pose(&self) -> Option<(Vec3, Vec3)> {
+        if !self.title_showing() {
+            return None;
+        }
+        let stage = orvale_core::title_stage::stage_for(self.travel_dimension())?;
+        let pinned = self
+            .capture
+            .as_ref()
+            .and(std::env::var("TERRANE_TITLE_T").ok())
+            .and_then(|v| v.trim().parse::<f32>().ok());
+        let (eye, look) =
+            orvale_core::title_stage::sample(stage, pinned.unwrap_or(self.wave_clock()));
+        Some((Vec3::from_array(eye), Vec3::from_array(look)))
     }
 
     fn title_yaw(&self) -> f32 {
@@ -1562,6 +1632,10 @@ impl App {
                         .find_map(|s| s.strip_prefix("lv=")?.parse::<u32>().ok())
                     {
                         orvale_core::hub::hearth::demo_fill(&mut self.profile, n);
+                    }
+                    // `+sacks` fills the sacks for the Your Bags pages.
+                    if p.name.split('+').any(|s| s == "sacks") {
+                        orvale_core::gameplay::sack::demo_fill(&mut self.profile);
                     }
                     crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
                     crate::hud::hotbar_capture_pose(

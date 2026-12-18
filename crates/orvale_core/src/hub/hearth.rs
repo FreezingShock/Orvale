@@ -7,7 +7,7 @@
 
 use super::{quests, skills::HubSkill};
 use crate::gameplay::bestiary;
-use crate::gameplay::collection::{collection_tier, HEARTH_XP_PER_MILESTONE};
+use crate::gameplay::collection::{tier_of, HEARTH_XP_PER_MILESTONE};
 use crate::gameplay::hearth::{self, Find};
 use crate::gameplay::profile::Profile;
 use crate::gameplay::{data, recipe, stat};
@@ -156,12 +156,21 @@ pub fn groups(p: &Profile) -> Vec<Group> {
         .iter()
         .filter(|m| p.collections.count(m.key) > 0)
         .count() as u32;
-    let tiers: u32 = data::MATERIALS
+    let tier_xp: u32 = data::MATERIALS
         .iter()
-        .map(|m| collection_tier(p.collections.count(m.key)).0)
+        .map(|m| {
+            tier_of(m.key, p.collections.count(m.key)).0
+                * crate::gameplay::collection::hearth_xp_for(m.key)
+        })
+        .sum();
+    let tier_xp_max: u32 = data::MATERIALS
+        .iter()
+        .map(|m| {
+            crate::gameplay::collection::tiers_for(m.key).len() as u32
+                * crate::gameplay::collection::hearth_xp_for(m.key)
+        })
         .sum();
     let n_mats = data::MATERIALS.len() as u32;
-    let n_tiers = crate::gameplay::collection::COLLECTION_TIERS.len() as u32;
     let known = recipe::list()
         .iter()
         .filter(|r| p.collections.recipe_unlocked(r.key))
@@ -215,8 +224,8 @@ pub fn groups(p: &Profile) -> Vec<Group> {
                 task(
                     "Milestones",
                     format!("+{HEARTH_XP_PER_MILESTONE} per milestone"),
-                    tiers * HEARTH_XP_PER_MILESTONE,
-                    n_mats * n_tiers * HEARTH_XP_PER_MILESTONE,
+                    tier_xp,
+                    tier_xp_max,
                 ),
                 task(
                     "Recipes learned",

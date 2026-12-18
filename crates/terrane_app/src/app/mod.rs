@@ -389,7 +389,15 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     // One plan for the whole launch: the world thread and the app share it. It used to be built three times here
     // (about 110 ms each on a 4-core box, two of them on the main thread before the window opened).
-    let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN));
+    // TERRANE_CAPTURE_DIRECT=1 (set by tools/snap.sh): a capture starts its world at its first pose, not at the spawn, and
+    // TERRANE_CAPTURE_DIM picks a dimension to shoot in (see `capture_dimension`).
+    let direct = std::env::var_os("TERRANE_CAPTURE").is_some()
+        && std::env::var_os("TERRANE_CAPTURE_DIRECT").is_some();
+    let cap_dim = direct.then(capture_dimension).flatten();
+    let plan = match &cap_dim {
+        Some(d) => worker::plan_for(d.seed),
+        None => Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
+    };
     let ground = plan.landmarks[0].ground;
     let settings = Settings::load();
     // The Performance options stand for environment variables the game reads once at start. A variable that is
@@ -404,18 +412,20 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     let view = crate::capture::view_for((settings.view_distance, settings.detail_levels));
     let on_battery = crate::power::on_battery();
     crate::thread_priority::install();
-    let (to_world, from_world, world_thread, map_link, backlog) = worker::start_world(
+    let (to_world, from_world, world_thread, map_link, backlog) = worker::start_world_in(
         seed,
         view,
         settings.effective_leaf_quality(settings.saver_on(on_battery)),
         Some(plan.clone()),
+        cap_dim.clone(),
     );
     crate::startup::mark("world_thread");
-    // Start on the plaza, looking at the cairn (see `village::spawn_view`).
+    // Start on the plaza, looking at the cairn (see `village::spawn_view`). A dimension starts at its arrival spot.
     let at = orvale_core::village::plaza_centre(&plan);
-    let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(at, ground);
-    let pos = Vec3::new(eye[0], eye[1], eye[2]);
-    let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
+    let (eye, start_yaw, start_pitch) = cap_dim
+        .as_ref()
+        .and_then(|d| orvale_core::thinway::dimension_spawn(d.id))
+        .unwrap_or_else(|| orvale_core::village::spawn_view(at, ground));
     let capture = match Capture::from_env(ground) {
         Some(Ok(c)) => Some(c),
         Some(Err(e)) => {
@@ -424,6 +434,13 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         }
         None => None,
     };
+    // A direct capture loads around its first pose: the spawn plaza would be built, meshed and thrown away.
+    let first = capture
+        .as_ref()
+        .filter(|_| direct)
+        .and_then(|c| c.first_pos());
+    let pos = first.unwrap_or(Vec3::new(eye[0], eye[1], eye[2]));
+    let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
     let script = script_from_env();
     if capture.is_some() && script.is_some() {
         eprintln!("TERRANE_CAPTURE and TERRANE_INPUT cannot run together: use one");
@@ -627,6 +644,17 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     };
     // The player saved for this world (a capture run keeps its sample player and writes nothing).
     app.load_player(seed);
+    if let Some(spec) = cap_dim {
+        // Inside a dimension: its sky (clear weather) and its own way home, as after a walk through a Thinway.
+        app.travel.inside = Some((spec, [pos.x, pos.y, pos.z], start_yaw));
+        app.weather.forced = Some((
+            crate::app::weather::Forced::Kind(terrane_core::weather::Kind::Clear),
+            None,
+        ));
+    }
+    if let Some(p) = first {
+        app.player.set_eye(p);
+    }
     let _ = app
         .to_world
         .send(Cmd::Camera(app.player.pos.to_array().map(|v| v as i32)));
@@ -656,6 +684,26 @@ static SCRIPT_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// Exit code for the binary once the window has closed: 1 when a scripted run had a failed check, else 0.
 pub fn exit_code() -> i32 {
     SCRIPT_FAILED.load(std::sync::atomic::Ordering::Relaxed) as i32
+}
+
+/// The dimension TERRANE_CAPTURE_DIM names, as a number (`1`) or part of a Hold's key (`garden`); `None` when it is
+/// unset, `0` or `home`, or names nothing built. The capture then runs inside that dimension's world.
+fn capture_dimension() -> Option<terrane_core::dimension::DimensionSpec> {
+    let want = std::env::var("TERRANE_CAPTURE_DIM").ok()?;
+    let want = want.trim().to_lowercase();
+    if want.is_empty() || want == "0" || want == "home" {
+        return None;
+    }
+    let found = orvale_core::thinway::HOLDS.iter().find_map(|h| {
+        let spec = orvale_core::thinway::dimension(h)?;
+        (want == spec.id.to_string() || h.key.contains(&want)).then_some(spec)
+    });
+    if found.is_none() {
+        eprintln!(
+            "TERRANE_CAPTURE_DIM: '{want}' is not a built dimension; shooting in the home world"
+        );
+    }
+    found
 }
 
 /// The scripted-input run from TERRANE_INPUT (a script file). Shots go to TERRANE_INPUT_OUT, else captures/input.

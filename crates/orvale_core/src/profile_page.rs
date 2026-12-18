@@ -24,31 +24,27 @@ const fn line(name: &'static str, per_level: f32, percent: bool) -> Attribute {
 }
 
 const COMBAT: &[Attribute] = &[
-    line("Damage", 0.6, true),
+    line("Strength", 0.6, true),
     line("Attack Speed", 0.15, true),
-    line("Knockback", 0.05, false),
+    line("Crit Damage", 0.05, false),
 ];
 /// Mining's four attributes. `pipeline::mining_mods` reads these by name, so keep the names in step with it.
 const MINING: &[Attribute] = &[
     line("Mining Speed", 0.45, true),
     line("Breaking Power", 0.45, true),
     line("Mining Fortune", 4.0, true),
-    line("Ore Luck", 0.2, true),
 ];
 const FORAGING: &[Attribute] = &[
     line("Sweep", 0.05, false),
-    line("Wood Yield", 0.05, false),
-    line("Sapling Luck", 0.05, true),
+    line("Foraging Fortune", 4.0, true),
 ];
 const FARMING: &[Attribute] = &[
-    line("Crop Yield", 0.25, true),
-    line("Harvest Speed", 0.1, true),
-    line("Seed Luck", 0.05, true),
+    line("Farming Fortune", 4.0, true),
 ];
 const FISHING: &[Attribute] = &[
-    line("Bite Speed", 0.1, true),
-    line("Catch Luck", 0.05, true),
-    line("Line Strength", 0.05, false),
+    line("Fishing Speed", 0.1, true),
+    line("Treasure Chance", 0.05, true),
+    line("Perfect Chance", 0.05, false),
 ];
 
 /// The colour an attribute's name shows in the hover list. Each name has its own hue, from the Orvale palette.

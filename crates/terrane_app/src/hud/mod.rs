@@ -318,6 +318,11 @@ pub struct Hud {
     pub break_nonce: u32,
     /// Farming XP earned by crop breaks this frame; the app pays it out before it borrows the GPU (`farming_xp`).
     pub pending_farming_xp: u64,
+    /// Whether broken crops give seeds where the player is (false in the Garden, `garden_rules::drops_seeds`). Set by
+    /// the app each frame.
+    pub no_seed_drops: bool,
+    /// The Garden replants a broken crop at once, so the replant takes one of the dropped crop (`garden_rules::after_replant`).
+    pub auto_replant: bool,
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
     /// Where the Pack's head-look points, from -1 to 1 on each axis, or `None` when the pointer is off the window.
@@ -430,6 +435,9 @@ pub struct Hud {
     /// A stack taken from the creative grid by a click, held on the pointer until a slot takes it. It is not in any
     /// slot, so closing the creative window gives it back to the bag.
     pub creative_hand: Option<orvale_core::gameplay::inventory::Stack>,
+    /// Whole stacks the Pack let go of this frame (a carried stack clicked or released on blank space). The app
+    /// throws each out of the player's hand like Ctrl+Q, since it knows the eye, look and collision.
+    pub throw_out: Vec<orvale_core::gameplay::inventory::Stack>,
     /// The creative grid's rectangle while the window is open (set by the game each frame). A bag or hotbar stack
     /// released over it is thrown away.
     pub creative_trash: Option<Rect>,
@@ -1022,7 +1030,9 @@ impl Hud {
         };
         let rolled = loot::salted(cell, self.break_nonce);
         let n = if loot::crop_drops(block, cell).is_some() {
-            loot::main_drop_count(block, rolled, count)
+            let dropped = loot::main_drop_count(block, rolled, count);
+            // The crop's own item only; seeds and bonus drops are separate.
+            orvale_core::garden_rules::after_replant(dropped, self.auto_replant)
         } else {
             count.max(1)
         };
@@ -1043,7 +1053,9 @@ impl Hud {
             );
         }
         // Ripe wheat's seeds scatter the other way from its wheat.
-        if let Some((key, n)) = loot::seeds_for_block(block, rolled, count) {
+        if let Some((key, n)) =
+            loot::seeds_for_block(block, rolled, count).filter(|_| !self.no_seed_drops)
+        {
             self.spawn_from(
                 Stack::Material {
                     key,
@@ -1176,6 +1188,38 @@ impl Hud {
         let Some(stack) = profile.inventory.take_one(slot) else {
             return;
         };
+        self.throw_stack(stack, slot, eye, look, now, solid, floor);
+    }
+
+    /// Throws the whole stack in bag slot `slot` (Ctrl+Q), as `throw_slot` throws one unit.
+    pub fn throw_slot_all(
+        &mut self,
+        profile: &mut Profile,
+        slot: usize,
+        eye: Vec3,
+        look: Vec3,
+        now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
+        floor: impl Fn(Vec3) -> Vec3,
+    ) {
+        let Some(stack) = profile.inventory.get(slot).cloned() else {
+            return;
+        };
+        profile.inventory.set_slot(slot, None);
+        self.throw_stack(stack, slot, eye, look, now, solid, floor);
+    }
+
+    /// Launches `stack` (already out of the bag) from the hand along `look`. `slot` only seeds the spread.
+    pub fn throw_stack(
+        &mut self,
+        stack: Stack,
+        slot: usize,
+        eye: Vec3,
+        look: Vec3,
+        now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
+        floor: impl Fn(Vec3) -> Vec3,
+    ) {
         self.cues.push(orvale_core::sound::Event::ItemDrop);
         let hand = eye - Vec3::Y * TOSS_HAND + look * 0.3;
         let seed = (slot as u32)
@@ -2988,6 +3032,8 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             "orvale:wheat_seeds",
             "orvale:barley",
             "orvale:barley_seeds",
+            "orvale:rice",
+            "orvale:rice_seeds",
             "orvale:carrot",
             "orvale:potato",
             "orvale:golden_carrot",
@@ -3229,6 +3275,25 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         return;
     }
     let p = pointer.map_or(d.goal, |q| q.to_vec2());
+    // A carried stack clicked (or a dragged one released) on blank space outside the Pack is thrown whole.
+    let blank = pointer.is_some_and(|q| {
+        !ctx.is_pointer_over_egui()
+            && !pack::panel_rect(ctx.content_rect()).contains(q)
+            && !hud.slots.iter().any(|(_, r)| r.contains(q))
+            && !hud.creative_trash.is_some_and(|r| r.contains(q))
+    });
+    let clicked = ctx.input(|i| i.pointer.primary_pressed());
+    if matches!(d.phase, Phase::Lift | Phase::Carry)
+        && blank
+        && ((d.held && clicked) || (!d.held && released))
+    {
+        // A dragged stack still sits in its slot; a click-held one already left it.
+        if !d.held {
+            slots::discard(profile, d.from);
+        }
+        hud.throw_out.push(d.stack);
+        return;
+    }
 
     match d.phase {
         Phase::Lift | Phase::Carry => {

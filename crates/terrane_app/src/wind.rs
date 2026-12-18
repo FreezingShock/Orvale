@@ -121,8 +121,8 @@ impl Wind {
         if !self.touch {
             return;
         }
-        self.shake_at = at;
-        self.shake = self.shake.max(power.clamp(0.1, 1.0));
+        // No canopy shake (Nate, 18 Dec): breaking a leaf used to rattle every card within 7 blocks, which read as the
+        // whole tree shaking and cost a burst of work on a block break. Only a few shed leaves fall now.
         let n = (SHED.count as f32 * (0.4 + 0.6 * power)).round() as u16;
         let place = Place::yaw(
             [at[0], at[1] - 0.3, at[2]],
@@ -195,7 +195,7 @@ mod tests {
         w.touch = true;
         w.rattle([0.0, 60.0, 0.0], [60, 120, 40], 1.0);
         assert!(!w.leaves.is_empty());
-        assert!(w.pack(&[]).touch[PUSHERS][3] > 0.0);
+        assert_eq!(w.pack(&[]).touch[PUSHERS][3], 0.0);
         for _ in 0..120 {
             w.step(1.0 / 60.0, true);
         }

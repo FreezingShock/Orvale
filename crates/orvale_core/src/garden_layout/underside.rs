@@ -147,7 +147,11 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
     let h = hash(x, z, 28 + y as u64 * 7) % 100;
     let deep = y < GROUND_Y - 40;
     let face = inside < 8.0 || y - bottom <= 1;
-    let vein = vnoise(x as f64 / 7.0 + y as f64 / 5.0, z as f64 / 7.0 - y as f64 / 6.0, 29);
+    let vein = vnoise(
+        x as f64 / 7.0 + y as f64 / 5.0,
+        z as f64 / 7.0 - y as f64 / 6.0,
+        29,
+    );
     if vein > 0.86 && h < 60 {
         return Some(Cell::Block("coal_ore"));
     }

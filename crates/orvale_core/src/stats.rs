@@ -226,14 +226,14 @@ pub const REGISTRY: &[Info] = &[
         name: "Foraging Fortune",
         group: Group::Foraging,
         text: "Chance of extra wood drops.",
-        keep: "Wiki Foraging Fortune. Already on the Foraging page as Wood Yield.",
+        keep: "Wiki Foraging Fortune. Already on the Foraging page.",
     },
     Info {
         stat: Stat::FarmingFortune,
         name: "Farming Fortune",
         group: Group::Farming,
         text: "Chance of extra crop drops.",
-        keep: "Wiki Farming Fortune. Already on the Farming page as Crop Yield.",
+        keep: "Wiki Farming Fortune. Already on the Farming page, where Farming levels add to it.",
     },
     Info {
         stat: Stat::FishingSpeed,
@@ -388,6 +388,8 @@ impl Stat {
             Stat::AttackSpeed => 10.0,
             Stat::ManaRegen | Stat::PickupRange => 2.0,
             Stat::MiningFortune | Stat::ForagingFortune | Stat::FarmingFortune => 100.0,
+            Stat::CritChance => 30.0,
+            Stat::CritDamage => 50.0,
             _ => self.body().map_or(0.0, Attribute::base),
         }
     }
@@ -418,6 +420,7 @@ pub fn is_percent(stat: Stat) -> bool {
     matches!(
         stat,
         Stat::CritChance
+            | Stat::CritDamage
             | Stat::PerfectChance
             | Stat::XpGain
             | Stat::PerfectYield
@@ -840,9 +843,9 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::AttackSpeed, "E001"),
     (Stat::MiningSpeed, "E015"),
     (Stat::BreakingPower, "E005"),
-    (Stat::MiningFortune, "E016"),
+    (Stat::MiningFortune, "E053"),
     (Stat::ChopPower, "E02E"),
-    (Stat::FarmingFortune, "E02B"),
+    (Stat::FarmingFortune, "E051"),
     (Stat::ForagingFortune, "E054"),
     (Stat::FishingSpeed, "E00C"),
     (Stat::TreasureChance, "E025"),
@@ -890,7 +893,7 @@ pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
         Stat::FishingSpeed => Aqua,
         Stat::TreasureChance => Gold,
         Stat::PerfectChance | Stat::PerfectYield => LightPurple,
-        Stat::MagicFind => LightPurple,
+        Stat::MagicFind => Aqua,
         Stat::Respiration => Blue,
         Stat::JumpHeight => Green,
         Stat::ManaRegen => Blue,
@@ -1357,9 +1360,9 @@ fn collection_stat(key: &str) -> Option<Stat> {
         "health" => Stat::Health,
         "intelligence" => Stat::Intelligence,
         "chop_power" => Stat::ChopPower,
-        "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
-        "crop_yield" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
-        "catch_luck" => Stat::FishingSpeed,
+        "foraging_fortune" => Stat::ForagingFortune,
+        "farming_fortune" => Stat::FarmingFortune,
+        "fishing_speed" => Stat::FishingSpeed,
         _ => return None,
     })
 }

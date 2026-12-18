@@ -40,6 +40,8 @@ pub(crate) struct Sky {
     /// The seed whose saved time `time` belongs to, and real seconds since the time was last written.
     saved_for: Option<u64>,
     since_save: f32,
+    /// A place with a sky of its own (a dimension's cloud sea), or `None` for the world's day and night.
+    pub(crate) realm: Option<orvale_core::sky_look::RealmSky>,
 }
 
 /// How often the world time is written to its save, in real seconds.
@@ -111,6 +113,7 @@ impl Default for Sky {
             frozen: false,
             saved_for: None,
             since_save: 0.0,
+            realm: None,
         }
     }
 }
@@ -127,6 +130,9 @@ pub(crate) struct SkyUniforms {
     pub(crate) season: [f32; 4],
     pub(crate) moon: [f32; 4],
     pub(crate) tint: [f32; 4],
+    /// 1 inside a realm with its own sky (cloud sea), else 0; and the height of its cloud tops.
+    pub(crate) realm: f32,
+    pub(crate) cloud_top: f32,
     /// True when the light turned enough that the shadow map must be redrawn.
     pub(crate) light_moved: bool,
 }
@@ -149,6 +155,12 @@ impl Sky {
         }
     }
 
+    /// Puts the sky tint at `to` at once (a realm's sky is there on arrival, not eased in).
+    pub(crate) fn snap_tint(&mut self, to: [f32; 4]) {
+        self.tint = to;
+        self.tint_target = to;
+    }
+
     /// Looks at the biome under the camera now and then, and eases the sky tint toward it.
     /// Returns the biome it looked at, when it looked (every `BIOME_EVERY` seconds, or every frame when frozen).
     pub(crate) fn watch_biome(
@@ -160,7 +172,9 @@ impl Sky {
         if self.biome_in <= 0.0 || self.frozen {
             self.biome_in = BIOME_EVERY;
             let biome = at();
-            self.tint_target = orvale_core::sky_look::tint(biome);
+            self.tint_target = self
+                .realm
+                .map_or_else(|| orvale_core::sky_look::tint(biome), |r| r.tint);
             return Some(biome);
         }
         None
@@ -169,8 +183,21 @@ impl Sky {
     /// This frame's sky values. `quality` is the cloud quality, `seed` the world seed (the stars and the
     /// weather are placed from it).
     pub(crate) fn uniforms(&mut self, quality: u8, seed: u64) -> SkyUniforms {
-        let sun = Vec3::from_array(self.time.sun_dir(&self.cal));
+        // A realm holds a golden-hour sun by day: fixed in the sky while the world's sun is up, then sinking through
+        // the realm's own sunset as the world's sun sets, so night, the moon and the stars come as everywhere.
+        let real_sun = Vec3::from_array(self.time.sun_dir(&self.cal));
+        let real_hour = self.time.hour() as f32;
         let moon = Vec3::from_array(self.time.moon_dir(&self.cal));
+        let (sun, hour) = match self.realm {
+            Some(r) => {
+                let k = smooth(-0.15, 0.25, real_sun.y);
+                let e = -0.40 + (r.sun[1] + 0.40) * k;
+                let flat = Vec3::new(r.sun[0], 0.0, r.sun[2]).normalize_or(Vec3::X);
+                let sun = (flat * (1.0 - e * e).sqrt() + Vec3::Y * e).normalize();
+                (sun, if real_sun.y > 0.25 { r.hour } else { real_hour })
+            }
+            None => (real_sun, real_hour),
+        };
         let phase = self.time.moon_phase(&self.cal) as f32;
         let sun_light = smooth(-0.02, 0.10, sun.y);
         let moon_bright = 0.3 + 0.7 * (1.0 - (phase - 0.5).abs() * 2.0);
@@ -210,10 +237,12 @@ impl Sky {
             light_strength: strength,
             moon_light: smooth(0.0, 0.25, moon.y) * moon_bright,
             sky_sun: [sun.x, sun.y, sun.z, quality.min(2) as f32],
-            sky_time: [self.time.hour() as f32, days, self.clock, seed_off],
+            sky_time: [hour, days, self.clock, seed_off],
             season: self.time.season_weights(&self.cal),
             moon: [moon.x, moon.y, moon.z, phase],
             tint: self.tint,
+            realm: if self.realm.is_some() { 1.0 } else { 0.0 },
+            cloud_top: self.realm.map_or(0.0, |r| r.cloud_top),
             light_moved,
         }
     }
@@ -265,6 +294,16 @@ impl App {
     /// The world clock's frame step: the game time stands still while the menus are open.
     pub(super) fn sky_step(&mut self, dt: f32) {
         let running = !self.game.menu_open();
+        // A dimension may have a sky of its own. It snaps on arrival and on the way home (the swap hides it).
+        let want = self
+            .travel_dimension()
+            .and_then(orvale_core::sky_look::realm);
+        if want != self.sky.realm {
+            self.sky.realm = want;
+            if let Some(r) = want {
+                self.sky.snap_tint(r.tint);
+            }
+        }
         // Capture runs set `frozen` before the first frame, so they never read or write the save.
         if self.capture.is_none() {
             self.sky.keep_saved(self.seed, dt);

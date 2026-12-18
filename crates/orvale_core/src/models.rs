@@ -554,6 +554,7 @@ pub fn register() {
     let garden = crate::garden_blocks::groups();
     groups.extend(garden.iter().map(|g| g.as_slice()));
     model::register(&groups);
+    crate::crop_models::register_aim_boxes();
     terrane_core::flames::register(crate::candles::flames());
     // Every block table entry with a `light` level is a light source at that level (lanterns, the burning furnace in
     // every facing, glow stone, and any later source such as candles): one place, so a new source needs only its
@@ -777,6 +778,8 @@ pub fn is_variant(id: BlockId) -> bool {
             || (crate::ladder::is_ladder(id) && d.name != "ladder")
             || (crate::chains::is_chain(id) && d.name != "chain")
             || crate::cooking::is_variant(id)
+            || crate::irrigation::is_fall(id)
+            || (crate::irrigation::is_channel(id) && d.name != "irrigation_channel")
             || crate::cake::base_name(d.name).is_some_and(|b| b != d.name)
             || crate::plates::base_name(d.name).is_some()
             || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)

@@ -389,6 +389,17 @@ impl App {
                 self.profile.xp.total = orvale_core::gameplay::xp::total_for(level);
                 self.say(now, format!("XP level set to {level}."));
             }
+            Action::SacksLevel(level) => {
+                self.profile.sacks.set_boost(level);
+                self.say(
+                    now,
+                    if level == 0 {
+                        "Sacks back to their earned levels.".to_string()
+                    } else {
+                        format!("Every sack is now at least level {level}.")
+                    },
+                );
+            }
             Action::Summon { kind, count, level } => {
                 match self.summon_creatures(&kind, count, level) {
                     Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
@@ -404,8 +415,8 @@ impl App {
                 self.say(now, format!("Running speed set to {}x.", coord::tidy(m)));
             }
             Action::Clear => {
-                self.chat.log.clear();
-                self.say(now, "Chat cleared.");
+                let n = self.profile.inventory.clear_all();
+                self.say(now, format!("Cleared {n} items from your inventory."));
             }
             Action::ShowSeed => {
                 let seed = self.seed;
@@ -682,7 +693,7 @@ impl App {
         // The gateway wheel, the walk-through wash and the snap's flash share this pass too.
         let gate = &self.gateway;
         let gate_slots = if gate.shown > 0.01 {
-            Self::gateway_slots()
+            Self::gateway_slots(self.travel.inside.is_some())
         } else {
             Vec::new()
         };

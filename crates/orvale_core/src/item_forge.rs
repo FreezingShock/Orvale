@@ -1867,6 +1867,93 @@ pub fn barley_seed_pouch() -> Vec<Piece> {
     )
 }
 
+/// Rice seeds: a pale linen pouch tied with a green cord (the paddy), with short cream grains heaped at the mouth.
+pub fn rice_seed_pouch() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x7C, 0x78, 0x62], [0xA8, 0xA2, 0x84], [0xCC, 0xC6, 0xA6]],
+        [0x4E, 0x8A, 0x4A],
+        [[0xD4, 0xCC, 0xA4], [0xF0, 0xEA, 0xC8], [0xFF, 0xFC, 0xEA]],
+        true,
+    )
+}
+
+/// A sheaf of rice: olive-straw stalks bound at the waist with a green cord, and above the knot the panicles bow over
+/// and down, each a hanging string of golden grains with a pale highlight. Rice's look (slender, bowed, dense) against
+/// barley's bearded heads and wheat's upright crown.
+pub fn rice_sheaf() -> Vec<Piece> {
+    const STALK: [Rgb; 3] = [[0x8E, 0x8A, 0x40], [0xB0, 0xAA, 0x52], [0xCE, 0xC8, 0x78]];
+    const GRAIN: [Rgb; 3] = [[0xC4, 0x92, 0x34], [0xE8, 0xBE, 0x4C], [0xFA, 0xDC, 0x88]];
+    const CORD: [Rgb; 2] = [[0x3A, 0x6E, 0x3A], [0x5C, 0x9A, 0x4E]];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    let stalks: [(i32, i32); 9] = [
+        (0, 0),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, 1),
+        (1, -1),
+        (-1, -1),
+    ];
+    for (i, &(sx, sz)) in stalks.iter().enumerate() {
+        let top = 3 + i32::from(i % 3 == 0);
+        for y in -6..=top {
+            let lean = if y > 0 { (y + 1) / 3 } else { 0 };
+            let (x, z) = (sx + sx.signum() * lean, sz + sz.signum() * lean);
+            let shade = if (sx + sz + y).rem_euclid(3) == 0 {
+                2
+            } else {
+                usize::from(sx + sz > 0)
+            };
+            put(x, y, z, STALK[shade]);
+        }
+        // The panicle: from the tip it arcs out then hangs down, five grains long.
+        let (dx, dz) = if (sx, sz) == (0, 0) { (0, 1) } else { (sx, sz) };
+        let lean = (top + 1) / 3;
+        let (tx, tz) = (sx + sx.signum() * lean, sz + sz.signum() * lean);
+        for k in 0..5i32 {
+            let out = [0, 1, 1, 2, 2][k as usize];
+            let drop = [0, 0, -1, -2, -3][k as usize];
+            let c = if k % 2 == 1 {
+                GRAIN[2]
+            } else if k == 4 {
+                GRAIN[0]
+            } else {
+                GRAIN[1]
+            };
+            put(
+                tx + dx.signum() * out,
+                top + 1 + drop,
+                tz + dz.signum() * out,
+                c,
+            );
+        }
+    }
+    // The cord round the waist, two cells wide.
+    for (a, b) in [
+        (-2, 0),
+        (2, 0),
+        (0, -2),
+        (0, 2),
+        (-2, -1),
+        (2, 1),
+        (-1, -2),
+        (1, 2),
+    ] {
+        put(a, -1, b, CORD[0]);
+        put(a, 0, b, CORD[1]);
+    }
+    finish(v)
+}
+
 /// Wheat flour: the same burlap sack, filled and tied with red twine, with a pale cream heap at the mouth.
 pub fn wheat_flour_sack() -> Vec<Piece> {
     seed_pouch_in(

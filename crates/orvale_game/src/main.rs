@@ -8,7 +8,8 @@
 fn main() {
     // Heap profile for one run (`--features heap-profile`): the report is written when `main` returns.
     #[cfg(feature = "heap-profile")]
-    let _heap_profile = dhat::Profiler::new_heap();
+    // Untrimmed backtraces: dhat's trimming dropped every frame on Windows (18 Dec run: all sites had no frames).
+    let _heap_profile = dhat::Profiler::builder().trim_backtraces(None).build();
     orvale_core::taskbar::set_app_id();
     orvale_core::start_error::install_panic_hook();
     // Hang watchdog: a main thread stuck for 5 s leaves a line in hang_log.txt (Windows kills it silently).
@@ -21,6 +22,6 @@ fn main() {
     let code = terrane_app::app::exit_code();
     #[cfg(feature = "heap-profile")]
     drop(_heap_profile); // writes dhat-heap.json before the exit below skips destructors
-    // Exit now: a scripted run must end even if a stray thread is still alive.
+                         // Exit now: a scripted run must end even if a stray thread is still alive.
     std::process::exit(code);
 }

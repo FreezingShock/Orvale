@@ -189,6 +189,21 @@ impl Inventory {
         }
     }
 
+    /// Empties every slot; returns how many items (summed stack counts) were removed.
+    pub fn clear_all(&mut self) -> u32 {
+        let n = self
+            .slots
+            .iter()
+            .flatten()
+            .map(|s| match s {
+                Stack::Material { count, .. } => *count,
+                Stack::Gear(_) => 1,
+            })
+            .sum();
+        self.slots.iter_mut().for_each(|s| *s = None);
+        n
+    }
+
     pub fn free_slots(&self) -> usize {
         self.slots.iter().filter(|s| s.is_none()).count()
     }
@@ -209,7 +224,7 @@ impl Inventory {
     }
 
     /// Room left for material `key`: the gap in partial stacks plus every empty slot.
-    fn room_for(&self, key: &str) -> u64 {
+    pub fn room_for(&self, key: &str) -> u64 {
         let partial: u64 = self
             .slots
             .iter()

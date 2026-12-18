@@ -18,6 +18,7 @@ use orvale_core::buttons::Skill;
 use orvale_core::gameplay::inventory::Stack;
 pub use orvale_core::gameplay::profile::Profile;
 use orvale_core::hub::accent;
+use orvale_core::hub::bags;
 use orvale_core::hub::collections::Cat;
 use orvale_core::hub::skills::{self, HubSkill};
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
@@ -180,6 +181,8 @@ pub enum BookPage {
     Mob(orvale_core::creatures::Kind),
     /// The Bestiary Milestones.
     BeastMilestones,
+    /// A page under Your Bags: the Talismans pouch, the Sack of Sacks, or one sack's contents.
+    Bags(bags::Page),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -363,6 +366,14 @@ impl Book {
                 self.go(l.parent());
                 true
             }
+            BookPage::Bags(bags::Page::Sack(_)) => {
+                self.go(BookPage::Bags(bags::Page::Sacks));
+                true
+            }
+            BookPage::Bags(_) => {
+                self.go(BookPage::Tile(Tile::Talismans));
+                true
+            }
             BookPage::Family(_) | BookPage::BeastMilestones => {
                 self.go(BookPage::Tile(Tile::Bestiary));
                 true
@@ -410,6 +421,17 @@ pub fn page_named(name: &str) -> BookPage {
             return BookPage::Mob(k);
         }
         return Family::from_key(rest).map_or(BookPage::Main, BookPage::Family);
+    }
+    if let Some(rest) = name.strip_prefix("bags_") {
+        // `bags_pouch`, `bags_sacks`, `bags_sack_mining`: the pages under Your Bags.
+        return match rest {
+            "pouch" => BookPage::Bags(bags::Page::Pouch),
+            "sacks" => BookPage::Bags(bags::Page::Sacks),
+            _ => rest
+                .strip_prefix("sack_")
+                .and_then(orvale_core::gameplay::sack::SackKind::from_key)
+                .map_or(BookPage::Main, |k| BookPage::Bags(bags::Page::Sack(k))),
+        };
     }
     if let Some(rest) = name.strip_prefix("cat_") {
         // `cat_collections_combat`: a tile, then its category.
@@ -510,6 +532,19 @@ struct Nav {
     emblem: Option<usize>,
     /// A page arrow on a paged Collections category: -1 previous, +1 next.
     step: Option<i8>,
+    /// A sack control was pressed; applied to the profile after the page is drawn.
+    bag: Option<BagAct>,
+}
+
+/// What a Your Bags control asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BagAct {
+    /// Put the Pack's materials into the sacks.
+    Insert,
+    /// Take everything out of the sack on the page (every sack on the Sack of Sacks page).
+    Pickup,
+    /// Take a stack of this material out of its sack; true takes all that fits.
+    Take(&'static str, bool),
 }
 
 mod calendar;
@@ -659,6 +694,11 @@ fn glyph_code_hue(code: &str) -> Rgb {
     match code {
         "E010" | "E05B" => Chat::Red.rgb(),
         "E068" | "E02F" | "E030" => Chat::Green.rgb(),
+        // Your Bags: Deposit All, Withdraw, the Sack of Sacks and the Flower Sack.
+        "E0B0" => Chat::Yellow.rgb(),
+        "E0B1" => Chat::Gold.rgb(),
+        "E0B2" => Chat::Gray.rgb(),
+        "E0B3" => Chat::Red.rgb(),
         _ => Chat::Gold.rgb(),
     }
 }
@@ -1163,7 +1203,8 @@ fn slot_tip(s: &Slot) -> Tip {
 const TRACK_S: f32 = 44.0;
 const TRACK_GAP: f32 = 4.0;
 const TRACK_PITCH: f32 = TRACK_S + TRACK_GAP;
-const FOOT_H: f32 = S + LABEL_H + 4.0;
+/// No labels under the footer slots (Nate, 18 Dec): only the home page names its tiles, which saves a row's worth of room.
+const FOOT_H: f32 = S + 4.0;
 const FOOT_SLOT: f32 = S;
 const FOOT_GAP: f32 = 14.0;
 
@@ -1179,8 +1220,16 @@ enum FootSlot {
     Close,
     /// A switch icon that goes to another page; its hover label names that page.
     Switch(BookPage, &'static str),
-    /// An arrow that turns the page of a paged category by this much.
-    Step(i8),
+    /// An arrow glyph that turns the page of a paged category by this much (E060 left, E061 right). False when there is
+    /// no page that way: it stays in place, dimmed.
+    Step(i8, bool),
+    /// One tile that flips between the two pages of a category with exactly two (the two-way arrows, E069); the
+    /// number is the step a click takes.
+    Toggle(i8),
+    /// Your Bags: put the Pack's materials into the sacks.
+    Insert,
+    /// Your Bags: take the sack's items out into the Pack.
+    Pickup,
 }
 
 /// The two slots at the foot of a page: Back (an arrow) and Close (an X), centred as a pair.
@@ -1212,15 +1261,15 @@ const GO_BACK: orvale_core::glyphs::Glyph = [
     "............XX",
 ];
 
-/// Where each footer slot sits, in slot widths from the centre: Close is always the centred one, Back and the Prev
-/// page arrow stand to its left, and the switch and Next page arrow stand to its right.
+/// Where each footer slot sits, in slot widths from the centre: Close is always the centred one, Back stands to its
+/// left, and the page arrows, the page toggle and the switch stand to its right.
 fn foot_offsets(slots: &[FootSlot]) -> Vec<f32> {
     let (mut left, mut right) = (-1.0_f32, 1.0_f32);
     slots
         .iter()
         .map(|s| match s {
             FootSlot::Close => 0.0,
-            FootSlot::Back(_) | FootSlot::Step(-1) => {
+            FootSlot::Back(_) => {
                 left -= 1.0;
                 left + 1.0
             }
@@ -1238,6 +1287,8 @@ fn foot_hue(s: &FootSlot) -> Rgb {
     match s {
         FootSlot::Back(_) => Chat::Green.rgb(),
         FootSlot::Close => Chat::Red.rgb(),
+        FootSlot::Insert => Chat::Yellow.rgb(),
+        FootSlot::Pickup => Chat::Gold.rgb(),
         _ => Chat::Aqua.rgb(),
     }
 }
@@ -1252,18 +1303,26 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
     for (i, slot) in slots.iter().enumerate() {
         let left = inner.center().x + offsets[i] * (FOOT_SLOT + FOOT_GAP) - FOOT_SLOT / 2.0;
         let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
-        let hue = foot_hue(slot);
+        let mut hue = foot_hue(slot);
+        // A page arrow with no page that way stays in place, dimmed and dead.
+        let live = !matches!(slot, FootSlot::Step(_, false));
+        if !live {
+            hue = [hue[0] / 3, hue[1] / 3, hue[2] / 3];
+        }
         let key = match slot {
             FootSlot::Back(_) => "Back",
             FootSlot::Close => "Close",
             FootSlot::Switch(_, _) => "Switch",
-            FootSlot::Step(d) => {
+            FootSlot::Insert => "Insert",
+            FootSlot::Pickup => "Pickup",
+            FootSlot::Step(d, _) => {
                 if *d < 0 {
                     "Previous page"
                 } else {
                     "Next page"
                 }
             }
+            FootSlot::Toggle(_) => "Other page",
         };
         let (resp, hot, on) = hover(ui, Id::unique(("book_foot", key, i)), rect, false);
         // Every footer panel takes its glyph's hue, as the category tiles take their skill's hue.
@@ -1278,66 +1337,31 @@ fn footer_slots(ui: &mut Ui, inner: Rect, slots: &[FootSlot], nav: &mut Nav, bea
             },
         );
         let c = face.center();
-        let ink = col(if on { theme::GLOW } else { theme::CREAM }, 1.0);
-        let stroke = Stroke::new(3.0_f32, ink);
+        // Every mark is a glyph: one flat colour from the slot's hue, the shadow drawn by the renderer.
         let mark = match slot {
             FootSlot::Back(_) => Some(&GO_BACK),
             FootSlot::Close => Some(orvale_core::glyphs::glyph("2716")),
-            _ => None,
+            FootSlot::Step(d, _) => Some(orvale_core::glyphs::glyph(if *d < 0 {
+                "E060"
+            } else {
+                "E061"
+            })),
+            FootSlot::Switch(_, _) | FootSlot::Toggle(_) => {
+                Some(orvale_core::glyphs::glyph("E069"))
+            }
+            FootSlot::Insert => Some(orvale_core::glyphs::glyph("E0B0")),
+            FootSlot::Pickup => Some(orvale_core::glyphs::glyph("E0B1")),
         };
         if let Some(g) = mark {
             terrane_app::menu::sprite::draw_mono_centred(&p, g, hue, c, PX.floor().max(1.0));
         }
-        if let FootSlot::Step(d) = slot {
-            let k = *d as f32;
-            p.line_segment(
-                [c + Vec2::new(-4.0 * k, -8.0), c + Vec2::new(4.0 * k, 0.0)],
-                stroke,
-            );
-            p.line_segment(
-                [c + Vec2::new(4.0 * k, 0.0), c + Vec2::new(-4.0 * k, 8.0)],
-                stroke,
-            );
-        }
-        if matches!(slot, FootSlot::Switch(_, _)) {
-            // Two arrows, one pointing each way: switch between the two halves.
-            p.line_segment(
-                [c + Vec2::new(-8.0, -4.0), c + Vec2::new(8.0, -4.0)],
-                stroke,
-            );
-            p.line_segment([c + Vec2::new(5.0, -7.0), c + Vec2::new(8.0, -4.0)], stroke);
-            p.line_segment([c + Vec2::new(5.0, -1.0), c + Vec2::new(8.0, -4.0)], stroke);
-            p.line_segment([c + Vec2::new(8.0, 4.0), c + Vec2::new(-8.0, 4.0)], stroke);
-            p.line_segment([c + Vec2::new(-5.0, 1.0), c + Vec2::new(-8.0, 4.0)], stroke);
-            p.line_segment([c + Vec2::new(-5.0, 7.0), c + Vec2::new(-8.0, 4.0)], stroke);
-        }
-        // The name under the tile, lit with the pointer, as the home row names its tiles.
-        let label = match slot {
-            FootSlot::Back(_) => "Go Back",
-            FootSlot::Close => "Close",
-            FootSlot::Switch(_, l) => l,
-            FootSlot::Step(d) => {
-                if *d < 0 {
-                    "Prev"
-                } else {
-                    "Next"
-                }
-            }
-        };
-        plate::text(
-            &p,
-            Pos2::new(rect.center().x, rect.bottom() + LABEL_H / 2.0 + 1.0),
-            Align2::CENTER_CENTER,
-            label,
-            display_font(theme::MIN_TEXT),
-            if on { theme::GLOW } else { theme::CREAM },
-            1.0,
-        );
-        if resp.clicked() {
+        if resp.clicked() && live {
             match slot {
                 FootSlot::Back(to) | FootSlot::Switch(to, _) => nav.to = Some(*to),
                 FootSlot::Close => nav.act = Some(BookAct::Close),
-                FootSlot::Step(d) => nav.step = Some(*d),
+                FootSlot::Step(d, _) | FootSlot::Toggle(d) => nav.step = Some(*d),
+                FootSlot::Insert => nav.bag = Some(BagAct::Insert),
+                FootSlot::Pickup => nav.bag = Some(BagAct::Pickup),
             }
         }
     }
@@ -1762,6 +1786,8 @@ struct PageSpec {
     scrolls: bool,
     /// Keys the slots' ids, so two pages never share one.
     id: String,
+    /// Your Bags: the footer carries Insert and Pick Up beside Back and Close.
+    bag_foot: bool,
 }
 
 fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
@@ -1775,13 +1801,13 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
         crumb: None,
         hue: None,
         back: BookPage::Main,
-        banner: (tile != Tile::Skills).then_some(tile),
+        banner: (!matches!(tile, Tile::Skills | Tile::Collections)).then_some(tile),
         label_h: match tile {
             Tile::Skills => 40.0,
-            Tile::Collections | Tile::Recipes | Tile::Bestiary => 28.0,
+            Tile::Collections | Tile::Recipes | Tile::Bestiary | Tile::Talismans => 28.0,
             _ => 0.0,
         },
-        spread: tile == Tile::Skills,
+        spread: matches!(tile, Tile::Skills | Tile::Talismans),
         rows: match tile {
             Tile::Skills => Some(vec![HubSkill::ALL.len()]),
             Tile::Collections => Some(vec![Cat::ALL.len()]),
@@ -1793,7 +1819,35 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
         align_left: false,
         scrolls: false,
         id: tile.key().into(),
+        bag_foot: false,
     }
+}
+
+/// A page under Your Bags drawn with the ordinary page grid: the Sack of Sacks (`sack` None) or one sack's contents.
+/// Its footer carries Insert and Pick Up, and Back goes up one page.
+fn bags_spec(page: bags::Page, profile: &Profile) -> PageSpec {
+    let mut spec = tile_spec(Tile::Talismans, profile);
+    spec.bag_foot = true;
+    spec.banner = None;
+    spec.label_h = 40.0;
+    spec.key = bags::SACK_OF_SACKS;
+    match page {
+        bags::Page::Sacks => {
+            spec.title = "Sack of Sacks".into();
+            spec.back = BookPage::Tile(Tile::Talismans);
+            spec.id = "bags_sacks".into();
+        }
+        bags::Page::Sack(k) => {
+            spec.title = k.name().into();
+            spec.key = k.glyph();
+            spec.back = BookPage::Bags(bags::Page::Sacks);
+            spec.label_h = 0.0;
+            spec.spread = false;
+            spec.id = format!("bags_sack_{}", k.key());
+        }
+        bags::Page::Pouch => {}
+    }
+    spec
 }
 
 fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
@@ -1837,6 +1891,7 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         align_left: tile != Tile::Collections,
         scrolls: tile == Tile::Recipes,
         id: format!("{}_{}", tile.key(), cat.key()),
+        bag_foot: false,
     }
 }
 
@@ -1875,6 +1930,7 @@ fn material_spec(key: &'static str) -> PageSpec {
         align_left: false,
         scrolls: false,
         id: format!("material_{key}"),
+        bag_foot: false,
     }
 }
 
@@ -1925,6 +1981,7 @@ fn family_spec(f: orvale_core::gameplay::bestiary::Family) -> PageSpec {
         align_left: false,
         scrolls: false,
         id: format!("bestiary_{}", f.key()),
+        bag_foot: false,
     }
 }
 
@@ -1946,6 +2003,7 @@ fn mob_spec(kind: orvale_core::creatures::Kind) -> PageSpec {
         align_left: false,
         scrolls: false,
         id: format!("bestiary_mob_{}", e.sprite),
+        bag_foot: false,
     }
 }
 
@@ -1971,6 +2029,7 @@ fn beast_milestones_spec() -> PageSpec {
         align_left: false,
         scrolls: false,
         id: "bestiary_milestones".into(),
+        bag_foot: false,
     }
 }
 
@@ -2082,7 +2141,13 @@ fn page_view(
         // The footer slots start 3 below the top of their strip. The grid stops 4 above them, so its last label band
         // never runs under Back and Close.
         let fit = ((inner.bottom() - FOOT_H - 1.0 - top_of_grid + GAP) / row_pitch).floor();
-        let fit = (fit.max(1.0) as usize).min(rows);
+        // A Collections category shows two rows to a page; a third row goes on the next page (Nate, 18 Dec).
+        let cap = if spec.tile == Tile::Collections {
+            2
+        } else {
+            usize::MAX
+        };
+        let fit = (fit.max(1.0) as usize).min(rows).min(cap);
         // Pages instead of a scroll: `fit` rows to a page, the arrows by Close turn it.
         let pages = rows.div_ceil(fit);
         book.coll_pages.set(pages);
@@ -2232,15 +2297,33 @@ fn page_view(
                     theme::CREAM,
                     dim,
                 );
-                plate::text(
-                    &lp,
-                    Pos2::new(cx, rect.bottom() + label_h * 0.7),
-                    Align2::CENTER_CENTER,
-                    &s.tag,
-                    body_font(12.0),
-                    if s.lit { theme::GLOW } else { theme::FAINT },
-                    dim,
-                );
+                if let Some(bags::Link::Open(bags::Page::Sack(kind))) = s.bag {
+                    // A sack shows its level as a roman numeral on a pill in its rarity's colour.
+                    let level = orvale_core::gameplay::sack::level(profile, kind);
+                    let rarity = orvale_core::gameplay::sack::rarity_of(level);
+                    // Common reads as gray here (its own colour is near white, which would lose the numeral).
+                    let rgb = if rarity == orvale_core::gameplay::rarity::Rarity::Common {
+                        [0x8A, 0x8A, 0x92]
+                    } else {
+                        rarity.colour()
+                    };
+                    tier_pill(
+                        &lp,
+                        Pos2::new(cx, rect.bottom() + label_h - 11.0),
+                        &s.tag,
+                        rgb,
+                    );
+                } else {
+                    plate::text(
+                        &lp,
+                        Pos2::new(cx, rect.bottom() + label_h * 0.7),
+                        Align2::CENTER_CENTER,
+                        &s.tag,
+                        body_font(12.0),
+                        if s.lit { theme::GLOW } else { theme::FAINT },
+                        dim,
+                    );
+                }
             }
             if resp.clicked()
                 && (!s.locked
@@ -2248,7 +2331,15 @@ fn page_view(
                     || s.opens_milestone.is_some()
                     || s.bestiary.is_some())
             {
-                if let Some(link) = s.bestiary {
+                if let Some(link) = s.bag {
+                    match link {
+                        bags::Link::Open(page) => nav.to = Some(BookPage::Bags(page)),
+                        bags::Link::Take(key) => {
+                            let all = ui.input(|i| i.modifiers.shift);
+                            nav.bag = Some(BagAct::Take(key, all));
+                        }
+                    }
+                } else if let Some(link) = s.bestiary {
                     nav.to = Some(beast_page(link));
                 } else if let Some(skill) = s.opens {
                     nav.to = Some(BookPage::Track(skill, 0));
@@ -2281,19 +2372,59 @@ fn page_view(
             1.0,
         );
     }
-    if (spec.tile == Tile::Collections || spec.scrolls) && book.coll_pages.get() > 1 {
+    if (spec.tile == Tile::Collections || spec.scrolls || spec.bag_foot)
+        && book.coll_pages.get() > 1
+    {
         let pg = book.coll_page.get();
+        let pages = book.coll_pages.get();
         let mut slots = vec![FootSlot::Back(spec.back), FootSlot::Close];
-        if pg > 0 {
-            slots.push(FootSlot::Step(-1));
+        if spec.bag_foot {
+            slots.extend([FootSlot::Insert, FootSlot::Pickup]);
         }
-        if pg + 1 < book.coll_pages.get() {
-            slots.push(FootSlot::Step(1));
+        // Two pages flip with one two-way tile; more than two get Previous and Next, right of Close (Nate, 18 Dec).
+        if pages == 2 {
+            slots.push(FootSlot::Toggle(if pg == 0 { 1 } else { -1 }));
+        } else {
+            slots.push(FootSlot::Step(-1, pg > 0));
+            slots.push(FootSlot::Step(1, pg + 1 < pages));
         }
+        footer_slots(ui, inner, &slots, nav, cas.at(n + 2));
+    } else if spec.bag_foot {
+        let slots = [
+            FootSlot::Back(spec.back),
+            FootSlot::Close,
+            FootSlot::Insert,
+            FootSlot::Pickup,
+        ];
         footer_slots(ui, inner, &slots, nav, cas.at(n + 2));
     } else {
         footer(ui, inner, spec.back, nav, cas.at(n + 2));
     }
+}
+
+/// A level badge: a roman numeral in the number face (Micro 5) on a bevelled, outlined pill filled with the rarity's
+/// colour, the way an enchant's level sits in its tooltip chip.
+fn tier_pill(p: &Painter, centre: Pos2, text: &str, rgb: Rgb) {
+    let font = terrane_app::menu::look::number_font(22.0);
+    let w = plate::measure(p, text, font.clone()) + 14.0;
+    let r = Rect::from_center_size(centre, Vec2::new(w.max(30.0), 20.0));
+    plate::fill_bevel(p, r, 3.0, col(rgb, 1.0));
+    plate::stroke_bevel(p, r, 3.0, col(lerp(rgb, theme::SHADE, 0.55), 1.0));
+    plate::stroke_bevel(
+        p,
+        r.shrink(2.0),
+        2.0,
+        col(lerp(rgb, [255, 255, 255], 0.25), 0.55),
+    );
+    let shadow = centre + Vec2::new(1.0, 1.0);
+    p.text(
+        shadow,
+        Align2::CENTER_CENTER,
+        text,
+        font.clone(),
+        col(theme::SHADE, 0.9),
+    );
+    p.text(centre, Align2::CENTER_CENTER, text, font, Color32::WHITE);
 }
 
 /// A skill's levels: the switcher between levels 1 to 25 and 26 to 50, then the snake of levels, nine to a row, each
@@ -2659,7 +2790,38 @@ impl Book {
                         companions::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(Tile::Talismans) => {
+                        // Your Bags: pick the Talismans pouch or the Sack of Sacks.
+                        let spec = tile_spec(Tile::Talismans, profile);
+                        let view = bags::home(profile);
+                        page_view(
+                            ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
+                        )
+                    }
+                    BookPage::Bags(bags::Page::Pouch) => {
                         talismans::view(ui, inner, book, hud, profile, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Bags(bags::Page::Sacks) => {
+                        let spec = bags_spec(bags::Page::Sacks, profile);
+                        let view = bags::sacks(profile);
+                        page_view(
+                            ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
+                        )
+                    }
+                    BookPage::Bags(bags::Page::Sack(kind)) => {
+                        let mut spec = bags_spec(bags::Page::Sack(kind), profile);
+                        let mut view = bags::sack(profile, kind);
+                        // Two rows of seven a page, so the footer's four slots clear them; the arrows by Close turn it.
+                        let per = 7 * 2;
+                        let pages = view.slots.len().div_ceil(per).max(1);
+                        book.coll_pages.set(pages);
+                        let pg = book.coll_page.get().min(pages - 1);
+                        book.coll_page.set(pg);
+                        view.slots = view.slots.into_iter().skip(pg * per).take(per).collect();
+                        spec.rows = Some(rows_of_seven(view.slots.len()));
+                        spec.id = format!("{}_p{pg}", spec.id);
+                        page_view(
+                            ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
+                        )
                     }
                     BookPage::Tile(Tile::Recipes) => {
                         typing = viewer::home(
@@ -2739,8 +2901,8 @@ impl Book {
                         let mut spec = category_spec(t, c, profile);
                         let mut view = hub::category_page(t, c, profile);
                         if t == Tile::Collections {
-                            // Three rows of seven a page; the arrows by Close turn it.
-                            let per = 7 * 3;
+                            // Two rows of seven a page (Nate, 18 Dec); the switcher right of Close turns it.
+                            let per = 7 * 2;
                             let pages = view.slots.len().div_ceil(per).max(1);
                             book.coll_pages.set(pages);
                             let pg = book.coll_page.get().min(pages - 1);
@@ -2765,6 +2927,30 @@ impl Book {
         }
         if let Some(act) = nav.bench.take() {
             self.bench.apply(act, hud, profile);
+        }
+        if let Some(act) = nav.bag.take() {
+            use orvale_core::gameplay::sack;
+            let only = match self.page {
+                BookPage::Bags(bags::Page::Sack(k)) => Some(k),
+                _ => None,
+            };
+            match act {
+                BagAct::Insert => {
+                    // On one sack's page Insert fills that sack; on the Sack of Sacks it fills all five.
+                    sack::insert_inventory(profile, only);
+                }
+                BagAct::Pickup => {
+                    sack::pickup_all(profile, only);
+                }
+                BagAct::Take(key, all) => {
+                    let n = if all {
+                        u32::MAX
+                    } else {
+                        orvale_core::gameplay::inventory::stack_limit(key)
+                    };
+                    sack::take(profile, key, n);
+                }
+            }
         }
         if let Some(i) = nav.emblem.take() {
             profile.hearth.emblem = Some(i);
@@ -3123,22 +3309,18 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             t.rewards[0],
             SlotReward::Head(_) | SlotReward::HeadCentre(_)
         ) {
-            p.line_segment(
-                [Pos2::new(x0, cy), Pos2::new(right, cy)],
-                Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
-            );
-            plate::text(
+            // "Rewards" sits in the shared divider, `[ Rewards ]` with a fading rule either side, centred.
+            crate::hud_tip_bar::heading_divider(
                 &p,
-                Pos2::new(x0, cy + 13.0),
-                Align2::LEFT_CENTER,
-                "Rewards",
-                body_font(terrane_app::menu::tooltip::LINE_SIZE),
-                theme::MUTED,
+                x0,
+                right,
+                cy,
+                "&6Rewards",
+                orvale_core::chat_palette::Chat::Gold.rgb(),
                 a,
             );
             cy += 26.0;
         }
-        let dark_plus = DARK_PLUS;
         for r in &t.rewards {
             match r {
                 SlotReward::Head(text) => {
@@ -3211,13 +3393,10 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         x0 + 22.0,
                         name,
                         Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-                        &[
-                            ("+".to_string(), dark_plus),
-                            (
-                                amount.to_string(),
-                                Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-                            ),
-                        ],
+                        &[(
+                            format!("+{}", crate::hud_tip_bar::commas(u64::from(*amount))),
+                            Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                        )],
                         right,
                     );
                 }
@@ -3232,7 +3411,10 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
                         x0 + 22.0,
                         name,
                         c,
-                        &[(format!("+{amount}"), c)],
+                        &[(
+                            format!("+{}", crate::hud_tip_bar::commas(u64::from(*amount))),
+                            c,
+                        )],
                         right,
                     );
                 }

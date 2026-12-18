@@ -37,6 +37,7 @@ pub mod recipe;
 pub mod recipe_sets;
 pub mod reforge;
 pub mod rng;
+pub mod sack;
 pub mod sets;
 pub mod slots;
 pub mod smelting;

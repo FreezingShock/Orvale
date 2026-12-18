@@ -361,6 +361,7 @@ impl App {
             hour: self.sky.time.hour() as f32,
             season: self.sky.time.season(&self.sky.cal),
             raining: self.weather.rain() > 0.25,
+            realm: self.travel_dimension().unwrap_or(0),
         };
         self.music.set(m, self.settings.music_gain());
     }
@@ -4931,9 +4932,9 @@ impl App {
         use terrane_core::gateway::{Gateway, Tint, RADIUS};
         let hold = &HOLDS[i];
         let free = !self.mode.mode().stocks_blocks();
-        // Inside a dimension the way home is its fixed portal; the wheel does not open others there yet.
+        // Inside a dimension only Home opens (gray, to the world spawn); elsewhere the open Holds.
         let in_dim = self.travel_dimension().is_some();
-        if hold.lock.is_some() || in_dim || (!free && self.gateway.cooldown > 0.0) {
+        if !orvale_core::thinway::open_in(hold, in_dim) || (!free && self.gateway.cooldown > 0.0) {
             self.play_event(orvale_core::sound::Event::Fizzle);
             return;
         }
@@ -4946,9 +4947,16 @@ impl App {
         self.gateway.live = Some((
             Gateway::new(
                 place,
-                Tint {
-                    rim: hold.rim,
-                    heart: hold.heart,
+                if in_dim {
+                    Tint {
+                        rim: orvale_core::thinway::HOME_RIM,
+                        heart: orvale_core::thinway::HOME_HEART,
+                    }
+                } else {
+                    Tint {
+                        rim: hold.rim,
+                        heart: hold.heart,
+                    }
                 },
             ),
             i,
@@ -4957,7 +4965,9 @@ impl App {
             self.gateway.cooldown = COOLDOWN;
         }
         // A Thinway to a built Hold (or home, from inside one) starts that world now, so it is there at the walk-in.
-        if !self.travel_preload(i) {
+        if in_dim {
+            self.travel_preload_home();
+        } else if !self.travel_preload(i) {
             self.travel_cancel();
         }
     }
@@ -5027,15 +5037,22 @@ impl App {
         let feet = self.player.body.feet;
         let d = ((feet[0] - at[0]).powi(2) + (feet[2] - at[2]).powi(2)).sqrt();
         let fixed_live = self.gateway.fixed && self.gateway.live.is_some();
+        let centre = [at[0], at[1] + RADIUS + 0.1, at[2]];
+        // Always turned to the player (Nate, 18 Dec); straight on, the old facing.
+        let to_me = [centre[0] - feet[0], 0.0, centre[2] - feet[2]];
+        let face = if to_me[0].abs() + to_me[2].abs() > 0.3 {
+            to_me
+        } else {
+            facing
+        };
         if d < RETURN_NEAR && self.gateway.live.is_none() {
-            let home = &HOLDS[0];
-            let centre = [at[0], at[1] + RADIUS + 0.1, at[2]];
+            let _ = &HOLDS[0];
             self.gateway.live = Some((
                 Gateway::new(
-                    Place::facing(centre, facing),
+                    Place::facing(centre, face),
                     Tint {
-                        rim: home.rim,
-                        heart: home.heart,
+                        rim: orvale_core::thinway::HOME_RIM,
+                        heart: orvale_core::thinway::HOME_HEART,
                     },
                 ),
                 0,
@@ -5045,6 +5062,7 @@ impl App {
             self.travel_preload_home();
         } else if fixed_live {
             let (g, _) = self.gateway.live.as_mut().unwrap();
+            g.place = Place::facing(centre, face);
             if d > RETURN_FAR {
                 g.close();
             } else if !g.is_closing() && g.t > HOLD_OPEN {
@@ -5064,15 +5082,19 @@ impl App {
     }
 
     /// The Hemwheel's slots as the wheel draws them.
-    pub(super) fn gateway_slots() -> Vec<crate::radial_wheel::Slot<'static>> {
+    pub(super) fn gateway_slots(in_dim: bool) -> Vec<crate::radial_wheel::Slot<'static>> {
         orvale_core::thinway::HOLDS
             .iter()
             .map(|h| crate::radial_wheel::Slot {
                 name: h.name,
-                note: orvale_core::thinway::note(h),
-                rgb: h.rim,
+                note: orvale_core::thinway::note_in(h, in_dim),
+                rgb: if in_dim && h.key == "home" {
+                    orvale_core::thinway::HOME_RIM
+                } else {
+                    h.rim
+                },
                 glyph: &orvale_core::glyphs::glyph(h.glyph)[..],
-                open: h.lock.is_none(),
+                open: orvale_core::thinway::open_in(h, in_dim),
             })
             .collect()
     }
@@ -5346,17 +5368,5 @@ impl App {
         self.chat
             .log
             .push(terrane_core::chat::Kind::System, &detail, now);
-    }
-}
-
-/// Whether the selected hotbar stack is a hoe (any tier): a hoe adds a drop to a ripe crop (`garden_rules::tool_bonus`).
-/// A free function over the profile so the break handler can call it while the GPU is borrowed.
-pub(super) fn hoe_in_hand(profile: &orvale_core::gameplay::profile::Profile) -> bool {
-    use orvale_core::gameplay::item::Layer;
-    match profile.hotbar.selected_stack(&profile.inventory) {
-        Some(orvale_core::gameplay::inventory::Stack::Gear(g)) => g
-            .def()
-            .is_some_and(|d| d.layer == Layer::Break(terrane_core::registry::Tool::Hoe)),
-        _ => false,
     }
 }

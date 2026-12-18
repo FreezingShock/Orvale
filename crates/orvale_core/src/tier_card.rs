@@ -4,9 +4,7 @@
 //! moment, and `spark` places a particle, so the drawing in `orvale_game` holds no timing of its own.
 //! The look is in `docs/game/TOASTS.md`. No graphics here.
 use crate::chat_palette::Chat;
-use crate::gameplay::collection::{
-    ladder_for, rewards_at, Reward, COLLECTION_TIERS, MINING_ITEMS, SKILL_ITEMS,
-};
+use crate::gameplay::collection::{ladder_for, rewards_at, Reward, MINING_ITEMS, SKILL_ITEMS};
 use crate::stats::Stat;
 use crate::theme::Rgb;
 
@@ -74,16 +72,12 @@ fn buff(key: &'static str, amount: u32, before: Option<u32>) -> Buff {
             Some(Stat::BreakingPower),
         ),
         "mining_fortune" => ("Mining Fortune", "gem_spread", Some(Stat::MiningFortune)),
-        "ore_luck" => ("Ore Luck", "treasure_chance", None),
         "health" => ("Health", "spark", Some(Stat::Health)),
         "intelligence" => ("Intelligence", "spark", Some(Stat::Intelligence)),
+        "foraging_fortune" => ("Foraging Fortune", "spark", Some(Stat::ForagingFortune)),
         "chop_power" => ("Sweep", "spark", Some(Stat::ChopPower)),
-        "wood_yield" => ("Wood Yield", "spark", Some(Stat::ForagingFortune)),
-        "sapling_luck" => ("Sapling Luck", "spark", Some(Stat::ForagingFortune)),
-        "crop_yield" => ("Crop Yield", "spark", Some(Stat::FarmingFortune)),
-        "harvest_speed" => ("Harvest Speed", "spark", Some(Stat::FarmingFortune)),
-        "seed_luck" => ("Seed Luck", "spark", Some(Stat::FarmingFortune)),
-        "catch_luck" => ("Catch Luck", "spark", Some(Stat::FishingSpeed)),
+        "farming_fortune" => ("Farming Fortune", "spark", Some(Stat::FarmingFortune)),
+        "fishing_speed" => ("Fishing Speed", "spark", Some(Stat::FishingSpeed)),
         _ => ("Bonus", "spark", None),
     };
     let colour = stat.map_or(Chat::LightPurple.rgb(), crate::stats::colour);
@@ -111,14 +105,14 @@ impl Unlock {
             .map(|i| i.key)
             .chain(SKILL_ITEMS.iter().map(|i| i.key))
             .find(|k| *k == key)?;
-        if tier == 0 || tier as usize > COLLECTION_TIERS.len() {
+        if tier == 0 || tier as usize > crate::gameplay::collection::tiers_for(key).len() {
             return None;
         }
         let mut u = Unlock {
             item: key,
             name,
             tier,
-            of: COLLECTION_TIERS.len() as u32,
+            of: crate::gameplay::collection::tiers_for(key).len() as u32,
             buffs: Vec::new(),
             recipes: Vec::new(),
             beast: None,
@@ -145,13 +139,23 @@ impl Unlock {
                         .push(buff(stat, now, Some(total(stat, tier as usize - 1))));
                 }
                 Reward::Recipe(k) => u.recipes.push(k),
+                Reward::FarmingXp(n) => u.buffs.push(Buff {
+                    name: "Farming XP",
+                    icon: "xp",
+                    colour: Chat::Gold.rgb(),
+                    amount: n,
+                    percent: false,
+                    before: None,
+                    code: "",
+                    xp: true,
+                }),
             }
         }
         u.buffs.push(Buff {
             name: "Hearth XP",
             icon: "xp",
             colour: Chat::Gold.rgb(),
-            amount: crate::gameplay::collection::HEARTH_XP_PER_MILESTONE,
+            amount: crate::gameplay::collection::hearth_xp_for(key),
             percent: false,
             before: None,
             code: "E03D",
