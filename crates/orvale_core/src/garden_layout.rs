@@ -278,13 +278,6 @@ fn main_column(x: i32, z: i32, r2: i32, bottom: i32) -> Column {
         let ring = r2 >= 13 * 13;
         let (surface, above) = if x == 0 && z == 0 {
             (Cell::Block("marble"), Cell::Air)
-        } else if x == 0 && z == -10 {
-            (
-                Cell::Hook(&TERRACE_STONE),
-                Cell::Hook(&RETURN_THINWAY_FRAME),
-            )
-        } else if x == 8 && z == 0 {
-            (Cell::Hook(&TERRACE_STONE), Cell::Hook(&NOTICE_BOARD))
         } else if ring && (x + z) % 3 == 0 {
             (Cell::Hook(&TERRACE_STONE), Cell::Block("lantern"))
         } else {
@@ -335,11 +328,36 @@ fn satellite_column(i: usize, dx: i32, dz: i32, bottom: i32) -> Column {
     mk(Cell::Hook(&GARDEN_TURF), above)
 }
 
+/// The plaza's two landmarks, built above the floor (`dy` = blocks above the ground layer): the return Thinway arch
+/// at z = -10 (open in the middle, 3 wide and 3 tall inside) and the notice board at x = 8 (two posts and a board).
+fn landmark(x: i32, dy: i32, z: i32) -> Option<Cell> {
+    if z == -10 && (-2..=2).contains(&x) {
+        return match (x, dy) {
+            (-2 | 2, 1..=3) | (-1..=1, 4) if x != 0 || dy != 4 => Some(Cell::Block("marble")),
+            (0, 4) => Some(Cell::Hook(&RETURN_THINWAY_FRAME)),
+            _ => None,
+        };
+    }
+    if x == 8 && (-1..=1).contains(&z) {
+        return match (z, dy) {
+            (-1 | 1, 1..=2) => Some(Cell::Block("plank_fence")),
+            (_, 3) => Some(Cell::Hook(&NOTICE_BOARD)),
+            _ => None,
+        };
+    }
+    None
+}
+
 /// What is at (`x`, `y`, `z`).
 pub fn cell(x: i32, y: i32, z: i32) -> Cell {
     let Some(c) = column(x, z) else {
         return Cell::Air;
     };
+    if c.zone == Zone::Plaza && y > GROUND_Y {
+        if let Some(l) = landmark(x, y - GROUND_Y, z) {
+            return l;
+        }
+    }
     if y > GROUND_Y + 1 || y < c.bottom {
         return Cell::Air;
     }
@@ -538,6 +556,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn plaza_landmarks_are_structures_not_lone_blocks() {
+        // The return arch: two pillars, a lintel, and walk-through space between them.
+        assert_eq!(cell(-2, GROUND_Y + 3, -10), Cell::Block("marble"));
+        assert_eq!(
+            cell(0, GROUND_Y + 4, -10),
+            Cell::Hook(&RETURN_THINWAY_FRAME)
+        );
+        for dy in 1..=3 {
+            assert_eq!(cell(0, GROUND_Y + dy, -10), Cell::Air);
+        }
+        // The notice board: posts with the board across them.
+        assert_eq!(cell(8, GROUND_Y + 2, 1), Cell::Block("plank_fence"));
+        assert_eq!(cell(8, GROUND_Y + 3, 0), Cell::Hook(&NOTICE_BOARD));
+        assert_eq!(cell(8, GROUND_Y + 1, 0), Cell::Air);
     }
 
     #[test]
