@@ -45,8 +45,18 @@ pub(super) struct Forest {
 /// A low, snowless rock cell at the foot of the mountains, where trees can still root.
 fn low_rock(x: i32, z: i32) -> bool {
     column(x, z).is_some_and(|c| {
-        c.zone == Zone::Rock && c.top < GROUND_Y + 40 && c.surface != Cell::Block("snow")
+        c.zone == Zone::Rock
+            && c.top < GROUND_Y + 40
+            && c.surface != Cell::Block("snow")
+            && gentle(x, z, c.top)
     })
+}
+
+/// Flat enough for a trunk to stand on solid ground: nothing within 2 blocks is more than a block off.
+fn gentle(x: i32, z: i32, top: i32) -> bool {
+    [(2, 0), (-2, 0), (0, 2), (0, -2), (1, 1), (-1, -1)]
+        .iter()
+        .all(|&(dx, dz)| column(x + dx, z + dz).is_some_and(|o| (o.top - top).abs() <= 1))
 }
 
 fn allowed(z: Zone) -> bool {
@@ -90,7 +100,8 @@ fn build_forest() -> Forest {
             if allowed(c.zone)
                 || (c.zone == Zone::Rock
                     && c.top < GROUND_Y + 40
-                    && c.surface != Cell::Block("snow"))
+                    && c.surface != Cell::Block("snow")
+                    && gentle(x, z, c.top))
             {
                 all.push(Tree {
                     x,
