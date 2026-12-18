@@ -60,7 +60,7 @@ stand 120 84 -60 3.1416 -0.08
 wait_settled 30000
 wait_ms 1000
 shot g7_ground_east
-stand 0.5 84 -140 1.5708 -0.08
+stand 0.5 165 -140 1.5708 -0.35
 wait_settled 30000
 wait_ms 1000
-shot g8_ground_north
+shot g8_north_mountains

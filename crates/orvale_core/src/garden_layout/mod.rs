@@ -34,7 +34,6 @@ mod fields;
 mod mountains;
 mod trees;
 pub mod underside;
-mod water;
 
 use buildings::*;
 use details::*;
@@ -42,10 +41,8 @@ use fields::*;
 use mountains::*;
 use trees::*;
 use underside::*;
-use water::*;
 
 pub use trees::tree_positions;
-pub use water::AQUEDUCT_Y;
 
 /// Half the width of the square world border, in blocks. The island (radius about 205) fits with room to spare.
 pub const BORDER_HALF: i32 = 256;
@@ -273,8 +270,22 @@ pub(super) fn low_h(x: i32, z: i32) -> f64 {
     let ridge = 3.0 * (1.0 - (2.0 * vnoise(fx / 55.0, fz / 55.0, 13) - 1.0).abs());
     let knoll = 4.0 * sstep(0.74, 0.9, vnoise(fx / 25.0, fz / 25.0, 14));
     let hills = (6.0 * (n - 0.5) + ridge + knoll - 1.5) * sstep(0.08, 0.35, d);
-    bowl + hills
+    // Calmer land round the lakes, so the water's banks can meet it without cliffs.
+    let calm = LAKE_CALM
+        .iter()
+        .map(|&(cx, cz, r)| sstep(r, r * 0.45, dist(x - cx, z - cz)))
+        .fold(0.0, f64::max);
+    bowl + hills * (1.0 - 0.8 * calm)
 }
+
+/// Lake centres and the radius over which the land is calmed (kept in step with `garden_water`'s lake list).
+const LAKE_CALM: [(i32, i32, f64); 5] = [
+    (-42, -168, 60.0),
+    (96, -92, 60.0),
+    (-72, 12, 70.0),
+    (-68, 150, 80.0),
+    (104, 58, 70.0),
+];
 
 /// The y of the top ground layer: the height field cut into terraces. Each terrace is flat and the risers between
 /// them are one block, so the steps follow the contours of the land instead of a grid.
@@ -333,12 +344,6 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         bottom,
         water: None,
     };
-    if let Some(p) = pond_column(x, z, inside) {
-        return Some(p);
-    }
-    if canal_dist(x, z).0 <= 2.6 && canal_dist(x, z).1 < canal_end() {
-        return Some(mk(Zone::Canal, Cell::Hook(&GARDEN_TURF), Cell::Air));
-    }
     if let Some(surface) = building_ground(x, z) {
         return Some(mk(Zone::Building, surface, Cell::Air));
     }
@@ -445,7 +450,7 @@ pub fn cell(x: i32, y: i32, z: i32) -> Cell {
 
 /// Buildings, the aqueduct and trees: the things that stand above or cut through the columns.
 fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
-    canal_cell(x, y, z)
+    crate::garden_water::overlay(x, y, z)
         .or_else(|| detail_cell(x, y, z))
         .or_else(|| building_cell(x, y, z))
         .or_else(|| tree_cell(x, y, z))
@@ -664,7 +669,6 @@ mod tests {
             Zone::Wilds,
             Zone::Foothill,
             Zone::Building,
-            Zone::Pond,
         ] {
             assert!(zones.contains(&z), "{z:?}");
         }

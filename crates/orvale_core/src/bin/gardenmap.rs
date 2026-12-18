@@ -88,11 +88,6 @@ fn main() {
             if matches!(c.surface, Cell::Hook(h) if h.want == "irrigation_channel") {
                 rgb = [60, 140, 190];
             }
-            if orvale_core::garden_layout::cell(x, orvale_core::garden_layout::AQUEDUCT_Y, z)
-                == Cell::Block("water")
-            {
-                rgb = [60, 200, 240];
-            }
             // Hillshade from the north-west so ridges and spurs read.
             let h = |dx: i32, dz: i32| column(x + dx, z + dz).map_or(c.top, |o| o.top);
             let shade = ((h(-1, -1) - h(1, 1)) as f32 * 0.05).clamp(-0.35, 0.35);

@@ -1000,7 +1000,14 @@ fn worker(
                 if !log {
                     continue;
                 }
+                let edited = world.is_edited(at[0], at[1], at[2]);
                 world.set_block(at[0], at[1], at[2], AIR);
+                if !respawn.is_empty() && !edited {
+                    let below = world.get_block(at[0], at[1] - 1, at[2]);
+                    if let Some(s) = orvale_core::garden_rules::regrow_sapling(was, below) {
+                        world.set_block(at[0], at[1], at[2], s);
+                    }
+                }
                 remesh(&mut sent, at);
                 fluid.touch(at);
                 dirty = true;
@@ -2209,6 +2216,15 @@ fn break_block(
     {
         return Some((was, hit.block));
     }
+    // In the Garden a broken crop is replanted at stage 0 at once (Nate, 18 Dec: every crop respawns as its smallest
+    // stage). It is a player's farming, so the new sprout is a normal saved edit, and the drop is the crop's own.
+    if !respawn.is_empty() {
+        if let Some(sprout) = orvale_core::farming::crop_at_stage(was, 0) {
+            world.set_block(x, y, z, sprout);
+            remesh(sent, hit.block);
+            return Some((was, hit.block));
+        }
+    }
     // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
     if let Some((left, drop)) = orvale_core::carpets::peel(was) {
         world.set_block(x, y, z, left);
@@ -2243,7 +2259,16 @@ fn break_block(
     } else {
         None
     };
+    let edited = world.is_edited(x, y, z);
     world.set_block(x, y, z, AIR);
+    // A layout tree felled at its foot leaves a sapling that grows back (designer rows only, never the player's own).
+    if !respawn.is_empty() && !edited {
+        if let Some(s) =
+            orvale_core::garden_rules::regrow_sapling(was, world.get_block(x, y - 1, z))
+        {
+            world.set_block(x, y, z, s);
+        }
+    }
     remesh(sent, hit.block);
     if let Some(o) = other {
         orvale_core::door_edits::clear(world, &mut |c| remesh(sent, c), o);
@@ -3246,8 +3271,27 @@ fn grow_crops(world: &mut World, sent: &mut HashSet<ChunkPos>, from: u64, to: u6
     }
     for (cell, stage) in found {
         let [x, y, z] = cell;
-        let hydrated = world.get_block(x, y - 1, z) == wet;
-        let next = orvale_core::crops::grow(stage, cell, from, to, hydrated);
+        let ground = world.get_block(x, y - 1, z);
+        // Rich soil (the Garden's) is watered like tilled dirt and speeds the crop (`garden_rules`); plain soil is as before.
+        let rich = orvale_core::blocks::REGISTRY
+            .id_of(orvale_core::garden_blocks::RICH_SOIL)
+            .is_some_and(|r| r == ground);
+        let hydrated = ground == wet
+            || (rich
+                && orvale_core::farming::hydrated([x, y - 1, z], |c| {
+                    orvale_core::farming::water(world.get_block(c[0], c[1], c[2]))
+                }));
+        let next = match orvale_core::farming::crop_of(world.get_block(x, y, z)) {
+            Some((crop, _)) if rich => orvale_core::crops::grow_with(
+                stage,
+                cell,
+                from,
+                to,
+                hydrated,
+                orvale_core::garden_rules::ticks_per_stage(crop, true),
+            ),
+            _ => orvale_core::crops::grow(stage, cell, from, to, hydrated),
+        };
         if next != stage {
             let id = orvale_core::farming::crop_at_stage(world.get_block(x, y, z), next)
                 .expect("a crop stage has a block");

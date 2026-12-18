@@ -81,10 +81,10 @@ fn build_forest() -> Forest {
         if let Some(c) = column(x, z).filter(|c| {
             (1..=3).all(|dy| {
                 let y = c.top + dy;
-                canal_cell(x, y, z)
-                    .or_else(|| detail_cell(x, y, z))
-                    .or_else(|| building_cell(x, y, z))
-                    .is_none()
+                crate::garden_water::footprint(x, z).is_none()
+                    && detail_cell(x, y, z)
+                        .or_else(|| building_cell(x, y, z))
+                        .is_none()
             })
         }) {
             if allowed(c.zone)

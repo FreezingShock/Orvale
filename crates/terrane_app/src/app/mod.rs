@@ -1770,14 +1770,14 @@ impl App {
 
     /// Writes the chests and furnaces when their contents changed since the last write.
     fn save_banners(&mut self) {
-        let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), self.seed);
+        let folder = self.world_folder();
         if let Err(e) = self.banner_saver.save(&folder, &self.hud.banner_designs) {
             eprintln!("banners not saved: {e}");
         }
     }
 
     fn save_containers(&mut self) {
-        let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), self.seed);
+        let folder = self.world_folder();
         if let Err(e) = self.container_saver.save(&folder, &self.hud.containers) {
             eprintln!("containers not saved: {e}");
         }
@@ -1928,6 +1928,45 @@ use orvale_core::waypoint::Waypoints;
 impl App {
     /// Puts Spawn (the plaza at the seed's first landmark) and Home (if set) into the world's list. Called when a world
     /// opens and when home changes; the player's own waypoints are left as they are.
+    /// The folder the open world's chests, signs and banners live in: the seed's folder, or inside a dimension that
+    /// dimension's own folder within it (`dim_garden`), so nothing placed in one world shows or saves in the other.
+    pub(super) fn world_folder(&self) -> std::path::PathBuf {
+        let base = orvale_core::save::store::world_dir(crate::seed::saves_dir(), self.seed);
+        match self.travel_dimension_dir() {
+            Some(d) => base.join(d),
+            None => base,
+        }
+    }
+
+    /// A trip changed the world: write the old world's chests, signs and banners to its folder (before `travel.inside`
+    /// changes), then call `world_files_load` after it has.
+    pub(super) fn world_files_save(&mut self) {
+        self.save_containers();
+        self.save_signs();
+        self.save_banners();
+    }
+
+    /// Reads the open world's chests, signs, banners and waypoints (a dimension keeps no waypoints of its own yet:
+    /// only Spawn, at its way home).
+    pub(super) fn world_files_load(&mut self) {
+        let folder = self.world_folder();
+        self.hud.containers = orvale_core::containers::store::read(&folder).unwrap_or_else(|e| {
+            eprintln!("containers not loaded: {e}");
+            Default::default()
+        });
+        self.hud.container_at = None;
+        self.hud.banner_designs = orvale_core::banner_designs::read(&folder).unwrap_or_default();
+        self.hud.banner_at = None;
+        self.sign_texts = orvale_core::signs_text::read(&folder).unwrap_or_default();
+        self.sign_edit = None;
+        self.waypoints = if self.travel_dimension().is_some() {
+            Default::default()
+        } else {
+            orvale_core::save::waypoints::read(crate::seed::saves_dir(), self.seed)
+        };
+        self.refresh_builtin_waypoints();
+    }
+
     fn refresh_builtin_waypoints(&mut self) {
         // The window's terrain already holds this seed's plan (built once per switch). Building a new one here cost
         // tens of milliseconds, and load_player calls this twice per switch.
