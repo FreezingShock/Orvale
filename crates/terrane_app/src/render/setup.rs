@@ -596,6 +596,7 @@ impl Gpu {
             shadow_pipeline,
             pool: pool::Pool::configured(fringe_layout.clone(), crate::block_art::blend_enabled()),
             culler,
+            cpu_draw: false,
             cull_mode,
             calls: 0,
             timer,

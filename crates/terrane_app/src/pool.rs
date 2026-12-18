@@ -744,6 +744,7 @@ pub struct Pool {
     /// Stale code words `sync_codes` has rewritten.
     pub synced: usize,
     verify_prev: HashSet<(ChunkPos, usize, u32)>,
+    verify_dropped: HashSet<(ChunkPos, usize, u32)>,
     /// The shared indices of the indexed leaf draw, and how many quads they cover.
     leaf_indices: Option<(wgpu::Buffer, u32)>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
@@ -1623,11 +1624,19 @@ impl Pool {
     /// `TERRANE_POOL_DUMP=1`: reads every page's records and draw arguments back from the GPU and compares them with
     /// what each chunk should have (`make_record`), and the culler's draw arguments with the records. Blocks the frame
     /// for a moment; for diagnosis only. Returns the counts and up to `max` faults.
-    pub fn verify_records(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, max: usize) -> String {
+    pub fn verify_records(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frustum: &Frustum,
+        max: usize,
+    ) -> String {
         let slots = PAGE_SLOTS as u64;
         let mut faults: Vec<String> = Vec::new();
         let (mut bad_rec, mut bad_args, mut checked, mut persistent) = (0, 0, 0, 0);
         let mut now_bad: HashSet<(ChunkPos, usize, u32)> = HashSet::new();
+        let mut now_dropped: HashSet<(ChunkPos, usize, u32)> = HashSet::new();
+        let mut persistent_dropped = 0;
         let mut staged = Vec::new();
         let mut enc = device.create_command_encoder(&Default::default());
         for p in &self.pages {
@@ -1700,25 +1709,50 @@ impl Pool {
                         ));
                     }
                 }
-                // Draw arguments (plain 4-word draws, identity order): first vertex and first instance follow the record.
-                let plain = !(kind == LEAVES && crate::leaf_index::enabled());
-                if !sorted && plain && got.count > 0 {
-                    let at = (kind as u64 * slots * 4) as usize + slot as usize * 4;
-                    if at + 3 < args.len() && (args[at + 2] != got.first || args[at + 3] != got.lod) {
-                        bad_args += 1;
-                        now_bad.insert((e.pos, kind, got.first));
-                        if self.verify_prev.contains(&(e.pos, kind, got.first)) {
-                            persistent += 1;
+                // Draw arguments, identity order. A plain draw is 4 words (count, 1, first, instance) at the slot; an
+                // indexed leaf draw is 5 (count, 1, 0, base vertex, instance) after the opaque half.
+                if !sorted && got.count > 0 {
+                    let indexed_leaf = kind == LEAVES && crate::leaf_index::enabled();
+                    let (at, first_at, inst_at) = if indexed_leaf {
+                        let at = (slots * 4) as usize + slot as usize * 5;
+                        (at, at + 3, at + 4)
+                    } else {
+                        let at = (kind as u64 * slots * 4) as usize + slot as usize * 4;
+                        (at, at + 2, at + 3)
+                    };
+                    if inst_at < args.len() {
+                        let in_view = frustum.contains_box(
+                            glam::Vec3::from(got.min),
+                            glam::Vec3::from(got.max),
+                        );
+                        let dropped = in_view && args[at] == 0;
+                        if dropped {
+                            now_dropped.insert((e.pos, kind, got.first));
+                        }
+                        let dropped_twice =
+                            dropped && self.verify_dropped.contains(&(e.pos, kind, got.first));
+                        if dropped_twice {
+                            persistent_dropped += 1;
                             if faults.len() < max {
-                                faults.push(format!("PERSISTENT args chunk {},{},{} lod {} kind {kind}", e.pos.x, e.pos.y, e.pos.z, e.pos.lod));
+                                faults.push(format!(
+                                    "CULLED IN VIEW chunk {},{},{} lod {} kind {kind} slot {slot}: record count {} args count 0",
+                                    e.pos.x, e.pos.y, e.pos.z, e.pos.lod, got.count
+                                ));
                             }
                         }
-                        if faults.len() < max {
-                            faults.push(format!(
-                                "args chunk {},{},{} lod {} kind {kind} slot {slot}: first {}/{} inst {:#x}/{:#x} (args/record)",
-                                e.pos.x, e.pos.y, e.pos.z, e.pos.lod, args[at + 2], got.first,
-                                args[at + 3], got.lod
-                            ));
+                        if args[first_at] != got.first || args[inst_at] != got.lod {
+                            bad_args += 1;
+                            now_bad.insert((e.pos, kind, got.first));
+                            if self.verify_prev.contains(&(e.pos, kind, got.first)) {
+                                persistent += 1;
+                                if faults.len() < max {
+                                    faults.push(format!(
+                                        "PERSISTENT args chunk {},{},{} lod {} kind {kind}: first {}/{} inst {:#x}/{:#x}",
+                                        e.pos.x, e.pos.y, e.pos.z, e.pos.lod, args[first_at],
+                                        got.first, args[inst_at], got.lod
+                                    ));
+                                }
+                            }
                         }
                     }
                 }
@@ -1729,8 +1763,9 @@ impl Pool {
             a.unmap();
         }
         self.verify_prev = now_bad;
+        self.verify_dropped = now_dropped;
         let mut out = format!(
-            "pool verify: {checked} parts, {bad_rec} bad records, {bad_args} bad draw args, {persistent} of them also bad 5 s ago"
+            "pool verify: {checked} parts, {bad_rec} bad records, {bad_args} bad draw args, {persistent} of them also bad 5 s ago, {persistent_dropped} in view but culled twice"
         );
         for f in faults {
             out.push_str("\n   ");

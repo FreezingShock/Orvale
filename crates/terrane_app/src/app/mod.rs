@@ -180,6 +180,10 @@ struct App {
     sent_preload: Option<([i32; 3], (i32, u8))>,
     /// When the pool dump last ran (`TERRANE_POOL_DUMP`).
     pool_dump_at: f32,
+    /// A scene (the character select) has been up since launch. After it ends the chunks are drawn on the CPU path
+    /// unless `TERRANE_CULL_AFTER_SELECT=1`: the GPU culler path shows coarse slabs over the world after a select
+    /// (18 Dec, cause not found yet), the CPU path does not.
+    scene_seen: bool,
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -510,6 +514,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sent_centre: [i32::MAX; 3],
         sent_preload: None,
         pool_dump_at: 0.0,
+        scene_seen: false,
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
