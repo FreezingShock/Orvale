@@ -178,6 +178,8 @@ struct App {
     sent_centre: [i32; 3],
     /// The preload point last sent to the world (`Cmd::Preload`).
     sent_preload: Option<([i32; 3], (i32, u8))>,
+    /// When the pool dump last ran (`TERRANE_POOL_DUMP`).
+    pool_dump_at: f32,
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -507,6 +509,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         hz: pacing::FALLBACK_HZ,
         sent_centre: [i32::MAX; 3],
         sent_preload: None,
+        pool_dump_at: 0.0,
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),

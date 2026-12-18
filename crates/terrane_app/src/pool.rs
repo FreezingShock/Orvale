@@ -728,6 +728,9 @@ pub struct Pool {
     /// The layout of a page's fringe bind group (group 2 of the chunk pipelines). Set by `configured`.
     fringe_layout: Option<wgpu::BindGroupLayout>,
     pub pages: Vec<Page>,
+    /// Counts the times a page was given fresh buffers (`trim`, a retired page coming back). Bind groups made on the
+    /// old buffers are stale after that, so the GPU culler remakes its own when this changes.
+    page_epoch: u32,
     /// The shared indices of the indexed leaf draw, and how many quads they cover.
     leaf_indices: Option<(wgpu::Buffer, u32)>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
@@ -1103,6 +1106,122 @@ impl Pool {
         (m, ruled)
     }
 
+    /// A diagnostic for coarse ground that stays drawn next to the camera (`TERRANE_POOL_DUMP=1`, see `app/frame.rs`):
+    /// every coarse chunk within `reach` blocks of `eye` whose coverage mask leaves an octant undrawn by the finer
+    /// level, with what each such octant's finer chunk is in the pool: absent, empty, hidden, or drawn. A coarse chunk
+    /// that stays on screen over finer ground shows up here with the reason. Up to `max` chunks.
+    pub fn dump_uncovered(&self, eye: [f32; 3], reach: f32, max: usize) -> String {
+        let mut lines = Vec::new();
+        let mut total = 0;
+        let state = |c: ChunkPos| -> &'static str {
+            if self.empty.contains(&c) {
+                "empty"
+            } else if let Some(e) = self.chunks.get(&c) {
+                if e.hidden {
+                    "HIDDEN"
+                } else {
+                    "drawn"
+                }
+            } else if c.lod > 0 && (0..8).all(|o| self.drawn(child(c, o))) {
+                "drawn-by-children"
+            } else if self.outside_finer(c) {
+                "outside-ring"
+            } else {
+                "ABSENT"
+            }
+        };
+        for e in self.chunks.values().filter(|e| e.pos.lod > 0) {
+            let size = (CS as i32 * e.pos.cell()) as f32;
+            let mid = [
+                (e.pos.x as f32 + 0.5) * size,
+                (e.pos.y as f32 + 0.5) * size,
+                (e.pos.z as f32 + 0.5) * size,
+            ];
+            if (mid[0] - eye[0]).hypot(mid[2] - eye[2]) > reach || (mid[1] - eye[1]).abs() > reach {
+                continue;
+            }
+            let (m, _) = self.cover_mask_ruled(e.pos);
+            if m & 0xFF == 0xFF {
+                continue;
+            }
+            total += 1;
+            if lines.len() < max {
+                let kids: Vec<String> = (0..8u32)
+                    .filter(|o| m & (1 << o) == 0)
+                    .map(|o| {
+                        let c = child(e.pos, o);
+                        format!("o{o}:{}[{},{},{}]={}", c.lod, c.x, c.y, c.z, state(c))
+                    })
+                    .collect();
+                lines.push(format!(
+                    "  L{}[{},{},{}] mask {:03x} hidden {} {}",
+                    e.pos.lod,
+                    e.pos.x,
+                    e.pos.y,
+                    e.pos.z,
+                    m,
+                    e.hidden,
+                    kids.join(" ")
+                ));
+            }
+        }
+        format!(
+            "pool dump: {total} coarse chunks within {reach:.0} blocks of {:.0},{:.0},{:.0} leave an octant to the finer level undrawn; rings {}\n{}",
+            eye[0],
+            eye[1],
+            eye[2],
+            self.rings.len(),
+            lines.join("\n")
+        )
+    }
+
+    /// A consistency check of the page buffers (`TERRANE_POOL_DUMP=1`): no two chunks may share vertices of a page,
+    /// and an indexed leaf part must start on a multiple of four. Returns a line per fault (at most `max`) and the
+    /// counts, so a stretched-triangle picture can be told from a draw-order or a coverage fault.
+    pub fn check_pages(&self, max: usize) -> String {
+        let mut by_page: HashMap<usize, Vec<(u32, u32, ChunkPos)>> = HashMap::new();
+        let mut faults = Vec::new();
+        for e in self.chunks.values() {
+            by_page.entry(e.page).or_default().push((e.first, e.span, e.pos));
+            if e.indexed {
+                let at = e.first + e.ranges.solid + e.pad;
+                if at % 4 != 0 && faults.len() < max {
+                    faults.push(format!(
+                        "  misaligned leaf part: {:?} first {} solid {} pad {} (starts at {})",
+                        e.pos, e.first, e.ranges.solid, e.pad, at
+                    ));
+                }
+            }
+        }
+        let mut overlaps = 0;
+        for (page, v) in by_page.iter_mut() {
+            v.sort_unstable();
+            for w in v.windows(2) {
+                if w[0].0 + w[0].1 > w[1].0 {
+                    overlaps += 1;
+                    if faults.len() < max {
+                        faults.push(format!(
+                            "  overlap in page {page}: {:?} [{}, {}) and {:?} [{}, {})",
+                            w[0].2,
+                            w[0].0,
+                            w[0].0 + w[0].1,
+                            w[1].2,
+                            w[1].0,
+                            w[1].0 + w[1].1
+                        ));
+                    }
+                }
+            }
+        }
+        format!(
+            "pool check: {} chunks on {} pages, {overlaps} overlapping ranges, {} faults listed\n{}",
+            self.chunks.len(),
+            by_page.len(),
+            faults.len(),
+            faults.join("\n")
+        )
+    }
+
     /// Whether the chunk `c` lies outside the ring of its own level (no rings yet: false).
     fn outside_finer(&self, c: ChunkPos) -> bool {
         let Some(b) = self.rings.get(c.lod as usize) else {
@@ -1250,6 +1369,9 @@ impl Pool {
         }
         if self.chunks.is_empty() {
             self.shown.clear();
+        }
+        if pool_dump_on() {
+            log_stretched(pos, vertices);
         }
         let seen = self.on_screen(pos);
         self.remove_quiet(queue, pos);
@@ -1427,6 +1549,7 @@ impl Pool {
             let since = *p.empty_since.get_or_insert(clock);
             if clock - since >= TRIM_AFTER {
                 *p = Page::new(device, layout, 6, self.blend);
+                self.page_epoch = self.page_epoch.wrapping_add(1);
                 p.ranges.retire();
             }
         }
@@ -1478,6 +1601,11 @@ impl Pool {
     }
 
     /// Forgets every chunk. Records are left as they are: slots above the high-water marks are never read.
+    /// See `page_epoch`.
+    pub fn page_epoch(&self) -> u32 {
+        self.page_epoch
+    }
+
     pub fn clear(&mut self) {
         self.shown.clear();
         self.empty.clear();
@@ -1518,6 +1646,7 @@ impl Pool {
         // A page whose big buffers were given back (`trim`) is the first to come back.
         if let Some(i) = self.pages.iter().position(|p| p.ranges.is_retired()) {
             self.pages[i] = Page::new(device, layout, PAGE_VERTICES.max(vertices), self.blend);
+            self.page_epoch = self.page_epoch.wrapping_add(1);
             let first = self.pages[i]
                 .ranges
                 .alloc(vertices)
@@ -2006,5 +2135,46 @@ fn log_release(now: f32, pos: ChunkPos, dist: f32, frontier: f32, forced: bool) 
             "rel t={now:.3} chunk={},{},{} lod={} dist={dist:.1} frontier={frontier:.1} forced={forced}",
             pos.x, pos.y, pos.z, pos.lod
         );
+    }
+}
+
+/// `TERRANE_POOL_DUMP=1`: the pool's diagnostics (see `Pool::dump_uncovered`, `Pool::check_pages`, `log_stretched`).
+pub(crate) fn pool_dump_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_POOL_DUMP").is_some())
+}
+
+/// Logs a chunk whose mesh holds a vertex more than four cells outside its own box: such a vertex draws a stretched
+/// triangle across the world. Runs on every insert while `TERRANE_POOL_DUMP=1`.
+fn log_stretched(pos: ChunkPos, vertices: &[u8]) {
+    let Ok(verts) = bytemuck::try_cast_slice::<u8, crate::mesh::Vertex>(vertices) else {
+        return;
+    };
+    let size = (CS as i32 * pos.cell()) as f32;
+    let (ox, oy, oz) = pos.origin();
+    // Leaf tufts, cards and seam walls reach a little past the box; 4 cells of the level is generous.
+    let m = 4.0 * pos.cell() as f32;
+    let lo = [ox as f32 - m, oy as f32 - m, oz as f32 - m];
+    let hi = [ox as f32 + size + m, oy as f32 + size + m, oz as f32 + size + m];
+    let mut bad = 0;
+    let mut first = None;
+    for v in verts {
+        let p = v.pos;
+        let out = !(0..3).all(|a| p[a].is_finite() && p[a] >= lo[a] && p[a] < hi[a]);
+        if out {
+            bad += 1;
+            first.get_or_insert(p);
+        }
+    }
+    if bad > 0 {
+        log_mark(&format!(
+            "STRETCHED chunk {},{},{} lod={}: {bad} of {} vertices outside its box by more than 4 cells, first at {:?}",
+            pos.x,
+            pos.y,
+            pos.z,
+            pos.lod,
+            verts.len(),
+            first.unwrap_or_default()
+        ));
     }
 }
