@@ -600,7 +600,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         leaf_pool: terrane_core::particles::Pool::with_cap(640),
         leaf_fall_on: std::env::var("TERRANE_LEAF_FALL").map_or(true, |v| v != "off"),
         fall_in: 0.0,
-        crop_fx_on: std::env::var("TERRANE_CROP_FX").map_or(true, |v| v != "off"),
+        crop_fx_on: orvale_core::crop_fx::enabled(),
         ripe_in: 0.0,
         ripe_spots: Vec::new(),
         ripe_spin: 0,
