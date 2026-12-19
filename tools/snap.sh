@@ -42,7 +42,7 @@ function deg(r) { return r * 3.14159265358979 / 180 }
 }' "$spec" >> "$script"
 cd "$home"
 export WGPU_BACKEND=vulkan TERRANE_CAPTURE="$script" TERRANE_CAPTURE_SIZE=${SIZE:-1280x720}
-export TERRANE_CAPTURE_VIEW=${VIEW:-4,2} TERRANE_CAPTURE_DIRECT=1
+export TERRANE_CAPTURE_VIEW=${VIEW:-4,2} TERRANE_CAPTURE_DIRECT=1 TERRANE_NO_VOID_RESCUE=1
 [ "${CLEAN:-1}" = 0 ] || export TERRANE_CAPTURE_CLEAN=1
 [ -z "$DIM" ] || export TERRANE_CAPTURE_DIM=$DIM
 xvfb-run -a -s "-screen 0 1280x720x24" "$bin" ${SEED:-7} 2>&1 | grep -E "^saved|panic|TERRANE_CAPTURE|capture failed" || true

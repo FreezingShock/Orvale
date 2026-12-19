@@ -5024,7 +5024,9 @@ impl App {
             orvale_core::thinway::dimension_void_y(id),
             orvale_core::thinway::dimension_spawn(id),
         ) {
-            if self.player.body.feet[1] < void {
+            // TERRANE_NO_VOID_RESCUE=1 (capture and scripted runs only, default off): fly under the island to look at it.
+            let keep = std::env::var_os("TERRANE_NO_VOID_RESCUE").is_some();
+            if !keep && self.player.body.feet[1] < void {
                 self.player.set_eye(Vec3::from_array(eye));
                 self.player.yaw = yaw;
                 self.player.pitch = pitch;
