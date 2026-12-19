@@ -1556,6 +1556,7 @@ impl App {
                         p.name.starts_with("hud_drops"),
                     );
                     self.hud.demo_plank = p.name == "hud_drops_plank";
+                    self.hud.demo_rarity = p.name == "hud_drops_rarity";
                     if matches!(p.name.as_str(), "hud_tools" | "hud_tip_tool") {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }

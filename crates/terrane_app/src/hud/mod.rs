@@ -349,6 +349,8 @@ pub struct Hud {
     pub demo_drops: Option<(Vec3, Vec3)>,
     /// The `hud_drops_plank` capture also drops a plank and a glow stone beside the sample drops (see `spawn_plank_demo`).
     pub demo_plank: bool,
+    /// The `hud_drops_rarity` capture: a row of drops, one sword per rarity, plain in front and enchanted behind.
+    pub demo_rarity: bool,
     /// The crafting window is open (from the Pack's crafting button).
     pub craft_open: bool,
     /// How far the crafting window has slid in: a shared `motion::Tween`, 0 just opened to 1 in place.
@@ -620,6 +622,30 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
     let side = Vec3::new(-ahead.z, 0.0, ahead.x);
     let ground = Vec3::new(eye.x, eye.y - terrane_core::player::EYE_HEIGHT, eye.z);
     let at = |along: f32, across: f32| floor(ground + ahead * along + side * across);
+    if hud.demo_rarity {
+        // One sword per rarity (capture-only override), plain in the near row and enchanted in the far row.
+        let swords = [
+            "orvale:wood_sword",
+            "orvale:stone_sword",
+            "orvale:iron_sword",
+            "orvale:azure_sword",
+            "orvale:verdant_sword",
+            "orvale:sunbrass_sword",
+            "orvale:glow_steel_sword",
+        ];
+        for (i, (item, r)) in swords.into_iter().zip(rarity::ALL).enumerate() {
+            model::force_drop_rarity(item, r);
+            let across = -2.6 + 0.8 * i as f32;
+            hud.spawn(Stack::Gear(Gear::new(item)), at(3.6, across), 0.0);
+            let mut gear = Gear::new(item);
+            gear.enchants = vec![orvale_core::gameplay::enchant::Enchantment {
+                key: "orvale:keenedge",
+                level: 2,
+            }];
+            hud.spawn(Stack::Gear(gear), at(4.8, across), 0.0);
+        }
+        return;
+    }
     hud.spawn(
         Stack::Material {
             key: "orvale:oak_log",
@@ -668,6 +694,18 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
         at(3.6, 0.8),
         0.0,
     );
+    // Enchanted gear: the drop shows the held item's outline and glint (`model::draw_shine`).
+    for (item, along, across) in [
+        ("orvale:rime_sword", 2.6, -0.2),
+        ("orvale:rime_pickaxe", 3.0, 0.6),
+    ] {
+        let mut gear = Gear::new(item);
+        gear.enchants = vec![orvale_core::gameplay::enchant::Enchantment {
+            key: "orvale:keenedge",
+            level: 2,
+        }];
+        hud.spawn(Stack::Gear(gear), at(along, across), 0.0);
+    }
 }
 
 /// Drops a plank and a glow stone on the ground ahead of the eye, for the `hud_drops_plank` capture: the plank is the

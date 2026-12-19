@@ -470,6 +470,39 @@ impl Frame {
         }
     }
 
+    /// `faces_cached` for a solid model seen from `eye`: a face turned away from the eye is left out. It sits behind its
+    /// own box's nearer faces, so the picture is the same pixels, in about half the vertices.
+    pub fn faces_cached_facing(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        faces: &[CachedFace],
+        alpha: u8,
+        eye: Vec3,
+    ) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        out.reserve(faces.len() * 3);
+        for f in faces {
+            let n = normal.transform_vector3(f.n).normalize_or_zero();
+            let w = f.q.map(|c| m.transform_point3(c));
+            if n.dot((w[0] + w[2]) * 0.5 - eye) >= 0.0 {
+                continue;
+            }
+            let n = n.to_array();
+            for i in [0, 1, 2, 0, 2, 3] {
+                out.push(Vert {
+                    pos: [w[i].x, w[i].y, w[i].z, f.kind],
+                    nrm: n,
+                    rgba: [f.rgb[0], f.rgb[1], f.rgb[2], alpha],
+                });
+            }
+        }
+    }
+
     /// `boxes_faces` for a block's picture in motion: each box is lit as the prop layer lights it, with the sun's shadow
     /// and the lanterns read at `centre(box)` (the middle of the cell the box belongs to), so it matches the mesh at rest.
     pub fn boxes_prop(
@@ -598,6 +631,7 @@ impl Frame {
         grow: f32,
         rgb: [u8; 3],
         alpha: u8,
+        eye: Vec3,
     ) {
         let normal = m.inverse().transpose();
         let out = match layer {
@@ -612,6 +646,11 @@ impl Frame {
                 }
                 let (n, q) = box_face(b, f, grow);
                 let n = normal.transform_vector3(n).normalize_or_zero();
+                let centre = m.transform_point3((q[0] + q[2]) * 0.5);
+                // A face turned away from the eye is behind the model's own near faces: left out.
+                if n.dot(centre - eye) <= 0.0 {
+                    continue;
+                }
                 for i in [0, 1, 2, 0, 2, 3] {
                     let w = m.transform_point3(q[i]);
                     out.push(Vert {
