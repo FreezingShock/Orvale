@@ -3735,6 +3735,10 @@ fn may_place(world: &mut World, cell: [i32; 3], block: BlockId) -> bool {
             return false;
         }
         let below = world.get_block(cell[0], cell[1] - 1, cell[2]);
+        // A carpet lies on any solid block (Nate, 19 Dec 2026); other plants need earth.
+        if orvale_core::dyes::is_carpet(block) {
+            return orvale_core::blocks::def(below).is_some_and(|d| d.solid);
+        }
         orvale_core::blocks::def(below).is_some_and(|d| d.material == Material::Earth)
     } else {
         here == AIR || terrane_core::block::is_water(here)
