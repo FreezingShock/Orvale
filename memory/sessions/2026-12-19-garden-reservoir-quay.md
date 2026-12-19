@@ -29,3 +29,10 @@
 - Kept: `pool_stair` (now used only by the reservoir islet): a rock islet with a two-pool spring stair in the top reservoir at (86,-86) start, falling into the lake (i2.png). The skirt now only raises over lake water or within two cells of a pool, so it no longer cuts land or trees.
 - Verified: garden_ tests (75) incl. settle check. Captures d1-d3, i1-i2; views in /mnt/project-files/garden-aqueduct/views.txt.
 - Not verified: GPU; the islet is a tall blocky tower (about 14 above the lake) and its fall is 5 wide; stairs at the six weirs not walked.
+
+## Round 5 (Nate, 19 Dec 05:27 UTC: "you made it worse": no huge rock at the top; aqueduct has no below, just stone)
+- Removed the reservoir islet, `pool_stair`, the reservoir terraces and the spill cascade code. The quay coping and boulders stay.
+- Root cause of the solid underside: the overlay filled "water held above old ground" under every water column, so the channel's own columns were stone from the floor to the ground. `Col::span` (set on aqueduct channel columns) stops that fill, so the arches and open pier middles are real (e3.png shows daylight through the viaduct).
+- Across each weir the floor/walls reach down to the lower water (`lo`), else the lower water leaked sideways under the higher deck (the settle test caught it).
+- Verified: garden_ tests (74), settle check included. Captures e1-e4.
+- Not verified: GPU; the mountain-side stretches still hug the slope and stay solid where the ground is within 5 of the deck.

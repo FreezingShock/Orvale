@@ -129,6 +129,8 @@ struct Col {
     land: Option<Land>,
     /// Explicit cells, last wins: (y_lo, y_hi, cell). They beat water and land.
     stamps: Vec<(i32, i32, Cell)>,
+    /// A channel carried on arches: nothing is filled under its floor.
+    span: bool,
 }
 
 /// What a column of the footprint is, for the map picture and for other threads that must avoid it.
@@ -287,10 +289,6 @@ pub struct Network {
     pub weirs: Vec<(i32, i32, i32, i32)>,
     /// (x, z, level) of the aqueduct's last channel cell, where it spills into the orchard lake.
     pub spill: (i32, i32, i32),
-    /// Water cells of the rocky pool stair under the spill (0 if it could not be built).
-    pub cascade_pools: usize,
-    /// Where the reservoir's rock islet starts, if it fit.
-    pub islet: Option<(i32, i32)>,
     /// Water over open void: the tails of the falls that leave the island, and the floor pads they land in.
     void: BTreeMap<(i32, i32), Vec<(i32, i32, Cell)>>,
     /// (x, z, level) where water leaves the island edge and falls to the world floor.
@@ -336,8 +334,6 @@ impl Network {
             aqueduct: (0, 0, 0),
             weirs: Vec::new(),
             spill: (0, 0, 0),
-            cascade_pools: 0,
-            islet: None,
             void: BTreeMap::new(),
             tails: Vec::new(),
         };
@@ -481,12 +477,6 @@ impl Network {
             surf[ORCHARD],
             ground,
         );
-        net.islet(
-            &shapes[RESERVOIR],
-            LAKES[RESERVOIR].c,
-            surf[RESERVOIR],
-            ground,
-        );
         for (i, l) in LAKES.iter().enumerate() {
             if let Some(d) = l.dock {
                 net.dock(&shapes[i], d, surf[i], ground);
@@ -517,6 +507,7 @@ impl Network {
                     fall: None,
                     land: None,
                     stamps: Vec::new(),
+                    span: false,
                 },
             );
         }
@@ -888,17 +879,25 @@ impl Network {
             });
             let plain = Cell::Block("stone_brick");
             let clear_to = top.max(surf) + 6;
+            // Across a weir the floor reaches down to the lower water, so nothing leaks sideways under the deck.
+            let lo = [i.saturating_sub(1), i, (i + 1).min(n - 1)]
+                .iter()
+                .map(|&j| levels[j])
+                .min()
+                .unwrap()
+                - 4;
             let post = i % 7 == 0 || heavy(i);
             let gate = i > i0 && i <= i0 + 4;
             if d <= 1.5 {
                 // Its water is a water column like any other, so `settle` makes the steps and the spill into falls.
                 // Two deep, on a floor of three courses.
-                c.stamps.push((surf - 4, surf - 2, plain));
+                c.stamps.push((lo, surf - 2, plain));
                 c.water = Some(Water {
                     surf,
                     bed: surf - 2,
                 });
                 c.e = -1.0;
+                c.span = true;
                 if gate && i == i0 + 2 {
                     // The sluice lintel: an arch of dressed stone over the mouth.
                     c.stamps.push((surf + 3, surf + 4, plain));
@@ -908,7 +907,7 @@ impl Network {
             } else if d <= 2.5 {
                 // The walkway beside the water, level with it, so a player can follow the aqueduct on foot.
                 c.stamps.push((surf + 1, clear_to, Cell::Air));
-                c.stamps.push((surf - 4, surf - 1, plain));
+                c.stamps.push((lo, surf - 1, plain));
                 c.stamps.push((surf, surf, brick));
                 if gate && i == i0 + 2 {
                     c.stamps.push((surf + 3, surf + 4, plain));
@@ -916,7 +915,7 @@ impl Network {
             } else if d <= 3.25 {
                 // The parapet: a course and a cap, or a post with a lantern at the weirs and every few blocks.
                 c.stamps.push((surf + 1, clear_to, Cell::Air));
-                c.stamps.push((surf - 4, surf + 1, brick));
+                c.stamps.push((lo, surf + 1, brick));
                 if gate {
                     c.stamps.push((surf + 2, surf + 4, plain));
                     c.stamps.push((surf + 5, surf + 5, Cell::Block("lantern")));
@@ -1094,220 +1093,12 @@ impl Network {
         }
     }
 
-    /// A stair of rock-walled pools: tier k (levels[k-1]) holds four cells along `axis` from `a_start + 5(k-1)`, five
-    /// wide, shifted to alternate sides, on a skirt of talus. Returns false (building nothing) if any pool cell cannot
-    /// be built. `first_free`: the pools may sit on land or lake alike; the skirt only ever rises over lake water or
-    /// within two cells of a pool.
-    fn pool_stair(
-        &mut self,
-        levels: &[i32],
-        lake: i32,
-        s0: (i32, i32),
-        (ax, az): (i32, i32),
-        a_start: i32,
-        ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
-    ) -> bool {
-        let (lx, lz) = (az.abs(), ax.abs());
-        let k_n = levels.len();
-        let cell = |a: i32, c: i32| (s0.0 + ax * a + lx * c, s0.1 + az * a + lz * c);
-        let level = |k: usize| levels[k - 1];
-        let rock = |x: i32, z: i32| {
-            let r = rnd(x, z, 63);
-            Cell::Block(if r < 0.35 {
-                "andesite"
-            } else if r < 0.6 {
-                "mossy_stone_brick"
-            } else {
-                "stone"
-            })
-        };
-        // The pools: tier k holds along-axis cells 2 + 5(k-1) .. +3, five wide, shifted to alternate sides.
-        let mut pools: BTreeMap<(i32, i32), i32> = BTreeMap::new();
-        for k in 1..=k_n {
-            let a0 = a_start + 5 * (k as i32 - 1);
-            let o = if k % 2 == 1 { 2 } else { -2 };
-            for a in a0..a0 + 4 {
-                for c in o - 2..=o + 2 {
-                    pools.insert(cell(a, c), level(k));
-                }
-            }
-        }
-        // Every pool cell must be buildable: free of structure and lower than its water. If not, no cascade here.
-        for (&(x, z), &l) in &pools {
-            let Some(g) = ground(x, z) else { return false };
-            if g.0 + 2 > l {
-                return false;
-            }
-            if self
-                .cols
-                .get(&(x, z))
-                .is_some_and(|c| c.water.is_some() && !c.stamps.is_empty())
-            {
-                return false;
-            }
-        }
-        self.cascade_pools += pools.len();
-        let keys: Vec<(i32, i32)> = pools.keys().copied().collect();
-        for &(x, z) in &keys {
-            let l = pools[&(x, z)];
-            let Some(c) = self.col_mut(x, z, ground) else {
-                continue;
-            };
-            c.land = None;
-            c.e = -1.0;
-            c.stamps.clear();
-            c.water = Some(Water {
-                surf: l,
-                bed: l - 1,
-            });
-        }
-        // Walls: every dry or lake neighbour of a pool is rock up to the pool's level plus one, except the lake
-        // columns past the last pool (the fall into the lake) and structure cells.
-        let last_a = a_start + 5 * (k_n as i32 - 1) + 3;
-        let exit = |x: i32, z: i32| ((x - s0.0) * ax + (z - s0.1) * az) > last_a;
-        for &(x, z) in &keys {
-            let l = pools[&(x, z)];
-            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let (nx, nz) = (x + dx, z + dz);
-                if pools.contains_key(&(nx, nz)) || exit(nx, nz) {
-                    continue;
-                }
-                let Some(g) = ground(nx, nz) else { continue };
-                let Some(c) = self.col_mut(nx, nz, ground) else {
-                    continue;
-                };
-                if !c.stamps.is_empty() {
-                    continue;
-                }
-                let from = c.water.map_or(g.0, |w| w.bed.min(g.0));
-                if c.water.take().is_some() {
-                    c.land = None;
-                    c.e = f64::MAX;
-                }
-                let hi = l + 1;
-                let lo = from.min(hi);
-                let r = rock(nx, nz);
-                c.stamps.push((lo, hi, r));
-                c.stamps.push((hi + 1, hi + 3, Cell::Air));
-            }
-        }
-        // Talus: the rock stair stands on a skirt of broken rock, stepping down two blocks a ring away from the pools
-        // (with a little jitter), so the pillars read as a cliff of ledges rather than towers.
-        let mut skirt: BTreeMap<(i32, i32), (i32, i32)> = BTreeMap::new();
-        for (&(x, z), &l) in &pools {
-            for dz in -6i32..=6 {
-                for dx in -6i32..=6 {
-                    let r = dx.abs().max(dz.abs());
-                    if r < 2 {
-                        continue;
-                    }
-                    let h = l + 1 - 2 * (r - 1) + (rnd(x + dx, z + dz, 64) * 2.0) as i32;
-                    let e = skirt.entry((x + dx, z + dz)).or_insert((i32::MIN, r));
-                    if h > e.0 {
-                        *e = (h, r);
-                    }
-                }
-            }
-        }
-        for ((x, z), (h, ring)) in skirt {
-            if pools.contains_key(&(x, z)) || exit(x, z) || h <= lake + 1 {
-                continue;
-            }
-            let Some(g) = ground(x, z) else { continue };
-            let Some(c) = self.col_mut(x, z, ground) else {
-                continue;
-            };
-            if !c.stamps.is_empty() || (c.water.is_none() && ring > 2) {
-                continue;
-            }
-            let from = c.water.map_or(g.0 + 1, |w| w.bed.min(g.0));
-            if h <= from {
-                continue;
-            }
-            if c.water.take().is_some() {
-                c.land = None;
-                c.e = f64::MAX;
-            }
-            c.stamps.push((from, h, rock(x, z)));
-            c.stamps.push((h + 1, h + 3, Cell::Air));
-        }
-        true
-    }
-
-    /// A rock islet in the hill reservoir: a spring on top, falling over a ledge into a second pool and then into
-    /// the lake, so the water has a height of its own. Put where the whole footprint is deep lake water.
-    fn islet(
-        &mut self,
-        shape: &LakeShape,
-        c: (f64, f64),
-        surf: i32,
-        ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
-    ) {
-        let (cx, cz) = (c.0 as i32, c.1 as i32);
-        for axis in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
-            for off in [-12, -9, -6, 6, 9, 12]
-                .iter()
-                .flat_map(|&x| [-12, -9, -6, 0, 6, 9, 12].map(move |z| (x, z)))
-            {
-                let s0 = (cx + off.0 - axis.0 * 4, cz + off.1 - axis.1 * 4);
-                let (lx, lz) = (axis.1.abs(), axis.0.abs());
-                // Leave the lake's centre as open water (the tests, the dock and the map read it).
-                let (ca, ck) = (
-                    (cx - s0.0) * axis.0 + (cz - s0.1) * axis.1,
-                    (cx - s0.0) * lx + (cz - s0.1) * lz,
-                );
-                if (-1..=9).contains(&ca) && ck.abs() <= 5 {
-                    continue;
-                }
-                let ok = (0..=8).all(|a| {
-                    (-4..=4).all(|k| {
-                        let (x, z) = (s0.0 + axis.0 * a + lx * k, s0.1 + axis.1 * a + lz * k);
-                        shape.probe(x, z).0 <= -0.5
-                            && self.cols.get(&(x, z)).is_some_and(|c| {
-                                c.stamps.is_empty() && c.water.is_some_and(|w| w.surf == surf)
-                            })
-                    })
-                });
-                if ok {
-                    // The lake is dug into the hill: the pools stand above the old ground, not inside it.
-                    let gm = (0..=8)
-                        .flat_map(|a| {
-                            (-4..=4).map(move |k| {
-                                (s0.0 + axis.0 * a + lx * k, s0.1 + axis.1 * a + lz * k)
-                            })
-                        })
-                        .filter_map(|(x, z)| ground(x, z).map(|g| g.0))
-                        .max()
-                        .unwrap_or(surf);
-                    let base = (gm + 4).max(surf + 5);
-                    if self.pool_stair(&[base + 4, base], surf, s0, axis, 0, ground) {
-                        self.islet = Some(s0);
-                    }
-                    return;
-                }
-            }
-        }
-    }
-
     /// A dressed-stone quay round a lake: a coping course along the lake's edge where the shore is near the water's
     /// level, with a post and a lantern now and then. Mountain sides, docks and trails are left alone.
     fn quay(&mut self, shape: &LakeShape, surf: i32, salt: u64) {
         let keys: Vec<(i32, i32)> = self.cols.keys().copied().collect();
         for (x, z) in keys {
             let e = shape.probe(x, z).0;
-            if e > 1.4 && e <= 3.2 {
-                // A second, higher course up the bowl: stepped terraces where the slope is gentle.
-                let c = self.cols.get_mut(&(x, z)).unwrap();
-                if c.water.is_none() && c.stamps.is_empty() {
-                    if let Some(l) = c.land {
-                        if l.top > surf + 1 && l.top <= surf + 4 && rnd(x, z, salt + 5) < 0.75 {
-                            c.stamps
-                                .push((l.top - 1, l.top, Cell::Block("mossy_stone_brick")));
-                        }
-                    }
-                }
-                continue;
-            }
             if e <= 0.0 || e > 1.4 {
                 continue;
             }
@@ -1528,14 +1319,14 @@ impl Network {
                 Some(flow(if y == top { 7 } else { 8 }))
             } else if y > w.surf && y <= c.old.max(c.fall.unwrap_or(0)).max(w.surf) + 3 {
                 Some(Cell::Air)
-            } else if y < w.bed && y > c.old {
+            } else if y < w.bed && y > c.old && !c.span {
                 // Water held above the old ground (a lake on a levee): solid under the bed.
                 Some(if y >= w.bed - 2 {
                     Cell::Hook(&GARDEN_SOIL)
                 } else {
                     Cell::Block("stone")
                 })
-            } else if y < w.bed && y >= w.bed - 6 && y < c.bot {
+            } else if y < w.bed && y >= w.bed - 6 && y < c.bot && !c.span {
                 Some(Cell::Block("stone"))
             } else {
                 None
@@ -1753,11 +1544,6 @@ mod tests {
 
     fn is_water(c: Cell) -> bool {
         matches!(c, Cell::Block("water"))
-    }
-
-    #[test]
-    fn the_reservoir_has_a_rock_islet() {
-        assert!(network().islet.is_some());
     }
 
     #[test]
