@@ -666,9 +666,24 @@ pub(super) fn tree_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
                 }
             }
         }
+        // Roots and trunk reach down to the ground: where the ground falls away from the foot, the footprint of the
+        // lowest layer (`dy` 1) continues straight down until it meets terrain, so nothing hangs in the air.
+        for t in &n.1 {
+            let dy = y - t.y0;
+            if (-ROOT_DEPTH..=0).contains(&dy) {
+                if let Some(Cell::Block(b)) = tree_block(t, x - t.x, 1, z - t.z) {
+                    if !b.contains("leaf") && column(x, z).is_some_and(|c| y > c.top) {
+                        return Some(Cell::Block(b));
+                    }
+                }
+            }
+        }
         if leaf.is_some() {
             return leaf;
         }
         None
     })
 }
+
+/// How far below its base a tree's roots may reach down a slope to find the ground.
+const ROOT_DEPTH: i32 = 24;
