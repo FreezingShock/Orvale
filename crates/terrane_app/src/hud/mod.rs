@@ -668,6 +668,18 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
         at(3.6, 0.8),
         0.0,
     );
+    // Enchanted gear: the drop shows the held item's outline and glint (`model::draw_shine`).
+    for (item, along, across) in [
+        ("orvale:rime_sword", 2.6, -0.2),
+        ("orvale:rime_pickaxe", 3.0, 0.6),
+    ] {
+        let mut gear = Gear::new(item);
+        gear.enchants = vec![orvale_core::gameplay::enchant::Enchantment {
+            key: "orvale:keenedge",
+            level: 2,
+        }];
+        hud.spawn(Stack::Gear(gear), at(along, across), 0.0);
+    }
 }
 
 /// Drops a plank and a glow stone on the ground ahead of the eye, for the `hud_drops_plank` capture: the plank is the
