@@ -460,6 +460,7 @@ impl Network {
             net.stream_ends
                 .push((fx, fz, end.0 as i32, end.1 as i32, *lv.last().unwrap()));
         }
+        net.quay(&shapes[RESERVOIR], surf[RESERVOIR], 71);
         net.aqueduct(
             &aq,
             &aq_levels,
@@ -966,6 +967,55 @@ impl Network {
                 }
             }
         }
+        // Weir stairs: at each step in the water, a gap in the parapet and a flight of cantilevered treads on the
+        // outside, one block down per tread, rejoining the lower walkway through a second gap.
+        for j in i0 + 2..n.saturating_sub(8) {
+            if levels[j] == levels[j + 1] {
+                continue;
+            }
+            let drop = levels[j] - levels[j + 1];
+            let t = tangent(s, j);
+            let nrm = (-t.1, t.0);
+            let at = |i: usize, dn: f64, dt: f64| -> (i32, i32) {
+                (
+                    (s[i].0 + nrm.0 * dn + t.0 * dt).round() as i32,
+                    (s[i].1 + nrm.1 * dn + t.1 * dt).round() as i32,
+                )
+            };
+            let mut put = |net: &mut Self, (x, z): (i32, i32), lo: i32, hi: i32, clear: i32| {
+                if ground(x, z).is_none() {
+                    return;
+                }
+                if let Some(c) = net.col_mut(x, z, ground) {
+                    if c.water.is_none() {
+                        c.stamps.push((hi + 1, clear, Cell::Air));
+                        c.stamps.push((lo, hi, Cell::Block("stone_brick")));
+                    }
+                }
+            };
+            // Upper gap: from the walkway out across the parapet and ledge, one sample before the step.
+            let (hi_y, lo_y) = (levels[j], levels[j + 1]);
+            for dn in [2.0, 3.0, 4.0, 5.0] {
+                put(self, at(j - 1, dn, 0.0), hi_y - 1, hi_y, hi_y + 4);
+            }
+            // The flight, one tread per block of drop, along the outside.
+            for k in 1..=drop {
+                let y = hi_y - k;
+                for dn in [5.0, 6.0] {
+                    put(self, at(j, dn, k as f64), y - 1, y, hi_y + 4);
+                }
+            }
+            // Lower gap, back in to the lower walkway.
+            for dn in [2.0, 3.0, 4.0, 5.0, 6.0] {
+                put(
+                    self,
+                    at((j + drop as usize + 1).min(n - 1), dn, 0.0),
+                    lo_y - 1,
+                    lo_y,
+                    lo_y + 4,
+                );
+            }
+        }
         // The spill into the lake is not drawn here: the channel's last column is a water column, so `settle` makes the
         // lake columns beside it a fall.
         let surf = levels[n - 1];
@@ -1021,6 +1071,49 @@ impl Network {
         for ((x, z), a) in pad {
             if !tails.contains_key(&(x, z)) {
                 self.void.entry((x, z)).or_default().push((0, 0, flow(a)));
+            }
+        }
+    }
+
+    /// A dressed-stone quay round a lake: a coping course along the lake's edge where the shore is near the water's
+    /// level, with a post and a lantern now and then. Mountain sides, docks and trails are left alone.
+    fn quay(&mut self, shape: &LakeShape, surf: i32, salt: u64) {
+        let keys: Vec<(i32, i32)> = self.cols.keys().copied().collect();
+        for (x, z) in keys {
+            let e = shape.probe(x, z).0;
+            if e <= 0.0 || e > 1.4 {
+                continue;
+            }
+            let c = self.cols.get_mut(&(x, z)).unwrap();
+            if c.water.is_some() || !c.stamps.is_empty() {
+                continue;
+            }
+            let Some(l) = c.land else { continue };
+            if l.top < surf || l.top > surf + 2 {
+                continue;
+            }
+            let moss = rnd(x, z, salt) < 0.3;
+            let brick = Cell::Block(if moss {
+                "mossy_stone_brick"
+            } else {
+                "stone_brick"
+            });
+            c.stamps.push((l.top - 2, l.top, brick));
+            let r = rnd(x, z, salt + 1);
+            if r < 0.1 {
+                c.stamps
+                    .push((l.top + 1, l.top + 2, Cell::Block("stone_brick")));
+                c.stamps.push((
+                    l.top + 3,
+                    l.top + 3,
+                    if r < 0.04 {
+                        Cell::Block("lantern")
+                    } else {
+                        Cell::Block("stone_brick_slab")
+                    },
+                ));
+            } else {
+                c.stamps.push((l.top + 1, l.top + 1, Cell::Air));
             }
         }
     }
