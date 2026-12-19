@@ -92,6 +92,9 @@ fn spline(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
         + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3)
 }
 
+/// The steepest the stage camera looks down, in radians (about 2.9 degrees).
+const MAX_DOWN: f32 = 0.05;
+
 /// Samples per second of the height table.
 const TABLE_HZ: f32 = 4.0;
 static TABLES: [std::sync::OnceLock<Vec<f32>>; STAGES.len()] =
@@ -152,7 +155,10 @@ pub fn sample(stage: &Stage, secs: f32) -> ([f32; 3], [f32; 3]) {
     let f = (secs / stage.loop_secs).rem_euclid(1.0) * table.len() as f32;
     let (i, w) = (f.floor() as usize % table.len(), f.fract());
     let smooth_y = table[i] * (1.0 - w) + table[(i + 1) % table.len()] * w;
-    ([xz[0], smooth_y, xz[1]], look)
+    // The view never looks far down: the pitch is capped at `MAX_DOWN` so the horizon and sky stay in the frame.
+    let d = ((look[0] - xz[0]).powi(2) + (look[2] - xz[1]).powi(2)).sqrt();
+    let look_y = look[1].max(smooth_y - d * MAX_DOWN.tan());
+    ([xz[0], smooth_y, xz[1]], [look[0], look_y, look[2]])
 }
 
 #[cfg(test)]
@@ -180,6 +186,8 @@ mod tests {
                 assert!(eye[1] >= top + 4.0 - 1e-3, "eye in a canopy at step {i}");
             }
             assert!(look.iter().all(|v| v.is_finite()));
+            let d = ((look[0] - eye[0]).powi(2) + (look[2] - eye[2]).powi(2)).sqrt();
+            assert!(((eye[1] - look[1]) / d).atan() <= MAX_DOWN + 1e-3, "looks too far down at step {i}");
         }
     }
 
