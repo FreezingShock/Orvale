@@ -247,6 +247,12 @@ struct App {
     leaf_pool: terrane_core::particles::Pool,
     leaf_fall_on: bool,
     fall_in: f32,
+    /// Crop feel (`TERRANE_CROP_FX`, default on): the break burst, the ripe sparkle and the hand's hit-stop.
+    crop_fx_on: bool,
+    /// Seconds to the next look for ripe crops, and the spots the world found that are waiting to sparkle.
+    ripe_in: f32,
+    ripe_spots: Vec<[f32; 3]>,
+    ripe_spin: u32,
     leaf_spin: u32,
     /// Capture only: bodies a preset puts on the plants (`+push=x_y_z`).
     wind_preview: Vec<[f32; 3]>,
@@ -586,6 +592,10 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         leaf_pool: terrane_core::particles::Pool::with_cap(640),
         leaf_fall_on: std::env::var("TERRANE_LEAF_FALL").map_or(true, |v| v != "off"),
         fall_in: 0.0,
+        crop_fx_on: std::env::var("TERRANE_CROP_FX").map_or(true, |v| v != "off"),
+        ripe_in: 0.0,
+        ripe_spots: Vec::new(),
+        ripe_spin: 0,
         leaf_spin: 0,
         wind_preview: Vec::new(),
         wind_aim: false,

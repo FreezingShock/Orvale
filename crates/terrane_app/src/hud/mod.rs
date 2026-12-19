@@ -8,6 +8,7 @@
 pub mod craft;
 pub mod fps;
 pub mod frame_graph;
+pub mod gain_feed;
 pub mod health;
 pub mod hide;
 pub mod hotbar;
@@ -75,6 +76,11 @@ const DROP_BOUNCE: f32 = 0.35;
 const DROP_BOUNCES: usize = 2;
 /// How long a drop takes to fly from where it lies into the player, in seconds.
 pub const FLY_TIME: f32 = 0.35;
+/// Gap between drops that take off in the same frame, the longest the gap sums to, and how far a flight swings out
+/// sideways at most (blocks).
+const STREAM_GAP: f32 = 0.022;
+const STREAM_MAX: f32 = 0.22;
+const STREAM_BEND: f32 = 0.45;
 /// How high a drop's flight arcs above the straight line, in blocks.
 const ARC_HEIGHT: f32 = 0.7;
 /// After a full bag turns a flying drop away, it waits this long before it may fly again, in seconds.
@@ -161,6 +167,9 @@ struct Flight {
     from: Vec3,
     to: Vec3,
     start: f32,
+    /// How far the path swings out sideways at its middle, in blocks, signed: drops of a sweep stream in on
+    /// different curves instead of one straight line.
+    bend: f32,
 }
 
 impl Flight {
@@ -168,8 +177,11 @@ impl Flight {
     fn position(&self, now: f32) -> Vec3 {
         let t = ((now - self.start) / FLY_TIME).clamp(0.0, 1.0);
         let pull = t * t;
-        let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
-        self.from.lerp(self.to, pull) + Vec3::Y * arc
+        let swell = (std::f32::consts::PI * t).sin();
+        let arc = ARC_HEIGHT * swell;
+        let run = self.to - self.from;
+        let side = Vec3::new(-run.z, 0.0, run.x).normalize_or_zero() * self.bend * swell;
+        self.from.lerp(self.to, pull) + Vec3::Y * arc + side
     }
 
     /// The item's size on the way in: it swells a little as it lifts off, then shrinks into the player.
@@ -301,6 +313,8 @@ pub struct Hud {
     /// Pickup pops the Hud asks for this frame: where, the item's colour and the step in the pickup chain. The app
     /// drains them and throws them (`orvale_core::pickup_fx`).
     pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
+    /// The "+N Item" counter near the crosshair: what reached the bag, stacked while the run goes on.
+    pub gains: orvale_core::crop_fx::Gains,
     /// The run of pickups, for the chime that climbs (`pickup_feel`).
     pub chain: orvale_core::pickup_fx::Chain,
     /// The app clock at the last `glints` call.
@@ -1428,6 +1442,10 @@ impl Hud {
             self.flush_overflow(profile);
         }
         let mut taken: Vec<([u8; 3], Vec<usize>)> = Vec::new();
+        // What reached the bag this frame, for the gain counter: item key and count.
+        let mut gained: Vec<(String, u32)> = Vec::new();
+        // Drops that start flying in one frame leave a few hundredths apart, so a rich break streams in.
+        let mut launched = 0u32;
         self.drops.retain_mut(|d| {
             // A merged drop is only an animation now; it goes once it has slid into the drop it joined.
             if let Some(g) = d.ghost {
@@ -1446,6 +1464,9 @@ impl Hud {
                 if let Stack::Material { key, count } = &mut d.stack {
                     let moved = orvale_core::gameplay::sack::absorb(profile, key, *count);
                     *count -= moved;
+                    if moved > 0 {
+                        gained.push((key.to_string(), moved));
+                    }
                     if *count == 0 {
                         taken.push((model::colour(&d.stack), Vec::new()));
                         return false;
@@ -1453,6 +1474,9 @@ impl Hud {
                 }
                 let before: Vec<Option<Stack>> = profile.inventory.slots().to_vec();
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
+                    if let Stack::Material { key, count } = &d.stack {
+                        gained.push((key.to_string(), *count));
+                    }
                     let changed = (0..before.len())
                         .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
                         .collect();
@@ -1476,13 +1500,18 @@ impl Hud {
                 d.flight = Some(Flight {
                     from: d.ground + Vec3::Y * HOVER,
                     to: centre,
-                    start: now,
+                    start: now + (launched as f32 * STREAM_GAP).min(STREAM_MAX),
+                    bend: STREAM_BEND * (d.phase.sin()),
                 });
+                launched += 1;
             }
             true
         });
         for (rgb, changed) in taken {
             self.picked_up(rgb, &changed, centre, now);
+        }
+        for (key, n) in gained {
+            self.gains.add(&key, n, now);
         }
     }
 

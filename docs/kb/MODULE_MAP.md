@@ -148,6 +148,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_shell/src/patch_notes.rs` | Patch notes in player language, built from merged pull requests. The update feed (`history`) carries each merge |
 | `crates/orvale_core/src/save/home.rs` | A world's home point: the place `/home` goes to, set with `/sethome`. One small text file in the world's |
 | `crates/orvale_core/src/save/waypoints.rs` | A world's waypoints on disk: `saves/seed_<n>/waypoints.txt`, beside the player save and `home.txt`. The format and the |
+| `crates/orvale_core/src/crop_fx.rs` | Crop break feel: `burst` (leaf and seed bits, 14 particles at most), `ripe_glint` and `sample` (the ripe tell, worker `Cmd::Ripe`), `Gains` (the stacked "+N Item" counter, drawn by `hud/gain_feed.rs`). Hand freeze: `app/hand.rs` `hit_stop`. Toggle `TERRANE_CROP_FX`. |
 | `crates/orvale_core/src/leaf_fall.rs` | Leaves that drop from dense canopy blocks: `sample` (worker, `Cmd::Fall`) and `flake` (the particle, drifting on the wind). Toggle `TERRANE_LEAF_FALL`. |
 | `crates/orvale_core/src/ambient_life.rs` | Ambient life: fireflies, sun motes and butterflies as particles (birds and sky leaves removed 15 Dec). `Life::update(&Scene, ground)` each frame; `pool()` is drawn with the other particles. Glue: `app/character.rs` `ambient_life`. Toggle `TERRANE_AMBIENT`. |
 | `crates/orvale_core/src/sound/events.rs` | The event table: which game event makes which sound. This is the one place to add a sound for an event. The app |

@@ -47,6 +47,8 @@ const SPRINT_CALM: f32 = 0.4;
 pub(crate) struct Hand {
     /// Seconds into the current swing. At `SWING_SECONDS` or more the hand is at rest.
     swing: f32,
+    /// Seconds the swing is held still at its hit (a ripe crop cut: `hit_stop`).
+    stop: f32,
     /// How far the hand has risen into place after the switch into first person: 0 just switched, 1 in place.
     raise: f32,
     /// Whether the first-person view was ready last frame, to spot the switch.
@@ -68,6 +70,7 @@ impl Hand {
     pub(crate) fn new() -> Hand {
         Hand {
             swing: SWING_SECONDS,
+            stop: 0.0,
             raise: 1.0,
             ready: false,
             walk: 0.0,
@@ -79,6 +82,11 @@ impl Hand {
                 .collect(),
             beat: terrane_core::moves::REST,
         }
+    }
+
+    /// Holds the swing still for `secs` at its hit: the crisp stop of cutting a ripe crop.
+    pub(crate) fn hit_stop(&mut self, secs: f32) {
+        self.stop = self.stop.max(secs);
     }
 
     /// Start one swing: a block was broken or placed.
@@ -102,7 +110,14 @@ impl Hand {
     /// the hand rises from low on the frame that starts.
     pub(crate) fn update(&mut self, dt: f32, digging: bool, speed: f32, ready: bool) {
         self.time += dt;
-        self.swing = (self.swing + dt).min(SWING_SECONDS);
+        // A hit-stop holds the swing where it is for a frame or two, then lets it go on.
+        let moving = if self.stop > 0.0 {
+            self.stop -= dt;
+            0.0
+        } else {
+            dt
+        };
+        self.swing = (self.swing + moving).min(SWING_SECONDS);
         if digging && self.swing >= SWING_SECONDS {
             self.swing = 0.0;
         }
