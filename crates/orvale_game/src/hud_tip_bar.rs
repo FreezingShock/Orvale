@@ -446,12 +446,27 @@ pub fn heading_divider(
     rgb: [u8; 3],
     alpha: f32,
 ) {
+    heading_divider_in(p, left, right, top, src, rgb, alpha, theme::CREAM);
+}
+
+/// `heading_divider` with the untagged text in `base` instead of cream (a card whose heading wears its item's rarity).
+#[allow(clippy::too_many_arguments)]
+pub fn heading_divider_in(
+    p: &Painter,
+    left: f32,
+    right: f32,
+    top: f32,
+    src: &str,
+    rgb: [u8; 3],
+    alpha: f32,
+    base: [u8; 3],
+) {
     let galley = crate::hud_tip::tagged_galley(
         p,
         src,
         terrane_app::menu::tooltip::LINE_SIZE,
         f32::INFINITY,
-        theme::CREAM,
+        base,
     );
     let (tw, th) = (galley.size().x, galley.size().y);
     let mid = ((left + right) / 2.0).floor();

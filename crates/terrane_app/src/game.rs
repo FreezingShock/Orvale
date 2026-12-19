@@ -261,12 +261,19 @@ pub trait Game {
     /// its unlock card. Default: nothing.
     fn creature_tier_up(&mut self, _creature: &str, _tier: u32, _now: f32) {}
 
+    /// A pad skill reached `level` (`skill` is its index in the button list). The game shows its level-up card, which
+    /// replaces the card showing. Default: nothing.
+    fn skill_level_card(&mut self, _skill: usize, _level: u32, _now: f32) {}
+
+    /// The player's overall level reached `level`. The game shows its level-up card. Default: nothing.
+    fn profile_level_card(&mut self, _level: u32, _now: f32) {}
+
     /// A capture preset that sets the unlock card by hand. Default: nothing.
     fn tier_card_preset(&mut self, _name: &str, _now: f32) {}
 
     /// Draws the unlock card at the top middle, in the chat's egui pass. `hub_key` is the label of the book key,
     /// shown as a hint. Default: nothing.
-    fn tier_card_ui(&self, _ctx: &Context, _now: f32, _hub_key: &str) {}
+    fn tier_card_ui(&self, _ctx: &Context, _now: f32, _hub_key: &str, _profile: &Self::Profile) {}
 
     /// True while an unlock card is on screen and can be answered by a click or the book key.
     fn tier_card_answerable(&self, _now: f32) -> bool {

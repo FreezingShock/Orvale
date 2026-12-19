@@ -47,6 +47,11 @@ pub struct Buff {
     pub code: &'static str,
     /// The Hearth XP row: a dark gray "+" and an aqua amount.
     pub xp: bool,
+    /// A row whose value is a word ("Title" then "Wayfarer"): drawn in `colour` on the right instead of `+amount`.
+    /// Empty for a number row.
+    pub text: &'static str,
+    /// A row that is only its name (a skill's "+4% Mining Wisdom", an unlock): no leader and no value.
+    pub line: bool,
 }
 
 /// One tier-up: what to show.
@@ -69,6 +74,11 @@ pub struct Unlock {
     pub accent: Option<Rgb>,
     /// The icon's glyph code (`E05A`) for a card with neither an item nor a creature.
     pub glyph: &'static str,
+    /// How many the player has (a collection's lifetime count). The card reads the live count from the profile while
+    /// it shows; this is the fallback (captures set it).
+    pub count: Option<u32>,
+    /// A line on the name's row for a card with no ladder ("Level 12"). Empty for none.
+    pub sub: String,
     /// The count at which the next tier starts, or None at the top of the ladder (or with no ladder).
     pub next_at: Option<u32>,
 }
@@ -104,6 +114,8 @@ fn buff(key: &'static str, amount: u32, before: Option<u32>) -> Buff {
         before,
         code,
         xp: false,
+        text: "",
+        line: false,
     }
 }
 
@@ -130,6 +142,8 @@ impl Unlock {
             label: "COLLECTION MILESTONE",
             accent: None,
             glyph: "",
+            sub: String::new(),
+            count: None,
             next_at: crate::gameplay::collection::tiers_for(key)
                 .get(tier as usize)
                 .copied(),
@@ -165,6 +179,8 @@ impl Unlock {
                     before: None,
                     code: "",
                     xp: true,
+                    text: "",
+                    line: false,
                 }),
             }
         }
@@ -177,6 +193,8 @@ impl Unlock {
             before: None,
             code: "E03D",
             xp: true,
+            text: "",
+            line: false,
         });
         Some(u)
     }
@@ -196,6 +214,8 @@ impl Unlock {
             before: None,
             code: "",
             xp: false,
+            text: "",
+            line: false,
         };
         Some(Unlock {
             item: "",
@@ -226,6 +246,8 @@ impl Unlock {
                     before: None,
                     code: "",
                     xp: false,
+                    text: "",
+                    line: false,
                 },
             ],
             recipes: Vec::new(),
@@ -233,6 +255,8 @@ impl Unlock {
             label: "BESTIARY TIER UP",
             accent: None,
             glyph: "",
+            sub: String::new(),
+            count: None,
             next_at: None,
         })
     }
@@ -258,6 +282,8 @@ impl Unlock {
             label,
             accent: None,
             glyph,
+            sub: String::new(),
+            count: None,
             next_at: None,
         }
     }
@@ -280,6 +306,8 @@ impl Unlock {
             before,
             code: crate::gameplay::tip_blocks::stat_glyph(stat).unwrap_or(""),
             xp: false,
+            text: "",
+            line: false,
         });
         self
     }
@@ -295,6 +323,8 @@ impl Unlock {
             before: None,
             code: "E03D",
             xp: true,
+            text: "",
+            line: false,
         });
         self
     }
@@ -317,6 +347,48 @@ impl Unlock {
             before: None,
             code,
             xp: false,
+            text: "",
+            line: false,
+        });
+        self
+    }
+
+    /// Adds a row of a name and a word on the right ("Title" then "Wayfarer"), both in `colour`.
+    pub fn with_word(
+        mut self,
+        name: &'static str,
+        word: &'static str,
+        code: &'static str,
+        colour: Rgb,
+    ) -> Unlock {
+        self.buffs.push(Buff {
+            name,
+            icon: "spark",
+            colour,
+            amount: 0,
+            percent: false,
+            before: None,
+            code,
+            xp: false,
+            text: word,
+            line: false,
+        });
+        self
+    }
+
+    /// Adds a row that is only a line of text with a glyph ("+4% Mining Wisdom", "Gilded crops unlock").
+    pub fn with_line(mut self, text: &'static str, code: &'static str, colour: Rgb) -> Unlock {
+        self.buffs.push(Buff {
+            name: text,
+            icon: "spark",
+            colour,
+            amount: 0,
+            percent: false,
+            before: None,
+            code,
+            xp: false,
+            text: "",
+            line: true,
         });
         self
     }
@@ -325,6 +397,82 @@ impl Unlock {
     pub fn with_recipe(mut self, key: &'static str) -> Unlock {
         self.recipes.push(key);
         self
+    }
+
+    /// The card for a skill reaching `level`: the rows of its reward page (`hub::rewards`), in the skill's colour.
+    /// None for a skill without a pad button yet.
+    pub fn for_skill(skill: crate::hub::skills::HubSkill, level: u32) -> Option<Unlock> {
+        use crate::hub::rewards::{view, Of, Row};
+        let button = skill.button()?;
+        let page = view(
+            Of::Level(skill, level.min(255) as u8),
+            &crate::gameplay::profile::Profile::new(),
+        )?;
+        let mut u = Unlock::custom("SKILL LEVEL UP", skill.name(), skill_code(skill), 0, 0)
+            .with_accent(crate::buttons::look::colour(button));
+        u.sub = format!("Level {level}");
+        let colour = crate::buttons::look::colour(button);
+        for row in page.rows {
+            u = match row {
+                Row::Bonus(t) | Row::Unlock(t) => u.with_line(t, skill_code(skill), colour),
+                Row::HearthXp(n) | Row::HearthXpRow(n) => u.with_xp(n),
+                Row::HearthXpStep { to, .. } => u.with_xp(to),
+                Row::Stat { stat, amount, .. } | Row::StatGain { stat, amount, .. } => {
+                    u.with_stat(stat, amount, None)
+                }
+                Row::StatStep { stat, from, to, .. } => u.with_stat(stat, to, Some(from)),
+                Row::Recipe { key, .. } => u.with_recipe(key),
+                Row::Line { .. } => u,
+            };
+        }
+        Some(u)
+    }
+
+    /// The card for the Hearth Level `level`: the stat totals before and after, then the title, emblem, mark, bag room
+    /// and bottles the level hands over, in the level's title colour.
+    pub fn for_hearth(level: u32) -> Option<Unlock> {
+        use crate::gameplay::hearth::{rewards_at, stat_total, title_of, Reward, EMBLEMS, TITLES};
+        if level == 0 || level > crate::gameplay::hearth::LEVEL_CAP {
+            return None;
+        }
+        let title = title_of(level);
+        let mut u =
+            Unlock::custom("HEARTH LEVEL UP", "Hearth Level", "E03D", 0, 0).with_accent(title.rgb);
+        u.sub = format!("Level {level}  ·  {}", title.name);
+        let (now, before) = (stat_total(level), stat_total(level - 1));
+        let total = |v: &[(Stat, f32)], s: Stat| -> u32 {
+            v.iter()
+                .find(|(t, _)| *t == s)
+                .map_or(0, |(_, x)| x.round() as u32)
+        };
+        let gold = Chat::Gold.rgb();
+        for r in rewards_at(level) {
+            u = match r {
+                Reward::Stat(s, _) => {
+                    let (a, b) = (total(&now, s), total(&before, s));
+                    u.with_stat(s, a, Some(b))
+                }
+                Reward::Title(i) => u.with_word(
+                    "Title",
+                    TITLES[i.min(TITLES.len() - 1)].name,
+                    "E03D",
+                    title.rgb,
+                ),
+                Reward::Emblem(i) => {
+                    u.with_word("Emblem", EMBLEMS[i.min(EMBLEMS.len() - 1)].0, "E03D", gold)
+                }
+                Reward::Mark(rank) => {
+                    u.with_text("Hearth Mark rank", "E03D", gold, u32::from(rank), false)
+                }
+                Reward::BagRoom(n) => {
+                    u.with_text("Talismans bag room", "E03D", gold, n as u32, false)
+                }
+                Reward::Bottles(n) => {
+                    u.with_text("Experience Bottle", "E03D", Chat::Green.rgb(), n, false)
+                }
+            };
+        }
+        Some(u)
     }
 
     /// The card's accent: its own colour, a creature's family colour, or gold.
@@ -344,6 +492,19 @@ impl Unlock {
     }
 }
 
+/// A skill's glyph code (`glyphs::skill_glyph`'s table).
+fn skill_code(s: crate::hub::skills::HubSkill) -> &'static str {
+    use crate::hub::skills::HubSkill as H;
+    match s {
+        H::Combat => "E050",
+        H::Farming => "E051",
+        H::Fishing => "E052",
+        H::Mining => "E053",
+        H::Foraging => "E054",
+        _ => "E05A",
+    }
+}
+
 /// The roman numeral for a tier, I to XII.
 pub fn roman(n: u32) -> &'static str {
     const R: [&str; 13] = [
@@ -355,8 +516,10 @@ pub fn roman(n: u32) -> &'static str {
 /// How far each part of a card has come. Every value is 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timeline {
-    /// The plate's opacity.
+    /// The whole card's opacity (the light line and the inside).
     pub alpha: f32,
+    /// The plate fill's opacity: it fades in as the plate unfolds, so no empty dark panel pops up before its text.
+    pub plate: f32,
     /// The inside's opacity: it fades first on the way out, and last in on the way in.
     pub content: f32,
     /// The light line's reach (it grows on entry, stays as the top rule, and draws in at the very end of the exit).
@@ -431,7 +594,7 @@ pub fn timeline(age: f32, leave: Leave) -> Option<Timeline> {
     let fade = ease_in(out / 0.4);
     let fold = ease_in((out - 0.2) / 0.65);
     let draw = ease_in((out - 0.75) / 0.25);
-    let t0 = WINDUP + UNFOLD * 0.6;
+    let t0 = WINDUP + UNFOLD * 0.25;
     let enter_open = ease_back((age - WINDUP) / UNFOLD).max(0.0);
     let title = ease_out((age - t0) / TITLE) * (1.0 - fade);
     let pips = ease_out((age - t0 - TITLE * 0.4) / (TITLE * 1.2));
@@ -444,6 +607,11 @@ pub fn timeline(age: f32, leave: Leave) -> Option<Timeline> {
     };
     Some(Timeline {
         alpha: (age / 0.08).clamp(0.0, 1.0),
+        plate: if out > 0.0 {
+            1.0
+        } else {
+            ease_out((age - WINDUP) / 0.25)
+        },
         content: 1.0 - fade,
         line: enter_line * (1.0 - draw),
         open,
@@ -554,10 +722,12 @@ impl Queue {
 
     /// Starts the waiting card when none shows or the last one is over.
     pub fn step(&mut self, now: f32) {
-        let over = self
-            .current
-            .as_ref()
-            .is_some_and(|c| timeline(now - c.started, c.leave).is_none());
+        // A replaced card hands over once its plate has folded to the light line, so the new card's line grows from the
+        // old one's and the screen is never bare between them.
+        let handover = self.waiting.is_some();
+        let over = self.current.as_ref().is_some_and(|c| {
+            timeline(now - c.started, c.leave).is_none_or(|t| handover && t.out >= 0.8)
+        });
         if over {
             self.current = None;
         }
@@ -672,8 +842,8 @@ mod tests {
         assert_eq!(q.waiting(), 1);
         assert_eq!(q.live(2.0).unwrap().0.unlock.tier, 1);
         assert!(!q.answerable(2.0 + SWAP_EXIT * 0.5 + 0.01) || q.live(2.1).unwrap().0.leaving(2.1));
-        q.step(2.0 + SWAP_EXIT + 0.05);
-        assert_eq!(q.live(2.4).unwrap().0.unlock.tier, 3);
+        q.step(2.0 + SWAP_EXIT * 0.9);
+        assert_eq!(q.live(2.3).unwrap().0.unlock.tier, 3);
         assert_eq!(q.waiting(), 0);
     }
 
@@ -698,6 +868,18 @@ mod tests {
         assert_eq!(u.rows(), 3);
         assert_eq!(u.label, "SKILL LEVEL");
         assert!(u.buffs[0].before == Some(2) && !u.buffs[0].code.is_empty());
+    }
+
+    #[test]
+    fn skill_and_hearth_levels_make_cards() {
+        use crate::hub::skills::HubSkill;
+        let u = Unlock::for_skill(HubSkill::Mining, 5).unwrap();
+        assert_eq!(u.sub, "Level 5");
+        assert!(u.rows() >= 2 && u.buffs.iter().any(|b| b.xp));
+        assert!(Unlock::for_skill(HubSkill::Enchanting, 5).is_none());
+        let h = Unlock::for_hearth(10).unwrap();
+        assert!(h.buffs.iter().any(|b| b.text == "Wayfarer"));
+        assert!(Unlock::for_hearth(0).is_none() && Unlock::for_hearth(1).is_some());
     }
 
     #[test]

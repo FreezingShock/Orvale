@@ -128,18 +128,14 @@ impl App {
             let title = orvale_core::gameplay::hearth::title_of(level).name;
             let lines: Vec<String> = rewards.iter().map(|r| r.line()).collect();
             self.hud.cues.push(orvale_core::sound::Event::XpLevelUp);
-            let rgb = orvale_core::gameplay::hearth::title_of(level).rgb;
             let now = self.wave_clock();
-            self.notify_tone(
-                Kind::LevelUp,
-                terrane_core::toast::Tone::Tinted(rgb),
-                &format!("Hearth Level {level}"),
-                Some(&format!(
-                    "Hearth Level {level} ({title}): {}",
-                    lines.join(", ")
-                )),
+            // The shared level-up card shows the rewards; the chat keeps the one-line record.
+            self.chat.log.push(
+                ChatKind::System,
+                &format!("Hearth Level {level} ({title}): {}", lines.join(", ")),
                 now,
             );
+            self.game.profile_level_card(level, now);
             self.xp_level_fx();
         }
     }

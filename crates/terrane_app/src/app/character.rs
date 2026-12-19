@@ -505,6 +505,7 @@ impl App {
         if lv(self.profile.buttons.skill_xp[idx]) > before {
             self.play_event(orvale_core::sound::Event::LevelUp);
             self.level_up_fx(orvale_core::buttons::look::colour(skill));
+            self.skill_level_card(skill);
         }
     }
 
@@ -3058,6 +3059,7 @@ impl App {
                     self.play_event(orvale_core::sound::Event::LevelUp);
                     self.buttons.level_up[i] = Some(t);
                     self.level_up_fx(blook::colour(skill));
+                    self.skill_level_card(skill);
                 }
                 let line = &mut self.buttons;
                 let c = layout::model_centre(i);
@@ -4737,6 +4739,7 @@ impl App {
         if lv(self.profile.buttons.skill_xp[idx]) > before {
             self.play_event(orvale_core::sound::Event::LevelUp);
             self.level_up_fx(orvale_core::buttons::look::colour(skill));
+            self.skill_level_card(skill);
         }
     }
 

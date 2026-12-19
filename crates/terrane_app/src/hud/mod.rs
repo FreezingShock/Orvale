@@ -113,7 +113,11 @@ pub const DETAIL_BUDGET: usize = 72;
 /// cap of 96 drawn drops).
 pub fn drop_lod() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("TERRANE_DROP_LOD").map(|v| v != "0").unwrap_or(true))
+    *ON.get_or_init(|| {
+        std::env::var("TERRANE_DROP_LOD")
+            .map(|v| v != "0")
+            .unwrap_or(true)
+    })
 }
 
 /// An item lying in the world. It hovers over `ground`, bobs and spins, and glows in its rarity colour.
@@ -1162,7 +1166,8 @@ impl Hud {
                 && now - d.born >= SCATTER_TIME.max(d.fall) + 0.2
         };
         // Group the resting material drops by item, in list order, so a pair is only tried within one item.
-        let mut groups: std::collections::HashMap<&'static str, Vec<usize>> = std::collections::HashMap::new();
+        let mut groups: std::collections::HashMap<&'static str, Vec<usize>> =
+            std::collections::HashMap::new();
         for (i, d) in self.drops.iter().enumerate() {
             if let Stack::Material { key, .. } = d.stack {
                 if resting(d) {
@@ -4764,9 +4769,13 @@ mod drop_stress {
         let mut profile = fresh_profile();
         if !bag_free {
             for i in 0..profile.inventory.slots().len() {
-                profile
-                    .inventory
-                    .set_slot(i, Some(Stack::Material { key: "stone", count: 99 }));
+                profile.inventory.set_slot(
+                    i,
+                    Some(Stack::Material {
+                        key: "stone",
+                        count: 99,
+                    }),
+                );
             }
         }
         let mut frame = crate::actor::Frame::default();
@@ -4786,10 +4795,19 @@ mod drop_stress {
                 owed -= 1.0;
                 k += 1;
                 // Crops over a 21 x 21 patch (or a long row when not `wide`), so drops lie in many spots.
-                let (x, z) = if wide { (k % 21 - 10, (k / 21) % 21 - 10) } else { (k % 40 - 20, 0) };
+                let (x, z) = if wide {
+                    (k % 21 - 10, (k / 21) % 21 - 10)
+                } else {
+                    (k % 40 - 20, 0)
+                };
                 let ground = Vec3::new(x as f32 + 0.5, 64.0, z as f32 + 0.5);
                 for (key, c) in [("wheat", n), ("wheat_seeds", 3), ("hay", 1)] {
-                    hud.spawn_from(Stack::Material { key, count: c }, ground + Vec3::Y * 0.5, ground, now);
+                    hud.spawn_from(
+                        Stack::Material { key, count: c },
+                        ground + Vec3::Y * 0.5,
+                        ground,
+                        now,
+                    );
                     spawned += u64::from(c);
                 }
             }
@@ -4819,16 +4837,23 @@ mod drop_stress {
             .iter()
             .map(|k| u64::from(profile.inventory.count(k)))
             .sum();
-        let ground: u64 = hud.overflow_count() + hud
-            .drops
-            .iter()
-            .map(|d| match d.stack {
-                Stack::Material { key, count } if key != "stone" => u64::from(count),
-                _ => 0,
-            })
-            .sum::<u64>();
+        let ground: u64 = hud.overflow_count()
+            + hud
+                .drops
+                .iter()
+                .map(|d| match d.stack {
+                    Stack::Material { key, count } if key != "stone" => u64::from(count),
+                    _ => 0,
+                })
+                .sum::<u64>();
         println!("  peak fx entries in a frame {fx_peak}, peak world verts+boxes {vert_peak}");
-        Run { spawned, taken: inv, left_on_ground: ground, peak_drops: peak, worst_ms: worst }
+        Run {
+            spawned,
+            taken: inv,
+            left_on_ground: ground,
+            peak_drops: peak,
+            worst_ms: worst,
+        }
     }
 
     /// Hundreds of Farming Fortune: every break gives tens of items. No item may vanish.
@@ -4840,7 +4865,11 @@ mod drop_stress {
                 "rate {rate}/s n {n}: spawned {} bag {} ground {} peak {} worst ms step {:.2} pick {:.2} draw {:.2}",
                 r.spawned, r.taken, r.left_on_ground, r.peak_drops, r.worst_ms[0], r.worst_ms[1], r.worst_ms[2]
             );
-            assert_eq!(r.taken + r.left_on_ground, r.spawned, "items vanished at rate {rate} n {n}");
+            assert_eq!(
+                r.taken + r.left_on_ground,
+                r.spawned,
+                "items vanished at rate {rate} n {n}"
+            );
         }
     }
 
@@ -4848,9 +4877,16 @@ mod drop_stress {
     #[test]
     fn a_full_bag_keeps_items_on_the_ground_bounded() {
         let r = farm(30.0, 40, 15.0, true, false);
-        println!("full bag: spawned {} ground {} peak {}", r.spawned, r.left_on_ground, r.peak_drops);
+        println!(
+            "full bag: spawned {} ground {} peak {}",
+            r.spawned, r.left_on_ground, r.peak_drops
+        );
         assert!(r.peak_drops <= 1024);
-        assert_eq!(r.taken + r.left_on_ground, r.spawned, "items vanished with a full bag");
+        assert_eq!(
+            r.taken + r.left_on_ground,
+            r.spawned,
+            "items vanished with a full bag"
+        );
     }
 
     /// Hundreds of different items lying about (too far apart to merge): the draw stays bounded and cheap.
@@ -4867,7 +4903,11 @@ mod drop_stress {
         for k in 0..900 {
             let (x, z) = ((k % 30) as f32 * 2.0 - 30.0, (k / 30) as f32 * 2.0 - 30.0);
             let key = keys[(k * 7) % keys.len()];
-            hud.spawn(Stack::Material { key, count: 1 }, Vec3::new(x, 64.0, z), 0.0);
+            hud.spawn(
+                Stack::Material { key, count: 1 },
+                Vec3::new(x, 64.0, z),
+                0.0,
+            );
         }
         let mut frame = crate::actor::Frame::default();
         let eye = Vec3::new(0.0, 66.0, 0.0);
@@ -4925,7 +4965,10 @@ mod storm {
     }
 
     fn parse(text: &str) -> Option<Storm> {
-        let v: Vec<f32> = text.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        let v: Vec<f32> = text
+            .split(',')
+            .filter_map(|p| p.trim().parse().ok())
+            .collect();
         if v.len() < 3 {
             return None;
         }
@@ -4976,10 +5019,26 @@ mod storm {
                     let ang = (k as f32) * 2.399_963; // golden angle, so spots never repeat
                     let r = s.radius * ((k % 17) as f32 / 17.0).sqrt();
                     let (x, z) = (feet.x + ang.cos() * r, feet.z + ang.sin() * r);
-                    let cell = [x.floor() as i32, feet.y.floor() as i32 + 1, z.floor() as i32];
-                    let ground = Vec3::new(cell[0] as f32 + 0.5, floor_from(cell[0], cell[1], cell[2], &solid), cell[2] as f32 + 0.5);
+                    let cell = [
+                        x.floor() as i32,
+                        feet.y.floor() as i32 + 1,
+                        z.floor() as i32,
+                    ];
+                    let ground = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        floor_from(cell[0], cell[1], cell[2], &solid),
+                        cell[2] as f32 + 0.5,
+                    );
                     let from = ground + Vec3::Y * ((feet.y + 1.5 - ground.y).max(0.0));
-                    self.spawn_from(Stack::Material { key, count: s.items }, from, ground, now);
+                    self.spawn_from(
+                        Stack::Material {
+                            key,
+                            count: s.items,
+                        },
+                        from,
+                        ground,
+                        now,
+                    );
                 }
             }
             if now >= st.next_print {
