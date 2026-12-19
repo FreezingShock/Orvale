@@ -367,6 +367,21 @@ pub fn tree_positions() -> Vec<[i32; 2]> {
     v
 }
 
+/// The highest estimated leaf top (y) of any tree whose crown can reach (x, z), or `None` when none can. For a camera
+/// that must stay out of canopies: crown reach is `h / 2 + 8` blocks sideways and the top is twice the trunk plus 6.
+pub fn canopy_top(x: i32, z: i32) -> Option<i32> {
+    forest()
+        .all()
+        .iter()
+        .filter(|t| {
+            let r = (t.h / 2 + 8) as i64;
+            let (dx, dz) = ((t.x - x) as i64, (t.z - z) as i64);
+            dx * dx + dz * dz <= r * r
+        })
+        .map(|t| t.y0 + 2 * t.h + 6)
+        .max()
+}
+
 fn crown(dx: i32, dy: i32, dz: i32, cx: i32, cy: i32, cz: i32, rh: f64, rv: f64) -> bool {
     let (a, b, c) = (
         (dx - cx) as f64 / rh,
