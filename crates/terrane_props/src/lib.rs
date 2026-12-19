@@ -125,6 +125,8 @@ struct Highlights {
     glint: wgpu::RenderPipeline,
     /// The thin white outline of the aimed block's props (`PropLayer::set_target`).
     target_pipe: wgpu::RenderPipeline,
+    /// The aimed model redrawn over everything after its ring, so the outline is seen through the whole model.
+    target_fill: wgpu::RenderPipeline,
     colours: wgpu::Buffer,
     bind: wgpu::BindGroup,
     /// The slot of each prop id that is highlighted, by prop id; empty when nothing is.
@@ -363,7 +365,6 @@ impl PropLayer {
         let inside = |c: [i32; 3], min: [f32; 3], max: [f32; 3]| {
             (0..3).all(|k| c[k] as f32 >= min[k] - 1.0 && (c[k] as f32) < max[k] + 1.0)
         };
-        pass.set_pipeline(&self.hl.target_pipe);
         pass.set_bind_group(0, &self.globals_bg, &[]);
         pass.set_bind_group(1, shadow, &[]);
         pass.set_bind_group(2, &self.hl.bind, &[HL_SLOTS as u32 * HL_SLOT as u32]);
@@ -371,33 +372,37 @@ impl PropLayer {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         let spans = self.plan.spans();
         let mut calls = 0;
-        for (planned, far) in self.plan.visible(cam, lod) {
-            if !(inside(a, planned.min, planned.max)
-                || b.is_some_and(|b| inside(b, planned.min, planned.max)))
-            {
-                continue;
-            }
-            let Some(chunk) = self.chunks.get(&planned.key) else {
-                continue;
-            };
-            let (offset, runs) = if far {
-                (chunk.far_offset, &planned.far_runs)
-            } else {
-                (0, &planned.runs)
-            };
-            pass.set_vertex_buffer(1, chunk.origins.slice(offset..));
-            for run in runs {
-                // Always the full mesh: the outline must match what the player aims at, not the thinned far copy.
-                let s = spans[mesh_index(run.prop, far)];
-                if s.index_count == 0 {
+        // The ring first, then the model over it: the ring is seen through anything in front, and the model's own
+        // pixels cover its inner part, so only the edge round the whole silhouette stays white.
+        for pipe in [&self.hl.target_pipe, &self.hl.target_fill] {
+            pass.set_pipeline(pipe);
+            for (planned, far) in self.plan.visible(cam, lod) {
+                if !(inside(a, planned.min, planned.max)
+                    || b.is_some_and(|b| inside(b, planned.min, planned.max)))
+                {
                     continue;
                 }
-                pass.draw_indexed(
-                    s.first_index..s.first_index + s.index_count,
-                    s.base_vertex,
-                    run.start..run.start + run.count,
-                );
-                calls += 1;
+                let Some(chunk) = self.chunks.get(&planned.key) else {
+                    continue;
+                };
+                let (offset, runs) = if far {
+                    (chunk.far_offset, &planned.far_runs)
+                } else {
+                    (0, &planned.runs)
+                };
+                pass.set_vertex_buffer(1, chunk.origins.slice(offset..));
+                for run in runs {
+                    let s = spans[mesh_index(run.prop, far)];
+                    if s.index_count == 0 {
+                        continue;
+                    }
+                    pass.draw_indexed(
+                        s.first_index..s.first_index + s.index_count,
+                        s.base_vertex,
+                        run.start..run.start + run.count,
+                    );
+                    calls += 1;
+                }
             }
         }
         calls
@@ -675,7 +680,11 @@ impl Highlights {
             bind_group_layouts: &[Some(globals_layout), Some(shadow_layout), Some(&layout)],
             immediate_size: 0,
         });
-        let make = |label: &str, vs: &str, fs: &str, compare: wgpu::CompareFunction| {
+        let make = |label: &str,
+                    vs: &str,
+                    fs: &str,
+                    compare: wgpu::CompareFunction,
+                    blend: Option<wgpu::BlendState>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipe_layout),
@@ -690,7 +699,7 @@ impl Highlights {
                     entry_point: Some(fs),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                     compilation_options: Default::default(),
@@ -715,18 +724,28 @@ impl Highlights {
                 "vs_hl_rim",
                 "fs_hl_rim",
                 wgpu::CompareFunction::Less,
+                Some(wgpu::BlendState::ALPHA_BLENDING),
             ),
             glint: make(
                 "props highlight glint",
                 "vs_hl_glint",
                 "fs_hl_glint",
                 wgpu::CompareFunction::LessEqual,
+                Some(wgpu::BlendState::ALPHA_BLENDING),
             ),
             target_pipe: make(
                 "props target outline",
                 "vs_hl_target",
                 "fs_hl_rim",
-                wgpu::CompareFunction::Less,
+                wgpu::CompareFunction::Always,
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+            ),
+            target_fill: make(
+                "props target model",
+                "vs_prop_target",
+                "fs_prop",
+                wgpu::CompareFunction::Always,
+                None,
             ),
             colours,
             bind,

@@ -184,8 +184,7 @@ fn place_prop(pos: vec4<u32>, origin4: vec4<f32>, xf: vec4<f32>) -> Placed {
     return out;
 }
 
-@vertex
-fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> VOut {
+fn prop_vertex(pos: vec4<u32>, color: vec4<f32>, origin4: vec4<f32>, xf: vec4<f32>, light: f32) -> VOut {
     var out: VOut;
     let origin = origin4.xyz;
     let seasonal = step(1.5, origin4.w);
@@ -220,6 +219,11 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
     out.cell = hash21(origin.xz + 7.0);
     out.center = anchor + vec3<f32>(0.5, 0.2, 0.5);
     return out;
+}
+
+@vertex
+fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> VOut {
+    return prop_vertex(pos, color, origin4, xf, light);
 }
 
 @fragment
@@ -336,6 +340,17 @@ const HL_TARGET_PER_BLOCK = 0.0004;
 
 fn in_cell(o: vec3<f32>, c: vec4<f32>) -> bool {
     return c.w > 0.5 && abs(o.x - c.x) < 0.5 && abs(o.z - c.z) < 0.5 && abs(o.y - c.y) < 0.75;
+}
+
+// The aimed model drawn again over everything (after its outline ring), so the outline round the whole model shows
+// even where other things stand in front of part of it. The same placement and light as `vs_prop`.
+@vertex
+fn vs_prop_target(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> VOut {
+    var out = prop_vertex(pos, color, origin4, xf, light);
+    if (!in_cell(origin4.xyz, hl.cell_a) && !in_cell(origin4.xyz, hl.cell_b)) {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
+    return out;
 }
 
 @vertex
