@@ -521,13 +521,6 @@ impl App {
             }
             return;
         }
-        // A click while a collection unlock card is up dismisses it, and does nothing else (it must not break a block).
-        if button == MouseKey::Left {
-            let now = self.wave_clock();
-            if self.game.tier_card_dismiss(now) {
-                return;
-            }
-        }
         let mods = Mods::from_keys(&self.input.keys);
         match self.input.map.mouse_action(button, mods) {
             // The button is held from here. `update_mining` breaks the aimed block, and keeps breaking while it is
