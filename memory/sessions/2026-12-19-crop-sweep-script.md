@@ -28,7 +28,7 @@
 ## Not verified
 - Timings (100 ms waits) are for a real GPU; on lavapipe a frame is longer than a wait. No hit-stop is visible in stills.
 - The hand does not appear in the shots (empty hand, `nobody`); the hit-stop is only felt in motion.
-- farming_crops.input after the pose change was not run.
+- farming_crops.input was run once, before its `wet_tilled_dirt` check was changed; the changed line was not re-run.
 
 ## Next
 - Run crop_sweep.input on the PC, then A/B with TERRANE_CROP_FX=off.
