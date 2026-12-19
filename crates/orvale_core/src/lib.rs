@@ -63,6 +63,7 @@ pub mod crop_models;
 pub mod crops;
 pub mod door_edits;
 pub mod doors;
+pub mod drop_lab;
 pub mod dyes;
 pub mod enchant_fx;
 pub mod enchant_table;

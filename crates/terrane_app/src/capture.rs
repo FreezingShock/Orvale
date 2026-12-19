@@ -1158,6 +1158,17 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // Standing on the plaza at body height, facing the village. Put here by hand, so this checks the eye
             // height and the look, not the fall (seed 7).
+            // The drop captures stand on the drop lab's plate (`orvale_core::drop_lab`), the same on every seed: no terrain
+            // or tree crown can be in the way. `hud_drops_close` looks lower, `hud_drops_rarity` a little up.
+            "hud_drops" | "hud_drops_close" | "hud_drops_plank" | "hud_drops_rarity" => (
+                Vec3::from_array(orvale_core::drop_lab::eye(terrane_core::player::EYE_HEIGHT)),
+                std::f32::consts::FRAC_PI_2,
+                match base {
+                    "hud_drops_close" | "hud_drops_plank" => -0.3,
+                    "hud_drops_rarity" => -0.3,
+                    _ => -0.2,
+                },
+            ),
             "stand_plaza" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
@@ -1166,11 +1177,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
             // The drops, the hotbar, the title and the chat box share a spot in open paving, 14 blocks north of the cairn:
             // the old spot at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
-            "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
-            | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty"
-            | "hud_health_full" | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse"
-            | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" | "hud_xp"
-            | "hud_info_side" | "hud_full" => (
+            "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise" | "hud_chat_box"
+            | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty" | "hud_health_full"
+            | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse" | "hud_shift_stack"
+            | "hud_shift_beside" | "hud_stack_all" | "hud_xp" | "hud_info_side" | "hud_full" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
@@ -1307,19 +1317,6 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(0.0, ground + 4.0, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.9,
-            ),
-            // hud_drops_plank: the close-up drops plus a plank and a glow stone on the paving, for the streaky-plank check.
-            // The sample drops close up: the same open spot as hud_drops, with the view lowered so the drops sit mid-frame
-            // on the paving, to judge the models and their glow (seed 7).
-            "hud_drops_rarity" => (
-                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
-                std::f32::consts::FRAC_PI_2,
-                0.12,
-            ),
-            "hud_drops_close" | "hud_drops_plank" => (
-                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
-                std::f32::consts::FRAC_PI_2,
-                -0.3,
             ),
             // The four dwarves standing on the plaza facing the camera, close and a little further (seed 7).
             // The lineup west of the plaza tree, each dwarf holding an item in the right hand.
