@@ -37,6 +37,8 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 
 30. Generated water is settled: run the fluid rules over it and nothing moves. No cube hangs over air, no source opens onto air, every fall is 7 on top and 8 below and lands in water, and water that reaches the island edge falls off as a column to the world floor (y 0) with a small pad. (test: `garden_water::generated_water_is_settled`, `no_water_floats`, `falls_off_the_edge_reach_the_floor`, `steps_in_a_river_are_falls`; `all_garden_water_is_settled` is the slow whole-island version; Nate, 18 Dec.) Steps in a river are at least 2 blocks: a 1-block step cannot settle. Check by hand with `cargo run --release -p orvale_core --bin gardenwaterscan` and `gardenslice x z y0 y1`.
 
+31. Every tree's roots and trunk touch the ground: where the ground falls away from a tree's foot, the root footprint runs straight down to the terrain, and wood beats the water bank blend and leaves. (test: `tree_roots_reach_the_ground`; Nate, 19 Dec; a slope-side Garden oak had floating roots.)
+
 ## Lessons (Garden, 18 Dec)
 - A new overlay (water, mountains) changes the ground other generators were tuned to: re-run the audit tests after merging, and move sites rather than loosening a test.
 - Water the fluid sim has not seen is only safe if it already is what the sim would make: generate flow cells (7 and 8) for falls, never a source block hanging in air. The world builder (`thinway::dimension_blocks`) must ask the overlay for void columns and for cells under `bottom`, or falls off the edge and fill under dug ground silently vanish.

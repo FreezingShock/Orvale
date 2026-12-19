@@ -90,6 +90,35 @@ fn trees_stand_free_of_the_terrain() {
     assert!(bad.is_empty(), "{} problems, first: {:?}", bad.len(), &bad);
 }
 
+/// Every root and trunk block on the lowest layer of a tree stands on something: from the foot of each one the wood
+/// runs unbroken down to the ground.
+#[test]
+fn tree_roots_reach_the_ground() {
+    let mut bad = Vec::new();
+    for t in forest().all() {
+        for dx in -10..=10 {
+            for dz in -10..=10 {
+                let (x, z) = (t.x + dx, t.z + dz);
+                let wood = |y: i32| matches!(cell(x, y, z), Cell::Block(b) if !b.contains("leaf") && !b.contains("water"));
+                // Only this tree's own root footprint counts, not a neighbour's overlapping it.
+                if !matches!(trees::tree_block(t, dx, 1, dz), Some(Cell::Block(b)) if !b.contains("leaf")) {
+                    continue;
+                }
+                let Some(c) = column(x, z) else { continue };
+                // Walk down from the root block to the terrain: every cell between must be wood.
+                let mut y = t.y0 + 1;
+                while y > c.top + 1 && wood(y) {
+                    y -= 1;
+                }
+                if y > c.top + 1 {
+                    bad.push(format!("tree {:?} at {},{} y0 {}: root at {},{} hangs, gap at y {} (ground {}) is {:?}", t.species, t.x, t.z, t.y0, x, z, y, c.top, cell(x, y, z)));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} problems, first: {:?}", bad.len(), &bad[..bad.len().min(5)]);
+}
+
 /// Buildings and tree trunks stay out of the water's footprint (lakes, rivers, banks, bridges).
 #[test]
 fn nothing_stands_in_the_water() {
@@ -361,3 +390,4 @@ fn several_fields_grow_corn_ripe() {
     }
     assert!(cells >= 600, "only {cells} corn cells in the Garden");
 }
+
