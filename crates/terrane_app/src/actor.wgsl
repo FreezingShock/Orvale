@@ -67,7 +67,13 @@ fn vs_box(@builtin(vertex_index) vi: u32, @location(0) centre: vec4<f32>, @locat
     var o: AOut;
     o.clip = g.view_proj * vec4<f32>(w, 1.0);
     o.world = w;
-    o.nrm = normalize(out_);
+    // An axis-aligned face has the exact unit normal the CPU path writes. `normalize` goes through an approximate inverse
+    // square root, which can land a hair under 1 and move a lit colour by one level.
+    var n = normalize(out_);
+    if (out_.y == 0.0 && out_.z == 0.0) { n = vec3<f32>(select(-1.0, 1.0, out_.x > 0.0), 0.0, 0.0); }
+    else if (out_.x == 0.0 && out_.z == 0.0) { n = vec3<f32>(0.0, select(-1.0, 1.0, out_.y > 0.0), 0.0); }
+    else if (out_.x == 0.0 && out_.y == 0.0) { n = vec3<f32>(0.0, 0.0, select(-1.0, 1.0, out_.z > 0.0)); }
+    o.nrm = n;
     o.color = color;
     o.kind = centre.w;
     return o;

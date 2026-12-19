@@ -44,7 +44,7 @@ foreach ($name in $presets.Split(',')) {
     $f = "captures\$name.png"
     $noise = Get-PixDiff (Join-Path $Out "a0\$f") (Join-Path $Out "b0\$f")
     $real = Get-PixDiff (Join-Path $Out "a0\$f") (Join-Path $Out "c1\$f")
-    if ($noise[0] -gt 0) { Write-Host "$name: NOISY (0v0 differs by $($noise[0]) px): not a fair test, skipped"; continue }
+    if ($noise[0] -gt 0) { Write-Host "${name}: NOISY (0v0 differs by $($noise[0]) px): not a fair test, skipped"; continue }
     $ok = ($real[0] -le 5 -and $real[1] -le 2)
     if (-not $ok) { $fail = $true }
     if (-not $ok) { $real[2] | ForEach-Object { Write-Host "    $_" } }
