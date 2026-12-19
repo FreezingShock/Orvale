@@ -42,17 +42,9 @@ mod pal {
     pub fn up() -> Rgb {
         Chat::Green.rgb()
     }
-    /// Hearth XP's amount.
-    pub fn xp() -> Rgb {
-        Chat::Aqua.rgb()
-    }
     /// Small gray tags and the dim "before" values.
     pub fn tag() -> Rgb {
         Chat::Gray.rgb()
-    }
-    /// The dark "+" before an XP amount.
-    pub fn plus() -> Rgb {
-        Chat::DarkGray.rgb()
     }
 }
 
@@ -520,19 +512,42 @@ fn content(
             a * tt,
         );
         if !u.item.is_empty() {
-            let (text, col) = match u.next_at {
-                Some(n) => (format!("Next at {}", grouped(n)), theme::FAINT),
-                None => ("Final milestone".to_string(), accent),
-            };
-            plate::text(
-                p,
-                Pos2::new(right, cy),
-                Align2::RIGHT_CENTER,
-                &text,
-                words,
-                col,
-                a * t.pips,
-            );
+            // The next count in the pixel font and the rarity colour, with a small serif "Next at" before it. On the
+            // top rung the whole line is pixel font: "Final milestone".
+            let pf = look::number_font(24.0);
+            match u.next_at {
+                Some(n) => {
+                    let nr = plate::text(
+                        p,
+                        Pos2::new(right, cy),
+                        Align2::RIGHT_CENTER,
+                        &grouped(n),
+                        pf,
+                        accent,
+                        a * t.pips,
+                    );
+                    plate::text(
+                        p,
+                        Pos2::new(nr.left() - 6.0, cy),
+                        Align2::RIGHT_CENTER,
+                        "Next at",
+                        words,
+                        theme::FAINT,
+                        a * t.pips,
+                    );
+                }
+                None => {
+                    plate::text(
+                        p,
+                        Pos2::new(right, cy),
+                        Align2::RIGHT_CENTER,
+                        "Final milestone",
+                        pf,
+                        accent,
+                        a * t.pips,
+                    );
+                }
+            }
         }
         y += TIER_H;
 
@@ -650,7 +665,7 @@ fn content(
         if !b.text.is_empty() {
             let w = plate::text(
                 p,
-                Pos2::new(right, mid),
+                Pos2::new(right, mid - 1.0),
                 Align2::RIGHT_CENTER,
                 b.text,
                 look::display_font(19.0),
@@ -661,20 +676,20 @@ fn content(
         } else if b.xp {
             let amt = plate::text(
                 p,
-                Pos2::new(right, mid),
+                Pos2::new(right, mid - 1.0),
                 Align2::RIGHT_CENTER,
                 &b.amount.to_string(),
                 vf.clone(),
-                pal::xp(),
+                b.colour,
                 a * k,
             );
             let pl = plate::text(
                 p,
-                Pos2::new(amt.left() - 2.0, mid),
+                Pos2::new(amt.left() - 2.0, mid - 1.0),
                 Align2::RIGHT_CENTER,
                 "+",
                 vf,
-                pal::plus(),
+                b.colour,
                 a * k,
             );
             left_edge = pl.left();
@@ -684,7 +699,7 @@ fn content(
             if b.percent {
                 let pc = plate::text(
                     p,
-                    Pos2::new(right, mid + 1.0),
+                    Pos2::new(right, mid),
                     Align2::RIGHT_CENTER,
                     "%",
                     look::display_font(20.0),
@@ -695,7 +710,7 @@ fn content(
             }
             let now = plate::text(
                 p,
-                Pos2::new(right, mid),
+                Pos2::new(right, mid - 1.0),
                 Align2::RIGHT_CENTER,
                 &format!("+{}", b.amount),
                 vf.clone(),
@@ -710,13 +725,13 @@ fn content(
                             p,
                             &glyphs::glyph("E062")[..],
                             pal::up(),
-                            Pos2::new(ax, mid - 7.0 + bob),
+                            Pos2::new(ax, mid - 6.0 + bob),
                             1.0,
                         );
                     }
                     let o = plate::text(
                         p,
-                        Pos2::new(ax - 8.0, mid),
+                        Pos2::new(ax - 8.0, mid - 1.0),
                         Align2::RIGHT_CENTER,
                         &format!("+{old}"),
                         vf,
@@ -731,7 +746,7 @@ fn content(
         let mut dx = (nr.right() + 8.0).round();
         while dx < left_edge - 8.0 {
             p.rect_filled(
-                Rect::from_min_size(Pos2::new(dx, mid + 6.0), Vec2::splat(2.0)),
+                Rect::from_min_size(Pos2::new(dx, mid), Vec2::splat(2.0)),
                 0.0,
                 look::alpha(theme::FAINT, 0.45 * a * k),
             );

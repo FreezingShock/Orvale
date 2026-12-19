@@ -45,7 +45,7 @@ pub struct Buff {
     pub before: Option<u32>,
     /// The attribute glyph's code (`E010`), or empty to use `icon` by name.
     pub code: &'static str,
-    /// The Hearth XP row: a dark gray "+" and an aqua amount.
+    /// The Hearth XP row: icon, name, "+" and amount all one colour (aqua).
     pub xp: bool,
     /// A row whose value is a word ("Title" then "Wayfarer"): drawn in `colour` on the right instead of `+amount`.
     /// Empty for a number row.
@@ -173,7 +173,7 @@ impl Unlock {
                 Reward::FarmingXp(n) => u.buffs.push(Buff {
                     name: "Farming XP",
                     icon: "xp",
-                    colour: Chat::Gold.rgb(),
+                    colour: Chat::Aqua.rgb(),
                     amount: n,
                     percent: false,
                     before: None,
@@ -187,7 +187,7 @@ impl Unlock {
         u.buffs.push(Buff {
             name: "Hearth XP",
             icon: "xp",
-            colour: Chat::Gold.rgb(),
+            colour: Chat::Aqua.rgb(),
             amount: crate::gameplay::collection::hearth_xp_for(key),
             percent: false,
             before: None,
@@ -312,12 +312,12 @@ impl Unlock {
         self
     }
 
-    /// Adds a Hearth XP row (dark gray "+", aqua amount).
+    /// Adds a Hearth XP row (icon, name, "+" and amount all aqua).
     pub fn with_xp(mut self, amount: u32) -> Unlock {
         self.buffs.push(Buff {
             name: "Hearth XP",
             icon: "xp",
-            colour: Chat::Gold.rgb(),
+            colour: Chat::Aqua.rgb(),
             amount,
             percent: false,
             before: None,
