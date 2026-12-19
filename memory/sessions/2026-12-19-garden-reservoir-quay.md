@@ -23,3 +23,9 @@
 - Verified: orvale_core garden_ tests (75). Captures c1-c4 in /mnt/project-files/garden-aqueduct/ (c3 from above, c4 from the lake).
 - Not verified: GPU look; falls between pools were not seen close up (c1 shows the second pool's lip only from the side); talus clips trees and ground within 6 blocks of the pools.
 - Not done: the reservoir bowl's underside and elevation.
+
+## Round 4 (Nate, 19 Dec 05:15 UTC: spill falls straight in, no rocks; aqueduct itself steps down)
+- Removed the spill's rock pool stair and its boulders; the viaduct's end falls straight into the orchard lake again. `AQ_DROPS` is now six steps (3,4,4,5,4,5 = 25 blocks), so the viaduct descends in stages and the final fall is 14 blocks, not 29. Weirs (x,z,level,drop): (89,-65,166,3) (102,-48,163,4) (111,-27,159,4) (103,-7,155,5) (115,11,150,4) (119,27,146,5). Spill (114,40) level 141.
+- Kept: `pool_stair` (now used only by the reservoir islet): a rock islet with a two-pool spring stair in the top reservoir at (86,-86) start, falling into the lake (i2.png). The skirt now only raises over lake water or within two cells of a pool, so it no longer cuts land or trees.
+- Verified: garden_ tests (75) incl. settle check. Captures d1-d3, i1-i2; views in /mnt/project-files/garden-aqueduct/views.txt.
+- Not verified: GPU; the islet is a tall blocky tower (about 14 above the lake) and its fall is 5 wide; stairs at the six weirs not walked.

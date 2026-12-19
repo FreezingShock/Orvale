@@ -270,7 +270,7 @@ const AQ_PERIOD: i32 = 9;
 /// Distance from the channel's centre line that the aqueduct's structure (walkway, parapet, ledge) reaches.
 const AQ_OUTER: f64 = 3.9;
 /// Where the aqueduct's water steps down: (sample, blocks). Uneven on purpose, so it climbs and drops in stages.
-const AQ_DROPS: [(usize, i32); 4] = [(34, 2), (76, 3), (110, 2), (148, 3)];
+const AQ_DROPS: [(usize, i32); 6] = [(20, 3), (42, 4), (66, 4), (88, 5), (110, 4), (128, 5)];
 
 /// All the water in the Garden, built once from a ground callback.
 pub struct Network {
@@ -289,6 +289,8 @@ pub struct Network {
     pub spill: (i32, i32, i32),
     /// Water cells of the rocky pool stair under the spill (0 if it could not be built).
     pub cascade_pools: usize,
+    /// Where the reservoir's rock islet starts, if it fit.
+    pub islet: Option<(i32, i32)>,
     /// Water over open void: the tails of the falls that leave the island, and the floor pads they land in.
     void: BTreeMap<(i32, i32), Vec<(i32, i32, Cell)>>,
     /// (x, z, level) where water leaves the island edge and falls to the world floor.
@@ -335,6 +337,7 @@ impl Network {
             weirs: Vec::new(),
             spill: (0, 0, 0),
             cascade_pools: 0,
+            islet: None,
             void: BTreeMap::new(),
             tails: Vec::new(),
         };
@@ -478,16 +481,19 @@ impl Network {
             surf[ORCHARD],
             ground,
         );
-        net.cascade(surf[ORCHARD], &aq, ground);
+        net.islet(
+            &shapes[RESERVOIR],
+            LAKES[RESERVOIR].c,
+            surf[RESERVOIR],
+            ground,
+        );
         for (i, l) in LAKES.iter().enumerate() {
             if let Some(d) = l.dock {
                 net.dock(&shapes[i], d, surf[i], ground);
             }
         }
         net.settle(ground);
-        // Rocks: where the spill lands, and along the reservoir's shore.
-        let end = aq[(net.aqueduct.2 - 1).min(aq.len() - 1)];
-        net.boulders(Some((end, 3.0, 9.0)), None, 31);
+        // Rocks along the reservoir's shore (the spill falls straight into the lake, bare).
         net.boulders(None, Some((&shapes[RESERVOIR], -2.5)), 32);
         net.seal(ground);
         net
@@ -1088,34 +1094,23 @@ impl Network {
         }
     }
 
-    /// The spill: instead of one sheet down the end of the viaduct, the water leaves it over a rocky stair of pools
-    /// standing in the orchard lake, each a few blocks lower than the last, each falling into the next over a
-    /// one-wide lip (the pools zigzag, so the fall is only where two overlap), and the last into the lake.
-    fn cascade(
+    /// A stair of rock-walled pools: tier k (levels[k-1]) holds four cells along `axis` from `a_start + 5(k-1)`, five
+    /// wide, shifted to alternate sides, on a skirt of talus. Returns false (building nothing) if any pool cell cannot
+    /// be built. `first_free`: the pools may sit on land or lake alike; the skirt only ever rises over lake water or
+    /// within two cells of a pool.
+    fn pool_stair(
         &mut self,
+        levels: &[i32],
         lake: i32,
-        aq: &[(f64, f64)],
+        s0: (i32, i32),
+        (ax, az): (i32, i32),
+        a_start: i32,
         ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
-    ) {
-        let n = self.aqueduct.2;
-        let top = self.aqueduct.1;
-        let d_total = top - lake;
-        let k_n = ((d_total / 6).clamp(0, 4)) as usize;
-        if n < 4 || k_n == 0 {
-            return;
-        }
-        let t = tangent(aq, n - 1);
-        let (ax, az, lx, lz) = if t.0.abs() >= t.1.abs() {
-            let sx = if t.0 >= 0.0 { 1 } else { -1 };
-            (sx, 0, 0, 1)
-        } else {
-            let sz = if t.1 >= 0.0 { 1 } else { -1 };
-            (0, sz, 1, 0)
-        };
-        let s0 = (aq[n - 1].0.floor() as i32, aq[n - 1].1.floor() as i32);
+    ) -> bool {
+        let (lx, lz) = (az.abs(), ax.abs());
+        let k_n = levels.len();
         let cell = |a: i32, c: i32| (s0.0 + ax * a + lx * c, s0.1 + az * a + lz * c);
-        let level =
-            |k: usize| top - ((d_total as f64) * k as f64 / (k_n + 1) as f64).round() as i32;
+        let level = |k: usize| levels[k - 1];
         let rock = |x: i32, z: i32| {
             let r = rnd(x, z, 63);
             Cell::Block(if r < 0.35 {
@@ -1129,7 +1124,7 @@ impl Network {
         // The pools: tier k holds along-axis cells 2 + 5(k-1) .. +3, five wide, shifted to alternate sides.
         let mut pools: BTreeMap<(i32, i32), i32> = BTreeMap::new();
         for k in 1..=k_n {
-            let a0 = 2 + 5 * (k as i32 - 1);
+            let a0 = a_start + 5 * (k as i32 - 1);
             let o = if k % 2 == 1 { 2 } else { -2 };
             for a in a0..a0 + 4 {
                 for c in o - 2..=o + 2 {
@@ -1139,19 +1134,19 @@ impl Network {
         }
         // Every pool cell must be buildable: free of structure and lower than its water. If not, no cascade here.
         for (&(x, z), &l) in &pools {
-            let Some(g) = ground(x, z) else { return };
+            let Some(g) = ground(x, z) else { return false };
             if g.0 + 2 > l {
-                return;
+                return false;
             }
             if self
                 .cols
                 .get(&(x, z))
                 .is_some_and(|c| c.water.is_some() && !c.stamps.is_empty())
             {
-                return;
+                return false;
             }
         }
-        self.cascade_pools = pools.len();
+        self.cascade_pools += pools.len();
         let keys: Vec<(i32, i32)> = pools.keys().copied().collect();
         for &(x, z) in &keys {
             let l = pools[&(x, z)];
@@ -1168,7 +1163,7 @@ impl Network {
         }
         // Walls: every dry or lake neighbour of a pool is rock up to the pool's level plus one, except the lake
         // columns past the last pool (the fall into the lake) and structure cells.
-        let last_a = 2 + 5 * (k_n as i32 - 1) + 3;
+        let last_a = a_start + 5 * (k_n as i32 - 1) + 3;
         let exit = |x: i32, z: i32| ((x - s0.0) * ax + (z - s0.1) * az) > last_a;
         for &(x, z) in &keys {
             let l = pools[&(x, z)];
@@ -1198,7 +1193,7 @@ impl Network {
         }
         // Talus: the rock stair stands on a skirt of broken rock, stepping down two blocks a ring away from the pools
         // (with a little jitter), so the pillars read as a cliff of ledges rather than towers.
-        let mut skirt: BTreeMap<(i32, i32), i32> = BTreeMap::new();
+        let mut skirt: BTreeMap<(i32, i32), (i32, i32)> = BTreeMap::new();
         for (&(x, z), &l) in &pools {
             for dz in -6i32..=6 {
                 for dx in -6i32..=6 {
@@ -1207,12 +1202,14 @@ impl Network {
                         continue;
                     }
                     let h = l + 1 - 2 * (r - 1) + (rnd(x + dx, z + dz, 64) * 2.0) as i32;
-                    let e = skirt.entry((x + dx, z + dz)).or_insert(i32::MIN);
-                    *e = (*e).max(h);
+                    let e = skirt.entry((x + dx, z + dz)).or_insert((i32::MIN, r));
+                    if h > e.0 {
+                        *e = (h, r);
+                    }
                 }
             }
         }
-        for ((x, z), h) in skirt {
+        for ((x, z), (h, ring)) in skirt {
             if pools.contains_key(&(x, z)) || exit(x, z) || h <= lake + 1 {
                 continue;
             }
@@ -1220,7 +1217,7 @@ impl Network {
             let Some(c) = self.col_mut(x, z, ground) else {
                 continue;
             };
-            if !c.stamps.is_empty() {
+            if !c.stamps.is_empty() || (c.water.is_none() && ring > 2) {
                 continue;
             }
             let from = c.water.map_or(g.0 + 1, |w| w.bed.min(g.0));
@@ -1233,6 +1230,62 @@ impl Network {
             }
             c.stamps.push((from, h, rock(x, z)));
             c.stamps.push((h + 1, h + 3, Cell::Air));
+        }
+        true
+    }
+
+    /// A rock islet in the hill reservoir: a spring on top, falling over a ledge into a second pool and then into
+    /// the lake, so the water has a height of its own. Put where the whole footprint is deep lake water.
+    fn islet(
+        &mut self,
+        shape: &LakeShape,
+        c: (f64, f64),
+        surf: i32,
+        ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
+    ) {
+        let (cx, cz) = (c.0 as i32, c.1 as i32);
+        for axis in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+            for off in [-12, -9, -6, 6, 9, 12]
+                .iter()
+                .flat_map(|&x| [-12, -9, -6, 0, 6, 9, 12].map(move |z| (x, z)))
+            {
+                let s0 = (cx + off.0 - axis.0 * 4, cz + off.1 - axis.1 * 4);
+                let (lx, lz) = (axis.1.abs(), axis.0.abs());
+                // Leave the lake's centre as open water (the tests, the dock and the map read it).
+                let (ca, ck) = (
+                    (cx - s0.0) * axis.0 + (cz - s0.1) * axis.1,
+                    (cx - s0.0) * lx + (cz - s0.1) * lz,
+                );
+                if (-1..=9).contains(&ca) && ck.abs() <= 5 {
+                    continue;
+                }
+                let ok = (0..=8).all(|a| {
+                    (-4..=4).all(|k| {
+                        let (x, z) = (s0.0 + axis.0 * a + lx * k, s0.1 + axis.1 * a + lz * k);
+                        shape.probe(x, z).0 <= -0.5
+                            && self.cols.get(&(x, z)).is_some_and(|c| {
+                                c.stamps.is_empty() && c.water.is_some_and(|w| w.surf == surf)
+                            })
+                    })
+                });
+                if ok {
+                    // The lake is dug into the hill: the pools stand above the old ground, not inside it.
+                    let gm = (0..=8)
+                        .flat_map(|a| {
+                            (-4..=4).map(move |k| {
+                                (s0.0 + axis.0 * a + lx * k, s0.1 + axis.1 * a + lz * k)
+                            })
+                        })
+                        .filter_map(|(x, z)| ground(x, z).map(|g| g.0))
+                        .max()
+                        .unwrap_or(surf);
+                    let base = (gm + 4).max(surf + 5);
+                    if self.pool_stair(&[base + 4, base], surf, s0, axis, 0, ground) {
+                        self.islet = Some(s0);
+                    }
+                    return;
+                }
+            }
         }
     }
 
@@ -1703,12 +1756,8 @@ mod tests {
     }
 
     #[test]
-    fn the_spill_is_a_stair_of_rock_pools() {
-        assert!(
-            network().cascade_pools >= 40,
-            "no cascade: {}",
-            network().cascade_pools
-        );
+    fn the_reservoir_has_a_rock_islet() {
+        assert!(network().islet.is_some());
     }
 
     #[test]
@@ -1730,9 +1779,12 @@ mod tests {
         assert_eq!(n.lakes.len(), 5);
         for &(name, cx, cz, surf) in &n.lakes {
             let mut found = false;
-            for y in surf - 6..=surf {
-                if is_water(cell(cx, y, cz)) {
-                    found = true;
+            // Within a few blocks of the centre (the reservoir carries a rock islet).
+            for (dx, dz) in (-7..=7).flat_map(|x| (-7..=7).map(move |z| (x, z))) {
+                for y in surf - 6..=surf {
+                    if is_water(cell(cx + dx, y, cz + dz)) {
+                        found = true;
+                    }
                 }
             }
             assert!(found, "{name} has no water at its centre");
@@ -1751,7 +1803,7 @@ mod tests {
     fn aqueduct_has_a_steady_slope_and_ends_above_the_lake() {
         let (start, end, len) = network().aqueduct;
         assert!(len > 60, "aqueduct too short: {len}");
-        assert!(start > end && start - end <= 10);
+        assert!(start > end && start - end <= 30);
         let orchard = network().lakes[ORCHARD].3;
         assert!(end > orchard, "the spill must fall into the lake");
     }
