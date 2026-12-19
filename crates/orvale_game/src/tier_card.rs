@@ -222,6 +222,24 @@ fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])]
 }
 
+/// The name's colour: the item's rarity lightened, as the Collections tooltip's title (cream for other cards).
+fn title_colour(u: &Unlock) -> Rgb {
+    match frame_of(u).1 {
+        Some(r) => terrane_app::menu::tooltip::mix(r.colour(), [255, 255, 255], 0.38),
+        None => theme::CREAM,
+    }
+}
+
+/// The frame colour of a card and the item rarity whose corner ornaments it wears: a collection card takes its
+/// item's rarity (as its tooltip does), any other card its own accent and no ornaments.
+fn frame_of(u: &Unlock) -> (Rgb, Option<rarity::Rarity>) {
+    if u.item.is_empty() {
+        return (u.accent(), None);
+    }
+    let r = rarity::of(&orvale_core::hub::viewer::stack_of(u.item));
+    (r.colour(), Some(r))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw(
     p: &Painter,
@@ -255,61 +273,19 @@ fn draw(
     }
 
     if opened {
-        // A soft halo: three rings that thin out, brightest as the plate opens.
-        for (i, k) in [(1.0, 0.16), (2.0, 0.09), (3.5, 0.04)]
-            .into_iter()
-            .enumerate()
-        {
-            let _ = i;
-            let g = r.expand(k.0 * 2.0);
-            look::chamfer_line(
-                p,
-                g,
-                plate::BEVEL + k.0 * 2.0,
-                Stroke::new(2.0_f32, look::alpha(accent, k.1 * t.glow * a)),
-            );
+        // The shared tooltip frame (`plate::tooltip_plate`, the one the Collections tooltip and every item tooltip use):
+        // a chamfered night plate with a drop shade, an outline and a lined border in the item's rarity colour, and the
+        // rarity's corner ornaments once it is open.
+        let (frame, rar) = frame_of(u);
+        plate::tooltip_plate(p, r, a, frame, frame);
+        plate::stroke_bevel(p, r, plate::BEVEL, look::alpha(frame, a));
+        if let Some(rar) = rar {
+            if t.open > 0.98 {
+                let mut q = p.clone();
+                q.multiply_opacity(a * t.content);
+                crate::hud_tip_frame::ornaments(&q, r, rar);
+            }
         }
-        look::chamfer_fill(
-            p,
-            r.translate(Vec2::new(0.0, 5.0)),
-            plate::BEVEL,
-            look::alpha(theme::SHADE, 0.5 * a),
-        );
-        plate::fill_bevel(p, r, plate::BEVEL, look::alpha(theme::NIGHT, 0.95 * a));
-        // A faint wash of the accent fading down from the top edge.
-        let mut wash = egui::Mesh::default();
-        let wh = r.height().min(70.0);
-        let (c0, c1) = (look::alpha(accent, 0.16 * a), look::alpha(accent, 0.0));
-        wash.colored_vertex(Pos2::new(r.left() + 2.0, r.top() + 2.0), c0);
-        wash.colored_vertex(Pos2::new(r.right() - 2.0, r.top() + 2.0), c0);
-        wash.colored_vertex(Pos2::new(r.right() - 2.0, r.top() + wh), c1);
-        wash.colored_vertex(Pos2::new(r.left() + 2.0, r.top() + wh), c1);
-        wash.add_triangle(0, 1, 2);
-        wash.add_triangle(0, 2, 3);
-        p.add(egui::Shape::mesh(wash));
-        plate::stroke_bevel(p, r, plate::BEVEL, look::alpha(accent, 0.95 * a));
-        p.rect_stroke(
-            r.shrink(plate::LINE_INSET),
-            0.0,
-            Stroke::new(
-                1.0_f32,
-                look::alpha(lerp(accent, theme::EMBER, 0.5), 0.4 * a),
-            ),
-            StrokeKind::Inside,
-        );
-        // The top rule glows brighter than the border for the first moments.
-        let rule = Rect::from_min_size(
-            Pos2::new(r.left() + 10.0, r.top()),
-            Vec2::new(W - 20.0, 2.0),
-        );
-        p.rect_filled(
-            rule,
-            0.0,
-            look::alpha(
-                lerp(accent, [255, 255, 255], 0.55),
-                (0.35 + 0.65 * t.glow) * a,
-            ),
-        );
     }
 
     if opened {
@@ -345,23 +321,6 @@ fn draw(
             );
         }
     }
-    // Embers drift up off the lower edge while it holds.
-    if opened {
-        for i in 0..9 {
-            if let Some((x, rise, o)) = rules::ember(i, 9, age) {
-                // They climb from under the plate and fade out at its lower edge.
-                let at = Pos2::new(
-                    r.left() + 14.0 + x * (W - 28.0),
-                    r.bottom() + 30.0 - rise * 0.65,
-                );
-                p.rect_filled(
-                    Rect::from_center_size(at, Vec2::splat(2.0)),
-                    0.0,
-                    look::alpha(cols[(i + 1) % 4], o * a * t.content * t.open.min(1.0)),
-                );
-            }
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -382,27 +341,16 @@ fn content(
     let cx = r.center().x;
     let mut y = r.top() + 6.0;
 
-    // Header: the label between two diamonds, which spread as it appears.
-    let label = u.label;
-    let lf = look::display_font(14.0);
-    let lw = plate::measure(p, label, lf.clone());
-    let hy = y + HEAD_H * 0.5 + 1.0;
-    plate::text(
-        p,
-        Pos2::new(cx, hy),
-        Align2::CENTER_CENTER,
-        label,
-        lf,
-        accent,
-        a * tt,
-    );
-    let spread = 14.0 + 10.0 * (1.0 - tt);
-    for s in [-1.0_f32, 1.0] {
-        plate::diamond(
+    // Header: the tooltip's section heading, `[ LABEL ]` with a rule fading out either side (`heading_divider`).
+    if a * tt > 0.02 {
+        crate::hud_tip_bar::heading_divider(
             p,
-            Pos2::new(cx + s * (lw * 0.5 + spread), hy),
-            3.5,
-            look::alpha(accent, a * tt),
+            r.left() + PAD,
+            r.right() - PAD,
+            y + 4.0,
+            &format!("&6{}", u.label),
+            pal::gold(),
+            a * tt,
         );
     }
     y += HEAD_H;
@@ -444,8 +392,8 @@ fn content(
         Pos2::new(cx, y + NAME_H * 0.5),
         Align2::CENTER_CENTER,
         u.name,
-        look::display_font(30.0),
-        theme::CREAM,
+        look::display_font(26.0),
+        title_colour(u),
         a * tt,
     );
     y += NAME_H;
@@ -462,9 +410,25 @@ fn content(
         let mut x = cx - (w1 + w2 + w3) * 0.5;
         let cy = y + TIER_H * 0.5;
         let l = Align2::LEFT_CENTER;
-        let r1 = plate::text(p, Pos2::new(x, cy), l, "Milestone", words.clone(), theme::FAINT, a * tt);
+        let r1 = plate::text(
+            p,
+            Pos2::new(x, cy),
+            l,
+            "Milestone",
+            words.clone(),
+            theme::FAINT,
+            a * tt,
+        );
         x = r1.right() + 7.0;
-        let r2 = plate::text(p, Pos2::new(x, cy), l, rules::roman(u.tier), num, accent, a * t.pips);
+        let r2 = plate::text(
+            p,
+            Pos2::new(x, cy),
+            l,
+            rules::roman(u.tier),
+            num,
+            accent,
+            a * t.pips,
+        );
         plate::text(
             p,
             Pos2::new(r2.right() + 7.0, cy),
@@ -479,7 +443,11 @@ fn content(
         // The tier track: a line through one diamond per tier. The line fills to the new tier as the card opens;
         // reached tiers are solid, the new one is larger and flashes as it lights, the rest are hollow.
         let n = u.of as usize;
-        let step = if n > 1 { (W - 2.0 * PAD - 40.0) / (n as f32 - 1.0) } else { 0.0 };
+        let step = if n > 1 {
+            (W - 2.0 * PAD - 40.0) / (n as f32 - 1.0)
+        } else {
+            0.0
+        };
         let step = step.min(52.0);
         let total = step * (n as f32 - 1.0);
         let x0 = cx - total * 0.5;
@@ -517,7 +485,12 @@ fn content(
                     rad + 3.0 + 9.0 * k,
                     look::alpha(accent, 0.30 * (1.0 - k) * a),
                 );
-                plate::diamond(p, at, rad, look::alpha([255, 255, 255], 0.7 * (1.0 - k) * a));
+                plate::diamond(
+                    p,
+                    at,
+                    rad,
+                    look::alpha([255, 255, 255], 0.7 * (1.0 - k) * a),
+                );
             }
         }
         y += PIPS_H;

@@ -240,7 +240,13 @@ impl Unlock {
     /// A card for any other mechanic (a skill level, a quest, a festival): a header, a name and an icon glyph, then
     /// rows added with `with_stat`, `with_xp`, `with_text` and `with_recipe`. `tier` and `of` draw the tier track
     /// (give `of` 0 for no track). Push it with `Queue::push`.
-    pub fn custom(label: &'static str, name: &'static str, glyph: &'static str, tier: u32, of: u32) -> Unlock {
+    pub fn custom(
+        label: &'static str,
+        name: &'static str,
+        glyph: &'static str,
+        tier: u32,
+        of: u32,
+    ) -> Unlock {
         Unlock {
             item: "",
             name,

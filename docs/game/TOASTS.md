@@ -110,3 +110,11 @@ tier `Collections::record` returns, which unlocks the tier's recipes and calls `
   them yet. Only the Mining ladders exist, so only they raise a card.
 - Captures (`tier_card_fold` and `tier_card_custom` added 18 Dec): `tier_card_wind`, `tier_card_open`, `tier_card_rows`, `tier_card`, `tier_card_exit`, `tier_card_iron`, `tier_card_first` (milestone I: Health +0 up +5).
   Script: `docs/workflow/input-scripts/collection_unlock_card.input` (uses the new `collect` and `expect card` lines).
+
+### Unified frame (19 Dec)
+
+The card wears the tooltip's look so it matches the Hearthbook's Collections tooltip: `plate::tooltip_plate` plus
+`stroke_bevel` in the item's rarity colour with the rarity's corner ornaments (`hud_tip_frame::ornaments`), a
+`hud_tip_bar::heading_divider` header (`[ COLLECTION MILESTONE ]`), the name in the item's lightened rarity colour, and the
+shared gold diamond divider. The halo, accent wash, double border and embers were removed. Cards of other mechanics use
+their accent colour and no ornaments. Shots: `/mnt/project-files/collection-milestone/unified_*.png`.
