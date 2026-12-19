@@ -29,6 +29,8 @@ const REC_H: f32 = 38.0;
 const FOOT_H: f32 = 36.0;
 const SLOT: f32 = 46.0;
 const ROW_SLOT: f32 = 32.0;
+/// The key badge in the footer: a square.
+const SQUARE: f32 = 28.0;
 
 /// The colours every card shares, so a row looks the same whichever mechanic raised it.
 mod pal {
@@ -502,13 +504,23 @@ fn content(
             accent,
             a * t.pips,
         );
-        plate::text(
+        // "of V": the serif "of", then the top rung's numeral in the pixel font and the rarity colour.
+        let r3 = plate::text(
             p,
             Pos2::new(r2.right() + 7.0, cy),
             l,
-            &format!("of {}", rules::roman(u.of)),
+            "of",
             words.clone(),
             theme::FAINT,
+            a * tt,
+        );
+        plate::text(
+            p,
+            Pos2::new(r3.right() + 7.0, cy),
+            l,
+            rules::roman(u.of),
+            look::number_font(26.0),
+            accent,
             a * tt,
         );
         if !u.item.is_empty() {
@@ -831,12 +843,29 @@ fn content(
         "Open Collections"
     };
     let w1 = plate::measure(p, book_word, f.clone());
-    let total = 44.0 + 8.0 + w1;
+    // A one-letter key is a square, the same margin on every side; a longer one is a pill just wide enough.
+    let single = key.chars().count() == 1;
+    let bw = if single {
+        SQUARE
+    } else {
+        (plate::measure(p, key, f.clone()) + 18.0).max(SQUARE)
+    };
+    let total = bw + 10.0 + w1;
     let x = cx - total * 0.5;
-    plate::key_badge(p, Pos2::new(x + 22.0, fy), key, a * fk * pulse);
+    let badge = Rect::from_center_size(Pos2::new(x + bw * 0.5, fy), Vec2::new(bw, SQUARE));
+    plate::stroke_bevel(p, badge, 4.0, look::alpha(theme::STROKE, a * fk * pulse));
     plate::text(
         p,
-        Pos2::new(x + 52.0, fy),
+        badge.center(),
+        Align2::CENTER_CENTER,
+        key,
+        look::display_font(15.0),
+        theme::CREAM,
+        a * fk * pulse,
+    );
+    plate::text(
+        p,
+        Pos2::new(badge.right() + 10.0, fy),
         Align2::LEFT_CENTER,
         book_word,
         f,
