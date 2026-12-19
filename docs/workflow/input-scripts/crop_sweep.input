@@ -1,0 +1,75 @@
+# env: TERRANE_FARM_LAB=1
+# Crop break feel (19 Dec): sweep through the farm lab's big ripe wheat field and film the burst, the hand hit-stop and the
+# "+N Wheat" counter. Rows of the field are along x; the player hovers (`hold`) just west of its edge, eye above the crop tops, and cuts three rows, a step
+# to the side between them. Shots are taken a few frames after a cut (burst), mid-sweep and as the sweep ends (counter).
+# Run: TERRANE_FARM_LAB=1 XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Field: cells x 1553..1572, z 1014..1033, ripe wheat at y 181 (LAB_BASE 1536 180 1024, BIG_FIELD_X0 17). The hover pose keeps the eye clear of the wheat (standing in it puts the camera inside a plant).
+# Bugs this catches: no burst or hand freeze on a ripe crop, a counter that restarts at every break or never fades, drops that
+# pile up instead of flying in, a sweep that gives no wheat. Toggle for A/B: TERRANE_CROP_FX=off.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+# The game starts in first person (the hand and its hit-stop are in the shots). Do not press R: it goes on to the front view.
+stand 1552.0 182.6 1023.5 0 -0.45
+hold
+nobody
+wait_settled 30000
+wait_ms 1500
+shot sweep_0_field
+log before
+# Row one: six cuts, a tenth of a second apart. The first shot lands in the burst (about 0.1 s after a cut).
+click left
+wait_ms 100
+shot sweep_1_burst
+click left
+wait_ms 100
+click left
+wait_ms 100
+shot sweep_2_counter
+click left
+wait_ms 100
+click left
+wait_ms 100
+click left
+wait_ms 120
+# Step to the next row and keep going: the counter keeps counting while the run goes on.
+stand 1552.0 182.6 1024.5 0 -0.45
+wait_ms 150
+click left
+wait_ms 100
+click left
+wait_ms 100
+click left
+wait_ms 100
+shot sweep_3_second_row
+click left
+wait_ms 100
+click left
+wait_ms 100
+click left
+wait_ms 120
+stand 1552.0 182.6 1025.5 0 -0.45
+wait_ms 150
+click left
+wait_ms 100
+click left
+wait_ms 100
+click left
+wait_ms 100
+click left
+wait_ms 100
+shot sweep_4_counter_high
+# Walk onto the drops so they fly in, then stop: the counter holds about 1.4 s and fades.
+stand 1557.0 182.6 1023.5 0 -0.45
+wait_ms 600
+shot sweep_5_drops_flying
+wait_ms 1200
+shot sweep_6_counter_fading
+wait_ms 1500
+shot sweep_7_counter_gone
+# A slow machine (software GPU, 700 ms frames) needs a few seconds for the drops to land and fly in.
+wait_ms 4000
+log after
+# No count check: wheat goes to the Pack's sack first (`sack::absorb`), which `expect count` does not read. The counter in
+# the shots ("+N Wheat") is the check; the sweep should read about +28 on lavapipe, more when frames are faster.
+quit

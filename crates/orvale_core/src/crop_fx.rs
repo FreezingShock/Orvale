@@ -15,6 +15,8 @@ pub type V3 = [f32; 3];
 pub const RIPE_STOP: f32 = 0.032;
 /// Pale gold of a ripe seed head and of the ripe sparkle.
 pub const SEED_GOLD: [u8; 3] = [0xF0, 0xD0, 0x78];
+/// The ripe sparkle's colour: lighter than the seed gold, so it reads against golden wheat.
+pub const GLINT: [u8; 3] = [0xFF, 0xF0, 0xB0];
 /// Cooler seed tone of a young plant.
 pub const SEED_GREEN: [u8; 3] = [0xB8, 0xE0, 0x7C];
 
@@ -76,28 +78,28 @@ pub fn burst(pool: &mut Pool, centre: V3, leaf: [u8; 3], ripe: bool) {
     }
 }
 
-/// One sparkle that lifts off a ripe crop at `at` and fades: pale gold, a little glow, slow.
+/// One sparkle that lifts off a ripe crop at `at` and fades: pale gold-white, glowing, slow (1.3 s, 0.1 block; the first
+/// version, 0.06 block and 0.9 s, was hard to spot on a PC run).
 pub fn ripe_glint(pool: &mut Pool, at: V3, spin: u32) {
     let a = hash(spin, 0, 1) * std::f32::consts::TAU;
     pool.add(
         Particle::new(
             [at[0] + a.cos() * 0.18, at[1], at[2] + a.sin() * 0.18],
-            [0.0, 0.35, 0.0],
-            0.9,
-            0.06,
-            SEED_GOLD,
+            [0.0, 0.45, 0.0],
+            1.3,
+            0.1,
+            GLINT,
         )
         .gravity(-0.05)
         .drag(1.0)
         .glow()
-        .opacity(0.85)
         .curve(Curve::Puff),
     );
 }
 
 /// Candidate cells tried per `sample` call, and the most sparkles one call returns.
 pub const TRIES: u32 = 72;
-pub const MAX_FOUND: usize = 3;
+pub const MAX_FOUND: usize = 4;
 /// The ring round the player a candidate is picked in, in blocks, and its height band round the eye.
 const NEAR: f32 = 1.5;
 const FAR: f32 = 11.0;
