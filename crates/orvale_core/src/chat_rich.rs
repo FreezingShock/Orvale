@@ -19,6 +19,8 @@ pub enum Piece {
         bold: bool,
         /// Drawn in the pixel number face.
         pixel: bool,
+        /// Inside a link span: what a click on it opens (`recipe:KEY`).
+        link: Option<String>,
     },
 }
 
@@ -30,6 +32,11 @@ pub fn icon(code: &str, rgb: Rgb) -> String {
     )
 }
 
+/// Wraps `text` in a link that opens the Recipe Book on `key` when clicked.
+pub fn recipe_link(key: &str, text: &str) -> String {
+    format!("\u{2}l:recipe:{key}\u{2}{text}\u{2}/l\u{2}")
+}
+
 /// `text` in the pixel number face.
 pub fn num(text: &str) -> String {
     format!("\u{3}{text}\u{3}")
@@ -39,6 +46,7 @@ pub fn num(text: &str) -> String {
 pub fn pieces(src: &str) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut pixel = false;
+    let mut link: Option<String> = None;
     let mut colour: Option<Chat> = None;
     let mut rest = src;
     while !rest.is_empty() {
@@ -56,6 +64,7 @@ pub fn pieces(src: &str) -> Vec<Piece> {
                     colour: r.colour,
                     bold: r.bold,
                     pixel,
+                    link: link.clone(),
                 });
             }
         }
@@ -66,7 +75,11 @@ pub fn pieces(src: &str) -> Vec<Piece> {
         } else if let Some(t) = rest.strip_prefix('\u{2}') {
             match t.split_once('\u{2}') {
                 Some((tag, after)) => {
-                    if let Some(p) = marker(tag) {
+                    if let Some(k) = tag.strip_prefix("l:") {
+                        link = Some(k.to_string());
+                    } else if tag == "/l" {
+                        link = None;
+                    } else if let Some(p) = marker(tag) {
                         out.push(p);
                     }
                     rest = after;

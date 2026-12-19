@@ -1122,7 +1122,16 @@ impl App {
             panels
         });
         if let Some(path) = chat_link {
-            reveal(std::path::Path::new(&path));
+            if let Some(key) = path.strip_prefix("recipe:") {
+                // A recipe link in a notice: close the chat and turn the Recipe Book to that item.
+                if let Some(r) = orvale_core::gameplay::recipe::by_key(key) {
+                    self.chat.open = false;
+                    self.hud.book_jump = Some(r.key);
+                    self.hud.set_book_open(true);
+                }
+            } else {
+                reveal(std::path::Path::new(&path));
+            }
         }
         crate::gpu_ab::record_ui("p closure", closure_ms);
         if crate::gpu_ab::ui_timing() {
@@ -1204,9 +1213,9 @@ impl App {
                 Unlock::for_tier("cobble", 2),
             ];
             for u in cards.into_iter().flatten() {
-                for line in u.chat_lines() {
-                    self.chat.log.push(Kind::System, line, now - 1.0);
-                }
+                self.chat
+                    .log
+                    .push(Kind::System, u.chat_lines().join("\n"), now - 1.0);
             }
             self.chat
                 .log
