@@ -1,5 +1,5 @@
 //! The gain counter: what just reached the bag, as "+37 Wheat" stacked beside the crosshair. It counts up while a run
-//! of pickups goes on (a sweep through a field) and fades when the run stops. The data is `orvale_core::crop_fx::Gains`;
+//! of pickups goes on (a sweep through a field) and fades when the run stops. The data is the game's gain tally (`Hud::gains`);
 //! this file only paints lines it is handed, with colours from its caller, so it names no game look.
 use crate::menu::look::{body_font, display_font};
 use crate::menu::plate;

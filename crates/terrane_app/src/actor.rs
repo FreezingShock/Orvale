@@ -424,7 +424,8 @@ impl Frame {
         for b in boxes {
             let (lo, hi) = (Vec3::from_array(b.min), Vec3::from_array(b.max));
             let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
-            let axes = [Vec3::X * h.x, Vec3::Y * h.y, Vec3::Z * h.z].map(|a| m.transform_vector3(a));
+            let axes =
+                [Vec3::X * h.x, Vec3::Y * h.y, Vec3::Z * h.z].map(|a| m.transform_vector3(a));
             self.push_box(m.transform_point3(c), axes, b.rgb, alpha, b.glow);
         }
     }

@@ -43,7 +43,11 @@ pub fn burst(pool: &mut Pool, centre: V3, leaf: [u8; 3], ripe: bool) {
         let tone = if i % 2 == 0 { leaf } else { shade(leaf, 5) };
         pool.add(
             Particle::new(
-                [centre[0] + d[0] * 0.15, centre[1] - 0.1, centre[2] + d[2] * 0.15],
+                [
+                    centre[0] + d[0] * 0.15,
+                    centre[1] - 0.1,
+                    centre[2] + d[2] * 0.15,
+                ],
                 [d[0] * 1.5 * k, 1.8 + 0.9 * k, d[2] * 1.5 * k],
                 0.5 + 0.25 * k,
                 [0.07, 0.1][i % 2],

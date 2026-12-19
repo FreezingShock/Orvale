@@ -27,7 +27,11 @@ pub fn on() -> bool {
 pub fn inst(alpha: u8) -> bool {
     static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     on() && (alpha == 255
-        || *ALL.get_or_init(|| std::env::var("TERRANE_GPU_PARTICLES").map(|v| v == "all").unwrap_or(false)))
+        || *ALL.get_or_init(|| {
+            std::env::var("TERRANE_GPU_PARTICLES")
+                .map(|v| v == "all")
+                .unwrap_or(false)
+        }))
 }
 
 /// One box: centre and kind (lit or glowing), its three half-axes, colour with alpha.
