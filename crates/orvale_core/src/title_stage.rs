@@ -39,14 +39,14 @@ const fn key(eye: [f32; 2], eye_up: f32, look: [f32; 2], look_up: f32) -> Key {
 /// The Garden: a slow lap round the island at about 130 blocks out, rising and sinking, always looking in toward the
 /// middle (the barn and the big trees) and drifting a little to the fields and the water on the way.
 const GARDEN: &[Key] = &[
-    key([0.0, 170.0], 16.0, [0.0, 20.0], 6.0),
-    key([115.0, 120.0], 34.0, [10.0, 0.0], 8.0),
-    key([160.0, -20.0], 22.0, [0.0, 0.0], 10.0),
-    key([105.0, -125.0], 46.0, [-10.0, 5.0], 8.0),
+    key([0.0, 170.0], 11.5, [0.0, 20.0], 6.0),
+    key([115.0, 120.0], 29.5, [10.0, 0.0], 8.0),
+    key([160.0, -20.0], 17.5, [0.0, 0.0], 10.0),
+    key([105.0, -125.0], 41.5, [-10.0, 5.0], 8.0),
     key([-30.0, -166.0], 31.0, [0.0, 0.0], 12.0),
-    key([-146.0, -86.0], 43.0, [10.0, -10.0], 8.0),
-    key([-160.0, 40.0], 20.0, [0.0, 0.0], 10.0),
-    key([-90.0, 130.0], 36.0, [0.0, 10.0], 8.0),
+    key([-146.0, -86.0], 39.0, [10.0, -10.0], 8.0),
+    key([-160.0, 40.0], 15.5, [0.0, 0.0], 10.0),
+    key([-90.0, 130.0], 31.5, [0.0, 10.0], 8.0),
 ];
 
 /// Every stage, by dimension id.
