@@ -39,14 +39,14 @@ const fn key(eye: [f32; 2], eye_up: f32, look: [f32; 2], look_up: f32) -> Key {
 /// The Garden: a slow lap round the island at about 130 blocks out, rising and sinking, always looking in toward the
 /// middle (the barn and the big trees) and drifting a little to the fields and the water on the way.
 const GARDEN: &[Key] = &[
-    key([0.0, 170.0], 11.5, [0.0, 20.0], 6.0),
-    key([115.0, 120.0], 29.5, [10.0, 0.0], 8.0),
-    key([160.0, -20.0], 17.5, [0.0, 0.0], 10.0),
-    key([105.0, -125.0], 41.5, [-10.0, 5.0], 8.0),
+    key([0.0, 170.0], 8.5, [0.0, 20.0], 6.0),
+    key([115.0, 120.0], 26.5, [10.0, 0.0], 8.0),
+    key([160.0, -20.0], 14.5, [0.0, 0.0], 10.0),
+    key([105.0, -125.0], 38.5, [-10.0, 5.0], 8.0),
     key([-30.0, -166.0], 31.0, [0.0, 0.0], 12.0),
-    key([-146.0, -86.0], 39.0, [10.0, -10.0], 8.0),
-    key([-160.0, 40.0], 15.5, [0.0, 0.0], 10.0),
-    key([-90.0, 130.0], 31.5, [0.0, 10.0], 8.0),
+    key([-146.0, -86.0], 36.0, [10.0, -10.0], 8.0),
+    key([-160.0, 40.0], 12.5, [0.0, 0.0], 10.0),
+    key([-90.0, 130.0], 28.5, [0.0, 10.0], 8.0),
 ];
 
 /// Every stage, by dimension id.
@@ -111,9 +111,9 @@ fn raw_height(stage: &Stage, secs: f32) -> ([f32; 2], f32, [f32; 3]) {
     let g = |x: f32, z: f32| ground(stage.dimension, x as i32, z as i32);
     // A path never dips into the land: the eye stays at least 6 blocks over the ground under it.
     let want = g(ex, ez) + eu.max(6.0);
-    // ...nor inside a canopy: it clears the leaves above any tree near it by 6 blocks.
+    // ...nor inside a canopy: it clears the leaves above any tree near it by 4 blocks.
     let want =
-        canopy(stage.dimension, ex as i32, ez as i32).map_or(want, |top| want.max(top + 6.0));
+        canopy(stage.dimension, ex as i32, ez as i32).map_or(want, |top| want.max(top + 4.0));
     ([ex, ez], want, [lx, g(lx, lz) + lu, lz])
 }
 
@@ -177,7 +177,7 @@ mod tests {
             let under = ground(1, eye[0] as i32, eye[2] as i32);
             assert!(eye[1] >= under + 6.0 - 1e-3, "eye under ground at step {i}");
             if let Some(top) = canopy(1, eye[0] as i32, eye[2] as i32) {
-                assert!(eye[1] >= top + 6.0 - 1e-3, "eye in a canopy at step {i}");
+                assert!(eye[1] >= top + 4.0 - 1e-3, "eye in a canopy at step {i}");
             }
             assert!(look.iter().all(|v| v.is_finite()));
         }
