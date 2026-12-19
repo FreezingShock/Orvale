@@ -29,13 +29,12 @@ impl App {
     ) {
         self.toasts
             .push(kind.tag(), text, tone, detail.is_some(), now);
-        // Every notice is in the chat too, in its tone's colour; the breakdown follows when there is one.
-        self.chat
-            .log
-            .push(ChatKind::System, format!("{}{text}", tone_code(tone)), now);
+        // Every notice is in the chat too, as ONE message: the text in its tone's colour, the breakdown below it.
+        let mut msg = format!("{}{text}", tone_code(tone));
         if let Some(detail) = detail {
-            self.chat.log.push(ChatKind::System, detail, now);
+            msg.push_str(&format!("\n    &7{detail}"));
         }
+        self.chat.log.push(ChatKind::System, msg, now);
     }
 
     /// Right-click with a talisman or companion in the selected hotbar slot: it goes into its bag, and a toast says
@@ -84,19 +83,19 @@ impl App {
                     chips.clone(),
                     now,
                 );
-                let mut line = format!("&a{}", done.name);
+                let mut line = format!("&a&lEQUIPPED &f{}", done.name);
                 for c in &chips {
                     use orvale_core::chat_rich::{icon, num};
                     line.push_str(&format!(
-                        "  {} &f{}",
+                        "\n    {} &f{}",
                         icon(&c.icon, c.icon_rgb),
                         num(&c.text)
                     ));
                 }
-                self.chat.log.push(ChatKind::System, line, now);
-                if let Some(detail) = detail {
-                    self.chat.log.push(ChatKind::System, &detail, now);
+                if let Some(detail) = &detail {
+                    line.push_str(&format!("\n    &7{detail}"));
                 }
+                self.chat.log.push(ChatKind::System, line, now);
             }
             Err(no) => {
                 let text = match no {
