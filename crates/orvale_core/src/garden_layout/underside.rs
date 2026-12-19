@@ -170,16 +170,10 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
                 "andesite"
             }
         }
-        2 => {
-"stone"
-        }
+        2 => "stone",
         3 => "cobble",
-        4 => {
-"dark_stone"
-        }
-        5 => {
-"andesite"
-        }
+        4 => "dark_stone",
+        5 => "andesite",
         6 => {
             if inside < 30.0 && h > 40 {
                 "mossy_cobble"

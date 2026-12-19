@@ -93,7 +93,7 @@ fn spline(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
 }
 
 /// Samples per second of the height table.
-const TABLE_HZ: f32 = 2.0;
+const TABLE_HZ: f32 = 4.0;
 static TABLES: [std::sync::OnceLock<Vec<f32>>; STAGES.len()] =
     [const { std::sync::OnceLock::new() }; STAGES.len()];
 
@@ -111,21 +111,21 @@ fn raw_height(stage: &Stage, secs: f32) -> ([f32; 2], f32, [f32; 3]) {
     let g = |x: f32, z: f32| ground(stage.dimension, x as i32, z as i32);
     // A path never dips into the land: the eye stays at least 6 blocks over the ground under it.
     let want = g(ex, ez) + eu.max(6.0);
-    // ...nor inside a canopy: it clears the leaves above any tree near it by 3 blocks.
+    // ...nor inside a canopy: it clears the leaves above any tree near it by 8 blocks.
     let want =
-        canopy(stage.dimension, ex as i32, ez as i32).map_or(want, |top| want.max(top + 3.0));
+        canopy(stage.dimension, ex as i32, ez as i32).map_or(want, |top| want.max(top + 8.0));
     ([ex, ez], want, [lx, g(lx, lz) + lu, lz])
 }
 
-/// The path's heights over one loop with the canopy clearance spread along the path: the need is widened 10 s each
-/// way (the eye rises before the leaves) and then averaged over 12 s, so the camera glides over a crown, never pops.
+/// The path's heights over one loop with the canopy clearance spread along the path: the need is widened 16 s each
+/// way (the eye rises before the leaves) and then averaged over 20 s, so the camera glides over a crown, never pops.
 fn height_table(stage: &Stage) -> Vec<f32> {
     let n = (stage.loop_secs * TABLE_HZ) as usize;
     let raw: Vec<f32> = (0..n)
         .map(|i| raw_height(stage, i as f32 / TABLE_HZ).1)
         .collect();
     let wrap = |i: isize| raw[i.rem_euclid(n as isize) as usize];
-    let reach = (10.0 * TABLE_HZ) as isize;
+    let reach = (16.0 * TABLE_HZ) as isize;
     let widened: Vec<f32> = (0..n as isize)
         .map(|i| {
             (-reach..=reach)
@@ -134,7 +134,7 @@ fn height_table(stage: &Stage) -> Vec<f32> {
         })
         .collect();
     let wide = |i: isize| widened[i.rem_euclid(n as isize) as usize];
-    let blur = (6.0 * TABLE_HZ) as isize;
+    let blur = (10.0 * TABLE_HZ) as isize;
     (0..n as isize)
         .map(|i| (-blur..=blur).map(|d| wide(i + d)).sum::<f32>() / (2 * blur + 1) as f32)
         .collect()
@@ -143,7 +143,7 @@ fn height_table(stage: &Stage) -> Vec<f32> {
 /// The eye and the point looked at, `secs` into the stage. The loop wraps, and each leg eases at both ends so the
 /// camera glides instead of stepping from key to key.
 pub fn sample(stage: &Stage, secs: f32) -> ([f32; 3], [f32; 3]) {
-    let (xz, ground_want, look) = raw_height(stage, secs);
+    let (xz, _, look) = raw_height(stage, secs);
     let si = STAGES
         .iter()
         .position(|s| std::ptr::eq(s, stage))
@@ -152,8 +152,7 @@ pub fn sample(stage: &Stage, secs: f32) -> ([f32; 3], [f32; 3]) {
     let f = (secs / stage.loop_secs).rem_euclid(1.0) * table.len() as f32;
     let (i, w) = (f.floor() as usize % table.len(), f.fract());
     let smooth_y = table[i] * (1.0 - w) + table[(i + 1) % table.len()] * w;
-    // The smoothed height never goes under what the spot itself needs.
-    ([xz[0], smooth_y.max(ground_want), xz[1]], look)
+    ([xz[0], smooth_y, xz[1]], look)
 }
 
 #[cfg(test)]
@@ -178,7 +177,7 @@ mod tests {
             let under = ground(1, eye[0] as i32, eye[2] as i32);
             assert!(eye[1] >= under + 6.0 - 1e-3, "eye under ground at step {i}");
             if let Some(top) = canopy(1, eye[0] as i32, eye[2] as i32) {
-                assert!(eye[1] >= top + 3.0 - 1e-3, "eye in a canopy at step {i}");
+                assert!(eye[1] >= top + 8.0 - 1e-3, "eye in a canopy at step {i}");
             }
             assert!(look.iter().all(|v| v.is_finite()));
         }
