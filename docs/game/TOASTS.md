@@ -89,15 +89,32 @@ tier `Collections::record` returns, which unlocks the tier's recipes and calls `
   (`Buff::before`, `Buff::amount`). Hearth XP is the last row: dark gray "+", aqua amount. A second divider, then each
   recipe centred: slot, serif name in its rarity colour, gray "RECIPE". Serif for words, pixel font for values only.
 - Motion: a light line grows from the middle (0.30 s), the plate unfolds from it with a small overshoot and a spark
-  burst, the item and name come in, the pips fill with the new one flashing last, then each row slides in 0.30 s after
-  the last (`STAGGER`), with a flash in its colour. Embers drift under the plate while it holds. It holds 9 s, then
-  fades and lifts away (0.4 s). A second card waits in the queue.
-- Content: the item's slot, name and tier; stat rows; recipes unlocked.
-- Keys: the Hearthbook key (M by default) dismisses the card and opens the book on Collections (an open book is only
-  turned to them). A left click dismisses it and does not break a block. Both are ignored for the first 0.9 s (`ARM`).
+  burst, the item and name come in, the tier track fills to the new diamond (it flashes as it lights), then each row
+  slides in 0.22 s after the last (`STAGGER`), with a flash in its colour. A thin line along the bottom edge drains
+  while the card holds. Embers drift under the plate.
+- Leaving (18 Dec): the entrance played backwards. The inside fades, the plate folds back to the light line, the line
+  draws in (`EXIT` 0.55 s). **No click is needed.** A card holds `hold_for(rows)` = 4.2 s plus 0.7 s a row, at most 8 s.
+  A newer card replaces the one showing: the old one folds away in `SWAP_EXIT` (0.30 s), then the new one opens. Only
+  the newest waits, so a burst shows its last card. A left click is no longer taken by the card (it breaks blocks).
+- Content: the item's slot, name and tier; the next milestone's count (or "Final milestone reached"); stat rows;
+  recipes unlocked.
+- Keys: the Hearthbook key (M by default) answers the card: it folds away and the book opens on Collections (an open
+  book is only turned to them). That is a shortcut, not a requirement.
+- Other mechanics: build any card with `Unlock::custom(label, name, glyph_code, tier, of)` (`of` 0 = no tier track), add
+  rows with `.with_stat(Stat, now, Some(before))`, `.with_xp(n)`, `.with_text(name, glyph, colour, amount, percent)`,
+  `.with_recipe(key)`, optionally `.with_accent(rgb)`, then `TierCard::show(unlock, now)` in `orvale_game`. Colours are
+  one set in `pal` (`orvale_game/src/tier_card.rs`); rows take the attribute's own colour. Preset: `tier_card_custom`.
 - Adding rewards: put `Reward::Recipe("<recipe key>")` or `stat(..)` in an item's ladder (`gameplay/collection.rs`). A
   test checks every recipe key is real. Iron Bars and Cobblestone grant the Forgeplate and Slate armour recipes from
   tier II. Those recipes also unlock by holding the material (`recipe::sync_unlocks`), so the tier does not gate
   them yet. Only the Mining ladders exist, so only they raise a card.
-- Captures: `tier_card_wind`, `tier_card_open`, `tier_card_rows`, `tier_card`, `tier_card_exit`, `tier_card_iron`, `tier_card_first` (milestone I: Health +0 up +5).
+- Captures (`tier_card_fold` and `tier_card_custom` added 18 Dec): `tier_card_wind`, `tier_card_open`, `tier_card_rows`, `tier_card`, `tier_card_exit`, `tier_card_iron`, `tier_card_first` (milestone I: Health +0 up +5).
   Script: `docs/workflow/input-scripts/collection_unlock_card.input` (uses the new `collect` and `expect card` lines).
+
+### Unified frame (19 Dec)
+
+The card wears the tooltip's look so it matches the Hearthbook's Collections tooltip: `plate::tooltip_plate` plus
+`stroke_bevel` in the item's rarity colour with the rarity's corner ornaments (`hud_tip_frame::ornaments`), a
+`hud_tip_bar::heading_divider` header (`[ COLLECTION MILESTONE ]`), the name in the item's lightened rarity colour, and the
+shared gold diamond divider. The halo, accent wash, double border and embers were removed. Cards of other mechanics use
+their accent colour and no ornaments. Shots: `/mnt/project-files/collection-milestone/unified_*.png`.
