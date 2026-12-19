@@ -1422,10 +1422,11 @@ mod tests {
         }
     }
 
+        // Alpha 254: see-through boxes stay on the CPU path whether or not opaque boxes are instanced.
     #[test]
     fn a_streak_is_one_box_lit_outward() {
         let mut f = Frame::default();
-        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 255, false);
+        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 254, false);
         assert_eq!(f.world.len(), 36);
         // Every face's normal points away from the centre, and the far end reaches half the length.
         for tri in f.world.chunks(3) {
