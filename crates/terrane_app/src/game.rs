@@ -268,6 +268,11 @@ pub trait Game {
     /// The player's overall level reached `level`. The game shows its level-up card. Default: nothing.
     fn profile_level_card(&mut self, _level: u32, _now: f32) {}
 
+    /// Chat lines the game wants written for what it just showed (a line may carry inline glyphs and pixel numbers). Default: none.
+    fn take_chat_lines(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// A capture preset that sets the unlock card by hand. Default: nothing.
     fn tier_card_preset(&mut self, _name: &str, _now: f32) {}
 

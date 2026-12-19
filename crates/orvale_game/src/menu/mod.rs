@@ -501,6 +501,10 @@ impl terrane_app::game::Game for Builtin {
         self.tier.hearth_up(level, now);
     }
 
+    fn take_chat_lines(&mut self) -> Vec<String> {
+        self.tier.take_chat()
+    }
+
     fn tier_card_preset(&mut self, name: &str, now: f32) {
         self.tier.preset(name, now);
     }

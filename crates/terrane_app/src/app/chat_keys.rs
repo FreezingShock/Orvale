@@ -1178,7 +1178,8 @@ impl App {
         let base = base.strip_prefix("hud_").unwrap_or(base);
         // Every pose starts with the box closed and an empty log, as a run of that pose alone would. Without this, a
         // chat pose (chat_box leaves the box open on /gamemode) leaks its box and lines into the poses after it.
-        const CHAT_POSES: [&str; 6] = [
+        const CHAT_POSES: [&str; 7] = [
+            "chat_notices",
             "chat_lines",
             "chat_box",
             "chat_tp",
@@ -1194,6 +1195,24 @@ impl App {
         }
         let now = self.wave_clock();
         self.chat.log = Default::default();
+        if base == "chat_notices" {
+            // Every notice in the chat, rich: a skill level-up, a Hearth level-up and a collection tier.
+            use orvale_core::tier_card::Unlock;
+            let cards = [
+                Unlock::for_skill(orvale_core::hub::skills::HubSkill::Mining, 5),
+                Unlock::for_hearth(10),
+                Unlock::for_tier("cobble", 2),
+            ];
+            for u in cards.into_iter().flatten() {
+                for line in u.chat_lines() {
+                    self.chat.log.push(Kind::System, line, now - 1.0);
+                }
+            }
+            self.chat
+                .log
+                .push(Kind::System, "&aFirst cairn built", now - 1.0);
+            return;
+        }
         self.chat.log.push(
             Kind::System,
             "Welcome to the world. T chats, / starts a command.",
