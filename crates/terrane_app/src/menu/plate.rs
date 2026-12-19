@@ -285,13 +285,21 @@ pub fn key_badge(painter: &Painter, center: Pos2, label: &str, fade: f32) {
 /// gold, so the letter reads on any scene (the bare `key_badge` outline lets the world show through). It is 22 points
 /// tall and as wide as the label needs, at least 26 (38 for a word such as Esc). Centred on `center`.
 pub fn key_cap(painter: &Painter, center: Pos2, label: &str, fade: f32) {
-    let font = display_font(14.0);
-    let min_w = if label.chars().count() > 1 {
-        38.0
-    } else {
-        26.0
-    };
-    let w = (measure(painter, label, font.clone()) + 14.0).max(min_w);
+    key_cap_max(painter, center, label, fade, f32::INFINITY);
+}
+
+/// A key cap that never grows wider than `max_w`: a long label ("Space", "Ctrl") shrinks its type to fit, so a
+/// row of caps under evenly spaced buttons cannot run into each other.
+pub fn key_cap_max(painter: &Painter, center: Pos2, label: &str, fade: f32, max_w: f32) {
+    let mut font = display_font(14.0);
+    let mut min_w: f32 = if label.chars().count() > 1 { 38.0 } else { 26.0 };
+    min_w = min_w.min(max_w);
+    let mut w = (measure(painter, label, font.clone()) + 14.0).max(min_w);
+    if w > max_w {
+        let size = (14.0 * (max_w - 14.0) / (w - 14.0)).clamp(8.0, 14.0);
+        font = display_font(size);
+        w = (measure(painter, label, font.clone()) + 14.0).max(min_w).min(max_w);
+    }
     let rect = Rect::from_center_size(center, Vec2::new(w, 22.0));
     fill_bevel(
         painter,
