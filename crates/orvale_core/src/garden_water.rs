@@ -283,6 +283,10 @@ pub struct Network {
     pub stream_ends: Vec<(i32, i32, i32, i32, i32)>,
     /// Water level and length of the aqueduct, in blocks.
     pub aqueduct: (i32, i32, usize),
+    /// (x, z, upper level, drop) of each aqueduct weir, where the stair flights are.
+    pub weirs: Vec<(i32, i32, i32, i32)>,
+    /// (x, z, level) of the aqueduct's last channel cell, where it spills into the orchard lake.
+    pub spill: (i32, i32, i32),
     /// Water over open void: the tails of the falls that leave the island, and the floor pads they land in.
     void: BTreeMap<(i32, i32), Vec<(i32, i32, Cell)>>,
     /// (x, z, level) where water leaves the island edge and falls to the world floor.
@@ -326,6 +330,8 @@ impl Network {
             river_levels: Vec::new(),
             stream_ends: Vec::new(),
             aqueduct: (0, 0, 0),
+            weirs: Vec::new(),
+            spill: (0, 0, 0),
             void: BTreeMap::new(),
             tails: Vec::new(),
         };
@@ -974,6 +980,8 @@ impl Network {
                 continue;
             }
             let drop = levels[j] - levels[j + 1];
+            self.weirs
+                .push((s[j].0 as i32, s[j].1 as i32, levels[j], drop));
             let t = tangent(s, j);
             let nrm = (-t.1, t.0);
             let at = |i: usize, dn: f64, dt: f64| -> (i32, i32) {
@@ -1020,6 +1028,7 @@ impl Network {
         // lake columns beside it a fall.
         let surf = levels[n - 1];
         self.aqueduct = (levels[0], surf, n);
+        self.spill = (s[n - 1].0 as i32, s[n - 1].1 as i32, surf);
     }
 
     /// Turn the water into the state the fluid rules settle to (`terrane_core::fluid`), so nothing creeps when an edit
@@ -1081,6 +1090,19 @@ impl Network {
         let keys: Vec<(i32, i32)> = self.cols.keys().copied().collect();
         for (x, z) in keys {
             let e = shape.probe(x, z).0;
+            if e > 1.4 && e <= 3.2 {
+                // A second, higher course up the bowl: stepped terraces where the slope is gentle.
+                let c = self.cols.get_mut(&(x, z)).unwrap();
+                if c.water.is_none() && c.stamps.is_empty() {
+                    if let Some(l) = c.land {
+                        if l.top > surf + 1 && l.top <= surf + 4 && rnd(x, z, salt + 5) < 0.75 {
+                            c.stamps
+                                .push((l.top - 1, l.top, Cell::Block("mossy_stone_brick")));
+                        }
+                    }
+                }
+                continue;
+            }
             if e <= 0.0 || e > 1.4 {
                 continue;
             }

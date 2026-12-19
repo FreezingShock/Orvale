@@ -12,3 +12,8 @@
 
 ## Next
 - Look at a weir from outside; walk the flight; consider a cascade overflow from the reservoir.
+
+## Round 2
+- `Network::weirs` (x, z, upper level, drop) and `Network::spill` expose the stair and outfall sites: weirs (96,-53,166,2), (107,-18,164,3), (115,11,161,2); spill (114,40,159). Capture presets for the GPU check: s1-s6 views in /mnt/project-files/garden-aqueduct/.
+- Stair flight seen in s5.png at the second weir (stepped treads down one side); first and third not looked at. Reservoir bowl got a second terrace course (mossy brick) where the slope is gentle.
+- Not done: the spill's shape (still a 3-wide fall down the pier face), the bowl's underside/elevation.
