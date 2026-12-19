@@ -372,7 +372,7 @@ impl Frame {
 
     pub fn cube(&mut self, c: Vec3, size: f32, rgb: [u8; 3], alpha: u8, glow: bool) {
         let h = size * 0.5;
-        if crate::gpu_particles::on() {
+        if crate::gpu_particles::inst(alpha) {
             self.push_box(c, [Vec3::X * h, Vec3::Y * h, Vec3::Z * h], rgb, alpha, glow);
             return;
         }
@@ -410,6 +410,23 @@ impl Frame {
     /// Normals go through the inverse transpose, so a non-uniform scale still lights each face the way it faces.
     pub fn boxes(&mut self, layer: Layer, m: Mat4, boxes: &[Bx], alpha: u8) {
         self.boxes_faces(layer, m, boxes, None, alpha);
+    }
+
+    /// `boxes` placed by `m`, as instanced boxes when `TERRANE_GPU_PARTICLES` is on (one 56-byte instance a box instead of
+    /// 36 vertices); the plain `boxes` otherwise. Every face is drawn, so use it for stand-ins, not for models whose
+    /// hidden faces were culled.
+    pub fn boxes_inst(&mut self, m: Mat4, boxes: &[Bx], alpha: u8) {
+        if !crate::gpu_particles::inst(alpha) {
+            self.boxes(Layer::World, m, boxes, alpha);
+            return;
+        }
+        self.boxes.reserve(boxes.len());
+        for b in boxes {
+            let (lo, hi) = (Vec3::from_array(b.min), Vec3::from_array(b.max));
+            let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+            let axes = [Vec3::X * h.x, Vec3::Y * h.y, Vec3::Z * h.z].map(|a| m.transform_vector3(a));
+            self.push_box(m.transform_point3(c), axes, b.rgb, alpha, b.glow);
+        }
     }
 
     /// `boxes`, drawing for box `i` only the faces set in `faces[i]` (bit `f` for face `f`: +x, -x, +y, -y, +z, -z),
@@ -745,7 +762,7 @@ impl Frame {
     /// A box with three half-extents `axes` round `c`: six faces, or one box on the GPU path. A streak, a cube or a
     /// flat plate (a flake's pixel) all come through here.
     pub fn boxed(&mut self, c: Vec3, axes: [Vec3; 3], rgb: [u8; 3], alpha: u8, glow: bool) {
-        if crate::gpu_particles::on() {
+        if crate::gpu_particles::inst(alpha) {
             self.push_box(c, axes, rgb, alpha, glow);
             return;
         }

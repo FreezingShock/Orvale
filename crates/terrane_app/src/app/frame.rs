@@ -205,6 +205,9 @@ impl App {
             let collision = &self.collision;
             self.hud
                 .step_tosses(now, |x, y, z| collision.solid_at(x, y, z));
+            // `TERRANE_DROP_STORM`: stress drops through the real break path (nothing when unset).
+            self.hud
+                .storm_step(now, feet, |x, y, z| collision.solid_at(x, y, z));
             // Spectator walks over drops without taking them.
             if self.mode.mode().can_interact() {
                 self.hud.pick_up(&mut self.profile, feet, now);

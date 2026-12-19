@@ -359,6 +359,8 @@ pub struct DropMesh {
     clear: Vec<Bx>,
     /// The shell in the item's own colour: the stand-in drawn for a far drop, a handful of boxes.
     proxy: Vec<Bx>,
+    /// One glowing box round the whole model: what a drop past the detail budget draws (`Detail::Speck`).
+    speck: Vec<Bx>,
     pub size: f32,
     pub form: Form,
     pub glow: [u8; 3],
@@ -414,6 +416,20 @@ impl DropMesh {
                 })
                 .collect()
         };
+        let speck = {
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for b in &boxes {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(b.min[k]);
+                    hi[k] = hi[k].max(b.max[k]);
+                }
+            }
+            if boxes.is_empty() {
+                Vec::new()
+            } else {
+                vec![Bx { min: lo, max: hi, rgb: look.glow, glow: true }]
+            }
+        };
         let mut open = open_faces(&boxes);
         // A block's boards: drop the faces no view can see, as the held block does (`hide_shell_faces`, #586).
         if look.form == Form::Block {
@@ -428,6 +444,7 @@ impl DropMesh {
             faces,
             clear,
             proxy,
+            speck,
             size,
             form: look.form,
             glow: look.glow,
@@ -507,6 +524,8 @@ pub enum Detail {
     Near,
     /// A few boxes in the item's colour, glowing: it still reads as a lit speck far off.
     Far,
+    /// One glowing box: a drop past the frame's detail budget (`TERRANE_DROP_LOD`). A speck of its colour.
+    Speck,
 }
 
 /// Draws one drop: the mesh at `at` turned by `spin` and scaled by `scale` (a merge pulse), with `copies` models in a
@@ -544,8 +563,12 @@ pub fn draw_drop(
             * Mat4::from_translation(Vec3::from_array(*off) * mesh.size)
             * Mat4::from_scale(Vec3::splat(size))
             * lay;
+        if detail == Detail::Speck {
+            frame.boxes_inst(m, &mesh.speck, 255);
+            continue;
+        }
         if detail == Detail::Far {
-            frame.boxes(Layer::World, m, &mesh.proxy, 255);
+            frame.boxes_inst(m, &mesh.proxy, 255);
             continue;
         }
         frame.faces_cached_facing(Layer::World, m, &mesh.cached, 255, eye);

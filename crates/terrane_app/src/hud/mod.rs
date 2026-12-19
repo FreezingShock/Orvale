@@ -82,7 +82,7 @@ const RETRY_DELAY: f32 = 1.0;
 /// The height of the item above the ground when it hovers, in blocks (the draw's resting hover).
 const HOVER: f32 = 0.55;
 /// Most drops kept in the world at once. The oldest go first.
-const DROP_CAP: usize = 256;
+const DROP_CAP: usize = 1024;
 /// Drops of the same item lying closer than this (across the ground, in blocks) merge into one stack.
 pub const MERGE_RANGE: f32 = 1.6;
 /// Drops of one item may merge when their heights differ by no more than this (a step, a stair), in blocks.
@@ -103,6 +103,18 @@ const FULL_RANGE: f32 = 12.0;
 const NEAR_RANGE: f32 = 22.0;
 /// Most drops drawn in one frame: the nearest are kept.
 pub const DRAW_CAP: usize = 96;
+/// Most drops drawn in one frame with `drop_lod()` on: the nearest `DETAIL_BUDGET` keep their distance detail, the rest
+/// are drawn as the far stand-in (a few boxes), so hundreds of drops cost little.
+pub const DRAW_CAP_LOD: usize = 640;
+/// With `drop_lod()` on, how many drops (nearest first) may draw as a model; farther ones are stand-ins.
+pub const DETAIL_BUDGET: usize = 72;
+
+/// Whether drops past `DRAW_CAP` are drawn as stand-ins (`TERRANE_DROP_LOD`, on by default; `0` restores the old
+/// cap of 96 drawn drops).
+pub fn drop_lod() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_DROP_LOD").map(|v| v != "0").unwrap_or(true))
+}
 
 /// An item lying in the world. It hovers over `ground`, bobs and spins, and glows in its rarity colour.
 pub struct Drop {
@@ -319,6 +331,12 @@ pub struct Hud {
     /// What the book asked for in the last Pack frame (Options, Close). The app takes it once per frame.
     pub book_act: Option<crate::game::BookAct>,
     pub drops: Vec<Drop>,
+    /// Items that no longer fit among `DROP_CAP` drops, coalesced by material. They go into the bag as space allows
+    /// (`flush_overflow`); nothing a break dropped is ever deleted.
+    overflow: Vec<Stack>,
+    storm: storm::StormState,
+    /// When the overflow next tries the bag, on the app clock.
+    overflow_at: f32,
     /// Fresh per break: salts the crop-drop rolls so the same plant gives different drops each time.
     pub break_nonce: u32,
     /// Farming XP earned by crop breaks this frame; the app pays it out before it borrows the GPU (`farming_xp`).
@@ -1143,36 +1161,46 @@ impl Hud {
                 && d.toss.is_none()
                 && now - d.born >= SCATTER_TIME.max(d.fall) + 0.2
         };
-        let n = self.drops.len();
-        for i in 0..n {
-            if !resting(&self.drops[i]) {
-                continue;
+        // Group the resting material drops by item, in list order, so a pair is only tried within one item.
+        let mut groups: std::collections::HashMap<&'static str, Vec<usize>> = std::collections::HashMap::new();
+        for (i, d) in self.drops.iter().enumerate() {
+            if let Stack::Material { key, .. } = d.stack {
+                if resting(d) {
+                    groups.entry(key).or_default().push(i);
+                }
             }
-            let Stack::Material { key, count } = self.drops[i].stack else {
-                continue;
-            };
-            for j in (i + 1)..n {
-                if !resting(&self.drops[j]) {
+        }
+        for list in groups.values() {
+            for (a_at, &i) in list.iter().enumerate() {
+                if self.drops[i].ghost.is_some() {
                     continue;
                 }
-                let Stack::Material { key: k2, count: c2 } = self.drops[j].stack else {
+                let Stack::Material { key, count } = self.drops[i].stack else {
                     continue;
                 };
-                let (a, b) = (self.drops[i].ground, self.drops[j].ground);
-                let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
-                if k2 != key || flat > MERGE_RANGE || (a.y - b.y).abs() > MERGE_RISE {
-                    continue;
+                for &j in &list[a_at + 1..] {
+                    if self.drops[j].ghost.is_some() {
+                        continue;
+                    }
+                    let Stack::Material { count: c2, .. } = self.drops[j].stack else {
+                        continue;
+                    };
+                    let (a, b) = (self.drops[i].ground, self.drops[j].ground);
+                    let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
+                    if flat > MERGE_RANGE || (a.y - b.y).abs() > MERGE_RISE {
+                        continue;
+                    }
+                    let total = count + c2;
+                    if total > orvale_core::gameplay::inventory::STACK_LIMIT {
+                        continue;
+                    }
+                    // The older drop (lower index) keeps its place and takes the count.
+                    self.drops[i].stack = Stack::Material { key, count: total };
+                    self.drops[i].pop = now;
+                    self.drops[i].retry_at = self.drops[i].retry_at.max(now + MERGE_TIME);
+                    self.drops[j].ghost = Some(Ghost { to: a, start: now });
+                    break;
                 }
-                let total = count + c2;
-                if total > orvale_core::gameplay::inventory::STACK_LIMIT {
-                    continue;
-                }
-                // The older drop (lower index) keeps its place and takes the count.
-                self.drops[i].stack = Stack::Material { key, count: total };
-                self.drops[i].pop = now;
-                self.drops[i].retry_at = self.drops[i].retry_at.max(now + MERGE_TIME);
-                self.drops[j].ghost = Some(Ghost { to: a, start: now });
-                break;
             }
         }
         self.drops
@@ -1182,11 +1210,17 @@ impl Hud {
     /// The items on the ground that a save keeps, with the ground under each. A drop that is sliding into another
     /// one is left out: the one it joined keeps the count.
     pub fn saved_drops(&self) -> Vec<(Stack, Vec3)> {
-        self.drops
+        let mut out: Vec<(Stack, Vec3)> = self
+            .drops
             .iter()
             .filter(|d| d.ghost.is_none())
             .map(|d| (d.stack.clone(), d.ground))
-            .collect()
+            .collect();
+        // Overflow has no spot of its own: it is saved on the newest drop, so a quit never deletes it.
+        if let Some(at) = out.last().map(|(_, g)| *g) {
+            out.extend(self.overflow.iter().map(|s| (s.clone(), at)));
+        }
+        out
     }
 
     /// Puts an item on the ground at `ground`.
@@ -1209,10 +1243,73 @@ impl Hud {
         });
     }
 
+    /// Keeps a stack that has no drop to stand in: materials add to the entry of the same key, gear waits as it is.
+    fn stash(&mut self, stack: Stack) {
+        if let Stack::Material { key, count } = stack {
+            if let Some(Stack::Material { count: c, .. }) = self
+                .overflow
+                .iter_mut()
+                .find(|s| matches!(s, Stack::Material { key: k, .. } if *k == key))
+            {
+                *c = c.saturating_add(count);
+                return;
+            }
+        }
+        self.overflow.push(stack);
+    }
+
+    /// Items waiting in `overflow`, in blocks of stacks: what the bag cannot take stays for the next call.
+    pub fn overflow_count(&self) -> u64 {
+        self.overflow
+            .iter()
+            .map(|s| match s {
+                Stack::Material { count, .. } => u64::from(*count),
+                Stack::Gear(_) => 1,
+            })
+            .sum()
+    }
+
+    /// Moves the overflow into the bag, a sack first, one stack at a time; what does not fit stays.
+    fn flush_overflow(&mut self, profile: &mut Profile) -> bool {
+        let mut any = false;
+        let mut rest = Vec::new();
+        for stack in std::mem::take(&mut self.overflow) {
+            match stack {
+                Stack::Material { key, mut count } => {
+                    count -= orvale_core::gameplay::sack::absorb(profile, key, count);
+                    while count > 0 {
+                        let chunk = count.min(orvale_core::gameplay::inventory::STACK_LIMIT);
+                        if profile.inventory.add_material(key, chunk).is_err() {
+                            break;
+                        }
+                        count -= chunk;
+                    }
+                    any |= count == 0;
+                    if count > 0 {
+                        rest.push(Stack::Material { key, count });
+                    }
+                }
+                gear => {
+                    if let Err(_) = profile.inventory.add_stack(gear.clone()) {
+                        rest.push(gear);
+                    } else {
+                        any = true;
+                    }
+                }
+            }
+        }
+        self.overflow = rest;
+        any
+    }
+
     /// Adds a drop, keeping at most `DROP_CAP` (the oldest goes first).
     fn push(&mut self, mut d: Drop) {
         if self.drops.len() >= DROP_CAP {
-            self.drops.remove(0);
+            // The oldest drop leaves the world but not the game: its items wait in `overflow` for the bag.
+            let old = self.drops.remove(0);
+            if old.ghost.is_none() {
+                self.stash(old.stack);
+            }
         }
         d.phase = self.drops.len() as f32 * 1.7 + d.ground.x * 0.9 + d.ground.z * 0.6;
         self.drops.push(d);
@@ -1326,6 +1423,10 @@ impl Hud {
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
         self.merge_drops(now);
+        if !self.overflow.is_empty() && now >= self.overflow_at {
+            self.overflow_at = now + 0.25;
+            self.flush_overflow(profile);
+        }
         let mut taken: Vec<([u8; 3], Vec<usize>)> = Vec::new();
         self.drops.retain_mut(|d| {
             // A merged drop is only an animation now; it goes once it has slid into the drop it joined.
@@ -1406,11 +1507,18 @@ impl Hud {
             }
             shown.push((dist, i));
         }
-        if shown.len() > DRAW_CAP {
-            shown.select_nth_unstable_by(DRAW_CAP, |a, b| a.0.total_cmp(&b.0));
-            shown.truncate(DRAW_CAP);
+        let lod = drop_lod();
+        let cap = if lod { DRAW_CAP_LOD } else { DRAW_CAP };
+        if shown.len() > cap {
+            shown.select_nth_unstable_by(cap, |a, b| a.0.total_cmp(&b.0));
+            shown.truncate(cap);
         }
-        for (dist, i) in shown {
+        if lod && shown.len() > DETAIL_BUDGET {
+            shown.select_nth_unstable_by(DETAIL_BUDGET, |a, b| a.0.total_cmp(&b.0));
+        }
+        for (rank, (dist, i)) in shown.into_iter().enumerate() {
+            // Past the budget (the partition above puts the nearest first) a drop is a stand-in whatever its distance.
+            let far_rank = lod && rank >= DETAIL_BUDGET;
             let d = &self.drops[i];
             let bob = (now * 2.4 + d.phase).sin();
             // A slow, shallow bob (0.05 blocks) around the hover, so a resting item floats rather than jumps.
@@ -1448,7 +1556,9 @@ impl Hud {
             if (0.0..1.0).contains(&p) {
                 scale *= 1.0 + 0.28 * (p * std::f32::consts::PI).sin() * (1.0 - p);
             }
-            let detail = if dist <= FULL_RANGE {
+            let detail = if far_rank {
+                model::Detail::Speck
+            } else if dist <= FULL_RANGE {
                 model::Detail::Full
             } else if dist <= NEAR_RANGE {
                 model::Detail::Near
@@ -1457,7 +1567,7 @@ impl Hud {
             };
             let mut shadow = None;
             let mut fade = 1.0;
-            if detail != model::Detail::Far {
+            if detail != model::Detail::Far && detail != model::Detail::Speck {
                 // The shadow lies on the real ground under the item, never at the item's own height: it fades out
                 // over the first 1.5 blocks the item is above that ground and is gone higher up. A resting item
                 // is always on the ground, so its shadow is full.
@@ -4626,5 +4736,276 @@ mod pickup_range_tests {
         assert_eq!(attract_range(1.0), 3.0);
         assert_eq!(attract_range(10.0), 12.0);
         assert_eq!(attract_range(-9.0), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod drop_stress {
+    use super::*;
+
+    /// A flat field: the ground is the block row under y = 64.
+    fn field(_: i32, y: i32, _: i32) -> bool {
+        y < 64
+    }
+
+    /// Everything a stress run measured.
+    struct Run {
+        spawned: u64,
+        taken: u64,
+        left_on_ground: u64,
+        peak_drops: usize,
+        worst_ms: [f64; 3],
+    }
+
+    /// One player standing in a field at the origin: `breaks_per_s` crops broken a second, each giving `n` of the main
+    /// drop plus a seed drop and a bonus drop, over `secs` seconds at 60 frames a second. Items are counted by `count`.
+    fn farm(breaks_per_s: f32, n: u32, secs: f32, wide: bool, bag_free: bool) -> Run {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        if !bag_free {
+            for i in 0..profile.inventory.slots().len() {
+                profile
+                    .inventory
+                    .set_slot(i, Some(Stack::Material { key: "stone", count: 99 }));
+            }
+        }
+        let mut frame = crate::actor::Frame::default();
+        let (mut spawned, mut peak) = (0u64, 0usize);
+        let mut worst = [0.0f64; 3];
+        let (mut fx_peak, mut vert_peak) = (0usize, 0usize);
+        let dt = 1.0 / 60.0;
+        let mut owed = 0.0f32;
+        let mut k = 0i32;
+        let mut now = 0.0f32;
+        let frames = (secs * 60.0) as usize;
+        let feet = Vec3::new(0.5, 64.0, 0.5);
+        for _ in 0..frames {
+            now += dt;
+            owed += breaks_per_s * dt;
+            while owed >= 1.0 {
+                owed -= 1.0;
+                k += 1;
+                // Crops over a 21 x 21 patch (or a long row when not `wide`), so drops lie in many spots.
+                let (x, z) = if wide { (k % 21 - 10, (k / 21) % 21 - 10) } else { (k % 40 - 20, 0) };
+                let ground = Vec3::new(x as f32 + 0.5, 64.0, z as f32 + 0.5);
+                for (key, c) in [("wheat", n), ("wheat_seeds", 3), ("hay", 1)] {
+                    hud.spawn_from(Stack::Material { key, count: c }, ground + Vec3::Y * 0.5, ground, now);
+                    spawned += u64::from(c);
+                }
+            }
+            let t = std::time::Instant::now();
+            hud.step_tosses(now, field);
+            let t1 = std::time::Instant::now();
+            hud.pick_up(&mut profile, feet, now);
+            let t2 = std::time::Instant::now();
+            frame.clear();
+            hud.draw_drops(&mut frame, now, feet + Vec3::Y * 1.6, Vec3::X);
+            let t3 = std::time::Instant::now();
+            fx_peak = fx_peak.max(hud.cues.len() + hud.pickup_bursts.len());
+            vert_peak = vert_peak.max(frame.world.len() + frame.boxes.len());
+            hud.cues.clear();
+            hud.pickup_bursts.clear();
+            peak = peak.max(hud.drops.len());
+            for (i, a) in [(t, t1), (t1, t2), (t2, t3)].iter().enumerate() {
+                worst[i] = worst[i].max((a.1 - a.0).as_secs_f64() * 1000.0);
+            }
+        }
+        // Let everything still flying land.
+        for _ in 0..600 {
+            now += dt;
+            hud.pick_up(&mut profile, feet, now);
+        }
+        let inv: u64 = ["wheat", "wheat_seeds", "hay"]
+            .iter()
+            .map(|k| u64::from(profile.inventory.count(k)))
+            .sum();
+        let ground: u64 = hud.overflow_count() + hud
+            .drops
+            .iter()
+            .map(|d| match d.stack {
+                Stack::Material { key, count } if key != "stone" => u64::from(count),
+                _ => 0,
+            })
+            .sum::<u64>();
+        println!("  peak fx entries in a frame {fx_peak}, peak world verts+boxes {vert_peak}");
+        Run { spawned, taken: inv, left_on_ground: ground, peak_drops: peak, worst_ms: worst }
+    }
+
+    /// Hundreds of Farming Fortune: every break gives tens of items. No item may vanish.
+    #[test]
+    fn a_fortune_farm_loses_no_items() {
+        for (rate, n, wide) in [(20.0, 40, true), (30.0, 120, false), (60.0, 30, true)] {
+            let r = farm(rate, n, 20.0, wide, true);
+            println!(
+                "rate {rate}/s n {n}: spawned {} bag {} ground {} peak {} worst ms step {:.2} pick {:.2} draw {:.2}",
+                r.spawned, r.taken, r.left_on_ground, r.peak_drops, r.worst_ms[0], r.worst_ms[1], r.worst_ms[2]
+            );
+            assert_eq!(r.taken + r.left_on_ground, r.spawned, "items vanished at rate {rate} n {n}");
+        }
+    }
+
+    /// A full bag turns every drop away: nothing is lost and the drop list stays bounded.
+    #[test]
+    fn a_full_bag_keeps_items_on_the_ground_bounded() {
+        let r = farm(30.0, 40, 15.0, true, false);
+        println!("full bag: spawned {} ground {} peak {}", r.spawned, r.left_on_ground, r.peak_drops);
+        assert!(r.peak_drops <= 1024);
+        assert_eq!(r.taken + r.left_on_ground, r.spawned, "items vanished with a full bag");
+    }
+
+    /// Hundreds of different items lying about (too far apart to merge): the draw stays bounded and cheap.
+    #[test]
+    fn hundreds_of_distinct_drops_draw_cheaply() {
+        let keys: Vec<&'static str> = orvale_core::gameplay::inventory::giveable()
+            .iter()
+            .filter(|g| orvale_core::gameplay::data::item(g.key).is_none())
+            .map(|g| g.key)
+            .take(60)
+            .collect();
+        assert!(keys.len() >= 20);
+        let mut hud = Hud::default();
+        for k in 0..900 {
+            let (x, z) = ((k % 30) as f32 * 2.0 - 30.0, (k / 30) as f32 * 2.0 - 30.0);
+            let key = keys[(k * 7) % keys.len()];
+            hud.spawn(Stack::Material { key, count: 1 }, Vec3::new(x, 64.0, z), 0.0);
+        }
+        let mut frame = crate::actor::Frame::default();
+        let eye = Vec3::new(0.0, 66.0, 0.0);
+        for dir in [Vec3::X, Vec3::Z] {
+            frame.clear();
+            hud.draw_drops(&mut frame, 5.0, eye, dir); // warm the mesh cache
+        }
+        let t = std::time::Instant::now();
+        let n = 50;
+        let mut bytes = 0;
+        for _ in 0..n {
+            frame.clear();
+            hud.draw_drops(&mut frame, 5.0, eye, Vec3::X);
+            bytes = frame.world.len() * std::mem::size_of::<crate::actor::Vert>()
+                + frame.boxes.len() * std::mem::size_of::<crate::gpu_particles::BoxInst>();
+        }
+        println!(
+            "900 distinct drops (lod {}, instanced {}): {:.3} ms a frame, {} verts, {} boxes, {:.1} KB",
+            drop_lod(),
+            crate::gpu_particles::on(),
+            t.elapsed().as_secs_f64() * 1000.0 / n as f64,
+            frame.world.len(),
+            frame.boxes.len(),
+            bytes as f64 / 1024.0
+        );
+        assert!(bytes < 40 * 1024 * 1024);
+    }
+}
+
+// A drop storm for GPU and CPU stress runs (`TERRANE_DROP_STORM`). Off unless the variable is set.
+///
+// `TERRANE_DROP_STORM=<per_s>,<items>,<secs>,<kinds>,<radius>` makes `per_s` breaks a second for `secs` seconds. Each break
+// drops `items` of one of `kinds` different materials (chosen round the ring so the drops do not all merge) on the
+// ground within `radius` blocks of the player, falling from head height like a broken crop. Example, a farm with
+// hundreds of Fortune: `20,40,30,24,6`. A thousand scattered items to walk through: `200,1,5,40,22`.
+// It only calls `Hud::spawn_from`, the same path a block break uses, so the pickup, merge, overflow and draw code under
+// test is the real one. Every 2 seconds it prints one `drop_storm` line to stderr.
+mod storm {
+    use super::*;
+
+    /// The parsed variable.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Storm {
+        pub per_s: f32,
+        pub items: u32,
+        pub secs: f32,
+        pub kinds: usize,
+        pub radius: f32,
+    }
+
+    /// The storm the environment asks for, read once.
+    pub fn from_env() -> Option<Storm> {
+        static S: std::sync::OnceLock<Option<Storm>> = std::sync::OnceLock::new();
+        *S.get_or_init(|| parse(&std::env::var("TERRANE_DROP_STORM").ok()?))
+    }
+
+    fn parse(text: &str) -> Option<Storm> {
+        let v: Vec<f32> = text.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        if v.len() < 3 {
+            return None;
+        }
+        Some(Storm {
+            per_s: v[0].max(0.0),
+            items: (v[1] as u32).max(1),
+            secs: v[2].max(0.0),
+            kinds: v.get(3).map_or(8, |k| (*k as usize).clamp(1, 200)),
+            radius: v.get(4).copied().unwrap_or(4.0).clamp(0.0, 40.0),
+        })
+    }
+
+    /// State kept between frames.
+    #[derive(Default)]
+    pub struct StormState {
+        start: Option<f32>,
+        owed: f32,
+        last: f32,
+        made: u64,
+        next_print: f32,
+        keys: Vec<&'static str>,
+    }
+
+    impl Hud {
+        /// Called once a frame with the player's feet. `solid` is the world's collision.
+        pub fn storm_step(&mut self, now: f32, feet: Vec3, solid: impl Fn(i32, i32, i32) -> bool) {
+            let Some(s) = from_env() else {
+                return;
+            };
+            let mut st = std::mem::take(&mut self.storm);
+            let start = *st.start.get_or_insert(now);
+            if st.keys.is_empty() {
+                st.keys = orvale_core::gameplay::inventory::giveable()
+                    .iter()
+                    .filter(|g| orvale_core::gameplay::data::item(g.key).is_none())
+                    .map(|g| g.key)
+                    .collect();
+            }
+            let dt = (now - st.last).clamp(0.0, 0.1);
+            st.last = now;
+            if now - start <= s.secs && !st.keys.is_empty() {
+                st.owed += s.per_s * dt;
+                while st.owed >= 1.0 {
+                    st.owed -= 1.0;
+                    st.made += 1;
+                    let k = st.made as usize;
+                    let key = st.keys[(k * 7) % s.kinds.min(st.keys.len())];
+                    let ang = (k as f32) * 2.399_963; // golden angle, so spots never repeat
+                    let r = s.radius * ((k % 17) as f32 / 17.0).sqrt();
+                    let (x, z) = (feet.x + ang.cos() * r, feet.z + ang.sin() * r);
+                    let cell = [x.floor() as i32, feet.y.floor() as i32 + 1, z.floor() as i32];
+                    let ground = Vec3::new(cell[0] as f32 + 0.5, floor_from(cell[0], cell[1], cell[2], &solid), cell[2] as f32 + 0.5);
+                    let from = ground + Vec3::Y * ((feet.y + 1.5 - ground.y).max(0.0));
+                    self.spawn_from(Stack::Material { key, count: s.items }, from, ground, now);
+                }
+            }
+            if now >= st.next_print {
+                st.next_print = now + 2.0;
+                eprintln!(
+                    "drop_storm t={:.1} breaks={} drops={} overflow={}",
+                    now - start,
+                    st.made,
+                    self.drops.len(),
+                    self.overflow_count(),
+                );
+            }
+            self.storm = st;
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn parses_the_variable() {
+            let s = parse("20,40,30,24,6").unwrap();
+            assert_eq!((s.items, s.kinds), (40, 24));
+            assert_eq!(parse("1,2"), None);
+            assert_eq!(parse("a,b,c"), None);
+        }
     }
 }
