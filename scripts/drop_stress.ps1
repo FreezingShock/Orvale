@@ -5,10 +5,11 @@
 .DESCRIPTION
   Run ONE job at a time on the PC runner, with the game closed, from the test clone (C:\dev\orvale-test), never from
   C:\dev\Orvale. Sends no keystrokes (scripted input stays inside the app) and never writes the real settings.
-  Builds release once, then runs 3 configs x 3 storms (about 9 x 50 s):
+  Builds release once, then runs 4 configs x 3 storms (about 12 x 50 s):
     configs: old    TERRANE_DROP_LOD=0
              lod    TERRANE_DROP_LOD=1
-             inst   TERRANE_DROP_LOD=1 TERRANE_GPU_PARTICLES=1
+             inst   TERRANE_DROP_LOD=1 TERRANE_GPU_PARTICLES=1   (opaque boxes only, pixel-identical)
+             install TERRANE_DROP_LOD=1 TERRANE_GPU_PARTICLES=all (every box, a few pixels differ)
     storms:  farm   20 breaks/s, 40 items, 24 kinds, 6 blocks round the player (a Fortune farm)
              heavy  60 breaks/s, 99 items, 40 kinds, 10 blocks (worst case: the bag fills, overflow takes over)
              scatter 400 breaks/s for 5 s, 1 item, 60 kinds, 22 blocks (a thousand singles to see)
@@ -29,6 +30,7 @@ $configs = [ordered]@{
     old  = @{ TERRANE_DROP_LOD = '0' }
     lod  = @{ TERRANE_DROP_LOD = '1' }
     inst = @{ TERRANE_DROP_LOD = '1'; TERRANE_GPU_PARTICLES = '1' }
+    install = @{ TERRANE_DROP_LOD = '1'; TERRANE_GPU_PARTICLES = 'all' }
 }
 $storms = [ordered]@{
     farm    = '20,40,30,24,6'

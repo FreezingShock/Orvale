@@ -15,9 +15,19 @@ pub fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         std::env::var("TERRANE_GPU_PARTICLES")
-            .map(|v| v == "1" || v == "on")
+            .map(|v| v == "1" || v == "on" || v == "all")
             .unwrap_or(false)
     })
+}
+
+/// Whether a box with this `alpha` is instanced. By default only opaque boxes are (`TERRANE_GPU_PARTICLES=1`): they are depth
+/// tested, so their draw order cannot show. A see-through box blends with what is under it, and instancing moves it
+/// after every CPU see-through triangle, which changes the blend order where they overlap (4 pixels in the night
+/// ambient capture on the PC). `TERRANE_GPU_PARTICLES=all` instances those too (faster, not pixel-identical).
+pub fn inst(alpha: u8) -> bool {
+    static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    on() && (alpha == 255
+        || *ALL.get_or_init(|| std::env::var("TERRANE_GPU_PARTICLES").map(|v| v == "all").unwrap_or(false)))
 }
 
 /// One box: centre and kind (lit or glowing), its three half-axes, colour with alpha.
