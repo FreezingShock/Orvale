@@ -3650,9 +3650,10 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
 /// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
 /// button's action; the window does what its key does. Returns the one clicked this frame.
 pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<HudAct> {
-    // Six plates, 38 each, so the row still clears the XP panel beside the hotbar (the left edge stays at 1004 on 1280).
+    // Six square plates, 38 each. The gap is one fifth of a plate (7.6), the glyph (about 21, 1.5 points a cell) sits in a 26 well with 2 of
+    // air all round, and a key cap may be as wide as the plate plus a gap less 4, so neighbours never touch.
     const SIZE: f32 = 38.0;
-    const GAP: f32 = 4.8;
+    const GAP: f32 = SIZE * 0.2;
     let screen = ctx.content_rect();
     let total = 6.0 * SIZE + 5.0 * GAP;
     let left = screen.right() - total - 24.0;
@@ -3696,7 +3697,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                 // A darker well behind the glyph, so the colour sits on a calm ground.
                 plate::fill_bevel(
                     p,
-                    face.shrink(5.0),
+                    face.shrink(6.0),
                     3.0,
                     Color32::from_rgba_unmultiplied(22, 26, 44, 128),
                 );
@@ -3710,11 +3711,12 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                     // The mode button shows the glyph of the mode you are in, in that mode's colour.
                     HudAct::Mode => hud_glyph(p, face.center(), mode_glyph),
                 }
-                plate::key_cap(
+                plate::key_cap_max(
                     p,
                     Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
                     key,
                     1.0,
+                    SIZE + GAP - 4.0,
                 );
                 if resp.hovered() {
                     let (code, title, line) = match act {
@@ -3757,7 +3759,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
 /// half of the 52 point plate), centred on `at`.
 fn hud_glyph(p: &Painter, at: Pos2, code: &str) {
     let hue = orvale_core::glyphs::face_hue(code);
-    terrane_app::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), hue, at, 2.0);
+    terrane_app::menu::sprite::draw_mono_centred(p, orvale_core::glyphs::glyph(code), hue, at, 1.5);
 }
 
 #[cfg(test)]

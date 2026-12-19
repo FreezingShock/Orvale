@@ -61,8 +61,8 @@ fn pieces() -> Vec<Piece> {
         layer: LayerId::new(Order::Middle, Id::unique("hud_vitals")),
         dir: Vec2::new(0.0, 1.0),
     });
-    // The four bottom-right buttons (map, book, Pack, pause) are four areas, each with its own id.
-    for i in 0..4usize {
+    // The six bottom-right buttons (map, book, Pack, pause, mode, conjure) are six areas, each with its own id.
+    for i in 0..6usize {
         v.push(Piece {
             layer: LayerId::new(Order::Middle, Id::unique(("hud_button", i))),
             dir: Vec2::new(0.0, 1.0),
