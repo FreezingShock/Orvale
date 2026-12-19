@@ -34,6 +34,7 @@ mod barns;
 mod buildings;
 mod details;
 mod feeders;
+mod farmsteads;
 mod fields;
 mod mountains;
 pub mod old_oak;
