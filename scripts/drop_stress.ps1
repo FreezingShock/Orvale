@@ -6,14 +6,14 @@
   Run ONE job at a time on the PC runner, with the game closed, from the test clone (C:\dev\orvale-test), never from
   C:\dev\Orvale. Sends no keystrokes (scripted input stays inside the app) and never writes the real settings.
   Builds release once, then runs 4 configs x 3 storms (about 12 x 50 s):
-    configs: old    TERRANE_DROP_LOD=0
-             lod    TERRANE_DROP_LOD=1
+             old    TERRANE_DROP_LOD=0 TERRANE_GPU_PARTICLES=0 (the pre-#1692 behaviour; both are on by default now)
+             lod    TERRANE_DROP_LOD=1 TERRANE_GPU_PARTICLES=0
              inst   TERRANE_DROP_LOD=1 TERRANE_GPU_PARTICLES=1   (opaque boxes only, pixel-identical)
              install TERRANE_DROP_LOD=1 TERRANE_GPU_PARTICLES=all (every box, a few pixels differ)
     storms:  farm   20 breaks/s, 40 items, 24 kinds, 6 blocks round the player (a Fortune farm)
              heavy  60 breaks/s, 99 items, 40 kinds, 10 blocks (worst case: the bag fills, overflow takes over)
              scatter 400 breaks/s for 5 s, 1 item, 60 kinds, 22 blocks (a thousand singles to see)
-  Output in $Out\<config>_<storm>\: frame_log.txt (percentiles and gpu_<pass> medians), stderr.txt (drop_storm lines),
+  Output in $Out\<config>_<storm>\: frame_log.txt (percentiles and gpu_<pass> medians), stderr.txt (drop_storm lines and char_prof lines: mean/worst ms of each part of the character span, every 2 s),
   shots, report.txt. summary.csv has one row per run.
 #>
 param(
@@ -27,8 +27,8 @@ Set-Location $Repo
 cargo build --release -p orvale_game --locked
 $exe = Join-Path $Repo 'target\release\terrane_app.exe'
 $configs = [ordered]@{
-    old  = @{ TERRANE_DROP_LOD = '0' }
-    lod  = @{ TERRANE_DROP_LOD = '1' }
+    old  = @{ TERRANE_DROP_LOD = '0'; TERRANE_GPU_PARTICLES = '0' }
+    lod  = @{ TERRANE_DROP_LOD = '1'; TERRANE_GPU_PARTICLES = '0' }
     inst = @{ TERRANE_DROP_LOD = '1'; TERRANE_GPU_PARTICLES = '1' }
     install = @{ TERRANE_DROP_LOD = '1'; TERRANE_GPU_PARTICLES = 'all' }
 }
@@ -54,6 +54,7 @@ foreach ($c in $configs.Keys) {
             TERRANE_INPUT_OUT = $dir
             TERRANE_DROP_STORM = $storms[$s]
             TERRANE_GPU_TIME = '1'
+            TERRANE_CHAR_PROFILE = '1'
             TERRANE_FRAME_LOG = (Join-Path $dir 'frame_log.txt')
         } + $configs[$c]
         foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }

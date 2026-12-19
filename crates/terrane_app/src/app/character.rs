@@ -1102,6 +1102,7 @@ impl App {
 
     /// Build this frame's figure, shadow, particles and HUD triangles, and hand them to the GPU.
     pub(super) fn build_character_frame(&mut self) {
+        crate::char_prof::begin();
         let Some(screen) = self
             .gpu
             .as_ref()
@@ -1284,13 +1285,19 @@ impl App {
                         );
                     }
                 }
+                crate::char_prof::lap("player+scene");
                 self.draw_creatures(&mut frame);
+                crate::char_prof::lap("creatures");
                 self.draw_villagers(&mut frame);
+                crate::char_prof::lap("villagers");
                 let body = &self.player.body;
                 frame.particles(&self.character.particles, self.player.pos);
+                crate::char_prof::lap("fx_character");
                 frame.particles(&self.water_fx.pool, self.player.pos);
+                crate::char_prof::lap("fx_water");
                 frame.particles(&self.flame_fx.pool, self.player.pos);
                 frame.particles(self.ambient.pool(), self.player.pos);
+                crate::char_prof::lap("fx_flame_ambient");
                 for h in self.ambient.halos() {
                     frame.halo(
                         Vec3::from_array(h.pos),
@@ -1395,6 +1402,7 @@ impl App {
             let now = crate::app::clock_at(self.started, self.sim_clock);
             self.swings.draw(&mut frame, now);
         }
+        crate::char_prof::lap("fx_rest+hud_ui");
         self.crowd_overlay = self.creature_overlay();
         self.villager_bubbles = self.villager_plates();
         if let Some((id, cell)) = self.sign_to_open.take() {
@@ -1410,13 +1418,17 @@ impl App {
                 .to_world
                 .send(crate::worker::Cmd::Recolour { cell, colour });
         }
+        crate::char_prof::lap("overlays");
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
         if !self.capture_clean() {
             self.hud_draw(&mut frame);
         }
+        crate::char_prof::lap("hud_draw(drops)");
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.actors.upload(&gpu.device, &gpu.queue, &frame);
         }
+        crate::char_prof::lap("upload");
+        crate::char_prof::report();
         self.character.frame = frame;
     }
 }
