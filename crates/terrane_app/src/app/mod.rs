@@ -395,6 +395,14 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         && std::env::var_os("TERRANE_CAPTURE_DIRECT").is_some();
     // TERRANE_CAPTURE_DIM works in any capture, direct or not (a script on the PC does not set DIRECT).
     let cap_dim = std::env::var_os("TERRANE_CAPTURE").is_some().then(capture_dimension).flatten();
+    if std::env::var_os("TERRANE_CAPTURE").is_some() {
+        // One line so a capture log says which world it shot in (the PC reads it).
+        eprintln!(
+            "capture world: {} (TERRANE_CAPTURE_DIM={:?}, direct={direct})",
+            cap_dim.as_ref().map_or("home".to_string(), |d| format!("dimension {}", d.id)),
+            std::env::var("TERRANE_CAPTURE_DIM").unwrap_or_default()
+        );
+    }
     let plan = match &cap_dim {
         Some(d) => worker::plan_for(d.seed),
         None => Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
