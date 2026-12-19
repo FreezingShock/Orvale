@@ -1392,7 +1392,7 @@ impl App {
             }
         }
         {
-            let now = self.started.elapsed().as_secs_f32();
+            let now = crate::app::clock_at(self.started, self.sim_clock);
             self.swings.draw(&mut frame, now);
         }
         self.crowd_overlay = self.creature_overlay();
@@ -2885,7 +2885,7 @@ impl ButtonLine {
 impl App {
     /// The game clock for presses: seconds since start, as f64. Stalls never add presses (see `btn::Presser`).
     fn press_clock(&self) -> f64 {
-        self.started.elapsed().as_secs_f64()
+        f64::from(crate::app::clock_at(self.started, self.sim_clock))
     }
 
     /// Make sure the ledger matches the current world, loading it the first time and on a seed change.
@@ -2960,7 +2960,7 @@ impl App {
             .filter(|c| !c.done)
             .map(|c| c.current().name.clone());
         if shot.as_deref() == Some("button_close") {
-            let t = self.started.elapsed().as_secs_f32();
+            let t = crate::app::clock_at(self.started, self.sim_clock);
             let line = &mut self.buttons;
             self.profile.buttons = btn::Ledger {
                 stats: [37, 12, 4, 2, 1, 0],
@@ -3010,7 +3010,7 @@ impl App {
             held,
             standing,
         };
-        let t = self.started.elapsed().as_secs_f32();
+        let t = crate::app::clock_at(self.started, self.sim_clock);
         let line = &mut self.buttons;
         line.popups.retain(|p| t - p.born < POPUP_LIFE);
         let Some(out) = inputs.press(now, &mut line.presser, &mut self.profile.buttons) else {
@@ -3104,7 +3104,7 @@ impl App {
 
     /// The line's UI state each frame: the aimed shrine, the sidebar's slide, rolling numbers and old ghosts.
     fn ui_frame(&mut self, now: f64, dt: f32, feet: Vec3, live: bool, shot: Option<&str>) {
-        let t = self.started.elapsed().as_secs_f32();
+        let t = crate::app::clock_at(self.started, self.sim_clock);
         // Health presets pin the bar and a damage label, so each one captures the same state every time.
         if let Some((fraction, label)) = shot.and_then(health_shot) {
             let max = orvale_core::health::max_health(&orvale_core::stats::totals(&self.profile));
@@ -4289,7 +4289,7 @@ impl App {
                     }
                     let key = def.key;
                     if self.profile.inventory.add_material(key, n).is_err() {
-                        let now = self.started.elapsed().as_secs_f32();
+                        let now = crate::app::clock_at(self.started, self.sim_clock);
                         let at = glam::Vec3::from(self.player.body.feet);
                         self.hud.spawn(
                             Stack::Material { key, count: n },
@@ -4719,7 +4719,7 @@ impl App {
                 .hearth
                 .record(orvale_core::gameplay::hearth::Find::Catch, key);
         }
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         self.drop_xp(
             Vec3::from(at) + Vec3::Y * 0.6,
             feet.y,

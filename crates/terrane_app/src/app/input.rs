@@ -896,7 +896,7 @@ impl App {
         let Some(slot) = slot else { return };
         let eye = self.player.pos;
         let look = self.player.forward();
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         let collision = &self.collision;
         let solid = |x, y, z| collision.solid_at(x, y, z);
         let floor = |spot| super::frame::floor_of(collision, spot);
@@ -913,7 +913,7 @@ impl App {
     pub(super) fn throw_released(&mut self) {
         let eye = self.player.pos;
         let look = self.player.forward();
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         let collision = &self.collision;
         for stack in std::mem::take(&mut self.hud.throw_out) {
             self.hud.throw_stack(

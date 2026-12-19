@@ -828,7 +828,7 @@ impl App {
         let crowd_overlay = &self.crowd_overlay;
         let villager_bubbles = &self.villager_bubbles;
         let sign_draws = &self.sign_draws;
-        let line_t = self.started.elapsed().as_secs_f32();
+        let line_t = crate::app::clock_at(self.started, self.sim_clock);
         let ui_shown = self.ui_shown.linear();
         let line_show = hud_on || self.capture.is_some();
         let mut hud_click = None;

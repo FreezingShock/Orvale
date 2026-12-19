@@ -163,7 +163,11 @@ impl App {
         // The raw time between frames feeds the FPS counter; the pacer's step moves the camera.
         self.fps.tick((now - self.last).as_secs_f32());
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
-        let raw_gap = (now - self.last).as_secs_f32();
+        let mut raw_gap = (now - self.last).as_secs_f32();
+        if super::fixed_clock() {
+            raw_gap = 1.0 / 60.0;
+            self.sim_clock += raw_gap;
+        }
         let dt = self.pacer.step(raw_gap);
         // Time the camera step could not cover (a window kept at 1 frame a second, or minimized) still happened in
         // the world: furnaces, the clock and the weather catch up below, in bounded steps.
@@ -195,7 +199,7 @@ impl App {
         self.containers_frame(dt);
         self.update_player(dt);
         {
-            let now = self.started.elapsed().as_secs_f32();
+            let now = crate::app::clock_at(self.started, self.sim_clock);
             let feet = Vec3::from_array(self.player.body.feet);
             self.hud.pickup_extra = orvale_core::stats::totals(&self.profile)
                 .get(orvale_core::stats::Stat::PickupRange)
@@ -433,7 +437,7 @@ impl App {
                 }
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
                 Ok(Msg::Structure(r)) => {
-                    let now = self.started.elapsed().as_secs_f32();
+                    let now = crate::app::clock_at(self.started, self.sim_clock);
                     match r {
                         Ok((size, path)) => self.chat.log.push_link(
                             terrane_core::chat::Kind::System,
@@ -552,7 +556,7 @@ impl App {
                         self.spot_sounds
                             .push((orvale_core::sound::sound_for(sound), at));
                     }
-                    let now = self.started.elapsed().as_secs_f32();
+                    let now = crate::app::clock_at(self.started, self.sim_clock);
                     for s in list {
                         self.swings.start(s, now);
                     }
@@ -630,7 +634,7 @@ impl App {
                 Ok(Msg::Reaped(id, block, cell)) => {
                     // A Grower cut this crop: the crop's normal loot (one set, no player perks) goes in its hands.
                     let nonce =
-                        (self.started.elapsed().as_nanos() as u32) ^ id.wrapping_mul(0x9E37_79B9);
+                        (crate::app::clock_at(self.started, self.sim_clock).to_bits()) ^ id.wrapping_mul(0x9E37_79B9);
                     let rolled = orvale_core::gameplay::loot::salted(cell, nonce);
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
                     {
@@ -644,13 +648,13 @@ impl App {
                     }
                 }
                 Ok(Msg::Broke(block, cell)) => {
-                    let now = self.started.elapsed().as_secs_f32();
+                    let now = crate::app::clock_at(self.started, self.sim_clock);
                     // Breaking the respawn bed (either half) forgets it, with the save news next frame.
                     if self.bed_spawn.is_some_and(|b| b.holds(cell)) {
                         self.save_news.push(Msg::Broke(block, cell));
                     }
                     // Every break rolls fresh: the crop-drop and Fortune rolls read a cell salted with this number.
-                    let nonce = (self.started.elapsed().as_nanos() as u32)
+                    let nonce = (crate::app::clock_at(self.started, self.sim_clock).to_bits())
                         ^ self
                             .hud
                             .break_nonce
@@ -830,7 +834,7 @@ impl App {
                 Ok(Msg::LeafFell(block, cell)) => {
                     // A leaf let go of by its felled tree: the break burst, a sapling one time in ten, and a rustle on
                     // some of them (a crown is hundreds of leaves).
-                    let now = self.started.elapsed().as_secs_f32();
+                    let now = crate::app::clock_at(self.started, self.sim_clock);
                     let collision = &self.collision;
                     self.hud.broke_n(block, cell, 1, 0.0, now, |x, y, z| {
                         collision.solid_at(x, y, z)
@@ -1160,7 +1164,7 @@ impl App {
         }
         // `TERRANE_POOL_DUMP=1`: every 5 s, the coarse chunks near the eye that still draw ground a finer level should
         // (to the chunk log), for tracing coarse slabs that stay after a world is opened.
-        let dump_clock = self.started.elapsed().as_secs_f32();
+        let dump_clock = crate::app::clock_at(self.started, self.sim_clock);
         if pool_dump_on() && dump_clock - self.pool_dump_at >= 5.0 {
             self.pool_dump_at = dump_clock;
             let e = self.player.pos;
@@ -1461,7 +1465,7 @@ impl App {
         if self.capture.is_some() {
             CAPTURE_WAVE_TIME
         } else {
-            self.started.elapsed().as_secs_f32()
+            crate::app::clock_at(self.started, self.sim_clock)
         }
     }
 
@@ -2157,7 +2161,7 @@ impl App {
             orvale_core::pickup_fx::pop(&mut self.character.particles, at, rgb, step);
         }
         {
-            let now = self.started.elapsed().as_secs_f32();
+            let now = crate::app::clock_at(self.started, self.sim_clock);
             let eye = self.camera_eye();
             self.hud.glints(&mut self.character.particles, now, eye);
         }
@@ -2212,7 +2216,7 @@ impl App {
     /// stands in the Pack's clear cutout, turned to face the camera, and is drawn after the liquid glass so it stays
     /// sharp (see `Frame::preview_figure`).
     pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         self.pet_draw(frame, now);
         self.tables_draw(frame, now);
         self.chests_draw(frame);
@@ -2324,7 +2328,7 @@ impl App {
         if self.hud.containers.is_empty() {
             return;
         }
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         let eye = self.camera_eye();
         let near = |cell: &[i32; 3], range: f32| {
             let d = Vec3::new(
@@ -3900,7 +3904,7 @@ impl App {
             (c - eye).length().min(4.0)
         });
         let spot = floor_of(&self.collision, eye + dir * reach);
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         let amount = 6 + (now.to_bits() % 7) as u64;
         let values = orvale_core::gameplay::xp::split(amount, 6);
         self.hud
@@ -3936,7 +3940,7 @@ impl App {
             pos[1] as f32 + 1.1,
             pos[2] as f32 + 0.5,
         );
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         self.drop_xp(at, pos[1] as f32 + 1.0, u64::from(held), now);
     }
 
@@ -3963,7 +3967,7 @@ impl App {
     /// lump of player XP as orbs round the player.
     pub(super) fn level_up_fx(&mut self, rgb: [u8; 3]) {
         let feet = Vec3::from_array(self.player.body.feet);
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         let amount =
             orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::SkillLevel {
                 level: 2,
@@ -4077,7 +4081,7 @@ impl App {
                     health,
                 });
             let at = Vec3::from_array(s.at);
-            let now = self.started.elapsed().as_secs_f32();
+            let now = crate::app::clock_at(self.started, self.sim_clock);
             self.drop_xp(at, at.y - 0.6, amount, now);
             // A hostile now and then drops an XP bottle (about one kill in twelve).
             let roll = (at.x.to_bits() ^ at.z.to_bits().rotate_left(11) ^ now.to_bits())
@@ -4210,7 +4214,7 @@ impl App {
     /// Puts `n` of the material `key` on the ground at `at` and counts it for its Collection, if it has one.
     pub(super) fn drop_item(&mut self, at: [f32; 3], key: &'static str, n: u32) {
         use orvale_core::gameplay::inventory::Stack;
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         self.hud.spawn(
             Stack::Material { key, count: n },
             floor_of(&self.collision, Vec3::from(at)),

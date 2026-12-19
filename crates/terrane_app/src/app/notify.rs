@@ -118,7 +118,7 @@ impl App {
     /// Once a second: recompute the Hearth Level, and for each level just gained hand over its items, play the level-up
     /// effects and show the toast (the title and the rewards go in its detail, which also lands in the chat).
     pub(super) fn hearth_tick(&mut self) {
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         if now < self.hearth_next {
             return;
         }

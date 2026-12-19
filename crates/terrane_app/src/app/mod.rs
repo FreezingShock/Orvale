@@ -165,6 +165,8 @@ struct App {
     last: Instant,
     /// When the app started; the wave clock counts from here (see `wave_clock`).
     started: Instant,
+    /// The fixed clock of `TERRANE_FIXED_CLOCK=1`: seconds, one 60th added a frame (see `App::clock`).
+    sim_clock: f32,
     /// Whether the game window has been shown. A game window starts hidden and shows after its first frame.
     window_shown: bool,
     /// The launch splash's clock (see `splash.rs`).
@@ -531,6 +533,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         cheat_speed: 1.0,
         last: Instant::now(),
         started: Instant::now(),
+        sim_clock: 0.0,
         window_shown: false,
         splash: splash::Splash::from_env(),
         plans_prefetched: false,
@@ -730,7 +733,29 @@ fn script_from_env() -> Option<crate::script_input::Runner> {
     }
 }
 
+/// `TERRANE_FIXED_CLOCK=1`: the app clock and the frame gap are exactly 1/60 s a frame, whatever the machine's pace, so a
+/// capture shows the same particles, wind and glints on every run. Off by default (the clock is the wall clock).
+pub(crate) fn fixed_clock() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_FIXED_CLOCK").is_ok_and(|v| v == "1"))
+}
+
+/// The app clock in seconds from the start `started` and the fixed clock `sim`: a function, not a method, so it can be read
+/// while another field of the app is borrowed.
+pub(crate) fn clock_at(started: Instant, sim: f32) -> f32 {
+    if fixed_clock() {
+        sim
+    } else {
+        started.elapsed().as_secs_f32()
+    }
+}
+
 impl App {
+    /// The app clock in seconds: the wall time since the start, or the fixed clock when `TERRANE_FIXED_CLOCK=1`.
+    pub(crate) fn clock(&self) -> f32 {
+        clock_at(self.started, self.sim_clock)
+    }
+
     /// Leave the pause menu and take the mouse back, as a click does.
     /// Open the listed world `id`: save the one that is open, switch to this one's seed and folder, and hand over to the
     /// game's next screen. The switch is the synchronous one, so the old world is saved into its own folder before the
