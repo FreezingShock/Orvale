@@ -901,6 +901,8 @@ pub struct Renderer {
     split: u32,
     /// This frame's world vertices, solid first (reused each frame).
     order: Vec<Vert>,
+    /// Scratch for the see-through triangles while `order` is built (reused each frame).
+    scratch: Vec<Vert>,
     /// First vertex and count of the first-person hand, after the world and screen shapes.
     hand: (u32, u32),
     /// First vertex and count of the figures drawn after the glass, after the hand.
@@ -914,6 +916,37 @@ pub struct Renderer {
     box_split: u32,
     box_count: u32,
     box_order: Vec<crate::gpu_particles::BoxInst>,
+}
+
+/// Is this triangle vertex opaque and lit (solid)? Solid triangles draw before the water, the rest after it.
+fn is_solid_vert(v: &Vert) -> bool {
+    v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || is_prop(v.pos[3]))
+}
+
+/// Puts the solid triangles of `world` first and the see-through ones after, each in their own order, then any
+/// trailing vertices that do not make a triangle. Returns where the see-through part starts and whether `order` holds the
+/// result. When no triangle is see-through, the order is already `world` itself: `order` is left alone and `false` is returned,
+/// so the caller writes `world` with no copy.
+fn solid_first(world: &[Vert], order: &mut Vec<Vert>, scratch: &mut Vec<Vert>) -> (u32, bool) {
+    let tris = world.chunks_exact(3);
+    let rest = tris.remainder();
+    if tris.clone().all(|t| t.iter().all(is_solid_vert)) {
+        return ((world.len() - rest.len()) as u32, false);
+    }
+    order.clear();
+    scratch.clear();
+    order.reserve(world.len());
+    for t in tris {
+        if t.iter().all(is_solid_vert) {
+            order.extend_from_slice(t);
+        } else {
+            scratch.extend_from_slice(t);
+        }
+    }
+    let split = order.len() as u32;
+    order.extend_from_slice(scratch);
+    order.extend_from_slice(rest);
+    (split, true)
 }
 
 /// Adds a figure in `pose` with its feet at `feet` to `out`, as world triangles.
@@ -1057,6 +1090,7 @@ impl Renderer {
             counts: (0, 0),
             split: 0,
             order: Vec::new(),
+            scratch: Vec::new(),
             hand: (0, 0),
             preview: (0, 0),
             skin,
@@ -1080,22 +1114,30 @@ impl Renderer {
 
     /// Sends this frame's instanced boxes, solid ones first.
     fn upload_boxes(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
+        // Solid boxes first, then the see-through ones; a frame of solid boxes only is written as it stands.
+        let see_through = frame.boxes.iter().any(|b| !b.solid());
         self.box_order.clear();
-        self.box_order
-            .extend(frame.boxes.iter().filter(|b| b.solid()).copied());
-        self.box_split = self.box_order.len() as u32;
-        self.box_order
-            .extend(frame.boxes.iter().filter(|b| !b.solid()).copied());
-        self.box_count = self.box_order.len() as u32;
-        if self.box_order.is_empty() {
+        if see_through {
+            self.box_order
+                .extend(frame.boxes.iter().filter(|b| b.solid()).copied());
+            self.box_split = self.box_order.len() as u32;
+            self.box_order
+                .extend(frame.boxes.iter().filter(|b| !b.solid()).copied());
+        } else {
+            self.box_split = frame.boxes.len() as u32;
+        }
+        self.box_count = frame.boxes.len() as u32;
+        if frame.boxes.is_empty() {
             return;
         }
-        let need = self.box_order.len() as u64 * crate::gpu_particles::BOX_BYTES;
+        let boxes: &[crate::gpu_particles::BoxInst] =
+            if see_through { &self.box_order } else { &frame.boxes };
+        let need = boxes.len() as u64 * crate::gpu_particles::BOX_BYTES;
         if need > self.box_capacity {
             self.box_capacity = need.next_power_of_two();
             self.box_buffer = Self::box_buffer(device, self.box_capacity);
         }
-        queue.write_buffer(&self.box_buffer, 0, bytemuck::cast_slice(&self.box_order));
+        queue.write_buffer(&self.box_buffer, 0, bytemuck::cast_slice(boxes));
     }
 
     fn draw_boxes<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, range: std::ops::Range<u32>) {
@@ -1126,25 +1168,11 @@ impl Renderer {
             // Solid triangles first, then the see-through ones (soft shadows, fading particles). The solid part draws
             // before the water (`draw_solid`), so a figure standing in the water is seen through it like the bed; the
             // see-through part draws after it (`draw`), so it never hides the water behind it.
-            self.order.clear();
-            let solid = |v: &Vert| {
-                v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || is_prop(v.pos[3]))
-            };
-            let tris = frame.world.chunks_exact(3);
-            let rest = tris.remainder();
-            for t in tris.clone() {
-                if t.iter().all(solid) {
-                    self.order.extend_from_slice(t);
-                }
-            }
-            self.split = self.order.len() as u32;
-            for t in tris {
-                if !t.iter().all(solid) {
-                    self.order.extend_from_slice(t);
-                }
-            }
-            self.order.extend_from_slice(rest);
-            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&self.order));
+            // A frame with nothing see-through (the common one) is written as it stands, with no copy.
+            let (split, copied) = solid_first(&frame.world, &mut self.order, &mut self.scratch);
+            self.split = split;
+            let verts: &[Vert] = if copied { &self.order } else { &frame.world };
+            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(verts));
         } else {
             self.split = 0;
         }
@@ -1641,5 +1669,62 @@ mod unit_normal_tests {
         assert_eq!(unit_normal(Vec3::ZERO), Vec3::ZERO);
         let t = unit_normal(Vec3::new(1.0, 1.0, 0.0));
         assert!((t.length() - 1.0).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod solid_first_tests {
+    use super::*;
+
+    fn vert(i: usize, alpha: u8, kind: f32) -> Vert {
+        Vert { pos: [i as f32, 0.0, 0.0, kind], nrm: [0.0; 3], rgba: [1, 2, 3, alpha] }
+    }
+
+    /// The loop `upload` used before: the same split and order, with two passes.
+    fn old(world: &[Vert]) -> (Vec<Vert>, u32) {
+        let mut order = Vec::new();
+        let tris = world.chunks_exact(3);
+        let rest = tris.remainder();
+        for t in tris.clone() {
+            if t.iter().all(is_solid_vert) {
+                order.extend_from_slice(t);
+            }
+        }
+        let split = order.len() as u32;
+        for t in tris {
+            if !t.iter().all(is_solid_vert) {
+                order.extend_from_slice(t);
+            }
+        }
+        order.extend_from_slice(rest);
+        (order, split)
+    }
+
+    #[test]
+    fn solid_first_matches_the_two_pass_loop() {
+        let mut seed = 12345u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed >> 8
+        };
+        let (mut order, mut scratch) = (Vec::new(), Vec::new());
+        for n in [0usize, 1, 2, 3, 4, 30, 31, 32, 300, 301] {
+            for mode in 0..3 {
+                let world: Vec<Vert> = (0..n)
+                    .map(|i| {
+                        let alpha = match mode {
+                            0 => 255,
+                            1 => if next() % 7 == 0 { 120 } else { 255 },
+                            _ => if next() % 2 == 0 { 255 } else { 40 },
+                        };
+                        vert(i, alpha, if next() % 5 == 0 { GLOW } else { LIT })
+                    })
+                    .collect();
+                let (want, want_split) = old(&world);
+                let (split, copied) = solid_first(&world, &mut order, &mut scratch);
+                let got: &[Vert] = if copied { &order } else { &world };
+                assert_eq!((got, split), (&want[..], want_split), "n {n} mode {mode}");
+            }
+        }
     }
 }
