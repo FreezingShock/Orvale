@@ -266,8 +266,11 @@ const AQUEDUCT: &[(f64, f64)] = &[
     (112.0, 46.0),
     (106.0, 58.0),
 ];
-const AQ_SLOPE_LEN: usize = 26;
 const AQ_PERIOD: i32 = 9;
+/// Distance from the channel's centre line that the aqueduct's structure (walkway, parapet, ledge) reaches.
+const AQ_OUTER: f64 = 3.9;
+/// Where the aqueduct's water steps down: (sample, blocks). Uneven on purpose, so it climbs and drops in stages.
+const AQ_DROPS: [(usize, i32); 4] = [(34, 2), (76, 3), (110, 2), (148, 3)];
 
 /// All the water in the Garden, built once from a ground callback.
 pub struct Network {
@@ -385,7 +388,14 @@ impl Network {
         // Aqueduct samples and level: constant slope down from the reservoir's level.
         let aq = spline(AQUEDUCT, 1.0);
         let aq_levels: Vec<i32> = (0..aq.len())
-            .map(|i| surf[RESERVOIR] - 2 * (i / (2 * AQ_SLOPE_LEN)) as i32)
+            .map(|i| {
+                surf[RESERVOIR]
+                    - AQ_DROPS
+                        .iter()
+                        .filter(|&&(at, _)| i >= at)
+                        .map(|&(_, d)| d)
+                        .sum::<i32>()
+            })
             .collect();
         let aq_end = *aq_levels.last().unwrap();
         surf[ORCHARD] = ring_level(ORCHARD).min(aq_end - 2);
@@ -819,10 +829,10 @@ impl Network {
         let mut best: BTreeMap<(i32, i32), (f64, usize)> = BTreeMap::new();
         for (i, &p) in s[..n].iter().enumerate().skip(i0) {
             let (cx, cz) = (p.0.floor() as i32, p.1.floor() as i32);
-            for z in cz - 4..=cz + 4 {
-                for x in cx - 4..=cx + 4 {
+            for z in cz - 5..=cz + 5 {
+                for x in cx - 5..=cx + 5 {
                     let d = dist((x as f64, z as f64), p);
-                    if d <= 2.75 {
+                    if d <= AQ_OUTER {
                         let b = best.entry((x, z)).or_insert((f64::MAX, 0));
                         if d < b.0 {
                             *b = (d, i);
@@ -831,6 +841,13 @@ impl Network {
                 }
             }
         }
+        // A weir: within two samples of a step in the water level, or of either end, the parapet rises into posts.
+        let heavy = |i: usize| {
+            i <= i0 + 4
+                || i + 6 >= n
+                || (i.saturating_sub(2)..=(i + 2).min(n - 1))
+                    .any(|j| j + 1 < n && levels[j] != levels[j + 1])
+        };
         for ((x, z), (d, i)) in best {
             let surf = levels[i];
             let Some(g) = ground(x, z) else { continue };
@@ -848,25 +865,74 @@ impl Network {
             } else {
                 "stone_brick"
             });
-            let clear_to = top.max(surf) + 3;
+            let plain = Cell::Block("stone_brick");
+            let clear_to = top.max(surf) + 6;
+            let post = i % 7 == 0 || heavy(i);
+            let gate = i > i0 && i <= i0 + 4;
             if d <= 1.5 {
                 // Its water is a water column like any other, so `settle` makes the steps and the spill into falls.
-                c.stamps
-                    .push((surf - 2, surf - 1, Cell::Block("stone_brick")));
+                // Two deep, on a floor of three courses.
+                c.stamps.push((surf - 4, surf - 2, plain));
                 c.water = Some(Water {
                     surf,
-                    bed: surf - 1,
+                    bed: surf - 2,
                 });
                 c.e = -1.0;
+                if gate && i == i0 + 2 {
+                    // The sluice lintel: an arch of dressed stone over the mouth.
+                    c.stamps.push((surf + 3, surf + 4, plain));
+                    c.stamps
+                        .push((surf + 5, surf + 5, Cell::Block("stone_brick_slab")));
+                }
+            } else if d <= 2.5 {
+                // The walkway beside the water, level with it, so a player can follow the aqueduct on foot.
+                c.stamps.push((surf + 1, clear_to, Cell::Air));
+                c.stamps.push((surf - 4, surf - 1, plain));
+                c.stamps.push((surf, surf, brick));
+                if gate && i == i0 + 2 {
+                    c.stamps.push((surf + 3, surf + 4, plain));
+                }
+            } else if d <= 3.25 {
+                // The parapet: a course and a cap, or a post with a lantern at the weirs and every few blocks.
+                c.stamps.push((surf + 1, clear_to, Cell::Air));
+                c.stamps.push((surf - 4, surf + 1, brick));
+                if gate {
+                    c.stamps.push((surf + 2, surf + 4, plain));
+                    c.stamps.push((surf + 5, surf + 5, Cell::Block("lantern")));
+                } else if post {
+                    c.stamps.push((surf + 2, surf + 3, plain));
+                    c.stamps.push((
+                        surf + 4,
+                        surf + 4,
+                        if i % 14 == 0 || heavy(i) {
+                            Cell::Block("lantern")
+                        } else {
+                            Cell::Block("stone_brick_slab")
+                        },
+                    ));
+                } else {
+                    c.stamps
+                        .push((surf + 2, surf + 2, Cell::Block("stone_brick_slab")));
+                }
+                // The inner cornice: a half course stepped under the parapet.
+                if top < surf - 5 {
+                    c.stamps
+                        .push((surf - 5, surf - 5, Cell::Block("stone_brick_slab_top")));
+                }
             } else {
-                c.stamps.push((surf - 2, surf + 1, brick));
-                c.stamps.push((surf + 2, clear_to, Cell::Air));
+                // The outer ledge: the cornice's second step, hanging off the deck's lower edge.
+                if top < surf - 4 {
+                    c.stamps
+                        .push((surf - 4, surf - 4, Cell::Block("stone_brick_slab_top")));
+                }
+                continue;
             }
             // What carries it: piers, arches between them, or solid fill when it is low.
-            let free = surf - 3 - top;
+            let free = surf - 5 - top;
             if free >= 1 {
                 let m = (i as i32).rem_euclid(AQ_PERIOD);
-                let open = if free < 4 || m < 2 {
+                let pier = free < 4 || m < 2;
+                let open = if pier {
                     0
                 } else {
                     // arch opening height at this position along the span
@@ -874,16 +940,18 @@ impl Network {
                     (free - 1 - drop).max(0)
                 };
                 let fill_lo = top + 1 + open;
-                if fill_lo <= surf - 3 {
-                    c.stamps.push((
-                        fill_lo,
-                        surf - 3,
-                        if moss {
-                            brick
-                        } else {
-                            Cell::Block("stone_brick")
-                        },
-                    ));
+                if fill_lo <= surf - 5 {
+                    if open > 0 {
+                        // The soffit course is dressed stone, so the arch reads as a ring.
+                        c.stamps.push((fill_lo, fill_lo, Cell::Block("stone")));
+                        if fill_lo < surf - 5 {
+                            c.stamps.push((fill_lo + 1, surf - 5, brick));
+                        }
+                    } else {
+                        // A pier stands on a two-course plinth of grey stone.
+                        c.stamps.push((top + 1, surf - 5, brick));
+                        c.stamps.push((top + 1, top + 2, Cell::Block("stone")));
+                    }
                 }
             }
         }
@@ -969,8 +1037,13 @@ impl Network {
                     // Only as low as the water itself reaches: an aqueduct's arches stand under its channel.
                     let from = (c.land.map_or(c.old, |l| l.top) + 1).max(bed);
                     for y in from..=surf {
-                        if !c.stamps.iter().any(|&(lo, hi, _)| y >= lo && y <= hi) {
-                            c.stamps.insert(0, (y, y, Cell::Block("stone_brick")));
+                        // Carved air does not hold water in; a plug goes last so it beats such a carve.
+                        let held = c
+                            .stamps
+                            .iter()
+                            .any(|&(lo, hi, cell)| y >= lo && y <= hi && cell != Cell::Air);
+                        if !held {
+                            c.stamps.push((y, y, Cell::Block("stone_brick")));
                         }
                     }
                     continue;
@@ -1341,7 +1414,7 @@ mod tests {
     fn aqueduct_has_a_steady_slope_and_ends_above_the_lake() {
         let (start, end, len) = network().aqueduct;
         assert!(len > 60, "aqueduct too short: {len}");
-        assert!(start > end && start - end <= (len / AQ_SLOPE_LEN + 1) as i32);
+        assert!(start > end && start - end <= 10);
         let orchard = network().lakes[ORCHARD].3;
         assert!(end > orchard, "the spill must fall into the lake");
     }
