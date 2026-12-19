@@ -47,7 +47,7 @@ use mountains::*;
 use trees::*;
 use underside::*;
 
-pub use trees::tree_positions;
+pub use trees::{canopy_top, tree_positions};
 
 /// Half the width of the square world border, in blocks. The island (radius about 205) fits with room to spare.
 pub const BORDER_HALF: i32 = 256;
