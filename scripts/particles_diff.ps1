@@ -5,8 +5,7 @@
 .DESCRIPTION
   Run ONE job at a time on the PC runner, game closed, from the test clone (never C:\dev\Orvale). Captures send no
   input. Each config is run twice, so the report also shows the run-to-run noise (0 against 0). Per preset it prints
-  the pixels that differ and the largest channel step. A preset whose 0-vs-0 differs is skipped as noisy
-  (hud_drops moves with the clock). Verdict: PASS when 0-vs-1 is no worse than 5 pixels and a channel step of 2, FAIL
+  the pixels that differ and the largest channel step. Verdict: PASS when 0-vs-1 is no worse than 5 pixels and a channel step of 2, FAIL
   otherwise; a FAIL lists the first differing pixels (x,y, colour with 0 -> colour with 1).
 #>
 param([string]$Repo = 'C:\dev\orvale-test', [string]$Out = 'C:\dev\particles-diff', [int]$Seed = 7)
@@ -44,10 +43,13 @@ foreach ($name in $presets.Split(',')) {
     $f = "captures\$name.png"
     $noise = Get-PixDiff (Join-Path $Out "a0\$f") (Join-Path $Out "b0\$f")
     $real = Get-PixDiff (Join-Path $Out "a0\$f") (Join-Path $Out "c1\$f")
-    if ($noise[0] -gt 0) { Write-Host "${name}: NOISY (0v0 differs by $($noise[0]) px): not a fair test, skipped"; continue }
-    $ok = ($real[0] -le 5 -and $real[1] -le 2)
+    # 0 against 1 may differ no more than 0 against 0 does (the GPU's own run-to-run noise), and never less strict than 5 px / step 2.
+    $okPx = [Math]::Max(5, $noise[0]); $okStep = [Math]::Max(2, $noise[1])
+    $ok = ($real[0] -le $okPx -and $real[1] -le $okStep)
     if (-not $ok) { $fail = $true }
-    if (-not $ok) { $real[2] | ForEach-Object { Write-Host "    $_" } }
-    Write-Host ("{0}: noise 0v0 [{1} px, {2}]  0v1 [{3} px, step {4}]  {5}" -f $name, $noise[0], $noise[1], $real[0], $real[1], $(if ($ok) { 'PASS' } else { 'FAIL' }))
+    $tag = if ($noise[0] -gt 0) { 'NOISY run' } else { 'quiet run' }
+    Write-Host ("{0}: [{1}] noise 0v0 [{2} px, step {3}]  0v1 [{4} px, step {5}]  {6}" -f $name, $tag, $noise[0], $noise[1], $real[0], $real[1], $(if ($ok) { 'PASS' } else { 'FAIL' }))
+    Write-Host "    0v0 pixels:"; $noise[2] | ForEach-Object { Write-Host "      $_" }
+    Write-Host "    0v1 pixels:"; $real[2] | ForEach-Object { Write-Host "      $_" }
 }
-if ($fail) { Write-Host 'VERDICT FAIL' } else { Write-Host 'VERDICT PASS' }
+if ($fail) { Write-Host 'VERDICT FAIL' } else { Write-Host 'VERDICT PASS (a quiet run with 0 px is the strong result; NOISY runs are only a weak pass)' }
