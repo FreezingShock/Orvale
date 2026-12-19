@@ -5,6 +5,7 @@
 //! figures and cubes (`draw_drops`, `draw_preview`). Nothing here touches the world directly: a block that
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
+mod storm;
 pub mod craft;
 pub mod fps;
 pub mod frame_graph;
@@ -334,6 +335,7 @@ pub struct Hud {
     /// Items that no longer fit among `DROP_CAP` drops, coalesced by material. They go into the bag as space allows
     /// (`flush_overflow`); nothing a break dropped is ever deleted.
     overflow: Vec<Stack>,
+    storm: storm::StormState,
     /// When the overflow next tries the bag, on the app clock.
     overflow_at: f32,
     /// Fresh per break: salts the crop-drop rolls so the same plant gives different drops each time.
