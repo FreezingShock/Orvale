@@ -594,7 +594,7 @@ pub fn timeline(age: f32, leave: Leave) -> Option<Timeline> {
     let fade = ease_in(out / 0.4);
     let fold = ease_in((out - 0.2) / 0.65);
     let draw = ease_in((out - 0.75) / 0.25);
-    let t0 = WINDUP + UNFOLD * 0.25;
+    let t0 = WINDUP;
     let enter_open = ease_back((age - WINDUP) / UNFOLD).max(0.0);
     let title = ease_out((age - t0) / TITLE) * (1.0 - fade);
     let pips = ease_out((age - t0 - TITLE * 0.4) / (TITLE * 1.2));
@@ -728,12 +728,16 @@ impl Queue {
         let over = self.current.as_ref().is_some_and(|c| {
             timeline(now - c.started, c.leave).is_none_or(|t| handover && t.out >= 0.8)
         });
+        let replaced = over && self.current.is_some();
         if over {
             self.current = None;
         }
         if self.current.is_none() {
             if let Some(u) = self.waiting.take() {
-                self.current = Some(Live::new(u, now));
+                // A card that takes over from another starts with its light line already drawn (the old card's line
+                // was still there), so no bare frame shows between them, however slow the frames.
+                let start = if replaced { now - WINDUP } else { now };
+                self.current = Some(Live::new(u, start));
             }
         }
     }
@@ -755,9 +759,9 @@ impl Queue {
         if !self.answerable(now) {
             return false;
         }
-        if let Some(c) = self.current.as_mut() {
-            c.leave_now(now, SWAP_EXIT);
-        }
+        // The book opens over the card's place, so it goes at once: no fold, no empty plate left over the book.
+        self.current = None;
+        self.waiting = None;
         true
     }
 
@@ -845,6 +849,23 @@ mod tests {
         q.step(2.0 + SWAP_EXIT * 0.9);
         assert_eq!(q.live(2.3).unwrap().0.unlock.tier, 3);
         assert_eq!(q.waiting(), 0);
+    }
+
+    #[test]
+    fn a_replacing_card_starts_with_its_line_drawn_and_the_book_key_clears_at_once() {
+        let mut q = Queue::default();
+        q.push(Unlock::for_tier("cobble", 1).unwrap(), 0.0);
+        q.push(Unlock::for_tier("cobble", 2).unwrap(), 3.0);
+        // A slow frame lands after the old plate has folded: the new card is already showing, line drawn.
+        q.step(3.0 + SWAP_EXIT * 0.9);
+        let (live, t) = q.live(3.0 + SWAP_EXIT * 0.9).unwrap();
+        assert_eq!(live.unlock.tier, 2);
+        assert!(t.line > 0.99, "no bare frame between cards");
+        assert!(q.dismiss(3.0 + SWAP_EXIT));
+        assert!(
+            q.live(3.0 + SWAP_EXIT).is_none(),
+            "gone the instant the book opens"
+        );
     }
 
     #[test]
