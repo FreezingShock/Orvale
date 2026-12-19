@@ -489,7 +489,7 @@ impl Unlock {
     /// The card's record in the chat: one line each for the header and name, every reward row (glyph, name, pixel
     /// amount, before and after) and every recipe it unlocks, so the chat says all the card did.
     pub fn chat_lines(&self) -> Vec<String> {
-        use crate::chat_rich::{icon, num};
+        use crate::chat_rich::{icon, num, recipe_link};
         let accent = self.accent();
         let code = |c: &str| {
             if c.is_empty() {
@@ -498,55 +498,44 @@ impl Unlock {
                 c.to_string()
             }
         };
-        let mut head = format!("&6{} &f{}", self.label, self.name);
+        let mut head = format!(
+            "{} &6&l{} &f{}",
+            icon(&code(self.glyph), accent),
+            self.label,
+            self.name
+        );
         if self.tier > 0 && self.of > 0 {
             head = format!("{head} {}", roman(self.tier));
         }
         if !self.sub.is_empty() {
-            head = format!("{head} &7{}", self.sub);
+            head = format!("{head} &7- {}", self.sub);
         }
-        let mut out = vec![format!("{}{}", icon(&code(self.glyph), accent), head)];
+        let mut out = vec![head];
         for b in &self.buffs {
             let g = icon(&code(b.code), b.colour);
             let value = if !b.text.is_empty() {
-                b.text.to_string()
+                format!("&a{}", b.text)
             } else if b.line {
                 String::new()
             } else {
                 let unit = if b.percent { "%" } else { "" };
                 match b.before {
                     Some(before) => format!(
-                        "{} &7→ &f{}",
+                        "&7{} &8>> &a{}",
                         num(&format!("{before}{unit}")),
                         num(&format!("{}{unit}", b.amount))
                     ),
-                    None => num(&format!("+{}{unit}", b.amount)),
+                    None => format!("&a{}", num(&format!("+{}{unit}", b.amount))),
                 }
             };
-            out.push(format!("  {g} &f{} &a{value}", b.name));
+            out.push(format!("    {g} &f{}   {value}", b.name));
         }
+        let book = icon("E03C", Chat::Yellow.rgb());
         for key in &self.recipes {
             if let Some(r) = crate::gameplay::recipe::by_key(key) {
-                let parts: Vec<String> = r
-                    .ingredients
-                    .iter()
-                    .map(|&(k, n)| {
-                        let name = crate::gameplay::collection::ladder_for(k).map_or_else(
-                            || {
-                                crate::gameplay::data::item(k).map_or_else(
-                                    || k.trim_start_matches("orvale:").to_string(),
-                                    |d| d.name.to_string(),
-                                )
-                            },
-                            |(n, _)| n.to_string(),
-                        );
-                        format!("{}x {name}", num(&n.to_string()))
-                    })
-                    .collect();
                 out.push(format!(
-                    "  &eRecipe unlocked: &f{} &7({})",
-                    r.name,
-                    parts.join(", ")
+                    "    {book} &eRecipe unlocked   &b{}",
+                    recipe_link(r.key, r.name)
                 ));
             }
         }
@@ -781,7 +770,7 @@ impl Live {
 impl Queue {
     /// Adds a card. It replaces the one showing (which folds away) and any card still waiting.
     pub fn push(&mut self, unlock: Unlock, now: f32) {
-        self.chat.extend(unlock.chat_lines());
+        self.chat.push(unlock.chat_lines().join("\n"));
         self.waiting = Some(unlock);
         if let Some(c) = self.current.as_mut() {
             // A card that has barely opened goes at once; one that has been read folds away.

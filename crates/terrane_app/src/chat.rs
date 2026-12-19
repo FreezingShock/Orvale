@@ -183,6 +183,8 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
         // A System line may carry inline glyphs and pixel-font numbers (`orvale_core::chat_rich`). Each glyph is a
         // spacer run in the text; the glyph is drawn into the gap after the galley is laid out.
         let mut icons: Vec<(&'static orvale_core::glyphs::Glyph, Rgb)> = Vec::new();
+        // The link of each drawn character, in order, so a click on a link span can be found afterwards.
+        let mut char_links: Vec<Option<String>> = Vec::new();
         let body_text = line.text.as_str();
         let icon_w = 0.0;
         let text_w = (max_w - tag.size().x - TAG_GAP).max(120.0);
@@ -193,6 +195,7 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
                 match piece {
                     orvale_core::chat_rich::Piece::Icon(g, rgb) => {
                         icons.push((g, rgb));
+                        char_links.push(None);
                         job.append(
                             "\u{00A0}",
                             ICON_W - 4.0,
@@ -207,9 +210,15 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
                         text,
                         colour,
                         pixel,
+                        link,
                         ..
                     } => {
-                        let linked = line.link.is_some();
+                        let linked = line.link.is_some() || link.is_some();
+                        char_links.extend(
+                            text.chars()
+                                .filter(|c| *c != '\n')
+                                .map(|_| link.clone()),
+                        );
                         let rgb = if linked {
                             LINK_COLOUR
                         } else {
@@ -225,6 +234,7 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
                                     body_font(BODY_SIZE)
                                 },
                                 color: col(rgb, a),
+                                line_height: Some(BODY_SIZE * 1.5),
                                 underline: if linked {
                                     egui::Stroke::new(1.0, col(LINK_COLOUR, a))
                                 } else {
@@ -289,17 +299,37 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
         let baseline_y = text_pos.y + first;
         let tag_pos = Pos2::new(plate_rect.left() + 10.0, baseline_y - baseline(&tag));
         painter.galley_with_override_text_color(tag_pos, tag, col(tag_color(line.kind), a));
+        if char_links.iter().any(Option::is_some) && chat.open {
+            let hover = ctx.input(|i| i.pointer.hover_pos());
+            let glyphs = text.rows.iter().flat_map(|r| {
+                let (top, bottom) = (r.rect().min.y, r.rect().max.y);
+                r.glyphs.iter().map(move |g| (g, top, bottom))
+            });
+            for ((gl, top, bottom), link) in glyphs.zip(char_links.iter()) {
+                let Some(link) = link else { continue };
+                let rect = Rect::from_min_max(
+                    Pos2::new(text_pos.x + gl.pos.x, text_pos.y + top),
+                    Pos2::new(text_pos.x + gl.pos.x + gl.advance_width, text_pos.y + bottom),
+                );
+                if hover.is_some_and(|p| rect.contains(p)) {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    if ctx.input(|i| i.pointer.primary_clicked()) {
+                        clicked = Some(link.clone());
+                    }
+                }
+            }
+        }
         if !icons.is_empty() {
             // The spacer characters, in order, mark where each glyph goes.
             let slots = text
                 .rows
                 .iter()
-                .flat_map(|r| r.glyphs.iter())
-                .filter(|g| g.chr == '\u{00A0}');
-            for (gl, (glyph, rgb)) in slots.zip(icons.iter()) {
+                .flat_map(|r| r.glyphs.iter().map(move |g| (g, r.rect().min.y)))
+                .filter(|(g, _)| g.chr == '\u{00A0}');
+            for ((gl, row_top), (glyph, rgb)) in slots.zip(icons.iter()) {
                 let c = Pos2::new(
                     text_pos.x + gl.pos.x - ICON_W + 7.0 + 4.0,
-                    text_pos.y + gl.pos.y - CAP_RATIO * BODY_SIZE / 2.0,
+                    text_pos.y + row_top + gl.pos.y - CAP_RATIO * BODY_SIZE / 2.0,
                 );
                 crate::menu::sprite::draw_mono_centred(&painter, &glyph[..], *rgb, c, 1.0);
             }
@@ -350,8 +380,8 @@ fn baseline(g: &egui::Galley) -> f32 {
 fn last_baseline(g: &egui::Galley) -> f32 {
     g.rows
         .last()
-        .and_then(|r| r.glyphs.first())
-        .map_or(g.size().y, |gl| gl.pos.y)
+        .and_then(|r| r.glyphs.first().map(|gl| r.rect().min.y + gl.pos.y))
+        .map_or(g.size().y, |y| y)
 }
 
 /// The command box: the typed text, a caret, the autofill in faint text after it, and the Tab key badge.
