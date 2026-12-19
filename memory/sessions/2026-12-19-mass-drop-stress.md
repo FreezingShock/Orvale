@@ -11,6 +11,15 @@
   peak 256 drops, ~19k verts+boxes (DRAW_CAP 96 bounds it); pickup fx at most 4 entries a frame.
 - `cargo test --release -p terrane_app hud::` 134 pass.
 
+## Second part: hundreds of drops drawn (Nate's ask)
+- `TERRANE_DROP_LOD` (default on, `0` = old cap): up to 640 drops drawn, nearest 72 keep full/near detail, the rest draw as one
+  glowing box (`Detail::Speck`). `DROP_CAP` 256 -> 1024. `merge_drops` groups by item (no O(n^2) over all drops).
+- Far stand-ins go through `Frame::boxes_inst` (instanced under `TERRANE_GPU_PARTICLES=1`, same vertices otherwise).
+- Bench `hundreds_of_distinct_drops_draw_cheaply` (900 distinct drops, cloud CPU): old cap 96 drawn: 2.83 ms, 698k verts, 21.8 MB;
+  new 640 drawn: 2.23 ms, 549k verts, 17.2 MB. A detailed drop is ~7.6k verts (model + clear + two rim shells x3 copies).
+- Not done: true per-model GPU instancing of the detailed drops (needs a new pipeline and a real GPU to check; outline/glint
+  belongs to the unify-outline thread).
+
 ## Not verified
 - GPU time, VRAM, real frame pacing (needs PC run). Bag-full overflow stays in memory until space opens.
 

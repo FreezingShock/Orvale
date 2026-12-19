@@ -82,7 +82,7 @@ const RETRY_DELAY: f32 = 1.0;
 /// The height of the item above the ground when it hovers, in blocks (the draw's resting hover).
 const HOVER: f32 = 0.55;
 /// Most drops kept in the world at once. The oldest go first.
-const DROP_CAP: usize = 256;
+const DROP_CAP: usize = 1024;
 /// Drops of the same item lying closer than this (across the ground, in blocks) merge into one stack.
 pub const MERGE_RANGE: f32 = 1.6;
 /// Drops of one item may merge when their heights differ by no more than this (a step, a stair), in blocks.
@@ -103,6 +103,18 @@ const FULL_RANGE: f32 = 12.0;
 const NEAR_RANGE: f32 = 22.0;
 /// Most drops drawn in one frame: the nearest are kept.
 pub const DRAW_CAP: usize = 96;
+/// Most drops drawn in one frame with `drop_lod()` on: the nearest `DETAIL_BUDGET` keep their distance detail, the rest
+/// are drawn as the far stand-in (a few boxes), so hundreds of drops cost little.
+pub const DRAW_CAP_LOD: usize = 640;
+/// With `drop_lod()` on, how many drops (nearest first) may draw as a model; farther ones are stand-ins.
+pub const DETAIL_BUDGET: usize = 72;
+
+/// Whether drops past `DRAW_CAP` are drawn as stand-ins (`TERRANE_DROP_LOD`, on by default; `0` restores the old
+/// cap of 96 drawn drops).
+pub fn drop_lod() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_DROP_LOD").map(|v| v != "0").unwrap_or(true))
+}
 
 /// An item lying in the world. It hovers over `ground`, bobs and spins, and glows in its rarity colour.
 pub struct Drop {
@@ -1110,36 +1122,46 @@ impl Hud {
                 && d.toss.is_none()
                 && now - d.born >= SCATTER_TIME.max(d.fall) + 0.2
         };
-        let n = self.drops.len();
-        for i in 0..n {
-            if !resting(&self.drops[i]) {
-                continue;
+        // Group the resting material drops by item, in list order, so a pair is only tried within one item.
+        let mut groups: std::collections::HashMap<&'static str, Vec<usize>> = std::collections::HashMap::new();
+        for (i, d) in self.drops.iter().enumerate() {
+            if let Stack::Material { key, .. } = d.stack {
+                if resting(d) {
+                    groups.entry(key).or_default().push(i);
+                }
             }
-            let Stack::Material { key, count } = self.drops[i].stack else {
-                continue;
-            };
-            for j in (i + 1)..n {
-                if !resting(&self.drops[j]) {
+        }
+        for list in groups.values() {
+            for (a_at, &i) in list.iter().enumerate() {
+                if self.drops[i].ghost.is_some() {
                     continue;
                 }
-                let Stack::Material { key: k2, count: c2 } = self.drops[j].stack else {
+                let Stack::Material { key, count } = self.drops[i].stack else {
                     continue;
                 };
-                let (a, b) = (self.drops[i].ground, self.drops[j].ground);
-                let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
-                if k2 != key || flat > MERGE_RANGE || (a.y - b.y).abs() > MERGE_RISE {
-                    continue;
+                for &j in &list[a_at + 1..] {
+                    if self.drops[j].ghost.is_some() {
+                        continue;
+                    }
+                    let Stack::Material { count: c2, .. } = self.drops[j].stack else {
+                        continue;
+                    };
+                    let (a, b) = (self.drops[i].ground, self.drops[j].ground);
+                    let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
+                    if flat > MERGE_RANGE || (a.y - b.y).abs() > MERGE_RISE {
+                        continue;
+                    }
+                    let total = count + c2;
+                    if total > orvale_core::gameplay::inventory::STACK_LIMIT {
+                        continue;
+                    }
+                    // The older drop (lower index) keeps its place and takes the count.
+                    self.drops[i].stack = Stack::Material { key, count: total };
+                    self.drops[i].pop = now;
+                    self.drops[i].retry_at = self.drops[i].retry_at.max(now + MERGE_TIME);
+                    self.drops[j].ghost = Some(Ghost { to: a, start: now });
+                    break;
                 }
-                let total = count + c2;
-                if total > orvale_core::gameplay::inventory::STACK_LIMIT {
-                    continue;
-                }
-                // The older drop (lower index) keeps its place and takes the count.
-                self.drops[i].stack = Stack::Material { key, count: total };
-                self.drops[i].pop = now;
-                self.drops[i].retry_at = self.drops[i].retry_at.max(now + MERGE_TIME);
-                self.drops[j].ghost = Some(Ghost { to: a, start: now });
-                break;
             }
         }
         self.drops
@@ -1446,11 +1468,18 @@ impl Hud {
             }
             shown.push((dist, i));
         }
-        if shown.len() > DRAW_CAP {
-            shown.select_nth_unstable_by(DRAW_CAP, |a, b| a.0.total_cmp(&b.0));
-            shown.truncate(DRAW_CAP);
+        let lod = drop_lod();
+        let cap = if lod { DRAW_CAP_LOD } else { DRAW_CAP };
+        if shown.len() > cap {
+            shown.select_nth_unstable_by(cap, |a, b| a.0.total_cmp(&b.0));
+            shown.truncate(cap);
         }
-        for (dist, i) in shown {
+        if lod && shown.len() > DETAIL_BUDGET {
+            shown.select_nth_unstable_by(DETAIL_BUDGET, |a, b| a.0.total_cmp(&b.0));
+        }
+        for (rank, (dist, i)) in shown.into_iter().enumerate() {
+            // Past the budget (the partition above puts the nearest first) a drop is a stand-in whatever its distance.
+            let far_rank = lod && rank >= DETAIL_BUDGET;
             let d = &self.drops[i];
             let bob = (now * 2.4 + d.phase).sin();
             // A slow, shallow bob (0.05 blocks) around the hover, so a resting item floats rather than jumps.
@@ -1488,7 +1517,9 @@ impl Hud {
             if (0.0..1.0).contains(&p) {
                 scale *= 1.0 + 0.28 * (p * std::f32::consts::PI).sin() * (1.0 - p);
             }
-            let detail = if dist <= FULL_RANGE {
+            let detail = if far_rank {
+                model::Detail::Speck
+            } else if dist <= FULL_RANGE {
                 model::Detail::Full
             } else if dist <= NEAR_RANGE {
                 model::Detail::Near
@@ -1497,7 +1528,7 @@ impl Hud {
             };
             let mut shadow = None;
             let mut fade = 1.0;
-            if detail != model::Detail::Far {
+            if detail != model::Detail::Far && detail != model::Detail::Speck {
                 // The shadow lies on the real ground under the item, never at the item's own height: it fades out
                 // over the first 1.5 blocks the item is above that ground and is gone higher up. A resting item
                 // is always on the ground, so its shadow is full.
@@ -4781,5 +4812,48 @@ mod drop_stress {
         println!("full bag: spawned {} ground {} peak {}", r.spawned, r.left_on_ground, r.peak_drops);
         assert!(r.peak_drops <= 1024);
         assert_eq!(r.taken + r.left_on_ground, r.spawned, "items vanished with a full bag");
+    }
+
+    /// Hundreds of different items lying about (too far apart to merge): the draw stays bounded and cheap.
+    #[test]
+    fn hundreds_of_distinct_drops_draw_cheaply() {
+        let keys: Vec<&'static str> = orvale_core::gameplay::inventory::giveable()
+            .iter()
+            .filter(|g| orvale_core::gameplay::data::item(g.key).is_none())
+            .map(|g| g.key)
+            .take(60)
+            .collect();
+        assert!(keys.len() >= 20);
+        let mut hud = Hud::default();
+        for k in 0..900 {
+            let (x, z) = ((k % 30) as f32 * 2.0 - 30.0, (k / 30) as f32 * 2.0 - 30.0);
+            let key = keys[(k * 7) % keys.len()];
+            hud.spawn(Stack::Material { key, count: 1 }, Vec3::new(x, 64.0, z), 0.0);
+        }
+        let mut frame = crate::actor::Frame::default();
+        let eye = Vec3::new(0.0, 66.0, 0.0);
+        for dir in [Vec3::X, Vec3::Z] {
+            frame.clear();
+            hud.draw_drops(&mut frame, 5.0, eye, dir); // warm the mesh cache
+        }
+        let t = std::time::Instant::now();
+        let n = 50;
+        let mut bytes = 0;
+        for _ in 0..n {
+            frame.clear();
+            hud.draw_drops(&mut frame, 5.0, eye, Vec3::X);
+            bytes = frame.world.len() * std::mem::size_of::<crate::actor::Vert>()
+                + frame.boxes.len() * std::mem::size_of::<crate::gpu_particles::BoxInst>();
+        }
+        println!(
+            "900 distinct drops (lod {}, instanced {}): {:.3} ms a frame, {} verts, {} boxes, {:.1} KB",
+            drop_lod(),
+            crate::gpu_particles::on(),
+            t.elapsed().as_secs_f64() * 1000.0 / n as f64,
+            frame.world.len(),
+            frame.boxes.len(),
+            bytes as f64 / 1024.0
+        );
+        assert!(bytes < 40 * 1024 * 1024);
     }
 }

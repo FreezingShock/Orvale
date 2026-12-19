@@ -412,6 +412,23 @@ impl Frame {
         self.boxes_faces(layer, m, boxes, None, alpha);
     }
 
+    /// `boxes` placed by `m`, as instanced boxes when `TERRANE_GPU_PARTICLES` is on (one 56-byte instance a box instead of
+    /// 36 vertices); the plain `boxes` otherwise. Every face is drawn, so use it for stand-ins, not for models whose
+    /// hidden faces were culled.
+    pub fn boxes_inst(&mut self, m: Mat4, boxes: &[Bx], alpha: u8) {
+        if !crate::gpu_particles::on() {
+            self.boxes(Layer::World, m, boxes, alpha);
+            return;
+        }
+        self.boxes.reserve(boxes.len());
+        for b in boxes {
+            let (lo, hi) = (Vec3::from_array(b.min), Vec3::from_array(b.max));
+            let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+            let axes = [Vec3::X * h.x, Vec3::Y * h.y, Vec3::Z * h.z].map(|a| m.transform_vector3(a));
+            self.push_box(m.transform_point3(c), axes, b.rgb, alpha, b.glow);
+        }
+    }
+
     /// `boxes`, drawing for box `i` only the faces set in `faces[i]` (bit `f` for face `f`: +x, -x, +y, -y, +z, -z),
     /// so faces hidden against a neighbour are not sent. `None` draws every face.
     pub fn boxes_faces(
