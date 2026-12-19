@@ -15,14 +15,17 @@ pub const UNFOLD: f32 = 0.34;
 /// Seconds the title and the pips take once the plate is open.
 pub const TITLE: f32 = 0.50;
 /// Seconds between one reward row and the next appearing.
-pub const STAGGER: f32 = 0.30;
-/// Seconds the card stays before it leaves on its own, counted from the start.
-pub const HOLD: f32 = 9.0;
-/// Seconds the card takes to leave, on its own or after a click.
-pub const EXIT: f32 = 0.40;
-/// A click or the Collections key is ignored this long after the start, so the click that was breaking a block
-/// when the tier landed does not close the card before it is seen.
-pub const ARM: f32 = 0.9;
+pub const STAGGER: f32 = 0.22;
+/// How long a card stays: `HOLD_BASE` plus `HOLD_PER_ROW` for every reward row, never past `HOLD_MAX`. A card leaves
+/// on its own; no click is needed. See `hold_for`.
+pub const HOLD_BASE: f32 = 4.2;
+pub const HOLD_PER_ROW: f32 = 0.7;
+pub const HOLD_MAX: f32 = 8.0;
+/// Seconds the card takes to leave on its own: the reverse of its entrance (rows fade, the plate folds back to the
+/// light line, the line draws in).
+pub const EXIT: f32 = 0.55;
+/// Seconds the same exit takes when a newer card replaces this one.
+pub const SWAP_EXIT: f32 = 0.30;
 /// Particles in the burst, and the seconds each lives.
 pub const SPARKS: usize = 26;
 pub const SPARK_LIFE: f32 = 1.1;
@@ -60,6 +63,14 @@ pub struct Unlock {
     pub recipes: Vec<&'static str>,
     /// A Bestiary tier instead of a collection: the creature, drawn as its glyph (`item` is empty).
     pub beast: Option<crate::creatures::Kind>,
+    /// The header line (`COLLECTION MILESTONE`).
+    pub label: &'static str,
+    /// The card's colour. None is gold (a Bestiary card uses its family colour).
+    pub accent: Option<Rgb>,
+    /// The icon's glyph code (`E05A`) for a card with neither an item nor a creature.
+    pub glyph: &'static str,
+    /// The count at which the next tier starts, or None at the top of the ladder (or with no ladder).
+    pub next_at: Option<u32>,
 }
 
 /// The Mining stat keys' look. A stat the game has no attribute for yet gets its own icon and colour.
@@ -116,6 +127,12 @@ impl Unlock {
             buffs: Vec::new(),
             recipes: Vec::new(),
             beast: None,
+            label: "COLLECTION MILESTONE",
+            accent: None,
+            glyph: "",
+            next_at: crate::gameplay::collection::tiers_for(key)
+                .get(tier as usize)
+                .copied(),
         };
         // The total a stat has from this item's milestones below `upto` (0-based, exclusive).
         let total = |stat_key: &str, upto: usize| -> u32 {
@@ -213,11 +230,102 @@ impl Unlock {
             ],
             recipes: Vec::new(),
             beast: Some(kind),
+            label: "BESTIARY TIER UP",
+            accent: None,
+            glyph: "",
+            next_at: None,
         })
     }
 
-    /// The card's accent: the colour of its first buff, or gold.
+    /// A card for any other mechanic (a skill level, a quest, a festival): a header, a name and an icon glyph, then
+    /// rows added with `with_stat`, `with_xp`, `with_text` and `with_recipe`. `tier` and `of` draw the tier track
+    /// (give `of` 0 for no track). Push it with `Queue::push`.
+    pub fn custom(label: &'static str, name: &'static str, glyph: &'static str, tier: u32, of: u32) -> Unlock {
+        Unlock {
+            item: "",
+            name,
+            tier,
+            of,
+            buffs: Vec::new(),
+            recipes: Vec::new(),
+            beast: None,
+            label,
+            accent: None,
+            glyph,
+            next_at: None,
+        }
+    }
+
+    /// Sets the card's colour.
+    pub fn with_accent(mut self, accent: Rgb) -> Unlock {
+        self.accent = Some(accent);
+        self
+    }
+
+    /// Adds an attribute row: `+before` up `+now`, in the attribute's own glyph and colour (pass `None` for a plain
+    /// `+amount`).
+    pub fn with_stat(mut self, stat: Stat, amount: u32, before: Option<u32>) -> Unlock {
+        self.buffs.push(Buff {
+            name: stat.name(),
+            icon: "spark",
+            colour: crate::stats::colour(stat),
+            amount,
+            percent: false,
+            before,
+            code: crate::gameplay::tip_blocks::stat_glyph(stat).unwrap_or(""),
+            xp: false,
+        });
+        self
+    }
+
+    /// Adds a Hearth XP row (dark gray "+", aqua amount).
+    pub fn with_xp(mut self, amount: u32) -> Unlock {
+        self.buffs.push(Buff {
+            name: "Hearth XP",
+            icon: "xp",
+            colour: Chat::Gold.rgb(),
+            amount,
+            percent: false,
+            before: None,
+            code: "E03D",
+            xp: true,
+        });
+        self
+    }
+
+    /// Adds a row of your own: a name in `colour`, a glyph code and `+amount` (`percent` adds a `%`).
+    pub fn with_text(
+        mut self,
+        name: &'static str,
+        code: &'static str,
+        colour: Rgb,
+        amount: u32,
+        percent: bool,
+    ) -> Unlock {
+        self.buffs.push(Buff {
+            name,
+            icon: "spark",
+            colour,
+            amount,
+            percent,
+            before: None,
+            code,
+            xp: false,
+        });
+        self
+    }
+
+    /// Adds a recipe row (a key `recipe::by_key` knows).
+    pub fn with_recipe(mut self, key: &'static str) -> Unlock {
+        self.recipes.push(key);
+        self
+    }
+
+    /// The card's accent: its own colour, a creature's family colour, or gold.
     pub fn accent(&self) -> Rgb {
+        if let Some(c) = self.accent {
+            return c;
+        }
         if let Some(k) = self.beast {
             return crate::gameplay::bestiary::entry(k).colour.rgb();
         }
@@ -241,20 +349,25 @@ pub fn roman(n: u32) -> &'static str {
 /// How far each part of a card has come. Every value is 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timeline {
-    /// The whole card's opacity.
+    /// The plate's opacity.
     pub alpha: f32,
-    /// The light line's reach during the wind-up (it then stays as the plate's top rule).
+    /// The inside's opacity: it fades first on the way out, and last in on the way in.
+    pub content: f32,
+    /// The light line's reach (it grows on entry, stays as the top rule, and draws in at the very end of the exit).
     pub line: f32,
-    /// How open the plate is, from a line (0) to full height (1). Overshoots a little on the way.
+    /// How open the plate is, from a line (0) to full height (1). Overshoots a little on the way in, folds back on
+    /// the way out.
     pub open: f32,
     /// The title and the item row.
     pub title: f32,
-    /// The pips: the new one lights last.
+    /// The tier track: the new node lights last.
     pub pips: f32,
     /// How far the card has lifted away while leaving (0 on screen).
     pub lift: f32,
     /// The glow around the plate: a flash as it opens, then a slow pulse.
     pub glow: f32,
+    /// How far through the exit it is (0 while it holds).
+    pub out: f32,
 }
 
 /// Ease-out cubic.
@@ -270,6 +383,16 @@ fn ease_back(t: f32) -> f32 {
     1.0 + (c + 1.0) * (t - 1.0).powi(3) + c * (t - 1.0).powi(2)
 }
 
+/// Ease-in cubic, for things leaving.
+pub fn ease_in(t: f32) -> f32 {
+    t.clamp(0.0, 1.0).powi(3)
+}
+
+/// How long a card with `rows` reward rows stays before it leaves on its own.
+pub fn hold_for(rows: usize) -> f32 {
+    (HOLD_BASE + HOLD_PER_ROW * rows as f32).min(HOLD_MAX)
+}
+
 /// When a reward row (`i`, counting buffs then recipes) starts to appear, in seconds from the start.
 pub fn row_start(i: usize) -> f32 {
     WINDUP + UNFOLD * 0.6 + TITLE * 0.6 + i as f32 * STAGGER
@@ -280,33 +403,49 @@ pub fn row_in(age: f32, i: usize) -> f32 {
     ease_out((age - row_start(i)) / 0.28)
 }
 
-/// The timeline of a card `age` seconds old that was dismissed at `dismissed` (seconds from the start). None
-/// once it is over.
-pub fn timeline(age: f32, dismissed: Option<f32>) -> Option<Timeline> {
+/// How a card leaves: at `at` seconds from its start, taking `len` seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leave {
+    pub at: f32,
+    pub len: f32,
+}
+
+/// The timeline of a card `age` seconds old that leaves as `leave` says. None once it is over. The exit is the
+/// entrance played backwards: the inside fades, the plate folds back to the light line, the line draws in.
+pub fn timeline(age: f32, leave: Leave) -> Option<Timeline> {
     if age < 0.0 || !age.is_finite() {
         return None;
     }
-    let leave_at = dismissed.map_or(HOLD, |d| d.min(HOLD));
-    let out = (age - leave_at) / EXIT;
+    let out = ((age - leave.at) / leave.len.max(0.01)).max(0.0);
     if out >= 1.0 {
         return None;
     }
-    let out = out.max(0.0);
-    let line = ease_out(age / WINDUP);
-    let open = ease_back((age - WINDUP) / UNFOLD);
+    let enter_line = ease_out(age / WINDUP);
+    // Exit phases: the inside fades over the first 40%, the plate folds over 20% to 85%, the line draws in over 75% to 100%.
+    let fade = ease_in(out / 0.4);
+    let fold = ease_in((out - 0.2) / 0.65);
+    let draw = ease_in((out - 0.75) / 0.25);
     let t0 = WINDUP + UNFOLD * 0.6;
-    let title = ease_out((age - t0) / TITLE);
+    let enter_open = ease_back((age - WINDUP) / UNFOLD).max(0.0);
+    let title = ease_out((age - t0) / TITLE) * (1.0 - fade);
     let pips = ease_out((age - t0 - TITLE * 0.4) / (TITLE * 1.2));
     let flash = (1.0 - ((age - WINDUP) / 0.5).clamp(0.0, 1.0)).powi(2);
     let pulse = 0.5 + 0.5 * (age * 2.4).sin();
+    let open = if out > 0.0 {
+        enter_open.min(1.0) * (1.0 - fold)
+    } else {
+        enter_open
+    };
     Some(Timeline {
-        alpha: (1.0 - out * out).min((age / 0.08).clamp(0.0, 1.0)),
-        line,
-        open: open.max(0.0),
+        alpha: (age / 0.08).clamp(0.0, 1.0),
+        content: 1.0 - fade,
+        line: enter_line * (1.0 - draw),
+        open,
         title,
         pips,
-        lift: out * out,
-        glow: (flash * 0.9 + pulse * 0.18).clamp(0.0, 1.0),
+        lift: 0.0,
+        glow: ((flash * 0.9 + pulse * 0.18) * (1.0 - fold)).clamp(0.0, 1.0),
+        out,
     })
 }
 
@@ -356,10 +495,11 @@ pub fn ember(i: usize, n: usize, age: f32) -> Option<(f32, f32, f32)> {
     Some((x, t * 46.0, (t * (1.0 - t) * 4.0).clamp(0.0, 1.0) * 0.8))
 }
 
-/// The cards waiting to show and the one showing.
+/// The cards waiting to show and the one showing. A newer card replaces the one showing: the old one folds away
+/// quickly (`SWAP_EXIT`) and the new one opens in its place. Only the newest waits, so a burst shows its last card.
 #[derive(Clone, Debug, Default)]
 pub struct Queue {
-    waiting: Vec<Unlock>,
+    waiting: Option<Unlock>,
     current: Option<Live>,
 }
 
@@ -368,73 +508,92 @@ pub struct Queue {
 pub struct Live {
     pub unlock: Unlock,
     pub started: f32,
-    pub dismissed: Option<f32>,
+    pub leave: Leave,
+}
+
+impl Live {
+    fn new(unlock: Unlock, started: f32) -> Live {
+        let at = hold_for(unlock.rows());
+        Live {
+            unlock,
+            started,
+            leave: Leave { at, len: EXIT },
+        }
+    }
+
+    /// True once the card has begun to leave, on its own or because it was answered or replaced.
+    pub fn leaving(&self, now: f32) -> bool {
+        now - self.started >= self.leave.at
+    }
+
+    /// Starts the exit now, quicker than a natural one, unless it is already leaving sooner.
+    fn leave_now(&mut self, now: f32, len: f32) {
+        let age = (now - self.started).max(0.0);
+        if age < self.leave.at {
+            self.leave = Leave { at: age, len };
+        }
+    }
 }
 
 impl Queue {
-    /// Adds a card. It shows now, or after the ones before it.
+    /// Adds a card. It replaces the one showing (which folds away) and any card still waiting.
     pub fn push(&mut self, unlock: Unlock, now: f32) {
-        self.waiting.push(unlock);
+        self.waiting = Some(unlock);
+        if let Some(c) = self.current.as_mut() {
+            // A card that has barely opened goes at once; one that has been read folds away.
+            c.leave_now(now, SWAP_EXIT);
+        }
         self.step(now);
     }
 
-    /// Starts the next card when none shows or the last one is over.
+    /// Starts the waiting card when none shows or the last one is over.
     pub fn step(&mut self, now: f32) {
         let over = self
             .current
             .as_ref()
-            .is_some_and(|c| timeline(now - c.started, c.dismissed).is_none());
+            .is_some_and(|c| timeline(now - c.started, c.leave).is_none());
         if over {
             self.current = None;
         }
-        if self.current.is_none() && !self.waiting.is_empty() {
-            self.current = Some(Live {
-                unlock: self.waiting.remove(0),
-                started: now,
-                dismissed: None,
-            });
+        if self.current.is_none() {
+            if let Some(u) = self.waiting.take() {
+                self.current = Some(Live::new(u, now));
+            }
         }
     }
 
     /// The card showing and its timeline at `now`.
     pub fn live(&self, now: f32) -> Option<(&Live, Timeline)> {
         let c = self.current.as_ref()?;
-        let t = timeline(now - c.started, c.dismissed)?;
+        let t = timeline(now - c.started, c.leave)?;
         Some((c, t))
     }
 
-    /// True while a card is on screen and armed, so a click or the Collections key can answer it.
+    /// True while a card is on screen and not yet leaving, so the Collections key can answer it.
     pub fn answerable(&self, now: f32) -> bool {
-        self.live(now).is_some_and(|(c, _)| {
-            let age = now - c.started;
-            c.dismissed.is_none() && age >= ARM
-        })
+        self.live(now).is_some_and(|(c, _)| !c.leaving(now))
     }
 
-    /// Dismisses the card showing. Returns true when there was an armed card to dismiss.
+    /// Answers the card showing (the book key): it folds away at once. Returns true when there was one.
     pub fn dismiss(&mut self, now: f32) -> bool {
         if !self.answerable(now) {
             return false;
         }
         if let Some(c) = self.current.as_mut() {
-            c.dismissed = Some(now - c.started);
+            c.leave_now(now, SWAP_EXIT);
         }
         true
     }
 
-    /// Cards still waiting behind the one showing.
+    /// Cards still waiting behind the one showing (0 or 1).
     pub fn waiting(&self) -> usize {
-        self.waiting.len()
+        usize::from(self.waiting.is_some())
     }
 
     /// Sets the card showing by hand at `age` seconds in (capture presets).
     pub fn set_preset(&mut self, unlock: Unlock, now: f32, age: f32) {
-        self.waiting.clear();
-        self.current = Some(Live {
-            unlock,
-            started: now - age,
-            dismissed: None,
-        });
+        self.waiting = None;
+        self.current = Some(Live::new(unlock, now - age));
     }
 }
 
@@ -474,36 +633,73 @@ mod tests {
 
     #[test]
     fn the_card_winds_up_opens_holds_and_leaves() {
-        let at = |a| timeline(a, None);
+        let l = Leave { at: 5.0, len: EXIT };
+        let at = |a| timeline(a, l);
         let t0 = at(0.15).unwrap();
         assert!(t0.line > 0.3 && t0.open == 0.0);
         assert!(at(WINDUP + UNFOLD + TITLE + 0.5).unwrap().open > 0.99);
-        assert!(at(HOLD - 0.1).unwrap().alpha > 0.99);
-        assert!(at(HOLD + EXIT * 0.5).unwrap().alpha < 0.9);
-        assert!(at(HOLD + EXIT + 0.01).is_none());
+        assert!(at(4.9).unwrap().content > 0.99);
+        // The exit: the inside fades first, then the plate folds, then the line draws in.
+        let a = at(5.0 + EXIT * 0.35).unwrap();
+        assert!(a.content < 0.5 && a.open > 0.9);
+        let b = at(5.0 + EXIT * 0.7).unwrap();
+        assert!(b.open < 0.6 && b.line > 0.9);
+        let c = at(5.0 + EXIT * 0.95).unwrap();
+        assert!(c.open < 0.05 && c.line < 0.6);
+        assert!(at(5.0 + EXIT + 0.01).is_none());
         assert!(at(-1.0).is_none() && at(f32::NAN).is_none());
     }
 
     #[test]
-    fn a_dismissed_card_leaves_at_once_but_never_before_it_is_armed() {
-        let mut q = Queue::default();
-        q.push(Unlock::for_tier("cobble", 1).unwrap(), 10.0);
-        assert!(!q.dismiss(10.2), "a click in the first moments is ignored");
-        assert!(q.dismiss(11.0));
-        assert!(q.live(11.0 + EXIT + 0.05).is_none());
-        assert!(!q.dismiss(11.5), "nothing left to dismiss");
+    fn a_card_stays_longer_with_more_rows_but_never_past_the_cap() {
+        assert!(hold_for(5) > hold_for(1));
+        assert_eq!(hold_for(100), HOLD_MAX);
     }
 
     #[test]
-    fn cards_queue_and_show_one_at_a_time() {
+    fn a_new_card_replaces_the_one_showing_and_only_the_newest_waits() {
         let mut q = Queue::default();
         q.push(Unlock::for_tier("cobble", 1).unwrap(), 0.0);
-        q.push(Unlock::for_tier("cobble", 2).unwrap(), 0.1);
+        assert!(q.answerable(2.0));
+        q.push(Unlock::for_tier("cobble", 2).unwrap(), 2.0);
+        q.push(Unlock::for_tier("cobble", 3).unwrap(), 2.0);
         assert_eq!(q.waiting(), 1);
-        assert_eq!(q.live(1.0).unwrap().0.unlock.tier, 1);
-        q.step(HOLD + EXIT + 0.1);
-        assert_eq!(q.live(HOLD + EXIT + 0.2).unwrap().0.unlock.tier, 2);
+        assert_eq!(q.live(2.0).unwrap().0.unlock.tier, 1);
+        assert!(!q.answerable(2.0 + SWAP_EXIT * 0.5 + 0.01) || q.live(2.1).unwrap().0.leaving(2.1));
+        q.step(2.0 + SWAP_EXIT + 0.05);
+        assert_eq!(q.live(2.4).unwrap().0.unlock.tier, 3);
         assert_eq!(q.waiting(), 0);
+    }
+
+    #[test]
+    fn a_card_leaves_on_its_own_and_the_book_key_answers_it_once() {
+        let mut q = Queue::default();
+        q.push(Unlock::for_tier("cobble", 1).unwrap(), 10.0);
+        assert!(q.dismiss(10.2), "the book key answers at once");
+        assert!(!q.dismiss(10.25), "a second press has nothing to answer");
+        assert!(q.live(10.2 + SWAP_EXIT + 0.05).is_none());
+        q.push(Unlock::for_tier("cobble", 2).unwrap(), 20.0);
+        let hold = hold_for(q.live(20.0).unwrap().0.unlock.rows());
+        assert!(q.live(20.0 + hold + EXIT + 0.05).is_none());
+    }
+
+    #[test]
+    fn a_custom_card_takes_rows_from_the_builder() {
+        let u = Unlock::custom("SKILL LEVEL", "Mining 12", "E05A", 0, 0)
+            .with_stat(Stat::MiningSpeed, 4, Some(2))
+            .with_xp(5)
+            .with_recipe("slate_helmet");
+        assert_eq!(u.rows(), 3);
+        assert_eq!(u.label, "SKILL LEVEL");
+        assert!(u.buffs[0].before == Some(2) && !u.buffs[0].code.is_empty());
+    }
+
+    #[test]
+    fn a_collection_card_knows_the_next_milestone() {
+        let u = Unlock::for_tier("cobble", 1).unwrap();
+        assert!(u.next_at.is_some());
+        let top = Unlock::for_tier("cobble", u.of).unwrap();
+        assert!(top.next_at.is_none());
     }
 
     #[test]
