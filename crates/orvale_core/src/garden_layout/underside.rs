@@ -65,7 +65,7 @@ pub fn is_fall(x: i32, z: i32, inside: f64) -> bool {
 fn depth(x: i32, z: i32, inside: f64) -> i32 {
     let t = (inside / 190.0).clamp(0.0, 1.0);
     // Cone: pointed, so the belly keeps tapering all the way to the middle.
-    let cone = 8.0 + 62.0 * t.sqrt() * (0.55 + 0.45 * t);
+    let cone = 8.0 + 40.0 * t.sqrt() * (0.55 + 0.45 * t);
     let lump = 22.0 * (vnoise(x as f64 / 38.0, z as f64 / 38.0, 21) - 0.5)
         + 4.0 * (vnoise(x as f64 / 13.0, z as f64 / 13.0, 22) - 0.5);
     // Stalactite spires: sparse peaks of a finer noise, stronger inland.
@@ -79,7 +79,7 @@ fn depth(x: i32, z: i32, inside: f64) -> i32 {
     };
     let sp = vnoise(x as f64 / 7.0, z as f64 / 7.0, 23);
     let sp2 = vnoise(x as f64 / 3.5, z as f64 / 3.5, 33);
-    let spire = sharp(sp, 0.5) * (10.0 + 30.0 * t) + sharp(sp2, 0.72) * (4.0 + 8.0 * t);
+    let spire = sharp(sp, 0.45) * (14.0 + 40.0 * t) + sharp(sp2, 0.72) * (4.0 + 8.0 * t);
     (cone + lump + spire).max(4.0) as i32
 }
 
@@ -101,7 +101,7 @@ fn tail_block(_x: i32, _z: i32, _inside: f64) -> &'static str {
 /// The lowest solid y in the column, moss drips included. `top` is the surface y; `inside` is blocks from the rim.
 pub fn bottom(x: i32, z: i32, top: i32, inside: f64) -> i32 {
     let reference = top.min(GROUND_Y + 8);
-    let core = (reference - depth(x, z, inside)).max(FLOOR_Y + 12);
+    let core = (reference - depth(x, z, inside)).max(FLOOR_Y + 3);
     let core = core.min(top - 6);
     (core - root_tail(x, z, inside)).max(FLOOR_Y)
 }
@@ -154,10 +154,10 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
     // Glow crystals in clusters on the underside faces, and moss clinging to them.
     if y - bottom <= 2 || face {
         let g = vnoise(x as f64 / 9.0, z as f64 / 9.0 + y as f64 / 7.0, 32);
-        if g > 0.82 && h < 55 {
+        if g > 0.9 && h < 45 {
             return Some(Cell::Block("glow_stone"));
         }
-        if h > 82 {
+        if h > 94 {
             return Some(Cell::Block("moss_block"));
         }
     }
