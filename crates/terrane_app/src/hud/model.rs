@@ -548,7 +548,7 @@ pub fn draw_drop(
             frame.boxes(Layer::World, m, &mesh.proxy, 255);
             continue;
         }
-        frame.faces_cached(Layer::World, m, &mesh.cached, 255);
+        frame.faces_cached_facing(Layer::World, m, &mesh.cached, 255, eye);
         // The same outline and glint code as the held item (`draw_shine`). A drop always has its rarity outline; the
         // glint fill joins it on enchanted gear and follows the Options toggle, as held items and icons do.
         // The heap's second and third copies sit against the first: they keep the outline, and the glint and halo are
@@ -581,7 +581,7 @@ pub fn draw_drop(
                 Some(&mesh.faces),
                 HALO / size,
                 eye,
-                mesh.glow,
+                mesh.rarity,
                 40,
             );
         }
@@ -589,7 +589,7 @@ pub fn draw_drop(
     if detail == Detail::Full {
         let lift = (at.y - ground.y).max(0.0);
         if fade > 0.0 {
-            frame.pool(ground, 0.42, mesh.glow, 0.5 / (1.0 + 2.0 * lift) * fade);
+            frame.pool(ground, 0.42, mesh.rarity, 0.5 / (1.0 + 2.0 * lift) * fade);
         }
     }
 }
@@ -1248,6 +1248,7 @@ fn draw_shine(
             glint_grow,
             rgb,
             HELD_GLINT_ALPHA,
+            eye,
         );
     }
 }

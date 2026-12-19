@@ -15,3 +15,9 @@
 
 ## Next
 - Look check on PC; rebase on the drop instancing PR (#1692) if it lands first.
+
+## Update (same day, Nate: optimise, glow = rarity)
+- Halo and ground pool now use the rarity colour (were the item's own colour). Outline alpha uniform with held (235).
+- Back-facing model faces and glint faces are skipped at draw (`faces_cached_facing`, `glint_faces(.., eye)`): same pixels, fewer vertices. Verts per drop (full, 1 copy): oak log 5910 -> 2244, cobble 9906 -> 3228, rime sword 4866 -> 3996, enchanted sword 7926 -> 5526 (x3 heap 23814 -> 10446).
+- `hud_drops_rarity` capture: all 7 rarities via capture-only override (`force_drop_rarity`).
+- Not verified on GPU; capture is lavapipe, seed 5.
