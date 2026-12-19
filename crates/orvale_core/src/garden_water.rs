@@ -287,6 +287,8 @@ pub struct Network {
     pub weirs: Vec<(i32, i32, i32, i32)>,
     /// (x, z, level) of the aqueduct's last channel cell, where it spills into the orchard lake.
     pub spill: (i32, i32, i32),
+    /// Water cells of the rocky pool stair under the spill (0 if it could not be built).
+    pub cascade_pools: usize,
     /// Water over open void: the tails of the falls that leave the island, and the floor pads they land in.
     void: BTreeMap<(i32, i32), Vec<(i32, i32, Cell)>>,
     /// (x, z, level) where water leaves the island edge and falls to the world floor.
@@ -332,6 +334,7 @@ impl Network {
             aqueduct: (0, 0, 0),
             weirs: Vec::new(),
             spill: (0, 0, 0),
+            cascade_pools: 0,
             void: BTreeMap::new(),
             tails: Vec::new(),
         };
@@ -475,6 +478,7 @@ impl Network {
             surf[ORCHARD],
             ground,
         );
+        net.cascade(surf[ORCHARD], &aq, ground);
         for (i, l) in LAKES.iter().enumerate() {
             if let Some(d) = l.dock {
                 net.dock(&shapes[i], d, surf[i], ground);
@@ -1084,6 +1088,154 @@ impl Network {
         }
     }
 
+    /// The spill: instead of one sheet down the end of the viaduct, the water leaves it over a rocky stair of pools
+    /// standing in the orchard lake, each a few blocks lower than the last, each falling into the next over a
+    /// one-wide lip (the pools zigzag, so the fall is only where two overlap), and the last into the lake.
+    fn cascade(
+        &mut self,
+        lake: i32,
+        aq: &[(f64, f64)],
+        ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
+    ) {
+        let n = self.aqueduct.2;
+        let top = self.aqueduct.1;
+        let d_total = top - lake;
+        let k_n = ((d_total / 6).clamp(0, 4)) as usize;
+        if n < 4 || k_n == 0 {
+            return;
+        }
+        let t = tangent(aq, n - 1);
+        let (ax, az, lx, lz) = if t.0.abs() >= t.1.abs() {
+            let sx = if t.0 >= 0.0 { 1 } else { -1 };
+            (sx, 0, 0, 1)
+        } else {
+            let sz = if t.1 >= 0.0 { 1 } else { -1 };
+            (0, sz, 1, 0)
+        };
+        let s0 = (aq[n - 1].0.floor() as i32, aq[n - 1].1.floor() as i32);
+        let cell = |a: i32, c: i32| (s0.0 + ax * a + lx * c, s0.1 + az * a + lz * c);
+        let level =
+            |k: usize| top - ((d_total as f64) * k as f64 / (k_n + 1) as f64).round() as i32;
+        let rock = |x: i32, z: i32| {
+            let r = rnd(x, z, 63);
+            Cell::Block(if r < 0.35 {
+                "andesite"
+            } else if r < 0.6 {
+                "mossy_stone_brick"
+            } else {
+                "stone"
+            })
+        };
+        // The pools: tier k holds along-axis cells 2 + 5(k-1) .. +3, five wide, shifted to alternate sides.
+        let mut pools: BTreeMap<(i32, i32), i32> = BTreeMap::new();
+        for k in 1..=k_n {
+            let a0 = 2 + 5 * (k as i32 - 1);
+            let o = if k % 2 == 1 { 2 } else { -2 };
+            for a in a0..a0 + 4 {
+                for c in o - 2..=o + 2 {
+                    pools.insert(cell(a, c), level(k));
+                }
+            }
+        }
+        // Every pool cell must be buildable: free of structure and lower than its water. If not, no cascade here.
+        for (&(x, z), &l) in &pools {
+            let Some(g) = ground(x, z) else { return };
+            if g.0 + 2 > l {
+                return;
+            }
+            if self
+                .cols
+                .get(&(x, z))
+                .is_some_and(|c| c.water.is_some() && !c.stamps.is_empty())
+            {
+                return;
+            }
+        }
+        self.cascade_pools = pools.len();
+        let keys: Vec<(i32, i32)> = pools.keys().copied().collect();
+        for &(x, z) in &keys {
+            let l = pools[&(x, z)];
+            let Some(c) = self.col_mut(x, z, ground) else {
+                continue;
+            };
+            c.land = None;
+            c.e = -1.0;
+            c.stamps.clear();
+            c.water = Some(Water {
+                surf: l,
+                bed: l - 1,
+            });
+        }
+        // Walls: every dry or lake neighbour of a pool is rock up to the pool's level plus one, except the lake
+        // columns past the last pool (the fall into the lake) and structure cells.
+        let last_a = 2 + 5 * (k_n as i32 - 1) + 3;
+        let exit = |x: i32, z: i32| ((x - s0.0) * ax + (z - s0.1) * az) > last_a;
+        for &(x, z) in &keys {
+            let l = pools[&(x, z)];
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, nz) = (x + dx, z + dz);
+                if pools.contains_key(&(nx, nz)) || exit(nx, nz) {
+                    continue;
+                }
+                let Some(g) = ground(nx, nz) else { continue };
+                let Some(c) = self.col_mut(nx, nz, ground) else {
+                    continue;
+                };
+                if !c.stamps.is_empty() {
+                    continue;
+                }
+                let from = c.water.map_or(g.0, |w| w.bed.min(g.0));
+                if c.water.take().is_some() {
+                    c.land = None;
+                    c.e = f64::MAX;
+                }
+                let hi = l + 1;
+                let lo = from.min(hi);
+                let r = rock(nx, nz);
+                c.stamps.push((lo, hi, r));
+                c.stamps.push((hi + 1, hi + 3, Cell::Air));
+            }
+        }
+        // Talus: the rock stair stands on a skirt of broken rock, stepping down two blocks a ring away from the pools
+        // (with a little jitter), so the pillars read as a cliff of ledges rather than towers.
+        let mut skirt: BTreeMap<(i32, i32), i32> = BTreeMap::new();
+        for (&(x, z), &l) in &pools {
+            for dz in -6i32..=6 {
+                for dx in -6i32..=6 {
+                    let r = dx.abs().max(dz.abs());
+                    if r < 2 {
+                        continue;
+                    }
+                    let h = l + 1 - 2 * (r - 1) + (rnd(x + dx, z + dz, 64) * 2.0) as i32;
+                    let e = skirt.entry((x + dx, z + dz)).or_insert(i32::MIN);
+                    *e = (*e).max(h);
+                }
+            }
+        }
+        for ((x, z), h) in skirt {
+            if pools.contains_key(&(x, z)) || exit(x, z) || h <= lake + 1 {
+                continue;
+            }
+            let Some(g) = ground(x, z) else { continue };
+            let Some(c) = self.col_mut(x, z, ground) else {
+                continue;
+            };
+            if !c.stamps.is_empty() {
+                continue;
+            }
+            let from = c.water.map_or(g.0 + 1, |w| w.bed.min(g.0));
+            if h <= from {
+                continue;
+            }
+            if c.water.take().is_some() {
+                c.land = None;
+                c.e = f64::MAX;
+            }
+            c.stamps.push((from, h, rock(x, z)));
+            c.stamps.push((h + 1, h + 3, Cell::Air));
+        }
+    }
+
     /// A dressed-stone quay round a lake: a coping course along the lake's edge where the shore is near the water's
     /// level, with a post and a lantern now and then. Mountain sides, docks and trails are left alone.
     fn quay(&mut self, shape: &LakeShape, surf: i32, salt: u64) {
@@ -1548,6 +1700,15 @@ mod tests {
 
     fn is_water(c: Cell) -> bool {
         matches!(c, Cell::Block("water"))
+    }
+
+    #[test]
+    fn the_spill_is_a_stair_of_rock_pools() {
+        assert!(
+            network().cascade_pools >= 40,
+            "no cascade: {}",
+            network().cascade_pools
+        );
     }
 
     #[test]
