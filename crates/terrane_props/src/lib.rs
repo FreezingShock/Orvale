@@ -684,7 +684,8 @@ impl Highlights {
                     vs: &str,
                     fs: &str,
                     compare: wgpu::CompareFunction,
-                    blend: Option<wgpu::BlendState>| {
+                    blend: Option<wgpu::BlendState>,
+                    write: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipe_layout),
@@ -708,7 +709,7 @@ impl Highlights {
                 // Tested against the world, never written: the passes add colour, not shape.
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
-                    depth_write_enabled: Some(false),
+                    depth_write_enabled: Some(write),
                     depth_compare: Some(compare),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -725,6 +726,7 @@ impl Highlights {
                 "fs_hl_rim",
                 wgpu::CompareFunction::Less,
                 Some(wgpu::BlendState::ALPHA_BLENDING),
+                false,
             ),
             glint: make(
                 "props highlight glint",
@@ -732,6 +734,7 @@ impl Highlights {
                 "fs_hl_glint",
                 wgpu::CompareFunction::LessEqual,
                 Some(wgpu::BlendState::ALPHA_BLENDING),
+                false,
             ),
             target_pipe: make(
                 "props target outline",
@@ -739,13 +742,15 @@ impl Highlights {
                 "fs_hl_rim",
                 wgpu::CompareFunction::Always,
                 Some(wgpu::BlendState::ALPHA_BLENDING),
+                false,
             ),
             target_fill: make(
                 "props target model",
                 "vs_prop_target",
                 "fs_prop",
-                wgpu::CompareFunction::Always,
+                wgpu::CompareFunction::LessEqual,
                 None,
+                true,
             ),
             colours,
             bind,

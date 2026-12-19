@@ -349,6 +349,10 @@ fn vs_prop_target(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @l
     var out = prop_vertex(pos, color, origin4, xf, light);
     if (!in_cell(origin4.xyz, hl.cell_a) && !in_cell(origin4.xyz, hl.cell_b)) {
         out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    } else {
+        // Squeezed to the near plane, in order: the model beats whatever stands in front of it, and its own faces
+        // still sort among themselves (the pipeline tests and writes depth).
+        out.clip.z = out.clip.z * 0.001;
     }
     return out;
 }
