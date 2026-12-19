@@ -26,6 +26,7 @@ pub mod godrays;
 pub mod gpu_ab;
 pub mod gpu_cull;
 pub mod gpu_particles;
+pub mod char_prof;
 pub mod gpu_time;
 pub mod ground_color;
 pub mod highlight;
