@@ -186,6 +186,8 @@ pub(crate) enum Cmd {
     /// Look for leaves about to drop from the canopy round the eye (`orvale_core::leaf_fall::sample`). Answered with
     /// `Msg::Drops` only when something drops.
     Fall([f32; 3], f32),
+    /// Look for ripe crops round the eye to sparkle (`orvale_core::crop_fx::sample`). Answered with `Msg::Ripe`.
+    Ripe([f32; 3], f32),
     /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
@@ -237,6 +239,8 @@ pub(crate) enum Msg {
     Surround(orvale_core::sound::Surround),
     /// Canopy leaves that start to fall near the eye (`Cmd::Fall`).
     Drops(Vec<orvale_core::leaf_fall::Drop>),
+    /// Spots over ripe crops near the eye (`Cmd::Ripe`), sent only when some are found.
+    Ripe(Vec<[f32; 3]>),
     /// What the debug overlay shows of the world (see `WorldStats`), sent about four times a second.
     Stats(WorldStats),
     /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
@@ -1523,6 +1527,20 @@ fn worker(
                         );
                     }
                     if !drops.is_empty() && tx.send(Msg::Drops(drops)).is_err() {
+                        return;
+                    }
+                }
+                Cmd::Ripe(eye, yaw) => {
+                    falls = falls.wrapping_add(1);
+                    let mut spots = Vec::new();
+                    orvale_core::crop_fx::sample(
+                        |x, y, z| world.get_block(x, y, z),
+                        eye,
+                        yaw,
+                        falls,
+                        &mut spots,
+                    );
+                    if !spots.is_empty() && tx.send(Msg::Ripe(spots)).is_err() {
                         return;
                     }
                 }

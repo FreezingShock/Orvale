@@ -198,6 +198,8 @@ pub enum Sound {
     Ui(Ui),
     /// A creature's call, hurt or death, or a bow and arrow, from `creatures`. Played where the creature is.
     Creature(Creature),
+    /// A cut crop: its rustle and snap. `0..8` is the plant family times two, plus one when ripe (`crop_cut`).
+    Crop(u8),
 }
 
 /// The chime of each button, low to high along the line: a major pentatonic run from A4.
@@ -239,6 +241,8 @@ const K_UI_MORE: usize = 216;
 /// The creature sounds added after the spear's (chickens and pigs, 15 Dec) continue past the interface's, for the same
 /// reason: no older key moves.
 const K_CREATURE_MORE: usize = 224;
+/// The cut-crop sounds (19 Dec): eight keys after the last of the above.
+const K_CROP: usize = 244;
 const CREATURE_FIRST_MORE: usize = Creature::SpearHit as usize + 1;
 const UI_FIRST: usize = K_BED - K_UI;
 
@@ -273,6 +277,7 @@ impl Sound {
                 K_CREATURE_MORE + c as usize - CREATURE_FIRST_MORE
             }
             Sound::Creature(c) => K_CREATURE + c as usize,
+            Sound::Crop(i) => K_CROP + (i as usize).min(7),
         }
     }
 
@@ -334,6 +339,7 @@ impl Sound {
             Sound::Step { surface, .. } => voices::step(surface),
             Sound::Land { surface, force } => voices::land(surface, force),
             Sound::Slide(s) => voices::slide(s),
+            Sound::Crop(i) => voices::crop(i >> 1, i & 1 == 1),
             Sound::Brush => voices::brush(),
             Sound::Litter => voices::litter(),
             Sound::Petals => voices::petals(),
@@ -434,6 +440,8 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Refused => (0.4, 1.0),
         Sound::Ui(_) => (0.9, 1.0),
         Sound::Creature(c) => (creatures::level_trim(c), 1.0),
+        // Softer than a block's break: a field is cut thousands of times, a ripe crop a little fuller.
+        Sound::Crop(i) => (if i & 1 == 1 { 1.0 } else { 0.8 }, 1.0),
     };
     render(&parts, &mut rng, gain, decay)
 }
@@ -451,6 +459,24 @@ pub fn hit(block: BlockId) -> Option<Sound> {
 /// The sound of breaking `block`, or None for air and for an id the table does not have.
 pub fn broke(block: BlockId) -> Option<Sound> {
     Some(Sound::Break(matter_of(block)?))
+}
+
+/// The sound of cutting the crop or cherry bush `block`: a rustle and a snap that differ by plant family (grain, root
+/// crop, tall corn, bush) and run fuller when ripe. None for any other block.
+pub fn crop_cut(block: BlockId) -> Option<Sound> {
+    use crate::crops::Crop;
+    let (family, ripe) = if let Some((crop, stage)) = crate::farming::crop_of(block) {
+        let family = match crop {
+            Crop::Wheat | Crop::Barley | Crop::Rice => 0,
+            Crop::Carrot | Crop::Potato => 1,
+            Crop::Corn => 2,
+        };
+        (family, stage >= crate::crops::RIPE)
+    } else {
+        let stage = crate::cherry_bush::stage_of(block)?;
+        (3, stage >= crate::cherry_bush::RIPE)
+    };
+    Some(Sound::Crop(family * 2 + u8::from(ripe)))
 }
 
 /// A footstep on `block` (the block under the feet), at `loud` from 0 (crouch) to 1 (sprint). None for air, water and
@@ -603,6 +629,18 @@ const BUTTON_NAMES: [&str; 7] = [
 ];
 
 /// The body's own sounds, by catalogue name.
+/// The cut-crop sounds by catalogue name: grain, root, tall and bush, each young then ripe.
+const CROP_NAMES: [&str; 8] = [
+    "crop_grain",
+    "crop_grain_ripe",
+    "crop_root",
+    "crop_root_ripe",
+    "crop_tall",
+    "crop_tall_ripe",
+    "crop_bush",
+    "crop_bush_ripe",
+];
+
 const BODY_NAMES: [&str; 9] = [
     "body_brush",
     "body_wade",
@@ -690,6 +728,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         .chain(&n.slide)
         .chain(&BUTTON_NAMES)
         .chain(&BODY_NAMES)
+        .chain(&CROP_NAMES)
         .chain(&BED_NAMES)
         .chain(&SPOT_NAMES)
         .copied()
@@ -723,6 +762,7 @@ impl Sound {
             Sound::Spot(sp) => SPOT_NAMES[sp as usize],
             Sound::Ui(u) => u.name(),
             Sound::Creature(c) => c.name(),
+            Sound::Crop(i) => CROP_NAMES[(i as usize).min(7)],
         }
     }
 }
@@ -950,5 +990,26 @@ mod tests {
         assert_ne!(Sound::Litter.key(), Sound::Petals.key());
         assert_eq!(Sound::Litter.name(), "body_litter");
         assert_eq!(Sound::Petals.name(), "body_petals");
+    }
+}
+
+#[cfg(test)]
+mod crop_cut_tests {
+    use super::*;
+
+    fn rms(v: &[f32]) -> f32 {
+        (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn crops_make_their_own_cut_sound_and_ripe_is_fuller() {
+        let ripe = crate::farming::crop_block(crate::crops::Crop::Wheat, crate::crops::RIPE).unwrap();
+        let young = crate::farming::crop_block(crate::crops::Crop::Wheat, 1).unwrap();
+        let (r, y) = (crop_cut(ripe).unwrap(), crop_cut(young).unwrap());
+        assert_ne!(r, y);
+        assert!(rms(&clip(r, 5)) > rms(&clip(y, 5)));
+        let corn = crate::farming::crop_block(crate::crops::Crop::Corn, crate::crops::RIPE).unwrap();
+        assert_ne!(crop_cut(corn), Some(r));
+        assert_eq!(crop_cut(0), None);
     }
 }

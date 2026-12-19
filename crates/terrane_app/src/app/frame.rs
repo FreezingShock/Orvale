@@ -362,6 +362,7 @@ impl App {
                         | Ok(Msg::Cactus(_))
                         | Ok(Msg::Surround(_))
                         | Ok(Msg::Drops(_))
+                        | Ok(Msg::Ripe(_))
                 )) as u32;
             match received {
                 Ok(Msg::Pending(blocks)) => gpu.pool.set_pending(blocks),
@@ -462,6 +463,7 @@ impl App {
                 Ok(Msg::Cactus(touching)) => self.cactus_touch = touching,
                 Ok(Msg::Surround(found)) => self.surround = found,
                 Ok(Msg::Drops(found)) => self.leaf_drops.extend(found),
+                Ok(Msg::Ripe(found)) => self.ripe_spots.extend(found),
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
                     gpu.set_outline(
@@ -812,8 +814,24 @@ impl App {
                         cell[1] as f32 + 0.5,
                         cell[2] as f32 + 0.5,
                     );
-                    self.character
-                        .break_burst(centre, orvale_core::blocks::color(block));
+                    if self.crop_fx_on && orvale_core::crop_fx::is_crop(block) {
+                        // A cut crop: a small burst of its leaf and seed bits, and on a ripe one a short hand freeze.
+                        let ripe = orvale_core::crop_fx::is_ripe(block);
+                        orvale_core::crop_fx::burst(
+                            &mut self.character.particles,
+                            centre.to_array(),
+                            orvale_core::blocks::color(block),
+                            ripe,
+                        );
+                        if ripe {
+                            self.character
+                                .hand
+                                .hit_stop(orvale_core::crop_fx::RIPE_STOP);
+                        }
+                    } else {
+                        self.character
+                            .break_burst(centre, orvale_core::blocks::color(block));
+                    }
                     if let Some(amount) = orvale_core::blocks::def(block)
                         .and_then(|d| orvale_core::gameplay::xp::ore_xp(d.name))
                     {
@@ -822,7 +840,11 @@ impl App {
                     }
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
-                        if let Some(sound) = orvale_core::sound::broke(block) {
+                        let cut = self
+                            .crop_fx_on
+                            .then(|| orvale_core::sound::crop_cut(block))
+                            .flatten();
+                        if let Some(sound) = cut.or_else(|| orvale_core::sound::broke(block)) {
                             self.audio.play(sound, self.settings.world_gain());
                         }
                     }
@@ -2124,6 +2146,7 @@ impl App {
         lap.mark("ambient_sounds");
         self.ambient_life(dt);
         self.leaf_fall(dt);
+        self.ripe_tell(dt);
         lap.mark("ambient_life");
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).

@@ -4313,6 +4313,29 @@ pub(super) fn ambient_density_from_env() -> f32 {
 }
 
 impl App {
+    /// The ripe tell: the world looks about four times a second for ripe crops in front of the player
+    /// (`Cmd::Ripe`), and each one found lets one pale gold sparkle rise (`orvale_core::crop_fx::ripe_glint`).
+    /// A field reads as ready at a glance. `TERRANE_CROP_FX=off` turns it off.
+    pub(super) fn ripe_tell(&mut self, dt: f32) {
+        // A capture looks three times as often, so one still frame shows the tell at its busiest (play uses 0.25 s).
+        let look_every: f32 = if self.capture.is_some() { 0.08 } else { 0.25 };
+        if !self.crop_fx_on || self.title_showing() || self.vitals.dead {
+            self.ripe_spots.clear();
+            return;
+        }
+        self.ripe_in -= dt;
+        if self.ripe_in <= 0.0 {
+            self.ripe_in = look_every;
+            let _ = self
+                .to_world
+                .send(Cmd::Ripe(self.player.pos.to_array(), self.player.yaw));
+        }
+        for at in std::mem::take(&mut self.ripe_spots) {
+            self.ripe_spin = self.ripe_spin.wrapping_add(1);
+            orvale_core::crop_fx::ripe_glint(&mut self.character.particles, at, self.ripe_spin);
+        }
+    }
+
     /// Leaves dropping off the canopy near the eye (`orvale_core::leaf_fall`). The world looks four times a second
     /// (`Cmd::Fall`); each drop it finds becomes a small flake that drifts on the one wind field and fades out. Runs in
     /// captures too, so a preset can show it. `TERRANE_LEAF_FALL=off` turns it off.

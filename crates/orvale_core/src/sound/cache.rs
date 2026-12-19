@@ -114,6 +114,7 @@ pub fn every() -> Vec<Sound> {
         out.push(Sound::Hit(m));
         out.push(Sound::Break(m));
     }
+    out.extend((0..8).map(Sound::Crop));
     for surface in Surface::ALL {
         for b in 0..BUCKETS {
             let x = (b as f32 + 0.5) / BUCKETS as f32;

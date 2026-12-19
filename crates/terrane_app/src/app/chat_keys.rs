@@ -723,6 +723,24 @@ impl App {
         let fps = &self.fps;
         let layout = &self.readout_layout;
         let title = &self.item_title;
+        let gain_now = self.started.elapsed().as_secs_f32();
+        let gain_lines: Vec<crate::hud::gain_feed::Line> = self
+            .hud
+            .gains
+            .show(gain_now)
+            .into_iter()
+            .map(|(g, strength)| crate::hud::gain_feed::Line {
+                name: orvale_core::gameplay::sack::name_of(&g.key).to_string(),
+                count: g.count,
+                strength,
+                fresh: (1.0 - (gain_now - g.last) / 0.18).clamp(0.0, 1.0),
+            })
+            .collect();
+        let gain_look = crate::hud::gain_feed::Look {
+            count: theme::GLOW,
+            name: theme::CREAM,
+            size: 18.0,
+        };
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
             accent: theme::GLOW,
@@ -1086,6 +1104,7 @@ impl App {
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
+                    crate::hud::gain_feed::show(ctx, &gain_lines, &gain_look);
                 }
                 panels = crate::menu::liquid::end(ctx);
             } else if line_show {

@@ -8,6 +8,7 @@
 pub mod craft;
 pub mod fps;
 pub mod frame_graph;
+pub mod gain_feed;
 pub mod health;
 pub mod hide;
 pub mod hotbar;
@@ -75,6 +76,11 @@ const DROP_BOUNCE: f32 = 0.35;
 const DROP_BOUNCES: usize = 2;
 /// How long a drop takes to fly from where it lies into the player, in seconds.
 pub const FLY_TIME: f32 = 0.35;
+/// Gap between drops that take off in the same frame, the longest the gap sums to, and how far a flight swings out
+/// sideways at most (blocks).
+const STREAM_GAP: f32 = 0.022;
+const STREAM_MAX: f32 = 0.22;
+const STREAM_BEND: f32 = 0.45;
 /// How high a drop's flight arcs above the straight line, in blocks.
 const ARC_HEIGHT: f32 = 0.7;
 /// After a full bag turns a flying drop away, it waits this long before it may fly again, in seconds.
@@ -113,7 +119,11 @@ pub const DETAIL_BUDGET: usize = 72;
 /// cap of 96 drawn drops).
 pub fn drop_lod() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("TERRANE_DROP_LOD").map(|v| v != "0").unwrap_or(true))
+    *ON.get_or_init(|| {
+        std::env::var("TERRANE_DROP_LOD")
+            .map(|v| v != "0")
+            .unwrap_or(true)
+    })
 }
 
 /// An item lying in the world. It hovers over `ground`, bobs and spins, and glows in its rarity colour.
@@ -161,6 +171,9 @@ struct Flight {
     from: Vec3,
     to: Vec3,
     start: f32,
+    /// How far the path swings out sideways at its middle, in blocks, signed: drops of a sweep stream in on
+    /// different curves instead of one straight line.
+    bend: f32,
 }
 
 impl Flight {
@@ -168,8 +181,11 @@ impl Flight {
     fn position(&self, now: f32) -> Vec3 {
         let t = ((now - self.start) / FLY_TIME).clamp(0.0, 1.0);
         let pull = t * t;
-        let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
-        self.from.lerp(self.to, pull) + Vec3::Y * arc
+        let swell = (std::f32::consts::PI * t).sin();
+        let arc = ARC_HEIGHT * swell;
+        let run = self.to - self.from;
+        let side = Vec3::new(-run.z, 0.0, run.x).normalize_or_zero() * self.bend * swell;
+        self.from.lerp(self.to, pull) + Vec3::Y * arc + side
     }
 
     /// The item's size on the way in: it swells a little as it lifts off, then shrinks into the player.
@@ -301,6 +317,8 @@ pub struct Hud {
     /// Pickup pops the Hud asks for this frame: where, the item's colour and the step in the pickup chain. The app
     /// drains them and throws them (`orvale_core::pickup_fx`).
     pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
+    /// The "+N Item" counter near the crosshair: what reached the bag, stacked while the run goes on.
+    pub gains: orvale_core::crop_fx::Gains,
     /// The run of pickups, for the chime that climbs (`pickup_feel`).
     pub chain: orvale_core::pickup_fx::Chain,
     /// The app clock at the last `glints` call.
@@ -1162,7 +1180,8 @@ impl Hud {
                 && now - d.born >= SCATTER_TIME.max(d.fall) + 0.2
         };
         // Group the resting material drops by item, in list order, so a pair is only tried within one item.
-        let mut groups: std::collections::HashMap<&'static str, Vec<usize>> = std::collections::HashMap::new();
+        let mut groups: std::collections::HashMap<&'static str, Vec<usize>> =
+            std::collections::HashMap::new();
         for (i, d) in self.drops.iter().enumerate() {
             if let Stack::Material { key, .. } = d.stack {
                 if resting(d) {
@@ -1428,6 +1447,10 @@ impl Hud {
             self.flush_overflow(profile);
         }
         let mut taken: Vec<([u8; 3], Vec<usize>)> = Vec::new();
+        // What reached the bag this frame, for the gain counter: item key and count.
+        let mut gained: Vec<(String, u32)> = Vec::new();
+        // Drops that start flying in one frame leave a few hundredths apart, so a rich break streams in.
+        let mut launched = 0u32;
         self.drops.retain_mut(|d| {
             // A merged drop is only an animation now; it goes once it has slid into the drop it joined.
             if let Some(g) = d.ghost {
@@ -1446,6 +1469,9 @@ impl Hud {
                 if let Stack::Material { key, count } = &mut d.stack {
                     let moved = orvale_core::gameplay::sack::absorb(profile, key, *count);
                     *count -= moved;
+                    if moved > 0 {
+                        gained.push((key.to_string(), moved));
+                    }
                     if *count == 0 {
                         taken.push((model::colour(&d.stack), Vec::new()));
                         return false;
@@ -1453,6 +1479,9 @@ impl Hud {
                 }
                 let before: Vec<Option<Stack>> = profile.inventory.slots().to_vec();
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
+                    if let Stack::Material { key, count } = &d.stack {
+                        gained.push((key.to_string(), *count));
+                    }
                     let changed = (0..before.len())
                         .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
                         .collect();
@@ -1476,13 +1505,18 @@ impl Hud {
                 d.flight = Some(Flight {
                     from: d.ground + Vec3::Y * HOVER,
                     to: centre,
-                    start: now,
+                    start: now + (launched as f32 * STREAM_GAP).min(STREAM_MAX),
+                    bend: STREAM_BEND * (d.phase.sin()),
                 });
+                launched += 1;
             }
             true
         });
         for (rgb, changed) in taken {
             self.picked_up(rgb, &changed, centre, now);
+        }
+        for (key, n) in gained {
+            self.gains.add(&key, n, now);
         }
     }
 
@@ -4764,9 +4798,13 @@ mod drop_stress {
         let mut profile = fresh_profile();
         if !bag_free {
             for i in 0..profile.inventory.slots().len() {
-                profile
-                    .inventory
-                    .set_slot(i, Some(Stack::Material { key: "stone", count: 99 }));
+                profile.inventory.set_slot(
+                    i,
+                    Some(Stack::Material {
+                        key: "stone",
+                        count: 99,
+                    }),
+                );
             }
         }
         let mut frame = crate::actor::Frame::default();
@@ -4786,10 +4824,19 @@ mod drop_stress {
                 owed -= 1.0;
                 k += 1;
                 // Crops over a 21 x 21 patch (or a long row when not `wide`), so drops lie in many spots.
-                let (x, z) = if wide { (k % 21 - 10, (k / 21) % 21 - 10) } else { (k % 40 - 20, 0) };
+                let (x, z) = if wide {
+                    (k % 21 - 10, (k / 21) % 21 - 10)
+                } else {
+                    (k % 40 - 20, 0)
+                };
                 let ground = Vec3::new(x as f32 + 0.5, 64.0, z as f32 + 0.5);
                 for (key, c) in [("wheat", n), ("wheat_seeds", 3), ("hay", 1)] {
-                    hud.spawn_from(Stack::Material { key, count: c }, ground + Vec3::Y * 0.5, ground, now);
+                    hud.spawn_from(
+                        Stack::Material { key, count: c },
+                        ground + Vec3::Y * 0.5,
+                        ground,
+                        now,
+                    );
                     spawned += u64::from(c);
                 }
             }
@@ -4819,16 +4866,23 @@ mod drop_stress {
             .iter()
             .map(|k| u64::from(profile.inventory.count(k)))
             .sum();
-        let ground: u64 = hud.overflow_count() + hud
-            .drops
-            .iter()
-            .map(|d| match d.stack {
-                Stack::Material { key, count } if key != "stone" => u64::from(count),
-                _ => 0,
-            })
-            .sum::<u64>();
+        let ground: u64 = hud.overflow_count()
+            + hud
+                .drops
+                .iter()
+                .map(|d| match d.stack {
+                    Stack::Material { key, count } if key != "stone" => u64::from(count),
+                    _ => 0,
+                })
+                .sum::<u64>();
         println!("  peak fx entries in a frame {fx_peak}, peak world verts+boxes {vert_peak}");
-        Run { spawned, taken: inv, left_on_ground: ground, peak_drops: peak, worst_ms: worst }
+        Run {
+            spawned,
+            taken: inv,
+            left_on_ground: ground,
+            peak_drops: peak,
+            worst_ms: worst,
+        }
     }
 
     /// Hundreds of Farming Fortune: every break gives tens of items. No item may vanish.
@@ -4840,7 +4894,11 @@ mod drop_stress {
                 "rate {rate}/s n {n}: spawned {} bag {} ground {} peak {} worst ms step {:.2} pick {:.2} draw {:.2}",
                 r.spawned, r.taken, r.left_on_ground, r.peak_drops, r.worst_ms[0], r.worst_ms[1], r.worst_ms[2]
             );
-            assert_eq!(r.taken + r.left_on_ground, r.spawned, "items vanished at rate {rate} n {n}");
+            assert_eq!(
+                r.taken + r.left_on_ground,
+                r.spawned,
+                "items vanished at rate {rate} n {n}"
+            );
         }
     }
 
@@ -4848,9 +4906,16 @@ mod drop_stress {
     #[test]
     fn a_full_bag_keeps_items_on_the_ground_bounded() {
         let r = farm(30.0, 40, 15.0, true, false);
-        println!("full bag: spawned {} ground {} peak {}", r.spawned, r.left_on_ground, r.peak_drops);
+        println!(
+            "full bag: spawned {} ground {} peak {}",
+            r.spawned, r.left_on_ground, r.peak_drops
+        );
         assert!(r.peak_drops <= 1024);
-        assert_eq!(r.taken + r.left_on_ground, r.spawned, "items vanished with a full bag");
+        assert_eq!(
+            r.taken + r.left_on_ground,
+            r.spawned,
+            "items vanished with a full bag"
+        );
     }
 
     /// Hundreds of different items lying about (too far apart to merge): the draw stays bounded and cheap.
@@ -4867,7 +4932,11 @@ mod drop_stress {
         for k in 0..900 {
             let (x, z) = ((k % 30) as f32 * 2.0 - 30.0, (k / 30) as f32 * 2.0 - 30.0);
             let key = keys[(k * 7) % keys.len()];
-            hud.spawn(Stack::Material { key, count: 1 }, Vec3::new(x, 64.0, z), 0.0);
+            hud.spawn(
+                Stack::Material { key, count: 1 },
+                Vec3::new(x, 64.0, z),
+                0.0,
+            );
         }
         let mut frame = crate::actor::Frame::default();
         let eye = Vec3::new(0.0, 66.0, 0.0);
@@ -4925,7 +4994,10 @@ mod storm {
     }
 
     fn parse(text: &str) -> Option<Storm> {
-        let v: Vec<f32> = text.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        let v: Vec<f32> = text
+            .split(',')
+            .filter_map(|p| p.trim().parse().ok())
+            .collect();
         if v.len() < 3 {
             return None;
         }
@@ -4976,10 +5048,26 @@ mod storm {
                     let ang = (k as f32) * 2.399_963; // golden angle, so spots never repeat
                     let r = s.radius * ((k % 17) as f32 / 17.0).sqrt();
                     let (x, z) = (feet.x + ang.cos() * r, feet.z + ang.sin() * r);
-                    let cell = [x.floor() as i32, feet.y.floor() as i32 + 1, z.floor() as i32];
-                    let ground = Vec3::new(cell[0] as f32 + 0.5, floor_from(cell[0], cell[1], cell[2], &solid), cell[2] as f32 + 0.5);
+                    let cell = [
+                        x.floor() as i32,
+                        feet.y.floor() as i32 + 1,
+                        z.floor() as i32,
+                    ];
+                    let ground = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        floor_from(cell[0], cell[1], cell[2], &solid),
+                        cell[2] as f32 + 0.5,
+                    );
                     let from = ground + Vec3::Y * ((feet.y + 1.5 - ground.y).max(0.0));
-                    self.spawn_from(Stack::Material { key, count: s.items }, from, ground, now);
+                    self.spawn_from(
+                        Stack::Material {
+                            key,
+                            count: s.items,
+                        },
+                        from,
+                        ground,
+                        now,
+                    );
                 }
             }
             if now >= st.next_print {
