@@ -3650,9 +3650,9 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
 /// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
 /// button's action; the window does what its key does. Returns the one clicked this frame.
 pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<HudAct> {
-    // Six square plates, 40 each. The gap is one fifth of a plate (8), the glyph (28) sits in a 32 well with 2 of
+    // Six square plates, 38 each. The gap is one fifth of a plate (7.6), the glyph (28) sits in a 32 well with 2 of
     // air all round, and a key cap may be as wide as the plate plus a gap less 4, so neighbours never touch.
-    const SIZE: f32 = 40.0;
+    const SIZE: f32 = 38.0;
     const GAP: f32 = SIZE * 0.2;
     let screen = ctx.content_rect();
     let total = 6.0 * SIZE + 5.0 * GAP;
