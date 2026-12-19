@@ -474,6 +474,10 @@ impl Network {
             }
         }
         net.settle(ground);
+        // Rocks: where the spill lands, and along the reservoir's shore.
+        let end = aq[(net.aqueduct.2 - 1).min(aq.len() - 1)];
+        net.boulders(Some((end, 3.0, 9.0)), None, 31);
+        net.boulders(None, Some((&shapes[RESERVOIR], -2.5)), 32);
         net.seal(ground);
         net
     }
@@ -932,7 +936,11 @@ impl Network {
             if free >= 1 {
                 let m = (i as i32).rem_euclid(AQ_PERIOD);
                 let pier = free < 4 || m < 2;
-                let open = if pier {
+                // Airy: a pier is two pillars under the walkways with the middle left open, tied by a crossbeam
+                // three blocks under the floor.
+                let open = if pier && free >= 6 && d <= 1.5 {
+                    free - 3
+                } else if pier {
                     0
                 } else {
                     // arch opening height at this position along the span
@@ -941,12 +949,15 @@ impl Network {
                 };
                 let fill_lo = top + 1 + open;
                 if fill_lo <= surf - 5 {
-                    if open > 0 {
+                    if open > 0 && !pier {
                         // The soffit course is dressed stone, so the arch reads as a ring.
                         c.stamps.push((fill_lo, fill_lo, Cell::Block("stone")));
                         if fill_lo < surf - 5 {
                             c.stamps.push((fill_lo + 1, surf - 5, brick));
                         }
+                    } else if open > 0 {
+                        // The crossbeam between the pillars.
+                        c.stamps.push((fill_lo, surf - 5, Cell::Block("stone")));
                     } else {
                         // A pier stands on a two-course plinth of grey stone.
                         c.stamps.push((top + 1, surf - 5, brick));
@@ -1011,6 +1022,56 @@ impl Network {
             if !tails.contains_key(&(x, z)) {
                 self.void.entry((x, z)).or_default().push((0, 0, flow(a)));
             }
+        }
+    }
+
+    /// Boulders standing in the shallows: round `ring` (centre, from, to) around a point, or inside a lake's edge
+    /// band. Never beside a fall, so the fall's pool stays water.
+    fn boulders(
+        &mut self,
+        ring: Option<((f64, f64), f64, f64)>,
+        shore: Option<(&LakeShape, f64)>,
+        salt: u64,
+    ) {
+        let falls: Vec<(i32, i32)> = self
+            .cols
+            .iter()
+            .filter(|(_, c)| c.fall.is_some())
+            .map(|(&k, _)| k)
+            .collect();
+        let keys: Vec<(i32, i32)> = self.cols.keys().copied().collect();
+        for (x, z) in keys {
+            let c = &self.cols[&(x, z)];
+            let Some(w) = c.water else { continue };
+            if c.fall.is_some() || !c.stamps.is_empty() || w.surf - w.bed < 2 {
+                continue;
+            }
+            let ok = match (ring, shore) {
+                (Some((p, a, b)), _) => {
+                    let d = dist((x as f64, z as f64), p);
+                    d >= a && d <= b && rnd(x, z, salt) < 0.07
+                }
+                (_, Some((l, e))) => {
+                    let pe = l.probe(x, z).0;
+                    pe <= 0.0 && pe >= e && rnd(x, z, salt) < 0.08
+                }
+                _ => false,
+            };
+            if !ok
+                || falls
+                    .iter()
+                    .any(|f| (f.0 - x).abs() <= 3 && (f.1 - z).abs() <= 3)
+            {
+                continue;
+            }
+            let tall = 1 + (rnd(x, z, salt + 1) * 2.0) as i32;
+            let rock = if rnd(x, z, salt + 2) < 0.4 {
+                Cell::Block("andesite")
+            } else {
+                Cell::Block("stone")
+            };
+            let col = self.cols.get_mut(&(x, z)).unwrap();
+            col.stamps.push((w.bed, w.surf + tall - 1, rock));
         }
     }
 
