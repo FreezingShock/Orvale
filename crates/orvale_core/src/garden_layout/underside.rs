@@ -9,7 +9,7 @@
 //!   * stalactite spires hanging from the underside, longer toward the middle;
 //!   * strata: bands of stone, dark stone and cobble warped by noise, with clay seams, gravel and ore pockets;
 //!   * a dirt skin with mossy cobble just under the soil, and moss clinging to the rim faces;
-//!   * hanging roots (log columns) from the soil down past the rock, a few blocks long;
+//!   * short moss drips near the coast (no hanging logs);
 //!   * waterfall exits: `FALL_DIRS` are rays from the centre; `garden_water` runs a stream out along each to the island's
 //!     edge, where it falls off and drops to the world floor (the water is generated there, not here).
 //! The lowest hanging point stays above `FLOOR_Y`, which is above the void-rescue line.
@@ -65,16 +65,21 @@ pub fn is_fall(x: i32, z: i32, inside: f64) -> bool {
 fn depth(x: i32, z: i32, inside: f64) -> i32 {
     let t = (inside / 190.0).clamp(0.0, 1.0);
     // Cone: pointed, so the belly keeps tapering all the way to the middle.
-    let cone = 8.0 + 62.0 * t.sqrt() * (0.55 + 0.45 * t);
+    let cone = 8.0 + 40.0 * t.sqrt() * (0.55 + 0.45 * t);
     let lump = 22.0 * (vnoise(x as f64 / 38.0, z as f64 / 38.0, 21) - 0.5)
         + 4.0 * (vnoise(x as f64 / 13.0, z as f64 / 13.0, 22) - 0.5);
     // Stalactite spires: sparse peaks of a finer noise, stronger inland.
-    let sp = vnoise(x as f64 / 6.0, z as f64 / 6.0, 23);
-    let spire = if sp > 0.66 {
-        (sp - 0.66) / 0.34 * (8.0 + 24.0 * t)
-    } else {
-        0.0
+    let sharp = |n: f64, from: f64| {
+        if n > from {
+            let k = (n - from) / (1.0 - from);
+            k * k.sqrt() // concave profile: thin tips, wide bases
+        } else {
+            0.0
+        }
     };
+    let sp = vnoise(x as f64 / 7.0, z as f64 / 7.0, 23);
+    let sp2 = vnoise(x as f64 / 3.5, z as f64 / 3.5, 33);
+    let spire = sharp(sp, 0.45) * (14.0 + 40.0 * t) + sharp(sp2, 0.72) * (4.0 + 8.0 * t);
     (cone + lump + spire).max(4.0) as i32
 }
 
@@ -82,30 +87,21 @@ fn depth(x: i32, z: i32, inside: f64) -> i32 {
 /// and run down along or below the rock; here we only need the tail that hangs past the bottom.
 fn root_tail(x: i32, z: i32, inside: f64) -> i32 {
     let moss = inside < 45.0 && hash(x, z, 31) % 9 == 0;
-    let root = inside >= 10.0 && hash(x, z, 24) % 41 == 0;
-    if !moss && !root {
+    if !moss {
         return 0;
     }
-    if moss {
-        2 + (hash(x, z, 25) % 7) as i32
-    } else {
-        4 + (hash(x, z, 25) % 14) as i32
-    }
+    2 + (hash(x, z, 25) % 4) as i32
 }
 
-/// Moss drips hang near the coast; roots hang inland. Both start at the rock's lowest point.
-fn tail_block(x: i32, z: i32, inside: f64) -> &'static str {
-    if inside < 45.0 && hash(x, z, 31) % 9 == 0 {
-        "moss_block"
-    } else {
-        "willow_log"
-    }
+/// Moss drips hang near the coast only (no logs: the underside is all rock and moss).
+fn tail_block(_x: i32, _z: i32, _inside: f64) -> &'static str {
+    "moss_block"
 }
 
-/// The lowest solid y in the column, hanging roots included. `top` is the surface y; `inside` is blocks from the rim.
+/// The lowest solid y in the column, moss drips included. `top` is the surface y; `inside` is blocks from the rim.
 pub fn bottom(x: i32, z: i32, top: i32, inside: f64) -> i32 {
     let reference = top.min(GROUND_Y + 8);
-    let core = (reference - depth(x, z, inside)).max(FLOOR_Y + 12);
+    let core = (reference - depth(x, z, inside)).max(FLOOR_Y + 3);
     let core = core.min(top - 6);
     (core - root_tail(x, z, inside)).max(FLOOR_Y)
 }
@@ -158,10 +154,10 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
     // Glow crystals in clusters on the underside faces, and moss clinging to them.
     if y - bottom <= 2 || face {
         let g = vnoise(x as f64 / 9.0, z as f64 / 9.0 + y as f64 / 7.0, 32);
-        if g > 0.82 && h < 55 {
+        if g > 0.9 && h < 45 {
             return Some(Cell::Block("glow_stone"));
         }
-        if h > 82 {
+        if h > 94 {
             return Some(Cell::Block("moss_block"));
         }
     }
@@ -175,26 +171,14 @@ pub fn cell(x: i32, y: i32, z: i32, top: i32, inside: f64, bottom: i32) -> Optio
             }
         }
         2 => {
-            if h > 70 {
-                "gravel"
-            } else {
-                "stone"
-            }
+"stone"
         }
         3 => "cobble",
         4 => {
-            if h > 50 {
-                "clay"
-            } else {
-                "dark_stone"
-            }
+"dark_stone"
         }
         5 => {
-            if h > 60 {
-                "calcite"
-            } else {
-                "andesite"
-            }
+"andesite"
         }
         6 => {
             if inside < 30.0 && h > 40 {
