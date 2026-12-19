@@ -549,7 +549,10 @@ fn worker(
     let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
     // The garden lab (TERRANE_GARDEN_LAB): the Garden's blocks in a row, hedges, a bridge and soils (`orvale_core::garden_blocks::lab_cells`).
     let garden_lab = std::env::var_os("TERRANE_GARDEN_LAB").is_some();
+    // The drop lab: the `hud_drops*` captures stand on a plate of their own (`orvale_core::drop_lab`), not on terrain.
+    let drop_lab = orvale_core::drop_lab::wanted();
     let store = if gallery
+        || drop_lab
         || candle_lab
         || garden_lab
         || cake_lab
@@ -725,6 +728,11 @@ fn worker(
             orvale_core::carpentry::lab_cells()
         };
         for ([x, y, z], id) in cells {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if drop_lab {
+        for ([x, y, z], id) in orvale_core::drop_lab::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
