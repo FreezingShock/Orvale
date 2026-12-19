@@ -307,6 +307,16 @@ impl Gpu {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
+            // The aimed model block's thin white outline (set in `set_outline`), over the water, before the figures. Not tied to the highlight switch.
+            // It writes the aimed model's depth (squeezed to the near plane), so it comes after everything that reads depth.
+            self.props.draw_target(
+                &mut pass,
+                [g.cam[0], g.cam[1], g.cam[2]],
+                crate::render::PROP_LOD,
+                &self.shadow_bind,
+            );
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
             // Figures and particles after the water, then falling snow, then the HUD's flat shapes on top.
             self.actors.draw(&mut pass);
             pass.set_bind_group(0, &self.bind, &[]);
