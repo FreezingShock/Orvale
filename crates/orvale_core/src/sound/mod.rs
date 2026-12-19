@@ -1003,12 +1003,14 @@ mod crop_cut_tests {
 
     #[test]
     fn crops_make_their_own_cut_sound_and_ripe_is_fuller() {
-        let ripe = crate::farming::crop_block(crate::crops::Crop::Wheat, crate::crops::RIPE).unwrap();
+        let ripe =
+            crate::farming::crop_block(crate::crops::Crop::Wheat, crate::crops::RIPE).unwrap();
         let young = crate::farming::crop_block(crate::crops::Crop::Wheat, 1).unwrap();
         let (r, y) = (crop_cut(ripe).unwrap(), crop_cut(young).unwrap());
         assert_ne!(r, y);
         assert!(rms(&clip(r, 5)) > rms(&clip(y, 5)));
-        let corn = crate::farming::crop_block(crate::crops::Crop::Corn, crate::crops::RIPE).unwrap();
+        let corn =
+            crate::farming::crop_block(crate::crops::Crop::Corn, crate::crops::RIPE).unwrap();
         assert_ne!(crop_cut(corn), Some(r));
         assert_eq!(crop_cut(0), None);
     }
