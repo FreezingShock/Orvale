@@ -180,39 +180,61 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
             display_font(TAG_SIZE),
             Color32::WHITE,
         );
-        // A line may start with an icon marker: the glyph is drawn before the text, which then shifts right.
-        let (icon, body_text) = if line.kind == Kind::System {
-            orvale_core::cheats::split_icon(&line.text)
-        } else {
-            (None, line.text.as_str())
-        };
-        let icon_w = if icon.is_some() { ICON_W } else { 0.0 };
-        let text_w = (max_w - icon_w - tag.size().x - TAG_GAP).max(120.0);
+        // A System line may carry inline glyphs and pixel-font numbers (`orvale_core::chat_rich`). Each glyph is a
+        // spacer run in the text; the glyph is drawn into the gap after the galley is laid out.
+        let mut icons: Vec<(&'static orvale_core::glyphs::Glyph, Rgb)> = Vec::new();
+        let body_text = line.text.as_str();
+        let icon_w = 0.0;
+        let text_w = (max_w - tag.size().x - TAG_GAP).max(120.0);
         let text = if line.kind == Kind::System {
-            // The game's own lines may carry colour tags (`&c`), as the tooltips do.
             let mut job = egui::text::LayoutJob::default();
             job.wrap.max_width = text_w;
-            for run in orvale_core::chat_palette::parse(body_text) {
-                let linked = line.link.is_some();
-                let rgb = if linked {
-                    LINK_COLOUR
-                } else {
-                    run.colour.map_or(theme::CREAM, |k| k.rgb())
-                };
-                job.append(
-                    &run.text,
-                    0.0,
-                    egui::text::TextFormat {
-                        font_id: body_font(BODY_SIZE),
-                        color: col(rgb, a),
-                        underline: if linked {
-                            egui::Stroke::new(1.0, col(LINK_COLOUR, a))
+            for piece in orvale_core::chat_rich::pieces(body_text) {
+                match piece {
+                    orvale_core::chat_rich::Piece::Icon(g, rgb) => {
+                        icons.push((g, rgb));
+                        job.append(
+                            "\u{00A0}",
+                            ICON_W - 4.0,
+                            egui::text::TextFormat {
+                                font_id: body_font(BODY_SIZE),
+                                color: Color32::TRANSPARENT,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    orvale_core::chat_rich::Piece::Text {
+                        text,
+                        colour,
+                        pixel,
+                        ..
+                    } => {
+                        let linked = line.link.is_some();
+                        let rgb = if linked {
+                            LINK_COLOUR
                         } else {
-                            egui::Stroke::NONE
-                        },
-                        ..Default::default()
-                    },
-                );
+                            colour.map_or(theme::CREAM, |k| k.rgb())
+                        };
+                        job.append(
+                            &text,
+                            0.0,
+                            egui::text::TextFormat {
+                                font_id: if pixel {
+                                    crate::menu::look::number_font(BODY_SIZE)
+                                } else {
+                                    body_font(BODY_SIZE)
+                                },
+                                color: col(rgb, a),
+                                underline: if linked {
+                                    egui::Stroke::new(1.0, col(LINK_COLOUR, a))
+                                } else {
+                                    egui::Stroke::NONE
+                                },
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
             }
             painter.layout_job(job)
         } else {
@@ -267,12 +289,20 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
         let baseline_y = text_pos.y + first;
         let tag_pos = Pos2::new(plate_rect.left() + 10.0, baseline_y - baseline(&tag));
         painter.galley_with_override_text_color(tag_pos, tag, col(tag_color(line.kind), a));
-        if let Some((glyph, rgb)) = icon {
-            let c = Pos2::new(
-                text_pos.x - icon_w + 7.0,
-                text_pos.y + first - CAP_RATIO * BODY_SIZE / 2.0,
-            );
-            crate::menu::sprite::draw_mono_centred(&painter, glyph, rgb, c, 1.0);
+        if !icons.is_empty() {
+            // The spacer characters, in order, mark where each glyph goes.
+            let slots = text
+                .rows
+                .iter()
+                .flat_map(|r| r.glyphs.iter())
+                .filter(|g| g.chr == '\u{00A0}');
+            for (gl, (glyph, rgb)) in slots.zip(icons.iter()) {
+                let c = Pos2::new(
+                    text_pos.x + gl.pos.x - ICON_W + 7.0 + 4.0,
+                    text_pos.y + gl.pos.y - CAP_RATIO * BODY_SIZE / 2.0,
+                );
+                crate::menu::sprite::draw_mono_centred(&painter, &glyph[..], *rgb, c, 1.0);
+            }
         }
         if line.kind == Kind::System {
             painter.galley(text_pos, text, Color32::WHITE);

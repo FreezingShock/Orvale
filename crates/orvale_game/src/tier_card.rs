@@ -102,6 +102,11 @@ impl TierCard {
         self.last_beast.get()
     }
 
+    /// Chat lines for the cards shown since the last call.
+    pub fn take_chat(&mut self) -> Vec<String> {
+        self.queue.get_mut().take_chat()
+    }
+
     /// True while a card is on screen at all, armed or not. Toasts stay hidden then.
     pub fn showing(&self, now: f32) -> bool {
         self.queue.borrow().live(now).is_some()
