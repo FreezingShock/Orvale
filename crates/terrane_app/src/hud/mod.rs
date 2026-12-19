@@ -622,6 +622,30 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
     let side = Vec3::new(-ahead.z, 0.0, ahead.x);
     let ground = Vec3::new(eye.x, eye.y - terrane_core::player::EYE_HEIGHT, eye.z);
     let at = |along: f32, across: f32| floor(ground + ahead * along + side * across);
+    if hud.demo_rarity {
+        // One sword per rarity (capture-only override), plain in the near row and enchanted in the far row.
+        let swords = [
+            "orvale:wood_sword",
+            "orvale:stone_sword",
+            "orvale:iron_sword",
+            "orvale:azure_sword",
+            "orvale:verdant_sword",
+            "orvale:sunbrass_sword",
+            "orvale:glow_steel_sword",
+        ];
+        for (i, (item, r)) in swords.into_iter().zip(rarity::ALL).enumerate() {
+            model::force_drop_rarity(item, r);
+            let across = -2.6 + 0.8 * i as f32;
+            hud.spawn(Stack::Gear(Gear::new(item)), at(3.6, across), 0.0);
+            let mut gear = Gear::new(item);
+            gear.enchants = vec![orvale_core::gameplay::enchant::Enchantment {
+                key: "orvale:keenedge",
+                level: 2,
+            }];
+            hud.spawn(Stack::Gear(gear), at(4.8, across), 0.0);
+        }
+        return;
+    }
     hud.spawn(
         Stack::Material {
             key: "orvale:oak_log",
@@ -670,36 +694,6 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
         at(3.6, 0.8),
         0.0,
     );
-    if hud.demo_rarity {
-        // One sword per rarity the sword tiers reach, plain in the near row and enchanted in the far row.
-        let swords = [
-            "orvale:wood_sword",
-            "orvale:stone_sword",
-            "orvale:iron_sword",
-            "orvale:azure_sword",
-            "orvale:verdant_sword",
-            "orvale:sunbrass_sword",
-            "orvale:glow_steel_sword",
-            "orvale:rime_sword",
-        ];
-        let mut seen = Vec::new();
-        for item in swords {
-            let r = rarity::of(&Stack::Gear(Gear::new(item)));
-            if seen.contains(&r) {
-                continue;
-            }
-            seen.push(r);
-            let across = -2.6 + 0.8 * (seen.len() - 1) as f32;
-            hud.spawn(Stack::Gear(Gear::new(item)), at(3.6, across), 0.0);
-            let mut gear = Gear::new(item);
-            gear.enchants = vec![orvale_core::gameplay::enchant::Enchantment {
-                key: "orvale:keenedge",
-                level: 2,
-            }];
-            hud.spawn(Stack::Gear(gear), at(4.8, across), 0.0);
-        }
-        return;
-    }
     // Enchanted gear: the drop shows the held item's outline and glint (`model::draw_shine`).
     for (item, along, across) in [
         ("orvale:rime_sword", 2.6, -0.2),

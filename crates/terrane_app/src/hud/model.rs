@@ -32,6 +32,26 @@ pub fn colour(stack: &Stack) -> [u8; 3] {
 }
 
 /// The cache key of a stack's look: its material key, or its gear key.
+thread_local! {
+    /// A capture aid (`hud_drops_rarity`): an item id shown at this rarity whatever it really is.
+    static FORCE_RARITY: RefCell<HashMap<&'static str, rarity::Rarity>> = RefCell::new(HashMap::new());
+}
+
+/// Capture only: show drops of `item` at rarity `r`.
+pub fn force_drop_rarity(item: &'static str, r: rarity::Rarity) {
+    FORCE_RARITY.with(|m| m.borrow_mut().insert(item, r));
+}
+
+/// The rarity a drop of this stack shows.
+fn drop_rarity(stack: &Stack) -> rarity::Rarity {
+    if let Stack::Gear(g) = stack {
+        if let Some(r) = FORCE_RARITY.with(|m| m.borrow().get(g.item).copied()) {
+            return r;
+        }
+    }
+    rarity::of(stack)
+}
+
 fn key(stack: &Stack) -> String {
     match stack {
         Stack::Material { key, .. } => format!("m:{key}"),
@@ -48,7 +68,7 @@ fn key(stack: &Stack) -> String {
         Stack::Gear(g) => format!(
             "g:{}:{}:{}",
             g.item,
-            rarity::of(stack) as u8,
+            drop_rarity(stack) as u8,
             enchant_shine_rgb_real(stack).is_some()
         ),
     }
@@ -411,7 +431,7 @@ impl DropMesh {
             size,
             form: look.form,
             glow: look.glow,
-            rarity: rarity::of(stack).colour(),
+            rarity: drop_rarity(stack).colour(),
             enchanted: enchant_shine_rgb_real(stack).is_some(),
         }
     }
