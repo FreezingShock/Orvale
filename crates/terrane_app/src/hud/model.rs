@@ -427,7 +427,12 @@ impl DropMesh {
             if boxes.is_empty() {
                 Vec::new()
             } else {
-                vec![Bx { min: lo, max: hi, rgb: look.glow, glow: true }]
+                vec![Bx {
+                    min: lo,
+                    max: hi,
+                    rgb: look.glow,
+                    glow: true,
+                }]
             }
         };
         let mut open = open_faces(&boxes);

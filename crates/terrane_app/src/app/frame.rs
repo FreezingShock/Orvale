@@ -633,8 +633,8 @@ impl App {
                 }
                 Ok(Msg::Reaped(id, block, cell)) => {
                     // A Grower cut this crop: the crop's normal loot (one set, no player perks) goes in its hands.
-                    let nonce =
-                        (crate::app::clock_at(self.started, self.sim_clock).to_bits()) ^ id.wrapping_mul(0x9E37_79B9);
+                    let nonce = (crate::app::clock_at(self.started, self.sim_clock).to_bits())
+                        ^ id.wrapping_mul(0x9E37_79B9);
                     let rolled = orvale_core::gameplay::loot::salted(cell, nonce);
                     if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
                     {

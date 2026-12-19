@@ -424,7 +424,8 @@ impl Frame {
         for b in boxes {
             let (lo, hi) = (Vec3::from_array(b.min), Vec3::from_array(b.max));
             let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
-            let axes = [Vec3::X * h.x, Vec3::Y * h.y, Vec3::Z * h.z].map(|a| m.transform_vector3(a));
+            let axes =
+                [Vec3::X * h.x, Vec3::Y * h.y, Vec3::Z * h.z].map(|a| m.transform_vector3(a));
             self.push_box(m.transform_point3(c), axes, b.rgb, alpha, b.glow);
         }
     }
@@ -844,9 +845,17 @@ pub enum Layer {
 /// land a hair under 1), the same one `vs_box` writes, so the instanced and CPU paths light a face alike.
 fn unit_normal(out: Vec3) -> Vec3 {
     if out.y == 0.0 && out.z == 0.0 {
-        if out.x == 0.0 { Vec3::ZERO } else { Vec3::new(out.x.signum(), 0.0, 0.0) }
+        if out.x == 0.0 {
+            Vec3::ZERO
+        } else {
+            Vec3::new(out.x.signum(), 0.0, 0.0)
+        }
     } else if out.x == 0.0 && out.z == 0.0 {
-        if out.y == 0.0 { Vec3::ZERO } else { Vec3::new(0.0, out.y.signum(), 0.0) }
+        if out.y == 0.0 {
+            Vec3::ZERO
+        } else {
+            Vec3::new(0.0, out.y.signum(), 0.0)
+        }
     } else if out.x == 0.0 && out.y == 0.0 {
         Vec3::new(0.0, 0.0, out.z.signum())
     } else {
@@ -1622,7 +1631,10 @@ mod unit_normal_tests {
     #[test]
     fn an_aligned_face_gets_an_exact_unit_normal() {
         for h in [0.013_f32, 0.049, 0.1, 0.3333333, 49.0, 0.07] {
-            assert_eq!(unit_normal(Vec3::new(0.0, -h, 0.0)), Vec3::new(0.0, -1.0, 0.0));
+            assert_eq!(
+                unit_normal(Vec3::new(0.0, -h, 0.0)),
+                Vec3::new(0.0, -1.0, 0.0)
+            );
             assert_eq!(unit_normal(Vec3::new(h, 0.0, 0.0)), Vec3::X);
         }
         assert_eq!(unit_normal(Vec3::ZERO), Vec3::ZERO);
