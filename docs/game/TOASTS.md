@@ -118,3 +118,18 @@ The card wears the tooltip's look so it matches the Hearthbook's Collections too
 `hud_tip_bar::heading_divider` header (`[ COLLECTION MILESTONE ]`), the name in the item's lightened rarity colour, and the
 shared gold diamond divider. The halo, accent wash, double border and embers were removed. Cards of other mechanics use
 their accent colour and no ornaments. Shots: `/mnt/project-files/collection-milestone/unified_*.png`.
+
+### Compact layout, level-up cards (19 Dec)
+
+- One row holds the item slot, its name and, on the right, the live count in the pixel font (a collection's lifetime
+  count, read from the profile each frame, so it climbs while the card holds) with "collected" under it. A card with
+  no count shows `Unlock::sub` there ("Level 12"). Under it: `Milestone III of V` left, `Next at N` right, the track.
+- Everything that was gold wears the frame colour (the item's rarity): header text and rules, dividers, slot, track,
+  count. Rows keep each attribute's own colour.
+- Skill level-ups and Hearth Level-ups use the same card (`Unlock::for_skill`, `Unlock::for_hearth`, through
+  `Game::skill_level_card` and `Game::profile_level_card`). The Hearth toast is gone; its chat line stays. The card's
+  rows come from the skill's reward page and from `hearth::rewards_at` (stat totals before and after, title, emblem).
+  New row kinds: `with_word` (name, word on the right) and `with_line` (text only).
+- Opening: the plate fades in as it unfolds (no empty dark panel), and a replaced card hands over once its plate has
+  folded to the light line, so the new line grows from the old one.
+- Presets: `tier_card_skill`, `tier_card_hearth`; shots `/mnt/project-files/collection-milestone/v3_*.png`.

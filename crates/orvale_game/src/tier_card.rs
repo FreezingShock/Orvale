@@ -18,9 +18,8 @@ const TOP: f32 = 64.0;
 const W: f32 = 440.0;
 const PAD: f32 = 24.0;
 /// Heights of the parts, in points.
-const HEAD_H: f32 = 34.0;
-const SLOT_H: f32 = 64.0;
-const NAME_H: f32 = 36.0;
+const HEAD_H: f32 = 30.0;
+const ROW1_H: f32 = 60.0;
 const TIER_H: f32 = 24.0;
 const PIPS_H: f32 = 30.0;
 const NEXT_H: f32 = 22.0;
@@ -28,8 +27,10 @@ const DIV_H: f32 = 22.0;
 const ROW_H: f32 = 38.0;
 const REC_H: f32 = 38.0;
 const FOOT_H: f32 = 36.0;
-const SLOT: f32 = 54.0;
+const SLOT: f32 = 46.0;
 const ROW_SLOT: f32 = 32.0;
+/// The key badge in the footer: a square.
+const SQUARE: f32 = 28.0;
 
 /// The colours every card shares, so a row looks the same whichever mechanic raised it.
 mod pal {
@@ -43,17 +44,9 @@ mod pal {
     pub fn up() -> Rgb {
         Chat::Green.rgb()
     }
-    /// Hearth XP's amount.
-    pub fn xp() -> Rgb {
-        Chat::Aqua.rgb()
-    }
     /// Small gray tags and the dim "before" values.
     pub fn tag() -> Rgb {
         Chat::Gray.rgb()
-    }
-    /// The dark "+" before an XP amount.
-    pub fn plus() -> Rgb {
-        Chat::DarkGray.rgb()
     }
 }
 
@@ -77,6 +70,30 @@ impl TierCard {
     pub fn beast_up(&mut self, kind: orvale_core::creatures::Kind, tier: u32, now: f32) {
         if let Some(u) = Unlock::for_beast(kind, tier) {
             self.queue.get_mut().push(u, now);
+        }
+    }
+
+    /// A pad skill (`skill` indexes `buttons::Skill::ALL`) reached `level`: its level-up card.
+    pub fn skill_up(&mut self, skill: usize, level: u32, now: f32) {
+        use orvale_core::buttons::Skill;
+        use orvale_core::hub::skills::HubSkill;
+        let hub = match Skill::ALL.get(skill) {
+            Some(Skill::Farming) => HubSkill::Farming,
+            Some(Skill::Foraging) => HubSkill::Foraging,
+            Some(Skill::Mining) => HubSkill::Mining,
+            Some(Skill::Combat) => HubSkill::Combat,
+            Some(Skill::Fishing) => HubSkill::Fishing,
+            _ => return,
+        };
+        if let Some(u) = Unlock::for_skill(hub, level) {
+            self.show(u, now);
+        }
+    }
+
+    /// The Hearth Level reached `level`: its level-up card, in its title's colour.
+    pub fn hearth_up(&mut self, level: u32, now: f32) {
+        if let Some(u) = Unlock::for_hearth(level) {
+            self.show(u, now);
         }
     }
 
@@ -127,6 +144,17 @@ impl TierCard {
                 let into = if base == "tier_card_exit" { 0.12 } else { 0.3 };
                 ("cobble", 3, hold + into * rules::EXIT)
             }
+            "tier_card_skill" | "tier_card_hearth" => {
+                let u = if base == "tier_card_skill" {
+                    Unlock::for_skill(orvale_core::hub::skills::HubSkill::Mining, 10)
+                } else {
+                    Unlock::for_hearth(10)
+                };
+                if let Some(u) = u {
+                    self.queue.get_mut().set_preset(u, now, 3.5);
+                }
+                return;
+            }
             "tier_card_custom" => {
                 let u = Unlock::custom("SKILL LEVEL UP", "Mining 12", "E05A", 0, 0)
                     .with_stat(orvale_core::stats::Stat::MiningSpeed, 12, Some(8))
@@ -146,13 +174,23 @@ impl TierCard {
             }
             _ => return,
         };
-        if let Some(u) = Unlock::for_tier(key, tier) {
+        if let Some(mut u) = Unlock::for_tier(key, tier) {
+            // A made-up count just past the milestone, so the capture shows the live count.
+            u.count = orvale_core::gameplay::collection::tiers_for(key)
+                .get(tier as usize - 1)
+                .map(|n| n + 37);
             self.queue.get_mut().set_preset(u, now, age);
         }
     }
 
     /// Draws the card at `now`, if one is on screen. `hub_key` is the label of the Hearthbook key.
-    pub fn ui(&self, ctx: &Context, now: f32, hub_key: &str) {
+    pub fn ui(
+        &self,
+        ctx: &Context,
+        now: f32,
+        hub_key: &str,
+        profile: &orvale_core::gameplay::profile::Profile,
+    ) {
         self.queue.borrow_mut().step(now);
         let q = self.queue.borrow();
         let Some((live, t)) = q.live(now) else { return };
@@ -168,6 +206,11 @@ impl TierCard {
             q.answerable(now),
             live.leave.at,
             hub_key,
+            // The live count: a collection's lifetime count as it is now, so it climbs while the card holds.
+            match profile.collections.count(live.unlock.item) {
+                0 => live.unlock.count,
+                n => Some(n),
+            },
         );
     }
 }
@@ -184,12 +227,9 @@ fn has_book(u: &Unlock) -> bool {
 
 /// The plate's full height for a card.
 fn full_height(u: &Unlock) -> f32 {
-    let mut h = HEAD_H + SLOT_H + NAME_H + DIV_H + u.buffs.len() as f32 * ROW_H;
+    let mut h = HEAD_H + ROW1_H + DIV_H + u.buffs.len() as f32 * ROW_H;
     if has_tier(u) {
         h += TIER_H + PIPS_H;
-    }
-    if !u.item.is_empty() {
-        h += NEXT_H;
     }
     if !u.recipes.is_empty() {
         h += DIV_H + u.recipes.len() as f32 * REC_H;
@@ -250,8 +290,9 @@ fn draw(
     armed: bool,
     hold: f32,
     hub_key: &str,
+    count: Option<u32>,
 ) {
-    let accent = u.accent();
+    let accent = frame_of(u).0;
     let a = t.alpha;
     let cx = screen.center().x;
     let top = screen.top() + TOP + orvale_core::thinway::bar_extra();
@@ -277,12 +318,12 @@ fn draw(
         // a chamfered night plate with a drop shade, an outline and a lined border in the item's rarity colour, and the
         // rarity's corner ornaments once it is open.
         let (frame, rar) = frame_of(u);
-        plate::tooltip_plate(p, r, a, frame, frame);
-        plate::stroke_bevel(p, r, plate::BEVEL, look::alpha(frame, a));
+        plate::tooltip_plate(p, r, a * t.plate, frame, frame);
+        plate::stroke_bevel(p, r, plate::BEVEL, look::alpha(frame, a * t.plate));
         if let Some(rar) = rar {
             if t.open > 0.98 {
                 let mut q = p.clone();
-                q.multiply_opacity(a * t.content);
+                q.multiply_opacity(a * t.content * t.plate);
                 crate::hud_tip_frame::ornaments(&q, r, rar);
             }
         }
@@ -290,7 +331,7 @@ fn draw(
 
     if opened {
         let cp = p.with_clip_rect(r.shrink(2.0));
-        content(&cp, r, u, t, age, armed, hold, hub_key, accent);
+        content(&cp, r, u, t, age, armed, hold, hub_key, accent, count);
         // The time left: a thin line along the bottom edge that drains, so the card says when it will go.
         let left = (1.0 - (age - 0.6) / (hold - 0.6)).clamp(0.0, 1.0);
         let bar = Rect::from_min_size(
@@ -334,6 +375,7 @@ fn content(
     hold: f32,
     hub_key: &str,
     accent: Rgb,
+    count: Option<u32>,
 ) {
     let _ = hold;
     let a = t.alpha * t.content;
@@ -341,23 +383,27 @@ fn content(
     let cx = r.center().x;
     let mut y = r.top() + 6.0;
 
-    // Header: the tooltip's section heading, `[ LABEL ]` with a rule fading out either side (`heading_divider`).
+    // Header: the tooltip's section heading, `[ LABEL ]` with a rule fading out either side, in the frame's colour.
     if a * tt > 0.02 {
-        crate::hud_tip_bar::heading_divider(
+        crate::hud_tip_bar::heading_divider_in(
             p,
             r.left() + PAD,
             r.right() - PAD,
-            y + 4.0,
-            &format!("&6{}", u.label),
-            pal::gold(),
+            y + 2.0,
+            u.label,
+            accent,
             a * tt,
+            title_colour(u),
         );
     }
     y += HEAD_H;
 
-    // The item's slot, centred, dropping in.
-    let drop = (1.0 - tt) * -10.0;
-    let slot = Rect::from_center_size(Pos2::new(cx, y + SLOT_H * 0.5 + drop), Vec2::splat(SLOT));
+    // One row: the item's slot, its name, and on the right the live count in the pixel font (collections) or a line
+    // such as "Level 12" (other cards). Everything wears the frame's colour.
+    let left = r.left() + PAD;
+    let mid = y + ROW1_H * 0.5;
+    let drop = (1.0 - tt) * -8.0;
+    let slot = Rect::from_center_size(Pos2::new(left + SLOT * 0.5, mid + drop), Vec2::splat(SLOT));
     plate::fill_bevel(
         p,
         slot,
@@ -365,7 +411,7 @@ fn content(
         look::alpha(lerp(accent, theme::SHADE, 0.82), a * tt),
     );
     plate::stroke_bevel(p, slot, 4.0, look::alpha(accent, a * tt));
-    let icon = slot.shrink(8.0);
+    let icon = slot.shrink(7.0);
     if let Some(kind) = u.beast {
         let e = orvale_core::gameplay::bestiary::entry(kind);
         if let Some(code) = glyphs::bestiary_code(e.sprite) {
@@ -386,30 +432,59 @@ fn content(
             terrane_app::hud::model::paint_icon(&p.with_clip_rect(r), icon, &stack);
         }
     }
-    y += SLOT_H;
-    plate::text(
+    let name_r = plate::text(
         p,
-        Pos2::new(cx, y + NAME_H * 0.5),
-        Align2::CENTER_CENTER,
+        Pos2::new(slot.right() + 14.0, mid + drop),
+        Align2::LEFT_CENTER,
         u.name,
         look::display_font(26.0),
         title_colour(u),
         a * tt,
     );
-    y += NAME_H;
+    let right = r.right() - PAD;
+    if let Some(n) = count {
+        // The count: pixel font, in the rarity colour, with a small word under it. It climbs while the card holds.
+        let shown = grouped(n);
+        let nf = look::number_font(30.0);
+        let nr = plate::text(
+            p,
+            Pos2::new(right, mid - 7.0),
+            Align2::RIGHT_CENTER,
+            &shown,
+            nf,
+            accent,
+            a * tt,
+        );
+        plate::text(
+            p,
+            Pos2::new(right, mid + 14.0),
+            Align2::RIGHT_CENTER,
+            "collected",
+            look::body_font(12.0),
+            theme::FAINT,
+            a * tt,
+        );
+        let _ = (nr, name_r);
+    } else if !u.sub.is_empty() {
+        plate::text(
+            p,
+            Pos2::new(right, mid),
+            Align2::RIGHT_CENTER,
+            &u.sub,
+            look::display_font(18.0),
+            accent,
+            a * tt,
+        );
+    }
+    y += ROW1_H;
 
     if has_tier(u) {
-        // "Milestone III of V": serif words, a pixel-font numeral.
+        // One line: "Milestone III of V" on the left, what comes next on the right.
         let words = look::body_font(14.0);
-        let num = look::number_font(28.0);
-        let (w1, w2, w3) = (
-            plate::measure(p, "Milestone", words.clone()) + 7.0,
-            plate::measure(p, rules::roman(u.tier), num.clone()),
-            plate::measure(p, &format!("of {}", rules::roman(u.of)), words.clone()) + 7.0,
-        );
-        let mut x = cx - (w1 + w2 + w3) * 0.5;
+        let num = look::number_font(26.0);
         let cy = y + TIER_H * 0.5;
         let l = Align2::LEFT_CENTER;
+        let mut x = left;
         let r1 = plate::text(
             p,
             Pos2::new(x, cy),
@@ -429,19 +504,67 @@ fn content(
             accent,
             a * t.pips,
         );
-        plate::text(
+        // "of V": the serif "of", then the top rung's numeral in the pixel font and the rarity colour.
+        let r3 = plate::text(
             p,
             Pos2::new(r2.right() + 7.0, cy),
             l,
-            &format!("of {}", rules::roman(u.of)),
-            words,
+            "of",
+            words.clone(),
             theme::FAINT,
             a * tt,
         );
+        plate::text(
+            p,
+            Pos2::new(r3.right() + 7.0, cy),
+            l,
+            rules::roman(u.of),
+            look::number_font(26.0),
+            accent,
+            a * tt,
+        );
+        if !u.item.is_empty() {
+            // The next count in the pixel font and the rarity colour, with a small serif "Next at" before it. On the
+            // top rung the whole line is pixel font: "Final milestone".
+            let pf = look::number_font(24.0);
+            match u.next_at {
+                Some(n) => {
+                    let nr = plate::text(
+                        p,
+                        Pos2::new(right, cy),
+                        Align2::RIGHT_CENTER,
+                        &grouped(n),
+                        pf,
+                        accent,
+                        a * t.pips,
+                    );
+                    plate::text(
+                        p,
+                        Pos2::new(nr.left() - 6.0, cy),
+                        Align2::RIGHT_CENTER,
+                        "Next at",
+                        words,
+                        theme::FAINT,
+                        a * t.pips,
+                    );
+                }
+                None => {
+                    plate::text(
+                        p,
+                        Pos2::new(right, cy),
+                        Align2::RIGHT_CENTER,
+                        "Final milestone",
+                        pf,
+                        accent,
+                        a * t.pips,
+                    );
+                }
+            }
+        }
         y += TIER_H;
 
-        // The tier track: a line through one diamond per tier. The line fills to the new tier as the card opens;
-        // reached tiers are solid, the new one is larger and flashes as it lights, the rest are hollow.
+        // The tier track: a line through one diamond per tier, filling to the new tier as the card opens; reached
+        // tiers are solid, the new one is larger and flashes as it lights, the rest are hollow.
         let n = u.of as usize;
         let step = if n > 1 {
             (W - 2.0 * PAD - 40.0) / (n as f32 - 1.0)
@@ -496,26 +619,8 @@ fn content(
         y += PIPS_H;
     }
 
-    // What comes next, for a collection: the count the next milestone starts at, or that this was the last.
-    if !u.item.is_empty() {
-        let (text, col) = match u.next_at {
-            Some(n) => (format!("Next milestone at {}", grouped(n)), theme::FAINT),
-            None => ("Final milestone reached".to_string(), accent),
-        };
-        plate::text(
-            p,
-            Pos2::new(cx, y + NEXT_H * 0.5),
-            Align2::CENTER_CENTER,
-            &text,
-            look::body_font(14.0),
-            col,
-            a * t.pips,
-        );
-        y += NEXT_H;
-    }
-
     // Divider, then one row per reward: glyph, name, dotted leader, then previous, a bobbing arrow, now.
-    let gold = pal::gold();
+    let gold = accent;
     let div_k = rules::row_in(age, 0);
     let inner = W - 2.0 * PAD;
     {
@@ -561,27 +666,42 @@ fn content(
             b.colour,
             a * k,
         );
+        if b.line {
+            y += ROW_H;
+            continue;
+        }
         // The value, right to left: the amount now, the arrow, the amount before.
         let vf = look::number_font(28.0);
         let right = r.right() - PAD;
         let left_edge;
-        if b.xp {
+        if !b.text.is_empty() {
+            let w = plate::text(
+                p,
+                Pos2::new(right, mid - 1.0),
+                Align2::RIGHT_CENTER,
+                b.text,
+                look::display_font(19.0),
+                b.colour,
+                a * k,
+            );
+            left_edge = w.left();
+        } else if b.xp {
             let amt = plate::text(
                 p,
-                Pos2::new(right, mid),
+                Pos2::new(right, mid - 1.0),
                 Align2::RIGHT_CENTER,
                 &b.amount.to_string(),
                 vf.clone(),
-                pal::xp(),
+                b.colour,
                 a * k,
             );
             let pl = plate::text(
                 p,
-                Pos2::new(amt.left() - 2.0, mid),
+                Pos2::new(amt.left() - 2.0, mid - 1.0),
                 Align2::RIGHT_CENTER,
                 "+",
                 vf,
-                pal::plus(),
+                b.colour,
                 a * k,
             );
             left_edge = pl.left();
@@ -591,7 +711,7 @@ fn content(
             if b.percent {
                 let pc = plate::text(
                     p,
-                    Pos2::new(right, mid + 1.0),
+                    Pos2::new(right, mid),
                     Align2::RIGHT_CENTER,
                     "%",
                     look::display_font(20.0),
@@ -602,7 +722,7 @@ fn content(
             }
             let now = plate::text(
                 p,
-                Pos2::new(right, mid),
+                Pos2::new(right, mid - 1.0),
                 Align2::RIGHT_CENTER,
                 &format!("+{}", b.amount),
                 vf.clone(),
@@ -617,13 +737,13 @@ fn content(
                             p,
                             &glyphs::glyph("E062")[..],
                             pal::up(),
-                            Pos2::new(ax, mid - 7.0 + bob),
+                            Pos2::new(ax, mid - 6.0 + bob),
                             1.0,
                         );
                     }
                     let o = plate::text(
                         p,
-                        Pos2::new(ax - 8.0, mid),
+                        Pos2::new(ax - 8.0, mid - 1.0),
                         Align2::RIGHT_CENTER,
                         &format!("+{old}"),
                         vf,
@@ -638,7 +758,7 @@ fn content(
         let mut dx = (nr.right() + 8.0).round();
         while dx < left_edge - 8.0 {
             p.rect_filled(
-                Rect::from_min_size(Pos2::new(dx, mid + 6.0), Vec2::splat(2.0)),
+                Rect::from_min_size(Pos2::new(dx, mid), Vec2::splat(2.0)),
                 0.0,
                 look::alpha(theme::FAINT, 0.45 * a * k),
             );
@@ -723,12 +843,29 @@ fn content(
         "Open Collections"
     };
     let w1 = plate::measure(p, book_word, f.clone());
-    let total = 44.0 + 8.0 + w1;
+    // A one-letter key is a square, the same margin on every side; a longer one is a pill just wide enough.
+    let single = key.chars().count() == 1;
+    let bw = if single {
+        SQUARE
+    } else {
+        (plate::measure(p, key, f.clone()) + 18.0).max(SQUARE)
+    };
+    let total = bw + 10.0 + w1;
     let x = cx - total * 0.5;
-    plate::key_badge(p, Pos2::new(x + 22.0, fy), key, a * fk * pulse);
+    let badge = Rect::from_center_size(Pos2::new(x + bw * 0.5, fy), Vec2::new(bw, SQUARE));
+    plate::stroke_bevel(p, badge, 4.0, look::alpha(theme::STROKE, a * fk * pulse));
     plate::text(
         p,
-        Pos2::new(x + 52.0, fy),
+        badge.center(),
+        Align2::CENTER_CENTER,
+        key,
+        look::display_font(15.0),
+        theme::CREAM,
+        a * fk * pulse,
+    );
+    plate::text(
+        p,
+        Pos2::new(badge.right() + 10.0, fy),
         Align2::LEFT_CENTER,
         book_word,
         f,

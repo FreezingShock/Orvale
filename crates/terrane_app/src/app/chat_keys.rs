@@ -993,7 +993,7 @@ impl App {
             }
             {
                 let __t = std::time::Instant::now();
-                game.tier_card_ui(ctx, now, &hub_key);
+                game.tier_card_ui(ctx, now, &hub_key, &*profile);
                 crate::gpu_ab::record_ui("p tier card", __t.elapsed().as_secs_f32() * 1e3);
             }
             // The fullscreen map covers the screen, so the corner readouts and the date wait under it.

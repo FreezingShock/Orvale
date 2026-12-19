@@ -493,12 +493,20 @@ impl terrane_app::game::Game for Builtin {
         }
     }
 
+    fn skill_level_card(&mut self, skill: usize, level: u32, now: f32) {
+        self.tier.skill_up(skill, level, now);
+    }
+
+    fn profile_level_card(&mut self, level: u32, now: f32) {
+        self.tier.hearth_up(level, now);
+    }
+
     fn tier_card_preset(&mut self, name: &str, now: f32) {
         self.tier.preset(name, now);
     }
 
-    fn tier_card_ui(&self, ctx: &Context, now: f32, hub_key: &str) {
-        self.tier.ui(ctx, now, hub_key);
+    fn tier_card_ui(&self, ctx: &Context, now: f32, hub_key: &str, profile: &Self::Profile) {
+        self.tier.ui(ctx, now, hub_key, profile);
     }
 
     fn tier_card_answerable(&self, now: f32) -> bool {

@@ -187,7 +187,10 @@ mod tests {
             }
             assert!(look.iter().all(|v| v.is_finite()));
             let d = ((look[0] - eye[0]).powi(2) + (look[2] - eye[2]).powi(2)).sqrt();
-            assert!(((eye[1] - look[1]) / d).atan() <= MAX_DOWN + 1e-3, "looks too far down at step {i}");
+            assert!(
+                ((eye[1] - look[1]) / d).atan() <= MAX_DOWN + 1e-3,
+                "looks too far down at step {i}"
+            );
         }
     }
 

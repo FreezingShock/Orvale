@@ -3988,6 +3988,16 @@ impl App {
 
     /// A skill level up: a spiral of motes in the skill's colour around the body and a soft glow at the edges, and a
     /// lump of player XP as orbs round the player.
+    /// Shows the level-up card of a pad skill that just gained a level.
+    pub(super) fn skill_level_card(&mut self, skill: orvale_core::buttons::Skill) {
+        let idx = skill.index();
+        let level = orvale_core::buttons::level_for(
+            self.profile.buttons.skill_xp[idx].saturating_sub(orvale_core::buttons::BASE[idx].xp),
+        );
+        let now = self.wave_clock();
+        self.game.skill_level_card(idx, level, now);
+    }
+
     pub(super) fn level_up_fx(&mut self, rgb: [u8; 3]) {
         let feet = Vec3::from_array(self.player.body.feet);
         let now = crate::app::clock_at(self.started, self.sim_clock);
@@ -4141,6 +4151,7 @@ impl App {
             self.level_up_fx(orvale_core::buttons::look::colour(
                 orvale_core::buttons::Skill::Combat,
             ));
+            self.skill_level_card(orvale_core::buttons::Skill::Combat);
         }
     }
 
