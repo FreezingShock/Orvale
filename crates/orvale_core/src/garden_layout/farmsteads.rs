@@ -12,8 +12,7 @@ fn b(name: &'static str) -> Option<Cell> {
 
 /// A small stable hash in 0..100 for weathering and variation.
 fn mix(a: i32, c: i32, d: i32) -> i32 {
-    (a.wrapping_mul(73_856_093) ^ c.wrapping_mul(19_349_663) ^ d.wrapping_mul(83_492_791))
-        .rem_euclid(100)
+    (a.wrapping_mul(73_856_093) ^ c.wrapping_mul(19_349_663) ^ d.wrapping_mul(83_492_791)).rem_euclid(100)
 }
 
 /// A round disc of "radius" `w`, a little fuller than a circle so rings are never one block thin.
@@ -104,11 +103,7 @@ fn windmill(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dz == HUB_Z || dz == HUB_Z - 1 {
         let (ax, ay) = (dx, dy - HUB_Y);
         if dz == HUB_Z - 1 {
-            return if ax == 0 && ay == 0 {
-                b("trunk_z")
-            } else {
-                None
-            };
+            return if ax == 0 && ay == 0 { b("trunk_z") } else { None };
         }
         if ax == 0 && ay == 0 {
             return b("spruce_log");
@@ -119,12 +114,8 @@ fn windmill(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if on_x || on_y {
             return b(if on_x { "trunk_x" } else { "trunk" });
         }
-        let cloth =
-            |d: i32, side: i32, ok: bool| ok && (2..=8).contains(&d) && (1..=2).contains(&side);
-        let sail = cloth(ax, ay, ax > 0)
-            || cloth(-ax, -ay, ax < 0)
-            || cloth(ay, -ax, ay > 0)
-            || cloth(-ay, ax, ay < 0);
+        let cloth = |d: i32, side: i32, ok: bool| ok && (2..=8).contains(&d) && (1..=2).contains(&side);
+        let sail = cloth(ax, ay, ax > 0) || cloth(-ax, -ay, ax < 0) || cloth(ay, -ax, ay > 0) || cloth(-ay, ax, ay < 0);
         if sail {
             let tip = (ax.abs() == 8 && ay.abs() <= 2) || (ay.abs() == 8 && ax.abs() <= 2);
             return b(if tip { "plank_fence" } else { "white_wool" });
@@ -135,17 +126,9 @@ fn windmill(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if (1..=4).contains(&dy) {
         if ring(dx, dz, 4) {
             if dz >= 4 && dx.abs() <= 1 && dy <= 3 {
-                return if dy == 3 && dx.abs() == 1 {
-                    b("stone_brick")
-                } else {
-                    Some(Cell::Air)
-                };
+                return if dy == 3 && dx.abs() == 1 { b("stone_brick") } else { Some(Cell::Air) };
             }
-            return b(if mix(dx, dz, dy) < 12 {
-                "mossy_stone_brick"
-            } else {
-                "stone_brick"
-            });
+            return b(if mix(dx, dz, dy) < 12 { "mossy_stone_brick" } else { "stone_brick" });
         }
         if disc(dx, dz, 3) {
             return base_inside(dx, dy, dz);
@@ -184,11 +167,7 @@ fn windmill(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
 
 fn base_inside(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dy == 4 {
-        return if dx == 0 && dz == -3 {
-            Some(Cell::Block("ladder"))
-        } else {
-            b("spruce_plank")
-        };
+        return if dx == 0 && dz == -3 { Some(Cell::Block("ladder")) } else { b("spruce_plank") };
     }
     if dx == 0 && dz == -3 {
         return b("ladder");
@@ -213,8 +192,7 @@ fn mid_wall(dx: i32, dy: i32, dz: i32) -> Cell {
         return Cell::Block("spruce_log");
     }
     // A door onto the first-floor balcony is not needed: windows on the axes, two high up and one at each floor.
-    let axis =
-        (dx == 0 && dz == 3) || (dz == 0 && dx.abs() == 3) || (dx == 0 && dz == -3 && dy == 12);
+    let axis = (dx == 0 && dz == 3) || (dz == 0 && dx.abs() == 3) || (dx == 0 && dz == -3 && dy == 12);
     if axis && (dy == 7 || dy == 12) {
         return Cell::Block("glass");
     }
@@ -230,11 +208,7 @@ fn mid_wall(dx: i32, dy: i32, dz: i32) -> Cell {
 fn mid_inside(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let ladder = dx == 0 && dz == -2;
     if dy == 9 || dy == 14 {
-        return if ladder && dy <= 14 {
-            Some(Cell::Block("ladder"))
-        } else {
-            b("spruce_plank")
-        };
+        return if ladder && dy <= 14 { Some(Cell::Block("ladder")) } else { b("spruce_plank") };
     }
     if ladder && dy <= 14 {
         return b("ladder");
@@ -266,11 +240,7 @@ fn yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
                 None
             }
         }
-        (5, 4) | (6, 5) | (5, 5) if dy == 1 => b(if dx == 5 && dz == 4 {
-            "barrel"
-        } else {
-            "hay_bale"
-        }),
+        (5, 4) | (6, 5) | (5, 5) if dy == 1 => b(if dx == 5 && dz == 4 { "barrel" } else { "hay_bale" }),
         (-2, 6) | (2, 6) if dy == 1 => b("stone_brick_wall"),
         _ => None,
     }
@@ -292,11 +262,7 @@ fn shed(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if dz == 0 {
             return b("thatch");
         }
-        return b(if dz > 0 {
-            "thatch_stair_south"
-        } else {
-            "thatch_stair_north"
-        });
+        return b(if dz > 0 { "thatch_stair_south" } else { "thatch_stair_north" });
     }
     if dx.abs() > 4 || dz.abs() > 3 || dy > roof_dy.max(4) {
         // The porch posts hold the south eave.
@@ -331,20 +297,14 @@ fn shed(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if dy == 1 {
             return b("stone_brick");
         }
-        let window = (gable && dz == 0 && dy == 3)
-            || (back && dx.abs() <= 1 && dy == 3)
-            || (front && dx.abs() == 3 && dy == 3);
+        let window = (gable && dz == 0 && dy == 3) || (back && dx.abs() <= 1 && dy == 3) || (front && dx.abs() == 3 && dy == 3);
         if window {
             return b("glass");
         }
         if dy == 4 && !gable {
             return b("trunk_x"); // top plate
         }
-        return b(if dy >= 4 && gable {
-            "birch_plank"
-        } else {
-            "spruce_plank"
-        });
+        return b(if dy >= 4 && gable { "birch_plank" } else { "spruce_plank" });
     }
     // Inside: a workbench corner, stores and hay.
     match (dx, dz, dy) {
@@ -374,11 +334,7 @@ fn well(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if dz == 0 {
             return b("thatch");
         }
-        return b(if dz > 0 {
-            "thatch_stair_south"
-        } else {
-            "thatch_stair_north"
-        });
+        return b(if dz > 0 { "thatch_stair_south" } else { "thatch_stair_north" });
     }
     if dx.abs() <= 1 && dz.abs() <= 1 {
         return match dy {

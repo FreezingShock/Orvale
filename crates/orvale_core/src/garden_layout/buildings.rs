@@ -106,3 +106,4 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
     }
     None
 }
+

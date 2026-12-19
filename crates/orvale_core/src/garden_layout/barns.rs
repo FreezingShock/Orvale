@@ -450,9 +450,7 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return b("plank"); // bridge
         }
         if dy == 7 {
-            if (dz == 2 && dx >= -1 && dx <= 7 && dx != 4)
-                || (dz == -2 && dx >= -7 && dx <= 7 && dx != 4)
-            {
+            if (dz == 2 && dx >= -1 && dx <= 7 && dx != 4) || (dz == -2 && dx >= -7 && dx <= 7 && dx != 4) {
                 return b("plank_fence"); // rail
             }
             if (loft_s && dz >= 3 || loft_n && dz <= -3) && (dx + dz).rem_euclid(5) == 0 {
@@ -580,11 +578,7 @@ pub(super) fn silo_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if (1..=6).contains(&cap) {
         let r2 = [13, 10, 8, 5, 2, 1][(cap - 1) as usize];
         if d <= r2 {
-            return b(if cap == 1 && d > 10 {
-                "thatch_slab"
-            } else {
-                "thatch"
-            });
+            return b(if cap == 1 && d > 10 { "thatch_slab" } else { "thatch" });
         }
     }
     if cap == 7 && d == 0 {
