@@ -123,10 +123,14 @@ pub const HL_SLOTS: usize = 512;
 struct Highlights {
     rim: wgpu::RenderPipeline,
     glint: wgpu::RenderPipeline,
+    /// The thin white outline of the aimed block's props (`PropLayer::set_target`).
+    target_pipe: wgpu::RenderPipeline,
     colours: wgpu::Buffer,
     bind: wgpu::BindGroup,
     /// The slot of each prop id that is highlighted, by prop id; empty when nothing is.
     slot: Vec<Option<u16>>,
+    /// The aimed block's cells, when its props are outlined.
+    target: Option<([i32; 3], Option<[i32; 3]>)>,
 }
 
 /// The parts of the highlight look to draw: the outline, the glint, or both (the enchant look's Options).
@@ -326,6 +330,77 @@ impl PropLayer {
             queue.write_buffer(&self.hl.colours, 0, &bytes);
         }
         self.hl.slot = if colours.is_empty() { Vec::new() } else { slot };
+    }
+
+    /// Outlines the props standing in the cell `a` (and `b`, the other half of a two-cell block) with a thin white
+    /// line, or turns it off with `None`. This is the aimed block's outline: the model's own silhouette, where a
+    /// cube gets its box. It draws only the chunks holding those cells, so it costs a few draw calls.
+    pub fn set_target(&mut self, queue: &wgpu::Queue, cells: Option<([i32; 3], Option<[i32; 3]>)>) {
+        self.hl.target = cells;
+        let Some((a, b)) = cells else { return };
+        let cell = |c: Option<[i32; 3]>| {
+            c.map_or([0.0; 4], |c| [c[0] as f32, c[1] as f32, c[2] as f32, 1.0])
+        };
+        let v: [[f32; 4]; 3] = [[1.0; 4], cell(Some(a)), cell(b)];
+        queue.write_buffer(
+            &self.hl.colours,
+            HL_SLOTS as u64 * HL_SLOT,
+            bytemuck::cast_slice(&v),
+        );
+    }
+
+    /// Draws the aimed block's outline (`set_target`), after `draw`. Returns the draw calls made.
+    pub fn draw_target<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        cam: [f32; 3],
+        lod: Lod,
+        shadow: &'a wgpu::BindGroup,
+    ) -> u32 {
+        let Some((a, b)) = self.hl.target else {
+            return 0;
+        };
+        let inside = |c: [i32; 3], min: [f32; 3], max: [f32; 3]| {
+            (0..3).all(|k| c[k] as f32 >= min[k] - 1.0 && (c[k] as f32) < max[k] + 1.0)
+        };
+        pass.set_pipeline(&self.hl.target_pipe);
+        pass.set_bind_group(0, &self.globals_bg, &[]);
+        pass.set_bind_group(1, shadow, &[]);
+        pass.set_bind_group(2, &self.hl.bind, &[HL_SLOTS as u32 * HL_SLOT as u32]);
+        pass.set_vertex_buffer(0, self.verts.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        let spans = self.plan.spans();
+        let mut calls = 0;
+        for (planned, far) in self.plan.visible(cam, lod) {
+            if !(inside(a, planned.min, planned.max)
+                || b.is_some_and(|b| inside(b, planned.min, planned.max)))
+            {
+                continue;
+            }
+            let Some(chunk) = self.chunks.get(&planned.key) else {
+                continue;
+            };
+            let (offset, runs) = if far {
+                (chunk.far_offset, &planned.far_runs)
+            } else {
+                (0, &planned.runs)
+            };
+            pass.set_vertex_buffer(1, chunk.origins.slice(offset..));
+            for run in runs {
+                // Always the full mesh: the outline must match what the player aims at, not the thinned far copy.
+                let s = spans[mesh_index(run.prop, far)];
+                if s.index_count == 0 {
+                    continue;
+                }
+                pass.draw_indexed(
+                    s.first_index..s.first_index + s.index_count,
+                    s.base_vertex,
+                    run.start..run.start + run.count,
+                );
+                calls += 1;
+            }
+        }
+        calls
     }
 
     /// Whether any prop id is highlighted.
@@ -566,7 +641,7 @@ impl Highlights {
     ) -> Self {
         let colours = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("props highlight colours"),
-            size: HL_SLOT * HL_SLOTS as u64,
+            size: HL_SLOT * (HL_SLOTS as u64 + 1), // the last slot is the aimed block's outline
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -574,11 +649,11 @@ impl Highlights {
             label: Some("props highlight layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(16),
+                    min_binding_size: wgpu::BufferSize::new(48),
                 },
                 count: None,
             }],
@@ -591,7 +666,7 @@ impl Highlights {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &colours,
                     offset: 0,
-                    size: wgpu::BufferSize::new(16),
+                    size: wgpu::BufferSize::new(48),
                 }),
             }],
         });
@@ -647,9 +722,16 @@ impl Highlights {
                 "fs_hl_glint",
                 wgpu::CompareFunction::LessEqual,
             ),
+            target_pipe: make(
+                "props target outline",
+                "vs_hl_target",
+                "fs_hl_rim",
+                wgpu::CompareFunction::Less,
+            ),
             colours,
             bind,
             slot: Vec::new(),
+            target: None,
         }
     }
 }

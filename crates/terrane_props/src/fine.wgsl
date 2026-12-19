@@ -262,6 +262,10 @@ fn fs_prop(in: VOut) -> @location(0) vec4<f32> {
 struct Highlight {
     // The colour, and the strongest alpha in w.
     rgba: vec4<f32>,
+    // The two cells of the aimed block (`vs_hl_target` only): xyz is the cell, w is 1 when it is set. Zero in every
+    // other slot, so those passes ignore them.
+    cell_a: vec4<f32>,
+    cell_b: vec4<f32>,
 };
 @group(2) @binding(0) var<uniform> hl: Highlight;
 
@@ -324,6 +328,25 @@ fn hl_vertex(vi: u32, pos: vec4<u32>, origin4: vec4<f32>, xf: vec4<f32>, base: f
 @vertex
 fn vs_hl_rim(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
     return hl_vertex(vi, pos, origin4, xf, HL_RIM, HL_RIM_PER_BLOCK, HL_RIM_BACK, false);
+}
+
+// The aimed block's outline: the rim pass thin and white, for the instances whose cell is one of the two target cells.
+const HL_TARGET = 0.005;
+const HL_TARGET_PER_BLOCK = 0.0004;
+
+fn in_cell(o: vec3<f32>, c: vec4<f32>) -> bool {
+    return c.w > 0.5 && abs(o.x - c.x) < 0.5 && abs(o.z - c.z) < 0.5 && abs(o.y - c.y) < 0.75;
+}
+
+@vertex
+fn vs_hl_target(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
+    if (!in_cell(origin4.xyz, hl.cell_a) && !in_cell(origin4.xyz, hl.cell_b)) {
+        var out: HOut;
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.world = origin4.xyz;
+        return out;
+    }
+    return hl_vertex(vi, pos, origin4, xf, HL_TARGET, HL_TARGET_PER_BLOCK, HL_RIM_BACK, false);
 }
 
 @vertex
