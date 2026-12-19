@@ -43,8 +43,8 @@ const GARDEN: &[Key] = &[
     key([115.0, 120.0], 34.0, [10.0, 0.0], 8.0),
     key([160.0, -20.0], 22.0, [0.0, 0.0], 10.0),
     key([105.0, -125.0], 46.0, [-10.0, 5.0], 8.0),
-    key([-30.0, -166.0], 34.0, [0.0, 0.0], 12.0),
-    key([-146.0, -86.0], 46.0, [10.0, -10.0], 8.0),
+    key([-30.0, -166.0], 31.0, [0.0, 0.0], 12.0),
+    key([-146.0, -86.0], 43.0, [10.0, -10.0], 8.0),
     key([-160.0, 40.0], 20.0, [0.0, 0.0], 10.0),
     key([-90.0, 130.0], 36.0, [0.0, 10.0], 8.0),
 ];
@@ -111,9 +111,9 @@ fn raw_height(stage: &Stage, secs: f32) -> ([f32; 2], f32, [f32; 3]) {
     let g = |x: f32, z: f32| ground(stage.dimension, x as i32, z as i32);
     // A path never dips into the land: the eye stays at least 6 blocks over the ground under it.
     let want = g(ex, ez) + eu.max(6.0);
-    // ...nor inside a canopy: it clears the leaves above any tree near it by 11 blocks.
+    // ...nor inside a canopy: it clears the leaves above any tree near it by 6 blocks.
     let want =
-        canopy(stage.dimension, ex as i32, ez as i32).map_or(want, |top| want.max(top + 11.0));
+        canopy(stage.dimension, ex as i32, ez as i32).map_or(want, |top| want.max(top + 6.0));
     ([ex, ez], want, [lx, g(lx, lz) + lu, lz])
 }
 
@@ -177,7 +177,7 @@ mod tests {
             let under = ground(1, eye[0] as i32, eye[2] as i32);
             assert!(eye[1] >= under + 6.0 - 1e-3, "eye under ground at step {i}");
             if let Some(top) = canopy(1, eye[0] as i32, eye[2] as i32) {
-                assert!(eye[1] >= top + 11.0 - 1e-3, "eye in a canopy at step {i}");
+                assert!(eye[1] >= top + 6.0 - 1e-3, "eye in a canopy at step {i}");
             }
             assert!(look.iter().all(|v| v.is_finite()));
         }
