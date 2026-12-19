@@ -4317,14 +4317,15 @@ impl App {
     /// (`Cmd::Ripe`), and each one found lets one pale gold sparkle rise (`orvale_core::crop_fx::ripe_glint`).
     /// A field reads as ready at a glance. `TERRANE_CROP_FX=off` turns it off.
     pub(super) fn ripe_tell(&mut self, dt: f32) {
-        const LOOK_EVERY: f32 = 0.25;
+        // A capture looks three times as often, so one still frame shows the tell at its busiest (play uses 0.25 s).
+        let look_every: f32 = if self.capture.is_some() { 0.08 } else { 0.25 };
         if !self.crop_fx_on || self.title_showing() || self.vitals.dead {
             self.ripe_spots.clear();
             return;
         }
         self.ripe_in -= dt;
         if self.ripe_in <= 0.0 {
-            self.ripe_in = LOOK_EVERY;
+            self.ripe_in = look_every;
             let _ = self
                 .to_world
                 .send(Cmd::Ripe(self.player.pos.to_array(), self.player.yaw));

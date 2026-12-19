@@ -840,7 +840,11 @@ impl App {
                     }
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
-                        if let Some(sound) = orvale_core::sound::broke(block) {
+                        let cut = self
+                            .crop_fx_on
+                            .then(|| orvale_core::sound::crop_cut(block))
+                            .flatten();
+                        if let Some(sound) = cut.or_else(|| orvale_core::sound::broke(block)) {
                             self.audio.play(sound, self.settings.world_gain());
                         }
                     }

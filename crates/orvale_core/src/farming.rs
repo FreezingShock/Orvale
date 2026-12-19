@@ -439,6 +439,8 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             [15.5, 2.4, -0.5],
             [19.0, 1.4, -0.5],
         ),
+        // Ripe wheat at arm's length, for judging the ripe tell (`crop_fx::ripe_glint`) and the cut-crop burst.
+        look("farm_lab_ripe_close", [15.5, 1.9, -0.5], [18.5, 1.1, -0.5]),
         look("farm_lab_barley_field", [6.0, 2.0, 4.5], [14.0, 1.4, 4.5]),
         look("farm_lab_barley_close", [7.0, 2.0, 1.2], [9.5, 1.5, 3.0]),
         // The root crops' stage rows, low and close: carrots from the channel side, potatoes from beyond the floor.

@@ -20,11 +20,19 @@
   (20/s x 40: pick 0.06 vs 0.09, draw 0.44 vs 0.33; run to run noise on the cloud box).
 - `cargo build --release -p orvale_game` compiles on Linux.
 
+## Added after the first push: sound and a preset
+- `Sound::Crop(0..8)` (grain, root, tall corn, bush, each young and ripe; keys 244-251, `limit::KEYS` 252):
+  `voices::crop` rustle + pop + snap on the existing synth parts, ripe ones fuller (seed rattle, tail, gain x1.3).
+  `sound::crop_cut(block)` picks it; `app/frame.rs` plays it instead of `Break(Plant)` when `TERRANE_CROP_FX` is on.
+- Capture preset `farm_lab_ripe_close` (ripe wheat at arm's length). In a capture the ripe look runs every 0.08 s so one still
+  frame shows the tell busy; play stays at 0.25 s. The tell is visible there as small pale gold squares among the stalks:
+  /mnt/project-files/crop-break-feel/farm_lab_ripe_close.png (lavapipe, not a real GPU).
+- Tests: `cargo test --release -p orvale_core sound::` 42 pass (names, keys, no clipping, ripe fuller than young).
+
 ## Not verified
-- Not seen running: the farm lab capture (`farm_lab_big_field_close`) showed no sparkle on lavapipe, so the ripe tell's look
-  is unchecked. Burst, hit-stop and counter were never seen in play (a break needs input). Needs a PC run:
+- The sparkle is faint and small on lavapipe; its look on a real GPU is unchecked. Burst, hit-stop and counter were never seen in play (a break needs input). Needs a PC run:
   `TERRANE_INPUT` script that cuts a ripe row, plus a look at gold sparkle size and counter position.
-- Windows and Mac builds only by CI. The gameplay "pop" is the existing pickup tick; no new sound asset was added.
+- Windows and Mac builds only by CI. The new break sounds were never heard (synthesised, only tested for shape, level and keys).
 
 ## Next
 - If the sparkle is too faint or too busy on the GPU, tune `ripe_glint` size/opacity and `TRIES`.
