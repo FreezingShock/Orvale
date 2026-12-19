@@ -772,7 +772,7 @@ impl Frame {
             let (u, w) = (axes[(k + 1) % 3], axes[(k + 2) % 3]);
             for sign in [1.0_f32, -1.0] {
                 let out = axes[k] * sign;
-                let nrm = out.normalize_or_zero();
+                let nrm = unit_normal(out);
                 let base = c + out;
                 let q = [base - u - w, base + u - w, base + u + w, base - u + w];
                 // Wind each face so its front looks out along `out`.
@@ -841,6 +841,28 @@ pub enum Layer {
 }
 
 /// Face `f` of a box (+x, -x, +y, -y, +z, -z) grown by `grow` on every side: its outward normal and its corners.
+/// The unit normal of a box face looking along `out`. An axis-aligned face gets the exact unit vector (`normalize` can
+/// land a hair under 1), the same one `vs_box` writes, so the instanced and CPU paths light a face alike.
+fn unit_normal(out: Vec3) -> Vec3 {
+    if out.y == 0.0 && out.z == 0.0 {
+        if out.x == 0.0 {
+            Vec3::ZERO
+        } else {
+            Vec3::new(out.x.signum(), 0.0, 0.0)
+        }
+    } else if out.x == 0.0 && out.z == 0.0 {
+        if out.y == 0.0 {
+            Vec3::ZERO
+        } else {
+            Vec3::new(0.0, out.y.signum(), 0.0)
+        }
+    } else if out.x == 0.0 && out.y == 0.0 {
+        Vec3::new(0.0, 0.0, out.z.signum())
+    } else {
+        out.normalize_or_zero()
+    }
+}
+
 fn box_face(b: &Bx, f: usize, grow: f32) -> (Vec3, [Vec3; 4]) {
     let lo = Vec3::from_array(b.min) - Vec3::splat(grow);
     let hi = Vec3::from_array(b.max) + Vec3::splat(grow);
@@ -1400,10 +1422,11 @@ mod tests {
         }
     }
 
+        // Alpha 254: see-through boxes stay on the CPU path whether or not opaque boxes are instanced.
     #[test]
     fn a_streak_is_one_box_lit_outward() {
         let mut f = Frame::default();
-        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 255, false);
+        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 254, false);
         assert_eq!(f.world.len(), 36);
         // Every face's normal points away from the centre, and the far end reaches half the length.
         for tri in f.world.chunks(3) {
@@ -1600,4 +1623,23 @@ pub fn bench_split(frame: &Frame) -> f64 {
     }
     std::hint::black_box(&order);
     t.elapsed().as_secs_f64()
+}
+
+#[cfg(test)]
+mod unit_normal_tests {
+    use super::*;
+
+    #[test]
+    fn an_aligned_face_gets_an_exact_unit_normal() {
+        for h in [0.013_f32, 0.049, 0.1, 0.3333333, 49.0, 0.07] {
+            assert_eq!(
+                unit_normal(Vec3::new(0.0, -h, 0.0)),
+                Vec3::new(0.0, -1.0, 0.0)
+            );
+            assert_eq!(unit_normal(Vec3::new(h, 0.0, 0.0)), Vec3::X);
+        }
+        assert_eq!(unit_normal(Vec3::ZERO), Vec3::ZERO);
+        let t = unit_normal(Vec3::new(1.0, 1.0, 0.0));
+        assert!((t.length() - 1.0).abs() < 1e-6);
+    }
 }

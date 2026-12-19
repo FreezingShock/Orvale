@@ -1,5 +1,5 @@
-//! Instanced boxes for particles and other small cubes (toggle `TERRANE_GPU_PARTICLES=1`, off by default until a
-//! GPU run confirms it).
+//! Instanced boxes for particles and other small cubes (toggle `TERRANE_GPU_PARTICLES`; on by default since a PC run on
+//! 19 Dec found no difference beyond off-against-off noise; `0` turns it off).
 //!
 //! With it off, `Frame::cube` and `Frame::streak` write 36 vertices (1,152 bytes) per box every frame. With it on
 //! they write one 56-byte instance: the centre, the three half-axes and the colour. `vs_box` in actor.wgsl builds
@@ -10,13 +10,13 @@
 //! see-through triangles, in the order they were added.
 use bytemuck::{Pod, Zeroable};
 
-/// Whether boxes are instanced on the GPU (`TERRANE_GPU_PARTICLES=1`).
+/// Whether boxes are instanced on the GPU (on unless `TERRANE_GPU_PARTICLES=0`).
 pub fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         std::env::var("TERRANE_GPU_PARTICLES")
-            .map(|v| v == "1" || v == "on" || v == "all")
-            .unwrap_or(false)
+            .map(|v| v != "0" && v != "off")
+            .unwrap_or(true)
     })
 }
 
