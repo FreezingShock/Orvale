@@ -56,6 +56,9 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::GreatBarn => dx.abs() <= 8 && dz.abs() <= 5,
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
             };
+            if let Some(c) = barns::ground(b.kind, dx, dz) {
+                return Some(c);
+            }
             return Some(match (inside, b.kind) {
                 (true, Kind::Windmill) => Cell::Block("stone_brick"),
                 (true, Kind::Barn | Kind::Shed) => Cell::Block("plank"),
@@ -92,10 +95,10 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
         }
         return match b.kind {
             Kind::Windmill => windmill_cell(dx, dy, dz),
-            Kind::Barn => barn_cell(dx, dy, dz),
-            Kind::Silo => silo_cell(dx, dy, dz),
+            Kind::Barn => barns::barn_cell(dx, dy, dz),
+            Kind::Silo => barns::silo_cell(dx, dy, dz),
             Kind::Shed => shed_cell(dx, dy, dz),
-            Kind::GreatBarn => great_barn_cell(dx, dy, dz),
+            Kind::GreatBarn => barns::great_barn_cell(dx, dy, dz),
             Kind::Well => well_cell(dx, dy, dz),
         };
     }
@@ -169,34 +172,6 @@ pub(super) fn windmill_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     None
 }
 
-/// A round grain silo: a stone-footed tower of planks with trunk bands, 16 high, a south door and a thatched dome.
-pub(super) fn silo_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
-    let d = dx * dx + dz * dz;
-    if dy <= 16 && d <= 10 {
-        if d >= 6 {
-            if dx == 0 && dz == 3 && dy <= 2 {
-                return Some(Cell::Air);
-            }
-            return Some(Cell::Block(if dy <= 4 {
-                "stone_brick"
-            } else if dy % 4 == 0 {
-                "trunk"
-            } else {
-                "plank"
-            }));
-        }
-        return Some(Cell::Air);
-    }
-    let cap = dy - 16;
-    if (1..=4).contains(&cap) {
-        let r2 = [10, 8, 5, 2][(cap - 1) as usize];
-        if d <= r2 {
-            return Some(Cell::Block("thatch"));
-        }
-    }
-    None
-}
-
 /// A small open-fronted shed 7 by 5 with a thatched roof, hay and a post.
 pub(super) fn shed_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dx.abs() > 4 || dz.abs() > 3 {
@@ -221,96 +196,6 @@ pub(super) fn shed_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     if dy == 1 && dz == -1 && dx.abs() <= 1 {
         return Some(Cell::Block("hay_bale"));
-    }
-    Some(Cell::Air)
-}
-
-pub(super) fn barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
-    // 11 by 7, walls 4 high, gabled roof along x with a ridge at dy 8.
-    if dx.abs() > 6 || dz.abs() > 4 {
-        return None;
-    }
-    let roof_dy = 5 + (4 - dz.abs());
-    if dx.abs() <= 6 && dy == roof_dy {
-        return Some(Cell::Block("thatch"));
-    }
-    if dx.abs() > 5 || dz.abs() > 3 {
-        return None;
-    }
-    let wall = dx.abs() == 5 || dz.abs() == 3;
-    if dy <= 4 || dy < roof_dy {
-        if wall {
-            // Wide south door, small hay hatch in the north gable, trunk corners.
-            if dz == 3 && dx.abs() <= 2 && dy <= 3 {
-                return Some(Cell::Air);
-            }
-            if dx.abs() == 5 && dz.abs() == 3 {
-                return Some(Cell::Block("trunk"));
-            }
-            if dy == 1 {
-                return Some(Cell::Block("stone_brick"));
-            }
-            return Some(Cell::Block("plank"));
-        }
-        // Hay along the north wall, empty floor elsewhere.
-        if dy == 1 && dz == -2 && dx.abs() <= 3 {
-            return Some(Cell::Block("hay_bale"));
-        }
-        return Some(Cell::Air);
-    }
-    None
-}
-
-/// The great barn: 17 by 11, walls 6 high on a stone foot with trunk posts every 4 blocks, a hay loft at 6, wide double
-/// doors on the south, a gabled thatch roof with a plank ridge, hay and lanterns inside.
-pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
-    if dx.abs() > 9 || dz.abs() > 6 {
-        return None;
-    }
-    let roof_dy = 7 + (6 - dz.abs());
-    if dy == roof_dy {
-        return Some(Cell::Block(if dz == 0 { "plank" } else { "thatch" }));
-    }
-    if dx.abs() > 8 || dz.abs() > 5 || dy > roof_dy {
-        return None;
-    }
-    let wall = dx.abs() == 8 || dz.abs() == 5;
-    if wall {
-        // Double doors on the south side, a hay door in the north gable, windows in the long walls.
-        if dz == 5 && dx.abs() <= 2 && dy <= 5 {
-            return Some(if dx.abs() == 2 && dy == 5 {
-                Cell::Block("trunk")
-            } else {
-                Cell::Air
-            });
-        }
-        if dz == -5 && dx.abs() <= 1 && (7..=9).contains(&dy) {
-            return Some(Cell::Air);
-        }
-        if dz.abs() == 5 && dx.abs() < 8 && dy == 3 && dx % 4 == 2 {
-            return Some(Cell::Air);
-        }
-        if dy == 1 {
-            return Some(Cell::Block("stone_brick"));
-        }
-        if dx.abs() == 8 && dz.abs() == 5 || (dz.abs() == 5 && dx % 4 == 0) {
-            return Some(Cell::Block("trunk"));
-        }
-        return Some(Cell::Block("plank"));
-    }
-    // Inside: a hay loft over the back half, hay and lanterns below.
-    if dy == 6 && dz <= 0 {
-        return Some(if dx == 0 && dz == -1 {
-            Cell::Air // loft hatch
-        } else {
-            Cell::Block("plank")
-        });
-    }
-    if dy == 1 && dz <= -2 && dx.abs() <= 6 && (dx + dz) % 3 != 0 {
-        return Some(Cell::Block("hay_bale"));
-    }
-    if dy == 5 && dz == 2 && dx.abs() == 6 {
-        return Some(Cell::Block("lantern"));
     }
     Some(Cell::Air)
 }

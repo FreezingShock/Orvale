@@ -30,6 +30,7 @@ use crate::crops::{self, Crop};
 
 #[cfg(test)]
 mod audit;
+mod barns;
 mod buildings;
 mod details;
 mod feeders;
