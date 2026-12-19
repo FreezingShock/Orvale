@@ -20,6 +20,13 @@ pub const GLINT: [u8; 3] = [0xFF, 0xF0, 0xB0];
 /// Cooler seed tone of a young plant.
 pub const SEED_GREEN: [u8; 3] = [0xB8, 0xE0, 0x7C];
 
+/// Whether crop feel is on: the burst, hit-stop, sparkle, cut sound, the drop stream and the gain counter. Read once from
+/// `TERRANE_CROP_FX` (`off` turns all of it off, for an A/B against the plain game).
+pub fn enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_CROP_FX").map_or(true, |v| v != "off"))
+}
+
 /// Whether `id` is a ripe crop or a ripe cherry bush.
 pub fn is_ripe(id: BlockId) -> bool {
     crate::farming::crop_of(id).is_some_and(|(_, s)| s >= crate::crops::RIPE)

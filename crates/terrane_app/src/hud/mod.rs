@@ -1451,6 +1451,7 @@ impl Hud {
         let mut gained: Vec<(String, u32)> = Vec::new();
         // Drops that start flying in one frame leave a few hundredths apart, so a rich break streams in.
         let mut launched = 0u32;
+        let stream = orvale_core::crop_fx::enabled();
         self.drops.retain_mut(|d| {
             // A merged drop is only an animation now; it goes once it has slid into the drop it joined.
             if let Some(g) = d.ghost {
@@ -1505,8 +1506,17 @@ impl Hud {
                 d.flight = Some(Flight {
                     from: d.ground + Vec3::Y * HOVER,
                     to: centre,
-                    start: now + (launched as f32 * STREAM_GAP).min(STREAM_MAX),
-                    bend: STREAM_BEND * (d.phase.sin()),
+                    start: now
+                        + if stream {
+                            (launched as f32 * STREAM_GAP).min(STREAM_MAX)
+                        } else {
+                            0.0
+                        },
+                    bend: if stream {
+                        STREAM_BEND * d.phase.sin()
+                    } else {
+                        0.0
+                    },
                 });
                 launched += 1;
             }
@@ -1515,8 +1525,10 @@ impl Hud {
         for (rgb, changed) in taken {
             self.picked_up(rgb, &changed, centre, now);
         }
-        for (key, n) in gained {
-            self.gains.add(&key, n, now);
+        if stream {
+            for (key, n) in gained {
+                self.gains.add(&key, n, now);
+            }
         }
     }
 

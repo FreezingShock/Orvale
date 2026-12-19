@@ -5,7 +5,7 @@
 # Run: TERRANE_FARM_LAB=1 XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # Field: cells x 1553..1572, z 1014..1033, ripe wheat at y 181 (LAB_BASE 1536 180 1024, BIG_FIELD_X0 17). The hover pose keeps the eye clear of the wheat (standing in it puts the camera inside a plant).
 # Bugs this catches: no burst or hand freeze on a ripe crop, a counter that restarts at every break or never fades, drops that
-# pile up instead of flying in, a sweep that gives no wheat. Toggle for A/B: TERRANE_CROP_FX=off.
+# pile up instead of flying in, a sweep that gives no wheat. Toggle for A/B: TERRANE_CROP_FX=off turns off every crop effect, including the drop stream and the counter.
 wait_ms 3000
 click left 640 466
 wait_ms 9000
@@ -17,8 +17,47 @@ wait_settled 30000
 wait_ms 1500
 shot sweep_0_field
 log before
-# Row one: six cuts, a tenth of a second apart. The first shot lands in the burst (about 0.1 s after a cut).
+# Pre-roll (19 Dec, PC A/B): the first dozen cuts earn Hearth Level 1, whose card sat over the counter. Cut an unused row,
+# then wait out the card (it leaves by itself after about 6 s) so the real sweep below has a clear screen.
+stand 1552.0 182.6 1020.5 0 -0.45
+wait_ms 300
 click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 120
+click left
+wait_ms 9000
+expect card closed
+stand 1552.0 182.6 1023.5 0 -0.45
+wait_ms 1500
+# Row one: six cuts, a tenth of a second apart. The first cut is followed by four quick shots (a short clip of the burst and
+# the hand stop; with TERRANE_CROP_FX=off they should look plainer), then one at about 0.1 s.
+click left
+shot sweep_1a_cut
+wait_ms 40
+shot sweep_1b_cut
+wait_ms 40
+shot sweep_1c_cut
+wait_ms 40
+shot sweep_1d_cut
 wait_ms 100
 shot sweep_1_burst
 click left
@@ -68,6 +107,12 @@ shot sweep_6_counter_fading
 wait_ms 1500
 shot sweep_7_counter_gone
 # A slow machine (software GPU, 700 ms frames) needs a few seconds for the drops to land and fly in.
+# The ripe tell, close: hover over uncut wheat at arm's length and wait for the sparkles.
+stand 1565.0 182.2 1030.5 0 -0.55
+wait_ms 2500
+shot sweep_8_ripe_close
+wait_ms 1500
+shot sweep_9_ripe_close
 wait_ms 4000
 log after
 # No count check: wheat goes to the Pack's sack first (`sack::absorb`), which `expect count` does not read. The counter in
