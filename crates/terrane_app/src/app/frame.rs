@@ -4760,14 +4760,19 @@ impl App {
                     .next()
                     .unwrap_or("row")
                     .to_string();
+                // Six blocks ahead of the camera on the ground there, facing it (the presets look along +z from
+                // z -16, so the row stands at z -10 as before; a snap view puts it wherever the camera is).
+                let eye = self.camera_eye();
+                let yaw = self.player.yaw;
+                let at = [eye.x + 6.0 * yaw.cos(), eye.z + 6.0 * yaw.sin()];
                 let ground = self
                     .collision
-                    .ground_under([0.5, 120.0, -10.0])
+                    .ground_under([at[0], eye.y + 2.0, at[1]])
                     .unwrap_or(self.player.body.feet[1]);
                 orvale_core::villagers::sim::staged(
                     &which,
-                    [0.0, ground, -10.0],
-                    -std::f32::consts::FRAC_PI_2,
+                    [at[0], ground, at[1]],
+                    yaw + std::f32::consts::PI,
                     2.0,
                 )
             })
@@ -5151,6 +5156,7 @@ impl App {
             })
         };
         let near = if staged.is_some() { 12.0 } else { NEAR };
+        let marks = self.villager_marks();
         staged
             .unwrap_or_else(|| self.villagers.shown())
             .into_iter()
@@ -5159,20 +5165,125 @@ impl App {
                 let feet = Vec3::from(v.feet);
                 let d = feet.distance(me);
                 let far = if v.speech.is_some() { near * 1.6 } else { near };
-                if d > far || !seen(feet + Vec3::Y * 1.9) {
+                let mark = marks.iter().find(|m| m.0 == v.id).map(|m| m.1);
+                // A quest marker carries further than a name plate.
+                if d > far.max(if mark.is_some() { MARK_FAR } else { 0.0 })
+                    || !seen(feet + Vec3::Y * 1.9)
+                {
                     return None;
                 }
+                let plate = (1.0 - (d - far * 0.85).max(0.0) / (far * 0.15)).clamp(0.0, 1.0);
                 Some(crate::crowd::Bubble {
                     at: feet + Vec3::Y * 2.4,
-                    name: v.name,
-                    role: v.job.name().to_string(),
-                    speech: v.speech,
-                    alpha: (1.0 - (d - far * 0.85).max(0.0) / (far * 0.15)).clamp(0.0, 1.0),
+                    name: if d > far { String::new() } else { v.name },
+                    role: if d > far {
+                        String::new()
+                    } else {
+                        v.job.name().to_string()
+                    },
+                    speech: if d > far { None } else { v.speech },
+                    alpha: if d > far { 0.0 } else { plate },
+                    mark,
+                    mark_alpha: (1.0 - (d - MARK_FAR * 0.8).max(0.0) / (MARK_FAR * 0.2))
+                        .clamp(0.0, 1.0),
                 })
             })
             .collect()
     }
+
+    /// Who has work for the player, by villager id: the Quests glyph in gold when a quest can be taken (or a story is
+    /// there to hear), a check on a pulsing ring in green when the bag holds enough to hand in. Also keeps the world's
+    /// highlight on the ripe crops of every quest taken, in that quest's colour.
+    fn villager_marks(&self) -> Vec<(u32, crate::crowd::Mark)> {
+        use orvale_core::villagers::garden::Role;
+        if self.hud.talk.is_some() || self.hud.pack_open {
+            return Vec::new();
+        }
+        let Some(quests) = orvale_core::glyphs::tile_code("quests") else {
+            return Vec::new();
+        };
+        let quest_glyph = &orvale_core::glyphs::glyph(quests)[..];
+        let gold = orvale_core::chat_palette::Chat::Gold.rgb();
+        let mark = |glyph, rgb, pulse| crate::crowd::Mark { glyph, rgb, pulse };
+        // The capture's staged row: work on offer, a hand-in ready, a story to hear.
+        if self.staged_villagers().is_some() {
+            return vec![
+                (1, mark(quest_glyph, gold, false)),
+                (2, mark(&READY_GLYPH, [0x86, 0xC8, 0x7E], true)),
+                (
+                    3,
+                    mark(
+                        quest_glyph,
+                        orvale_core::chat_palette::Chat::LightPurple.rgb(),
+                        false,
+                    ),
+                ),
+            ];
+        }
+        let mut out = Vec::new();
+        for v in &self.villagers.list {
+            let Some(post) = v.post.and_then(|p| self.villagers.posts.get(p)) else {
+                continue;
+            };
+            match post.role {
+                Role::Quest(q) if v.quest_taken => {
+                    if self.profile.inventory.count(q.crop) >= q.count {
+                        out.push((
+                            v.id,
+                            crate::crowd::Mark {
+                                glyph: &READY_GLYPH,
+                                rgb: [0x86, 0xC8, 0x7E],
+                                pulse: true,
+                            },
+                        ));
+                    }
+                }
+                Role::Quest(_) => out.push((
+                    v.id,
+                    crate::crowd::Mark {
+                        glyph: quest_glyph,
+                        rgb: gold,
+                        pulse: false,
+                    },
+                )),
+                Role::Story if v.story < orvale_core::villagers::garden::STORY.len() => out.push((
+                    v.id,
+                    crate::crowd::Mark {
+                        glyph: quest_glyph,
+                        rgb: orvale_core::chat_palette::Chat::LightPurple.rgb(),
+                        pulse: false,
+                    },
+                )),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Keeps the highlight on the crops of taken quests current (once a frame; the renderer is told only on a change).
+    pub(super) fn sync_quest_highlights(&self) {
+        if orvale_core::highlight::set_quest(self.villagers.quest_highlights()) {
+            crate::highlight::set(orvale_core::highlight::props(
+                &orvale_core::highlight::combined(),
+            ));
+        }
+    }
 }
+
+/// How far a quest marker shows, in blocks.
+const MARK_FAR: f32 = 26.0;
+
+/// The check drawn over a villager whose quest is ready to hand in.
+const READY_GLYPH: [&str; 8] = [
+    "........X",
+    ".......XX",
+    "......XXX",
+    "X....XXX.",
+    "XX..XXX..",
+    ".XXXXXX..",
+    "..XXXX...",
+    "...XX....",
+];
 
 /// The Growers' state line, kept while the capture aid is on (`App::crowd_report`).
 static CROWD_REPORT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
