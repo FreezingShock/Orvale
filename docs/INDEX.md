@@ -30,7 +30,7 @@ Read the matching files, never the whole folder. PowerShell: `Select-String -Pat
 
 ## Reference and history
 
-- `docs/world/`: world-building rulebooks (PLACEMENT, DETAIL, TERRAIN). Read the one for your area before terrain, placement or detail work.
+- `docs/world/`: world-building rulebooks (PLACEMENT, DETAIL, TERRAIN, BUILDING). Read the one for your area before terrain, placement or detail work. **Any building, house, barn or structure: read `docs/world/BUILDING.md` first** (block states, roof undersides, mistakes list).
 - `docs/REFERENCE.md`: every `TERRANE_*` variable, capture preset, bench tool and constant.
 - `memory/archive/DECISIONS.md`, `memory/archive/SESSION_LOG.md`: frozen history. Read, never append.
 - `docs/audits/README.md`: audits record what was found on their date, not the current state.

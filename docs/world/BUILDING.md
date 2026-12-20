@@ -1,0 +1,104 @@
+# Building guide
+
+How to build a house, barn or tower in Orvale so it looks hand-made, not boxed. Read before you write or change any `garden_layout/*` building (or any placed structure). Companion rulebooks: `PLACEMENT.md` (where), `DETAIL.md` (richness), `TERRAIN.md` (land). Newest from Nate wins. Append lessons at the bottom in the same PR.
+
+Reference images (SkyBlock, Wynncraft, our own captures) live in the project files at `/mnt/project-files/build-refs/` and `/mnt/project-files/<slug>/`. Look at them, link them from your session log, **never commit them** (public repo, and the @cezoram_ frames never).
+
+## 1. How a building is code
+
+A building is a pure function `fn(dx, dy, dz) -> Option<Cell>` from the site centre, with `dy` 1 on the first block above the natural ground (`buildings.rs::building_cell`). `None` = leave the terrain; `Some(Cell::Air)` = carve air; `b("name")` = a registry block. No state, no world calls: the same inputs give the same block on every machine.
+
+Work in this order: (1) footprint and floor, (2) wall frame (posts, sills, lintels), (3) openings, (4) roof with overhang, (5) interior in a few chosen places, (6) exterior life (flower boxes, lanterns, fences, path). Build each as a named helper, not one giant `if` ladder, and give the roof its own function so you can wrap it (section 3).
+
+Add the site to `BUILDINGS` with a `Kind`, keep its radius honest (the real footprint plus eaves plus 1), and read rules 24 and 25 in PLACEMENT.md. A site box that overlaps another returns `None` and building_cell moves on, but do not rely on it: keep sites clear of each other and of the water.
+
+## 2. Block states you will actually use
+
+Names are exact strings; a typo falls back silently, so grep `blocks.rs` first. `tools/snap.sh` is the only way to see facing is right.
+
+| Block | Names / state | Rule |
+|---|---|---|
+| Stairs | `<mat>_stair_{south,north,east,west}` and `..._top` (upside down). Materials: `STAIR_BASES` in blocks.rs (plank, birch_plank, dark_plank, spruce_plank, thatch, cobble ...). | Facing = the side the **low front step** is on. South is +z, north -z, east +x, west -x. Corner shapes come from neighbours; you do not place them. |
+| Slabs | `<mat>_slab` (bottom), `<mat>_slab_top` (top half) | Bottom slab is the floor of a cell, top slab the ceiling. A plant on a bottom slab hovers half a block. |
+| Doors | `DOORS` in blocks.rs: one row per wood, state in the id | Place two cells high, hinge side matches the wall you want it to swing against. |
+| Trapdoors | `oak_trapdoor_N`, N = open*8 + top*4 + side, side E 0, W 1, S 2, N 3 | Open shutters beside a window: `_11` south wall, `_10` north wall (open, bottom half, hinge facing the wall). |
+| Beds | `<colour>_bed_{dir*2+head}`, Dir::ALL = E, W, S, N | foot to head step = the facing step. Both halves must be placed, the head against the wall. |
+| Chest | `chest` faces south; `chest_w`, `chest_n`, `chest_e` | The lid opens toward the room. |
+| Furnace | `furnace` / `furnace_lit` face south; `_w`, `_n`, `_e` variants | The mouth faces the room, never the wall. |
+| Lantern | `lantern` (floor), `lantern_hanging`, `lantern_wall_{e,w,s,n}` | Hanging lanterns hang under a `chain` stack that starts on a solid block above. |
+| Chain | `chain` | A vertical run only; end it in `lantern_hanging` or leave a clean end on a beam. |
+| Logs | `trunk`, `trunk_x`, `trunk_z` style axis variants | Beams run along their span: ridge along the ridge, tie beams across. |
+| Glass | `glass`, `glass_pane` | Panes for windows, full glass only for clerestories and gables. |
+
+If a block you want does not exist (stained glass, a shutter, a sign) use a `Hook` with a fallback (mod.rs) instead of inventing a name.
+
+## 3. Roofs: stairs, overhang and undersides
+
+The roof is most of what a player sees. Rules:
+
+1. **Pitched roofs use stairs facing outward and downward**, one stair per cell, with a slab ridge or a log ridge beam on top. A flat-topped or stepped-block roof reads as a staircase.
+2. **Every roof stair gets an upside-down stair under it** so the roof reads as a solid slope from inside. The underside is the *opposite-facing* `_top` stair: `plank_stair_south` over `plank_stair_north_top`. Same facing makes a jagged ceiling that climbs the wrong way; this was fixed on the great barn (20 Dec). The helper is `with_undersides` + `inverted` in `barns.rs` (PR #1722). Wrap the roof once:
+
+```rust
+// roof + walls as `my_base`; then
+pub(super) fn my_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    with_undersides(my_base, dx, dy, dz)
+}
+```
+
+   It fills the cell under a roof stair only where the building left it empty, from `dy >= 3` up so loft stairs and steps stay as built. Once #1722 lands, move the helper to a shared `garden_layout/roof.rs` and extend `inverted` to every `STAIR_BASES` material you use. Do not write a second copy.
+3. **Overhang: 1 block at the eave, 2 only on a large hall** (great barn). The drip edge runs level with the old eave and is closed underneath by top slabs so no daylight shows between roof and wall. Measure from the wall face, not from the site centre. Gable ends overhang 1-2 blocks past the wall.
+4. **Eaves sit above the wall top, never below it.** An overhang one block too low shuts windows and hits heads; check the eave is at least 3 blocks above the floor on the walkable side.
+5. A **ridge beam** (log along the ridge axis), rafter ends (log stubs under the drip) and a chimney through the ridge are the cheap details that read as "built".
+6. Dormers, cross-gables and a lean-to on a long side break the silhouette. Use at most two roof levels on a small house.
+
+## 4. Walls, openings, interiors
+
+- **Frame, not a box.** Corner posts (logs) + a stone or cobble foot + infill (plank, plaster-like birch, stone brick) + a lintel row. One material for the whole wall is the single biggest "boxy" tell.
+- **Openings**: windows are 1x2 or 2x2 with glass or panes, a sill (slab or stair) under and trapdoor shutters at the sides. A door has a lamp or a step and a path block in front.
+- **Floors are not terrain**: lay planks or stone inside, set the floor one block above outside ground, and add a step.
+- **Interiors: 4 to 6 meaningful pieces, not 30.** Pick the room's job (hearth + table + bed + chest) and leave floor to walk on. No barrels, troughs and crates for filler (the great barn was rejected twice for clutter). Every piece faces into the room and has a reason to be there. Beds head to the back wall; the furnace mouth faces the room; the job block (see `villagers::garden::HOMES`) sits where the villager can reach it.
+- **Lighting inside**: one hanging lantern per ~4x4 of floor, on a chain from a beam.
+
+## 5. Exteriors and surroundings
+
+- Every building has a path to its door (PLACEMENT 8), a lantern or two, and life: flower boxes (full plank, **never a slab**), fences, a hedge, a bench, hay or a cart by a barn (DETAIL 12).
+- **Plants need a full block under them.** Dirt, grass, a full plank or planter. A flower on a bottom slab or stair hovers half a block.
+- **Do not bury the building in trees.** Trees clear `radius + 9` (small houses) to `radius + 12` (barns) in `trees.rs::add`. Great oaks stand about 40 blocks from a hero building (PLACEMENT 28). Look at it from the approach side with `snap.sh` before you call it done.
+- **Do not overlap sites** and do not stand on water or a slope that cuts rock (PLACEMENT 21, 24, 25). If the ground is uneven, pick a terrace or add a stone foot; do not carve the hill.
+- Match the biome: leaves and grass share one colour, thatch/plank for farms, stone and dark plank for the cold north.
+
+## 6. Mistakes list (do not repeat)
+
+From the Garden builds of 18-20 Dec. Each is something Nate rejected.
+
+1. **Roof with no undersides.** The ceiling shows holes from inside. Wrap the roof in `with_undersides`.
+2. **Undersides facing the wrong way.** Same-facing `_top` stairs make a sawtooth that climbs outward. Use the opposite-facing twin.
+3. **Overhang one block too low or too long.** Too low hits the player and closes windows; too long on a gable pokes out past the roof's end. Check from the side.
+4. **Flowers hovering on bottom slabs.** Full plank boxes only.
+5. **Slabs the wrong way up.** Bottom slab = floor, `_top` = ceiling. Check in a capture; a ceiling in bottom slabs looks like a floor.
+6. **Clutter: barrels, troughs, bins everywhere.** Four to six deliberate pieces.
+7. **Building buried in tree crowns.** Clear trees around hero buildings; check the view from the path.
+8. **Overlapping sites** (the windmill's box overlapped the lodge). Check distances between site centres and the water footprint.
+9. **One box per part.** A wall, a roof and a door as three plain slabs. Add posts, a foot, lintels, eaves, a ridge, a chimney.
+10. **Furniture facing the wrong way** (furnace mouth in the wall, chair back to the table). Always capture the interior from the door and from the back.
+11. **Building on a slope.** The lowest wall block must touch its own column's ground (rule 24). Add a stone foot, not a cut.
+12. **Assuming green CI means it looks right.** CI only compiles. Capture it (below) and say plainly what you saw and what you did not.
+
+## 7. Build workflow and checks
+
+1. Read the references in `/mnt/project-files/build-refs/` for the style you target, and the captured result of the last similar building (`/mnt/project-files/great-barn2/`, `fletcher-lodge/`, `lorekeeper-study/`).
+2. Write the cell function with helpers; run `cargo test --release -p orvale_core garden_layout` (the audit tests cover grounding, water and registry names).
+3. Capture three views: the approach (exterior from the path), a side elevation (overhang and ridge), and an interior from the door looking in and one looking up. `DIM=garden VIEW=3 tools/snap.sh views.txt`; garden ground is about y 131; interior eye about y 132.6. Save under `/mnt/project-files/<slug>/`.
+4. Check the mistakes list above against the shots. Fix, re-capture.
+5. Log the session; add any new lesson to section 6 and a rule to PLACEMENT/DETAIL.
+
+## 8. Style notes from Hypixel SkyBlock and Wynncraft (to fold in)
+
+Reference research is in progress in two sibling threads and lands under `/mnt/project-files/build-refs/` (`skyblock/`, `wynncraft/`). Their techniques, block palettes, terrain and vegetation notes are folded into this section as they arrive; until then use the rules above. Techniques already clear from our own work: irregular silhouettes, layered roof levels, mixed wall materials, depth through recessed windows and trapdoor shutters, and light sources that are part of the architecture (hanging lanterns on chains, hearth glow).
+
+## 9. Ideas to try
+
+- A shared `roof::gable(...)` helper that emits stairs, ridge, overhang and undersides from a rectangle and a material.
+- An audit test: every roof stair has a solid or `_top` stair under it; every flower has a full block under it.
+- A building "kit" of tested pieces (window, door frame, chimney, dormer, flower box) so new houses reuse them.
