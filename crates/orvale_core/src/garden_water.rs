@@ -686,10 +686,37 @@ impl Network {
                 let (x, z) = (px + dx, pz + dz);
                 let Some(c) = self.col_mut(x, z, ground) else { continue };
                 c.land = None;
-                c.stamps.push((surf - 3, surf - 2, plain));
+                c.stamps.push((surf - 3, surf - 2, Cell::Block("stone")));
                 c.water = Some(Water { surf, bed: surf - 2 });
                 c.e = -1.0;
                 c.span = false;
+            }
+        }
+        // Seat the pool in the face: a rough rock lip round it, and rock down to the ground below on the open sides,
+        // so it reads as a basin in the mountain and not a plinth.
+        for dz in -2..=2i32 {
+            for dx in -2..=2i32 {
+                if dx.abs() < 2 && dz.abs() < 2 {
+                    continue;
+                }
+                let (x, z) = (px + dx, pz + dz);
+                let Some(g) = ground(x, z) else { continue };
+                let Some(c) = self.col_mut(x, z, ground) else { continue };
+                if c.water.is_some() {
+                    continue;
+                }
+                let rock = Cell::Block(if rnd(x, z, 98) < 0.4 { "andesite" } else { "stone" });
+                let from = (g.0 - 6).max(surf - 12);
+                c.stamps.push((from, surf + 1, rock));
+            }
+        }
+        // Under the pool itself, rock down the face.
+        for dz in -1..=1i32 {
+            for dx in -1..=1i32 {
+                let (x, z) = (px + dx, pz + dz);
+                let Some(g) = ground(x, z) else { continue };
+                let Some(c) = self.col_mut(x, z, ground) else { continue };
+                c.stamps.push(((g.0 - 8).max(surf - 12), surf - 4, Cell::Block("stone")));
             }
         }
         eprintln!("window: from sample {i} run {run} last {last:?} pool {px},{pz} surf {surf}");

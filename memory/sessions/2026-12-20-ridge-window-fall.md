@@ -4,6 +4,6 @@
 ## Verified
 - cargo test garden_ (83 pass incl. settled water). Headless capture /mnt/project-files/ice-ridge/win/w_pool.png shows the fall into the pool.
 ## Not verified
-- No GPU/PC run. The pool sits on a brick pedestal; the 26-block bore is long and not walked in game.
+- No GPU/PC run. The pool is now seated in rock (no brick pedestal); the 26-block bore is long and not walked in game.
 ## Next
 - PC frame of the window and pool; maybe shorten the bore by moving the window to a nearer face.
