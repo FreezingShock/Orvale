@@ -513,7 +513,16 @@ impl InfoSide {
                 }
             }
         }
-        let ever = self.state.borrow().ever.clone();
+        // Rows in `shown` order (the one to keep first), then the ones folding away.
+        let mut ever: Vec<&'static str> = shown.iter().map(|q| q.key).collect();
+        ever.extend(
+            self.state
+                .borrow()
+                .ever
+                .iter()
+                .copied()
+                .filter(|k| !shown.iter().any(|q| q.key == *k)),
+        );
         for key in ever {
             let spec = shown.iter().find(|q| q.key == key).map(|q| Spec::Quest {
                 line: q.line,
@@ -737,7 +746,8 @@ impl InfoSide {
     }
 }
 
-/// Drops whole sections from the bottom until what is shown fits in `max_h` (the rows' full heights, as if settled).
+/// Trims from the bottom until what is shown fits in `max_h` (the rows' full heights, as if settled): a section first
+/// gives up its last rows down to one, then goes whole. WORLD is never dropped.
 fn fit(mut slots: Vec<Slot>, max_h: f32) -> Vec<Slot> {
     let height = |slots: &[Slot]| -> f32 {
         let mut total = 2.0 * (PAD - 2.0);
@@ -758,8 +768,26 @@ fn fit(mut slots: Vec<Slot>, max_h: f32) -> Vec<Slot> {
         if height(&slots) <= max_h {
             break;
         }
-        for s in slots.iter_mut().filter(|s| s.section == section) {
-            s.spec = None;
+        while height(&slots) > max_h {
+            let live = slots
+                .iter()
+                .filter(|s| s.section == section && s.spec.is_some())
+                .count();
+            if live <= 1 {
+                break;
+            }
+            if let Some(s) = slots
+                .iter_mut()
+                .rev()
+                .find(|s| s.section == section && s.spec.is_some())
+            {
+                s.spec = None;
+            }
+        }
+        if height(&slots) > max_h {
+            for s in slots.iter_mut().filter(|s| s.section == section) {
+                s.spec = None;
+            }
         }
     }
     slots
@@ -1383,6 +1411,39 @@ mod tests {
         // Once nothing is rising, the done pin is back, still on the plate.
         let q = side.quests_shown(&p, 2, 60.0);
         assert!(q.iter().any(|q| q.key == "seed_money" && q.pinned), "{q:?}");
+    }
+
+    /// The plate's real build path (slots, then fit) for a pinned open quest plus a taken errand, on a short screen.
+    #[test]
+    fn a_pin_and_a_taken_errand_keep_their_rows_on_a_crowded_plate() {
+        let side = InfoSide::default();
+        let mut p = Profile::default();
+        quests::track(&mut p, "seed_money");
+        p.villager_bonds.map.insert(
+            "Wenna".into(),
+            orvale_core::villagers::bond::Bond {
+                taken: true,
+                ..Default::default()
+            },
+        );
+        let feed = HudFeed::default();
+        let quest_rows = |slots: &[Slot]| -> Vec<&'static str> {
+            slots
+                .iter()
+                .filter(|s| s.section == 2 && s.spec.is_some())
+                .map(|s| s.key)
+                .collect()
+        };
+        let roomy = fit(side.slots(&p, &feed, 900.0, 0.0), 1000.0);
+        assert_eq!(quest_rows(&roomy), ["seed_money", "garden_corn"]);
+        // Short: only the plate for the world, places and one quest row fits. The section must not vanish.
+        let short_h = 2.0 * (PAD - 2.0) + 3.0 * (TITLE + SECTION_GAP) + 4.0 * ROW + QUEST + 1.0;
+        let short = fit(side.slots(&p, &feed, 720.0, 0.0), short_h);
+        assert_eq!(quest_rows(&short).len(), 1, "{:?}", quest_rows(&short));
+        // Corn comes in: the rising errand is the row that stays.
+        p.inventory.add_material("orvale:corn", 8).unwrap();
+        let short = fit(side.slots(&p, &feed, 720.0, 1.0), short_h);
+        assert_eq!(quest_rows(&short), ["garden_corn"]);
     }
 
     /// Bench (ignored in normal runs): `cargo test --release -p orvale_game info_side_bench -- --ignored --nocapture`.
