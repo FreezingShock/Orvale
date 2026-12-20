@@ -5079,6 +5079,12 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         &[("plank", 6), ("orvale:iron_ingot", 1)],
     ),
     makes(
+        "bookshelf",
+        "Bookshelf",
+        1,
+        &[("plank", 6), ("orvale:paper", 3)],
+    ),
+    makes(
         "sundial",
         "Sundial",
         1,
