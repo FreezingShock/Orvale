@@ -2629,7 +2629,7 @@ mod tests {
         let mut s = senses([0.0, 1.0, 10.0]);
         s.expect_homes = true;
         s.stations = vec![
-            ([1006, 1, 1000], Job::Grower),
+            ([6, 1, 0], Job::Grower),
             ([-6, 1, 3], Job::Smelter),
             ([0, 1, 8], Job::Weaver),
         ];
@@ -2723,7 +2723,7 @@ mod tests {
         let mut s = senses([0.0, 1.0, 80.0]);
         s.stations = vec![([0, 1, 0], Job::Grower)];
         s.barrels = vec![[2, 1, 0]];
-        s.crops = vec![([1006, 1, 1000], false), ([8, 1, 0], false)];
+        s.crops = vec![([6, 1, 0], false), ([8, 1, 0], false)];
         s.gaps = vec![[7, 1, 0]];
         vs.update(&mut w, &s, 0.0);
         let id = vs.list[0].id;
@@ -2742,7 +2742,7 @@ mod tests {
                         gaps_filled = true;
                     }
                     Event::Fertilize { cell, .. } => {
-                        assert!(cell == [1006, 1, 1000] || cell == [8, 1, 0]);
+                        assert!(cell == [6, 1, 0] || cell == [8, 1, 0]);
                         meals += 1;
                     }
                     _ => {}
