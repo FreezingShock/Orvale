@@ -4751,7 +4751,7 @@ impl App {
         let (fwd, _, _) = self.frame_view();
         // A villager whose quest is ready to hand in gets the shared outline and glint, in the marker's green.
         let ready: Vec<(u32, [u8; 3])> = self
-            .villager_marks()
+            .villager_marks_all()
             .into_iter()
             .filter(|m| m.1.pulse)
             .map(|m| (m.0, m.1.rgb))
@@ -5304,10 +5304,16 @@ impl App {
     /// there to hear), a check on a pulsing ring in green when the bag holds enough to hand in. Also keeps the world's
     /// highlight on the ripe crops of every quest taken, in that quest's colour.
     fn villager_marks(&self) -> Vec<(u32, crate::crowd::Mark)> {
-        use orvale_core::villagers::garden::Role;
+        // No badges over an open talk box or Pack (they name their own villager).
         if self.hud.talk.is_some() || self.hud.pack_open {
             return Vec::new();
         }
+        self.villager_marks_all()
+    }
+
+    /// Every villager's badge, whatever is open. The ready glow uses it: it stays on while you talk to her.
+    fn villager_marks_all(&self) -> Vec<(u32, crate::crowd::Mark)> {
+        use orvale_core::villagers::garden::Role;
         let Some(quests) = orvale_core::glyphs::tile_code("quests") else {
             return Vec::new();
         };

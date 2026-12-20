@@ -916,7 +916,11 @@ fn bookshelf() -> Canvas {
                     GAP
                 } else {
                     // The face this cell shows: along x for the north and south faces, along z for the others.
-                    let (pos, side) = if z <= 1 || z >= 14 { (x, z / 8) } else { (z, 2 + x / 8) };
+                    let (pos, side) = if z <= 1 || z >= 14 {
+                        (x, z / 8)
+                    } else {
+                        (z, 2 + x / 8)
+                    };
                     let row = (y >= 9) as i32;
                     if pos <= 0 || pos >= 15 {
                         WOOD
