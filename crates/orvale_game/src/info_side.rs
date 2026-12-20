@@ -588,13 +588,13 @@ impl InfoSide {
         v
     }
 
-    /// The quests the tracker shows (at most two), cached for a quarter second: first any whose numbers went up in the
+    /// The quests the tracker shows (at most two), cached for a tenth of a second: first any whose numbers went up in the
     /// last `RISING` seconds (the newest first), then the pinned ones in pin order, and the first open quest when
     /// nothing else is chosen.
     fn quests_shown(&self, profile: &Profile, season: u32, now: f32) -> Vec<QuestLine> {
         let mut st = self.state.borrow_mut();
         if let Some((at, q)) = &st.quest {
-            if now >= *at && now - *at < 0.25 {
+            if now >= *at && now - *at < 0.1 {
                 return q.clone();
             }
         }
@@ -881,16 +881,7 @@ fn draw_row(
             glyph(p, line.glyph(), hue, Pos2::new(at.x, cy), t);
             if *slim {
                 // Name on the left; the pin or rising arrow and the pixel count on the right; a thin bar below.
-                let (count, flash) = value_text(
-                    ctx,
-                    key,
-                    &Val::Count {
-                        n: *have as f32,
-                        pre: "",
-                        suf: format!("/{need}"),
-                    },
-                    t,
-                );
+                let (count, flash) = quest_count(ctx, key, *have, *need, t);
                 let frac_now = *have as f32 / (*need).max(1) as f32;
                 let count_hue = if frac_now >= 0.8 { theme::GLOW } else { GREEN };
                 let cfont = look::number_font(20.0);
@@ -981,16 +972,7 @@ fn draw_row(
                 t,
             );
             let cy2 = cy + ROW - 3.0;
-            let (count, flash) = value_text(
-                ctx,
-                key,
-                &Val::Count {
-                    n: *have as f32,
-                    pre: "",
-                    suf: format!("/{need}"),
-                },
-                t,
-            );
+            let (count, flash) = quest_count(ctx, key, *have, *need, t);
             // The count is set in the pixel face, in the goal's colour: green, turning gold as the goal nears, and white
             // for a moment when it changes.
             let frac_now = *have as f32 / (*need).max(1) as f32;
@@ -1063,6 +1045,14 @@ fn flash(ctx: &Context, key: &'static str, target: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// A tracked quest's "have/need" text and its flash. The number is the bag total of that moment (it must match what
+/// the hotbar and the hand-in count, so it does not ease); it only rises from zero while the row is arriving.
+fn quest_count(ctx: &Context, key: &'static str, have: u32, need: u32, t: f32) -> (String, f32) {
+    let flash = flash(ctx, key, have as f32);
+    let shown = (have as f32 * smooth(t)).round() as u32;
+    (format!("{}/{need}", thousands(u64::from(shown))), flash)
 }
 
 /// A stable number for a word, so a changed word flashes like a changed count.
@@ -1528,6 +1518,16 @@ mod tests {
         p.inventory.add_material("orvale:corn", 8).unwrap();
         let tight = fit(side.slots(&p, &feed, 720.0, 1.0), tight_h);
         assert_eq!(quest_rows(&tight), ["garden_corn"]);
+    }
+
+    #[test]
+    fn a_quest_count_is_the_bag_total_with_no_easing() {
+        let ctx = Context::default();
+        assert_eq!(quest_count(&ctx, "k", 32, 32, 1.0).0, "32/32");
+        assert_eq!(quest_count(&ctx, "k", 7, 32, 1.0).0, "7/32");
+        assert_eq!(quest_count(&ctx, "k", 26, 32, 1.0).0, "26/32");
+        // Arriving: rises from zero with the row, never above the total.
+        assert_eq!(quest_count(&ctx, "k", 26, 32, 0.0).0, "0/32");
     }
 
     /// Bench (ignored in normal runs): `cargo test --release -p orvale_game info_side_bench -- --ignored --nocapture`.
