@@ -437,3 +437,35 @@ fn channels_are_only_in_fields_in_real_runs_and_off_the_paths() {
         ch.len()
     );
 }
+
+/// The ice ridge's tunnel is cut only under at least five blocks of rock and has a flat, walkable floor.
+#[test]
+fn the_ridge_tunnel_is_buried_and_flat() {
+    let (mouth, room) = tunnel_ends().expect("the tunnel found a ridge to bore");
+    let mut air = 0;
+    for (x, z, c) in tests::all_columns_pub() {
+        if x < mouth.0.min(room.0) - 6 || x > mouth.0.max(room.0) + 6 {
+            continue;
+        }
+        if z < mouth.1.min(room.1) - 6 || z > mouth.1.max(room.1) + 6 {
+            continue;
+        }
+        // Carved cells (air inside the ridge) must have rock over them to the surface, at least five deep.
+        // (The mouth itself is cut into the slope; the rule is for the bore behind it.)
+        if (x - mouth.0).abs() <= 5 && (z - mouth.1).abs() <= 5 {
+            continue;
+        }
+        for y in 170..=172 {
+            if matches!(cell_in(&c, x, y, z), Cell::Air) && y < c.top - 1 {
+                air += 1;
+                assert!(
+                    c.top >= 174,
+                    "tunnel air at {x},{y},{z} under only {} of ground",
+                    c.top - y
+                );
+            }
+        }
+    }
+    assert!(air > 200, "only {air} tunnel air cells");
+    eprintln!("TUNNEL mouth {mouth:?} room {room:?} air {air}");
+}

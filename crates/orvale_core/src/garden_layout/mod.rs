@@ -38,6 +38,8 @@ mod fields;
 mod mountains;
 pub mod old_oak;
 mod trees;
+mod tunnel;
+pub use tunnel::ends as tunnel_ends;
 pub mod underside;
 
 use buildings::*;
@@ -480,7 +482,9 @@ fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
             }
         }
     }
-    wet.or_else(|| detail_cell(x, y, z))
+    tunnel::tunnel_cell(x, y, z)
+        .or(wet)
+        .or_else(|| detail_cell(x, y, z))
         .or_else(|| building_cell(x, y, z))
         .or_else(|| tree_cell(x, y, z))
 }
