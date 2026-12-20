@@ -4357,6 +4357,7 @@ impl App {
                 feet: Vec3::from(s.feet),
                 flash: s.flash,
                 radius: if s.look.kind.hostile() { 0.4 } else { 0.55 },
+                shine: None,
             })
             .collect();
         figures.extend(
@@ -4371,6 +4372,7 @@ impl App {
                     feet: Vec3::from(at),
                     flash: 0.0,
                     radius: 0.0,
+                    shine: None,
                 }),
         );
         figures.extend(fishing);
@@ -4618,13 +4620,11 @@ impl App {
             ),
         };
         let senses = if garden {
-            // No job blocks, beds or barrels to look for: the Garden's folk keep to their posts.
+            // No free job blocks or beds to look for: the Garden's folk keep to their posts and their own houses
+            // (`garden::HOMES`). Crops, gaps and barrels stay, so a Grower works the rows by its house.
             orvale_core::villagers::sim::Senses {
                 stations: Vec::new(),
                 beds: Vec::new(),
-                crops: Vec::new(),
-                gaps: Vec::new(),
-                barrels: Vec::new(),
                 ..senses
             }
         } else {
@@ -4749,6 +4749,13 @@ impl App {
         let keys = orvale_core::villagers::look::VillagerKey::all();
         let eye = self.camera_eye();
         let (fwd, _, _) = self.frame_view();
+        // A villager whose quest is ready to hand in gets the shared outline and glint, in the marker's green.
+        let ready: Vec<(u32, [u8; 3])> = self
+            .villager_marks()
+            .into_iter()
+            .filter(|m| m.1.pulse)
+            .map(|m| (m.0, m.1.rgb))
+            .collect();
         let crowd = self.villager_crowd.get_or_insert_with(|| {
             let rigs: Vec<_> = keys
                 .iter()
@@ -4766,6 +4773,7 @@ impl App {
                     feet: Vec3::from(s.feet),
                     flash: 0.0,
                     radius: 0.42,
+                    shine: ready.iter().find(|r| r.0 == s.id).map(|r| r.1),
                 })
             })
             .collect();

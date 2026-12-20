@@ -88,6 +88,9 @@ pub struct Model {
     scale: f32,
     /// The same faces for GPU skinning, in model units with their joint (built once; see `skin.rs`).
     skin: crate::skin::Mesh,
+    /// Each part's voxels as boxes (model units, one per cell), the faces of each that no neighbour covers, and the
+    /// joint: the voxel shell the shared outline and glint wrap (`figure_shine`), as a dropped item's rim does.
+    shells: Vec<(usize, Vec<crate::icon_bake::Bx>, Vec<u8>)>,
 }
 
 impl Model {
@@ -142,9 +145,32 @@ impl Model {
                 })
                 .collect(),
         );
+        let shells = rig
+            .parts
+            .iter()
+            .filter(|p| !p.cells.is_empty())
+            .map(|p| {
+                let boxes: Vec<crate::icon_bake::Bx> = p
+                    .cells
+                    .iter()
+                    .map(|c| {
+                        let lo = c.p.map(f32::from);
+                        crate::icon_bake::Bx {
+                            min: lo,
+                            max: lo.map(|v| v + 1.0),
+                            rgb: c.rgb,
+                            glow: false,
+                        }
+                    })
+                    .collect();
+                let open = crate::hud::model::open_faces(&boxes);
+                (p.joint, boxes, open)
+            })
+            .collect();
         Model {
             parts,
             skin,
+            shells,
             pivots: rig.pivots.map(Vec3::from_array),
             scale: rig.scale,
         }
@@ -252,6 +278,55 @@ impl Frame {
             return;
         }
         push_figure(&mut self.world, model, pose, feet);
+    }
+
+    /// The shared outline and glint round a figure drawn this frame in `pose` at `feet`: one shell per part, through the
+    /// same painters the held enchant look and highlighted props use (`outline` and `glint` follow the Options).
+    /// Draw the figure itself first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn figure_shine(
+        &mut self,
+        model: &Model,
+        pose: &Pose,
+        feet: Vec3,
+        rgb: [u8; 3],
+        outline: bool,
+        glint: bool,
+        eye: Vec3,
+    ) {
+        let m = model.joints(pose, feet);
+        // The dropped item's look, in this model's units (a tenth of a block): a rim a couple of hundredths of a block
+        // wide on the voxels' open faces, a glint shell four thousandths off them, the rim pushed a little behind.
+        const RIM: f32 = 0.22;
+        const GLINT_GROW: f32 = 0.04;
+        const FAR: f32 = 0.12;
+        for (joint, boxes, open) in &model.shells {
+            if outline {
+                self.hull_faces_far(
+                    Layer::World,
+                    m[*joint],
+                    boxes,
+                    Some(open),
+                    RIM,
+                    eye,
+                    rgb,
+                    235,
+                    FAR,
+                );
+            }
+            if glint {
+                self.glint_faces(
+                    Layer::World,
+                    m[*joint],
+                    boxes,
+                    Some(open),
+                    GLINT_GROW,
+                    rgb,
+                    215,
+                    eye,
+                );
+            }
+        }
     }
 
     /// A figure in `pose` with its feet at `feet`, every colour pulled `amount` (0 to 1) of the way to `tint`: a

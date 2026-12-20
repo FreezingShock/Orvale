@@ -382,7 +382,7 @@ impl Villagers {
             let h = hash(self.seed, 0x6A + i as u64);
             let feet = [c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5];
             let kept = self.kept.iter().find(|k| k.0 == i).copied();
-            let home = post_home(feet, p.job);
+            let home = own_home(p.name);
             self.list.push(Villager {
                 id: 100 + i as u32,
                 key: VillagerKey {
@@ -399,13 +399,13 @@ impl Villagers {
                     left: 2.0 + (h % 5) as f32,
                     gesture: None,
                 },
-                anchor: feet,
+                anchor: home.map_or(feet, |h| cell_centre(h.0)),
                 look: [0.0, 0.0],
                 since_greet: GREET_AGAIN,
                 watched: 0.0,
                 startle: 0.0,
                 rng: h | 1,
-                // A trade with a workstation beside its post holds that block and the bed in the same house.
+                // A villager with its own house holds that job block and bed from the start (`garden::HOMES`).
                 claim: home.map(|h| h.0),
                 tend: None,
                 hand: Vec::new(),
@@ -415,7 +415,7 @@ impl Villagers {
                 deposit: None,
                 cut: Vec::new(),
                 seek: 1.0e9,
-                bed: home.and_then(|h| h.1),
+                bed: home.map(|h| h.1),
                 // Potterers keep to a few blocks of their post for good.
                 homebody: f32::MAX,
                 home_seek: 0.0,
@@ -697,11 +697,13 @@ impl Villagers {
     /// takes the trade on arrival (`think`).
     fn claims(&mut self, w: &mut impl World, s: &Senses) {
         for i in 0..self.list.len() {
-            let lost = self.list[i].claim.is_some_and(|c| {
-                !s.stations
-                    .iter()
-                    .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
-            });
+            // A Garden villager keeps its own house's block even while the chunk is not noted (or after a break).
+            let lost = self.list[i].post.is_none()
+                && self.list[i].claim.is_some_and(|c| {
+                    !s.stations
+                        .iter()
+                        .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
+                });
             let v = &mut self.list[i];
             if lost {
                 v.claim = None;
@@ -732,7 +734,7 @@ impl Villagers {
         }
         if s.daylight < DUSK {
             for i in 0..self.list.len() {
-                if self.list[i].bed.is_some() {
+                if self.list[i].bed.is_some() || self.list[i].post.is_some() {
                     continue;
                 }
                 let feet = self.list[i].body.feet;
@@ -758,6 +760,7 @@ impl Villagers {
         }
         for i in 0..self.list.len() {
             if self.list[i].claim.is_some()
+                || self.list[i].post.is_some()
                 || self.list[i].key.job != Job::Wanderer
                 || s.daylight < DUSK
             {
@@ -1464,25 +1467,17 @@ pub fn staged(which: &str, origin: [f32; 3], facing: f32, time: f32) -> Vec<Show
     out
 }
 
-/// The ground under a Garden post's column. `World::surface` reads the home world's generated height, which is far
-/// below the Garden's island (its ground is about y 131), so the Garden's own layout gives the height.
-/// The job block of `job` and the bed within a few blocks of a post's feet (the post's own house), if any.
-fn post_home(feet: [f32; 3], job: Job) -> Option<(Cell, Option<(Cell, [i32; 2])>)> {
-    if job == Job::Wanderer {
-        return None;
-    }
-    let near = |c: Cell| flat(cell_centre(c), feet);
-    let block = super::sites::near(feet, 6.0)
-        .into_iter()
-        .filter(|(_, j)| *j == job)
-        .min_by(|a, b| near(a.0).total_cmp(&near(b.0)))?
-        .0;
-    let bed = super::sites::beds_near(feet, 8.0)
-        .into_iter()
-        .min_by(|a, b| near(a.0).total_cmp(&near(b.0)));
-    Some((block, bed))
+/// The job block cell and the bed (head cell and step) of a Garden villager's own house, from the layout.
+fn own_home(name: &str) -> Option<(Cell, (Cell, [i32; 2]))> {
+    let h = super::garden::home_of(name)?;
+    let top = |c: [i32; 2]| crate::garden_layout::column(c[0], c[1]).map(|c| c.top + 1);
+    let block = [h.block[0], top(h.block)?, h.block[1]];
+    let head = [h.bed[0], top(h.bed)?, h.bed[1]];
+    Some((block, (head, h.bed_step)))
 }
 
+/// The ground under a Garden post's column. `World::surface` reads the home world's generated height, which is far
+/// below the Garden's island (its ground is about y 131), so the Garden's own layout gives the height.
 fn post_ground(w: &mut impl World, x: i32, z: i32) -> Option<i32> {
     crate::garden_layout::column(x, z)
         .map(|c| c.top)
@@ -1831,7 +1826,7 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                     v.shunned.push((c, SHUN_TIME));
                     v.anchor = [s.plaza[0], v.anchor[1], s.plaza[1]];
                     v.seek = 1.0;
-                    if v.key.job != Job::Wanderer {
+                    if v.key.job != Job::Wanderer && v.post.is_none() {
                         v.mind = Mind::Change {
                             t: 0.0,
                             to: Job::Wanderer,
@@ -2937,22 +2932,5 @@ mod bench {
             "villagers: {} people, {us:.1} us per frame (update + shown)",
             vs.list.len()
         );
-    }
-
-    #[test]
-    fn a_post_holds_the_loom_and_bed_beside_it() {
-        use crate::blocks::REGISTRY;
-        let loom = REGISTRY.id_of("loom").unwrap();
-        let bed = REGISTRY.id_of("purple_bed_7").unwrap();
-        super::super::sites::note(loom, [93000, 5, 93000]);
-        super::super::sites::note(bed, [95000, 5, 93000]);
-        let far = post_home([93000.5, 5.0, 93001.5], Job::Weaver).expect("a home");
-        assert_eq!(far.0, [93000, 5, 93000]);
-        assert!(far.1.is_none(), "a bed 2000 blocks off is not hers");
-        super::super::sites::note(bed, [93003, 5, 93000]);
-        let home = post_home([93000.5, 5.0, 93001.5], Job::Weaver).unwrap();
-        assert_eq!(home.1.map(|b| b.0), Some([93003, 5, 93000]));
-        assert!(post_home([93000.5, 5.0, 93001.5], Job::Cook).is_none());
-        assert!(post_home([93000.5, 5.0, 93001.5], Job::Wanderer).is_none());
     }
 }

@@ -5,6 +5,9 @@
 //! the Garden. Every stair, bed and loom below names its facing on purpose (see `docs/world/PLACEMENT.md`, rule 32).
 use super::Cell;
 
+/// The site's centre.
+pub const X: i32 = -24;
+pub const Z: i32 = 150;
 /// Where the Weaver stands at the loom, relative to the site centre: the cell in front of the loom.
 pub const POST: (i32, i32) = (-2, -1);
 /// The loom's cell offset (`dy` 1): against the north wall, its front turned south into the room.
@@ -15,10 +18,7 @@ pub const BED_FOOT: (i32, i32) = (3, -1);
 
 /// The world column the Weaver's post stands at.
 pub const fn post_column() -> [i32; 2] {
-    [
-        super::buildings::WEAVER_X + POST.0,
-        super::buildings::WEAVER_Z + POST.1,
-    ]
+    [X + POST.0, Z + POST.1]
 }
 
 fn b(name: &'static str) -> Option<Cell> {

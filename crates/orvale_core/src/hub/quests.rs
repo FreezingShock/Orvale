@@ -66,15 +66,28 @@ impl Line {
         }
     }
 
+    /// The chapter's glyph code (Nate's glyph set), for the sidebar's quest rows.
+    pub const fn glyph(self) -> &'static str {
+        match self {
+            Line::Hearth => "E03D",
+            Line::Woods => "E054",
+            Line::Smithy => "E053",
+            Line::Fields => "E051",
+            Line::Shore => "E052",
+            Line::Garden => "E05D",
+            Line::Festival => "E03F",
+        }
+    }
+
     /// The sprite on the chapter's row in the list.
     pub const fn sprite(self) -> &'static str {
         match self {
-            Line::Hearth => "quests",
+            Line::Hearth => "level",
             Line::Woods => "skill_foraging",
             Line::Smithy => "skill_mining",
             Line::Fields => "skill_farming",
             Line::Shore => "skill_fishing",
-            Line::Garden => "skill_farming",
+            Line::Garden => "map",
             Line::Festival => "calendar",
         }
     }
@@ -571,7 +584,7 @@ pub fn garden_progress(p: &Profile) -> usize {
 }
 
 /// The most quests pinned to the sidebar at once.
-pub const MAX_TRACKED: usize = 3;
+pub const MAX_TRACKED: usize = 2;
 
 /// Pins a quest (newest last; the oldest pin drops when the list is full). False when it is already pinned.
 pub fn track(p: &mut Profile, key: &str) -> bool {
@@ -752,15 +765,15 @@ mod tests {
     }
 
     #[test]
-    fn pins_keep_three_newest_and_only_open_ones_show() {
+    fn pins_keep_two_newest_and_only_open_ones_show() {
         let mut p = Profile::new();
-        for k in ["kindling", "sticky_work", "seed_money", "pearl_diver"] {
+        for k in ["kindling", "sticky_work", "seed_money"] {
             assert!(track(&mut p, k));
         }
-        assert_eq!(p.quest_tracks, ["sticky_work", "seed_money", "pearl_diver"]);
+        assert_eq!(p.quest_tracks, ["sticky_work", "seed_money"]);
         assert!(!track(&mut p, "seed_money"));
         assert!(!toggle_track(&mut p, "seed_money"));
-        assert_eq!(tracked(&p, 0).len(), 2);
+        assert_eq!(tracked(&p, 0).len(), 1);
         assert_eq!(headline(&p, 0).unwrap().quest.key, "sticky_work");
         // A locked quest stays pinned but does not headline.
         track(&mut p, "long_winter");

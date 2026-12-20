@@ -76,6 +76,8 @@ pub struct Figure {
     pub flash: f32,
     /// Shadow radius, in blocks (about half the body's width).
     pub radius: f32,
+    /// An outline and glint in this colour round the figure (the shared highlight look), if any.
+    pub shine: Option<[u8; 3]>,
 }
 
 /// What a frame's draw did, for the frame log.
@@ -122,6 +124,10 @@ pub fn draw(
             FLASH_RGB,
             f.flash.clamp(0.0, 1.0) * FLASH_MAX,
         );
+        if let Some(rgb) = f.shine {
+            let (outline, glint) = crate::hud::model::shine_parts();
+            frame.figure_shine(model, &f.pose, f.feet, rgb, outline, glint, eye);
+        }
         if dist < SHADOW_FAR && f.radius > 0.0 {
             if let Some(g) = ground(f.feet) {
                 let h = (f.feet.y - g).max(0.0);
@@ -502,6 +508,7 @@ mod tests {
             feet: Vec3::new(0.0, 0.0, z),
             flash: 0.0,
             radius: 0.4,
+            shine: None,
         };
         let mut f = Frame::default();
         let d = draw(&mut f, &crowd, &[fig(-5.0)], Vec3::Y, Vec3::NEG_Z, |_| None);
@@ -536,6 +543,7 @@ mod tests {
             feet: Vec3::new(0.0, 0.0, -4.0),
             flash: 1.0,
             radius: 0.4,
+            shine: None,
         };
         draw(&mut f, &crowd, &[fig], Vec3::Y, Vec3::NEG_Z, |_| None);
         assert!(f.world.iter().all(|v| v.rgba[0] > v.rgba[2]));
