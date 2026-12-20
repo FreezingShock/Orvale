@@ -1214,6 +1214,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "villagers_row"
             | "villagers_acts"
             | "villagers_faces"
+            | "villagers_gestures"
             | "villagers_talk"
             | "hud_talk_box_rain"
             | "hud_talk_box_snow"

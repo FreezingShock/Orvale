@@ -657,6 +657,10 @@ impl terrane_app::game::Game for Builtin {
         self.book.borrow_mut().reset();
     }
 
+    fn book_open_sacks(&self) {
+        self.book.borrow_mut().open_sacks();
+    }
+
     fn open_options(&mut self) {
         // From the Hearthbook: straight to Options, with no pause page flashing in first, and Back returns to the book.
         self.menu.open(Page::Options);
@@ -762,7 +766,7 @@ impl terrane_app::game::Game for Builtin {
         &self,
         ctx: &egui::Context,
         shown: bool,
-        keys: [&str; 6],
+        keys: [&str; 7],
         mode_glyph: &str,
     ) -> Option<terrane_app::game::HudAct> {
         // The buttons sit under the menus, so they are not drawn or clicked while the menus are open.

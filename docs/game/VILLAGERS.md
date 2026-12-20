@@ -59,7 +59,8 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 - `anim.rs`: gait from the stride, breathing and weight shift, ten gestures (look about, stretch, scratch head, arms
   crossed, hands on hips, yawn, dust off, sky check, rock, foot tap), wave, talk, flee, sit, sleep, change of clothes,
   and a working motion per trade (hammer, stir, chop, read, weave, grind, saw, fletch, dig, sort the catch).
-- Captures: presets `villagers_row`, `villagers_acts`, `villagers_faces`. `TERRANE_VILLAGERS=0` turns them off.
+- Captures: presets `villagers_row`, `villagers_acts`, `villagers_faces`, `villagers_gestures` (trade gestures, a chatting pair, quest markers).
+- Trade idle gestures (`Gesture::of_job`), neighbour chats (`sim::pair_chats`), quest markers over heads (gold = work, purple = story, green check = hand-in ready) and quest crop highlights (`CropQuest::tint`): `memory/sessions/2026-12-20-villager-gestures-markers.md`. `TERRANE_VILLAGERS=0` turns them off.
 
 ## Plan
 
@@ -133,3 +134,6 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
   routines still win. The home village keeps `Roam`.
 - Garden Growers sell without a barrel behind them (the Garden's stock is endless).
 - 20 Dec follow-up (Nate): coloured glyphs before choices: Quests glyph gold (quest), light purple (questline), bag aqua (shop opens).
+
+## Friendship and saved quests (20 Dec 2026)
+`villagers/bond.rs`: quest taken, hand-ins, story and trades are kept per villager in `villagers.txt` (world save folder, written by `villagers/keeper.rs`). Friendship points = 3 per hand-in + 1 per trade; levels Acquaintance 3, Friend 9, Trusted 18. Levels add warm lines to talk; Friend opens the deep shop offers.

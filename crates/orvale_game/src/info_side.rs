@@ -546,18 +546,16 @@ impl InfoSide {
                 return q.clone();
             }
         }
-        let q = quests::board(profile, season)
-            .into_iter()
-            .find(|v| v.state == quests::State::Active)
-            .and_then(|v| {
-                let g = v.goals.iter().find(|g| !g.done()).or(v.goals.last())?;
-                Some(QuestLine {
-                    name: v.quest.name,
-                    goal: g.label.clone(),
-                    have: g.have,
-                    need: g.need,
-                })
-            });
+        // The first open pinned quest (Hearthbook, Quests), else the first open one.
+        let q = quests::headline(profile, season).and_then(|v| {
+            let g = v.goals.iter().find(|g| !g.done()).or(v.goals.last())?;
+            Some(QuestLine {
+                name: v.quest.name,
+                goal: g.label.clone(),
+                have: g.have,
+                need: g.need,
+            })
+        });
         // A capture preset shows the bar part filled.
         let q = q.map(|mut q| {
             if self.demo {

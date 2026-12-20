@@ -1406,6 +1406,7 @@ impl App {
         crate::char_prof::lap("fx_rest+hud_ui");
         self.crowd_overlay = self.creature_overlay();
         self.villager_bubbles = self.villager_plates();
+        self.sync_quest_highlights();
         if let Some((id, cell)) = self.sign_to_open.take() {
             self.open_sign_editor(id, cell);
         }
