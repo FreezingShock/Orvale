@@ -252,6 +252,8 @@ pub trait Game {
 
     /// Draws the block info panel at the top middle, in the chat's egui pass. Default: nothing.
     fn block_info_ui(&self, _ctx: &Context, _now: f32) {}
+    /// Draw the talk box of an open conversation with a figure of the crowd (`Hud::talk`). Default: nothing.
+    fn talk_ui(&self, _ctx: &Context, _hud: &Hud) {}
 
     /// A tier of a collection was claimed: `key` is the item, `tier` the tier reached. The game shows its unlock card.
     /// Default: nothing.

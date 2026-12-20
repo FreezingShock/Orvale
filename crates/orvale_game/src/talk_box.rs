@@ -1,0 +1,163 @@
+//! The talk box (20 Dec 2026, Nate): a villager's words and three numbered choices, low in the middle of the screen
+//! above the hotbar. Built on the shared tooltip plate, pill and rule (docs/kb/PATTERNS.md), in the Orvale look:
+//! Marcellus name in ember, cream words typing out, gold key pills.
+//!
+//! The rules live in `orvale_core::villagers::dialogue`; this only draws `Hud::talk`.
+use egui::{pos2, vec2, Align2, Context, FontId, Id, LayerId, Order, Rect, Stroke};
+use orvale_core::theme;
+use orvale_core::villagers::dialogue::Talk;
+use terrane_app::hud::{colour, display};
+use terrane_app::menu::look::alpha;
+use terrane_app::menu::plate::{diamond, tooltip_plate};
+use terrane_app::menu::tooltip::{pill, rule};
+
+const WIDTH: f32 = 560.0;
+/// Space kept under the box for the hotbar and the health row.
+const ABOVE_BOTTOM: f32 = 150.0;
+const PAD: f32 = 18.0;
+const BODY: f32 = 18.0;
+const CHOICE: f32 = 16.0;
+const ROW: f32 = 28.0;
+
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Draws the open conversation.
+pub fn show(ctx: &Context, t: &Talk) {
+    let screen = ctx.content_rect();
+    let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("talk_box")));
+    let open = ease(t.age / terrane_ui::motion::BASE);
+    let fade = open;
+    let width = WIDTH.min(screen.width() - 32.0);
+    let inner = width - PAD * 2.0;
+
+    // Words: the whole page sets the height, so the box does not grow as it types.
+    let full = p.layout(
+        t.page_text().to_string(),
+        FontId::proportional(BODY),
+        colour(theme::CREAM),
+        inner,
+    );
+    let shown = p.layout(
+        t.visible().to_string(),
+        FontId::proportional(BODY),
+        alpha(theme::CREAM, fade),
+        inner,
+    );
+    let text_h = full.size().y.max(BODY * 1.3);
+    let choices_h = if t.leaving() { 0.0 } else { ROW * 3.0 + 10.0 };
+    let height = PAD + 26.0 + 12.0 + text_h + 14.0 + choices_h + PAD;
+    let bottom = screen.bottom() - ABOVE_BOTTOM + (1.0 - open) * 14.0;
+    let r = Rect::from_min_size(
+        pos2(screen.center().x - width * 0.5, bottom - height),
+        vec2(width, height),
+    );
+    tooltip_plate(&p, r, fade, theme::EMBER, theme::STROKE);
+
+    // Name and trade.
+    let mut y = r.top() + PAD;
+    let x = r.left() + PAD;
+    let name = p.layout_no_wrap(t.name.clone(), display(22.0), alpha(theme::EMBER, fade));
+    let name_w = name.size().x;
+    p.galley(pos2(x, y), name, colour(theme::EMBER));
+    let role = match t.role {
+        Some(orvale_core::villagers::garden::Role::Quest(_)) => "Quest giver",
+        Some(orvale_core::villagers::garden::Role::Story) => "Keeper of the Garden",
+        _ => t.job.name(),
+    };
+    p.text(
+        pos2(x + name_w + 10.0, y + 15.0),
+        Align2::LEFT_CENTER,
+        role,
+        FontId::proportional(14.0),
+        alpha(theme::MUTED, fade * 0.9),
+    );
+    let (page, pages) = t.page_of();
+    if pages > 1 {
+        p.text(
+            pos2(r.right() - PAD, y + 15.0),
+            Align2::RIGHT_CENTER,
+            format!("{page}/{pages}"),
+            FontId::proportional(13.0),
+            alpha(theme::FAINT, fade * 0.8),
+        );
+    }
+    y += 30.0;
+    rule(&p, x, y, inner, alpha(theme::RULE, fade));
+    y += 12.0;
+
+    // The words, typing out.
+    p.galley(pos2(x, y), shown, colour(theme::CREAM));
+    y += text_h + 14.0;
+
+    // A Shift hint while there is more to read; it pulses gently.
+    let typing = t.visible().len() < t.page_text().len();
+    if typing || t.more() {
+        let pulse = 0.55 + 0.35 * (t.age * 4.0).sin();
+        let hint = if typing { "Shift  skip" } else { "Shift  next" };
+        p.text(
+            pos2(
+                r.right() - PAD,
+                r.bottom() - PAD + 2.0 - if t.leaving() { 0.0 } else { choices_h },
+            ),
+            Align2::RIGHT_BOTTOM,
+            hint,
+            FontId::proportional(13.0),
+            alpha(theme::GLOW, fade * pulse),
+        );
+    }
+    if t.leaving() {
+        return;
+    }
+
+    // The three choices: a gold key pill, then the words. Dim until the last page has typed.
+    let ready = t.ready();
+    let live = if ready { 1.0 } else { 0.35 };
+    for (i, (_, label)) in t.choices.iter().enumerate() {
+        let row_y = y + i as f32 * ROW;
+        // Each row rises in a little after the one before when the choices come up.
+        let flash = t
+            .picked
+            .filter(|(k, _)| *k == i)
+            .map_or(0.0, |(_, s)| (1.0 - s / 0.35).max(0.0));
+        if flash > 0.0 {
+            let band =
+                Rect::from_min_size(pos2(x - 6.0, row_y - 2.0), vec2(inner + 12.0, ROW - 2.0));
+            p.rect_filled(band, 0.0, alpha(theme::EMBER, 0.18 * flash * fade));
+        }
+        let key = Rect::from_min_size(pos2(x, row_y + 2.0), vec2(22.0, 20.0));
+        pill(
+            &p,
+            key,
+            &(i + 1).to_string(),
+            theme::EMBER,
+            theme::NIGHT,
+            theme::EMBER_PRESSED,
+        );
+        p.text(
+            pos2(key.right() + 10.0, key.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::proportional(CHOICE),
+            alpha(theme::CREAM, fade * live),
+        );
+        if i < 2 {
+            let ry = row_y + ROW - 2.0;
+            p.line_segment(
+                [pos2(key.right() + 10.0, ry), pos2(x + inner, ry)],
+                Stroke::new(1.0, alpha(theme::RULE, fade * 0.35)),
+            );
+        }
+    }
+    // A small diamond by the name marks a villager with a quest waiting to be handed in.
+    if t.choices[0].0 == orvale_core::villagers::dialogue::Choice::HandIn {
+        diamond(
+            &p,
+            pos2(r.left() + PAD - 9.0, r.top() + PAD + 13.0),
+            3.5,
+            alpha(theme::GLOW, fade),
+        );
+    }
+}

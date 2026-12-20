@@ -438,6 +438,8 @@ pub struct Hud {
     pub trade_note: Option<(String, bool, f32)>,
     pub trade_scroll: f32,
     pub trade_flash: f32,
+    /// An open conversation with a figure of the crowd (the talk box).
+    pub talk: Option<orvale_core::villagers::dialogue::Talk>,
     /// Which way each chest opened this session faces (`models::chest_quarter`), read from its block when it was used:
     /// the lid is drawn turned to match.
     pub chest_facing: std::collections::HashMap<[i32; 3], u8>,
