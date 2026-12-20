@@ -468,7 +468,7 @@ impl DropMesh {
 
 /// For a model made of equal cubes on one grid (a sprite's voxels), the faces of each that do not touch another cube.
 /// Any other model keeps every face.
-fn open_faces(bx: &[Bx]) -> Vec<u8> {
+pub(crate) fn open_faces(bx: &[Bx]) -> Vec<u8> {
     let Some(first) = bx.first() else {
         return Vec::new();
     };
