@@ -2938,4 +2938,21 @@ mod bench {
             vs.list.len()
         );
     }
+
+    #[test]
+    fn a_post_holds_the_loom_and_bed_beside_it() {
+        use crate::blocks::REGISTRY;
+        let loom = REGISTRY.id_of("loom").unwrap();
+        let bed = REGISTRY.id_of("purple_bed_7").unwrap();
+        super::super::sites::note(loom, [93000, 5, 93000]);
+        super::super::sites::note(bed, [95000, 5, 93000]);
+        let far = post_home([93000.5, 5.0, 93001.5], Job::Weaver).expect("a home");
+        assert_eq!(far.0, [93000, 5, 93000]);
+        assert!(far.1.is_none(), "a bed 2000 blocks off is not hers");
+        super::super::sites::note(bed, [93003, 5, 93000]);
+        let home = post_home([93000.5, 5.0, 93001.5], Job::Weaver).unwrap();
+        assert_eq!(home.1.map(|b| b.0), Some([93003, 5, 93000]));
+        assert!(post_home([93000.5, 5.0, 93001.5], Job::Cook).is_none());
+        assert!(post_home([93000.5, 5.0, 93001.5], Job::Wanderer).is_none());
+    }
 }

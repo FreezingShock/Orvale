@@ -16,3 +16,8 @@
 
 ## Next
 - Path from the nearest Garden trail to the doorstep; a shop offer set for Maren; a spinning wheel model block.
+
+## Follow-up (same day)
+- Doorstep cobble now runs 6 blocks south and meets the Garden's path network at z 160 (the yard is packed path already; probed the zone map).
+- Maren's shop: the existing Weaver offers in `villagers/trade.rs` apply to her (trades by job); nothing new needed.
+- Test `a_post_holds_the_loom_and_bed_beside_it`. Night: captures at h=1 show the bed empty because a snapshot lasts seconds and she starts at the loom; the sleep walk was not watched. Still unverified.

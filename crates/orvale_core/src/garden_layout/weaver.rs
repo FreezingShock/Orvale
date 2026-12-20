@@ -35,7 +35,7 @@ fn roof(dz: i32) -> i32 {
 pub(super) fn ground(dx: i32, dz: i32) -> &'static str {
     if dx.abs() <= 4 && dz.abs() <= 3 {
         "plank"
-    } else if dx.abs() <= 1 && (4..=6).contains(&dz) {
+    } else if dx.abs() <= 1 && (4..=9).contains(&dz) {
         "cobble"
     } else {
         "path"
