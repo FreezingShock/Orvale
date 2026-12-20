@@ -75,7 +75,7 @@ pub const WHEAT: CropQuest = CropQuest {
     count: 32,
     reward: 5,
     why: "The mill by the east barn runs dry by noon.",
-    tint: [245, 180, 60],
+    tint: [96, 230, 110],
 };
 pub const BARLEY: CropQuest = CropQuest {
     key: "garden_barley",
@@ -84,7 +84,7 @@ pub const BARLEY: CropQuest = CropQuest {
     count: 32,
     reward: 5,
     why: "Barley for the malt house, and a little for the horses if they ask nicely.",
-    tint: [170, 240, 80],
+    tint: [90, 215, 240],
 };
 pub const CORN: CropQuest = CropQuest {
     key: "garden_corn",
@@ -93,7 +93,7 @@ pub const CORN: CropQuest = CropQuest {
     count: 24,
     reward: 6,
     why: "Corn for the harvest supper. Nobody's ever had too much corn at a supper.",
-    tint: [245, 120, 70],
+    tint: [245, 110, 200],
 };
 
 /// Facing the player as they walk in from the portal (the island lies to -z).
