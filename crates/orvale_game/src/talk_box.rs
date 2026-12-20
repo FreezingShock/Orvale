@@ -5,7 +5,7 @@
 //! The rules live in `orvale_core::villagers::dialogue`; this only draws `Hud::talk`.
 use egui::{pos2, vec2, Align2, Context, FontId, Id, LayerId, Order, Rect, Stroke};
 use orvale_core::theme;
-use orvale_core::villagers::dialogue::Talk;
+use orvale_core::villagers::dialogue::{Choice, Talk};
 use terrane_app::hud::{colour, display};
 use terrane_app::menu::look::alpha;
 use terrane_app::menu::plate::{diamond, tooltip_plate};
@@ -18,6 +18,26 @@ const PAD: f32 = 18.0;
 const BODY: f32 = 18.0;
 const CHOICE: f32 = 16.0;
 const ROW: f32 = 28.0;
+
+/// The glyph and colour before a choice: the Quests tile's glyph in gold for a quest (and the story's questline, in
+/// light purple), the bag in aqua when the shop will open. Plain talk and goodbye have none.
+fn choice_glyph(c: Choice, shop: bool) -> Option<(&'static str, theme::Rgb)> {
+    use orvale_core::chat_palette::Chat;
+    let quests = orvale_core::glyphs::tile_code("quests")?;
+    match c {
+        Choice::Ask | Choice::HandIn => Some((quests, Chat::Gold.rgb())),
+        Choice::Story => Some((quests, Chat::LightPurple.rgb())),
+        Choice::Shop if shop => Some(("E05E", Chat::Aqua.rgb())),
+        _ => None,
+    }
+}
+
+/// A colour faded toward the box's night fill (the glyph painter takes a plain colour, not an alpha).
+fn dim(c: theme::Rgb, a: f32) -> theme::Rgb {
+    let n = theme::NIGHT;
+    let f = |i: usize| (n[i] as f32 + (c[i] as f32 - n[i] as f32) * a.clamp(0.0, 1.0)) as u8;
+    [f(0), f(1), f(2)]
+}
 
 fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -115,7 +135,7 @@ pub fn show(ctx: &Context, t: &Talk) {
     // The three choices: a gold key pill, then the words. Dim until the last page has typed.
     let ready = t.ready();
     let live = if ready { 1.0 } else { 0.35 };
-    for (i, (_, label)) in t.choices.iter().enumerate() {
+    for (i, (choice, label)) in t.choices.iter().enumerate() {
         let row_y = y + i as f32 * ROW;
         // Each row rises in a little after the one before when the choices come up.
         let flash = t
@@ -136,8 +156,16 @@ pub fn show(ctx: &Context, t: &Talk) {
             theme::NIGHT,
             theme::EMBER_PRESSED,
         );
+        // A coloured glyph before a choice that gives a quest or opens a menu (Nate, 20 Dec).
+        let mut text_x = key.right() + 10.0;
+        if let Some((code, hue)) = choice_glyph(*choice, t.shop_open) {
+            let g = orvale_core::glyphs::glyph(code);
+            let at = pos2(text_x + 9.0, key.center().y);
+            terrane_app::menu::sprite::draw_mono_centred(&p, g, dim(hue, fade * live), at, 1.0);
+            text_x += 24.0;
+        }
         p.text(
-            pos2(key.right() + 10.0, key.center().y),
+            pos2(text_x, key.center().y),
             Align2::LEFT_CENTER,
             label,
             FontId::proportional(CHOICE),
@@ -152,7 +180,7 @@ pub fn show(ctx: &Context, t: &Talk) {
         }
     }
     // A small diamond by the name marks a villager with a quest waiting to be handed in.
-    if t.choices[0].0 == orvale_core::villagers::dialogue::Choice::HandIn {
+    if t.choices[0].0 == Choice::HandIn {
         diamond(
             &p,
             pos2(r.left() + PAD - 9.0, r.top() + PAD + 13.0),

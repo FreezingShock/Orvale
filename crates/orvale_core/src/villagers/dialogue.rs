@@ -55,6 +55,8 @@ pub struct Talk {
     story: usize,
     /// Seconds since the box opened (for the game's open motion).
     pub age: f32,
+    /// The villager trades: the shop choice opens a menu (it shows the bag glyph).
+    pub shop_open: bool,
     /// Seconds since the last choice was made (for the game's choice flash) and which one.
     pub picked: Option<(usize, f32)>,
 }
@@ -135,6 +137,7 @@ impl Talk {
             story: 0,
             age: 0.0,
             picked: None,
+            shop_open: f.sells,
         };
         t.relabel(f);
         t
@@ -142,6 +145,7 @@ impl Talk {
 
     /// Sets the three choices for the villager's role and the quest's state.
     fn relabel(&mut self, f: Facts) {
+        self.shop_open = f.sells;
         let first = match self.role {
             Some(Role::Quest(q)) if f.taken => (
                 Choice::HandIn,
