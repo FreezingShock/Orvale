@@ -133,8 +133,9 @@ pub const POSTS: [Post; 5] = [
         name: "Old Fennick",
     },
     Post {
-        at: [6, 161],
-        facing: TO_PORTAL + 1.0,
+        // The Cook's doorstep (`garden_layout::COOKHOUSE`): she keeps house and works the cutting board inside.
+        at: [-66, 192],
+        facing: TO_PORTAL,
         job: Job::Cook,
         temper: Temper::Potter,
         role: Role::Market,
@@ -267,7 +268,10 @@ mod tests {
         for p in POSTS {
             let c = column(p.at[0], p.at[1]).unwrap();
             assert!(
-                matches!(c.zone, Zone::Plaza | Zone::Path | Zone::Avenue),
+                matches!(
+                    c.zone,
+                    Zone::Plaza | Zone::Path | Zone::Avenue | Zone::Building
+                ),
                 "{} on {:?}",
                 p.name,
                 c.zone

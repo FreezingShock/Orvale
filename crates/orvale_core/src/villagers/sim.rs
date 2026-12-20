@@ -678,6 +678,7 @@ impl Villagers {
         while self.acc >= TICK {
             self.acc -= TICK;
             self.claims(w, s);
+            self.claim_for_posts(w, s);
             for i in 0..self.list.len() {
                 let mut v = self.list[i].clone();
                 think(&mut v, w, s, &mut self.events);
@@ -804,6 +805,45 @@ impl Villagers {
                 flat(cell_centre(a.0), feet).total_cmp(&flat(cell_centre(b.0), feet))
             });
             for (c, _) in free.into_iter().take(3) {
+                let v = &mut self.list[i];
+                if walk_to(v, w, c, 1) {
+                    v.tries = 0;
+                    v.claim = Some(c);
+                    v.anchor = cell_centre(c);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Garden people with a trade and a post (`garden::POSTS`) claim their trade's block in reach and keep to it: a
+    /// Cook walks to her cutting board, works there by day and sleeps in the nearest bed at night (`claims`, `think`).
+    /// Unlike a Wanderer they keep their trade; a block that goes away drops the claim and they stay at their post.
+    fn claim_for_posts(&mut self, w: &mut impl World, s: &Senses) {
+        if s.daylight < DUSK {
+            return;
+        }
+        for i in 0..self.list.len() {
+            let v = &self.list[i];
+            if v.post.is_none() || v.claim.is_some() || v.key.job == Job::Wanderer {
+                continue;
+            }
+            if !matches!(v.mind, Mind::Idle { .. }) {
+                continue;
+            }
+            let (job, feet) = (v.key.job, v.body.feet);
+            let taken: Vec<Cell> = self.list.iter().filter_map(|o| o.claim).collect();
+            let mut free: Vec<Cell> = s
+                .stations
+                .iter()
+                .filter(|(c, j)| *j == job && !taken.contains(c))
+                .filter(|(c, _)| flat(cell_centre(*c), feet) < CLAIM_RANGE)
+                .map(|(c, _)| *c)
+                .collect();
+            free.sort_by(|a, b| {
+                flat(cell_centre(*a), feet).total_cmp(&flat(cell_centre(*b), feet))
+            });
+            for c in free.into_iter().take(2) {
                 let v = &mut self.list[i];
                 if walk_to(v, w, c, 1) {
                     v.tries = 0;
@@ -2340,6 +2380,53 @@ mod tests {
         assert_eq!(Gesture::of_job(Job::Wanderer), None);
     }
 
+    /// A Garden Cook with a cutting board in reach walks to it and works there by day (her routine), and with a bed in
+    /// reach goes to it after dark and sleeps; she never changes trade.
+    #[test]
+    fn a_posted_cook_works_at_her_board_by_day_and_sleeps_at_night() {
+        let post = super::super::garden::Post {
+            at: [1000, 1000],
+            facing: 0.0,
+            job: Job::Cook,
+            temper: super::super::garden::Temper::Potter,
+            role: super::super::garden::Role::Market,
+            name: "Isabel",
+        };
+        let mut w = Flat {
+            walls: HashSet::new(),
+        };
+        let mut vs = Villagers::at_posts(7, &[post]);
+        let mut s = senses([1000.0, 1.0, 1030.0]);
+        s.plaza = [1000.0, 1000.0];
+        s.stations = vec![
+            ([1006, 1, 1000], Job::Cook),
+            ([1009, 1, 1000], Job::Smelter),
+        ];
+        let mut worked = false;
+        for _ in 0..4000 {
+            vs.update(&mut w, &s, 0.1);
+            if let Some(v) = vs.list.first() {
+                assert_eq!(v.key.job, Job::Cook, "she keeps her trade");
+                worked |= matches!(v.mind, Mind::Work { .. }) && v.claim == Some([1006, 1, 1000]);
+            }
+        }
+        assert!(worked, "the cook works at her cutting board");
+        assert_eq!(
+            vs.list[0].claim,
+            Some([1006, 1, 1000]),
+            "not the smelter's block"
+        );
+        // Night, a bed in reach: she goes to it and lies down.
+        s.daylight = 0.0;
+        s.beds = vec![([1008, 1, 1003], [0, -1])];
+        let mut slept = false;
+        for _ in 0..6000 {
+            vs.update(&mut w, &s, 0.1);
+            slept |= matches!(vs.list[0].mind, Mind::Sleep);
+        }
+        assert!(slept, "the cook sleeps in the bed");
+    }
+
     #[test]
     fn the_village_fills_near_and_empties_far() {
         let mut w = Flat {
@@ -2542,7 +2629,7 @@ mod tests {
         let mut s = senses([0.0, 1.0, 10.0]);
         s.expect_homes = true;
         s.stations = vec![
-            ([6, 1, 0], Job::Grower),
+            ([1006, 1, 1000], Job::Grower),
             ([-6, 1, 3], Job::Smelter),
             ([0, 1, 8], Job::Weaver),
         ];
@@ -2636,7 +2723,7 @@ mod tests {
         let mut s = senses([0.0, 1.0, 80.0]);
         s.stations = vec![([0, 1, 0], Job::Grower)];
         s.barrels = vec![[2, 1, 0]];
-        s.crops = vec![([6, 1, 0], false), ([8, 1, 0], false)];
+        s.crops = vec![([1006, 1, 1000], false), ([8, 1, 0], false)];
         s.gaps = vec![[7, 1, 0]];
         vs.update(&mut w, &s, 0.0);
         let id = vs.list[0].id;
@@ -2655,7 +2742,7 @@ mod tests {
                         gaps_filled = true;
                     }
                     Event::Fertilize { cell, .. } => {
-                        assert!(cell == [6, 1, 0] || cell == [8, 1, 0]);
+                        assert!(cell == [1006, 1, 1000] || cell == [8, 1, 0]);
                         meals += 1;
                     }
                     _ => {}
