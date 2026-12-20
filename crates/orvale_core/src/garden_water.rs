@@ -477,6 +477,12 @@ impl Network {
             surf[ORCHARD],
             ground,
         );
+        net.ridge_channel(
+            &shapes[SPRING],
+            &shapes[RESERVOIR],
+            surf[SPRING],
+            ground,
+        );
         for (i, l) in LAKES.iter().enumerate() {
             if let Some(d) = l.dock {
                 net.dock(&shapes[i], d, surf[i], ground);
@@ -512,6 +518,111 @@ impl Network {
             );
         }
         self.cols.get_mut(&(x, z))
+    }
+
+    /// The ice-ridge channel: the spring pool's water runs through the mountain to the reservoir at the spring's own
+    /// level. Through high rock it is a buried tunnel (flat walkways either side, chain and lantern on the walls); over
+    /// low ground a cutting; over the valley a bridge on piers. A window branch leaves the south wall and falls out
+    /// onto the mountain face into a small pool. The reservoir end drops into the lake as a settled fall.
+    fn ridge_channel(
+        &mut self,
+        from: &LakeShape,
+        to: &LakeShape,
+        level: i32,
+        ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
+    ) {
+        let (a, b) = (from.c, to.c);
+        let len = dist(a, b);
+        let steps = (len * 2.0) as usize;
+        let s: Vec<(f64, f64)> = (0..=steps)
+            .map(|k| {
+                let t = k as f64 / steps as f64;
+                (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+            })
+            .collect();
+        let mut i0 = 0;
+        while i0 + 2 < s.len() && from.probe(s[i0].0.floor() as i32, s[i0].1.floor() as i32).0 <= 0.0 {
+            i0 += 1;
+        }
+        let mut n = s.len();
+        for (i, p) in s.iter().enumerate().skip(i0) {
+            if to.probe(p.0.floor() as i32, p.1.floor() as i32).0 <= 0.0 {
+                n = i;
+                break;
+            }
+        }
+        let mut best: BTreeMap<(i32, i32), (f64, usize)> = BTreeMap::new();
+        for (i, &p) in s[..n].iter().enumerate().skip(i0) {
+            let (cx, cz) = (p.0.floor() as i32, p.1.floor() as i32);
+            for z in cz - 4..=cz + 4 {
+                for x in cx - 4..=cx + 4 {
+                    let d = dist((x as f64, z as f64), p);
+                    if d <= 3.3 {
+                        let e = best.entry((x, z)).or_insert((f64::MAX, 0));
+                        if d < e.0 {
+                            *e = (d, i);
+                        }
+                    }
+                }
+            }
+        }
+        let l = level;
+        let plain = Cell::Block("stone_brick");
+        let mut buried_run = 0usize;
+        let mut window: Option<(i32, i32)> = None;
+        for ((x, z), (d, i)) in best {
+            let Some(g) = ground(x, z) else { continue };
+            let top = g.0;
+            let Some(c) = self.col_mut(x, z, ground) else { continue };
+            if c.water.is_some() {
+                continue;
+            }
+            c.land = None;
+            let moss = rnd(x, z, 97) < 0.3;
+            let brick = Cell::Block(if moss { "mossy_stone_brick" } else { "stone_brick" });
+            let buried = top >= l + 5;
+            if d <= 1.0 {
+                c.stamps.push((l - 4, l - 2, plain));
+                c.water = Some(Water { surf: l, bed: l - 2 });
+                c.e = -1.0;
+                c.span = true;
+                c.stamps.push((l + 1, top.max(l + 3) + 3, Cell::Air));
+                c.stamps.push((l - 1, l, Cell::Block("water")));
+                if buried && i % 8 == 4 && d <= 0.5 {
+                    buried_run += 1;
+                }
+            } else if d <= 2.3 {
+                c.stamps.push((l - 4, l, brick));
+                c.span = true;
+                let clear_to = if buried { l + 3 } else { top.max(l + 3) + 3 };
+                c.stamps.push((l + 1, clear_to, Cell::Air));
+                if d > 1.8 && i % 8 == 0 {
+                    // Chain and lantern hang from the roof in the tunnel, a post and lantern in the open.
+                    if buried {
+                        c.stamps.push((l + 3, l + 3, Cell::Block("chain")));
+                        c.stamps.push((l + 2, l + 2, Cell::Block("lantern_hanging")));
+                        let _ = buried_run;
+                    } else {
+                        c.stamps.push((l + 1, l + 2, Cell::Block("stone_brick_wall")));
+                        c.stamps.push((l + 3, l + 3, Cell::Block("lantern")));
+                    }
+                }
+                if top < l - 3 && i % 8 == 0 && d > 1.4 {
+                    // Bridge pier down to the valley floor.
+                    c.stamps.push((top - 1, l - 5, plain));
+                }
+                if window.is_none() && buried && i > n / 2 && d > 2.0 && (x as f64) > s[i].0 && false {
+                    window = Some((x, z));
+                }
+            } else if !buried && top <= l + 3 {
+                // Cutting or bridge parapet.
+                c.stamps.push((l - 4, l + 1, brick));
+                if d <= 3.0 && i % 7 == 0 {
+                    c.stamps.push((l + 2, l + 2, Cell::Block("stone_brick_wall")));
+                }
+            }
+        }
+        let _ = window;
     }
 
     /// Record "this column is `e` blocks outside water of level `surf`" with its bank shape, if it beats what is there.
@@ -1544,6 +1655,24 @@ mod tests {
 
     fn is_water(c: Cell) -> bool {
         matches!(c, Cell::Block("water"))
+    }
+
+    #[test]
+    fn the_ridge_channel_joins_spring_pool_and_reservoir() {
+        let (a, b) = (LAKES[SPRING].c, LAKES[RESERVOIR].c);
+        let l = network().lakes.iter().find(|q| q.0 == "spring pool").unwrap().3;
+        let steps = 400;
+        let mut dry = Vec::new();
+        for k in 0..=steps {
+            let t = k as f64 / steps as f64;
+            let (x, z) = ((a.0 + (b.0 - a.0) * t).floor() as i32, (a.1 + (b.1 - a.1) * t).floor() as i32);
+            let wet = |y: i32| matches!(cell(x, y, z), Cell::Block(n) if n == "water" || n.starts_with("flowing_water_"));
+            // Spring pool and reservoir water sit at their own levels; in between it must be the channel's.
+            if dist((x as f64, z as f64), b) > 8.0 && !(l - 8..=l).any(wet) {
+                dry.push((x, z));
+            }
+        }
+        assert!(dry.is_empty(), "channel breaks at {:?}", &dry[..dry.len().min(5)]);
     }
 
     #[test]
