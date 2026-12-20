@@ -13,6 +13,8 @@ pub(super) enum Kind {
     GreatBarn,
     /// A stone well with a little thatched roof.
     Well,
+    /// The Cook's house and yard (`cookhouse.rs`).
+    Cookhouse,
     /// The Weaver's cottage: loom, wool, bed and a drying line.
     Weaver,
     /// The Growers' house, lean-to and kitchen garden (`grower_homestead`).
@@ -47,6 +49,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Shed, 20, 96, 6.0),
     site(Kind::GreatBarn, 0, -12, 14.0),
     site(Kind::Well, 12, 8, 4.0),
+    site(Kind::Cookhouse, -66, 188, 11.5),
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R),
 ];
@@ -67,6 +70,9 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
             if matches!(b.kind, Kind::Windmill | Kind::Shed | Kind::Well) {
                 return Some(Cell::Block(farmsteads::ground(b.kind, dx, dz)));
             }
+            if b.kind == Kind::Cookhouse {
+                return Some(Cell::Block(super::cookhouse::ground(dx, dz)));
+            }
             let inside = match b.kind {
                 Kind::Windmill => dx.abs() <= 4 && dz.abs() <= 4,
                 Kind::Barn => dx.abs() <= 5 && dz.abs() <= 3,
@@ -74,6 +80,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::Shed => dx.abs() <= 3 && dz.abs() <= 2,
                 Kind::GreatBarn => dx.abs() <= 8 && dz.abs() <= 5,
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
+                Kind::Cookhouse => false,
                 Kind::GrowerHome => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
@@ -84,6 +91,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 (true, Kind::Barn | Kind::Shed) => Cell::Block("plank"),
                 (true, Kind::Silo | Kind::Weaver) => Cell::Block("stone_brick"),
                 (true, Kind::GreatBarn) => Cell::Block("plank"),
+                (_, Kind::Cookhouse) => unreachable!(),
                 (true, Kind::Well) => {
                     if dx == 0 && dz == 0 {
                         Cell::Block("water")
@@ -118,6 +126,7 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Barn => barns::barn_cell(dx, dy, dz),
             Kind::Silo => barns::silo_cell(dx, dy, dz),
             Kind::GreatBarn => barns::great_barn_cell(dx, dy, dz),
+            Kind::Cookhouse => super::cookhouse::cell(dx, dy, dz),
             Kind::Weaver => weaver::cell(dx, dy, dz),
             Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
         };

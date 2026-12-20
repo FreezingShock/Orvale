@@ -32,6 +32,7 @@ use crate::crops::{self, Crop};
 mod audit;
 mod barns;
 mod buildings;
+mod cookhouse;
 mod details;
 mod farmsteads;
 mod fields;
@@ -1041,6 +1042,7 @@ mod tests {
                 Kind::Shed => (0, 2),
                 Kind::GreatBarn => (0, 5),
                 Kind::Well => (0, 0),
+                Kind::Cookhouse => (0, 2),
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
             };

@@ -135,8 +135,9 @@ pub const POSTS: [Post; 7] = [
         name: "Old Fennick",
     },
     Post {
-        at: [6, 161],
-        facing: TO_PORTAL + 1.0,
+        // The Cook's doorstep; her home (`HOMES`) is the cookhouse behind it.
+        at: [-66, 192],
+        facing: TO_PORTAL,
         job: Job::Cook,
         temper: Temper::Potter,
         role: Role::Market,
@@ -197,6 +198,15 @@ pub const HOMES: &[(&str, Home)] = &[
     ("Hallie", grower_home(0)),
     ("Bertram", grower_home(1)),
     ("Wenna", grower_home(2)),
+    // The cookhouse (`garden_layout::cookhouse`): cutting board on the back wall, bed on the east side.
+    (
+        "Isabel",
+        Home {
+            block: [-67, 186],
+            bed: [-63, 187],
+            bed_step: [0, -1],
+        },
+    ),
     ("Maren", weaver_home()),
 ];
 
@@ -383,7 +393,9 @@ mod tests {
         for (name, h) in HOMES {
             let y = |c: [i32; 2]| column(c[0], c[1]).unwrap().top + 1;
             let bin = cell(h.block[0], y(h.block), h.block[1]);
-            let want = if *name == "Maren" {
+            let want = if *name == "Isabel" {
+                "cutting_board"
+            } else if *name == "Maren" {
                 "loom"
             } else {
                 "compost_bin_e"
