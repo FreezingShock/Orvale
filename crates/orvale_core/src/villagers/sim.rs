@@ -698,11 +698,12 @@ impl Villagers {
     fn claims(&mut self, w: &mut impl World, s: &Senses) {
         for i in 0..self.list.len() {
             // A Garden villager keeps its own house's block even while the chunk is not noted (or after a break).
-            let lost = self.list[i].post.is_none() && self.list[i].claim.is_some_and(|c| {
-                !s.stations
-                    .iter()
-                    .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
-            });
+            let lost = self.list[i].post.is_none()
+                && self.list[i].claim.is_some_and(|c| {
+                    !s.stations
+                        .iter()
+                        .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
+                });
             let v = &mut self.list[i];
             if lost {
                 v.claim = None;
@@ -2351,6 +2352,23 @@ mod tests {
         assert_eq!(Gesture::of_job(Job::Grower), Some(Gesture::CheckCrop));
         assert_eq!(Gesture::of_job(Job::Cook), Some(Gesture::Restock));
         assert_eq!(Gesture::of_job(Job::Wanderer), None);
+    }
+
+    #[test]
+    fn a_taken_garden_quest_lights_its_ripe_crop() {
+        let mut vs = Villagers::at_posts(7, &super::super::garden::POSTS);
+        assert!(vs.quest_highlights().is_empty());
+        // Hallie (post 0) holds the wheat quest, whether she stands there or is unloaded.
+        vs.kept = vec![(0, true, 0, 0)];
+        let hl = vs.quest_highlights();
+        assert_eq!(hl.len(), 1, "wheat quest taken");
+        let list = crate::highlight::props(&hl);
+        assert!(!list.is_empty());
+        // A highlight is drawn only if `props` found the ripe wheat models by name.
+        let entries = crate::sprites::world_entries();
+        assert!(list
+            .iter()
+            .all(|(id, _)| entries[*id as usize].name.starts_with("crop_wheat_")));
     }
 
     #[test]

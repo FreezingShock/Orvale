@@ -39,7 +39,8 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 
 31. Every tree's roots and trunk touch the ground: where the ground falls away from a tree's foot, the root footprint runs straight down to the terrain, and wood beats the water bank blend and leaves. (test: `tree_roots_reach_the_ground`; Nate, 19 Dec; a slope-side Garden oak had floating roots.)
 
-32. A Garden villager's own job block and bed are listed in `villagers::garden::HOMES` and the test `homes_match_the_building` reads them back from the layout; every directional block (stair, chest, furnace, lectern, bed) is named for the way it faces and a test reads the names back. Sites keep clear of each other: r1 + r2 + the 5-block blend. (test: `garden_layout::study::tests`; Nate, 20 Dec.)
+32. Directional and blockstate blocks name their facing on purpose and are audited: roof stairs face their low edge away from the ridge, each with an inverted `_top` stair under it so the roof reads full from inside; stations (`loom` is the south-facing item, `_w/_n/_e` the rest) face into the room; a bed's head half lies the way the foot points. (test: `garden_layout::weaver::directional_blocks_face_the_right_way`; Nate, 20 Dec.)
+33. A Garden villager's own job block and bed are listed in `villagers::garden::HOMES` and the test `homes_match_the_building` reads them back from the layout; every directional block (stair, chest, furnace, lectern, bed) is named for the way it faces and a test reads the names back. Sites keep clear of each other: r1 + r2 + the 5-block blend. (test: `garden_layout::study::tests`; Nate, 20 Dec.)
 
 ## Lessons (Garden, 18 Dec)
 - A new overlay (water, mountains) changes the ground other generators were tuned to: re-run the audit tests after merging, and move sites rather than loosening a test.

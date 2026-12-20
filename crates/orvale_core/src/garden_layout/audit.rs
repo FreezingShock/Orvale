@@ -216,7 +216,14 @@ fn paths_are_one_network_and_end_in_trailheads() {
             }
         }
     }
-    assert_eq!(seen.len(), path.len(), "paths split into several networks");
+    let mut lost: Vec<_> = path.keys().filter(|k| !seen.contains(*k)).collect();
+    lost.sort();
+    assert_eq!(
+        seen.len(),
+        path.len(),
+        "paths split into several networks: {:?}",
+        &lost[..lost.len().min(20)]
+    );
     let ends = details::trail_end_count();
     assert!(ends >= 20, "{ends} trailheads");
     // Each trailhead has a lamp post on it.

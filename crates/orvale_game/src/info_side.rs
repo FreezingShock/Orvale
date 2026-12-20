@@ -96,7 +96,7 @@ enum Spec {
     /// goals are met, and whether it is pinned or its numbers are rising now.
     Quest {
         line: quests::Line,
-        name: &'static str,
+        name: String,
         goal: String,
         have: u32,
         need: u32,
@@ -210,7 +210,7 @@ const SHOWN: usize = 2;
 struct QuestLine {
     key: &'static str,
     line: quests::Line,
-    name: &'static str,
+    name: String,
     goal: String,
     have: u32,
     need: u32,
@@ -517,7 +517,7 @@ impl InfoSide {
         for key in ever {
             let spec = shown.iter().find(|q| q.key == key).map(|q| Spec::Quest {
                 line: q.line,
-                name: q.name,
+                name: q.name.clone(),
                 goal: q.goal.clone(),
                 have: q.have,
                 need: q.need,
@@ -584,17 +584,51 @@ impl InfoSide {
             }
         }
         let board = quests::board(profile, season);
-        let open: Vec<&quests::QuestView> = board
-            .iter()
-            .filter(|v| v.state == quests::State::Active)
-            .collect();
-        // Which open quests went up since the last read. A quest seen for the first time has not risen.
-        for v in &open {
-            let total: u32 = v.goals.iter().map(|g| g.have).sum();
-            let e = st
-                .seen
-                .entry(v.quest.key)
-                .or_insert((total, f32::NEG_INFINITY));
+        // Everything that can be tracked right now: each open quest, and each crop errand that has been taken (its goal
+        // is the crop in the bag, which rises as the player harvests), or that is pinned.
+        let mut cands: Vec<QuestLine> = Vec::new();
+        for v in board.iter().filter(|v| v.state == quests::State::Active) {
+            let Some(g) = v.goals.iter().find(|g| !g.done()).or(v.goals.last()) else {
+                continue;
+            };
+            cands.push(QuestLine {
+                key: v.quest.key,
+                line: v.quest.line,
+                name: v.quest.name.to_string(),
+                goal: g.label.clone(),
+                have: g.have,
+                need: g.need,
+                met: v.met(),
+                pinned: quests::is_tracked(profile, v.quest.key),
+                live: false,
+            });
+        }
+        let first_open = cands.len().min(1);
+        let errands_from = cands.len();
+        for e in quests::errands(profile)
+            .into_iter()
+            .filter(|e| e.taken || quests::is_tracked(profile, e.key))
+        {
+            cands.push(QuestLine {
+                key: e.key,
+                line: quests::Line::Garden,
+                name: format!("{}'s {}", e.giver, e.crop_name),
+                goal: e.crop_name.to_string(),
+                have: profile.inventory.count(e.crop).min(e.count),
+                need: e.count,
+                met: (0, 1),
+                pinned: quests::is_tracked(profile, e.key),
+                live: false,
+            });
+        }
+        // Which candidates went up since the last read. One seen for the first time has not risen.
+        for (i, c) in cands.iter().enumerate() {
+            // A quest's total is all its goals together; an errand's is the crop held.
+            let total = match board.iter().find(|v| v.quest.key == c.key) {
+                Some(v) if i < errands_from => v.goals.iter().map(|g| g.have).sum(),
+                _ => c.have,
+            };
+            let e = st.seen.entry(c.key).or_insert((total, f32::NEG_INFINITY));
             if total > e.0 {
                 *e = (total, now);
             } else {
@@ -602,44 +636,36 @@ impl InfoSide {
             }
         }
         let rising_at = |key: &str| st.seen.get(key).map_or(f32::NEG_INFINITY, |e| e.1);
-        let is_live = |key: &str| now - rising_at(key) <= RISING && now >= rising_at(key);
-        let mut order: Vec<&quests::QuestView> = Vec::new();
-        let mut live: Vec<&&quests::QuestView> =
-            open.iter().filter(|v| is_live(v.quest.key)).collect();
-        live.sort_by(|a, b| {
-            rising_at(b.quest.key)
-                .partial_cmp(&rising_at(a.quest.key))
+        let is_live = |key: &str| now >= rising_at(key) && now - rising_at(key) <= RISING;
+        for c in &mut cands {
+            c.live = is_live(c.key);
+        }
+        let mut order: Vec<usize> = Vec::new();
+        let mut live: Vec<usize> = (0..cands.len()).filter(|&i| cands[i].live).collect();
+        live.sort_by(|&a, &b| {
+            rising_at(cands[b].key)
+                .partial_cmp(&rising_at(cands[a].key))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        order.extend(live.into_iter().map(|v| *v));
+        order.extend(live);
         for k in &profile.quest_tracks {
-            if let Some(v) = open.iter().find(|v| v.quest.key == k.as_str()) {
-                if !order.iter().any(|o| o.quest.key == v.quest.key) {
-                    order.push(v);
+            if let Some(i) = cands.iter().position(|c| c.key == k.as_str()) {
+                if !order.contains(&i) {
+                    order.push(i);
                 }
             }
         }
-        if order.is_empty() {
-            order.extend(open.first());
+        // A taken errand has something to bring, so it counts as tracked even unpinned (after the pins).
+        for i in errands_from..cands.len() {
+            if !order.contains(&i) {
+                order.push(i);
+            }
+        }
+        if order.is_empty() && first_open > 0 {
+            order.push(0);
         }
         order.truncate(SHOWN);
-        let mut out: Vec<QuestLine> = order
-            .into_iter()
-            .filter_map(|v| {
-                let g = v.goals.iter().find(|g| !g.done()).or(v.goals.last())?;
-                Some(QuestLine {
-                    key: v.quest.key,
-                    line: v.quest.line,
-                    name: v.quest.name,
-                    goal: g.label.clone(),
-                    have: g.have,
-                    need: g.need,
-                    met: v.met(),
-                    pinned: quests::is_tracked(profile, v.quest.key),
-                    live: is_live(v.quest.key),
-                })
-            })
-            .collect();
+        let mut out: Vec<QuestLine> = order.into_iter().map(|i| cands[i].clone()).collect();
         // A capture preset shows two quests part filled, the first one rising.
         if self.demo {
             out = board
@@ -652,7 +678,7 @@ impl InfoSide {
                     Some(QuestLine {
                         key: v.quest.key,
                         line: v.quest.line,
-                        name: v.quest.name,
+                        name: v.quest.name.to_string(),
                         goal: g.label.clone(),
                         have: g.need * if i == 0 { 3 } else { 1 } / if i == 0 { 5 } else { 4 },
                         need: g.need,
@@ -1251,6 +1277,35 @@ mod tests {
         let p = Profile::default();
         assert_eq!(side.quests_shown(&p, 2, 0.0).len(), 1);
         assert!(side.gains(&p).is_empty());
+    }
+
+    #[test]
+    fn a_taken_errand_whose_crop_count_rises_shows_without_a_pin() {
+        let side = InfoSide::default();
+        let mut p = Profile::default();
+        p.villager_bonds.map.insert(
+            "Hallie".into(),
+            orvale_core::villagers::bond::Bond {
+                taken: true,
+                ..Default::default()
+            },
+        );
+        let q = side.quests_shown(&p, 2, 0.0);
+        // Taken but not rising yet: it still shows (after the pins), with the crop count.
+        assert!(
+            q.iter().any(|q| q.key == "garden_wheat" && !q.live),
+            "{q:?}"
+        );
+        p.inventory.add_material("orvale:wheat", 10).unwrap();
+        let q = side.quests_shown(&p, 2, 1.0);
+        assert_eq!(q[0].key, "garden_wheat");
+        assert!(q[0].live && !q[0].pinned);
+        assert_eq!((q[0].have, q[0].need), (10, 32));
+        assert_eq!(q[0].name, "Hallie's Wheat");
+        // An errand not taken never shows.
+        p.villager_bonds.map.clear();
+        let q = side.quests_shown(&p, 2, 30.0);
+        assert!(q.iter().all(|q| q.key != "garden_wheat"));
     }
 
     #[test]

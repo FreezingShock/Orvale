@@ -32,6 +32,7 @@ use crate::crops::{self, Crop};
 mod audit;
 mod barns;
 mod buildings;
+mod cookhouse;
 mod details;
 mod farmsteads;
 mod fields;
@@ -39,8 +40,10 @@ pub mod grower_homestead;
 mod mountains;
 pub mod study;
 pub mod old_oak;
+mod roof;
 mod trees;
 pub mod underside;
+pub mod weaver;
 
 use buildings::*;
 use details::*;
@@ -1045,6 +1048,8 @@ mod tests {
                 Kind::GreatBarn => (0, 5),
                 Kind::Well => (0, 0),
                 Kind::Study => (0, 3),
+                Kind::Cookhouse => (0, 2),
+                Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
             };
             assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);

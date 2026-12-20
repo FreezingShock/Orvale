@@ -769,6 +769,25 @@ pub(crate) fn clock_at(started: Instant, sim: f32) -> f32 {
 }
 
 impl App {
+    /// Script verb `quest track`: toggle a pin. `None` when the key is not a quest or errand.
+    pub(crate) fn script_quest_track(&mut self, key: &str) -> Option<bool> {
+        orvale_core::hub::quests::known_key(key)
+            .then(|| orvale_core::hub::quests::toggle_track(&mut self.profile, key))
+    }
+
+    /// Script verb `quest open`: the book jumps to the quest's window. False when the key is unknown.
+    pub(crate) fn script_quest_open(&mut self, key: &str) -> bool {
+        match orvale_core::hub::quests::ALL.iter().find(|q| q.key == key) {
+            Some(q) => {
+                self.hud.book_jump = Some(q.key);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+impl App {
     /// The app clock in seconds: the wall time since the start, or the fixed clock when `TERRANE_FIXED_CLOCK=1`.
     pub(crate) fn clock(&self) -> f32 {
         clock_at(self.started, self.sim_clock)

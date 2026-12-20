@@ -189,13 +189,20 @@ impl Gpu {
             // nothing is walked, while no prop is highlighted.
             if self.props.has_highlights() && crate::highlight::enabled() {
                 let (outline, glint) = crate::hud::model::shine_parts();
-                self.props.draw_highlights(
+                let calls = self.props.draw_highlights(
                     &mut pass,
                     [g.cam[0], g.cam[1], g.cam[2]],
                     crate::render::PROP_LOD,
                     &self.shadow_bind,
                     terrane_props::HighlightParts { outline, glint },
                 );
+                // One stderr line when the count of highlight draws changes (a PC check reads it: 0 while a quest
+                // is on means no lit prop is in the visible chunks).
+                static LAST: std::sync::atomic::AtomicU32 =
+                    std::sync::atomic::AtomicU32::new(u32::MAX);
+                if LAST.swap(calls, std::sync::atomic::Ordering::Relaxed) != calls {
+                    eprintln!("highlight draw calls: {calls} (outline {outline}, glint {glint})");
+                }
             }
             // The seabed's rocks and seagrass, in their own layer with their own reach.
             self.sea_props

@@ -476,7 +476,10 @@ impl App {
                 rattle = Some(p);
             }
         }
-        crate::highlight::set(orvale_core::highlight::props(&hl));
+        // The quests' crops stay lit through a preset: a script's shots must not clear them.
+        let mut all = orvale_core::highlight::combined();
+        all.extend(hl);
+        crate::highlight::set(orvale_core::highlight::props(&all));
         self.wind.freeze(strength, clock);
         if let Some(p) = rattle {
             self.wind.rattle(p, [74, 140, 52], 1.0);

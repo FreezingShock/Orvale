@@ -5148,7 +5148,7 @@ impl App {
         Ok(())
     }
 
-    /// For scripts: stand `dist` blocks from the nearest villager of trade `role` ("any" for all), looking at its chest; "job" picks any villager with a trade.
+    /// For scripts: stand `dist` blocks from the nearest villager of trade `role` or called `role` by first name ("any" for all), looking at its chest; "job" picks any villager with a trade.
     pub(super) fn face_crowd(&mut self, dist: f32, role: &str) -> bool {
         let me = self.player.body.feet;
         let Some(v) = self
@@ -5159,6 +5159,7 @@ impl App {
                 role == "any"
                     || (role == "job" && v.job != orvale_core::villagers::jobs::Job::Wanderer)
                     || v.job.name().eq_ignore_ascii_case(role)
+                    || v.name.eq_ignore_ascii_case(role)
             })
             .min_by(|a, b| {
                 let d = |f: [f32; 3]| (f[0] - me[0]).powi(2) + (f[2] - me[2]).powi(2);
@@ -5318,12 +5319,23 @@ impl App {
         out
     }
 
-    /// Keeps the highlight on the crops of taken quests current (once a frame; the renderer is told only on a change).
+    /// Keeps the highlight on the crops of taken quests current (once a frame; the renderer is told only on a change, or
+    /// when something else (a capture preset, a command) has replaced the list since).
     pub(super) fn sync_quest_highlights(&self) {
-        if orvale_core::highlight::set_quest(self.villagers.quest_highlights()) {
-            crate::highlight::set(orvale_core::highlight::props(
-                &orvale_core::highlight::combined(),
-            ));
+        static MINE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+        let changed = orvale_core::highlight::set_quest(self.villagers.quest_highlights());
+        let replaced = crate::highlight::epoch() != MINE.load(std::sync::atomic::Ordering::Relaxed);
+        if changed || (replaced && orvale_core::highlight::has_quest()) {
+            let list = orvale_core::highlight::props(&orvale_core::highlight::combined());
+            eprintln!(
+                "quest highlight: {} props lit (model variants, not plants)",
+                list.len()
+            );
+            crate::highlight::set(list);
+            MINE.store(
+                crate::highlight::epoch(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
     }
 }

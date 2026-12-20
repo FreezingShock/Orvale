@@ -51,6 +51,8 @@ pub enum Role {
     Story,
     /// A market stall: small talk and a shop.
     Market,
+    /// The Weaver at her loom: small talk about cloth, and a shop.
+    Weave,
 }
 
 /// One villager's fixed place in the Garden.
@@ -99,7 +101,7 @@ const TO_PORTAL: f32 = std::f32::consts::FRAC_PI_2;
 
 /// The five posts: two on the arrival plaza by the portal (`garden_layout::SPAWN` = (0, 198)), three on the paths
 /// either side of the avenue going in.
-pub const POSTS: [Post; 6] = [
+pub const POSTS: [Post; 7] = [
     Post {
         at: [30, 169],
         facing: TO_PORTAL,
@@ -134,12 +136,22 @@ pub const POSTS: [Post; 6] = [
         name: "Old Fennick",
     },
     Post {
-        at: [6, 161],
-        facing: TO_PORTAL + 1.0,
+        // The Cook's doorstep; her home (`HOMES`) is the cookhouse behind it.
+        at: [-66, 192],
+        facing: TO_PORTAL,
         job: Job::Cook,
         temper: Temper::Potter,
         role: Role::Market,
         name: "Isabel",
+    },
+    // The Weaver stands at her loom inside her cottage (`garden_layout::weaver`) by day and sleeps in its bed.
+    Post {
+        at: crate::garden_layout::weaver::post_column(),
+        facing: -std::f32::consts::FRAC_PI_2,
+        job: Job::Weaver,
+        temper: Temper::Potter,
+        role: Role::Weave,
+        name: "Maren",
     },
     // The Fletcher's own house is built by the Fletcher thread; until then he stands by the avenue.
     Post {
@@ -173,6 +185,15 @@ const fn grower_home(i: usize) -> Home {
     }
 }
 
+const fn weaver_home() -> Home {
+    use crate::garden_layout::weaver as w;
+    Home {
+        block: [w::X + w::LOOM.0, w::Z + w::LOOM.1],
+        bed: [w::X + w::BED_HEAD.0, w::Z + w::BED_HEAD.1],
+        bed_step: [0, -1],
+    }
+}
+
 /// The homes, by villager name.
 pub const HOMES: &[(&str, Home)] = &[
     ("Hallie", grower_home(0)),
@@ -180,6 +201,16 @@ pub const HOMES: &[(&str, Home)] = &[
     ("Wenna", grower_home(2)),
     // The study's lectern (floor row dz -2) and the bed along its east wall (head south, foot north).
     ("Old Fennick", fennick_home()),
+    // The cookhouse (`garden_layout::cookhouse`): cutting board on the back wall, bed on the east side.
+    (
+        "Isabel",
+        Home {
+            block: [-67, 186],
+            bed: [-63, 187],
+            bed_step: [0, -1],
+        },
+    ),
+    ("Maren", weaver_home()),
 ];
 
 const fn fennick_home() -> Home {
@@ -247,6 +278,9 @@ pub fn greeting(role: Role, name: &str, taken: bool, done: u32) -> String {
         Role::Quest(_) => format!("Morning! I'm {name}. These are my rows, more or less."),
         Role::Story => format!(
             "Ah. Another visitor through the portal. I'm {name}. I've tended this Garden longer than it's had a name."
+        ),
+        Role::Weave => format!(
+            "Mind the thread, it's wet from the vat. I'm {name}. Every cloth in the Garden passed through this loom."
         ),
         Role::Market => format!(
             "Fresh bread, warm pies, the odd jar of something. I'm {name}, and this is the best stall in the Garden."
