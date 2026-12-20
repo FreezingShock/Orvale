@@ -219,6 +219,7 @@ fn inside(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             0 | 1 => b("spruce_plank_slab"),
             -1 => b("plank_stair_east"),
             2 => b("plank_stair_west"),
+            3 => b("orange_bed_6"), // the bed's foot
             _ => AIR,
         };
     }

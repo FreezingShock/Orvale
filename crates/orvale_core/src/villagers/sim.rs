@@ -382,6 +382,7 @@ impl Villagers {
             let h = hash(self.seed, 0x6A + i as u64);
             let feet = [c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5];
             let kept = self.kept.iter().find(|k| k.0 == i).copied();
+            let home = own_home(p.name);
             self.list.push(Villager {
                 id: 100 + i as u32,
                 key: VillagerKey {
@@ -398,13 +399,14 @@ impl Villagers {
                     left: 2.0 + (h % 5) as f32,
                     gesture: None,
                 },
-                anchor: feet,
+                anchor: home.map_or(feet, |h| cell_centre(h.0)),
                 look: [0.0, 0.0],
                 since_greet: GREET_AGAIN,
                 watched: 0.0,
                 startle: 0.0,
                 rng: h | 1,
-                claim: None,
+                // A villager with its own house holds that job block and bed from the start (`garden::HOMES`).
+                claim: home.map(|h| h.0),
                 tend: None,
                 hand: Vec::new(),
                 meal: 0,
@@ -413,7 +415,7 @@ impl Villagers {
                 deposit: None,
                 cut: Vec::new(),
                 seek: 1.0e9,
-                bed: None,
+                bed: home.map(|h| h.1),
                 // Potterers keep to a few blocks of their post for good.
                 homebody: f32::MAX,
                 home_seek: 0.0,
@@ -678,7 +680,6 @@ impl Villagers {
         while self.acc >= TICK {
             self.acc -= TICK;
             self.claims(w, s);
-            self.claim_for_posts(w, s);
             for i in 0..self.list.len() {
                 let mut v = self.list[i].clone();
                 think(&mut v, w, s, &mut self.events);
@@ -696,11 +697,13 @@ impl Villagers {
     /// takes the trade on arrival (`think`).
     fn claims(&mut self, w: &mut impl World, s: &Senses) {
         for i in 0..self.list.len() {
-            let lost = self.list[i].claim.is_some_and(|c| {
-                !s.stations
-                    .iter()
-                    .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
-            });
+            // A Garden villager keeps its own house's block even while the chunk is not noted (or after a break).
+            let lost = self.list[i].post.is_none()
+                && self.list[i].claim.is_some_and(|c| {
+                    !s.stations
+                        .iter()
+                        .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
+                });
             let v = &mut self.list[i];
             if lost {
                 v.claim = None;
@@ -731,7 +734,7 @@ impl Villagers {
         }
         if s.daylight < DUSK {
             for i in 0..self.list.len() {
-                if self.list[i].bed.is_some() {
+                if self.list[i].bed.is_some() || self.list[i].post.is_some() {
                     continue;
                 }
                 let feet = self.list[i].body.feet;
@@ -757,6 +760,7 @@ impl Villagers {
         }
         for i in 0..self.list.len() {
             if self.list[i].claim.is_some()
+                || self.list[i].post.is_some()
                 || self.list[i].key.job != Job::Wanderer
                 || s.daylight < DUSK
             {
@@ -805,45 +809,6 @@ impl Villagers {
                 flat(cell_centre(a.0), feet).total_cmp(&flat(cell_centre(b.0), feet))
             });
             for (c, _) in free.into_iter().take(3) {
-                let v = &mut self.list[i];
-                if walk_to(v, w, c, 1) {
-                    v.tries = 0;
-                    v.claim = Some(c);
-                    v.anchor = cell_centre(c);
-                    break;
-                }
-            }
-        }
-    }
-
-    /// Garden people with a trade and a post (`garden::POSTS`) claim their trade's block in reach and keep to it: a
-    /// Cook walks to her cutting board, works there by day and sleeps in the nearest bed at night (`claims`, `think`).
-    /// Unlike a Wanderer they keep their trade; a block that goes away drops the claim and they stay at their post.
-    fn claim_for_posts(&mut self, w: &mut impl World, s: &Senses) {
-        if s.daylight < DUSK {
-            return;
-        }
-        for i in 0..self.list.len() {
-            let v = &self.list[i];
-            if v.post.is_none() || v.claim.is_some() || v.key.job == Job::Wanderer {
-                continue;
-            }
-            if !matches!(v.mind, Mind::Idle { .. }) {
-                continue;
-            }
-            let (job, feet) = (v.key.job, v.body.feet);
-            let taken: Vec<Cell> = self.list.iter().filter_map(|o| o.claim).collect();
-            let mut free: Vec<Cell> = s
-                .stations
-                .iter()
-                .filter(|(c, j)| *j == job && !taken.contains(c))
-                .filter(|(c, _)| flat(cell_centre(*c), feet) < CLAIM_RANGE)
-                .map(|(c, _)| *c)
-                .collect();
-            free.sort_by(|a, b| {
-                flat(cell_centre(*a), feet).total_cmp(&flat(cell_centre(*b), feet))
-            });
-            for c in free.into_iter().take(2) {
                 let v = &mut self.list[i];
                 if walk_to(v, w, c, 1) {
                     v.tries = 0;
@@ -1502,6 +1467,15 @@ pub fn staged(which: &str, origin: [f32; 3], facing: f32, time: f32) -> Vec<Show
     out
 }
 
+/// The job block cell and the bed (head cell and step) of a Garden villager's own house, from the layout.
+fn own_home(name: &str) -> Option<(Cell, (Cell, [i32; 2]))> {
+    let h = super::garden::home_of(name)?;
+    let top = |c: [i32; 2]| crate::garden_layout::column(c[0], c[1]).map(|c| c.top + 1);
+    let block = [h.block[0], top(h.block)?, h.block[1]];
+    let head = [h.bed[0], top(h.bed)?, h.bed[1]];
+    Some((block, (head, h.bed_step)))
+}
+
 /// The ground under a Garden post's column. `World::surface` reads the home world's generated height, which is far
 /// below the Garden's island (its ground is about y 131), so the Garden's own layout gives the height.
 fn post_ground(w: &mut impl World, x: i32, z: i32) -> Option<i32> {
@@ -1852,7 +1826,7 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                     v.shunned.push((c, SHUN_TIME));
                     v.anchor = [s.plaza[0], v.anchor[1], s.plaza[1]];
                     v.seek = 1.0;
-                    if v.key.job != Job::Wanderer {
+                    if v.key.job != Job::Wanderer && v.post.is_none() {
                         v.mind = Mind::Change {
                             t: 0.0,
                             to: Job::Wanderer,
@@ -2378,53 +2352,6 @@ mod tests {
         assert_eq!(Gesture::of_job(Job::Grower), Some(Gesture::CheckCrop));
         assert_eq!(Gesture::of_job(Job::Cook), Some(Gesture::Restock));
         assert_eq!(Gesture::of_job(Job::Wanderer), None);
-    }
-
-    /// A Garden Cook with a cutting board in reach walks to it and works there by day (her routine), and with a bed in
-    /// reach goes to it after dark and sleeps; she never changes trade.
-    #[test]
-    fn a_posted_cook_works_at_her_board_by_day_and_sleeps_at_night() {
-        let post = super::super::garden::Post {
-            at: [1000, 1000],
-            facing: 0.0,
-            job: Job::Cook,
-            temper: super::super::garden::Temper::Potter,
-            role: super::super::garden::Role::Market,
-            name: "Isabel",
-        };
-        let mut w = Flat {
-            walls: HashSet::new(),
-        };
-        let mut vs = Villagers::at_posts(7, &[post]);
-        let mut s = senses([1000.0, 1.0, 1030.0]);
-        s.plaza = [1000.0, 1000.0];
-        s.stations = vec![
-            ([1006, 1, 1000], Job::Cook),
-            ([1009, 1, 1000], Job::Smelter),
-        ];
-        let mut worked = false;
-        for _ in 0..4000 {
-            vs.update(&mut w, &s, 0.1);
-            if let Some(v) = vs.list.first() {
-                assert_eq!(v.key.job, Job::Cook, "she keeps her trade");
-                worked |= matches!(v.mind, Mind::Work { .. }) && v.claim == Some([1006, 1, 1000]);
-            }
-        }
-        assert!(worked, "the cook works at her cutting board");
-        assert_eq!(
-            vs.list[0].claim,
-            Some([1006, 1, 1000]),
-            "not the smelter's block"
-        );
-        // Night, a bed in reach: she goes to it and lies down.
-        s.daylight = 0.0;
-        s.beds = vec![([1008, 1, 1003], [0, -1])];
-        let mut slept = false;
-        for _ in 0..6000 {
-            vs.update(&mut w, &s, 0.1);
-            slept |= matches!(vs.list[0].mind, Mind::Sleep);
-        }
-        assert!(slept, "the cook sleeps in the bed");
     }
 
     #[test]

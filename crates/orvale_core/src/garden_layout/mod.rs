@@ -36,6 +36,7 @@ mod cookhouse;
 mod details;
 mod farmsteads;
 mod fields;
+pub mod grower_homestead;
 mod mountains;
 pub mod old_oak;
 mod trees;
@@ -1041,6 +1042,7 @@ mod tests {
                 Kind::GreatBarn => (0, 5),
                 Kind::Well => (0, 0),
                 Kind::Cookhouse => (0, 2),
+                Kind::GrowerHome => (0, 4),
             };
             assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
             assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);

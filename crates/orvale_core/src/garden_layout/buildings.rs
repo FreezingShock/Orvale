@@ -1,6 +1,6 @@
 //! Hand-placed buildings: windmills, barns, silos and sheds, with their levelled sites.
-use super::farmsteads;
 use super::*;
+use super::{farmsteads, grower_homestead};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -14,6 +14,8 @@ pub(super) enum Kind {
     Well,
     /// The Cook's house and yard (`cookhouse.rs`).
     Cookhouse,
+    /// The Growers' house, lean-to and kitchen garden (`grower_homestead`).
+    GrowerHome,
 }
 
 pub(super) struct Building {
@@ -45,6 +47,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::GreatBarn, 0, -12, 14.0),
     site(Kind::Well, 12, 8, 4.0),
     site(Kind::Cookhouse, -66, 188, 11.5),
+    site(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R),
 ];
 
 /// The floor block of a building site: stone inside a mill, planks inside a barn, packed path around.
@@ -52,6 +55,9 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
     for b in BUILDINGS {
         let (dx, dz) = (x - b.x, z - b.z);
         if dist(dx, dz) <= b.r {
+            if b.kind == Kind::GrowerHome {
+                return Some(Cell::Block(grower_homestead::ground(dx, dz)));
+            }
             if matches!(b.kind, Kind::Windmill | Kind::Shed | Kind::Well) {
                 return Some(Cell::Block(farmsteads::ground(b.kind, dx, dz)));
             }
@@ -66,6 +72,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::GreatBarn => dx.abs() <= 8 && dz.abs() <= 5,
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
                 Kind::Cookhouse => false,
+                Kind::GrowerHome => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -111,6 +118,7 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Silo => barns::silo_cell(dx, dy, dz),
             Kind::GreatBarn => barns::great_barn_cell(dx, dy, dz),
             Kind::Cookhouse => super::cookhouse::cell(dx, dy, dz),
+            Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
         };
     }
     None

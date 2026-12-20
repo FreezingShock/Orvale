@@ -8,13 +8,12 @@
   (spruce, closed), glass windows, lamp posts at both doors. Yard east: long table with slab benches, barrel stack, hay,
   lamp post. Kitchen garden west: fenced bed of ripe carrots and potatoes (on `dirt`, not tilled, so the bare-tilled audit
   is untouched).
-- Routine: `sim::claim_for_posts` lets a Garden post villager with a trade claim the nearest block of that trade within
-  `CLAIM_RANGE` (Cook: cutting board). The existing think loop then does the rest: walks to it, works by day, idles and
-  potters round it, takes the nearest bed after dusk (`claims`) and sleeps. She keeps her trade (unlike a Wanderer).
-  One call added in `Villagers::update`.
+- Routine: Isabel's line in the Grower's `garden::HOMES` (cutting board [-67,186], bed head [-63,187] step [0,-1]); the
+  existing home logic claims the block and bed from the start, so she works, idles and sleeps there. (My own claim
+  function was dropped for that one rule.) `homes_match_the_building` now expects a cutting board for Isabel; it caught a
+  missing bed foot.
 - Isabel's post moved from the arrival green (6, 161) to her doorstep (-66, 192). The Market role and talk are unchanged.
-- Test `a_posted_cook_works_at_her_board_by_day_and_sleeps_at_night` (work at the board, not the smelter's block, then
-  sleep in a bed at night). The post-on-open-ground test now also accepts `Zone::Building` (her doorstep).
+- The post-on-open-ground test now also accepts `Zone::Building` (her doorstep).
 
 ## Verified (and how)
 - `cargo test --release -p orvale_core` full lib: all pass (the Garden audits, including trees, paths, water,
@@ -22,8 +21,7 @@
 - Headless lavapipe: /mnt/project-files/garden-cook/ (front, inside, garden, wide).
 
 ## Not verified
-- Isabel walking the route in the real game: her work/sleep is covered by the sim test with fake stations and beds, not by
-  a run in the Garden (the mesher must note the placed blocks; Garden posts do not populate headless). Needs a PC run.
+- Isabel walking the route in the real game: only the layout test (block and bed at her HOMES cells) covers it, not a run in the Garden (the mesher must note the placed blocks; Garden posts do not populate headless). Needs a PC run.
 - Doors open for her (the existing door logic is used, never seen here). No GPU or Mac run. Barrels and chest are
   decoration (she does not stock them yet).
 
