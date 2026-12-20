@@ -229,7 +229,7 @@ fn search_box(ui: &mut Ui, r: Rect, book: &Book, beat: Beat, shown: usize) -> bo
 
 /// A raised chip with a label, for the tabs and the star list. Returns whether it was clicked.
 #[allow(clippy::too_many_arguments)]
-fn chip(
+pub(super) fn chip(
     ui: &Ui,
     p: &Painter,
     rect: Rect,

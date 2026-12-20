@@ -219,6 +219,12 @@ pub struct Book {
     coll_pages: std::cell::Cell<usize>,
     /// The quest on the Quests page's card, by key (None: the first open one).
     quest: std::cell::Cell<Option<&'static str>>,
+    /// The Quests page's quest window (open or not), chapter (0 the Journal, then `quests::LINES`), filter (0 All,
+    /// 1 Open, 2 Done) and the Journal's first shown row.
+    quest_open: std::cell::Cell<bool>,
+    quest_chap: std::cell::Cell<usize>,
+    quest_filter: std::cell::Cell<u8>,
+    quest_scroll: std::cell::Cell<usize>,
     /// The Calendar page's chosen day (days since the world began) and the season it shows (None: today's).
     cal_day: std::cell::Cell<Option<u64>>,
     cal_season: std::cell::Cell<Option<u32>>,
@@ -247,6 +253,10 @@ impl Default for Book {
             coll_page: Default::default(),
             coll_pages: Default::default(),
             quest: Default::default(),
+            quest_open: Default::default(),
+            quest_chap: Default::default(),
+            quest_filter: Default::default(),
+            quest_scroll: Default::default(),
             cal_day: Default::default(),
             cal_season: Default::default(),
         }
@@ -282,6 +292,22 @@ impl Book {
     }
 
     /// Move to `page`: it rises into place, the old one gone at once.
+    /// Opens the quest window on `key`; `chapter` also turns the canvas to the quest's chapter.
+    pub fn show_quest(&self, key: &'static str, chapter: bool) {
+        self.quest.set(Some(key));
+        self.quest_open.set(true);
+        if chapter {
+            if let Some(q) = orvale_core::hub::quests::ALL.iter().find(|q| q.key == key) {
+                if let Some(i) = orvale_core::hub::quests::LINES
+                    .iter()
+                    .position(|l| *l == q.line)
+                {
+                    self.quest_chap.set(i + 1);
+                }
+            }
+        }
+    }
+
     pub fn go(&mut self, page: BookPage) {
         // Walking from item to item keeps a trail, so Back climbs the chain; any other page forgets it.
         match (self.page, page) {
@@ -408,6 +434,23 @@ impl Book {
                 self.viewer.tab.set(t);
             } else if let Some(c) = part.strip_prefix("card=").and_then(|c| c.parse().ok()) {
                 self.viewer.card.set(c);
+            } else if let Some(c) = part.strip_prefix("chap=") {
+                // The Quests page: `+chap=garden` a chapter, `+win=garden_settled` the quest window, `+filter=done`.
+                use orvale_core::hub::quests::LINES;
+                if let Some(i) = LINES.iter().position(|l| l.name().eq_ignore_ascii_case(c)) {
+                    self.quest_chap.set(i + 1);
+                }
+            } else if let Some(k) = part.strip_prefix("win=") {
+                if let Some(q) = orvale_core::hub::quests::ALL.iter().find(|q| q.key == k) {
+                    self.show_quest(q.key, false);
+                }
+            } else if let Some(f) = part.strip_prefix("filter=") {
+                self.quest_filter.set(
+                    ["all", "open", "done"]
+                        .iter()
+                        .position(|n| *n == f)
+                        .unwrap_or(0) as u8,
+                );
             }
         }
     }
@@ -542,6 +585,8 @@ struct Nav {
     step: Option<i8>,
     /// A sack control was pressed; applied to the profile after the page is drawn.
     bag: Option<BagAct>,
+    /// The quest window's Track button was pressed for this quest; applied to the profile after the page is drawn.
+    quest_track: Option<&'static str>,
 }
 
 /// What a Your Bags control asked for.
@@ -3071,6 +3116,9 @@ impl Book {
         }
         if let Some(i) = nav.emblem.take() {
             profile.hearth.emblem = Some(i);
+        }
+        if let Some(key) = nav.quest_track.take() {
+            orvale_core::hub::quests::toggle_track(profile, key);
         }
         if let Some((key, on)) = nav.star.take() {
             profile.collections.set_favourite(key, on);

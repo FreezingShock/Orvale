@@ -26,6 +26,7 @@
 //! - `companion <item> <prefix|->` (one per companion in the pen), `companion_room <n>`, `companion_xp <item> <xp>`,
 //!   `companion_active <item>` (after the companions, so the one at your side is already in the pen)
 //! - `bestiary <creature> <kills> <deaths>`: the Bestiary's counts, one line per creature met (`gameplay/bestiary.rs`)
+//! - `qtrack <quest key>`: a quest pinned to the sidebar (`hub/quests.rs`), one line each (older builds skip it)
 //! - `meal <food key> <seconds left>`: a food still running (`food.rs`), one line each (older builds skip it)
 //! - `race <kind>` and `character <name>`: the character's body and its name (older builds skip both)
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
@@ -330,6 +331,10 @@ pub fn encode_body(s: &Snapshot) -> String {
     // Foods still running. Older builds skip the unknown first word, so no version bump.
     for a in s.profile.meals.active() {
         let _ = writeln!(o, "meal {} {:.1}", a.key, a.left);
+    }
+    // Pinned quests. Older builds skip the unknown first word, so no version bump.
+    for k in &s.profile.quest_tracks {
+        let _ = writeln!(o, "qtrack {k}");
     }
     for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
         if *milli != 0 {
@@ -817,6 +822,13 @@ impl Reader {
                     (None, Ok(_), Ok(_)) => true,
                     _ => false,
                 }
+            }
+            ["qtrack", key] => {
+                // A quest this build does not have is dropped.
+                if crate::hub::quests::ALL.iter().any(|q| q.key == *key) {
+                    crate::hub::quests::track(&mut self.profile, key);
+                }
+                true
             }
             ["meal", key, left] => match left.parse::<f32>() {
                 Ok(left) => {
@@ -1367,6 +1379,18 @@ pub(crate) mod tests {
         assert!(back.notes.is_empty());
         let text = String::from_utf8(encode(&s, 1)).unwrap_or_default();
         assert!(text.contains("sack cobble 128"));
+    }
+
+    #[test]
+    fn pinned_quests_round_trip() {
+        let mut s = sample();
+        crate::hub::quests::track(&mut s.profile, "kindling");
+        crate::hub::quests::track(&mut s.profile, "garden_far_plots");
+        let back = decode(&encode(&s, 1)).expect("reads back");
+        assert_eq!(
+            back.snapshot.profile.quest_tracks,
+            ["kindling", "garden_far_plots"]
+        );
     }
 
     #[test]
