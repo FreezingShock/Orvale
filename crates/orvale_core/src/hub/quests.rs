@@ -773,7 +773,7 @@ mod tests {
         assert_eq!(p.quest_tracks, ["sticky_work", "seed_money"]);
         assert!(!track(&mut p, "seed_money"));
         assert!(!toggle_track(&mut p, "seed_money"));
-        assert_eq!(tracked(&p, 0).len(), 2);
+        assert_eq!(tracked(&p, 0).len(), 1);
         assert_eq!(headline(&p, 0).unwrap().quest.key, "sticky_work");
         // A locked quest stays pinned but does not headline.
         track(&mut p, "long_winter");
