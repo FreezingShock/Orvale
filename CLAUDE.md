@@ -9,7 +9,8 @@ Repository: `FreezingShock/Orvale`. PC checkout `C:\dev\Orvale` stays on `main`;
 1. This file, then `docs/INDEX.md` (read only your area's row), `PITFALLS.md`, and `docs/WORKFLOW.md`.
 2. Decisions and sessions by keyword, never by folder: `tools/memory_index.sh decisions <keyword>` and
    `tools/memory_index.sh sessions <keyword>`. Read the two or three files they list.
-3. Code: `docs/kb/MODULE_MAP.md` first, grep before read (`docs/workflow/read-cheaply.md`).
+3. Building anything (house, barn, tower, any placed structure): `docs/world/BUILDING.md` first.
+4. Code: `docs/kb/MODULE_MAP.md` first, grep before read (`docs/workflow/read-cheaply.md`).
 
 When a decision changes, add `memory/decisions/<YYYY-MM-DD>-<slug>.md` with a `Status:` line. At the end of a working
 session, add `memory/sessions/<YYYY-MM-DD>-<slug>.md` with the sections Made, Verified (and how), Not verified and Next.

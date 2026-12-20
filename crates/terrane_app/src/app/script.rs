@@ -148,6 +148,20 @@ impl App {
                 }
                 run.report.push(format!("collect {item} {n}"));
             }
+            Act::QuestTrack(key) => match self.script_quest_track(&key) {
+                Some(on) => run.report.push(format!(
+                    "quest track {key} ({})",
+                    if on { "pinned" } else { "unpinned" }
+                )),
+                None => run.record(false, format!("quest track {key}: no such quest")),
+            },
+            Act::QuestOpen(key) => {
+                if self.script_quest_open(&key) {
+                    run.report.push(format!("quest open {key}"));
+                } else {
+                    run.record(false, format!("quest open {key}: no such quest"));
+                }
+            }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
             Act::Conjure(slot) => self.gateway_conjure(slot),
@@ -418,6 +432,18 @@ impl App {
                 (
                     got == item,
                     format!("expect side {} (got {})", shown(item), shown(got)),
+                )
+            }
+            Check::Pinned { key } => {
+                let pins = &self.profile.quest_tracks;
+                let ok = if key.is_empty() || key == "none" {
+                    pins.is_empty()
+                } else {
+                    pins.iter().any(|k| k == key)
+                };
+                (
+                    ok,
+                    format!("expect pinned {key} (pins: {})", pins.join(",")),
                 )
             }
             Check::SlotBag { n, item } => {

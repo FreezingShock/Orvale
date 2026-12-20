@@ -2828,6 +2828,10 @@ impl Book {
             if key == terrane_app::hud::BENCH_JUMP {
                 // The crafting table: the book opens on its Workbench page.
                 self.go(BookPage::Tile(Tile::Crafting));
+            } else if let Some(q) = orvale_core::hub::quests::ALL.iter().find(|q| q.key == key) {
+                // A scripted `quest open <key>`: the Quests page with that quest's window open.
+                self.go(BookPage::Tile(Tile::Quests));
+                self.show_quest(q.key, true);
             } else if let Some(key) = orvale_core::hub::viewer::resolve(key) {
                 self.go(BookPage::Item(key));
             }

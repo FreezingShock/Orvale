@@ -698,11 +698,12 @@ impl Villagers {
     fn claims(&mut self, w: &mut impl World, s: &Senses) {
         for i in 0..self.list.len() {
             // A Garden villager keeps its own house's block even while the chunk is not noted (or after a break).
-            let lost = self.list[i].post.is_none() && self.list[i].claim.is_some_and(|c| {
-                !s.stations
-                    .iter()
-                    .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
-            });
+            let lost = self.list[i].post.is_none()
+                && self.list[i].claim.is_some_and(|c| {
+                    !s.stations
+                        .iter()
+                        .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
+                });
             let v = &mut self.list[i];
             if lost {
                 v.claim = None;

@@ -39,6 +39,8 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 
 31. Every tree's roots and trunk touch the ground: where the ground falls away from a tree's foot, the root footprint runs straight down to the terrain, and wood beats the water bank blend and leaves. (test: `tree_roots_reach_the_ground`; Nate, 19 Dec; a slope-side Garden oak had floating roots.)
 
+32. Directional and blockstate blocks name their facing on purpose and are audited: roof stairs face their low edge away from the ridge, each with an inverted `_top` stair under it so the roof reads full from inside; stations (`loom` is the south-facing item, `_w/_n/_e` the rest) face into the room; a bed's head half lies the way the foot points. (test: `garden_layout::weaver::directional_blocks_face_the_right_way`; Nate, 20 Dec.)
+
 ## Lessons (Garden, 18 Dec)
 - A new overlay (water, mountains) changes the ground other generators were tuned to: re-run the audit tests after merging, and move sites rather than loosening a test.
 - Water the fluid sim has not seen is only safe if it already is what the sim would make: generate flow cells (7 and 8) for falls, never a source block hanging in air. The world builder (`thinway::dimension_blocks`) must ask the overlay for void columns and for cells under `bottom`, or falls off the edge and fill under dug ground silently vanish.
