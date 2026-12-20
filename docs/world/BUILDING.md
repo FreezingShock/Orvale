@@ -97,7 +97,7 @@ From the Garden builds of 18-20 Dec. Each is something Nate rejected.
 
 ## 8. Style notes from Hypixel SkyBlock and Wynncraft
 
-Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved screenshots: Hub village, plaza, Community Center, Auction House, Pet Care, Bazaar Alley, three Park islands; lanes not covered; Farming island, Gold Mine and two interiors added later) and `wynncraft/NOTES.md` (sections 2b and 2c seen in 9 screenshots under `wynncraft/img/`: Ragni, Detlas, Almuj, Llevigar, Troms, two interiors; its older section 2 palettes are unverified recall and not used here; Cinfras, Aldorei, Nesaak, Corkus not viewed). **Technique only, never copy a build.** What is sourced and useful:
+Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved screenshots: Hub village, plaza, Community Center, Auction House, Pet Care, Bazaar Alley, three Park islands; lanes not covered; Farming island, Gold Mine and two interiors added later) and `wynncraft/NOTES.md` (sections 2b and 2c seen in 9 screenshots under `wynncraft/img/`: Ragni, Detlas, Almuj, Llevigar, Troms, two interiors; its older section 2 palettes are unverified recall and not used here; Cinfras, Aldorei, Nesaak, Corkus seen in aerials only; the roof-tutorial images stay unverified). **Technique only, never copy a build.** What is sourced and useful:
 
 1. **Palette first.** Write it down before you place a block: 3 wall, 2 roof, 2 trim, 1 accent. Six or more materials in one building reads as noise. Blend two or three roof blocks, not one. (Wynncraft's own house template publishes a palette, then a numbered build order.)
 2. **One style per place, with a reason.** Wynncraft gives each town a one-line history that decides palette and wear (a farm village turned trade hub; a desert city with a rich and a poor quarter). Give each Garden trade house a line like that in its session log.
@@ -121,6 +121,8 @@ Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved
 17. **Hero barn on a knoll** (SkyBlock Farming island, seen): the barn crowns a rise, a stone aqueduct ring carries a river around it and off the edge as a waterfall, crop bands follow concentric contours, crop patches differ in colour, rock spires stand behind. Matches PLACEMENT 10, 11, 17, 20.
 18. **Rock reads as rounded boulders with the colour in the gaps** (SkyBlock Gold Mine, seen): grey rounded masses, ore veins only between them, a timber mine-head at the entrance.
 19. **SkyBlock interiors** (seen): dark-oak beams, stair arches, patterned carpet floors, one centrepiece per room.
+
+20. **Regional looks** (Wynncraft, seen in aerials): Cinfras dark roofs with teal trim on grey stone; Aldorei log-tower platforms with flower roofs and no walls; Nesaak snow layers on log roofs with Nordic ridge ends (matches our snow layer blocks); Corkus terracotta cone roofs around one huge landmark tower. Trees from aerial views only: chunky round crowns with dark centres, narrow stepped conifers, scattered groups.
 
 ## 9. Ideas to try
 
