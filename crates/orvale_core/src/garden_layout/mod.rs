@@ -38,6 +38,7 @@ mod farmsteads;
 mod fields;
 pub mod grower_homestead;
 mod mountains;
+pub mod study;
 pub mod old_oak;
 mod roof;
 mod trees;
@@ -370,6 +371,9 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     };
     if let Some(surface) = building_ground(x, z) {
         return Some(mk(Zone::Building, surface, Cell::Air));
+    }
+    if study::walk(x, z) {
+        return Some(mk(Zone::Path, Cell::Block("cobble"), Cell::Air));
     }
     let (ex, ez) = (x - ENTRY[0], z - ENTRY[1]);
     if d2(ex, ez) <= PAD_R * PAD_R {
@@ -1043,6 +1047,7 @@ mod tests {
                 Kind::Shed => (0, 2),
                 Kind::GreatBarn => (0, 5),
                 Kind::Well => (0, 0),
+                Kind::Study => (0, 3),
                 Kind::Cookhouse => (0, 2),
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),

@@ -127,10 +127,11 @@ pub const POSTS: [Post; 7] = [
         name: "Wenna",
     },
     Post {
-        at: [3, 165],
+        // In the yard of his study (`garden_layout::study`, site (49, 178)); his house is in `HOMES`.
+        at: [49, 184],
         facing: TO_PORTAL,
         job: Job::Lorekeeper,
-        temper: Temper::Still,
+        temper: Temper::Potter,
         role: Role::Story,
         name: "Old Fennick",
     },
@@ -198,6 +199,8 @@ pub const HOMES: &[(&str, Home)] = &[
     ("Hallie", grower_home(0)),
     ("Bertram", grower_home(1)),
     ("Wenna", grower_home(2)),
+    // The study's lectern (floor row dz -2) and the bed along its east wall (head south, foot north).
+    ("Old Fennick", fennick_home()),
     // The cookhouse (`garden_layout::cookhouse`): cutting board on the back wall, bed on the east side.
     (
         "Isabel",
@@ -209,6 +212,15 @@ pub const HOMES: &[(&str, Home)] = &[
     ),
     ("Maren", weaver_home()),
 ];
+
+const fn fennick_home() -> Home {
+    use crate::garden_layout::study as s;
+    Home {
+        block: [s::X, s::Z + s::LECTERN_DZ],
+        bed: [s::X + s::BED_DX, s::Z + s::BED_HEAD_DZ],
+        bed_step: [0, 1],
+    }
+}
 
 /// The home of the villager called `name`.
 pub fn home_of(name: &str) -> Option<Home> {
@@ -392,24 +404,21 @@ mod tests {
         let mut blocks = Vec::new();
         for (name, h) in HOMES {
             let y = |c: [i32; 2]| column(c[0], c[1]).unwrap().top + 1;
-            let bin = cell(h.block[0], y(h.block), h.block[1]);
-            let want = if *name == "Isabel" {
-                "cutting_board"
-            } else if *name == "Maren" {
-                "loom"
-            } else {
-                "compost_bin_e"
-            };
-            assert_eq!(bin, Cell::Block(want), "{name}'s block");
-            let head = cell(h.bed[0], y(h.bed), h.bed[1]);
-            let foot = cell(h.bed[0] - h.bed_step[0], y(h.bed), h.bed[1] - h.bed_step[1]);
+            let job = POSTS.iter().find(|p| p.name == *name).unwrap().job;
+            let block = cell(h.block[0], y(h.block), h.block[1]);
             assert!(
-                matches!(head, Cell::Block(n) if n.ends_with("_bed_7")),
-                "{name}'s bed head {head:?}"
+                matches!(block, Cell::Block(n) if crate::villagers::jobs::job_for_block(n) == Some(job)),
+                "{name}'s block {block:?}"
             );
+            let bed_n = |c: Cell| match c {
+                Cell::Block(n) => n.rsplit('_').next().and_then(|d| d.parse::<u8>().ok()),
+                _ => None,
+            };
+            let head = bed_n(cell(h.bed[0], y(h.bed), h.bed[1]));
+            let foot = bed_n(cell(h.bed[0] - h.bed_step[0], y(h.bed), h.bed[1] - h.bed_step[1]));
             assert!(
-                matches!(foot, Cell::Block(n) if n.ends_with("_bed_6")),
-                "{name}'s foot {foot:?}"
+                head.is_some_and(|n| n % 2 == 1) && foot == head.map(|n| n - 1),
+                "{name}'s bed: head {head:?} foot {foot:?}"
             );
             assert!(!blocks.contains(&h.block), "one job block each");
             blocks.push(h.block);

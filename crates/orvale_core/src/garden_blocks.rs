@@ -21,7 +21,7 @@ use terrane_core::fine::Voxel;
 type Rgb = [u8; 3];
 
 /// The model blocks, in id order.
-pub const NAMES: [&str; 34] = [
+pub const NAMES: [&str; 35] = [
     "sprinkler",
     "scarecrow",
     "trellis",
@@ -56,6 +56,7 @@ pub const NAMES: [&str; 34] = [
     "irrigation_channel_fed_xn",
     "irrigation_channel_fed_zp",
     "irrigation_channel_fed_zn",
+    "bookshelf",
 ];
 
 /// Rich soil, a cube; its id sits after the models.
@@ -65,7 +66,7 @@ pub const RICH_SOIL: &str = "rich_soil";
 pub const COUNT: usize = NAMES.len() + 1;
 
 /// The sprite of each model, `garden_` and the block's name, so a sprite never shares a name with a block.
-pub const SPRITES: [&str; 34] = [
+pub const SPRITES: [&str; 35] = [
     "garden_sprinkler",
     "garden_scarecrow",
     "garden_trellis",
@@ -100,10 +101,11 @@ pub const SPRITES: [&str; 34] = [
     "garden_irrigation_channel_fed_xn",
     "garden_irrigation_channel_fed_zp",
     "garden_irrigation_channel_fed_zn",
+    "garden_bookshelf",
 ];
 
 /// The colour each block shows in the table (map and fallback).
-pub const COLORS: [Rgb; 35] = [
+pub const COLORS: [Rgb; 36] = [
     [196, 150, 70],
     [214, 176, 96],
     [150, 112, 74],
@@ -138,6 +140,7 @@ pub const COLORS: [Rgb; 35] = [
     [176, 168, 160],
     [176, 168, 160],
     [176, 168, 160],
+    [126, 84, 98],
     [176, 168, 160],
 ];
 
@@ -886,6 +889,57 @@ fn sunflower_stalk() -> Canvas {
     c
 }
 
+/// A full-block bookshelf: planks above and below, a board between two rows, books of every colour on all four sides
+/// (so it reads from any way round), a solid core so nothing shows through.
+fn bookshelf() -> Canvas {
+    const BOOKS: [Rgb; 7] = [
+        [0x8A, 0x3E, 0x52],
+        [0x4E, 0x5E, 0x9A],
+        [0x3E, 0x7A, 0x62],
+        [0xC4, 0x8A, 0x3C],
+        [0x7A, 0x56, 0x9A],
+        [0xB8, 0x5A, 0x44],
+        [0xD8, 0xC4, 0x90],
+    ];
+    let mut c = Canvas::default();
+    for x in 0..=15 {
+        for z in 0..=15 {
+            for y in 0..=15 {
+                let shell = x <= 1 || x >= 14 || z <= 1 || z >= 14;
+                let rgb = if y == 15 {
+                    WOOD_LIGHT
+                } else if y <= 1 || y == 14 {
+                    WOOD_DEEP
+                } else if y == 7 || y == 8 {
+                    WOOD
+                } else if !shell {
+                    GAP
+                } else {
+                    // The face this cell shows: along x for the north and south faces, along z for the others.
+                    let (pos, side) = if z <= 1 || z >= 14 { (x, z / 8) } else { (z, 2 + x / 8) };
+                    let row = (y >= 9) as i32;
+                    if pos <= 0 || pos >= 15 {
+                        WOOD
+                    } else {
+                        let book = (pos - 1) / 2;
+                        let h = hash(book, row * 4 + side, 17);
+                        let top = if row == 0 { 6 } else { 13 } - (h % 3 == 0) as i32 * 2;
+                        if y > top {
+                            GAP
+                        } else if y == top && h % 5 == 0 {
+                            SEAM
+                        } else {
+                            BOOKS[(h >> 4) as usize % BOOKS.len()]
+                        }
+                    }
+                };
+                c.set(x, y, z, rgb);
+            }
+        }
+    }
+    c
+}
+
 /// The model of a sprite.
 pub fn voxels(sprite: &str) -> Option<Vec<Voxel>> {
     let c = match sprite {
@@ -923,6 +977,7 @@ pub fn voxels(sprite: &str) -> Option<Vec<Voxel>> {
         "garden_bramble_patch" => bramble_patch(),
         "garden_old_trellis" => old_trellis(),
         "garden_sunflower_stalk" => sunflower_stalk(),
+        "garden_bookshelf" => bookshelf(),
         _ => return None,
     };
     Some(c.done())
