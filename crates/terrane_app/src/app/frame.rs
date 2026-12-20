@@ -1638,6 +1638,33 @@ impl App {
                     if p.name == "hud_tip_enchant_book" {
                         crate::hud::book_demo(&mut self.profile);
                     }
+                    // Capture aid: the talk box open on a Grower, with the sky the preset names (rain, snow, autumn dusk).
+                    if let Some(sky) = p.name.strip_prefix("hud_talk_box_") {
+                        use orvale_core::villagers::{dialogue, talk::Sky};
+                        let sky = Sky {
+                            hour: 12.0,
+                            season: if sky == "snow" { 3 } else { 2 },
+                            rain: sky == "rain",
+                            snow: sky == "snow",
+                            ..Sky::default()
+                        };
+                        let f = dialogue::Facts {
+                            sky,
+                            sells: true,
+                            ..Default::default()
+                        };
+                        let mut t = dialogue::Talk::open(
+                            5,
+                            "Marra",
+                            orvale_core::villagers::jobs::Job::Grower,
+                            None,
+                            f,
+                        )
+                        .with_face(1);
+                        t.tick(1.0);
+                        t.skip();
+                        self.hud.talk = Some(t);
+                    }
                     if let Some(kind) = p.name.strip_prefix("hud_tip_rich_") {
                         crate::hud::rich_demo(&mut self.profile, kind);
                     }
@@ -4529,7 +4556,9 @@ impl App {
         // The Garden has its own people at fixed posts; the home world fills its village from job blocks.
         let garden = self.travel_dimension() == Some(GARDEN_DIM);
         if self.villagers.seed != self.seed || garden == self.villagers.posts.is_empty() {
-            self.hud.talk = None;
+            if self.capture.is_none() {
+                self.hud.talk = None;
+            }
             self.bond_keeper.sync(&self.villagers);
             self.villagers = if garden {
                 orvale_core::villagers::sim::Villagers::at_posts(
@@ -4810,7 +4839,9 @@ impl App {
         let (name, job) = (v.name.clone(), v.key.job);
         let facts = self.talk_facts(id);
         let story = v.story;
-        let mut talk = orvale_core::villagers::dialogue::Talk::open(id, &name, job, role, facts);
+        let face = v.key.face;
+        let mut talk = orvale_core::villagers::dialogue::Talk::open(id, &name, job, role, facts)
+            .with_face(face);
         talk.set_story(story, facts);
         self.hud.talk = Some(talk);
         true
@@ -4837,6 +4868,13 @@ impl App {
                 .trade_view(id, &self.profile.inventory)
                 .is_some(),
             night: self.sky.time.daylight(&self.sky.cal) < orvale_core::villagers::sim::DUSK,
+            sky: orvale_core::villagers::talk::Sky {
+                night: self.sky.time.daylight(&self.sky.cal) < orvale_core::villagers::sim::DUSK,
+                hour: self.sky.time.hour() as f32,
+                season: self.sky.time.season(&self.sky.cal) as u8,
+                rain: self.weather.rain() > 0.25,
+                snow: self.weather.snow() > 0.25,
+            },
             points: v.map_or(0, |v| v.quests_done * 3 + v.trades_done),
             chapter: orvale_core::hub::quests::garden_progress(&self.profile),
         }
@@ -4847,6 +4885,10 @@ impl App {
         let Some(id) = self.hud.talk.as_ref().map(|t| t.id) else {
             return;
         };
+        // A capture's staged box (`hud_talk_box_*`) has no villager beside it: leave it as posed.
+        if self.capture.is_some() {
+            return;
+        }
         let me = self.player.body.feet;
         let near = self
             .villagers
@@ -4864,6 +4906,14 @@ impl App {
         let facts = self.talk_facts(id);
         let t = self.hud.talk.as_mut().unwrap();
         t.refresh(facts);
+        // A murmur in the speaker's own voice as each page begins.
+        if t.take_blip() {
+            if let Some(v) = self.villagers.list.iter().find(|v| v.id == id) {
+                let at = v.body.feet;
+                self.creature_sound(orvale_core::sound::Creature::villager_voice(1, id), at);
+            }
+        }
+        let t = self.hud.talk.as_mut().unwrap();
         if !t.tick(dt) {
             self.hud.talk = None;
             return;
