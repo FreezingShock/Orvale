@@ -69,12 +69,12 @@ impl Line {
     /// The sprite on the chapter's row in the list.
     pub const fn sprite(self) -> &'static str {
         match self {
-            Line::Hearth => "quests",
+            Line::Hearth => "level",
             Line::Woods => "skill_foraging",
             Line::Smithy => "skill_mining",
             Line::Fields => "skill_farming",
             Line::Shore => "skill_fishing",
-            Line::Garden => "skill_farming",
+            Line::Garden => "map",
             Line::Festival => "calendar",
         }
     }

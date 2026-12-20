@@ -23,13 +23,13 @@ const ROW_GAP: f32 = 2.0;
 const GAP_X: f32 = 10.0;
 /// A quest box on a chapter's map, and the most pitch between boxes.
 const NODE: f32 = 34.0;
-const PITCH_X: f32 = 76.0;
+const PITCH_X: f32 = 96.0;
 const PITCH_Y: f32 = 42.0;
 /// A Journal row.
 const JROW_H: f32 = 29.0;
 const JROW_GAP: f32 = 3.0;
 /// The quest window.
-const WIN_W: f32 = 330.0;
+const WIN_W: f32 = 340.0;
 const PAD: f32 = 10.0;
 const GOAL_H: f32 = 21.0;
 /// Tooltip indices: the boxes and Journal rows, then the chapters.
@@ -359,14 +359,15 @@ fn journal_view(
 ) {
     let p = faded(ui.painter(), b);
     let filter = filter_chips(ui, book, &p, canvas, b.rise);
-    plate::text(
+    let (open, done) = quests::counts(profile, season);
+    let pins = profile.quest_tracks.len();
+    title_line(
         &p,
-        Pos2::new(canvas.left() + 2.0, canvas.top() + 10.0 + b.rise),
-        Align2::LEFT_CENTER,
+        canvas,
+        b.rise,
         "Journal",
-        display_font(15.0),
         theme::CREAM,
-        1.0,
+        &format!("{open} open \u{00B7} {done} done \u{00B7} {pins} pinned"),
     );
     let board = quests::board(profile, season);
     let pinned = |v: &QuestView| quests::is_tracked(profile, v.quest.key);
@@ -383,7 +384,7 @@ fn journal_view(
     );
     rows.extend(board.iter().filter(|v| v.state == State::Done));
     rows.retain(|v| passes(filter, v));
-    let area = Rect::from_min_max(Pos2::new(canvas.left(), canvas.top() + 26.0), canvas.max);
+    let area = Rect::from_min_max(Pos2::new(canvas.left(), canvas.top() + 28.0), canvas.max);
     let shown = (((area.height() + JROW_GAP) / (JROW_H + JROW_GAP)).floor() as usize).max(1);
     let max_scroll = rows.len().saturating_sub(shown);
     if ui.rect_contains_pointer(area) && live(ui) {
@@ -398,27 +399,50 @@ fn journal_view(
     }
     let first = book.quest_scroll.get().min(max_scroll);
     if rows.is_empty() {
+        let (head, sub) = if filter == 2 {
+            ("Nothing finished yet", "Quests you complete are kept here.")
+        } else {
+            (
+                "All caught up",
+                "New errands open as you finish the ones before them.",
+            )
+        };
+        let c = area.center_top() + Vec2::new(0.0, 46.0 + b.rise);
+        let s = sprite_size(2.2);
+        sprite(
+            &p,
+            "quests",
+            c - Vec2::new(s / 2.0, s / 2.0 + 18.0),
+            2.2,
+            true,
+        );
         plate::text(
             &p,
-            area.center_top() + Vec2::new(0.0, 40.0 + b.rise),
+            c + Vec2::new(0.0, 8.0),
             Align2::CENTER_CENTER,
-            if filter == 2 {
-                "Nothing finished yet."
-            } else {
-                "Nothing open. Check the chapters."
-            },
-            body_font(13.0),
+            head,
+            display_font(14.0),
+            theme::CREAM,
+            1.0,
+        );
+        plate::text(
+            &p,
+            c + Vec2::new(0.0, 24.0),
+            Align2::CENTER_CENTER,
+            sub,
+            body_font(11.5),
             theme::FAINT,
             1.0,
         );
     }
+    let row_w = area.width() - if max_scroll > 0 { 9.0 } else { 0.0 };
     for (n, v) in rows.iter().skip(first).take(shown).enumerate() {
         let rect = Rect::from_min_size(
             Pos2::new(
                 area.left(),
                 area.top() + b.rise + n as f32 * (JROW_H + JROW_GAP),
             ),
-            Vec2::new(area.width() - 8.0, JROW_H),
+            Vec2::new(row_w, JROW_H),
         );
         let (resp, face, hovered) = plate_row(
             ui,
@@ -439,59 +463,52 @@ fn journal_view(
             &q,
             v,
             Rect::from_center_size(
-                Pos2::new(face.left() + 16.0, face.center().y),
+                Pos2::new(face.left() + 17.0, face.center().y),
                 Vec2::splat(22.0),
             ),
         );
         plate::text(
             &q,
-            Pos2::new(face.left() + 34.0, face.top() + 8.0),
+            Pos2::new(face.left() + 36.0, face.top() + 8.5),
             Align2::LEFT_CENTER,
             v.quest.name,
-            display_font(12.5),
+            display_font(13.0),
             if hovered { theme::GLOW } else { theme::CREAM },
             1.0,
         );
-        let (have, need) = journal_goal(v);
+        // The goal the bar follows: its bar, then "have / need" and what it counts.
+        let (have, need, what) = journal_goal(v);
         let track = Rect::from_min_max(
-            Pos2::new(face.left() + 34.0, face.bottom() - 9.0),
-            Pos2::new(face.left() + 34.0 + 118.0, face.bottom() - 5.0),
+            Pos2::new(face.left() + 36.0, face.bottom() - 9.5),
+            Pos2::new(face.left() + 36.0 + 84.0, face.bottom() - 5.5),
         );
         bar(&q, track, have as f32 / need.max(1) as f32);
         plate::text(
             &q,
-            Pos2::new(track.right() + 6.0, track.center().y),
+            Pos2::new(track.right() + 7.0, track.center().y),
             Align2::LEFT_CENTER,
-            &format!("{have} / {need}"),
-            body_font(11.0),
+            &format!("{have} / {need}  {what}"),
+            body_font(10.5),
             theme::FAINT,
             1.0,
         );
-        let line = v.quest.line;
-        let pw = plate::measure(&q, &line.name().to_uppercase(), body_font(9.5)) + 10.0;
-        let pill = Rect::from_min_size(
-            Pos2::new(
-                face.right() - 8.0 - pw - if pinned(v) { 14.0 } else { 0.0 },
-                face.center().y - 7.0,
-            ),
-            Vec2::new(pw, 14.0),
-        );
-        plate::fill_bevel(&q, pill, SHARP_CUT, col(theme::NIGHT, 0.8));
-        plate::stroke_bevel(&q, pill, SHARP_CUT, col(line.colour(), 0.9));
-        plate::text(
-            &q,
-            pill.center(),
-            Align2::CENTER_CENTER,
-            &line.name().to_uppercase(),
-            body_font(9.5),
-            line.colour(),
-            1.0,
-        );
+        // The right edge, from the right: the mark (flag or tick), then the chapter pill.
+        let mut right = face.right() - 8.0;
         if pinned(v) {
-            flag(&p, Pos2::new(face.right() - 14.0, face.center().y));
+            flag(&p, Pos2::new(right - 4.0, face.center().y));
+            right -= 16.0;
         } else if v.state == State::Done {
-            tick(&p, Pos2::new(face.right() - 14.0, face.center().y));
+            tick(&p, Pos2::new(right - 4.0, face.center().y));
+            right -= 16.0;
         }
+        let line = v.quest.line;
+        pill_right(
+            &q,
+            right,
+            face.center().y,
+            &line.name().to_uppercase(),
+            line.colour(),
+        );
         if hovered {
             *tips = Some((rect, QUEST_TIP + n, quest_tip(v)));
         }
@@ -517,13 +534,57 @@ fn journal_view(
     }
 }
 
-/// The goal a Journal row's bar follows: the first goal still open, or the last when all are met.
-fn journal_goal(v: &QuestView) -> (u32, u32) {
+/// The canvas's title line: the name big on the left, a faint summary after it.
+fn title_line(p: &Painter, canvas: Rect, rise: f32, title: &str, rgb: Rgb, sub: &str) {
+    let y = canvas.top() + 10.0 + rise;
+    plate::text(
+        p,
+        Pos2::new(canvas.left() + 2.0, y),
+        Align2::LEFT_CENTER,
+        title,
+        display_font(15.5),
+        rgb,
+        1.0,
+    );
+    let w = plate::measure(p, title, display_font(15.5));
+    plate::text(
+        p,
+        Pos2::new(canvas.left() + 2.0 + w + 9.0, y + 1.0),
+        Align2::LEFT_CENTER,
+        sub,
+        body_font(11.0),
+        theme::FAINT,
+        1.0,
+    );
+}
+
+/// A small tag pill whose right edge is at `right`, centred on `cy`: dark plate, the colour's edge and text. Returns
+/// its left edge, so the next one can sit beside it.
+fn pill_right(p: &Painter, right: f32, cy: f32, text: &str, rgb: Rgb) -> f32 {
+    let w = plate::measure(p, text, body_font(9.5)) + 11.0;
+    let r = Rect::from_min_size(Pos2::new(right - w, cy - 7.0), Vec2::new(w, 14.0));
+    plate::fill_bevel(p, r, SHARP_CUT, col(theme::NIGHT, 0.85));
+    plate::stroke_bevel(p, r, SHARP_CUT, col(rgb, 0.9));
+    plate::text(
+        p,
+        r.center() + Vec2::new(0.0, 0.5),
+        Align2::CENTER_CENTER,
+        text,
+        body_font(9.5),
+        rgb,
+        1.0,
+    );
+    r.left()
+}
+
+/// The goal a Journal row's bar follows: the first goal still open, or the last when all are met. Its count and what
+/// it counts.
+fn journal_goal(v: &QuestView) -> (u32, u32, String) {
     v.goals
         .iter()
         .find(|g| !g.done())
         .or(v.goals.last())
-        .map_or((0, 1), |g| (g.have, g.need))
+        .map_or((0, 1, String::new()), |g| (g.have, g.need, g.label.clone()))
 }
 
 /// A quest's icon: the item it asks for, or the sprite of its first goal.
@@ -552,30 +613,17 @@ fn map_view(
     let p = faded(ui.painter(), b);
     let filter = filter_chips(ui, book, &p, canvas, b.rise);
     let (d, a) = quests::line_progress(profile, line);
-    plate::text(
+    title_line(
         &p,
-        Pos2::new(canvas.left() + 2.0, canvas.top() + 10.0 + b.rise),
-        Align2::LEFT_CENTER,
+        canvas,
+        b.rise,
         line.name(),
-        display_font(15.0),
         line.colour(),
-        1.0,
-    );
-    plate::text(
-        &p,
-        Pos2::new(
-            canvas.left() + 4.0 + plate::measure(&p, line.name(), display_font(15.0)) + 8.0,
-            canvas.top() + 10.0 + b.rise,
-        ),
-        Align2::LEFT_CENTER,
-        &format!("{d} / {a}"),
-        body_font(12.0),
-        theme::FAINT,
-        1.0,
+        &format!("{d} of {a} done"),
     );
     let blurb = crate::hud_tip::tagged_galley(&p, line.blurb(), 11.5, canvas.width(), theme::FAINT);
     p.galley(
-        Pos2::new(canvas.left() + 2.0, canvas.top() + 24.0 + b.rise),
+        Pos2::new(canvas.left() + 2.0, canvas.top() + 25.0 + b.rise),
         blurb,
         Color32::WHITE,
     );
@@ -585,14 +633,14 @@ fn map_view(
     let rows = nodes.iter().map(|n| n.row).max().unwrap_or(0) + 1;
     let area = Rect::from_min_max(Pos2::new(canvas.left(), canvas.top() + 44.0), canvas.max);
     let px = if cols > 1 {
-        ((area.width() - NODE - 12.0) / (cols - 1) as f32).min(PITCH_X)
+        ((area.width() - NODE - 36.0) / (cols - 1) as f32).min(PITCH_X)
     } else {
         PITCH_X
     };
     let py = (area.height() / rows as f32).min(PITCH_Y);
     let at = |n: &Node| {
         Pos2::new(
-            area.left() + 6.0 + n.col as f32 * px,
+            area.left() + 24.0 + n.col as f32 * px,
             area.top() + 2.0 + n.row as f32 * py + b.rise,
         )
     };
@@ -685,11 +733,53 @@ fn map_view(
     }
     if line == Line::Garden {
         errands_strip(profile, &p, area, b.rise);
+    } else {
+        chapter_foot(profile, &p, line, canvas, b.rise);
     }
 }
 
-/// The Garden's crop errands under its map: one card each for the three growers, with what they want, the pay, and
-/// whether it is taken or how many times it has been handed in. Taken from the talk box; handed in there too.
+/// A chapter's foot plate: who asks, a bar of how much of the chapter's Hearth XP is earned, and the figures.
+fn chapter_foot(profile: &Profile, p: &Painter, line: Line, canvas: Rect, rise: f32) {
+    let total: u32 = quests::of_line(line).map(|q| q.reward).sum();
+    let earned: u32 = quests::of_line(line)
+        .filter(|q| quests::is_done(profile, q.key))
+        .map(|q| q.reward)
+        .sum();
+    let r = Rect::from_min_max(
+        Pos2::new(canvas.left(), canvas.bottom() - 28.0 + rise),
+        Pos2::new(canvas.right(), canvas.bottom() - 2.0 + rise),
+    );
+    plate::fill_bevel(p, r, 4.0, col(theme::SHADE, 0.7));
+    plate::stroke_bevel(p, r, 4.0, col(theme::RULE, 0.9));
+    plate::text(
+        p,
+        Pos2::new(r.left() + 9.0, r.center().y),
+        Align2::LEFT_CENTER,
+        &format!("From {}", line.giver()),
+        body_font(11.0),
+        theme::FAINT,
+        1.0,
+    );
+    let figures = format!("{earned} / {total} Hearth XP");
+    let fw = plate::measure(p, &figures, body_font(11.0));
+    plate::text(
+        p,
+        Pos2::new(r.right() - 9.0, r.center().y),
+        Align2::RIGHT_CENTER,
+        &figures,
+        body_font(11.0),
+        Chat::Aqua.rgb(),
+        1.0,
+    );
+    let track = Rect::from_min_max(
+        Pos2::new(r.right() - 9.0 - fw - 66.0, r.center().y - 2.5),
+        Pos2::new(r.right() - 9.0 - fw - 8.0, r.center().y + 2.5),
+    );
+    bar(p, track, earned as f32 / total.max(1) as f32);
+}
+
+/// The Garden's crop errands under its map: one card each for the three growers, with the crop's icon, what they
+/// want and pay, and a tag for whether it is open, taken or handed in. Taken and handed in at the talk box.
 fn errands_strip(profile: &Profile, p: &Painter, area: Rect, rise: f32) {
     let list = quests::errands(profile);
     if list.is_empty() {
@@ -707,52 +797,65 @@ fn errands_strip(profile: &Profile, p: &Painter, area: Rect, rise: f32) {
     );
     plate::text(
         p,
-        Pos2::new(area.right() - 2.0, y),
+        Pos2::new(area.right() - 2.0, y + 1.0),
         Align2::RIGHT_CENTER,
-        "Ask the growers in the Garden",
-        body_font(10.5),
+        "Repeatable. Ask the growers in the Garden.",
+        body_font(10.0),
         theme::FAINT,
         1.0,
     );
     let w = (area.width() - 2.0 * 6.0) / list.len() as f32;
     for (i, e) in list.iter().enumerate() {
         let rect = Rect::from_min_size(
-            Pos2::new(area.left() + i as f32 * (w + 6.0), y + 8.0),
-            Vec2::new(w, 30.0),
+            Pos2::new(area.left() + i as f32 * (w + 6.0), y + 9.0),
+            Vec2::new(w, 32.0),
         );
-        let (tone, state) = if e.taken {
-            (State::Active.colour(), "Taken".to_string())
+        let (tone, tag) = if e.taken {
+            (State::Active.colour(), "TAKEN".to_string())
         } else if e.done > 0 {
-            (State::Done.colour(), format!("Handed in x{}", e.done))
+            (State::Done.colour(), format!("DONE \u{00D7}{}", e.done))
         } else {
-            (theme::STROKE, "Not asked yet".to_string())
+            (theme::STROKE, "OPEN".to_string())
         };
         plate::fill_bevel(p, rect, 4.0, col(theme::SHADE, 0.85));
         plate::stroke_bevel(p, rect, 4.0, col(tone, 0.9));
+        if let Some(stack) = orvale_core::hub::collections::stack_of(e.crop) {
+            paint_icon(
+                p,
+                Rect::from_center_size(
+                    Pos2::new(rect.left() + 15.0, rect.center().y),
+                    Vec2::splat(18.0),
+                ),
+                &stack,
+            );
+        }
         plate::text(
             p,
-            Pos2::new(rect.left() + 7.0, rect.top() + 9.0),
+            Pos2::new(rect.left() + 29.0, rect.top() + 10.0),
             Align2::LEFT_CENTER,
-            &format!("{}: {} {}", e.giver, e.count, e.crop_name),
-            body_font(11.5),
+            e.giver,
+            display_font(12.0),
             theme::CREAM,
             1.0,
         );
         plate::text(
             p,
-            Pos2::new(rect.left() + 7.0, rect.top() + 21.0),
+            Pos2::new(rect.left() + 29.0, rect.top() + 23.0),
             Align2::LEFT_CENTER,
-            &format!("{} Marks \u{00B7} {state}", e.reward),
-            body_font(10.5),
-            tone,
+            &format!("{} {}, {} Marks", e.count, e.crop_name, e.reward),
+            body_font(10.0),
+            theme::FAINT,
             1.0,
         );
+        if e.taken || e.done > 0 {
+            pill_right(p, rect.right() - 5.0, rect.top() + 10.0, &tag, tone);
+        }
     }
 }
 
 /// A quest's name cut to what fits under a box (about 12 letters), with an ellipsis.
 fn short_name(name: &str) -> String {
-    const MAX: usize = 15;
+    const MAX: usize = 18;
     if name.chars().count() <= MAX {
         name.to_string()
     } else {
@@ -810,14 +913,91 @@ fn quest_tip(v: &QuestView) -> Tip {
     }
 }
 
-/// A raised button in the window: a label (and a glyph-free face). Returns whether it was clicked.
-fn button(ui: &Ui, p: &Painter, rect: Rect, id: Id, label: &str, on: bool) -> bool {
-    chip(ui, p, rect, id, label, "", on, display_font(12.5), false)
-        .0
-        .clicked()
+/// What a window button looks like.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// The one thing to do here: gold face.
+    Primary,
+    /// Another way on: the plain raised face.
+    Plain,
 }
 
-/// The quest window over the board: a dim backdrop, then the quest's card with its goals, reward and Track button.
+/// A raised button for the quest window, with an optional pennant before the label. Returns whether it was clicked.
+fn action(
+    ui: &Ui,
+    p: &Painter,
+    rect: Rect,
+    id: Id,
+    label: &str,
+    pennant: bool,
+    kind: Kind,
+) -> bool {
+    let primary = kind == Kind::Primary;
+    let (resp, hot, hovered) = hover(ui, id, rect, false);
+    let face = raised(
+        p,
+        rect,
+        Look {
+            hot,
+            press: resp.is_pointer_button_down_on(),
+            gold: primary,
+            warm: primary,
+            small: true,
+            ..Look::default()
+        },
+    );
+    let ink = if primary || hovered {
+        theme::GLOW
+    } else {
+        theme::CREAM
+    };
+    let tw = plate::measure(p, label, display_font(12.5));
+    let lead = if pennant { 14.0 } else { 0.0 };
+    let left = face.center().x - (tw + lead) / 2.0;
+    if pennant {
+        flag(p, Pos2::new(left + 4.0, face.center().y));
+    }
+    plate::text(
+        p,
+        Pos2::new(left + lead, face.center().y - 0.5),
+        Align2::LEFT_CENTER,
+        label,
+        display_font(12.5),
+        ink,
+        1.0,
+    );
+    resp.clicked()
+}
+
+/// The width a window button needs for its label.
+fn action_w(p: &Painter, label: &str, pennant: bool) -> f32 {
+    plate::measure(p, label, display_font(12.5)) + 26.0 + if pennant { 14.0 } else { 0.0 }
+}
+
+/// The close button: a small raised square with a painted cross. Returns whether it was clicked.
+fn close_button(ui: &Ui, p: &Painter, rect: Rect) -> bool {
+    let (resp, hot, hovered) = hover(ui, Id::unique("quest_close"), rect, false);
+    let face = raised(
+        p,
+        rect,
+        Look {
+            hot,
+            press: resp.is_pointer_button_down_on(),
+            small: true,
+            ..Look::default()
+        },
+    );
+    let c = face.center();
+    let s = Stroke::new(
+        1.8_f32,
+        col(if hovered { theme::GLOW } else { theme::CREAM }, 1.0),
+    );
+    p.line_segment([c + Vec2::new(-3.5, -3.5), c + Vec2::new(3.5, 3.5)], s);
+    p.line_segment([c + Vec2::new(-3.5, 3.5), c + Vec2::new(3.5, -3.5)], s);
+    resp.clicked()
+}
+
+/// The quest window over the board: a dim backdrop, then the quest's card with its goals, reward and buttons.
 fn window_view(
     ui: &mut Ui,
     book: &Book,
@@ -835,12 +1015,14 @@ fn window_view(
     p.rect_filled(area.expand(2.0), 0.0, col(theme::NIGHT, 0.62));
     let back = ui.interact(area, Id::unique("quest_backdrop"), sense(ui));
     let line = v.quest.line;
-    let need_h = 112.0 + v.goals.len() as f32 * GOAL_H + 8.0;
+    let locked = !v.why.is_empty();
+    // Header 30, giver 18, words or lock banner 36, goals, rule and reward row 28, buttons 28, padding.
+    let need_h = 30.0 + 18.0 + 36.0 + v.goals.len() as f32 * GOAL_H + 28.0 + 22.0 + 2.0 * PAD;
     let win = Rect::from_center_size(
         area.center() + Vec2::new(0.0, (1.0 - t) * 6.0),
         Vec2::new(
             WIN_W.min(area.width() - 8.0),
-            need_h.min(area.height() - 4.0),
+            need_h.min(area.height() - 2.0),
         ),
     );
     // Swallows clicks on the card, so only the backdrop outside it closes the window.
@@ -853,60 +1035,82 @@ fn window_view(
     );
     plate::fill_bevel(&p, win, CUT, col(theme::PANEL, 0.98));
     plate::stroke_bevel(&p, win, CUT, col(line.colour(), 0.9));
+    // A band of the chapter's colour along the top edge.
+    p.rect_filled(
+        Rect::from_min_size(
+            win.min + Vec2::new(CUT, 1.5),
+            Vec2::new(win.width() - 2.0 * CUT, 2.0),
+        ),
+        0.0,
+        col(line.colour(), 0.8),
+    );
     let x = win.left() + PAD + 2.0;
-    let right = win.right() - PAD;
-    let mut y = win.top() + PAD;
+    let right = win.right() - PAD - 2.0;
+    let mut y = win.top() + PAD + 2.0;
 
-    // The close X at the top right, then the chapter pill, and the name on the left.
-    let close = Rect::from_min_size(Pos2::new(right - 18.0, y - 2.0), Vec2::splat(18.0));
-    if button(ui, &p, close, Id::unique("quest_close"), "\u{00D7}", false) {
+    // The close button, the chapter pill beside it, and the name on the left (shrunk to fit).
+    let close = Rect::from_min_size(Pos2::new(right - 20.0, y - 3.0), Vec2::splat(20.0));
+    if close_button(ui, &p, close) {
         book.quest_open.set(false);
     }
-    let pill_text = line.name().to_uppercase();
-    let pw = plate::measure(&p, &pill_text, body_font(10.5)) + 12.0;
-    let pill = Rect::from_min_size(Pos2::new(close.left() - 6.0 - pw, y), Vec2::new(pw, 16.0));
-    plate::fill_bevel(&p, pill, SHARP_CUT, col(theme::NIGHT, 0.8));
-    plate::stroke_bevel(&p, pill, SHARP_CUT, col(line.colour(), 0.9));
-    plate::text(
+    let left = pill_right(
         &p,
-        pill.center(),
-        Align2::CENTER_CENTER,
-        &pill_text,
-        body_font(10.5),
+        close.left() - 7.0,
+        y + 7.0,
+        &line.name().to_uppercase(),
         line.colour(),
-        1.0,
     );
-    let room = pill.left() - 8.0 - x;
-    let nw = plate::measure(&p, v.quest.name, display_font(16.0));
+    let room = left - 10.0 - x;
+    let nw = plate::measure(&p, v.quest.name, display_font(17.0));
     plate::text(
         &p,
-        Pos2::new(x, y + 8.0),
+        Pos2::new(x, y + 7.0),
         Align2::LEFT_CENTER,
         v.quest.name,
-        display_font(16.0 * (room / nw).min(1.0)),
+        display_font(17.0 * (room / nw).min(1.0)),
         theme::CREAM,
         1.0,
     );
     y += 22.0;
     plate::text(
         &p,
-        Pos2::new(x, y + 6.0),
+        Pos2::new(x, y + 5.0),
         Align2::LEFT_CENTER,
         &format!("From {}", line.giver()),
-        body_font(11.5),
+        body_font(11.0),
         theme::FAINT,
         1.0,
     );
-    y += 16.0;
-    let (say, ink) = if v.why.is_empty() {
-        (format!("\u{201C}{}\u{201D}", v.quest.blurb), theme::CREAM)
+    y += 20.0;
+    if locked {
+        // A banner when the quest waits on something: a padlock and what opens it.
+        let r = Rect::from_min_size(Pos2::new(x - 2.0, y), Vec2::new(right - x + 4.0, 22.0));
+        let red = State::Locked.colour();
+        plate::fill_bevel(&p, r, 3.0, col(red, 0.14));
+        plate::stroke_bevel(&p, r, 3.0, col(red, 0.7));
+        lock(&p, Pos2::new(r.left() + 12.0, r.center().y));
+        plate::text(
+            &p,
+            Pos2::new(r.left() + 24.0, r.center().y),
+            Align2::LEFT_CENTER,
+            &v.why,
+            body_font(12.0),
+            red,
+            1.0,
+        );
+        y += 30.0;
     } else {
-        (v.why.clone(), State::Locked.colour())
-    };
-    let g = crate::hud_tip::tagged_galley(&p, &say, 12.0, right - x, ink);
-    let said = g.size().y;
-    p.galley(Pos2::new(x, y), g, Color32::WHITE);
-    y += said.min(30.0) + 6.0;
+        let g = crate::hud_tip::tagged_galley(
+            &p,
+            &format!("\u{201C}{}\u{201D}", v.quest.blurb),
+            12.0,
+            right - x,
+            theme::CREAM,
+        );
+        let said = g.size().y;
+        p.galley(Pos2::new(x, y), g, Color32::WHITE);
+        y += said.min(30.0) + 8.0;
+    }
 
     for gv in &v.goals {
         let icon = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(16.0));
@@ -917,127 +1121,136 @@ fn window_view(
         let ok = gv.done();
         plate::text(
             &p,
-            Pos2::new(x + 22.0, y + 6.0),
+            Pos2::new(x + 24.0, y + 6.0),
             Align2::LEFT_CENTER,
             &gv.label,
             body_font(12.5),
-            theme::CREAM,
+            if ok { theme::FAINT } else { theme::CREAM },
             1.0,
         );
+        let count = format!("{} / {}", gv.have, gv.need);
+        let cw = plate::measure(&p, &count, body_font(12.5));
         plate::text(
             &p,
             Pos2::new(right, y + 6.0),
             Align2::RIGHT_CENTER,
-            &format!("{} / {}", gv.have, gv.need),
+            &count,
             body_font(12.5),
             if ok { Chat::Green.rgb() } else { theme::CREAM },
             1.0,
         );
+        if ok {
+            tick(&p, Pos2::new(right - cw - 9.0, y + 6.0));
+        }
         bar(
             &p,
-            Rect::from_min_max(Pos2::new(x + 22.0, y + 13.0), Pos2::new(right, y + 18.0)),
+            Rect::from_min_max(Pos2::new(x + 24.0, y + 13.0), Pos2::new(right, y + 18.0)),
             gv.have as f32 / gv.need.max(1) as f32,
         );
         y += GOAL_H;
     }
 
-    // The foot: a rule, the reward and the state, then the buttons.
-    let fy = win.bottom() - PAD - 12.0;
+    // The reward and the state, under a rule.
+    y += 3.0;
     p.line_segment(
-        [Pos2::new(x, fy - 14.0), Pos2::new(right, fy - 14.0)],
+        [Pos2::new(x, y), Pos2::new(right, y)],
         Stroke::new(1.0_f32, col(theme::RULE, 0.8)),
     );
+    y += 14.0;
     plate::text(
         &p,
-        Pos2::new(x, fy - 8.0),
+        Pos2::new(x, y),
         Align2::LEFT_CENTER,
         "Reward",
         body_font(11.5),
         theme::FAINT,
         1.0,
     );
-    let reward = crate::hud_tip::tagged_galley(
+    let reward = format!("+{} Hearth XP", v.quest.reward);
+    let rw = plate::measure(&p, &reward, body_font(11.5)) + 14.0;
+    let rr = Rect::from_min_size(Pos2::new(x + 48.0, y - 8.0), Vec2::new(rw, 16.0));
+    plate::fill_bevel(&p, rr, SHARP_CUT, col(theme::NIGHT, 0.85));
+    plate::stroke_bevel(&p, rr, SHARP_CUT, col(Chat::Aqua.rgb(), 0.7));
+    plate::text(
         &p,
-        &format!("&8+&b{} Hearth XP", v.quest.reward),
-        12.5,
-        f32::INFINITY,
-        theme::CREAM,
-    );
-    let rh = reward.size().y;
-    p.galley(
-        Pos2::new(x + 46.0, fy - 8.0 - rh / 2.0),
-        reward,
-        Color32::WHITE,
+        rr.center() + Vec2::new(0.0, 0.5),
+        Align2::CENTER_CENTER,
+        &reward,
+        body_font(11.5),
+        Chat::Aqua.rgb(),
+        1.0,
     );
     let (met, all) = v.met();
     let state = match v.state {
-        State::Active => format!("{met} of {all} done"),
-        s => s.label().to_string(),
+        State::Active => format!("{met} OF {all} DONE"),
+        s => s.label().to_uppercase(),
     };
-    plate::text(
-        &p,
-        Pos2::new(right, fy - 8.0),
-        Align2::RIGHT_CENTER,
-        &state,
-        body_font(12.0),
-        v.state.colour(),
-        1.0,
-    );
+    pill_right(&p, right, y, &state, v.state.colour());
+    y += 14.0;
 
+    // The buttons: Track (the primary) or Untrack, the quest this one waits on, and a jump to its chapter.
     let key = v.quest.key;
     let pinned = quests::is_tracked(profile, key);
-    let mut bx = x;
+    let h = 22.0;
+    let mut bx = x - 2.0;
     if v.state != State::Done {
-        let label = if pinned { "Untrack" } else { "Track" };
-        let w = plate::measure(&p, label, display_font(12.5)) + 24.0;
-        if button(
+        let (label, kind) = if pinned {
+            ("Untrack", Kind::Plain)
+        } else {
+            ("Track", Kind::Primary)
+        };
+        let w = action_w(&p, label, true);
+        if action(
             ui,
             &p,
-            Rect::from_min_size(Pos2::new(bx, fy), Vec2::new(w, 20.0)),
+            Rect::from_min_size(Pos2::new(bx, y), Vec2::new(w, h)),
             Id::unique("quest_track"),
             label,
-            pinned,
+            true,
+            kind,
         ) {
             nav.quest_track = Some(key);
         }
         bx += w + 6.0;
     }
-    // The quest this one waits on: a click jumps to it.
     if let Some(a) = v
         .quest
         .after
         .and_then(|a| quests::ALL.iter().find(|q| q.key == a))
     {
-        let label = format!("After: {}", short_name(a.name));
-        let w = plate::measure(&p, &label, display_font(12.5)) + 24.0;
-        if button(
+        let label = format!("\u{2039} {}", short_name(a.name));
+        let w = action_w(&p, &label, false);
+        if action(
             ui,
             &p,
-            Rect::from_min_size(Pos2::new(bx, fy), Vec2::new(w, 20.0)),
+            Rect::from_min_size(Pos2::new(bx, y), Vec2::new(w, h)),
             Id::unique("quest_after"),
             &label,
             false,
+            Kind::Plain,
         ) {
             book.show_quest(a.key, true);
         }
         bx += w + 6.0;
     }
-    // Show it in its chapter (from the Journal).
     if book.quest_chap.get() == 0 {
-        let label = "Open chapter";
-        let w = plate::measure(&p, label, display_font(12.5)) + 24.0;
-        if bx + w <= right
-            && button(
+        let label = "Chapter \u{203A}";
+        let w = action_w(&p, label, false);
+        if bx + w <= right + 2.0
+            && action(
                 ui,
                 &p,
-                Rect::from_min_size(Pos2::new(bx, fy), Vec2::new(w, 20.0)),
+                Rect::from_min_size(Pos2::new(bx, y), Vec2::new(w, h)),
                 Id::unique("quest_chapter_jump"),
                 label,
                 false,
+                Kind::Plain,
             )
         {
             book.show_quest(key, true);
         }
     }
-    let _ = (back.clicked() && !ui.rect_contains_pointer(win)).then(|| book.quest_open.set(false));
+    if back.clicked() && !ui.rect_contains_pointer(win) {
+        book.quest_open.set(false);
+    }
 }
