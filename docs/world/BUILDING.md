@@ -20,14 +20,16 @@ Names are exact strings; a typo falls back silently, so grep `blocks.rs` first. 
 |---|---|---|
 | Stairs | `<mat>_stair_{south,north,east,west}` and `..._top` (upside down). Materials: `STAIR_BASES` in blocks.rs (plank, birch_plank, dark_plank, spruce_plank, thatch, cobble ...). | Facing = the side the **low front step** is on. South is +z, north -z, east +x, west -x. Corner shapes come from neighbours; you do not place them. |
 | Slabs | `<mat>_slab` (bottom), `<mat>_slab_top` (top half) | Bottom slab is the floor of a cell, top slab the ceiling. A plant on a bottom slab hovers half a block. |
-| Doors | `DOORS` in blocks.rs: one row per wood, state in the id | Place two cells high, hinge side matches the wall you want it to swing against. |
-| Trapdoors | `oak_trapdoor_N`, N = open*8 + top*4 + side, side E 0, W 1, S 2, N 3 | Open shutters beside a window: `_11` south wall, `_10` north wall (open, bottom half, hinge facing the wall). |
+| Doors | `<wood>_door`, `_door_1` .. `_door_7` (woods: oak, birch, dark_oak, spruce, maple, acacia, willow, palm, cherry). Shape = `edge * 2 + end`, edge in `Dir::ALL` order E, W, S, N; end 0/1 = the first/second perpendicular direction in that order. Open and closed are the same 8 shapes (a swing is a swap). | Place two cells high, same shape both halves. Example: `oak_door_4` = slab on the **south** edge, handle toward east: a front door in a south wall (grower_homestead). The slab lies against the edge you name, so a door in a wall at dz = +3 uses the S edge. Check it in a capture. |
+| Trapdoors | `<wood>_trapdoor` (item) and `_1` .. `_15`; N = open*8 + top*4 + side, side E 0, W 1, S 2, N 3 | `oak_trapdoor_11` / `_10`: open shutters on a south / north wall, bottom half. Closed top half (`+4`) is a ceiling hatch; closed bottom is a sill ledge. |
+| Fence gates | `<wood>_fence_gate` (item), `_1` .. `_5`. States: 0..1 shut with axis (0 runs along x, 1 along z); 2..5 open = `2 + axis*2 + side` | A gate hangs between two fence or wall posts and the rails join up to it automatically. Set the axis to the run's direction. |
+| Signs | `<wood>_sign` (item = standing, facing east), `_1` .. `_7`; state = `wall*4 + facing`, facing in E, W, S, N order | Standing: facing = the way the writing faces. Wall sign (`wall`=1): facing = the side the wall is on; the writing faces the other way. Walk-through, like a lantern. |
 | Beds | `<colour>_bed_{dir*2+head}`, Dir::ALL = E, W, S, N | foot to head step = the facing step. Both halves must be placed, the head against the wall. |
 | Chest | `chest` faces south; `chest_w`, `chest_n`, `chest_e` | The lid opens toward the room. |
 | Furnace | `furnace` / `furnace_lit` face south; `_w`, `_n`, `_e` variants | The mouth faces the room, never the wall. |
 | Lantern | `lantern` (floor), `lantern_hanging`, `lantern_wall_{e,w,s,n}` | Hanging lanterns hang under a `chain` stack that starts on a solid block above. |
 | Chain | `chain` | A vertical run only; end it in `lantern_hanging` or leave a clean end on a beam. |
-| Logs | `trunk`, `trunk_x`, `trunk_z` style axis variants | Beams run along their span: ridge along the ridge, tie beams across. |
+| Logs | `AXIS_LOGS`: each log has `<log>_x` and `<log>_z` (trunk, birch, stripped_trunk, spruce_log, maple_log, acacia_log, willow_log; the bare name is the vertical post). | Beams run along their span: `_x` for a run along x, `_z` along z. Ridge along the ridge, tie beams across, posts vertical. |
 | Glass | `glass`, `glass_pane` | Panes for windows, full glass only for clerestories and gables. |
 
 If a block you want does not exist (stained glass, a shutter, a sign) use a `Hook` with a fallback (mod.rs) instead of inventing a name.
