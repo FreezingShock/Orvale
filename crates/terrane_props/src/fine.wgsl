@@ -368,6 +368,21 @@ fn vs_hl_target(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @lo
     return hl_vertex(vi, pos, origin4, xf, HL_TARGET, HL_TARGET_PER_BLOCK, HL_RIM_BACK, false);
 }
 
+// The same outline for a model that hides behind what stands in front of it: pushed back only a hair, so it still
+// sits behind its own model's front faces, and the depth test against the world does the rest.
+const HL_TARGET_BACK = 0.08;
+
+@vertex
+fn vs_hl_target_depth(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
+    if (!in_cell(origin4.xyz, hl.cell_a) && !in_cell(origin4.xyz, hl.cell_b)) {
+        var out: HOut;
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.world = origin4.xyz;
+        return out;
+    }
+    return hl_vertex(vi, pos, origin4, xf, HL_TARGET, HL_TARGET_PER_BLOCK, HL_TARGET_BACK, false);
+}
+
 @vertex
 fn vs_hl_glint(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
     return hl_vertex(vi, pos, origin4, xf, HL_GLINT, HL_GLINT_PER_BLOCK, 0.0, true);

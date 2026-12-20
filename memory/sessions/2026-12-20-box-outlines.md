@@ -8,3 +8,7 @@
 - terrane_app not compiled here (no alsa); never seen running. Needs a look at an irrigation channel on GPU.
 ## Next
 - Other solid cuboid models (job stations, compost) may want the mark if the notch shows.
+
+## Follow-up (same day): hidden edges
+- Nate: the outline's lower part showed through other blocks. Non-crop, non-plant model blocks now use `target_depth` (props `vs_hl_target_depth`, depth tested, back push 0.08) so they hide behind what stands in front, like a cube. Crops and plants keep the see-through ring + fill (PR #1702).
+- Not compiled for terrane_app here (no alsa); shader and pipeline unseen on a GPU.
