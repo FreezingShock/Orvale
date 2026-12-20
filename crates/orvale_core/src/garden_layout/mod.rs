@@ -38,6 +38,7 @@ mod fields;
 pub mod grower_homestead;
 mod mountains;
 pub mod old_oak;
+mod roof;
 mod trees;
 pub mod underside;
 pub mod weaver;

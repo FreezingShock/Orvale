@@ -96,29 +96,10 @@ fn stair(sx: i32, sz: i32) -> &'static str {
     }
 }
 
-/// The same stair upside down, for the underside of a roof.
-fn inverted(name: &'static str) -> Option<&'static str> {
-    Some(match name {
-        "thatch_stair_east" => "thatch_stair_east_top",
-        "thatch_stair_west" => "thatch_stair_west_top",
-        "thatch_stair_south" => "thatch_stair_south_top",
-        "thatch_stair_north" => "thatch_stair_north_top",
-        _ => return None,
-    })
-}
-
 /// The blocks above the floor. A roof stair gets an upside-down stair under it wherever the cell below is empty, so
-/// the roof reads full from beneath (Nate, 20 Dec).
+/// the roof reads full from beneath (Nate, 20 Dec; `roof::with_undersides`).
 pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
-    let raw = raw(dx, dy, dz);
-    if matches!(raw, None | Some(Cell::Air)) {
-        if let Some(Cell::Block(n)) = self::raw(dx, dy + 1, dz) {
-            if let Some(i) = inverted(n) {
-                return b(i);
-            }
-        }
-    }
-    raw
+    super::roof::with_undersides(raw, dx, dy, dz)
 }
 
 fn raw(dx: i32, dy: i32, dz: i32) -> Option<Cell> {

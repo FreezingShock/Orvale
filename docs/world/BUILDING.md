@@ -39,7 +39,7 @@ If a block you want does not exist (stained glass, a shutter, a sign) use a `Hoo
 The roof is most of what a player sees. Rules:
 
 1. **Pitched roofs use stairs facing outward and downward**, one stair per cell, with a slab ridge or a log ridge beam on top. A flat-topped or stepped-block roof reads as a staircase.
-2. **Every roof stair gets an upside-down stair under it** so the roof reads as a solid slope from inside. The underside is the *opposite-facing* `_top` stair: `plank_stair_south` over `plank_stair_north_top`. Same facing makes a jagged ceiling that climbs the wrong way; this was fixed on the great barn (20 Dec). The helper is `with_undersides` + `inverted` in `barns.rs` (PR #1722). Wrap the roof once:
+2. **Every roof stair gets an upside-down stair under it** so the roof reads as a solid slope from inside. The underside is the *opposite-facing* `_top` stair: `plank_stair_south` over `plank_stair_north_top`. Same facing makes a jagged ceiling that climbs the wrong way; this was fixed on the great barn (20 Dec). The helper is `with_undersides` + `inverted` in `garden_layout/roof.rs` (all `STAIR_BASES` materials). Wrap the roof once, with `use super::roof::with_undersides;`:
 
 ```rust
 // roof + walls as `my_base`; then
@@ -48,7 +48,7 @@ pub(super) fn my_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
 }
 ```
 
-   It fills the cell under a roof stair only where the building left it empty, from `dy >= 3` up so loft stairs and steps stay as built. Once #1722 lands, move the helper to a shared `garden_layout/roof.rs` and extend `inverted` to every `STAIR_BASES` material you use. Do not write a second copy.
+   It fills the cell under a roof stair only where the building left it empty, from `dy >= 3` up so loft stairs and steps stay as built. Do not write a second copy.
 3. **Overhang: 1 block at the eave, 2 only on a large hall** (great barn). The drip edge runs level with the old eave and is closed underneath by top slabs so no daylight shows between roof and wall. Measure from the wall face, not from the site centre. Gable ends overhang 1-2 blocks past the wall.
 4. **Eaves sit above the wall top, never below it.** An overhang one block too low shuts windows and hits heads; check the eave is at least 3 blocks above the floor on the walkable side.
 5. A **ridge beam** (log along the ridge axis), rafter ends (log stubs under the drip) and a chimney through the ridge are the cheap details that read as "built".
