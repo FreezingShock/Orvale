@@ -59,7 +59,8 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 - `anim.rs`: gait from the stride, breathing and weight shift, ten gestures (look about, stretch, scratch head, arms
   crossed, hands on hips, yawn, dust off, sky check, rock, foot tap), wave, talk, flee, sit, sleep, change of clothes,
   and a working motion per trade (hammer, stir, chop, read, weave, grind, saw, fletch, dig, sort the catch).
-- Captures: presets `villagers_row`, `villagers_acts`, `villagers_faces`. `TERRANE_VILLAGERS=0` turns them off.
+- Captures: presets `villagers_row`, `villagers_acts`, `villagers_faces`, `villagers_gestures` (trade gestures, a chatting pair, quest markers).
+- Trade idle gestures (`Gesture::of_job`), neighbour chats (`sim::pair_chats`), quest markers over heads (gold = work, purple = story, green check = hand-in ready) and quest crop highlights (`CropQuest::tint`): `memory/sessions/2026-12-20-villager-gestures-markers.md`. `TERRANE_VILLAGERS=0` turns them off.
 
 ## Plan
 
