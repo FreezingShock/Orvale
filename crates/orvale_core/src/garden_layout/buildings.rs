@@ -1,6 +1,7 @@
 //! Hand-placed buildings: windmills, barns, silos and sheds, with their levelled sites.
-use super::{farmsteads, grower_homestead};
+use super::weaver;
 use super::*;
+use super::{farmsteads, grower_homestead};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -12,6 +13,8 @@ pub(super) enum Kind {
     GreatBarn,
     /// A stone well with a little thatched roof.
     Well,
+    /// The Weaver's cottage: loom, wool, bed and a drying line.
+    Weaver,
     /// The Growers' house, lean-to and kitchen garden (`grower_homestead`).
     GrowerHome,
 }
@@ -44,6 +47,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Shed, 20, 96, 6.0),
     site(Kind::GreatBarn, 0, -12, 14.0),
     site(Kind::Well, 12, 8, 4.0),
+    site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R),
 ];
 
@@ -52,6 +56,9 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
     for b in BUILDINGS {
         let (dx, dz) = (x - b.x, z - b.z);
         if dist(dx, dz) <= b.r {
+            if b.kind == Kind::Weaver {
+                return Some(Cell::Block(weaver::ground(dx, dz)));
+            }
             if b.kind == Kind::GrowerHome {
                 return Some(Cell::Block(grower_homestead::ground(dx, dz)));
             }
@@ -61,7 +68,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
             let inside = match b.kind {
                 Kind::Windmill => dx.abs() <= 4 && dz.abs() <= 4,
                 Kind::Barn => dx.abs() <= 5 && dz.abs() <= 3,
-                Kind::Silo => dx.abs() <= 3 && dz.abs() <= 3,
+                Kind::Silo | Kind::Weaver => dx.abs() <= 3 && dz.abs() <= 3,
                 Kind::Shed => dx.abs() <= 3 && dz.abs() <= 2,
                 Kind::GreatBarn => dx.abs() <= 8 && dz.abs() <= 5,
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
@@ -73,7 +80,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
             return Some(match (inside, b.kind) {
                 (true, Kind::Windmill) => Cell::Block("stone_brick"),
                 (true, Kind::Barn | Kind::Shed) => Cell::Block("plank"),
-                (true, Kind::Silo) => Cell::Block("stone_brick"),
+                (true, Kind::Silo | Kind::Weaver) => Cell::Block("stone_brick"),
                 (true, Kind::GreatBarn) => Cell::Block("plank"),
                 (true, Kind::Well) => {
                     if dx == 0 && dz == 0 {
@@ -109,6 +116,7 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Barn => barns::barn_cell(dx, dy, dz),
             Kind::Silo => barns::silo_cell(dx, dy, dz),
             Kind::GreatBarn => barns::great_barn_cell(dx, dy, dz),
+            Kind::Weaver => weaver::cell(dx, dy, dz),
             Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
         };
     }
