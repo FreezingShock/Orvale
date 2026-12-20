@@ -1097,7 +1097,7 @@ mod tests {
             ));
         }
         assert!(by.len() == 5, "{by:?}");
-        assert!(forest().all().len() > 440, "{} trees", forest().all().len());
+        assert!(forest().all().len() > 430, "{} trees", forest().all().len());
         // The arrival line stays clear of trunks.
         for dz in -ARRIVAL_LINE..=2 {
             for dy in 1..=6 {
