@@ -203,6 +203,17 @@ impl Gpu {
                 if LAST.swap(calls, std::sync::atomic::Ordering::Relaxed) != calls {
                     eprintln!("highlight draw calls: {calls} (outline {outline}, glint {glint})");
                 }
+                // While nothing draws, say why every ~10 s: chunks held, lit instances anywhere and in view.
+                static TICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                if calls == 0 && TICK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 600 == 0
+                {
+                    let (held, seen, all, view, near) = self
+                        .props
+                        .highlight_census([g.cam[0], g.cam[1], g.cam[2]], crate::render::PROP_LOD);
+                    eprintln!(
+                        "highlight census: {held} chunks held, {seen} in view, lit instances {all} anywhere / {view} in view, nearest lit chunk {near:.0} blocks"
+                    );
+                }
             }
             // The seabed's rocks and seagrass, in their own layer with their own reach.
             self.sea_props
