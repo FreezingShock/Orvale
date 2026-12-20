@@ -732,22 +732,17 @@ impl App {
             .filter_map(|(g, strength)| {
                 let key = orvale_core::gameplay::sack::static_key(&g.key)?;
                 let stack = orvale_core::gameplay::inventory::Stack::Material { key, count: 1 };
-                let tint = crate::hud::model::colour(&stack);
+                let rarity = orvale_core::gameplay::rarity::of(&stack).colour();
                 Some((
                     stack,
-                    Some(tint),
+                    rarity,
                     g.shown(gain_now),
                     strength,
                     (1.0 - (gain_now - g.last) / 0.18).clamp(0.0, 1.0),
                 ))
             })
             .collect();
-        let gain_look = crate::hud::gain_feed::Look {
-            count: theme::GLOW,
-            lift: 0.25,
-            lift_to: theme::CREAM,
-            size: 18.0,
-        };
+        let gain_look = crate::hud::gain_feed::Look { size: 18.0 };
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
             accent: theme::GLOW,
@@ -1117,15 +1112,15 @@ impl App {
                     crate::hud::item_title::show(ctx, title, &title_look);
                     let gain_lines: Vec<crate::hud::gain_feed::Line> = gain_rows
                         .iter()
-                        .map(
-                            |(stack, tint, count, strength, fresh)| crate::hud::gain_feed::Line {
+                        .map(|(stack, rarity, count, strength, fresh)| {
+                            crate::hud::gain_feed::Line {
                                 icon: crate::hud::model::texture(ctx, stack),
-                                tint: *tint,
+                                rarity: *rarity,
                                 count: *count,
                                 strength: *strength,
                                 fresh: *fresh,
-                            },
-                        )
+                            }
+                        })
                         .collect();
                     crate::hud::gain_feed::show(ctx, &gain_lines, &gain_look);
                 }

@@ -2,8 +2,7 @@
 //! own colour and rolls up while a run of pickups goes on (a sweep through a field); the item's icon stands where its
 //! name used to, hops on every gain and fades when the run stops. The data is the game's gain tally (`Hud::gains`);
 //! this file only paints lines it is handed, with colours from its caller, so it names no game look.
-use crate::menu::look::display_font;
-use crate::menu::plate;
+use crate::menu::look::{digits_width, paint_digits};
 use egui::{pos2, vec2, Align2, Color32, Context, Id, LayerId, Order, Rect, TextureHandle};
 
 /// An RGB colour, as the game's palette gives them.
@@ -12,11 +11,6 @@ pub type Rgb = [u8; 3];
 /// Colours and type sizes, filled in by the caller from the game's look.
 #[derive(Clone, Copy)]
 pub struct Look {
-    /// The number's colour when a line has no colour of its own.
-    pub count: Rgb,
-    /// What a line's own colour is blended toward, so a dark item still reads on the sky (0 to 1).
-    pub lift: f32,
-    pub lift_to: Rgb,
     pub size: f32,
 }
 
@@ -24,28 +18,53 @@ pub struct Look {
 pub struct Line {
     /// The item's icon, baked by the caller.
     pub icon: TextureHandle,
-    /// The item's own colour, for the number.
-    pub tint: Option<Rgb>,
+    /// The number's colour: the item's rarity colour. Its outline is a darker shade of it.
+    pub rarity: Rgb,
     /// The count on screen now (rolls up toward the real one).
     pub count: u32,
     pub strength: f32,
-    /// 0 to 1: how fresh the last gain is (a short swell as the number grows).
+    /// 0 to 1: how fresh the last gain is (a short hop as the number grows).
     pub fresh: f32,
 }
 
-/// The number's colour: the item's own, lifted toward `look.lift_to`.
-fn number_colour(l: &Line, look: &Look) -> Rgb {
-    match l.tint {
-        None => look.count,
-        Some(t) => {
-            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * look.lift).round() as u8;
-            [
-                mix(t[0], look.lift_to[0]),
-                mix(t[1], look.lift_to[1]),
-                mix(t[2], look.lift_to[2]),
-            ]
-        }
+/// The outline's colour: the rarity colour darkened (never black, so it keeps its hue).
+fn outline_colour(c: Rgb) -> Rgb {
+    [
+        (c[0] as f32 * 0.3) as u8,
+        (c[1] as f32 * 0.3) as u8,
+        (c[2] as f32 * 0.3) as u8,
+    ]
+}
+
+/// A number in the pixel number face with a hard outline one font pixel thick: the outline colour eight times round,
+/// then the fill on top.
+fn stroked(p: &egui::Painter, at: egui::Pos2, text: &str, size: f32, fill: Rgb, fade: f32) -> f32 {
+    let col = |c: Rgb, a: f32| Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (a * 255.0) as u8);
+    let width = digits_width(p, text, size, Color32::WHITE);
+    // Micro 5 is drawn on an 11 pixel em, so one font pixel is size / 11 screen pixels.
+    let t = (size / 11.0).round().max(1.0);
+    let dark = col(outline_colour(fill), fade);
+    for (dx, dy) in [
+        (-1.0, -1.0),
+        (0.0, -1.0),
+        (1.0, -1.0),
+        (-1.0, 0.0),
+        (1.0, 0.0),
+        (-1.0, 1.0),
+        (0.0, 1.0),
+        (1.0, 1.0),
+    ] {
+        paint_digits(
+            p,
+            at + vec2(dx * t, dy * t),
+            Align2::LEFT_CENTER,
+            text,
+            size,
+            dark,
+        );
     }
+    paint_digits(p, at, Align2::LEFT_CENTER, text, size, col(fill, fade));
+    width
 }
 
 /// Draws `lines` (newest first) below and to the right of the crosshair. Nothing is drawn for an empty list.
@@ -58,22 +77,24 @@ pub fn show(ctx: &Context, lines: &[Line], look: &Look) {
     let step = look.size * 1.4;
     for (i, l) in lines.iter().enumerate() {
         let rise = (1.0 - l.strength) * 8.0;
-        let swell = 1.0 + 0.22 * l.fresh;
         let rank = if i == 0 { 1.0 } else { 0.85 };
         let y = c.y + 26.0 + step * i as f32 - rise;
         let fade = l.strength * if i == 0 { 1.0 } else { 0.75 };
         let num = format!("+{}", l.count);
-        let r = plate::text(
+        // The pixel face snaps to multiples of 11: 22 for the newest line, 22 for older ones too (they only fade).
+        let size = 22.0;
+        let hopy = 3.0 * l.fresh;
+        let w = stroked(
             &painter,
-            pos2(c.x + 30.0, y),
-            Align2::LEFT_CENTER,
+            pos2(c.x + 30.0, y - hopy),
             &num,
-            display_font(look.size * swell * rank),
-            number_colour(l, look),
+            size,
+            l.rarity,
             fade,
         );
+        let r = Rect::from_min_size(pos2(c.x + 30.0, y - 8.0), vec2(w, 16.0));
         // The icon hops up as a gain lands and settles back.
-        let side = look.size * 1.35 * rank * (1.0 + 0.15 * l.fresh);
+        let side = look.size * 1.45 * rank * (1.0 + 0.15 * l.fresh);
         let hop = 4.0 * l.fresh;
         let rect = Rect::from_center_size(
             pos2(r.right() + 6.0 + side / 2.0, y - hop),
