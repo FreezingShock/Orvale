@@ -464,8 +464,8 @@ impl Gpu {
             model.map(|(cell, _)| (cell, other)),
             // Crops and plants stay seen through anything; every other model block hides behind what is in front.
             model.is_none_or(|(_, id)| {
-                    terrane_core::block::aim_box(id).is_some() || !terrane_core::model::is_model(id)
-                }),
+                terrane_core::block::aim_box(id).is_some() || !terrane_core::model::is_model(id)
+            }),
         );
         let block = if model.is_some() { None } else { block };
         self.outline_block = block;
