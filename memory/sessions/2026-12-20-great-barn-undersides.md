@@ -9,6 +9,8 @@
 - Interior emptied: no stalls, bins, loft hay or hoist hay; only the hearth end, table, chairs and the gallery remain.
 - Surroundings: fenced kitchen garden (carrot, potato, wheat, two water cells) east of the porch, stepped hay stack and loose bales west of it, bale rows along the back wall. The yard rect lies outside the site circle (a bigger circle cut the path network); the farm audit skips tilled cells that a building plants.
 
+- Fix after Nate's comment on s2.png: the underside stairs faced the wrong way (now face inward so the underside climbs smoothly), and the extra drip row dropped a block too far (main az 8 and porch ax 5 now run level with the old eave, closed underneath by top slabs).
+
 ## Verified
 - `cargo test --release -p orvale_core garden_layout`: 40 pass.
 - Headless captures from inside looking up (tools/snap.sh DIM=garden): the roof underside is stepped and full on both slopes. Shots in /mnt/project-files/great-barn2/.

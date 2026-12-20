@@ -284,9 +284,9 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return b("stone_brick_slab");
     }
     // ---- Roof surface: the main gable (a two-block drip overhang all round) and the porch gable, whichever is higher.
-    let main = if az <= 8 { Some(7 + (6 - az)) } else { None };
+    let main = if az <= 8 { Some(7 + (6 - az.min(7))) } else { None }; // outer row level: a longer drip, not a lower one
     let porch = if ax <= 5 && (2..=10).contains(&dz) {
-        Some(7 + (4 - ax))
+        Some(7 + (4 - ax.min(4)))
     } else {
         None
     };
@@ -321,19 +321,26 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if !by_porch && ax >= 2 && az >= 2 && dy == h + 1 && leaf_clump(dx, dz) {
             return b(if (dx + dz).rem_euclid(3) == 0 { "light_leaf" } else { "leaf" });
         }
-        if !by_porch && az == 8 && dy == h - 1 && leaf_clump(dx, dz) && ax <= 8 && ax % 2 == 1 {
+        if !by_porch && az == 8 && dy == h - 2 && leaf_clump(dx, dz) && ax <= 8 && ax % 2 == 1 {
             return b("leaf"); // hanging over the eave
         }
-        if by_porch && ax == 5 && dy == h - 1 && dz >= 8 && dz % 2 == 0 {
+        if by_porch && ax == 5 && dy == h - 2 && dz >= 8 && dz % 2 == 0 {
             return b("leaf");
         }
     }
-    // ---- Rafter ends under the drip, with a lantern hung from some.
-    if az == 8 && ax % 2 == 0 && ax <= 8 && dy == 4 && !(dz > 0 && ax <= 5) {
-        return b("trunk_z");
+    // ---- Rafter ends under the drip, with a lantern on a chain hung from some; a top slab closes the gaps between them.
+    if az == 8 && ax <= 8 && dy == 5 && (-11..=10).contains(&dx) && !(dz > 0 && ax <= 5) {
+        return b(if ax % 2 == 0 { "trunk_z" } else { "plank_slab_top" });
     }
-    if az == 8 && ax % 4 == 2 && ax <= 6 && dy == 3 && !(dz > 0 && ax <= 5) {
-        return b("lantern_hanging");
+    if az == 8 && ax % 4 == 2 && ax <= 6 && !(dz > 0 && ax <= 5) {
+        match dy {
+            4 => return b("chain"),
+            3 => return b("lantern_hanging"),
+            _ => {}
+        }
+    }
+    if ax == 5 && (7..=10).contains(&dz) && dy == 6 {
+        return b("plank_slab_top"); // under the porch's level drip row
     }
     // ---- Cupola on the ridge: a vented 3 by 3 lantern room with a pyramid roof and a weathervane.
     if ax <= 1 && az <= 1 {
@@ -632,17 +639,18 @@ fn great_barn_yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     None
 }
 
-/// The upside-down twin of a roof stair, same facing, so the roof has a stepped underside.
+/// The upside-down twin of a roof stair, facing the other way (its tall back under the outer step, its low front
+/// toward the ridge), so the underside climbs in one smooth diagonal.
 fn inverted(n: &str) -> Option<&'static str> {
     Some(match n {
-        "plank_stair_south" => "plank_stair_south_top",
-        "plank_stair_north" => "plank_stair_north_top",
-        "plank_stair_east" => "plank_stair_east_top",
-        "plank_stair_west" => "plank_stair_west_top",
-        "thatch_stair_south" => "thatch_stair_south_top",
-        "thatch_stair_north" => "thatch_stair_north_top",
-        "thatch_stair_east" => "thatch_stair_east_top",
-        "thatch_stair_west" => "thatch_stair_west_top",
+        "plank_stair_south" => "plank_stair_north_top",
+        "plank_stair_north" => "plank_stair_south_top",
+        "plank_stair_east" => "plank_stair_west_top",
+        "plank_stair_west" => "plank_stair_east_top",
+        "thatch_stair_south" => "thatch_stair_north_top",
+        "thatch_stair_north" => "thatch_stair_south_top",
+        "thatch_stair_east" => "thatch_stair_west_top",
+        "thatch_stair_west" => "thatch_stair_east_top",
         _ => return None,
     })
 }
