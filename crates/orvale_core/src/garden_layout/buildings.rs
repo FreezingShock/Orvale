@@ -55,7 +55,9 @@ pub(super) const BUILDINGS: &[Building] = &[
 pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
     for b in BUILDINGS {
         let (dx, dz) = (x - b.x, z - b.z);
-        if dist(dx, dz) <= b.r {
+        // The great barn's front yard (kitchen garden, hay yard) reaches past its circle.
+        let yard = b.kind == Kind::GreatBarn && (-13..=12).contains(&dx) && (6..=13).contains(&dz);
+        if dist(dx, dz) <= b.r || yard {
             if b.kind == Kind::Weaver {
                 return Some(Cell::Block(weaver::ground(dx, dz)));
             }
@@ -89,7 +91,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                         Cell::Block("cobble")
                     }
                 }
-                (false, Kind::GreatBarn) if (6..=13).contains(&dz) && dx.abs() <= 4 => {
+                (false, Kind::GreatBarn) if (6..=15).contains(&dz) && dx.abs() <= 4 => {
                     Cell::Block("cobble")
                 }
                 _ => Cell::Block("path"),
@@ -104,7 +106,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
 pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
     for b in BUILDINGS {
         let (dx, dz) = (x - b.x, z - b.z);
-        if dx.abs() > 14 || dz.abs() > 14 {
+        if dx.abs() > 17 || dz.abs() > 17 {
             continue;
         }
         let dy = y - ground_natural(b.x, b.z);
