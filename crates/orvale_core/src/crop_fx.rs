@@ -148,7 +148,22 @@ pub const LINES: usize = 3;
 pub struct Gain {
     pub key: String,
     pub count: u32,
+    /// The count before the last gain, so the number can roll up to `count` instead of jumping.
+    pub prev: u32,
     pub last: f32,
+}
+
+/// Seconds the number takes to roll from the old count to the new one.
+pub const ROLL: f32 = 0.16;
+
+impl Gain {
+    /// The count to draw at `now`: eases from `prev` to `count` over `ROLL` seconds after the last gain.
+    pub fn shown(&self, now: f32) -> u32 {
+        let t = ((now - self.last) / ROLL).clamp(0.0, 1.0);
+        let e = 1.0 - (1.0 - t) * (1.0 - t);
+        let span = self.count.saturating_sub(self.prev) as f32;
+        (self.prev as f32 + span * e).round() as u32
+    }
 }
 
 /// The stacked "+N Item" counter: each pickup adds to its item's line; a line fades `HOLD` seconds after its last gain
@@ -167,12 +182,15 @@ impl Gains {
         self.prune(now);
         match self.lines.iter_mut().find(|g| g.key == key) {
             Some(g) => {
+                // A gain landing mid-roll starts from what was on screen, so the number never steps back.
+                g.prev = g.shown(now);
                 g.count = g.count.saturating_add(n);
                 g.last = now;
             }
             None => self.lines.push(Gain {
                 key: key.to_owned(),
                 count: n,
+                prev: 0,
                 last: now,
             }),
         }
@@ -222,6 +240,18 @@ mod tests {
         assert!(g.show(1.3 + HOLD + FADE + 0.01).is_empty());
         g.add("wheat", 2, 10.0);
         assert_eq!(g.show(10.0)[0].0.count, 2);
+    }
+
+    #[test]
+    fn the_number_rolls_up_and_never_steps_back() {
+        let mut g = Gains::default();
+        g.add("wheat", 10, 1.0);
+        assert_eq!(g.show(1.0)[0].0.shown(1.0), 0);
+        assert_eq!(g.show(1.0)[0].0.shown(1.0 + ROLL), 10);
+        g.add("wheat", 10, 1.0 + ROLL / 2.0);
+        let mid = g.show(1.0)[0].0.prev;
+        assert!(mid > 0 && mid < 10);
+        assert_eq!(g.show(1.0)[0].0.shown(5.0), 20);
     }
 
     #[test]

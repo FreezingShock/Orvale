@@ -724,21 +724,28 @@ impl App {
         let layout = &self.readout_layout;
         let title = &self.item_title;
         let gain_now = self.started.elapsed().as_secs_f32();
-        let gain_lines: Vec<crate::hud::gain_feed::Line> = self
+        let gain_rows: Vec<(_, _, u32, f32, f32)> = self
             .hud
             .gains
             .show(gain_now)
             .into_iter()
-            .map(|(g, strength)| crate::hud::gain_feed::Line {
-                name: orvale_core::gameplay::sack::name_of(&g.key).to_string(),
-                count: g.count,
-                strength,
-                fresh: (1.0 - (gain_now - g.last) / 0.18).clamp(0.0, 1.0),
+            .filter_map(|(g, strength)| {
+                let key = orvale_core::gameplay::sack::static_key(&g.key)?;
+                let stack = orvale_core::gameplay::inventory::Stack::Material { key, count: 1 };
+                let tint = crate::hud::model::colour(&stack);
+                Some((
+                    stack,
+                    Some(tint),
+                    g.shown(gain_now),
+                    strength,
+                    (1.0 - (gain_now - g.last) / 0.18).clamp(0.0, 1.0),
+                ))
             })
             .collect();
         let gain_look = crate::hud::gain_feed::Look {
             count: theme::GLOW,
-            name: theme::CREAM,
+            lift: 0.25,
+            lift_to: theme::CREAM,
             size: 18.0,
         };
         let title_look = crate::hud::item_title::Look {
@@ -1104,6 +1111,18 @@ impl App {
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
+                    let gain_lines: Vec<crate::hud::gain_feed::Line> = gain_rows
+                        .iter()
+                        .map(
+                            |(stack, tint, count, strength, fresh)| crate::hud::gain_feed::Line {
+                                icon: crate::hud::model::texture(ctx, stack),
+                                tint: *tint,
+                                count: *count,
+                                strength: *strength,
+                                fresh: *fresh,
+                            },
+                        )
+                        .collect();
                     crate::hud::gain_feed::show(ctx, &gain_lines, &gain_look);
                 }
                 panels = crate::menu::liquid::end(ctx);

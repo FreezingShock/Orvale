@@ -292,13 +292,19 @@ pub fn key_cap(painter: &Painter, center: Pos2, label: &str, fade: f32) {
 /// row of caps under evenly spaced buttons cannot run into each other.
 pub fn key_cap_max(painter: &Painter, center: Pos2, label: &str, fade: f32, max_w: f32) {
     let mut font = display_font(14.0);
-    let mut min_w: f32 = if label.chars().count() > 1 { 38.0 } else { 26.0 };
+    let mut min_w: f32 = if label.chars().count() > 1 {
+        38.0
+    } else {
+        26.0
+    };
     min_w = min_w.min(max_w);
     let mut w = (measure(painter, label, font.clone()) + 14.0).max(min_w);
     if w > max_w {
         let size = (14.0 * (max_w - 14.0) / (w - 14.0)).clamp(8.0, 14.0);
         font = display_font(size);
-        w = (measure(painter, label, font.clone()) + 14.0).max(min_w).min(max_w);
+        w = (measure(painter, label, font.clone()) + 14.0)
+            .max(min_w)
+            .min(max_w);
     }
     let rect = Rect::from_center_size(center, Vec2::new(w, 22.0));
     fill_bevel(
