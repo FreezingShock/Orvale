@@ -284,13 +284,13 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return b("stone_brick_slab");
     }
     // ---- Roof surface: the main gable (a two-block drip overhang all round) and the porch gable, whichever is higher.
-    let main = if az <= 8 { Some(7 + (6 - az.min(7))) } else { None }; // outer row level: a longer drip, not a lower one
+    let main = if az <= 7 { Some(7 + (6 - az)) } else { None }; // outer row level: a longer drip, not a lower one
     let porch = if ax <= 5 && (2..=10).contains(&dz) {
         Some(7 + (4 - ax.min(4)))
     } else {
         None
     };
-    let in_main_x = (-11..=10).contains(&dx);
+    let in_main_x = (-10..=10).contains(&dx);
     let surf = match (if in_main_x { main } else { None }, porch) {
         (Some(m), Some(p)) => Some(if p > m { (p, true) } else { (m, false) }),
         (Some(m), None) => Some((m, false)),
@@ -321,18 +321,18 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if !by_porch && ax >= 2 && az >= 2 && dy == h + 1 && leaf_clump(dx, dz) {
             return b(if (dx + dz).rem_euclid(3) == 0 { "light_leaf" } else { "leaf" });
         }
-        if !by_porch && az == 8 && dy == h - 2 && leaf_clump(dx, dz) && ax <= 8 && ax % 2 == 1 {
+        if !by_porch && az == 7 && dy == h - 1 && leaf_clump(dx, dz) && ax <= 8 {
             return b("leaf"); // hanging over the eave
         }
         if by_porch && ax == 5 && dy == h - 2 && dz >= 8 && dz % 2 == 0 {
             return b("leaf");
         }
     }
-    // ---- Rafter ends under the drip, with a lantern on a chain hung from some; a top slab closes the gaps between them.
-    if az == 8 && ax <= 8 && dy == 5 && (-11..=10).contains(&dx) && !(dz > 0 && ax <= 5) {
-        return b(if ax % 2 == 0 { "trunk_z" } else { "plank_slab_top" });
+    // ---- Rafter ends under the drip, with a lantern on a chain hung from some.
+    if az == 7 && ax % 2 == 0 && ax <= 8 && dy == 5 && !(dz > 0 && ax <= 5) {
+        return b("trunk_z");
     }
-    if az == 8 && ax % 4 == 2 && ax <= 6 && !(dz > 0 && ax <= 5) {
+    if az == 7 && ax % 4 == 2 && ax <= 6 && !(dz > 0 && ax <= 5) {
         match dy {
             4 => return b("chain"),
             3 => return b("lantern_hanging"),

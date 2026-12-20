@@ -11,6 +11,8 @@
 
 - Fix after Nate's comment on s2.png: the underside stairs faced the wrong way (now face inward so the underside climbs smoothly), and the extra drip row dropped a block too far (main az 8 and porch ax 5 now run level with the old eave, closed underneath by top slabs).
 
+- Fix after Nate's comment on side.png: the extra level drip row along the main roof poked out one block too far at its end, so the main eave is back at az 7 and the gable ends run -10..10 (two blocks past the walls on both ends). The porch keeps its wider roof.
+
 ## Verified
 - `cargo test --release -p orvale_core garden_layout`: 40 pass.
 - Headless captures from inside looking up (tools/snap.sh DIM=garden): the roof underside is stepped and full on both slopes. Shots in /mnt/project-files/great-barn2/.
