@@ -32,6 +32,64 @@ fn choice_glyph(c: Choice, shop: bool) -> Option<(&'static str, theme::Rgb)> {
     }
 }
 
+/// Width and height of the speaker's portrait tab beside the box.
+const PIC: f32 = 76.0;
+
+/// The speaker's head and shoulders in a small bevelled tab, hung off the box's left edge. It breathes slowly, and
+/// bobs a pixel in time with the typing while they speak, so the box has someone in it.
+fn portrait(p: &egui::Painter, box_rect: Rect, t: &Talk, fade: f32) {
+    use orvale_core::villagers::look::{portrait, tunic, VillagerKey};
+    let key = VillagerKey {
+        job: t.job,
+        face: t.face % orvale_core::villagers::look::FACES.len() as u8,
+    };
+    let pic = portrait(key);
+    let tab = Rect::from_min_size(
+        pos2((box_rect.left() - PIC - 8.0).max(8.0), box_rect.top()),
+        vec2(PIC, PIC),
+    );
+    let tint = tunic(t.job);
+    let mix = |a: theme::Rgb, b: theme::Rgb, k: f32| -> theme::Rgb {
+        let f = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * k) as u8;
+        [f(0), f(1), f(2)]
+    };
+    tooltip_plate(p, tab, fade, mix(theme::EMBER, tint, 0.35), theme::STROKE);
+    let inner = tab.shrink(6.0);
+    let cell = (inner.width() / pic.w as f32)
+        .min(inner.height() / pic.h as f32)
+        .floor()
+        .max(1.0);
+    let size = vec2(cell * pic.w as f32, cell * pic.h as f32);
+    // Breathing: a pixel's rise every few seconds; speaking: a quick nod with each few letters typed.
+    let breathe = if (t.age * 0.9).sin() > 0.92 {
+        -1.0
+    } else {
+        0.0
+    };
+    let talk = if t.speaking() && (t.age * 11.0).sin() > 0.3 {
+        -1.0
+    } else {
+        0.0
+    };
+    let o = pos2(
+        inner.center().x - size.x / 2.0,
+        inner.bottom() - size.y + breathe + talk,
+    )
+    .round();
+    let clip = p.with_clip_rect(inner.expand(1.0));
+    for row in 0..pic.h {
+        for col in 0..pic.w {
+            if let Some(rgb) = pic.px[row * pic.w + col] {
+                let c = Rect::from_min_size(
+                    o + vec2(col as f32 * cell, row as f32 * cell),
+                    vec2(cell, cell),
+                );
+                clip.rect_filled(c, 0.0, alpha(rgb, fade));
+            }
+        }
+    }
+}
+
 /// A colour faded toward the box's night fill (the glyph painter takes a plain colour, not an alpha).
 fn dim(c: theme::Rgb, a: f32) -> theme::Rgb {
     let n = theme::NIGHT;
@@ -75,6 +133,7 @@ pub fn show(ctx: &Context, t: &Talk) {
         vec2(width, height),
     );
     tooltip_plate(&p, r, fade, theme::EMBER, theme::STROKE);
+    portrait(&p, r, t, fade);
 
     // Name and trade.
     let mut y = r.top() + PAD;

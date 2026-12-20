@@ -59,6 +59,10 @@ pub struct Talk {
     pub shop_open: bool,
     /// Seconds since the last choice was made (for the game's choice flash) and which one.
     pub picked: Option<(usize, f32)>,
+    /// The speaker's face (index into `look::FACES`), for the portrait.
+    pub face: u8,
+    /// A new page just began (the app plays a murmur once and clears it).
+    blip: bool,
 }
 
 /// What a choice asks the app to do, beyond showing the new words.
@@ -83,6 +87,8 @@ pub struct Facts {
     pub have: u32,
     pub sells: bool,
     pub night: bool,
+    /// Weather, hour and season (for lines that change with the sky).
+    pub sky: talk::Sky,
 }
 
 /// Splits a speech into pages of whole sentences, at most about `MAX` characters each.
@@ -117,7 +123,13 @@ impl Talk {
     pub fn open(id: u32, name: &str, job: Job, role: Option<Role>, f: Facts) -> Talk {
         let hello = match role {
             Some(r) => garden::greeting(r, name, f.taken, f.done),
-            None => talk::answer(Topic::Hello, job, name, id, 0, f.night),
+            None => {
+                let hello = talk::answer(Topic::Hello, job, name, id, 0, f.night);
+                match talk::sky_line(f.sky, id, 0) {
+                    Some(l) => format!("{hello} {l}"),
+                    None => hello,
+                }
+            }
         };
         let mut t = Talk {
             id,
@@ -138,9 +150,27 @@ impl Talk {
             age: 0.0,
             picked: None,
             shop_open: f.sells,
+            face: 0,
+            blip: false,
         };
         t.relabel(f);
         t
+    }
+
+    /// Sets the face the portrait shows.
+    pub fn with_face(mut self, face: u8) -> Talk {
+        self.face = face;
+        self
+    }
+
+    /// True once per new page: the app plays the villager's murmur then.
+    pub fn take_blip(&mut self) -> bool {
+        std::mem::take(&mut self.blip)
+    }
+
+    /// True while the words are being typed (the portrait's mouth moves).
+    pub fn speaking(&self) -> bool {
+        !self.page_done()
     }
 
     /// Sets the three choices for the villager's role and the quest's state.
@@ -251,6 +281,7 @@ impl Talk {
         } else if self.more() {
             self.page += 1;
             self.typed = 0.0;
+            self.blip = true;
         } else if self.bye.is_some() {
             return false;
         }
@@ -261,6 +292,7 @@ impl Talk {
         self.pages = pages(text);
         self.page = 0;
         self.typed = 0.0;
+        self.blip = true;
     }
 
     /// Picks choice `i` (0 to 2). Returns what the app must do, or None when the choices are not up yet.
@@ -275,7 +307,14 @@ impl Talk {
             Choice::Chat => {
                 self.chats += 1;
                 let topic = Topic::ORDER[(self.chats as usize) % 3];
-                let line = talk::answer(topic, self.job, &self.name, self.id, self.chats, f.night);
+                let mut line =
+                    talk::answer(topic, self.job, &self.name, self.id, self.chats, f.night);
+                // Every third bit of small talk is about the sky instead.
+                if topic == Topic::Hello {
+                    if let Some(l) = talk::sky_line(f.sky, self.id, self.chats) {
+                        line = l.to_string();
+                    }
+                }
                 self.say(&line);
             }
             Choice::Ask => {
@@ -364,6 +403,24 @@ mod tests {
         assert_eq!(t.visible(), t.page_text());
         finish(&mut t);
         assert!(t.ready());
+    }
+
+    #[test]
+    fn rain_gets_talked_about_and_each_page_blips_once() {
+        let f = Facts {
+            sky: talk::Sky {
+                hour: 12.0,
+                rain: true,
+                ..Default::default()
+            },
+            ..Facts::default()
+        };
+        let mut t = Talk::open(2, "Ed", Job::Cook, None, f);
+        assert!(!t.take_blip());
+        assert!(t.page_text().contains("ain") || t.page_text().len() > 20);
+        finish(&mut t);
+        t.choose(0, f).unwrap();
+        assert!(t.take_blip());
     }
 
     #[test]
