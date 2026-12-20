@@ -1,7 +1,7 @@
 # The Lorekeeper's study (20 Dec 2026)
 
 ## Made
-- `garden_layout/study.rs` (own file): Old Fennick's house, site (16, 176) r 10, east of the avenue, door south. Pure
+- `garden_layout/study.rs` (own file): Old Fennick's house, site (49, 178) r 10, far east of the wild strip (the first site at (16, 176) overlapped the Grower homestead), door south. Pure
   function of (dx, dy, dz) like the barns. Room 9 x 7: back wall of bookshelves three high, the lectern (work block)
   in front facing south, west hearth (`furnace_lit_e`) under a stone chimney with an armchair, east wall enchanting
   table + shelves + a purple bed (`purple_bed_4` foot / `_5` head, facing south) + chest (`chest_w`), a reading desk
@@ -10,7 +10,7 @@
   the path, sundial, flower beds, hedges. Registered with one `Kind::Study` line in `buildings.rs` (+ `mod.rs` door row).
 - New block `bookshelf` (`garden_blocks.rs`, model, full cube, books on all four sides, no facing): recipe 6 planks +
   3 paper (Carpentry in the recipe viewer).
-- Routine for Garden people with a trade (`villagers/sim.rs claims`): a post villager claims the free workstation of
+- Routine: Fennick has a `garden::HOMES` line (the Grower PR 1738 mechanism: lectern and bed fixed per name; my own distance rule was dropped).
   his trade within `POST_HOME` (12) of his post and keeps it; Garden folk never give up the trade or revert to
   Wanderer when a player blocks the way or the block breaks. Beds: a post villager only takes a bed within `POST_HOME`
   of his post (so the plaza folk do not climb into his bed). `frame.rs`: the Garden now keeps `stations` and `beds` in
@@ -32,7 +32,7 @@
 - Live play on a GPU: the walk-in, the work loop at the lectern and the night walk to bed were only seen in the
   unit test, not on screen (headless villagers do not walk in the capture). Pathing through the 2-high doorway in the
   real Garden world is untested; the bed pillow end and lectern desk were read from names, not seen from the side.
-- The yard path now runs west along z 185 to the green (`study::walk`); seen only through tests, one capture was inside foliage.
+- The yard path now runs west along z 187 to the green (`study::walk`); seen only through tests, one capture was inside foliage.
 
 ## Next
 - Join the yard path to the avenue; PC run of the daily routine (work, idle, sleep) once the sibling trades land.

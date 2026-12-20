@@ -39,7 +39,7 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 
 31. Every tree's roots and trunk touch the ground: where the ground falls away from a tree's foot, the root footprint runs straight down to the terrain, and wood beats the water bank blend and leaves. (test: `tree_roots_reach_the_ground`; Nate, 19 Dec; a slope-side Garden oak had floating roots.)
 
-32. A Garden villager's house holds his trade's workstation and a bed within 12 blocks of his post (`villagers::sim::POST_HOME`): he claims that block, works it by day and sleeps in that bed. Every directional block (stair, chest, furnace, lectern, bed) is named for the way it faces and a test reads the names back. (test: `garden_layout::study::tests`, `a_garden_lorekeeper_works_his_lectern_by_day_and_sleeps_in_his_own_bed`; Nate, 20 Dec.)
+32. A Garden villager's own job block and bed are listed in `villagers::garden::HOMES` and the test `homes_match_the_building` reads them back from the layout; every directional block (stair, chest, furnace, lectern, bed) is named for the way it faces and a test reads the names back. Sites keep clear of each other: r1 + r2 + the 5-block blend. (test: `garden_layout::study::tests`; Nate, 20 Dec.)
 
 ## Lessons (Garden, 18 Dec)
 - A new overlay (water, mountains) changes the ground other generators were tuned to: re-run the audit tests after merging, and move sites rather than loosening a test.
@@ -53,3 +53,5 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 
 ## How to add a rule
 Append new rules from Nate at the bottom of the list, with his date. Work that teaches a lesson adds a rule here (or in DETAIL / TERRAIN), marked test or manual, in the same PR. See also DETAIL.md and TERRAIN.md.
+
+32. Garden villagers each have their own house or area with their own job block and bed, named in `villagers::garden::HOMES` (one line per villager). A home's block and bed are real registry blocks facing the way the layout says; the Growers' compost bins face east (`compost_bin_e`) under a lean-to, beds run foot to head toward the back wall. (test: `garden::homes_match_the_building`; Nate, 20 Dec.) Roof stairs get an upside-down stair under them so the roof reads full from inside.

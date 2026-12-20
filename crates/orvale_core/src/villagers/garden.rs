@@ -99,35 +99,34 @@ const TO_PORTAL: f32 = std::f32::consts::FRAC_PI_2;
 
 /// The five posts: two on the arrival plaza by the portal (`garden_layout::SPAWN` = (0, 198)), three on the paths
 /// either side of the avenue going in.
-pub const POSTS: [Post; 5] = [
+pub const POSTS: [Post; 6] = [
     Post {
-        at: [-7, 186],
-        facing: TO_PORTAL - 0.5,
+        at: [30, 169],
+        facing: TO_PORTAL,
         job: Job::Grower,
         temper: Temper::Still,
         role: Role::Quest(WHEAT),
         name: "Hallie",
     },
     Post {
-        at: [6, 185],
-        facing: TO_PORTAL + 0.6,
+        at: [30, 171],
+        facing: TO_PORTAL,
         job: Job::Grower,
         temper: Temper::Potter,
         role: Role::Quest(BARLEY),
         name: "Bertram",
     },
     Post {
-        at: [-5, 166],
-        facing: TO_PORTAL - 0.9,
+        at: [30, 173],
+        facing: TO_PORTAL,
         job: Job::Grower,
         temper: Temper::Potter,
         role: Role::Quest(CORN),
         name: "Wenna",
     },
     Post {
-        // In the yard of his study (`garden_layout::study`, site (16, 176)): he works the lectern inside by day, potters
-        // out to the yard now and then, and sleeps in the study's bed.
-        at: [16, 182],
+        // In the yard of his study (`garden_layout::study`, site (49, 178)); his house is in `HOMES`.
+        at: [49, 184],
         facing: TO_PORTAL,
         job: Job::Lorekeeper,
         temper: Temper::Potter,
@@ -142,7 +141,60 @@ pub const POSTS: [Post; 5] = [
         role: Role::Market,
         name: "Isabel",
     },
+    // The Fletcher's own house is built by the Fletcher thread; until then he stands by the avenue.
+    Post {
+        at: [-7, 186],
+        facing: TO_PORTAL - 0.5,
+        job: Job::Fletcher,
+        temper: Temper::Potter,
+        role: Role::Market,
+        name: "Corin",
+    },
 ];
+
+/// A villager's own house: the cells of its job block and its bed, as columns (the floor's y comes from the layout).
+/// A post with a home holds that block and bed from the start, so its routine runs there: work by day, idle,
+/// sleep by night. Looked up by name so each trade's thread adds one line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Home {
+    /// The job block's column (x, z).
+    pub block: [i32; 2],
+    /// The bed's head column and the step from foot to head.
+    pub bed: [i32; 2],
+    pub bed_step: [i32; 2],
+}
+
+const fn grower_home(i: usize) -> Home {
+    use crate::garden_layout::grower_homestead as g;
+    Home {
+        block: [g::X + g::BINS[i][0], g::Z + g::BINS[i][1]],
+        bed: [g::X + g::BED_HEADS[i][0], g::Z + g::BED_HEADS[i][1]],
+        bed_step: g::BED_STEP,
+    }
+}
+
+/// The homes, by villager name.
+pub const HOMES: &[(&str, Home)] = &[
+    ("Hallie", grower_home(0)),
+    ("Bertram", grower_home(1)),
+    ("Wenna", grower_home(2)),
+    // The study's lectern (floor row dz -2) and the bed along its east wall (head south, foot north).
+    ("Old Fennick", fennick_home()),
+];
+
+const fn fennick_home() -> Home {
+    use crate::garden_layout::study as s;
+    Home {
+        block: [s::X, s::Z + s::LECTERN_DZ],
+        bed: [s::X + s::BED_DX, s::Z + s::BED_HEAD_DZ],
+        bed_step: [0, 1],
+    }
+}
+
+/// The home of the villager called `name`.
+pub fn home_of(name: &str) -> Option<Home> {
+    HOMES.iter().find(|(n, _)| *n == name).map(|(_, h)| *h)
+}
 
 /// The start of the story villager's questline, one page of talk per ask. The rest comes with the quest menu upgrade.
 pub const STORY: &[&str] = &[
@@ -295,6 +347,49 @@ mod tests {
     #[test]
     fn quest_crops_are_the_crops_drops() {
         assert_eq!(CORN.crop, crate::crops::CORN);
+    }
+
+    #[test]
+    fn only_the_five_trades_live_in_the_garden() {
+        for p in POSTS {
+            assert!(
+                matches!(
+                    p.job,
+                    Job::Fletcher | Job::Cook | Job::Grower | Job::Weaver | Job::Lorekeeper
+                ),
+                "{} is a {:?}",
+                p.name,
+                p.job
+            );
+        }
+    }
+
+    #[test]
+    fn homes_match_the_building() {
+        use crate::garden_layout::{cell, column, Cell};
+        let mut blocks = Vec::new();
+        for (name, h) in HOMES {
+            let y = |c: [i32; 2]| column(c[0], c[1]).unwrap().top + 1;
+            let job = POSTS.iter().find(|p| p.name == *name).unwrap().job;
+            let block = cell(h.block[0], y(h.block), h.block[1]);
+            assert!(
+                matches!(block, Cell::Block(n) if crate::villagers::jobs::job_for_block(n) == Some(job)),
+                "{name}'s block {block:?}"
+            );
+            let bed_n = |c: Cell| match c {
+                Cell::Block(n) => n.rsplit('_').next().and_then(|d| d.parse::<u8>().ok()),
+                _ => None,
+            };
+            let head = bed_n(cell(h.bed[0], y(h.bed), h.bed[1]));
+            let foot = bed_n(cell(h.bed[0] - h.bed_step[0], y(h.bed), h.bed[1] - h.bed_step[1]));
+            assert!(
+                head.is_some_and(|n| n % 2 == 1) && foot == head.map(|n| n - 1),
+                "{name}'s bed: head {head:?} foot {foot:?}"
+            );
+            assert!(!blocks.contains(&h.block), "one job block each");
+            blocks.push(h.block);
+            assert!(POSTS.iter().any(|p| p.name == *name));
+        }
     }
 
     #[test]

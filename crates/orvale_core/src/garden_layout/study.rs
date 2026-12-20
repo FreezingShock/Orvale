@@ -1,5 +1,5 @@
-//! The Lorekeeper's study (20 Dec 2026): Old Fennick's house in the Garden, east of the avenue a little north of the
-//! arrival green, built of the blocks a lorekeeper really uses. Pure functions of the offset from the site centre
+//! The Lorekeeper's study (20 Dec 2026): Old Fennick's house in the Garden, on the far east side of the Garden's wild strip, a long cobble
+//! walk from the arrival green, built of the blocks a lorekeeper really uses. Pure functions of the offset from the site centre
 //! (`dx` east, `dz` south, `dy` above the floor), the way the barns are, so the audit tests treat it like any building.
 //!
 //! The room (inside 9 wide by 7 deep, door in the south wall at `dx` 0, walls at `|dx|` 5 and `|dz|` 4):
@@ -17,6 +17,14 @@ fn b(n: &'static str) -> Option<Cell> {
     Some(Cell::Block(n))
 }
 const AIR: Option<Cell> = Some(Cell::Air);
+
+/// The site centre, and where the villager's own blocks stand (columns, for `villagers::garden::HOMES`): the lectern
+/// two rows north of the centre, the bed's head one cell from the east wall's inside, two rows south.
+pub const X: i32 = 49;
+pub const Z: i32 = 178;
+pub const LECTERN_DZ: i32 = -2;
+pub const BED_DX: i32 = 4;
+pub const BED_HEAD_DZ: i32 = 2;
 
 /// Half-width and half-depth of the walls.
 const WX: i32 = 5;
@@ -74,9 +82,9 @@ pub(super) fn ground(dx: i32, dz: i32) -> Cell {
 }
 
 /// The cobbled walk from the yard's foot to the arrival green, outside the site (columns `x`, `z` in world coordinates):
-/// the yard's path turns west along z 185 and meets the plaza at x 8.
+/// the yard's path turns west along `Z + 9` and meets the plaza at x 8 (past the Grower's homestead).
 pub(super) fn walk(x: i32, z: i32) -> bool {
-    z == 185 && (8..=15).contains(&x)
+    z == Z + 9 && (8..=X - 11).contains(&x)
 }
 
 /// The blocks of the study above its floor (`dy` >= 1). `None` is open air outside the building.

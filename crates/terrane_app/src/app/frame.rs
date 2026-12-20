@@ -4620,12 +4620,11 @@ impl App {
             ),
         };
         let senses = if garden {
-            // The Garden's folk keep to their posts and the houses built beside them: their trade's workstation and
-            // bed stay in sight (a villager takes only its own house's, `sim::POST_HOME`), but no barrels or fields.
+            // No free job blocks or beds to look for: the Garden's folk keep to their posts and their own houses
+            // (`garden::HOMES`). Crops, gaps and barrels stay, so a Grower works the rows by its house.
             orvale_core::villagers::sim::Senses {
-                crops: Vec::new(),
-                gaps: Vec::new(),
-                barrels: Vec::new(),
+                stations: Vec::new(),
+                beds: Vec::new(),
                 ..senses
             }
         } else {

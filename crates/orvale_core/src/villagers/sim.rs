@@ -382,6 +382,7 @@ impl Villagers {
             let h = hash(self.seed, 0x6A + i as u64);
             let feet = [c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5];
             let kept = self.kept.iter().find(|k| k.0 == i).copied();
+            let home = own_home(p.name);
             self.list.push(Villager {
                 id: 100 + i as u32,
                 key: VillagerKey {
@@ -398,13 +399,14 @@ impl Villagers {
                     left: 2.0 + (h % 5) as f32,
                     gesture: None,
                 },
-                anchor: feet,
+                anchor: home.map_or(feet, |h| cell_centre(h.0)),
                 look: [0.0, 0.0],
                 since_greet: GREET_AGAIN,
                 watched: 0.0,
                 startle: 0.0,
                 rng: h | 1,
-                claim: None,
+                // A villager with its own house holds that job block and bed from the start (`garden::HOMES`).
+                claim: home.map(|h| h.0),
                 tend: None,
                 hand: Vec::new(),
                 meal: 0,
@@ -413,7 +415,7 @@ impl Villagers {
                 deposit: None,
                 cut: Vec::new(),
                 seek: 1.0e9,
-                bed: None,
+                bed: home.map(|h| h.1),
                 // Potterers keep to a few blocks of their post for good.
                 homebody: f32::MAX,
                 home_seek: 0.0,
@@ -695,16 +697,14 @@ impl Villagers {
     /// takes the trade on arrival (`think`).
     fn claims(&mut self, w: &mut impl World, s: &Senses) {
         for i in 0..self.list.len() {
-            let lost = self.list[i].claim.is_some_and(|c| {
+            // A Garden villager keeps its own house's block even while the chunk is not noted (or after a break).
+            let lost = self.list[i].post.is_none() && self.list[i].claim.is_some_and(|c| {
                 !s.stations
                     .iter()
                     .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
             });
             let v = &mut self.list[i];
-            if lost && v.post.is_some() {
-                // A Garden villager keeps its trade when its block goes; it takes up the next one near its post.
-                v.claim = None;
-            } else if lost {
+            if lost {
                 v.claim = None;
                 if v.key.job != Job::Wanderer && !matches!(v.mind, Mind::Change { .. }) {
                     v.mind = Mind::Change {
@@ -717,32 +717,8 @@ impl Villagers {
                 v.seek = 4.0;
             }
         }
-        // Garden folk with a trade work at their own house's workstation: the nearest free block of their trade within
-        // `POST_HOME` of their post, taken once and kept.
-        for i in 0..self.list.len() {
-            let v = &self.list[i];
-            if v.post.is_none()
-                || v.claim.is_some()
-                || v.key.job == Job::Wanderer
-                || matches!(v.mind, Mind::Flee { .. } | Mind::Change { .. })
-            {
-                continue;
-            }
-            let taken: Vec<Cell> = self.list.iter().filter_map(|o| o.claim).collect();
-            let anchor = v.anchor;
-            let best = s
-                .stations
-                .iter()
-                .filter(|(c, j)| *j == v.key.job && !taken.contains(c))
-                .filter(|(c, _)| flat(cell_centre(*c), anchor) < POST_HOME)
-                .min_by(|a, b| {
-                    flat(cell_centre(a.0), anchor).total_cmp(&flat(cell_centre(b.0), anchor))
-                })
-                .map(|(c, _)| *c);
-            self.list[i].claim = best;
-        }
         // Beds: a claim whose bed is gone is dropped (a sleeper gets up); at night a villager with no bed takes the
-        // nearest free one (a Garden villager only one in its own house, within `POST_HOME` of its post).
+        // nearest free one.
         for i in 0..self.list.len() {
             let gone = self.list[i]
                 .bed
@@ -757,7 +733,7 @@ impl Villagers {
         }
         if s.daylight < DUSK {
             for i in 0..self.list.len() {
-                if self.list[i].bed.is_some() {
+                if self.list[i].bed.is_some() || self.list[i].post.is_some() {
                     continue;
                 }
                 let feet = self.list[i].body.feet;
@@ -771,10 +747,6 @@ impl Villagers {
                     .iter()
                     .filter(|(c, _)| !taken.contains(c))
                     .filter(|(c, _)| flat(cell_centre(*c), feet) < CLAIM_RANGE + 8.0)
-                    .filter(|(c, _)| {
-                        self.list[i].post.is_none()
-                            || flat(cell_centre(*c), self.list[i].anchor) < POST_HOME
-                    })
                     .min_by(|a, b| {
                         flat(cell_centre(a.0), feet).total_cmp(&flat(cell_centre(b.0), feet))
                     })
@@ -787,6 +759,7 @@ impl Villagers {
         }
         for i in 0..self.list.len() {
             if self.list[i].claim.is_some()
+                || self.list[i].post.is_some()
                 || self.list[i].key.job != Job::Wanderer
                 || s.daylight < DUSK
             {
@@ -1260,8 +1233,6 @@ fn go_tend(v: &mut Villager, w: &mut impl World, s: &Senses) -> bool {
 
 /// Villagers look this far (blocks) for a free job block.
 pub const CLAIM_RANGE: f32 = 40.0;
-/// How far from its post a Garden villager looks for its own house's workstation and bed.
-const POST_HOME: f32 = 12.0;
 
 fn cell_centre(c: Cell) -> [f32; 3] {
     [c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5]
@@ -1493,6 +1464,15 @@ pub fn staged(which: &str, origin: [f32; 3], facing: f32, time: f32) -> Vec<Show
         }
     }
     out
+}
+
+/// The job block cell and the bed (head cell and step) of a Garden villager's own house, from the layout.
+fn own_home(name: &str) -> Option<(Cell, (Cell, [i32; 2]))> {
+    let h = super::garden::home_of(name)?;
+    let top = |c: [i32; 2]| crate::garden_layout::column(c[0], c[1]).map(|c| c.top + 1);
+    let block = [h.block[0], top(h.block)?, h.block[1]];
+    let head = [h.bed[0], top(h.bed)?, h.bed[1]];
+    Some((block, (head, h.bed_step)))
 }
 
 /// The ground under a Garden post's column. `World::surface` reads the home world's generated height, which is far
@@ -1838,21 +1818,14 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
             {
                 let c = v.claim.unwrap();
                 v.tries += 1;
-                if v.tries > GIVE_UP && v.post.is_some() {
-                    // A Garden villager never gives up his trade (a player standing in his way is not a closed room).
-                    v.tries = 0;
-                    v.mind = Mind::Idle {
-                        left: 3.0,
-                        gesture: None,
-                    };
-                } else if v.tries > GIVE_UP {
+                if v.tries > GIVE_UP {
                     // It cannot get there (a closed-in room, a block on a roof): let it go and look elsewhere.
                     v.claim = None;
                     v.tries = 0;
                     v.shunned.push((c, SHUN_TIME));
                     v.anchor = [s.plaza[0], v.anchor[1], s.plaza[1]];
                     v.seek = 1.0;
-                    if v.key.job != Job::Wanderer {
+                    if v.key.job != Job::Wanderer && v.post.is_none() {
                         v.mind = Mind::Change {
                             t: 0.0,
                             to: Job::Wanderer,
@@ -2775,51 +2748,6 @@ mod tests {
         s.daylight = 1.0;
         vs.update(&mut w, &s, 0.1);
         assert!(vs.list.iter().all(|v| !matches!(v.mind, Mind::Sleep)));
-    }
-
-    #[test]
-    fn a_garden_lorekeeper_works_his_lectern_by_day_and_sleeps_in_his_own_bed() {
-        use super::super::garden::{Post, Role, Temper};
-        let mut w = Flat {
-            walls: HashSet::new(),
-        };
-        let post = |at, job, name| Post {
-            at,
-            facing: 0.0,
-            job,
-            temper: Temper::Potter,
-            role: Role::Story,
-            name,
-        };
-        let posts = [
-            post([3010, 10], Job::Lorekeeper, "Fennick"),
-            post([3040, 10], Job::Grower, "Hallie"),
-        ];
-        let mut vs = Villagers::at_posts(3, &posts);
-        let mut s = senses([3010.0, 1.0, 60.0]);
-        s.plaza = [3000.0, 0.0];
-        s.stations = vec![([3014, 1, 10], Job::Lorekeeper)];
-        s.beds = vec![([3015, 1, 13], [0, 1])];
-        let mut worked = 0;
-        for _ in 0..3000 {
-            vs.update(&mut w, &s, 0.05);
-            if matches!(vs.list[0].mind, Mind::Work { .. }) {
-                worked += 1;
-            }
-        }
-        assert_eq!(vs.list[0].claim, Some([3014, 1, 10]), "he claims his own lectern");
-        assert!(vs.list[1].claim.is_none(), "the grower has no lectern to claim");
-        assert!(worked > 100, "he works at the lectern by day ({worked} ticks)");
-        s.daylight = 0.1;
-        for _ in 0..2400 {
-            vs.update(&mut w, &s, 0.05);
-        }
-        assert!(matches!(vs.list[0].mind, Mind::Sleep), "the lorekeeper is in bed");
-        assert_eq!(vs.list[0].bed.map(|b| b.0), Some([3015, 1, 13]));
-        assert!(vs.list[1].bed.is_none(), "the grower, far off, does not take his bed");
-        s.daylight = 1.0;
-        vs.update(&mut w, &s, 0.1);
-        assert!(!matches!(vs.list[0].mind, Mind::Sleep));
     }
 
     #[test]
