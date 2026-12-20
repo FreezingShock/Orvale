@@ -154,6 +154,22 @@ pub const STORY: &[&str] = &[
      you where to start.",
 ];
 
+/// What the story villager says once the tale is told, by how many of the Garden chapter's quests are done (the
+/// Hearthbook's Quests page, `hub::quests`). Index 0 to 4.
+pub const STAGE: [&str; 5] = [
+    "Start with the rows. Wheat, barley and corn in good numbers from every one, and the Hearthbook will keep the count. \
+     Then we'll talk about the far plots.",
+    "Settled, then. Good. The far plots next: work them, wheat mostly, and let your hands learn the trade.",
+    "The scarecrows turned again last night. Keep the barley and the corn coming, and watch which way they face.",
+    "Only the big oak is left. I can't ask more of you than that, but I'd not go down without a steady hand.",
+    "You've done all of it. The soil's generous again, or generous enough. Thank you, friend.",
+];
+
+/// The story villager's line at `done` finished Garden quests.
+pub fn stage_line(done: usize) -> &'static str {
+    STAGE[done.min(STAGE.len() - 1)]
+}
+
 const FAREWELL: &[&str] = &[
     "Mind how you go.",
     "Sun on your back, friend.",

@@ -19,3 +19,8 @@
 ## Next
 - Villager errands and Fennick dialogue stages on the board once quest state is saved in the profile.
 - Quest markers in the world for pinned quests; Marks as a reward type.
+
+## Follow-up (same day, after #1727)
+- Garden chapter shows the three crop errands (Hallie, Bertram, Wenna: crop, count, Marks, taken / handed in x N) from `Profile::villager_bonds` (unsaved mirror of `villagers.txt`, set from `BondKeeper::kept()` in `frame.rs`).
+- Old Fennick, once his tale is told, answers "How are the fields?" with a line by how many Garden chapter quests are done (`garden::STAGE`, `Facts::chapter`); the tale no longer starts over.
+- Verified: orvale_core and orvale_game lib tests, boundary guard, headless capture of the strip. Not seen: taken/handed-in states on the cards, Fennick's lines in the talk box, real GPU.

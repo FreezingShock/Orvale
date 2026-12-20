@@ -86,6 +86,8 @@ pub struct Facts {
     pub night: bool,
     /// Friendship points with it (`bond::Bond::points`): 3 per hand-in, 1 per trade.
     pub points: u32,
+    /// How many of the Hearthbook's Garden quests are done; the story villager's talk follows it once the tale is told.
+    pub chapter: usize,
 }
 
 /// Splits a speech into pages of whole sentences, at most about `MAX` characters each.
@@ -166,7 +168,7 @@ impl Talk {
             ),
             Some(Role::Quest(_)) => (Choice::Ask, "Any work for me?".to_string()),
             Some(Role::Story) if self.story >= garden::STORY.len() => {
-                (Choice::Story, "Tell me again?".to_string())
+                (Choice::Story, "How are the fields?".to_string())
             }
             Some(Role::Story) if self.story > 0 => (Choice::Story, "Go on...".to_string()),
             Some(Role::Story) => (Choice::Story, "You look troubled.".to_string()),
@@ -327,10 +329,12 @@ impl Talk {
             }
             Choice::Story => {
                 if self.story >= garden::STORY.len() {
-                    self.story = 0;
+                    // The tale is told: he speaks to where the Garden chapter stands now.
+                    self.say(garden::stage_line(f.chapter));
+                } else {
+                    self.say(garden::STORY[self.story]);
+                    self.story += 1;
                 }
-                self.say(garden::STORY[self.story]);
-                self.story += 1;
             }
             Choice::Shop => {
                 if f.sells {
@@ -484,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn the_story_tells_in_order_and_starts_over() {
+    fn the_story_tells_in_order_then_follows_the_chapter() {
         let role = garden::POSTS
             .iter()
             .find(|p| p.role == Role::Story)
@@ -498,7 +502,20 @@ mod tests {
             assert_eq!(t.story_at(), i + 1);
         }
         finish(&mut t);
-        assert_eq!(t.choices[0].1, "Tell me again?");
+        assert_eq!(t.choices[0].1, "How are the fields?");
+        for done in [0, 2, 4] {
+            let f = Facts {
+                chapter: done,
+                ..Facts::default()
+            };
+            t.choose(0, f).unwrap();
+            assert_eq!(t.story_at(), garden::STORY.len());
+            assert!(t
+                .pages
+                .join(" ")
+                .starts_with(&garden::stage_line(done)[..20]));
+            finish(&mut t);
+        }
     }
 
     #[test]

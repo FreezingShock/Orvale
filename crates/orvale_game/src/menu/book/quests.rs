@@ -683,6 +683,71 @@ fn map_view(
             book.show_quest(v.quest.key, false);
         }
     }
+    if line == Line::Garden {
+        errands_strip(profile, &p, area, b.rise);
+    }
+}
+
+/// The Garden's crop errands under its map: one card each for the three growers, with what they want, the pay, and
+/// whether it is taken or how many times it has been handed in. Taken from the talk box; handed in there too.
+fn errands_strip(profile: &Profile, p: &Painter, area: Rect, rise: f32) {
+    let list = quests::errands(profile);
+    if list.is_empty() {
+        return;
+    }
+    let y = area.top() + 58.0 + rise;
+    plate::text(
+        p,
+        Pos2::new(area.left() + 2.0, y),
+        Align2::LEFT_CENTER,
+        "Errands",
+        display_font(12.5),
+        theme::CREAM,
+        1.0,
+    );
+    plate::text(
+        p,
+        Pos2::new(area.right() - 2.0, y),
+        Align2::RIGHT_CENTER,
+        "Ask the growers in the Garden",
+        body_font(10.5),
+        theme::FAINT,
+        1.0,
+    );
+    let w = (area.width() - 2.0 * 6.0) / list.len() as f32;
+    for (i, e) in list.iter().enumerate() {
+        let rect = Rect::from_min_size(
+            Pos2::new(area.left() + i as f32 * (w + 6.0), y + 8.0),
+            Vec2::new(w, 30.0),
+        );
+        let (tone, state) = if e.taken {
+            (State::Active.colour(), "Taken".to_string())
+        } else if e.done > 0 {
+            (State::Done.colour(), format!("Handed in x{}", e.done))
+        } else {
+            (theme::STROKE, "Not asked yet".to_string())
+        };
+        plate::fill_bevel(p, rect, 4.0, col(theme::SHADE, 0.85));
+        plate::stroke_bevel(p, rect, 4.0, col(tone, 0.9));
+        plate::text(
+            p,
+            Pos2::new(rect.left() + 7.0, rect.top() + 9.0),
+            Align2::LEFT_CENTER,
+            &format!("{}: {} {}", e.giver, e.count, e.crop_name),
+            body_font(11.5),
+            theme::CREAM,
+            1.0,
+        );
+        plate::text(
+            p,
+            Pos2::new(rect.left() + 7.0, rect.top() + 21.0),
+            Align2::LEFT_CENTER,
+            &format!("{} Marks \u{00B7} {state}", e.reward),
+            body_font(10.5),
+            tone,
+            1.0,
+        );
+    }
 }
 
 /// A quest's name cut to what fits under a box (about 12 letters), with an ellipsis.
