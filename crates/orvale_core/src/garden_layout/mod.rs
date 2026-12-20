@@ -34,7 +34,6 @@ mod barns;
 mod buildings;
 mod details;
 mod farmsteads;
-mod feeders;
 mod fields;
 mod mountains;
 pub mod old_oak;
@@ -43,7 +42,6 @@ pub mod underside;
 
 use buildings::*;
 use details::*;
-use feeders::*;
 use fields::*;
 use mountains::*;
 use trees::*;
@@ -472,9 +470,17 @@ pub fn cell(x: i32, y: i32, z: i32) -> Cell {
 
 /// Buildings, the aqueduct and trees: the things that stand above or cut through the columns.
 fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
-    feeder_cell(x, y, z)
-        .or_else(|| crate::garden_water::overlay(x, y, z))
-        .or_else(|| detail_cell(x, y, z))
+    // A tree's wood stands where the bank blend only clears air or sets grass, so a root at the water's edge is not cut
+    // off its foot.
+    let wet = crate::garden_water::overlay(x, y, z);
+    if matches!(wet, Some(Cell::Air | Cell::Block("tall_grass"))) {
+        if let Some(w @ Cell::Block(b)) = tree_cell(x, y, z) {
+            if !b.contains("leaf") {
+                return Some(w);
+            }
+        }
+    }
+    wet.or_else(|| detail_cell(x, y, z))
         .or_else(|| building_cell(x, y, z))
         .or_else(|| tree_cell(x, y, z))
 }

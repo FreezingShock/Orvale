@@ -1078,7 +1078,8 @@ impl App {
             sky_time: sky.sky_time,
             season: sky.season,
             moon: sky.moon,
-            tint: sky.tint,
+            // A scene with its own light also ignores the biome sky tint, which would wash the hall while it eases.
+            tint: if scene_light.is_some() { [1.0; 4] } else { sky.tint },
             occ: *self.light.bits,
             grid: {
                 // w: the night sky's fast path (atmosphere.wgsl, star_layer), on unless TERRANE_STARS_FAST=0.

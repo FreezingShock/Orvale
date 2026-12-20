@@ -29,9 +29,12 @@ impl App {
     ) {
         self.toasts
             .push(kind.tag(), text, tone, detail.is_some(), now);
+        // Every notice is in the chat too, as ONE message: the text in its tone's colour, the breakdown below it.
+        let mut msg = format!("{}{text}", tone_code(tone));
         if let Some(detail) = detail {
-            self.chat.log.push(ChatKind::System, detail, now);
+            msg.push_str(&format!("\n    &7{detail}"));
         }
+        self.chat.log.push(ChatKind::System, msg, now);
     }
 
     /// Right-click with a talisman or companion in the selected hotbar slot: it goes into its bag, and a toast says
@@ -53,7 +56,7 @@ impl App {
                     format!("{} replaced {old}, which is back in your hand.", done.name)
                 });
                 let text = done.name.to_string();
-                let chips = done
+                let chips: Vec<terrane_core::toast::Chip> = done
                     .deltas
                     .iter()
                     .take(4)
@@ -77,12 +80,22 @@ impl App {
                     &text,
                     Kind::Equipped.tone(),
                     detail.is_some(),
-                    chips,
+                    chips.clone(),
                     now,
                 );
-                if let Some(detail) = detail {
-                    self.chat.log.push(ChatKind::System, &detail, now);
+                let mut line = format!("&a&lEQUIPPED &f{}", done.name);
+                for c in &chips {
+                    use orvale_core::chat_rich::{icon, num};
+                    line.push_str(&format!(
+                        "\n    {} &f{}",
+                        icon(&c.icon, c.icon_rgb),
+                        num(&c.text)
+                    ));
                 }
+                if let Some(detail) = &detail {
+                    line.push_str(&format!("\n    &7{detail}"));
+                }
+                self.chat.log.push(ChatKind::System, line, now);
             }
             Err(no) => {
                 let text = match no {
@@ -125,16 +138,10 @@ impl App {
         self.hearth_next = now + 1.0;
         for level in self.profile.sync_hearth() {
             let rewards = self.profile.grant_hearth(level);
-            let title = orvale_core::gameplay::hearth::title_of(level).name;
-            let lines: Vec<String> = rewards.iter().map(|r| r.line()).collect();
+            let _ = rewards;
             self.hud.cues.push(orvale_core::sound::Event::XpLevelUp);
             let now = self.wave_clock();
-            // The shared level-up card shows the rewards; the chat keeps the one-line record.
-            self.chat.log.push(
-                ChatKind::System,
-                &format!("Hearth Level {level} ({title}): {}", lines.join(", ")),
-                now,
-            );
+            // The level-up card writes its own rich chat lines (`Unlock::chat_lines`).
             self.game.profile_level_card(level, now);
             self.xp_level_fx();
         }
@@ -145,6 +152,9 @@ impl App {
     pub(super) fn toast_frame(&mut self) {
         let now = self.wave_clock();
         self.toasts.update(now);
+        for line in self.game.take_chat_lines() {
+            self.chat.log.push(ChatKind::System, line, now);
+        }
     }
 
     /// Capture presets. `toast_stack` shows four notices in a row, so the oldest is leaving fast as the newest
@@ -241,5 +251,16 @@ pub(super) fn tier_up_effects<G: crate::game::Game + ?Sized>(
     }
     if show {
         game.tier_up(key, tier, now);
+    }
+}
+
+/// The chat colour tag for a toast's tone.
+fn tone_code(tone: terrane_core::toast::Tone) -> &'static str {
+    use terrane_core::toast::Tone;
+    match tone {
+        Tone::Plain => "",
+        Tone::Gain | Tone::Tinted(_) => "&a",
+        Tone::Warn => "&c",
+        Tone::Rare => "&d",
     }
 }

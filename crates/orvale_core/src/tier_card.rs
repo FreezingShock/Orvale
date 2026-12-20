@@ -486,6 +486,71 @@ impl Unlock {
         Chat::Gold.rgb()
     }
 
+    /// The card's record in the chat: one line each for the header and name, every reward row (glyph, name, pixel
+    /// amount, before and after) and every recipe it unlocks, so the chat says all the card did.
+    pub fn chat_lines(&self) -> Vec<String> {
+        use crate::chat_rich::{icon, num, recipe_link};
+        let accent = self.accent();
+        let code = |c: &str| {
+            if c.is_empty() {
+                "E03D".to_string()
+            } else {
+                c.to_string()
+            }
+        };
+        let mut head = format!(
+            "{} &6&l{} &f{}",
+            icon(&code(self.glyph), accent),
+            self.label,
+            self.name
+        );
+        if self.tier > 0 && self.of > 0 {
+            head = format!("{head} {}", roman(self.tier));
+        }
+        if !self.sub.is_empty() {
+            head = format!("{head} &7- {}", self.sub);
+        }
+        let mut out = vec![head];
+        for b in &self.buffs {
+            use crate::chat_rich::{tint, untint, FILL};
+            let g = icon(&code(b.code), b.colour);
+            let up = icon("E062", b.colour);
+            let unit = if b.percent { "%" } else { "" };
+            // Name left, dots, then the value right-aligned: all in the attribute's own colour.
+            let value = if !b.text.is_empty() {
+                b.text.to_string()
+            } else if b.line {
+                String::new()
+            } else {
+                match b.before {
+                    Some(before) => format!(
+                        "{} {up} {}",
+                        num(&format!("+{before}{unit}")),
+                        num(&format!("+{}{unit}", b.amount))
+                    ),
+                    None => num(&format!("+{}{unit}", b.amount)),
+                }
+            };
+            let fill = if b.line { "" } else { FILL };
+            out.push(format!(
+                "    {g}{} {}{fill}{value}{}",
+                tint(b.colour),
+                b.name,
+                untint()
+            ));
+        }
+        let book = icon("E03C", Chat::Yellow.rgb());
+        for key in &self.recipes {
+            if let Some(r) = crate::gameplay::recipe::by_key(key) {
+                out.push(format!(
+                    "    {book} &eRecipe unlocked   &b{}",
+                    recipe_link(r.key, r.name)
+                ));
+            }
+        }
+        out
+    }
+
     /// Reward rows, buffs then recipes: the order they appear in.
     pub fn rows(&self) -> usize {
         self.buffs.len() + self.recipes.len()
@@ -675,6 +740,8 @@ pub fn ember(i: usize, n: usize, age: f32) -> Option<(f32, f32, f32)> {
 pub struct Queue {
     waiting: Option<Unlock>,
     current: Option<Live>,
+    /// Chat lines for every card pushed (a burst shows only its last card, the chat keeps them all).
+    chat: Vec<String>,
 }
 
 /// The card on screen.
@@ -712,12 +779,18 @@ impl Live {
 impl Queue {
     /// Adds a card. It replaces the one showing (which folds away) and any card still waiting.
     pub fn push(&mut self, unlock: Unlock, now: f32) {
+        self.chat.push(unlock.chat_lines().join("\n"));
         self.waiting = Some(unlock);
         if let Some(c) = self.current.as_mut() {
             // A card that has barely opened goes at once; one that has been read folds away.
             c.leave_now(now, SWAP_EXIT);
         }
         self.step(now);
+    }
+
+    /// The chat lines of the cards pushed since the last call.
+    pub fn take_chat(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.chat)
     }
 
     /// Starts the waiting card when none shows or the last one is over.

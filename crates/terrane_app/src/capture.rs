@@ -808,6 +808,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "chat_give"
             | "chat_give_later"
             | "chat_give_scrolled"
+            | "chat_notices"
             | "toast_stack"
             | "toast_burst"
             | "biome_card"
@@ -1184,7 +1185,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise" | "hud_chat_box"
             | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty" | "hud_health_full"
             | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse" | "hud_shift_stack"
-            | "hud_shift_beside" | "hud_stack_all" | "hud_xp" | "hud_info_side" | "hud_full" => (
+            | "hud_shift_beside" | "hud_stack_all" | "chat_notices" | "hud_xp"
+            | "hud_info_side" | "hud_full" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
