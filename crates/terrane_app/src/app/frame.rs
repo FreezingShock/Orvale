@@ -5148,7 +5148,7 @@ impl App {
         Ok(())
     }
 
-    /// For scripts: stand `dist` blocks from the nearest villager of trade `role` ("any" for all), looking at its chest; "job" picks any villager with a trade.
+    /// For scripts: stand `dist` blocks from the nearest villager of trade `role` or called `role` by first name ("any" for all), looking at its chest; "job" picks any villager with a trade.
     pub(super) fn face_crowd(&mut self, dist: f32, role: &str) -> bool {
         let me = self.player.body.feet;
         let Some(v) = self
@@ -5159,6 +5159,7 @@ impl App {
                 role == "any"
                     || (role == "job" && v.job != orvale_core::villagers::jobs::Job::Wanderer)
                     || v.job.name().eq_ignore_ascii_case(role)
+                    || v.name.eq_ignore_ascii_case(role)
             })
             .min_by(|a, b| {
                 let d = |f: [f32; 3]| (f[0] - me[0]).powi(2) + (f[2] - me[2]).powi(2);
@@ -5326,7 +5327,10 @@ impl App {
         let replaced = crate::highlight::epoch() != MINE.load(std::sync::atomic::Ordering::Relaxed);
         if changed || (replaced && orvale_core::highlight::has_quest()) {
             let list = orvale_core::highlight::props(&orvale_core::highlight::combined());
-            eprintln!("quest highlight: {} props lit", list.len());
+            eprintln!(
+                "quest highlight: {} props lit (model variants, not plants)",
+                list.len()
+            );
             crate::highlight::set(list);
             MINE.store(
                 crate::highlight::epoch(),
