@@ -461,6 +461,13 @@ impl PropLayer {
         calls
     }
 
+    /// For a diagnostic, see `Plan::census`, counting the highlighted prop ids.
+    pub fn highlight_census(&self, cam: [f32; 3], lod: Lod) -> (usize, usize, u32, u32, f32) {
+        self.plan.census(cam, lod, |p| {
+            matches!(self.hl.slot.get(p as usize), Some(Some(_)))
+        })
+    }
+
     /// Calls `f` for each run of a highlighted prop id in the visible chunks: its slot, the instance buffer and offset,
     /// the index range, and (base vertex, instance range). The same detail choice as `draw`.
     fn for_each_highlighted_run<'a>(
