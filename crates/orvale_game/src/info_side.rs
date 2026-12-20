@@ -38,6 +38,8 @@ const ROW: f32 = 24.0;
 /// A section title is the tooltips' centred `[ TITLE ]` divider, whose row is 26 high (`hud_tip_bar::heading_divider`).
 const TITLE: f32 = 26.0;
 const QUEST: f32 = 66.0;
+/// A quest row with its goal line folded into the title line, used when two full rows would not fit.
+const QUEST_SLIM: f32 = 36.0;
 const SECTION_GAP: f32 = 6.0;
 const PAD: f32 = 12.0;
 /// Size of a glyph's pixel, in points: a 14 pixel glyph is 14 points across.
@@ -103,12 +105,15 @@ enum Spec {
         met: (usize, usize),
         pinned: bool,
         live: bool,
+        /// Compact: name and count on one line over a thin bar, no goal line.
+        slim: bool,
     },
 }
 
 impl Spec {
     fn height(&self) -> f32 {
         match self {
+            Spec::Quest { slim: true, .. } => QUEST_SLIM,
             Spec::Quest { .. } => QUEST,
             _ => ROW,
         }
@@ -533,6 +538,7 @@ impl InfoSide {
                 met: q.met,
                 pinned: q.pinned,
                 live: q.live,
+                slim: false,
             });
             put(2, key, spec);
         }
@@ -763,6 +769,14 @@ fn fit(mut slots: Vec<Slot>, max_h: f32) -> Vec<Slot> {
         }
         total
     };
+    // Quests first fold to their slim rows (so two can still show), before anything is dropped.
+    if height(&slots) > max_h {
+        for s in slots.iter_mut().filter(|s| s.section == 2) {
+            if let Some(Spec::Quest { slim, .. }) = s.spec.as_mut() {
+                *slim = true;
+            }
+        }
+    }
     // Last section first; WORLD is never dropped.
     for section in [3, 2, 1] {
         if height(&slots) <= max_h {
@@ -860,10 +874,71 @@ fn draw_row(
             met,
             pinned,
             live,
+            slim,
         } => {
             let hue = line.colour();
             let hue = bright(hue, 0.35);
             glyph(p, line.glyph(), hue, Pos2::new(at.x, cy), t);
+            if *slim {
+                // Name on the left; the pin or rising arrow and the pixel count on the right; a thin bar below.
+                let (count, flash) = value_text(
+                    ctx,
+                    key,
+                    &Val::Count {
+                        n: *have as f32,
+                        pre: "",
+                        suf: format!("/{need}"),
+                    },
+                    t,
+                );
+                let frac_now = *have as f32 / (*need).max(1) as f32;
+                let count_hue = if frac_now >= 0.8 { theme::GLOW } else { GREEN };
+                let cfont = look::number_font(20.0);
+                let cw = plate::measure(p, &count, cfont.clone());
+                plate::text(
+                    p,
+                    Pos2::new(x1, cy + 1.0),
+                    Align2::RIGHT_CENTER,
+                    &count,
+                    cfont,
+                    mix(count_hue, [255, 255, 255], flash * 0.7),
+                    t,
+                );
+                let mut right = x1 - cw - 6.0;
+                if *live {
+                    let pulse =
+                        0.65 + 0.35 * ((ctx.input(|i| i.time) as f32 * 5.0).sin() * 0.5 + 0.5);
+                    ctx.request_repaint();
+                    glyph(
+                        p,
+                        "E062",
+                        mix(PANEL_BG, GREEN, pulse),
+                        Pos2::new(right - 8.0, cy),
+                        t,
+                    );
+                    right -= 17.0;
+                } else if *pinned {
+                    glyph(p, "E067", EMBER, Pos2::new(right - 8.0, cy), t);
+                    right -= 17.0;
+                }
+                plate::text(
+                    p,
+                    Pos2::new(at.x + 22.0, cy),
+                    Align2::LEFT_CENTER,
+                    &trim(p, name, right - (at.x + 22.0), 15.0),
+                    look::body_font(15.0),
+                    hue,
+                    t,
+                );
+                let frac =
+                    ctx.animate_value_with_time(Id::unique(("side-bar", key)), frac_now, COUNT);
+                let bar = Rect::from_min_max(
+                    Pos2::new(at.x + 22.0, at.y + ROW),
+                    Pos2::new(x1, at.y + ROW + 6.0),
+                );
+                bar_fill(p, bar, frac * smooth(t), t, flash, hue);
+                return;
+            }
             // The right end of the title line: a green rising arrow while the numbers climb, else the pin of a pinned
             // quest, and before it the goals met as pixel digits when there is more than one goal.
             let mut right = x1;
@@ -1436,14 +1511,23 @@ mod tests {
         };
         let roomy = fit(side.slots(&p, &feed, 900.0, 0.0), 1000.0);
         assert_eq!(quest_rows(&roomy), ["seed_money", "garden_corn"]);
-        // Short: only the plate for the world, places and one quest row fits. The section must not vanish.
-        let short_h = 2.0 * (PAD - 2.0) + 3.0 * (TITLE + SECTION_GAP) + 4.0 * ROW + QUEST + 1.0;
+        // A plate with room for one full row and a little more: two slim rows fit instead.
+        let short_h = 2.0 * (PAD - 2.0) + 3.0 * (TITLE + SECTION_GAP) + 4.0 * ROW + QUEST + 8.0;
         let short = fit(side.slots(&p, &feed, 720.0, 0.0), short_h);
-        assert_eq!(quest_rows(&short).len(), 1, "{:?}", quest_rows(&short));
+        assert_eq!(quest_rows(&short), ["seed_money", "garden_corn"]);
+        assert!(short
+            .iter()
+            .filter(|s| s.section == 2)
+            .all(|s| matches!(s.spec, Some(Spec::Quest { slim: true, .. }))));
+        // Room for one full row only: the section keeps one row rather than vanishing.
+        let tight_h =
+            2.0 * (PAD - 2.0) + 3.0 * (TITLE + SECTION_GAP) + 4.0 * ROW + QUEST_SLIM + 1.0;
+        let tight = fit(side.slots(&p, &feed, 720.0, 0.0), tight_h);
+        assert_eq!(quest_rows(&tight).len(), 1, "{:?}", quest_rows(&tight));
         // Corn comes in: the rising errand is the row that stays.
         p.inventory.add_material("orvale:corn", 8).unwrap();
-        let short = fit(side.slots(&p, &feed, 720.0, 1.0), short_h);
-        assert_eq!(quest_rows(&short), ["garden_corn"]);
+        let tight = fit(side.slots(&p, &feed, 720.0, 1.0), tight_h);
+        assert_eq!(quest_rows(&tight), ["garden_corn"]);
     }
 
     /// Bench (ignored in normal runs): `cargo test --release -p orvale_game info_side_bench -- --ignored --nocapture`.
