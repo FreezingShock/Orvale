@@ -295,11 +295,14 @@ impl Frame {
         eye: Vec3,
     ) {
         let m = model.joints(pose, feet);
-        // The dropped item's look, in this model's units (a tenth of a block): a rim a couple of hundredths of a block
-        // wide on the voxels' open faces, a glint shell four thousandths off them, the rim pushed a little behind.
-        const RIM: f32 = 0.22;
-        const GLINT_GROW: f32 = 0.04;
-        const FAR: f32 = 0.12;
+        // The prop highlight's numbers (`fine.wgsl` HL_RIM, HL_GLINT and their per-block parts), so a figure's rim is as
+        // thin on screen as a crop's at any distance: the shell grows by a base plus a share of the distance to the eye,
+        // and the rim is pushed back along the view ray so it shows only past the silhouette.
+        let dist = (feet + Vec3::Y * 0.9).distance(eye).max(1.0);
+        let unit = model.unit().max(1e-3);
+        let rim = (0.012 + 0.0009 * dist) / unit;
+        let glint_grow = (0.006 + 0.0005 * dist) / unit;
+        const BACK: f32 = 0.35;
         for (joint, boxes, open) in &model.shells {
             if outline {
                 self.hull_faces_far(
@@ -307,11 +310,11 @@ impl Frame {
                     m[*joint],
                     boxes,
                     Some(open),
-                    RIM,
+                    rim,
                     eye,
                     rgb,
-                    235,
-                    FAR,
+                    215,
+                    BACK,
                 );
             }
             if glint {
@@ -320,7 +323,7 @@ impl Frame {
                     m[*joint],
                     boxes,
                     Some(open),
-                    GLINT_GROW,
+                    glint_grow,
                     rgb,
                     215,
                     eye,

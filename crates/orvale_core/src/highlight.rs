@@ -166,6 +166,11 @@ pub fn set_quest(list: Vec<(Family, [u8; 3])>) -> bool {
     true
 }
 
+/// Whether any quest highlight is on.
+pub fn has_quest() -> bool {
+    !QUEST.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
 /// Everything that is highlighted: the `/highlight` families, then the quests' (a quest's colour wins on a clash).
 pub fn combined() -> Vec<(Family, [u8; 3])> {
     let mut all = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();

@@ -9,9 +9,17 @@
 use std::sync::Mutex;
 
 static PENDING: Mutex<Option<Vec<(u32, [u8; 4])>>> = Mutex::new(None);
+/// Counts every `set`, so a caller that keeps a highlight on (a quest's) can tell someone else replaced the list.
+static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How many times `set` has been called.
+pub fn epoch() -> u64 {
+    EPOCH.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Highlights these prop ids in these colours (rgb, and the strongest alpha), replacing what was highlighted.
 pub fn set(list: Vec<(u32, [u8; 4])>) {
+    EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(list);
 }
 

@@ -5318,12 +5318,20 @@ impl App {
         out
     }
 
-    /// Keeps the highlight on the crops of taken quests current (once a frame; the renderer is told only on a change).
+    /// Keeps the highlight on the crops of taken quests current (once a frame; the renderer is told only on a change, or
+    /// when something else (a capture preset, a command) has replaced the list since).
     pub(super) fn sync_quest_highlights(&self) {
-        if orvale_core::highlight::set_quest(self.villagers.quest_highlights()) {
-            crate::highlight::set(orvale_core::highlight::props(
-                &orvale_core::highlight::combined(),
-            ));
+        static MINE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+        let changed = orvale_core::highlight::set_quest(self.villagers.quest_highlights());
+        let replaced = crate::highlight::epoch() != MINE.load(std::sync::atomic::Ordering::Relaxed);
+        if changed || (replaced && orvale_core::highlight::has_quest()) {
+            let list = orvale_core::highlight::props(&orvale_core::highlight::combined());
+            eprintln!("quest highlight: {} props lit", list.len());
+            crate::highlight::set(list);
+            MINE.store(
+                crate::highlight::epoch(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
     }
 }
