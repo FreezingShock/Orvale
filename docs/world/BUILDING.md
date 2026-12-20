@@ -97,7 +97,7 @@ From the Garden builds of 18-20 Dec. Each is something Nate rejected.
 
 ## 8. Style notes from Hypixel SkyBlock and Wynncraft
 
-Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved screenshots: Hub village, plaza, Community Center, Auction House, Pet Care, Bazaar Alley, three Park islands; Farming Islands, Gold Mine, lanes and interiors NOT covered) and `wynncraft/NOTES.md` (text only, no images yet, so Wynncraft palettes marked [unverified] are from memory). **Technique only, never copy a build.** What is sourced and useful:
+Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved screenshots: Hub village, plaza, Community Center, Auction House, Pet Care, Bazaar Alley, three Park islands; Farming Islands, Gold Mine, lanes and interiors NOT covered) and `wynncraft/NOTES.md` (sections 2b and 2c seen in 9 screenshots under `wynncraft/img/`: Ragni, Detlas, Almuj, Llevigar, Troms, two interiors; its older section 2 palettes are unverified recall and not used here; Cinfras, Aldorei, Nesaak, Corkus not viewed). **Technique only, never copy a build.** What is sourced and useful:
 
 1. **Palette first.** Write it down before you place a block: 3 wall, 2 roof, 2 trim, 1 accent. Six or more materials in one building reads as noise. Blend two or three roof blocks, not one. (Wynncraft's own house template publishes a palette, then a numbered build order.)
 2. **One style per place, with a reason.** Wynncraft gives each town a one-line history that decides palette and wear (a farm village turned trade hub; a desert city with a rich and a poor quarter). Give each Garden trade house a line like that in its session log.
@@ -111,6 +111,12 @@ Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved
 9. **Ground and vegetation.** Never one ground material: mix stone brick, cobble, cracked or mossy variants, cut grass and flower patches into stone plazas, coarse dirt where stone meets grass, lantern posts (fence + lantern) at corners. Shape the ground under a building (terrace, steps, retaining wall) and give the cottage a foundation, never a flat cut. Blend paths into grass in bands, mix gravel and coarse dirt. Around hero buildings use hand-shaped trees with uneven crowns and flared roots, and ground cover in clumps with three grass shades.
 10. **Floating-island pieces** (Garden rim, hold islands; seen on the Park islands): one biome identity per island, underside of vertical striped rock columns tapering down with stalactites and hanging roots, vines on the cliff, banded strata colours. Trees are oversized overlapping blob canopies on thick trunks. See TERRAIN 7.
 11. **Alleys read enclosed**: buildings lean over a narrow path, leaves overhead, awnings and lanterns, shallow steps.
+
+12. **Crown the silhouette** (Detlas, seen): tall towers with steep pyramid roofs and a finial at the corners and edge, low mixed roofs inside, so the whole reads as a crown. Stepped dormers and ridge spikes break the pyramids.
+13. **Street level is where quality shows** (Ragni alley, seen): chiselled or patterned pillar blocks as corner posts and lintels, cobble floor with steps and low stone blocks along the wall, spruce balconies and beams overhead, ivy and a flower at the base, a lane that twists.
+14. **Rough on purpose in hot places** (Almuj, seen): sandstone lower walls broken by stairs and slabs so the face is uneven, arched doorways, small dark shutters, a patchwork floor of sand, smooth sandstone and gravel, striped wool market tents. White quartz towns (Llevigar) need grey and light-blue panelling or they read flat.
+15. **Blend building and land at the edge** (Troms, seen): moss and green roofs match the grass, the building is cut into the hillside. Slopes use 2 or 3 colours (grass, dirt, stone); snow mixes white with grey and brown.
+16. **Interiors: one dark frame, one light fill, one patterned floor, props on shelves** (Ragni kitchen, seen): dark log posts capped with a stone-brick block, plaster between, a checker floor, shelves of slabs and trapdoors. Big halls need a focal light (a bright floor patch), hanging fixtures at two heights on chains, and a noisy-but-limited floor palette (Detlas ballroom, seen). This agrees with section 4: few pieces, chosen.
 
 ## 9. Ideas to try
 
