@@ -3,7 +3,6 @@
 //! order are in docs/engine/APP_STRUCTURE.md.
 mod attack;
 mod biome;
-mod bond_keeper;
 mod character;
 mod chat_keys;
 mod switch_gate;
@@ -292,8 +291,8 @@ struct App {
     crowd_overlay: (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>),
     /// The spawn village's people (`orvale_core::villagers`) and their models, meshed on first draw (`app/villagers.rs`).
     villagers: orvale_core::villagers::sim::Villagers,
-    /// Villager quest progress and friendship, kept in the world's save folder (`app/bond_keeper.rs`).
-    bond_keeper: bond_keeper::BondKeeper,
+    /// Villager quest progress and friendship, kept in the world's save folder (`villagers/keeper.rs`).
+    bond_keeper: orvale_core::villagers::keeper::BondKeeper,
     villager_crowd: Option<crate::crowd::Crowd>,
     villager_bubbles: Vec<crate::crowd::Bubble>,
     /// The body's fall since it last left the ground.

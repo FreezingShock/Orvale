@@ -13,6 +13,7 @@ pub mod bond;
 pub mod dialogue;
 pub mod garden;
 pub mod jobs;
+pub mod keeper;
 pub mod look;
 pub mod path;
 pub mod sim;

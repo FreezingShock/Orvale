@@ -4618,7 +4618,9 @@ impl App {
                 .update(&mut w, &senses, if frozen { 0.0 } else { dt })
         };
         self.collision.unloaded_air = air;
-        self.bond_keeper.frame(&mut self.villagers, self.seed, dt);
+        let dir = orvale_core::save::store::world_dir(crate::seed::saves_dir(), self.seed);
+        self.bond_keeper
+            .frame(&mut self.villagers, self.seed, &dir, dt);
         for e in events {
             match e {
                 // The change of clothes: a puff in the new trade's colour (the debris burst, cloth-tinted).
