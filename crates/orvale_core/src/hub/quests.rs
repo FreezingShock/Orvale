@@ -523,6 +523,53 @@ pub fn counts(p: &Profile, season: u32) -> (usize, usize) {
     )
 }
 
+/// One of the Garden's repeatable crop errands as the player stands with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Errand {
+    pub giver: &'static str,
+    pub crop_name: &'static str,
+    pub crop: &'static str,
+    pub count: u32,
+    pub reward: u32,
+    /// Taken and waiting for the crops.
+    pub taken: bool,
+    /// Times handed in.
+    pub done: u32,
+}
+
+/// The three crop errands with their state from the villagers' bonds (kept in `villagers.txt`).
+pub fn errands(p: &Profile) -> Vec<Errand> {
+    use crate::villagers::garden::{Role, POSTS};
+    POSTS
+        .iter()
+        .filter_map(|post| match post.role {
+            Role::Quest(q) => {
+                let b = p
+                    .villager_bonds
+                    .map
+                    .get(post.name)
+                    .copied()
+                    .unwrap_or_default();
+                Some(Errand {
+                    giver: post.name,
+                    crop_name: q.crop_name,
+                    crop: q.crop,
+                    count: q.count,
+                    reward: q.reward,
+                    taken: b.taken,
+                    done: b.done,
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// How many of the Garden chapter's quests are done: the story villager's talk follows it.
+pub fn garden_progress(p: &Profile) -> usize {
+    line_progress(p, Line::Garden).0
+}
+
 /// The most quests pinned to the sidebar at once.
 pub const MAX_TRACKED: usize = 3;
 
@@ -680,6 +727,28 @@ mod tests {
             ALL.len(),
             LINES.iter().map(|l| of_line(*l).count()).sum::<usize>()
         );
+    }
+
+    #[test]
+    fn errands_follow_the_villagers_bonds() {
+        let mut p = Profile::new();
+        let e = errands(&p);
+        assert_eq!(e.len(), 3);
+        assert!(e.iter().all(|x| !x.taken && x.done == 0));
+        p.villager_bonds.map.insert(
+            "Hallie".into(),
+            crate::villagers::bond::Bond {
+                taken: true,
+                done: 2,
+                ..Default::default()
+            },
+        );
+        let h = errands(&p)
+            .into_iter()
+            .find(|x| x.giver == "Hallie")
+            .unwrap();
+        assert!(h.taken && h.done == 2 && h.crop_name == "Wheat");
+        assert_eq!(garden_progress(&p), 0);
     }
 
     #[test]

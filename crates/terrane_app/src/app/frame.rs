@@ -4621,6 +4621,10 @@ impl App {
         let dir = orvale_core::save::store::world_dir(crate::seed::saves_dir(), self.seed);
         self.bond_keeper
             .frame(&mut self.villagers, self.seed, &dir, dt);
+        // The Quests page reads the crop errands from the profile.
+        if self.profile.villager_bonds != *self.bond_keeper.kept() {
+            self.profile.villager_bonds = self.bond_keeper.kept().clone();
+        }
         for e in events {
             match e {
                 // The change of clothes: a puff in the new trade's colour (the debris burst, cloth-tinted).
@@ -4829,6 +4833,7 @@ impl App {
                 .is_some(),
             night: self.sky.time.daylight(&self.sky.cal) < orvale_core::villagers::sim::DUSK,
             points: v.map_or(0, |v| v.quests_done * 3 + v.trades_done),
+            chapter: orvale_core::hub::quests::garden_progress(&self.profile),
         }
     }
 

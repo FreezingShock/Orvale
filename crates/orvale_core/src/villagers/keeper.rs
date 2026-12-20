@@ -41,6 +41,11 @@ impl BondKeeper {
         }
     }
 
+    /// What the file holds for the world now (at most half a second behind the people).
+    pub fn kept(&self) -> &Bonds {
+        &self.kept
+    }
+
     /// Writes the villagers' bonds when they differ from the file's. Errors are printed, never fatal.
     pub fn sync(&mut self, people: &Villagers) {
         if self.seed.is_none() {
