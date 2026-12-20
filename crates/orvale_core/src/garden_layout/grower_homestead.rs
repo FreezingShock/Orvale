@@ -57,7 +57,11 @@ pub(super) fn ground(dx: i32, dz: i32) -> &'static str {
     }
     let side = plot(dx, dz);
     if side != 0 {
-        return if is_pool(dx, dz) { "water" } else { "wet_tilled_dirt" };
+        return if is_pool(dx, dz) {
+            "water"
+        } else {
+            "wet_tilled_dirt"
+        };
     }
     if dx.abs() <= 1 && (4..=8).contains(&dz) {
         return "cobble"; // the path from the door to the yard gap
@@ -137,7 +141,11 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     let roof_dy = 4 + (3 - dz.abs());
     if dy == roof_dy && dz.abs() <= 3 {
-        return if dz == 0 { b("thatch") } else { b(stair(0, dz.signum())) };
+        return if dz == 0 {
+            b("thatch")
+        } else {
+            b(stair(0, dz.signum()))
+        };
     }
     if dx.abs() > 4 || dz.abs() > 3 || dy > roof_dy.max(4) {
         return None;
@@ -203,7 +211,11 @@ fn lean_to(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     // The roof: a flat thatch deck, the east edge a row of stairs and the ends overhanging by one.
     if dy == 4 && (5..=9).contains(&dx) && (-4..=3).contains(&dz) {
-        return if dx == 9 { b("thatch_stair_east") } else { b("thatch") };
+        return if dx == 9 {
+            b("thatch_stair_east")
+        } else {
+            b("thatch")
+        };
     }
     // Posts at the east corners and middle, with a lantern at the south one.
     if dx == 8 && matches!(dz, -3 | 0 | 2) && dy <= 3 {

@@ -289,7 +289,8 @@ fn farms_are_full_and_each_field_has_one_scarecrow_on_the_grass() {
             c.surface,
             Cell::Block("wet_tilled_dirt") | Cell::Block("tilled_dirt")
         );
-        if tilled && c.above == Cell::Air {
+        // A building's own plots (the Growers' kitchen garden) plant their crops from the building overlay.
+        if tilled && c.above == Cell::Air && !matches!(cell(x, c.top + 1, z), Cell::Crop(..)) {
             bare.push((x, z));
         }
         assert!(
