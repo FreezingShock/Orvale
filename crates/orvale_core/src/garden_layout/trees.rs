@@ -135,6 +135,13 @@ fn build_forest() -> Forest {
         if BUILDINGS.iter().any(|b| dist(x - b.x, z - b.z) < b.r + 4.0) {
             return;
         }
+        // The great barn stands in the open so its roof and porch read from the green (crowns reach 10+ blocks).
+        if BUILDINGS
+            .iter()
+            .any(|b| b.kind == Kind::GreatBarn && dist(x - b.x, z - b.z) < b.r + 12.0)
+        {
+            return;
+        }
         if species == Species::OldOak && !old_oak_site_ok(x, z) {
             return;
         }

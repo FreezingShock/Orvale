@@ -253,6 +253,13 @@ fn barn_yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     None
 }
 
+/// True for the roof and wall cells that carry a clump of leaves: clumps of about three blocks, hashed by position.
+fn leaf_clump(dx: i32, dz: i32) -> bool {
+    let (cx, cz) = (dx.div_euclid(3), dz.div_euclid(3));
+    let h = (cx.wrapping_mul(73_856_093) ^ cz.wrapping_mul(83_492_791)).rem_euclid(7);
+    h < 2 && (dx * 31 + dz * 17).rem_euclid(5) != 0
+}
+
 /// The great barn: 17 by 11 inside a stone foot, 7 high at the eaves, with a gambrel-free gable of real thatch stairs, a
 /// cross-gabled porch before the doors, a vented cupola on the ridge, a gallery loft over both side aisles with a stair,
 /// a bridge and rails, horse stalls south and hay bins north, tie beams with hanging lanterns, a hay hoist on the west
@@ -262,14 +269,14 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return None;
     }
     let (ax, az) = (dx.abs(), dz.abs());
-    // ---- Roof surface: the main gable and the porch gable, whichever is higher.
-    let main = if az <= 6 { Some(7 + (6 - az)) } else { None };
+    // ---- Roof surface: the main gable (a two-block drip overhang all round) and the porch gable, whichever is higher.
+    let main = if az <= 7 { Some(7 + (6 - az)) } else { None };
     let porch = if ax <= 4 && (2..=9).contains(&dz) {
         Some(7 + (4 - ax))
     } else {
         None
     };
-    let in_main_x = ax <= 9;
+    let in_main_x = (-10..=9).contains(&dx);
     let surf = match (if in_main_x { main } else { None }, porch) {
         (Some(m), Some(p)) => Some(if p > m { (p, true) } else { (m, false) }),
         (Some(m), None) => Some((m, false)),
@@ -280,21 +287,42 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if dy == h {
             return if by_porch {
                 if dx == 0 {
-                    b("thatch")
+                    b("trunk_z") // porch ridge beam
                 } else {
-                    b(thatch_stair(if dx > 0 { 'e' } else { 'w' }))
+                    b(plank_stair(if dx > 0 { 'e' } else { 'w' }))
                 }
             } else if dz == 0 {
-                b("thatch")
+                b("trunk_x") // ridge beam
             } else {
-                b(thatch_stair(if dz > 0 { 's' } else { 'n' }))
+                b(plank_stair(if dz > 0 { 's' } else { 'n' }))
             };
         }
         if dz == 0 && dy == h + 1 && !by_porch && ax != 0 && ax <= 9 && ax > 1 {
-            return b("thatch_slab"); // ridge cap
+            return b("plank_slab"); // ridge cap
         }
         if dx == 0 && by_porch && dz >= 7 && dy == h + 1 {
-            return b("thatch_slab");
+            return b("plank_slab");
+        }
+        // Leaves grown over the roof in clumps, spilling over the drip edge.
+        if !by_porch && ax >= 2 && az >= 2 && dy == h + 1 && leaf_clump(dx, dz) {
+            return b(if (dx + dz).rem_euclid(3) == 0 { "light_leaf" } else { "leaf" });
+        }
+        if !by_porch && az == 7 && dy == h - 1 && leaf_clump(dx, dz) && ax <= 8 {
+            return b("leaf"); // hanging over the eave
+        }
+        if by_porch && ax == 4 && dy == h - 1 && dz >= 8 && dz % 2 == 0 {
+            return b("leaf");
+        }
+    }
+    // ---- Rafter ends under the drip, with a lantern on a chain hanging from some.
+    if az == 7 && ax % 2 == 0 && ax <= 8 && dy == 5 && !(dz > 0 && ax <= 4) {
+        return b("trunk_z");
+    }
+    if az == 7 && ax % 4 == 2 && ax <= 6 && !(dz > 0 && ax <= 4) {
+        match dy {
+            4 => return b("chain"),
+            3 => return b("lantern_hanging"),
+            _ => {}
         }
     }
     // ---- Cupola on the ridge: a vented 3 by 3 lantern room with a pyramid roof and a weathervane.
@@ -313,10 +341,10 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
                 }
                 return if dy == 14 { b("lantern") } else { AIR };
             }
-            16 => return b("thatch"),
+            16 => return b("plank"),
             17 => {
                 if ax == 0 && az == 0 {
-                    return b("thatch");
+                    return b("plank");
                 }
             }
             18 | 19 if ax == 0 && az == 0 => return b("plank_fence"),
@@ -332,6 +360,13 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         if dz == 9 && dy == 7 && ax < 3 {
             return b("trunk_x"); // tie beam
+        }
+        if dz == 9 && ax == 1 {
+            match dy {
+                6 | 5 => return b("chain"),
+                4 => return b("lantern_hanging"),
+                _ => {}
+            }
         }
         if dz == 9 {
             if let Some(p) = porch {
@@ -405,6 +440,12 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             if az == 5 && ax % 4 == 2 && (3..=4).contains(&dy) {
                 return b("glass");
             }
+            if az == 5 && ax % 4 == 2 && dy == 7 {
+                return b("glass"); // clerestory over the loft
+            }
+            if ax == 8 && dx > 0 && az <= 1 && (7..=10).contains(&dy) {
+                return b("glass"); // tall east gable window
+            }
             if ax == 8 && (az == 3 || az == 1) && dy == 4 {
                 return b("glass");
             }
@@ -419,12 +460,16 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             }
             return b("plank");
         }
-        // Collar beams with hanging lanterns across the nave.
-        if dy == 9 && az <= 3 && (ax == 4 || ax == 0) {
+        // Tie beams across the nave under the roof, with lanterns on chains.
+        if dy == 10 && az <= 2 && ax % 4 == 0 && ax <= 4 {
             return b("trunk_z");
         }
-        if dy == 8 && dz == 0 && (ax == 4 || ax == 0) {
-            return b("lantern_hanging");
+        if dz == 0 && ax % 4 == 0 && ax <= 4 {
+            match dy {
+                9 | 8 => return b("chain"),
+                7 => return b("lantern_hanging"),
+                _ => {}
+            }
         }
         // Loft stair in the south bay, west end: six steps rising east.
         if dz == 3 && (-7..=-2).contains(&dx) {
