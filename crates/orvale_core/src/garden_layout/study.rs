@@ -57,8 +57,9 @@ pub(super) fn ground(dx: i32, dz: i32) -> Cell {
         }
         return Cell::Block("spruce_plank");
     }
-    // The cobbled path from the door, a few flagstones mossy.
-    if dz > WZ && dz <= 8 && ax <= 1 {
+    // The cobbled path from the door, a few flagstones mossy; at the foot of the yard it turns west to the green
+    // (`walk` carries it on past the site).
+    if (dz > WZ && dz <= 8 && ax <= 1) || (dz == 9 && dx <= 1) {
         return Cell::Block(if hash(dx, dz) < 44 {
             "cobble"
         } else {
@@ -70,6 +71,12 @@ pub(super) fn ground(dx: i32, dz: i32) -> Cell {
         return Cell::Block("path");
     }
     Cell::Block("grass")
+}
+
+/// The cobbled walk from the yard's foot to the arrival green, outside the site (columns `x`, `z` in world coordinates):
+/// the yard's path turns west along z 185 and meets the plaza at x 8.
+pub(super) fn walk(x: i32, z: i32) -> bool {
+    z == 185 && (8..=15).contains(&x)
 }
 
 /// The blocks of the study above its floor (`dy` >= 1). `None` is open air outside the building.

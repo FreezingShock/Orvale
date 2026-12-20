@@ -32,7 +32,7 @@
 - Live play on a GPU: the walk-in, the work loop at the lectern and the night walk to bed were only seen in the
   unit test, not on screen (headless villagers do not walk in the capture). Pathing through the 2-high doorway in the
   real Garden world is untested; the bed pillow end and lectern desk were read from names, not seen from the side.
-- The cobble path does not reach the plaza avenue yet (it ends in the yard at dz 8): PLACEMENT rule 8, manual.
+- The yard path now runs west along z 185 to the green (`study::walk`); seen only through tests, one capture was inside foliage.
 
 ## Next
 - Join the yard path to the avenue; PC run of the daily routine (work, idle, sleep) once the sibling trades land.

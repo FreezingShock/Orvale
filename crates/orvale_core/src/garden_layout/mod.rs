@@ -368,6 +368,9 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     if let Some(surface) = building_ground(x, z) {
         return Some(mk(Zone::Building, surface, Cell::Air));
     }
+    if study::walk(x, z) {
+        return Some(mk(Zone::Path, Cell::Block("cobble"), Cell::Air));
+    }
     let (ex, ez) = (x - ENTRY[0], z - ENTRY[1]);
     if d2(ex, ez) <= PAD_R * PAD_R {
         let ring = d2(ex, ez) >= 9 * 9;
