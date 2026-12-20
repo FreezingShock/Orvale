@@ -153,10 +153,13 @@ pub const POSTS: [Post; 7] = [
         role: Role::Weave,
         name: "Maren",
     },
-    // The Fletcher's own house is built by the Fletcher thread; until then he stands by the avenue.
+    // Corin lives in the Fletcher's Lodge (`garden_layout::fletcher`): bench by day, bed by night.
     Post {
-        at: [-7, 186],
-        facing: TO_PORTAL - 0.5,
+        at: [
+            crate::garden_layout::fletcher::FX,
+            crate::garden_layout::fletcher::FZ - 1,
+        ],
+        facing: TO_PORTAL,
         job: Job::Fletcher,
         temper: Temper::Potter,
         role: Role::Market,
@@ -194,6 +197,18 @@ const fn weaver_home() -> Home {
     }
 }
 
+const fn fletcher_home() -> Home {
+    use crate::garden_layout::fletcher as f;
+    Home {
+        block: [f::FX + f::BENCH[0], f::FZ + f::BENCH[1]],
+        bed: [f::FX + f::BED_HEAD[0], f::FZ + f::BED_HEAD[1]],
+        bed_step: [
+            f::BED_HEAD[0] - f::BED_FOOT[0],
+            f::BED_HEAD[1] - f::BED_FOOT[1],
+        ],
+    }
+}
+
 /// The homes, by villager name.
 pub const HOMES: &[(&str, Home)] = &[
     ("Hallie", grower_home(0)),
@@ -211,6 +226,7 @@ pub const HOMES: &[(&str, Home)] = &[
         },
     ),
     ("Maren", weaver_home()),
+    ("Corin", fletcher_home()),
 ];
 
 const fn fennick_home() -> Home {
@@ -415,7 +431,11 @@ mod tests {
                 _ => None,
             };
             let head = bed_n(cell(h.bed[0], y(h.bed), h.bed[1]));
-            let foot = bed_n(cell(h.bed[0] - h.bed_step[0], y(h.bed), h.bed[1] - h.bed_step[1]));
+            let foot = bed_n(cell(
+                h.bed[0] - h.bed_step[0],
+                y(h.bed),
+                h.bed[1] - h.bed_step[1],
+            ));
             assert!(
                 head.is_some_and(|n| n % 2 == 1) && foot == head.map(|n| n - 1),
                 "{name}'s bed: head {head:?} foot {foot:?}"

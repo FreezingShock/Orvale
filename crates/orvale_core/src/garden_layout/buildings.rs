@@ -19,6 +19,8 @@ pub(super) enum Kind {
     Cookhouse,
     /// The Weaver's cottage: loom, wool, bed and a drying line.
     Weaver,
+    /// The Fletcher's Lodge and archery yard (`fletcher.rs`).
+    Fletcher,
     /// The Growers' house, lean-to and kitchen garden (`grower_homestead`).
     GrowerHome,
 }
@@ -54,6 +56,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Study, study::X, study::Z, 10.0),
     site(Kind::Cookhouse, -66, 188, 11.5),
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
+    site(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0),
     site(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R),
 ];
 
@@ -64,6 +67,9 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
         // The great barn's front yard (kitchen garden, hay yard) reaches past its circle.
         let yard = b.kind == Kind::GreatBarn && (-13..=12).contains(&dx) && (6..=13).contains(&dz);
         if dist(dx, dz) <= b.r || yard {
+            if b.kind == Kind::Fletcher {
+                return Some(super::fletcher::ground(dx, dz));
+            }
             if b.kind == Kind::Weaver {
                 return Some(Cell::Block(weaver::ground(dx, dz)));
             }
@@ -88,7 +94,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
                 Kind::Study => false,
                 Kind::Cookhouse => false,
-                Kind::GrowerHome => false,
+                Kind::GrowerHome | Kind::Fletcher => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -129,7 +135,8 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
         if dy < 1 {
             return None;
         }
-        return match b.kind {
+        // A neighbouring site's box may overlap this one's (the lodge and the windmill): keep looking on `None`.
+        let found = match b.kind {
             Kind::Windmill | Kind::Shed | Kind::Well => farmsteads::cell(b.kind, dx, dy, dz),
             Kind::Barn => barns::barn_cell(dx, dy, dz),
             Kind::Silo => barns::silo_cell(dx, dy, dz),
@@ -138,7 +145,11 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Cookhouse => super::cookhouse::cell(dx, dy, dz),
             Kind::Weaver => weaver::cell(dx, dy, dz),
             Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
+            Kind::Fletcher => super::fletcher::cell(dx, dy, dz),
         };
+        if found.is_some() {
+            return found;
+        }
     }
     None
 }
