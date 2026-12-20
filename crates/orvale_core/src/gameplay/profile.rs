@@ -126,6 +126,8 @@ pub struct Profile {
     pub race: Option<crate::character::Kind>,
     /// The character's name, shown on the character screen. Empty on a save from before characters.
     pub name: String,
+    /// The quests pinned to the sidebar, newest last, by key (`hub::quests::track`). Saved as `qtrack` lines.
+    pub quest_tracks: Vec<String>,
 }
 
 /// The bags without slots that share the pouch moves: the Talismans bag and the Companions pen.
@@ -341,6 +343,7 @@ impl Profile {
             meals: crate::food::Meals::default(),
             race: None,
             name: String::new(),
+            quest_tracks: Vec::new(),
         }
     }
 

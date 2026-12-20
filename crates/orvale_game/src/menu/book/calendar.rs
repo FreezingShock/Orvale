@@ -568,7 +568,7 @@ fn day_card(ui: &Ui, book: &Book, day: &Day, card: Rect, b: Beat, nav: &mut Nav,
             ));
         }
         if resp.clicked() {
-            book.quest.set(Some(qst.key));
+            book.show_quest(qst.key, true);
             nav.to = Some(BookPage::Tile(Tile::Quests));
         }
     }
