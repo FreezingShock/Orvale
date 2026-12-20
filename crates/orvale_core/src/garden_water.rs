@@ -623,6 +623,103 @@ impl Network {
             }
         }
         let _ = window;
+        self.window_fall(&s[..n], i0, l, ground);
+    }
+
+    /// The window: a one-wide branch leaves the channel through the mountain's south wall and drops onto the face
+    /// into a small pool. Picked as the shortest cut from a buried stretch to a face lower than the channel.
+    fn window_fall(
+        &mut self,
+        s: &[(f64, f64)],
+        i0: usize,
+        l: i32,
+        ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
+    ) {
+        let mut pick: Option<(usize, usize, i32, i32)> = None; // (run, sample, dx, dz) dx,dz unit step as (i32 sign)
+        for i in (i0 + 30..s.len().saturating_sub(30)).step_by(2) {
+            let t = tangent(s, i);
+            // South side: the normal with the larger +z.
+            let nrm = if t.0 >= 0.0 { (-t.1, t.0) } else { (t.1, -t.0) };
+            let mut buried_all = true;
+            for r in 3..=30usize {
+                let x = (s[i].0 + nrm.0 * r as f64).round() as i32;
+                let z = (s[i].1 + nrm.1 * r as f64).round() as i32;
+                let Some(g) = ground(x, z) else { break };
+                if g.0 < l - 3 {
+                    if buried_all && (6..=30).contains(&r) && pick.map_or(true, |p| r < p.0) {
+                        pick = Some((r, i, (nrm.0 * 1000.0) as i32, (nrm.1 * 1000.0) as i32));
+                    }
+                    break;
+                }
+                if g.0 < l + 3 && r >= 3 {
+                    buried_all = false;
+                }
+            }
+        }
+        let Some((run, i, nx, nz)) = pick else { return };
+        let nrm = (nx as f64 / 1000.0, nz as f64 / 1000.0);
+        let plain = Cell::Block("stone_brick");
+        // The branch: water through a small bore, run blocks long, then over the lip.
+        let mut last = (0, 0);
+        for r in 1..run {
+            let x = (s[i].0 + nrm.0 * r as f64).round() as i32;
+            let z = (s[i].1 + nrm.1 * r as f64).round() as i32;
+            last = (x, z);
+            let Some(c) = self.col_mut(x, z, ground) else { continue };
+            if r < 3 {
+                continue; // inside the main walkway, which already stands there
+            }
+            c.land = None;
+            c.stamps.push((l - 4, l - 2, plain));
+            c.stamps.push((l - 1, l, Cell::Block("water")));
+            c.stamps.push((l + 1, l + 2, Cell::Air));
+            c.water = Some(Water { surf: l, bed: l - 2 });
+            c.e = -1.0;
+            c.span = true;
+        }
+        // The plunge pool, one more step out and down the face.
+        let (px, pz) = ((s[i].0 + nrm.0 * (run + 1) as f64).round() as i32, (s[i].1 + nrm.1 * (run + 1) as f64).round() as i32);
+        let Some(g) = ground(px, pz) else { return };
+        let surf = g.0.min(l - 3);
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let (x, z) = (px + dx, pz + dz);
+                let Some(c) = self.col_mut(x, z, ground) else { continue };
+                c.land = None;
+                c.stamps.push((surf - 3, surf - 2, Cell::Block("stone")));
+                c.water = Some(Water { surf, bed: surf - 2 });
+                c.e = -1.0;
+                c.span = false;
+            }
+        }
+        // Seat the pool in the face: a rough rock lip round it, and rock down to the ground below on the open sides,
+        // so it reads as a basin in the mountain and not a plinth.
+        for dz in -2..=2i32 {
+            for dx in -2..=2i32 {
+                if dx.abs() < 2 && dz.abs() < 2 {
+                    continue;
+                }
+                let (x, z) = (px + dx, pz + dz);
+                let Some(g) = ground(x, z) else { continue };
+                let Some(c) = self.col_mut(x, z, ground) else { continue };
+                if c.water.is_some() {
+                    continue;
+                }
+                let rock = Cell::Block(if rnd(x, z, 98) < 0.4 { "andesite" } else { "stone" });
+                let from = (g.0 - 6).max(surf - 12);
+                c.stamps.push((from, surf + 1, rock));
+            }
+        }
+        // Under the pool itself, rock down the face.
+        for dz in -1..=1i32 {
+            for dx in -1..=1i32 {
+                let (x, z) = (px + dx, pz + dz);
+                let Some(g) = ground(x, z) else { continue };
+                let Some(c) = self.col_mut(x, z, ground) else { continue };
+                c.stamps.push(((g.0 - 8).max(surf - 12), surf - 4, Cell::Block("stone")));
+            }
+        }
+        eprintln!("window: from sample {i} run {run} last {last:?} pool {px},{pz} surf {surf}");
     }
 
     /// Record "this column is `e` blocks outside water of level `surf`" with its bank shape, if it beats what is there.
