@@ -21,3 +21,8 @@
 ## Next
 - Quest menu and system upgrade; Old Fennick's questline continues there and quests get a save.
 - Voice lines per choice from the sound thread.
+
+## Fix (same day)
+- PC GPU check found no Garden villagers: `World::surface` reads the home world's generated height (~y 60), far below
+  the Garden island (~y 131), so `populate_posts` never found ground and waited forever. Posts now take their height
+  from `garden_layout::column` (`post_ground`), also for potterers' short walks.

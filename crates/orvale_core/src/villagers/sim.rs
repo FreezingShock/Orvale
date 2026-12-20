@@ -354,7 +354,7 @@ impl Villagers {
                     (0, -2),
                 ][k as usize];
                 let (x, z) = (p.at[0] + dx, p.at[1] + dz);
-                let top = w.surface(x, z)?;
+                let top = post_ground(w, x, z)?;
                 path::settle(w, [x, top + 1, z])
             });
             match found {
@@ -1340,6 +1340,14 @@ pub fn staged(which: &str, origin: [f32; 3], facing: f32, time: f32) -> Vec<Show
     out
 }
 
+/// The ground under a Garden post's column. `World::surface` reads the home world's generated height, which is far
+/// below the Garden's island (its ground is about y 131), so the Garden's own layout gives the height.
+fn post_ground(w: &mut impl World, x: i32, z: i32) -> Option<i32> {
+    crate::garden_layout::column(x, z)
+        .map(|c| c.top)
+        .or_else(|| w.surface(x, z))
+}
+
 /// Picks a spot within `ROAM` of the anchor and a path to it.
 fn plan_walk(v: &mut Villager, w: &mut impl World) -> bool {
     let from = [
@@ -1355,7 +1363,12 @@ fn plan_walk(v: &mut Villager, w: &mut impl World) -> bool {
         let dx = ((next(&mut v.rng) * 2.0 - 1.0) * roam) as i32;
         let dz = ((next(&mut v.rng) * 2.0 - 1.0) * roam) as i32;
         let (x, z) = (v.anchor[0] as i32 + dx, v.anchor[2] as i32 + dz);
-        let Some(top) = w.surface(x, z) else {
+        let top = if v.post.is_some() {
+            post_ground(w, x, z)
+        } else {
+            w.surface(x, z)
+        };
+        let Some(top) = top else {
             continue;
         };
         let Some(to) = path::settle(w, [x, top + 1, z]) else {
