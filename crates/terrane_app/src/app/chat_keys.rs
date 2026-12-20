@@ -1035,6 +1035,7 @@ impl App {
                     "Esc",
                     &mode_key,
                     &conjure_key,
+                    "",
                 ],
                 mode_glyph,
             );
@@ -1127,6 +1128,16 @@ impl App {
                         )
                         .collect();
                     crate::hud::gain_feed::show(ctx, &gain_lines, &gain_look);
+                }
+                if crate::hud::fly_in::enabled() {
+                    let screen = ctx.content_rect();
+                    hud.fly.show(
+                        ctx,
+                        gain_now,
+                        screen.center(),
+                        crate::hud::hotbar_rect(screen),
+                        |ctx, stack| crate::hud::model::texture(ctx, stack),
+                    );
                 }
                 panels = crate::menu::liquid::end(ctx);
             } else if line_show {

@@ -255,6 +255,11 @@ impl Default for Book {
 
 impl Book {
     /// The book opens on its main page, its items rising in and its ring filling from empty.
+    /// Turns to the Sack of Sacks page (the book is opened and reset first).
+    pub fn open_sacks(&mut self) {
+        self.go(BookPage::Bags(bags::Page::Sacks));
+    }
+
     pub fn reset(&mut self) {
         self.page = BookPage::Main;
         self.viewer = Default::default();
@@ -3649,13 +3654,13 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
 /// switcher (G, showing the current mode's glyph). Each is a raised
 /// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
 /// button's action; the window does what its key does. Returns the one clicked this frame.
-pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<HudAct> {
-    // Six square plates, 38 each. The gap is one fifth of a plate (7.6), the glyph (about 21, 1.5 points a cell) sits in a 26 well with 2 of
+pub fn hud_buttons(ctx: &Context, keys: [&str; 7], mode_glyph: &str) -> Option<HudAct> {
+    // Seven square plates, 34 each, so the row is no wider than the six 38 point plates were. The gap is one fifth of a plate (7.6), the glyph (about 21, 1.5 points a cell) sits in a 26 well with 2 of
     // air all round, and a key cap may be as wide as the plate plus a gap less 4, so neighbours never touch.
-    const SIZE: f32 = 38.0;
+    const SIZE: f32 = 34.0;
     const GAP: f32 = SIZE * 0.2;
     let screen = ctx.content_rect();
-    let total = 6.0 * SIZE + 5.0 * GAP;
+    let total = 7.0 * SIZE + 6.0 * GAP;
     let left = screen.right() - total - 24.0;
     let top = screen.bottom() - SIZE - DROP_BIG - 28.0 - 24.0;
     let buttons = [
@@ -3665,6 +3670,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
         (HudAct::Pause, keys[3]),
         (HudAct::Mode, keys[4]),
         (HudAct::Conjure, keys[5]),
+        (HudAct::Sacks, keys[6]),
     ];
     let mut clicked = None;
     for (i, (act, key)) in buttons.into_iter().enumerate() {
@@ -3673,6 +3679,15 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
             Vec2::splat(SIZE),
         );
         let id = Id::unique(("hud_button", i));
+        // The sack button tells the pickup flight where it is, and reads back how hard icons are landing on it.
+        let knock = if act == HudAct::Sacks {
+            ctx.data_mut(|d| d.insert_temp(Id::new(terrane_app::hud::fly_in::TARGET_ID), rect));
+            ctx.data(|d| d.get_temp::<f32>(Id::new(terrane_app::hud::fly_in::KNOCK_ID)))
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let rect = rect.translate(Vec2::new(0.0, 2.0 * knock));
         egui::Area::new(id)
             .fixed_pos(Pos2::ZERO)
             .order(Order::Middle)
@@ -3680,7 +3695,8 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                 let resp = ui.allocate_rect(rect, Sense::click());
                 let hot = ui
                     .ctx()
-                    .animate_bool_with_time(id.with("hot"), resp.hovered(), 0.12);
+                    .animate_bool_with_time(id.with("hot"), resp.hovered(), 0.12)
+                    .max(knock);
                 let press = resp.is_pointer_button_down_on();
                 let p = ui.painter();
                 let face = raised(
@@ -3703,6 +3719,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                 );
                 match act {
                     HudAct::Hub => hud_glyph(p, face.center(), "E05C"),
+                    HudAct::Sacks => hud_glyph(p, face.center(), "E0B2"),
                     HudAct::Pack => hud_glyph(p, face.center(), "E05E"),
                     HudAct::Pause => hud_glyph(p, face.center(), "E05F"),
                     HudAct::Map => hud_glyph(p, face.center(), "E05D"),
@@ -3711,17 +3728,24 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                     // The mode button shows the glyph of the mode you are in, in that mode's colour.
                     HudAct::Mode => hud_glyph(p, face.center(), mode_glyph),
                 }
-                plate::key_cap_max(
-                    p,
-                    Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
-                    key,
-                    1.0,
-                    SIZE + GAP - 4.0,
-                );
+                if !key.is_empty() {
+                    plate::key_cap_max(
+                        p,
+                        Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
+                        key,
+                        1.0,
+                        SIZE + GAP - 4.0,
+                    );
+                }
                 if resp.hovered() {
                     let (code, title, line) = match act {
                         HudAct::Map => ("E05D", "Map", "Open the world map."),
                         HudAct::Hub => ("E05C", "Hearthbook", "Skills, quests, recipes and more."),
+                        HudAct::Sacks => (
+                            "E0B2",
+                            "Sack of Sacks",
+                            "Your five sacks of materials. Pickups swing in here.",
+                        ),
                         HudAct::Pack => ("E05E", "Pack", "Your bag, gear and crafting."),
                         HudAct::Pause => ("E05F", "Pause", "Options, saving and quitting."),
                         HudAct::Mode => (mode_glyph, "Game mode", "Switch between the game modes."),
@@ -3738,7 +3762,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                             &terrane_app::hud::LabelTip {
                                 title,
                                 title_rgb: hue,
-                                key: Some(key),
+                                key: (!key.is_empty()).then_some(key),
                                 lines: &[line],
                                 accent: hue,
                                 bar: None,

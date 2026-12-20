@@ -312,7 +312,11 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         // Leaves grown over the roof in clumps, spilling over the drip edge.
         if !by_porch && ax >= 2 && az >= 2 && dy == h + 1 && leaf_clump(dx, dz) {
-            return b(if (dx + dz).rem_euclid(3) == 0 { "light_leaf" } else { "leaf" });
+            return b(if (dx + dz).rem_euclid(3) == 0 {
+                "light_leaf"
+            } else {
+                "leaf"
+            });
         }
         if !by_porch && az == 7 && dy == h - 1 && leaf_clump(dx, dz) && ax <= 8 {
             return b("leaf"); // hanging over the eave
@@ -583,10 +587,18 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     // ---- Shutters either side of each window and a flower box under it (outside, against the walls).
     if az == 6 && (3..=4).contains(&dy) {
         let beside = |w: i32| (ax - w).abs() == 1;
-        let near = if dz > 0 { beside(6) } else { beside(2) || beside(6) };
+        let near = if dz > 0 {
+            beside(6)
+        } else {
+            beside(2) || beside(6)
+        };
         if near && ax <= 7 {
             // Open boards standing against the wall: south wall hinge side North, north wall side South.
-            return b(if dz > 0 { "oak_trapdoor_11" } else { "oak_trapdoor_10" });
+            return b(if dz > 0 {
+                "oak_trapdoor_11"
+            } else {
+                "oak_trapdoor_10"
+            });
         }
     }
     if az == 6 && ax % 4 == 2 && ax >= 2 && !(dz > 0 && ax <= 4) {
