@@ -4530,6 +4530,7 @@ impl App {
         let garden = self.travel_dimension() == Some(GARDEN_DIM);
         if self.villagers.seed != self.seed || garden == self.villagers.posts.is_empty() {
             self.hud.talk = None;
+            self.bond_keeper.sync(&self.villagers);
             self.villagers = if garden {
                 orvale_core::villagers::sim::Villagers::at_posts(
                     self.seed,
@@ -4617,6 +4618,7 @@ impl App {
                 .update(&mut w, &senses, if frozen { 0.0 } else { dt })
         };
         self.collision.unloaded_air = air;
+        self.bond_keeper.frame(&mut self.villagers, self.seed, dt);
         for e in events {
             match e {
                 // The change of clothes: a puff in the new trade's colour (the debris burst, cloth-tinted).
@@ -4824,6 +4826,7 @@ impl App {
                 .trade_view(id, &self.profile.inventory)
                 .is_some(),
             night: self.sky.time.daylight(&self.sky.cal) < orvale_core::villagers::sim::DUSK,
+            points: v.map_or(0, |v| v.quests_done * 3 + v.trades_done),
         }
     }
 
