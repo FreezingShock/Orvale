@@ -922,16 +922,16 @@ enum Kind {
     Plain,
 }
 
-/// A raised button for the quest window, with an optional pennant before the label. Returns whether it was clicked.
-fn action(
-    ui: &Ui,
-    p: &Painter,
-    rect: Rect,
-    id: Id,
-    label: &str,
-    pennant: bool,
-    kind: Kind,
-) -> bool {
+/// A button's glyph: Nate's glyph code, and whether it follows the label (an arrow forward) or leads it.
+type Icon = Option<(&'static str, bool)>;
+
+/// The glyph cell is 14 wide, and the gap beside the label.
+const ICON_W: f32 = 14.0;
+const ICON_GAP: f32 = 5.0;
+
+/// A raised button for the quest window, with an optional glyph before or after the label. Returns whether it was
+/// clicked.
+fn action(ui: &Ui, p: &Painter, rect: Rect, id: Id, label: &str, icon: Icon, kind: Kind) -> bool {
     let primary = kind == Kind::Primary;
     let (resp, hot, hovered) = hover(ui, id, rect, false);
     let face = raised(
@@ -952,14 +952,30 @@ fn action(
         theme::CREAM
     };
     let tw = plate::measure(p, label, display_font(12.5));
-    let lead = if pennant { 14.0 } else { 0.0 };
-    let left = face.center().x - (tw + lead) / 2.0;
-    if pennant {
-        flag(p, Pos2::new(left + 4.0, face.center().y));
+    let extra = if icon.is_some() {
+        ICON_W + ICON_GAP
+    } else {
+        0.0
+    };
+    let left = face.center().x - (tw + extra) / 2.0;
+    let cy = face.center().y;
+    let (text_x, glyph_x) = match icon {
+        Some((_, false)) => (left + extra, left + ICON_W / 2.0),
+        Some((_, true)) => (left, left + tw + ICON_GAP + ICON_W / 2.0),
+        None => (left, 0.0),
+    };
+    if let Some((code, _)) = icon {
+        terrane_app::menu::sprite::draw_mono_centred(
+            p,
+            orvale_core::glyphs::glyph(code),
+            ink,
+            Pos2::new(glyph_x, cy),
+            1.0,
+        );
     }
     plate::text(
         p,
-        Pos2::new(left + lead, face.center().y - 0.5),
+        Pos2::new(text_x, cy - 0.5),
         Align2::LEFT_CENTER,
         label,
         display_font(12.5),
@@ -970,11 +986,17 @@ fn action(
 }
 
 /// The width a window button needs for its label.
-fn action_w(p: &Painter, label: &str, pennant: bool) -> f32 {
-    plate::measure(p, label, display_font(12.5)) + 26.0 + if pennant { 14.0 } else { 0.0 }
+fn action_w(p: &Painter, label: &str, icon: Icon) -> f32 {
+    plate::measure(p, label, display_font(12.5))
+        + 26.0
+        + if icon.is_some() {
+            ICON_W + ICON_GAP
+        } else {
+            0.0
+        }
 }
 
-/// The close button: a small raised square with a painted cross. Returns whether it was clicked.
+/// The close button: a small raised square with the cross glyph. Returns whether it was clicked.
 fn close_button(ui: &Ui, p: &Painter, rect: Rect) -> bool {
     let (resp, hot, hovered) = hover(ui, Id::unique("quest_close"), rect, false);
     let face = raised(
@@ -987,13 +1009,13 @@ fn close_button(ui: &Ui, p: &Painter, rect: Rect) -> bool {
             ..Look::default()
         },
     );
-    let c = face.center();
-    let s = Stroke::new(
-        1.8_f32,
-        col(if hovered { theme::GLOW } else { theme::CREAM }, 1.0),
+    terrane_app::menu::sprite::draw_mono_centred(
+        p,
+        orvale_core::glyphs::glyph("2716"),
+        if hovered { theme::GLOW } else { theme::CREAM },
+        face.center(),
+        1.0,
     );
-    p.line_segment([c + Vec2::new(-3.5, -3.5), c + Vec2::new(3.5, 3.5)], s);
-    p.line_segment([c + Vec2::new(-3.5, 3.5), c + Vec2::new(3.5, -3.5)], s);
     resp.clicked()
 }
 
@@ -1017,7 +1039,12 @@ fn window_view(
     let line = v.quest.line;
     let locked = !v.why.is_empty();
     // Header 30, giver 18, words or lock banner 36, goals, rule and reward row 28, buttons 28, padding.
-    let need_h = 30.0 + 18.0 + 36.0 + v.goals.len() as f32 * GOAL_H + 28.0 + 22.0 + 2.0 * PAD;
+    let words_h = if locked || v.quest.blurb.len() > 52 {
+        36.0
+    } else {
+        28.0
+    };
+    let need_h = 30.0 + 18.0 + words_h + v.goals.len() as f32 * GOAL_H + 28.0 + 22.0 + 2.0 * PAD;
     let win = Rect::from_center_size(
         area.center() + Vec2::new(0.0, (1.0 - t) * 6.0),
         Vec2::new(
@@ -1188,67 +1215,62 @@ fn window_view(
     pill_right(&p, right, y, &state, v.state.colour());
     y += 14.0;
 
-    // The buttons: Track (the primary) or Untrack, the quest this one waits on, and a jump to its chapter.
+    // The buttons, centred in the window: Track (the primary) or Untrack, the quest this one waits on, and a jump to
+    // its chapter. Each carries a glyph from Nate's set (pin, back arrow, forward arrow).
     let key = v.quest.key;
     let pinned = quests::is_tracked(profile, key);
     let h = 22.0;
-    let mut bx = x - 2.0;
+    let after = v
+        .quest
+        .after
+        .and_then(|a| quests::ALL.iter().find(|q| q.key == a));
+    let mut buttons: Vec<(String, Icon, Kind, Id)> = Vec::new();
     if v.state != State::Done {
         let (label, kind) = if pinned {
             ("Untrack", Kind::Plain)
         } else {
             ("Track", Kind::Primary)
         };
-        let w = action_w(&p, label, true);
-        if action(
-            ui,
-            &p,
-            Rect::from_min_size(Pos2::new(bx, y), Vec2::new(w, h)),
-            Id::unique("quest_track"),
-            label,
-            true,
+        buttons.push((
+            label.to_string(),
+            Some(("E067", false)),
             kind,
-        ) {
-            nav.quest_track = Some(key);
-        }
-        bx += w + 6.0;
+            Id::unique("quest_track"),
+        ));
     }
-    if let Some(a) = v
-        .quest
-        .after
-        .and_then(|a| quests::ALL.iter().find(|q| q.key == a))
-    {
-        let label = format!("\u{2039} {}", short_name(a.name));
-        let w = action_w(&p, &label, false);
-        if action(
-            ui,
-            &p,
-            Rect::from_min_size(Pos2::new(bx, y), Vec2::new(w, h)),
-            Id::unique("quest_after"),
-            &label,
-            false,
+    if let Some(a) = after {
+        buttons.push((
+            short_name(a.name),
+            Some(("E060", false)),
             Kind::Plain,
-        ) {
-            book.show_quest(a.key, true);
-        }
-        bx += w + 6.0;
+            Id::unique("quest_after"),
+        ));
     }
     if book.quest_chap.get() == 0 {
-        let label = "Chapter \u{203A}";
-        let w = action_w(&p, label, false);
-        if bx + w <= right + 2.0
-            && action(
-                ui,
-                &p,
-                Rect::from_min_size(Pos2::new(bx, y), Vec2::new(w, h)),
-                Id::unique("quest_chapter_jump"),
-                label,
-                false,
-                Kind::Plain,
-            )
-        {
-            book.show_quest(key, true);
+        buttons.push((
+            "Chapter".to_string(),
+            Some(("E061", true)),
+            Kind::Plain,
+            Id::unique("quest_chapter_jump"),
+        ));
+    }
+    let widths: Vec<f32> = buttons
+        .iter()
+        .map(|(l, i, _, _)| action_w(&p, l, *i))
+        .collect();
+    let total: f32 = widths.iter().sum::<f32>() + 6.0 * buttons.len().saturating_sub(1) as f32;
+    let mut bx = win.center().x - total / 2.0;
+    for ((label, icon, kind, id), w) in buttons.iter().zip(&widths) {
+        let r = Rect::from_min_size(Pos2::new(bx, y), Vec2::new(*w, h));
+        if action(ui, &p, r, *id, label, *icon, *kind) {
+            match (label.as_str(), after) {
+                ("Track" | "Untrack", _) => nav.quest_track = Some(key),
+                ("Chapter", _) => book.show_quest(key, true),
+                (_, Some(a)) => book.show_quest(a.key, true),
+                _ => {}
+            }
         }
+        bx += w + 6.0;
     }
     if back.clicked() && !ui.rect_contains_pointer(win) {
         book.quest_open.set(false);
