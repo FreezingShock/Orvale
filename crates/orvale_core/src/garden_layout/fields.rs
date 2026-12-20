@@ -112,25 +112,51 @@ pub(super) fn plot_zone(p: Plot) -> Zone {
     }
 }
 
+/// Whether (`px`, `pz`) is on a channel row of field `f` and clear of the island's edge, the avenue, buildings and
+/// the field's margin (two blocks wider than the crops need, so a channel never ends against a path).
+fn on_row(f: &FieldAt, along_x: bool, shift: i32, px: i32, pz: i32) -> bool {
+    let u = if along_x { pz } else { px };
+    if (u + shift).rem_euclid(9) != 4 {
+        return false;
+    }
+    let g = field_at(px, pz);
+    // In the same field's rows, past its path and verge.
+    // (Not under the wild coast band, which replaces field cells.)
+    R_ISLAND - edge_r(px, pz) >= 38.5
+        && lift(px, pz) < 0.2
+        && !(pz < ENTRY[1] && pz > -140 && (px as f64 - avenue_x(pz)).abs() <= 1.6)
+        && !BUILDINGS
+            .iter()
+            .any(|b| dist(px - b.x, pz - b.z) < b.r + 5.0)
+        && g.id == f.id
+        && g.edge >= (3.6 * (g.scale / 38.0).clamp(0.6, 1.4)).max(2.3) + 1.5
+}
+
+/// Fewest channel cells in a row: a shorter stub would be a stray bit of ditch, so it is not dug at all.
+const MIN_RUN: i32 = 8;
+
+/// Whether (`px`, `pz`) holds a channel: on a row, and part of a run of at least `MIN_RUN` cells along it.
+pub(super) fn channel_at(f: &FieldAt, along_x: bool, shift: i32, px: i32, pz: i32) -> bool {
+    if !on_row(f, along_x, shift, px, pz) {
+        return false;
+    }
+    let step = |k: i32| if along_x { (px + k, pz) } else { (px, pz + k) };
+    let reach = |dir: i32| {
+        (1..MIN_RUN)
+            .take_while(|&k| {
+                let (qx, qz) = step(dir * k);
+                on_row(f, along_x, shift, qx, qz)
+            })
+            .count() as i32
+    };
+    1 + reach(1) + reach(-1) >= MIN_RUN
+}
+
 /// Whether a channel row of this same field lies within 4 blocks of (`x`, `z`) across the rows (the hydration reach).
 fn watered(f: &FieldAt, along_x: bool, shift: i32, x: i32, z: i32) -> bool {
     (-4..=4).any(|d| {
         let (px, pz) = if along_x { (x, z + d) } else { (x + d, z) };
-        let u = if along_x { pz } else { px };
-        if (u + shift).rem_euclid(9) != 4 {
-            return false;
-        }
-        let g = field_at(px, pz);
-        // In the same field's rows, past its path and verge.
-        // (Not under the wild coast band, which replaces field cells.)
-        R_ISLAND - edge_r(px, pz) >= 38.5
-            && lift(px, pz) < 0.2
-            && !(pz < ENTRY[1] && pz > -140 && (px as f64 - avenue_x(pz)).abs() <= 1.6)
-            && !BUILDINGS
-                .iter()
-                .any(|b| dist(px - b.x, pz - b.z) < b.r + 5.0)
-            && g.id == f.id
-            && g.edge >= (3.6 * (g.scale / 38.0).clamp(0.6, 1.4)).max(2.3)
+        channel_at(f, along_x, shift, px, pz)
     })
 }
 
@@ -153,7 +179,7 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
     let along_x = hash(f.id.0, f.id.1, 27) & 1 == 0;
     let shift = (hash(f.id.0, f.id.1, 28) % 9) as i32;
     let u = if along_x { z } else { x };
-    let channel = (u + shift).rem_euclid(9) == 4;
+    let channel = channel_at(f, along_x, shift, x, z);
     match p {
         Plot::Ready(_) | Plot::Rare if channel => {
             let hook = if along_x {
