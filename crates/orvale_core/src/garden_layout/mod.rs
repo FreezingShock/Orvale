@@ -36,6 +36,7 @@ mod cookhouse;
 mod details;
 mod farmsteads;
 mod fields;
+pub mod fletcher;
 pub mod grower_homestead;
 mod mountains;
 pub mod old_oak;
@@ -1051,6 +1052,7 @@ mod tests {
                 Kind::Cookhouse => (0, 2),
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
+                Kind::Fletcher => (0, 3),
             };
             assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
             assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);

@@ -721,9 +721,11 @@ impl Villagers {
         // Beds: a claim whose bed is gone is dropped (a sleeper gets up); at night a villager with no bed takes the
         // nearest free one.
         for i in 0..self.list.len() {
-            let gone = self.list[i]
-                .bed
-                .is_some_and(|(c, _)| !s.beds.iter().any(|(b, _)| *b == c));
+            // A Garden villager's own bed is fixed by its house: the Garden's senses hold no beds.
+            let gone = self.list[i].post.is_none()
+                && self.list[i]
+                    .bed
+                    .is_some_and(|(c, _)| !s.beds.iter().any(|(b, _)| *b == c));
             if gone {
                 let v = &mut self.list[i];
                 v.bed = None;
@@ -2766,6 +2768,44 @@ mod tests {
         s.daylight = 1.0;
         vs.update(&mut w, &s, 0.1);
         assert!(vs.list.iter().all(|v| !matches!(v.mind, Mind::Sleep)));
+    }
+
+    #[test]
+    fn a_post_with_a_bench_and_bed_works_by_day_and_sleeps_at_night() {
+        // The Garden's senses hold no job blocks or beds: a post's own bench and bed must not be dropped as "lost".
+        let mut w = Flat {
+            walls: HashSet::new(),
+        };
+        let mut vs = Villagers::new(21);
+        let mut s = senses([0.0, 1.0, 80.0]);
+        vs.update(&mut w, &s, 0.0);
+        vs.list.truncate(1);
+        let v = &mut vs.list[0];
+        v.post = Some(0);
+        v.key.job = Job::Fletcher;
+        v.temper = crate::villagers::garden::Temper::Potter;
+        v.claim = Some([6, 1, 6]);
+        v.bed = Some(([-6, 1, -6], [0, -1]));
+        v.anchor = cell_centre([6, 1, 6]);
+        v.body.feet = [0.5, 1.0, 0.5];
+        // Day: it walks to the bench and works there.
+        let mut worked = false;
+        for _ in 0..4000 {
+            vs.update(&mut w, &s, 0.05);
+            worked |= matches!(vs.list[0].mind, Mind::Work { .. });
+        }
+        assert!(worked, "it works at its bench by day");
+        assert_eq!(vs.list[0].claim, Some([6, 1, 6]));
+        assert!(vs.list[0].bed.is_some());
+        // Night: it goes to its bed and sleeps; at dawn it gets up.
+        s.daylight = 0.1;
+        for _ in 0..2400 {
+            vs.update(&mut w, &s, 0.05);
+        }
+        assert!(matches!(vs.list[0].mind, Mind::Sleep), "asleep at night");
+        s.daylight = 1.0;
+        vs.update(&mut w, &s, 0.1);
+        assert!(!matches!(vs.list[0].mind, Mind::Sleep));
     }
 
     #[test]

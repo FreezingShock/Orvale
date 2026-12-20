@@ -139,6 +139,13 @@ fn build_forest() -> Forest {
         {
             return;
         }
+        // The Fletcher's Lodge keeps an open yard for its shooting lane (crowns reach 8+ blocks).
+        if BUILDINGS
+            .iter()
+            .any(|b| b.kind == Kind::Fletcher && dist(x - b.x, z - b.z) < b.r + 9.0)
+        {
+            return;
+        }
         if species == Species::OldOak && !old_oak_site_ok(x, z) {
             return;
         }

@@ -75,7 +75,7 @@ pub const WHEAT: CropQuest = CropQuest {
     count: 32,
     reward: 5,
     why: "The mill by the east barn runs dry by noon.",
-    tint: [245, 180, 60],
+    tint: [96, 230, 110],
 };
 pub const BARLEY: CropQuest = CropQuest {
     key: "garden_barley",
@@ -84,7 +84,7 @@ pub const BARLEY: CropQuest = CropQuest {
     count: 32,
     reward: 5,
     why: "Barley for the malt house, and a little for the horses if they ask nicely.",
-    tint: [170, 240, 80],
+    tint: [90, 215, 240],
 };
 pub const CORN: CropQuest = CropQuest {
     key: "garden_corn",
@@ -93,7 +93,7 @@ pub const CORN: CropQuest = CropQuest {
     count: 24,
     reward: 6,
     why: "Corn for the harvest supper. Nobody's ever had too much corn at a supper.",
-    tint: [245, 120, 70],
+    tint: [245, 110, 200],
 };
 
 /// Facing the player as they walk in from the portal (the island lies to -z).
@@ -153,10 +153,13 @@ pub const POSTS: [Post; 7] = [
         role: Role::Weave,
         name: "Maren",
     },
-    // The Fletcher's own house is built by the Fletcher thread; until then he stands by the avenue.
+    // Corin lives in the Fletcher's Lodge (`garden_layout::fletcher`): bench by day, bed by night.
     Post {
-        at: [-7, 186],
-        facing: TO_PORTAL - 0.5,
+        at: [
+            crate::garden_layout::fletcher::FX,
+            crate::garden_layout::fletcher::FZ - 1,
+        ],
+        facing: TO_PORTAL,
         job: Job::Fletcher,
         temper: Temper::Potter,
         role: Role::Market,
@@ -194,6 +197,18 @@ const fn weaver_home() -> Home {
     }
 }
 
+const fn fletcher_home() -> Home {
+    use crate::garden_layout::fletcher as f;
+    Home {
+        block: [f::FX + f::BENCH[0], f::FZ + f::BENCH[1]],
+        bed: [f::FX + f::BED_HEAD[0], f::FZ + f::BED_HEAD[1]],
+        bed_step: [
+            f::BED_HEAD[0] - f::BED_FOOT[0],
+            f::BED_HEAD[1] - f::BED_FOOT[1],
+        ],
+    }
+}
+
 /// The homes, by villager name.
 pub const HOMES: &[(&str, Home)] = &[
     ("Hallie", grower_home(0)),
@@ -211,6 +226,7 @@ pub const HOMES: &[(&str, Home)] = &[
         },
     ),
     ("Maren", weaver_home()),
+    ("Corin", fletcher_home()),
 ];
 
 const fn fennick_home() -> Home {
