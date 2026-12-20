@@ -101,7 +101,8 @@ fn tree_roots_reach_the_ground() {
                 let (x, z) = (t.x + dx, t.z + dz);
                 let wood = |y: i32| matches!(cell(x, y, z), Cell::Block(b) if !b.contains("leaf") && !b.contains("water"));
                 // Only this tree's own root footprint counts, not a neighbour's overlapping it.
-                if !matches!(trees::tree_block(t, dx, 1, dz), Some(Cell::Block(b)) if !b.contains("leaf")) {
+                if !matches!(trees::tree_block(t, dx, 1, dz), Some(Cell::Block(b)) if !b.contains("leaf"))
+                {
                     continue;
                 }
                 let Some(c) = column(x, z) else { continue };
@@ -116,7 +117,12 @@ fn tree_roots_reach_the_ground() {
             }
         }
     }
-    assert!(bad.is_empty(), "{} problems, first: {:?}", bad.len(), &bad[..bad.len().min(5)]);
+    assert!(
+        bad.is_empty(),
+        "{} problems, first: {:?}",
+        bad.len(),
+        &bad[..bad.len().min(5)]
+    );
 }
 
 /// Buildings and tree trunks stay out of the water's footprint (lakes, rivers, banks, bridges).
@@ -145,69 +151,6 @@ fn nothing_stands_in_the_water() {
         }
     }
     assert!(bad.is_empty(), "{} problems, first: {:?}", bad.len(), &bad);
-}
-
-/// Some field channels are fed by a feeder ditch from real water and start wet; ditches never float.
-#[test]
-fn feeder_ditches_bring_water_to_field_channels() {
-    let cols = feeders::feeder_columns();
-    let mut wet = 0;
-    let mut dry_floating = Vec::new();
-    for x in -BORDER_HALF..=BORDER_HALF {
-        for z in -BORDER_HALF..=BORDER_HALF {
-            if feeders::feeder_cell(x, column(x, z).map_or(0, |c| c.top), z).is_none() {
-                continue;
-            }
-            let c = column(x, z).unwrap();
-            let top_cell = (c.top - 3..=c.top + 3)
-                .find(|&y| matches!(feeders::feeder_cell(x, y, z), Some(Cell::Hook(h)) if h.want.starts_with("irrigation_channel")));
-            let Some(y) = top_cell else { continue };
-            if y > c.top + 1 && !matches!(cell(x, y - 1, z), Cell::Hook(_) | Cell::Block(_)) {
-                dry_floating.push((x, z, y, c.top));
-            }
-            if matches!(cell_in(&c, x, y, z), Cell::Hook(h) if h.want.ends_with("_wet")) {
-                wet += 1;
-            }
-        }
-    }
-    eprintln!("FEEDERS {cols} columns, {wet} wet");
-    assert!(cols >= 24, "{cols} feeder columns");
-    assert!(wet >= 12, "{wet} wet feeder cells of {cols}");
-    assert!(dry_floating.is_empty(), "{dry_floating:?}");
-}
-
-/// Field channels step down between terraces: a run ends and a lower run starts in the next column with clear air
-/// between, so the irrigation rule makes a little waterfall.
-#[test]
-fn channels_fall_between_terraces() {
-    // A channel is dry, wet or fed by a fall (`irrigation_channel_fed_*`); a fall's own ribbon cells count as clear.
-    let is_ch = |c: Cell, want: &str| matches!(c, Cell::Hook(h) if h.want.starts_with(want));
-    let clear = |c: Cell| {
-        matches!(c, Cell::Air)
-            || matches!(c, Cell::Hook(h) if h.want.starts_with("irrigation_fall_"))
-    };
-    let mut falls = 0;
-    for x in -BORDER_HALF..=BORDER_HALF {
-        for z in -BORDER_HALF..=BORDER_HALF {
-            let Some(c) = column(x, z) else { continue };
-            let y = c.top;
-            // A lower run's first cell along +x: channel here, none behind it.
-            if is_ch(cell(x, y, z), "irrigation_channel")
-                && !is_ch(cell(x - 1, y, z), "irrigation_channel")
-            {
-                for d in 1..=16 {
-                    if !clear(cell(x, y + d, z)) {
-                        break;
-                    }
-                    if is_ch(cell(x - 1, y + d, z), "irrigation_channel") {
-                        falls += 1;
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    assert!(falls >= 3, "{falls} channel falls");
 }
 
 /// Every channel the Garden generates is already full (wet), and every crop sits on watered soil within reach of one.
@@ -239,7 +182,7 @@ fn every_channel_is_wet_and_every_crop_is_watered() {
         }
     }
     assert_eq!(dry, 0, "{dry} dry channel cells");
-    assert!(channels > 500, "{channels} wet channel cells");
+    assert!(channels > 300, "{channels} wet channel cells");
     assert!(
         crops > 1000 && unwatered.is_empty(),
         "{crops} crops, unwatered {:?}",
@@ -391,3 +334,106 @@ fn several_fields_grow_corn_ripe() {
     assert!(cells >= 600, "only {cells} corn cells in the Garden");
 }
 
+/// Prints the Garden's field-channel runs by length, and the cells that touch a path (a survey, not a check).
+#[test]
+#[ignore = "survey"]
+fn survey_channel_runs() {
+    use std::collections::{HashMap, HashSet};
+    let mut ch: HashSet<(i32, i32)> = HashSet::new();
+    let mut path: HashSet<(i32, i32)> = HashSet::new();
+    for (x, z, c) in tests::all_columns_pub() {
+        if matches!(c.surface, Cell::Hook(h) if h.want.starts_with("irrigation_channel")) {
+            ch.insert((x, z));
+        }
+        if matches!(c.zone, Zone::Path | Zone::Avenue | Zone::Plaza) {
+            path.insert((x, z));
+        }
+    }
+    let mut seen: HashSet<(i32, i32)> = HashSet::new();
+    let mut hist: HashMap<usize, usize> = HashMap::new();
+    for &p in &ch {
+        if seen.contains(&p) {
+            continue;
+        }
+        let mut stack = vec![p];
+        let mut n = 0;
+        while let Some(q) = stack.pop() {
+            if !seen.insert(q) {
+                continue;
+            }
+            n += 1;
+            for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let r = (q.0 + d.0, q.1 + d.1);
+                if ch.contains(&r) {
+                    stack.push(r);
+                }
+            }
+        }
+        *hist.entry(n.min(40)).or_default() += 1;
+    }
+    let mut h: Vec<_> = hist.into_iter().collect();
+    h.sort();
+    let touching = ch
+        .iter()
+        .filter(|p| {
+            [(1, 0), (-1, 0), (0, 1), (0, -1), (0, 0)]
+                .iter()
+                .any(|d| path.contains(&(p.0 + d.0, p.1 + d.1)))
+        })
+        .count();
+    eprintln!(
+        "RUNS {:?} total {} touching path {} feeder columns {}",
+        h,
+        ch.len(),
+        touching,
+        0
+    );
+}
+
+/// Nate (20 Dec): channels serve farms only, are never stray stubs, and stay off the paths.
+#[test]
+fn channels_are_only_in_fields_in_real_runs_and_off_the_paths() {
+    use std::collections::HashSet;
+    let mut ch: HashSet<(i32, i32)> = HashSet::new();
+    let mut path: HashSet<(i32, i32)> = HashSet::new();
+    for (x, z, c) in tests::all_columns_pub() {
+        if matches!(c.surface, Cell::Hook(h) if h.want.starts_with("irrigation_channel")) {
+            assert!(
+                matches!(c.zone, Zone::HearthRows | Zone::RareBeds),
+                "channel outside a crop field at {x},{z}: {:?}",
+                c.zone
+            );
+            ch.insert((x, z));
+        }
+        if matches!(c.zone, Zone::Path | Zone::Avenue | Zone::Plaza) {
+            path.insert((x, z));
+        }
+    }
+    // No stub: every cell sits in a straight run of at least 8 along one axis.
+    for &(x, z) in &ch {
+        let run = |dx: i32, dz: i32| {
+            let mut n = 0;
+            while ch.contains(&(x + dx * (n + 1), z + dz * (n + 1))) {
+                n += 1;
+            }
+            n
+        };
+        let along_x = 1 + run(1, 0) + run(-1, 0);
+        let along_z = 1 + run(0, 1) + run(0, -1);
+        assert!(along_x.max(along_z) >= 8, "stray channel stub at {x},{z}");
+    }
+    // Few touch a path (a path may still clip a row's end).
+    let touching = ch
+        .iter()
+        .filter(|p| {
+            [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|d| path.contains(&(p.0 + d.0, p.1 + d.1)))
+        })
+        .count();
+    assert!(
+        touching * 25 <= ch.len(),
+        "{touching} of {} channel cells touch a path",
+        ch.len()
+    );
+}

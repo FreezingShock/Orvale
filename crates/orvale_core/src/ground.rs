@@ -263,9 +263,7 @@ impl PlantContent for GroundPlants {
         let mut place = if let Some(chain) = crate::chains::place_of(block) {
             // A chain is turned 45 degrees (upright) or centred (lying): `chains`.
             chain
-        } else if crate::models::sprite_of(block).is_some()
-            || crop
-            || crate::dyes::is_carpet(block)
+        } else if crate::models::sprite_of(block).is_some() || crop || crate::dyes::is_carpet(block)
         {
             // Carpets lie square on the grid too (Nate, 19 Dec 2026: a laid-out floor must line up). Models and crops stand square on the grid: no offset, no turn (Nate, 14 Dec 2026: crop rows line up
             // with the blocks, so a field reads as one even planting).
