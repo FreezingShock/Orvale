@@ -39,6 +39,7 @@ mod mountains;
 pub mod old_oak;
 mod trees;
 pub mod underside;
+pub mod weaver;
 
 use buildings::*;
 use details::*;
@@ -1039,6 +1040,7 @@ mod tests {
                 Kind::Shed => (0, 2),
                 Kind::GreatBarn => (0, 5),
                 Kind::Well => (0, 0),
+                Kind::Weaver => (0, 3),
             };
             assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
             assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);

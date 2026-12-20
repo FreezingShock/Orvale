@@ -51,6 +51,8 @@ pub enum Role {
     Story,
     /// A market stall: small talk and a shop.
     Market,
+    /// The Weaver at her loom: small talk about cloth, and a shop.
+    Weave,
 }
 
 /// One villager's fixed place in the Garden.
@@ -99,7 +101,7 @@ const TO_PORTAL: f32 = std::f32::consts::FRAC_PI_2;
 
 /// The five posts: two on the arrival plaza by the portal (`garden_layout::SPAWN` = (0, 198)), three on the paths
 /// either side of the avenue going in.
-pub const POSTS: [Post; 5] = [
+pub const POSTS: [Post; 6] = [
     Post {
         at: [-7, 186],
         facing: TO_PORTAL - 0.5,
@@ -139,6 +141,15 @@ pub const POSTS: [Post; 5] = [
         temper: Temper::Potter,
         role: Role::Market,
         name: "Isabel",
+    },
+    // The Weaver stands at her loom inside her cottage (`garden_layout::weaver`) by day and sleeps in its bed.
+    Post {
+        at: crate::garden_layout::weaver::post_column(),
+        facing: -std::f32::consts::FRAC_PI_2,
+        job: Job::Weaver,
+        temper: Temper::Potter,
+        role: Role::Weave,
+        name: "Maren",
     },
 ];
 
@@ -193,6 +204,9 @@ pub fn greeting(role: Role, name: &str, taken: bool, done: u32) -> String {
         Role::Quest(_) => format!("Morning! I'm {name}. These are my rows, more or less."),
         Role::Story => format!(
             "Ah. Another visitor through the portal. I'm {name}. I've tended this Garden longer than it's had a name."
+        ),
+        Role::Weave => format!(
+            "Mind the thread, it's wet from the vat. I'm {name}. Every cloth in the Garden passed through this loom."
         ),
         Role::Market => format!(
             "Fresh bread, warm pies, the odd jar of something. I'm {name}, and this is the best stall in the Garden."
@@ -267,7 +281,10 @@ mod tests {
         for p in POSTS {
             let c = column(p.at[0], p.at[1]).unwrap();
             assert!(
-                matches!(c.zone, Zone::Plaza | Zone::Path | Zone::Avenue),
+                matches!(
+                    c.zone,
+                    Zone::Plaza | Zone::Path | Zone::Avenue | Zone::Building
+                ),
                 "{} on {:?}",
                 p.name,
                 c.zone

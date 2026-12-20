@@ -382,6 +382,7 @@ impl Villagers {
             let h = hash(self.seed, 0x6A + i as u64);
             let feet = [c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5];
             let kept = self.kept.iter().find(|k| k.0 == i).copied();
+            let home = post_home(feet, p.job);
             self.list.push(Villager {
                 id: 100 + i as u32,
                 key: VillagerKey {
@@ -404,7 +405,8 @@ impl Villagers {
                 watched: 0.0,
                 startle: 0.0,
                 rng: h | 1,
-                claim: None,
+                // A trade with a workstation beside its post holds that block and the bed in the same house.
+                claim: home.map(|h| h.0),
                 tend: None,
                 hand: Vec::new(),
                 meal: 0,
@@ -413,7 +415,7 @@ impl Villagers {
                 deposit: None,
                 cut: Vec::new(),
                 seek: 1.0e9,
-                bed: None,
+                bed: home.and_then(|h| h.1),
                 // Potterers keep to a few blocks of their post for good.
                 homebody: f32::MAX,
                 home_seek: 0.0,
@@ -1464,6 +1466,23 @@ pub fn staged(which: &str, origin: [f32; 3], facing: f32, time: f32) -> Vec<Show
 
 /// The ground under a Garden post's column. `World::surface` reads the home world's generated height, which is far
 /// below the Garden's island (its ground is about y 131), so the Garden's own layout gives the height.
+/// The job block of `job` and the bed within a few blocks of a post's feet (the post's own house), if any.
+fn post_home(feet: [f32; 3], job: Job) -> Option<(Cell, Option<(Cell, [i32; 2])>)> {
+    if job == Job::Wanderer {
+        return None;
+    }
+    let near = |c: Cell| flat(cell_centre(c), feet);
+    let block = super::sites::near(feet, 6.0)
+        .into_iter()
+        .filter(|(_, j)| *j == job)
+        .min_by(|a, b| near(a.0).total_cmp(&near(b.0)))?
+        .0;
+    let bed = super::sites::beds_near(feet, 8.0)
+        .into_iter()
+        .min_by(|a, b| near(a.0).total_cmp(&near(b.0)));
+    Some((block, bed))
+}
+
 fn post_ground(w: &mut impl World, x: i32, z: i32) -> Option<i32> {
     crate::garden_layout::column(x, z)
         .map(|c| c.top)
