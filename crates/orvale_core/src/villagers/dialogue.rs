@@ -6,6 +6,7 @@
 //!
 //! Data and rules only. The app owns the open `Talk`, feeds it keys and time, and carries out what an answer asks
 //! (take the crops, pay the Marks, open the shop). The game draws it.
+use super::bond;
 use super::garden::{self, Role};
 use super::talk::{self, Topic};
 use super::Job;
@@ -83,6 +84,8 @@ pub struct Facts {
     pub have: u32,
     pub sells: bool,
     pub night: bool,
+    /// Friendship points with it (`bond::Bond::points`): 3 per hand-in, 1 per trade.
+    pub points: u32,
 }
 
 /// Splits a speech into pages of whole sentences, at most about `MAX` characters each.
@@ -118,6 +121,10 @@ impl Talk {
         let hello = match role {
             Some(r) => garden::greeting(r, name, f.taken, f.done),
             None => talk::answer(Topic::Hello, job, name, id, 0, f.night),
+        };
+        let hello = match bond::warm_line(bond::Level::from_points(f.points), name, id) {
+            Some(w) => format!("{hello} {w}"),
+            None => hello,
         };
         let mut t = Talk {
             id,
@@ -276,6 +283,14 @@ impl Talk {
                 self.chats += 1;
                 let topic = Topic::ORDER[(self.chats as usize) % 3];
                 let line = talk::answer(topic, self.job, &self.name, self.id, self.chats, f.night);
+                let line = match bond::warm_line(
+                    bond::Level::from_points(f.points),
+                    &self.name,
+                    self.id.wrapping_add(self.chats),
+                ) {
+                    Some(w) if self.chats % 2 == 0 => format!("{line} {w}"),
+                    _ => line,
+                };
                 self.say(&line);
             }
             Choice::Ask => {
@@ -288,7 +303,17 @@ impl Talk {
             Choice::HandIn => {
                 if let Some(Role::Quest(q)) = self.role {
                     if f.have >= q.count {
-                        self.say(&garden::thanks(q, f.done));
+                        let before = bond::Level::from_points(f.points);
+                        let after = bond::Level::from_points(f.points + 3);
+                        let mut line = garden::thanks(q, f.done);
+                        if after > before {
+                            line.push_str(&format!(
+                                " I'd call us {}s now, you and I.",
+                                after.name().to_lowercase()
+                            ));
+                        }
+                        self.say(&line);
+                        f.points += 3;
                         out.take = Some((q.crop, q.count));
                         out.pay = Some((garden::MARK, q.reward));
                         out.quest = Some(false);
@@ -364,6 +389,35 @@ mod tests {
         assert_eq!(t.visible(), t.page_text());
         finish(&mut t);
         assert!(t.ready());
+    }
+
+    #[test]
+    fn a_hand_in_that_raises_the_level_says_so_and_friends_greet_warmly() {
+        let Role::Quest(q) = garden::POSTS[0].role else {
+            panic!()
+        };
+        let f = Facts {
+            taken: true,
+            have: q.count,
+            points: 0,
+            ..Facts::default()
+        };
+        let mut t = quest_talk(f);
+        finish(&mut t);
+        t.choose(0, f).unwrap();
+        assert!(t.pages.join(" ").contains("acquaintances now"));
+        let warm = Facts {
+            points: 20,
+            ..Facts::default()
+        };
+        let t = Talk::open(1, "Ed", Job::Cook, None, warm);
+        assert!(
+            t.pages.join(" ").len()
+                > Talk::open(1, "Ed", Job::Cook, None, Facts::default())
+                    .pages
+                    .join(" ")
+                    .len()
+        );
     }
 
     #[test]

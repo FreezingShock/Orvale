@@ -133,3 +133,6 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
   routines still win. The home village keeps `Roam`.
 - Garden Growers sell without a barrel behind them (the Garden's stock is endless).
 - 20 Dec follow-up (Nate): coloured glyphs before choices: Quests glyph gold (quest), light purple (questline), bag aqua (shop opens).
+
+## Friendship and saved quests (20 Dec 2026)
+`villagers/bond.rs`: quest taken, hand-ins, story and trades are kept per villager in `villagers.txt` (world save folder, written by `villagers/keeper.rs`). Friendship points = 3 per hand-in + 1 per trade; levels Acquaintance 3, Friend 9, Trusted 18. Levels add warm lines to talk; Friend opens the deep shop offers.

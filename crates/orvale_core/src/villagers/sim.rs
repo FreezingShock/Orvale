@@ -241,6 +241,20 @@ pub struct Villager {
     pub quest_taken: bool,
     pub quests_done: u32,
     pub story: usize,
+    /// Whether its kept bond (`bond::Bonds`) has been applied yet.
+    pub bonded: bool,
+}
+
+impl Villager {
+    /// How well it knows the player (`bond::Level`).
+    pub fn level(&self) -> super::bond::Level {
+        super::bond::Level::from_points(self.quests_done * 3 + self.trades_done)
+    }
+
+    /// Familiar: enough trades, or a friendship deep enough, to open its deeper offers.
+    pub fn familiar(&self) -> bool {
+        self.trades_done >= super::trade::FAMILIAR || self.level() >= super::bond::Level::Friend
+    }
 }
 
 /// One villager's offers as the trade menu shows them (`Villagers::trade_view`).
@@ -417,6 +431,7 @@ impl Villagers {
                 quest_taken: kept.is_some_and(|k| k.1),
                 quests_done: kept.map_or(0, |k| k.2),
                 story: kept.map_or(0, |k| k.3),
+                bonded: false,
             });
         }
     }
@@ -427,6 +442,52 @@ impl Villagers {
             v.quest_taken = taken;
             v.quests_done = done;
             v.story = story;
+        }
+    }
+
+    /// The key a villager is kept under in `bond::Bonds`: a Garden post's name, else "name/trade".
+    fn bond_key(&self, v: &Villager) -> String {
+        match v.post {
+            Some(_) => v.name.clone(),
+            None => format!("{}/{}", v.name, v.key.job.name()),
+        }
+    }
+
+    /// Everyone's current bonds (merged over `old`, so people who are away keep theirs).
+    pub fn bonds(&self, old: &super::bond::Bonds) -> super::bond::Bonds {
+        let mut out = old.clone();
+        for v in self.list.iter().filter(|v| v.bonded) {
+            out.map.insert(
+                self.bond_key(v),
+                super::bond::Bond {
+                    taken: v.quest_taken,
+                    done: v.quests_done,
+                    story: v.story,
+                    trades: v.trades_done,
+                },
+            );
+        }
+        out
+    }
+
+    /// Gives each newly arrived villager the bond kept for it. Call every frame; it only touches new people.
+    pub fn apply_bonds(&mut self, kept: &super::bond::Bonds) {
+        let keys: Vec<(usize, String)> = self
+            .list
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| !v.bonded)
+            .map(|(i, v)| (i, self.bond_key(v)))
+            .collect();
+        for (i, k) in keys {
+            let v = &mut self.list[i];
+            if let Some(b) = kept.map.get(&k) {
+                v.quest_taken = b.taken;
+                v.quests_done = b.done;
+                v.story = b.story;
+                v.trades_done = b.trades;
+            }
+            v.bonded = true;
         }
     }
 
@@ -555,6 +616,7 @@ impl Villagers {
                 quest_taken: false,
                 quests_done: 0,
                 story: 0,
+                bonded: false,
             });
         }
     }
@@ -920,7 +982,7 @@ impl Villagers {
         if offers.is_empty() {
             return None;
         }
-        let familiar = v.trades_done >= trade::FAMILIAR;
+        let familiar = v.familiar();
         Some(TradeView {
             id,
             name: v.name.clone(),
@@ -954,7 +1016,7 @@ impl Villagers {
             .ok_or(Refused::NoSuchOffer)?;
         let offers = trade::offers(v.key.job);
         let o = offers.get(index).ok_or(Refused::NoSuchOffer)?;
-        if o.deep && v.trades_done < trade::FAMILIAR {
+        if o.deep && !v.familiar() {
             return Err(Refused::Locked);
         }
         if v.stock.len() != offers.len() {
