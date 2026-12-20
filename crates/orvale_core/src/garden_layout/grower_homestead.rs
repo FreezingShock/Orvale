@@ -31,7 +31,7 @@ fn b(name: &'static str) -> Option<Cell> {
 
 /// The two plots of the kitchen garden: the plot's side (-1 west, +1 east) for a column, or 0.
 fn plot(dx: i32, dz: i32) -> i32 {
-    if !(5..=7).contains(&dz) {
+    if !(5..=8).contains(&dz) {
         return 0;
     }
     match dx {
@@ -63,18 +63,20 @@ pub(super) fn ground(dx: i32, dz: i32) -> &'static str {
             "wet_tilled_dirt"
         };
     }
-    if dx.abs() <= 1 && (4..=8).contains(&dz) {
+    if dx.abs() <= 1 && (4..=9).contains(&dz) {
         return "cobble"; // the path from the door to the yard gap
     }
     "path"
 }
 
-/// The crop a plot row grows: the west plot grain, the east plot roots.
+/// The crop a plot row grows: the west plot grain, the east plot roots and corn.
 fn row_crop(side: i32, dz: i32) -> Crop {
     match (side, dz) {
         (-1, 7) => Crop::Barley,
         (-1, _) => Crop::Wheat,
         (_, 7) => Crop::Potato,
+        // Every other root row is corn, so Wenna's corn errand has a crop at her own door (20 Dec).
+        (_, dz) if dz % 2 == 0 => Crop::Corn,
         _ => Crop::Carrot,
     }
 }
@@ -227,8 +229,8 @@ fn yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return Some(Cell::Crop(row_crop(side, dz), crops::RIPE));
         }
         // The fence: the south side and both ends, open at the middle where the path leaves.
-        let south = dz == 8 && dx.abs() <= 6 && dx.abs() > 1;
-        let ends = dx.abs() == 6 && (4..=8).contains(&dz);
+        let south = dz == 9 && dx.abs() <= 6 && dx.abs() > 1;
+        let ends = dx.abs() == 6 && (4..=9).contains(&dz);
         let corner_post = dz == 4 && dx.abs() == 6;
         if south || ends || corner_post {
             return b("plank_fence");

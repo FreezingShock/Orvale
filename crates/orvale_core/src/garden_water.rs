@@ -477,12 +477,7 @@ impl Network {
             surf[ORCHARD],
             ground,
         );
-        net.ridge_channel(
-            &shapes[SPRING],
-            &shapes[RESERVOIR],
-            surf[SPRING],
-            ground,
-        );
+        net.ridge_channel(&shapes[SPRING], &shapes[RESERVOIR], surf[SPRING], ground);
         for (i, l) in LAKES.iter().enumerate() {
             if let Some(d) = l.dock {
                 net.dock(&shapes[i], d, surf[i], ground);
@@ -541,7 +536,9 @@ impl Network {
             })
             .collect();
         let mut i0 = 0;
-        while i0 + 2 < s.len() && from.probe(s[i0].0.floor() as i32, s[i0].1.floor() as i32).0 <= 0.0 {
+        while i0 + 2 < s.len()
+            && from.probe(s[i0].0.floor() as i32, s[i0].1.floor() as i32).0 <= 0.0
+        {
             i0 += 1;
         }
         let mut n = s.len();
@@ -573,17 +570,26 @@ impl Network {
         for ((x, z), (d, i)) in best {
             let Some(g) = ground(x, z) else { continue };
             let top = g.0;
-            let Some(c) = self.col_mut(x, z, ground) else { continue };
+            let Some(c) = self.col_mut(x, z, ground) else {
+                continue;
+            };
             if c.water.is_some() {
                 continue;
             }
             c.land = None;
             let moss = rnd(x, z, 97) < 0.3;
-            let brick = Cell::Block(if moss { "mossy_stone_brick" } else { "stone_brick" });
+            let brick = Cell::Block(if moss {
+                "mossy_stone_brick"
+            } else {
+                "stone_brick"
+            });
             let buried = top >= l + 5;
             if d <= 1.0 {
                 c.stamps.push((l - 4, l - 2, plain));
-                c.water = Some(Water { surf: l, bed: l - 2 });
+                c.water = Some(Water {
+                    surf: l,
+                    bed: l - 2,
+                });
                 c.e = -1.0;
                 c.span = true;
                 c.stamps.push((l + 1, top.max(l + 3) + 3, Cell::Air));
@@ -600,10 +606,12 @@ impl Network {
                     // Chain and lantern hang from the roof in the tunnel, a post and lantern in the open.
                     if buried {
                         c.stamps.push((l + 3, l + 3, Cell::Block("chain")));
-                        c.stamps.push((l + 2, l + 2, Cell::Block("lantern_hanging")));
+                        c.stamps
+                            .push((l + 2, l + 2, Cell::Block("lantern_hanging")));
                         let _ = buried_run;
                     } else {
-                        c.stamps.push((l + 1, l + 2, Cell::Block("stone_brick_wall")));
+                        c.stamps
+                            .push((l + 1, l + 2, Cell::Block("stone_brick_wall")));
                         c.stamps.push((l + 3, l + 3, Cell::Block("lantern")));
                     }
                 }
@@ -611,14 +619,21 @@ impl Network {
                     // Bridge pier down to the valley floor.
                     c.stamps.push((top - 1, l - 5, plain));
                 }
-                if window.is_none() && buried && i > n / 2 && d > 2.0 && (x as f64) > s[i].0 && false {
+                if window.is_none()
+                    && buried
+                    && i > n / 2
+                    && d > 2.0
+                    && (x as f64) > s[i].0
+                    && false
+                {
                     window = Some((x, z));
                 }
             } else if !buried && top <= l + 3 {
                 // Cutting or bridge parapet.
                 c.stamps.push((l - 4, l + 1, brick));
                 if d <= 3.0 && i % 7 == 0 {
-                    c.stamps.push((l + 2, l + 2, Cell::Block("stone_brick_wall")));
+                    c.stamps
+                        .push((l + 2, l + 2, Cell::Block("stone_brick_wall")));
                 }
             }
         }
@@ -1757,19 +1772,31 @@ mod tests {
     #[test]
     fn the_ridge_channel_joins_spring_pool_and_reservoir() {
         let (a, b) = (LAKES[SPRING].c, LAKES[RESERVOIR].c);
-        let l = network().lakes.iter().find(|q| q.0 == "spring pool").unwrap().3;
+        let l = network()
+            .lakes
+            .iter()
+            .find(|q| q.0 == "spring pool")
+            .unwrap()
+            .3;
         let steps = 400;
         let mut dry = Vec::new();
         for k in 0..=steps {
             let t = k as f64 / steps as f64;
-            let (x, z) = ((a.0 + (b.0 - a.0) * t).floor() as i32, (a.1 + (b.1 - a.1) * t).floor() as i32);
+            let (x, z) = (
+                (a.0 + (b.0 - a.0) * t).floor() as i32,
+                (a.1 + (b.1 - a.1) * t).floor() as i32,
+            );
             let wet = |y: i32| matches!(cell(x, y, z), Cell::Block(n) if n == "water" || n.starts_with("flowing_water_"));
             // Spring pool and reservoir water sit at their own levels; in between it must be the channel's.
             if dist((x as f64, z as f64), b) > 8.0 && !(l - 8..=l).any(wet) {
                 dry.push((x, z));
             }
         }
-        assert!(dry.is_empty(), "channel breaks at {:?}", &dry[..dry.len().min(5)]);
+        assert!(
+            dry.is_empty(),
+            "channel breaks at {:?}",
+            &dry[..dry.len().min(5)]
+        );
     }
 
     #[test]
