@@ -97,7 +97,7 @@ From the Garden builds of 18-20 Dec. Each is something Nate rejected.
 
 ## 8. Style notes from Hypixel SkyBlock and Wynncraft
 
-Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved screenshots: Hub village, plaza, Community Center, Auction House, Pet Care, Bazaar Alley, three Park islands; Farming Islands, Gold Mine, lanes and interiors NOT covered) and `wynncraft/NOTES.md` (sections 2b and 2c seen in 9 screenshots under `wynncraft/img/`: Ragni, Detlas, Almuj, Llevigar, Troms, two interiors; its older section 2 palettes are unverified recall and not used here; Cinfras, Aldorei, Nesaak, Corkus not viewed). **Technique only, never copy a build.** What is sourced and useful:
+Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved screenshots: Hub village, plaza, Community Center, Auction House, Pet Care, Bazaar Alley, three Park islands; lanes not covered; Farming island, Gold Mine and two interiors added later) and `wynncraft/NOTES.md` (sections 2b and 2c seen in 9 screenshots under `wynncraft/img/`: Ragni, Detlas, Almuj, Llevigar, Troms, two interiors; its older section 2 palettes are unverified recall and not used here; Cinfras, Aldorei, Nesaak, Corkus not viewed). **Technique only, never copy a build.** What is sourced and useful:
 
 1. **Palette first.** Write it down before you place a block: 3 wall, 2 roof, 2 trim, 1 accent. Six or more materials in one building reads as noise. Blend two or three roof blocks, not one. (Wynncraft's own house template publishes a palette, then a numbered build order.)
 2. **One style per place, with a reason.** Wynncraft gives each town a one-line history that decides palette and wear (a farm village turned trade hub; a desert city with a rich and a poor quarter). Give each Garden trade house a line like that in its session log.
@@ -117,6 +117,10 @@ Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved
 14. **Rough on purpose in hot places** (Almuj, seen): sandstone lower walls broken by stairs and slabs so the face is uneven, arched doorways, small dark shutters, a patchwork floor of sand, smooth sandstone and gravel, striped wool market tents. White quartz towns (Llevigar) need grey and light-blue panelling or they read flat.
 15. **Blend building and land at the edge** (Troms, seen): moss and green roofs match the grass, the building is cut into the hillside. Slopes use 2 or 3 colours (grass, dirt, stone); snow mixes white with grey and brown.
 16. **Interiors: one dark frame, one light fill, one patterned floor, props on shelves** (Ragni kitchen, seen): dark log posts capped with a stone-brick block, plaster between, a checker floor, shelves of slabs and trapdoors. Big halls need a focal light (a bright floor patch), hanging fixtures at two heights on chains, and a noisy-but-limited floor palette (Detlas ballroom, seen). This agrees with section 4: few pieces, chosen.
+
+17. **Hero barn on a knoll** (SkyBlock Farming island, seen): the barn crowns a rise, a stone aqueduct ring carries a river around it and off the edge as a waterfall, crop bands follow concentric contours, crop patches differ in colour, rock spires stand behind. Matches PLACEMENT 10, 11, 17, 20.
+18. **Rock reads as rounded boulders with the colour in the gaps** (SkyBlock Gold Mine, seen): grey rounded masses, ore veins only between them, a timber mine-head at the entrance.
+19. **SkyBlock interiors** (seen): dark-oak beams, stair arches, patterned carpet floors, one centrepiece per room.
 
 ## 9. Ideas to try
 
