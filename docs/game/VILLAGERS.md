@@ -132,3 +132,4 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
   6-15 s, and only about 1 time in 8 take a few steps near their post or 1 in 7 make a gesture. Fleeing and night
   routines still win. The home village keeps `Roam`.
 - Garden Growers sell without a barrel behind them (the Garden's stock is endless).
+- 20 Dec follow-up (Nate): coloured glyphs before choices: Quests glyph gold (quest), light purple (questline), bag aqua (shop opens).
