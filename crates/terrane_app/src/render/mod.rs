@@ -456,7 +456,9 @@ impl Gpu {
     ) {
         // A block the prop layer draws (a crop, a plant, a model block) is outlined along its own model: a thin white
         // line from the prop layer, not a box. Everything else keeps the box.
-        let model = block.filter(|&(_, id)| terrane_core::block::is_prop_block(id));
+        let model = block.filter(|&(_, id)| {
+            terrane_core::block::is_prop_block(id) && !terrane_core::model::box_outline(id)
+        });
         self.props
             .set_target(&self.queue, model.map(|(cell, _)| (cell, other)));
         let block = if model.is_some() { None } else { block };
