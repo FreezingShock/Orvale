@@ -1,0 +1,24 @@
+# Quests tracker: pin quests with script verbs (no scripted clicks needed), open a quest window by key, and check the
+# pins. `quest track <key>` toggles a pin (a quest key or a Garden errand key such as garden_wheat), `quest open <key>`
+# opens the Hearthbook on that quest's window, `expect pinned <key|none>` checks the pin list. A taken errand whose crop
+# count rises shows in the sidebar tracker without a pin; give wheat in steps and read the sidebar shots.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+expect pinned none
+quest track garden_wheat
+expect pinned garden_wheat
+quest track garden_wheat
+expect pinned none
+quest track garden_wheat
+give orvale:wheat 10
+wait 20
+shot qt_side_10
+give orvale:wheat 12
+wait 20
+shot qt_side_22
+key tap KeyM
+wait 6
+quest open garden_far_plots
+wait 10
+shot qt_window

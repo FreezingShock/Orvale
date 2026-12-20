@@ -825,7 +825,7 @@ impl Reader {
             }
             ["qtrack", key] => {
                 // A quest this build does not have is dropped.
-                if crate::hub::quests::ALL.iter().any(|q| q.key == *key) {
+                if crate::hub::quests::known_key(key) {
                     crate::hub::quests::track(&mut self.profile, key);
                 }
                 true

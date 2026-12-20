@@ -39,6 +39,9 @@
 //!   expect mana <min> <max>       the player's mana left is within min and max
 //!   collect <item> <n>            count n of <item> in the Collections, as a break would (a tier claimed shows its card)
 //!   expect card open|closed       the collection unlock card is on screen and armed for a click or the book key
+//!   quest track <key>             pin the quest or crop errand (kindling, garden_wheat...) to the sidebar tracker, or unpin it
+//!   quest open <key>              turn the open book to the Quests page with that quest's window open
+//!   expect pinned <key|none>      the quest is pinned (`none`: nothing is)
 //!   quit                          end the run here
 //!
 //! Key names are winit's KeyCode names: KeyA to KeyZ, Digit0 to Digit9, Escape, Tab, Space, Enter, Backspace,
@@ -92,6 +95,10 @@ pub enum Check {
     /// The piece picked in the book's second pen (the one at the player's side) is the item key (`none` for nobody).
     Side {
         item: String,
+    },
+    /// The quest or errand `key` is pinned to the sidebar tracker (`expect pinned <key>`; `none`: nothing is pinned).
+    Pinned {
+        key: String,
     },
     /// The bag slot `n` holds the item key (`none` for empty). Bag slots run 0 to 35; 0 to 8 are the hotbar's.
     SlotBag {
@@ -239,6 +246,11 @@ pub enum Act {
     Wield(String),
     /// Puts one of the item in the book's second pen and brings it to the player's side.
     Side(String),
+    /// Pins the quest or errand to the sidebar tracker if it is not pinned, unpins it if it is (`quest track <key>`),
+    /// as the Quests page's Track button does.
+    QuestTrack(String),
+    /// Turns the open book to the Quests page with this quest's window open (`quest open <key>`).
+    QuestOpen(String),
     /// Counts `n` of the item in the Collections, as breaking its block would.
     Collect {
         item: String,
@@ -907,6 +919,11 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             item: item.to_string(),
             n: num(n)?,
         })),
+        ["quest", "track", key] => ops.push(Op::Act(Act::QuestTrack(key.to_string()))),
+        ["quest", "open", key] => ops.push(Op::Act(Act::QuestOpen(key.to_string()))),
+        ["expect", "pinned", key] => {
+            ops.push(Op::Act(Act::Expect(Check::Pinned { key: none_or(key) })))
+        }
         ["quit"] => ops.push(Op::Act(Act::Quit)),
         _ => return Err("unknown line".into()),
     }
