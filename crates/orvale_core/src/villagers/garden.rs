@@ -30,6 +30,17 @@ pub struct CropQuest {
     pub reward: u32,
     /// What the giver wants it for, in their words.
     pub why: &'static str,
+    /// The colour the quest's crops light up in while it is taken (`highlight`), and its marker over the giver.
+    pub tint: [u8; 3],
+}
+
+impl CropQuest {
+    /// The ripe crop of this quest as a highlight family, in the quest's colour.
+    pub fn highlight(&self) -> Option<(crate::highlight::Family, [u8; 3])> {
+        let word = format!("ripe_{}", self.crop.strip_prefix("orvale:")?);
+        let (family, _) = crate::highlight::parse_spec(&word)?;
+        Some((family, self.tint))
+    }
 }
 
 /// What a Garden villager does when talked to.
@@ -62,6 +73,7 @@ pub const WHEAT: CropQuest = CropQuest {
     count: 32,
     reward: 5,
     why: "The mill by the east barn runs dry by noon.",
+    tint: [245, 180, 60],
 };
 pub const BARLEY: CropQuest = CropQuest {
     key: "garden_barley",
@@ -70,6 +82,7 @@ pub const BARLEY: CropQuest = CropQuest {
     count: 32,
     reward: 5,
     why: "Barley for the malt house, and a little for the horses if they ask nicely.",
+    tint: [170, 240, 80],
 };
 pub const CORN: CropQuest = CropQuest {
     key: "garden_corn",
@@ -78,6 +91,7 @@ pub const CORN: CropQuest = CropQuest {
     count: 24,
     reward: 6,
     why: "Corn for the harvest supper. Nobody's ever had too much corn at a supper.",
+    tint: [245, 120, 70],
 };
 
 /// Facing the player as they walk in from the portal (the island lies to -z).
@@ -244,6 +258,17 @@ mod tests {
             );
             assert!(c.water.is_none());
         }
+    }
+
+    #[test]
+    fn each_quest_lights_its_own_ripe_crop_in_its_own_colour() {
+        let tints: Vec<_> = [WHEAT, BARLEY, CORN]
+            .iter()
+            .map(|q| q.highlight().expect("a crop family").1)
+            .collect();
+        assert_eq!(tints.len(), 3);
+        assert!(tints[0] != tints[1] && tints[1] != tints[2] && tints[0] != tints[2]);
+        assert!(!crate::highlight::props(&[WHEAT.highlight().unwrap()]).is_empty());
     }
 
     #[test]

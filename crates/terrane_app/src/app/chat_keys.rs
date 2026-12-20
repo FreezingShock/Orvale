@@ -435,8 +435,10 @@ impl App {
                 }
             }
             Action::Highlight { crop, rgb } => {
-                let (on, list) = orvale_core::highlight::toggle(&crop, rgb);
-                crate::highlight::set(orvale_core::highlight::props(&list));
+                let (on, _) = orvale_core::highlight::toggle(&crop, rgb);
+                crate::highlight::set(orvale_core::highlight::props(
+                    &orvale_core::highlight::combined(),
+                ));
                 let line = match on {
                     None => format!("No crop called {crop}."),
                     Some(_) if crop == "off" => "Highlights off.".to_string(),
