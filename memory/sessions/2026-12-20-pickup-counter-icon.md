@@ -15,3 +15,7 @@
 
 ## Next
 - Look at the PC capture; tune icon size, hop and tint lift. Nate's optional extras from the mockup, not built: milestone flash at 10/25/50/100 (F) and icon flying into the hotbar slot (E).
+
+## Follow-up (20 Dec, after the PC capture)
+- Nate: the "+16" gets the pixel number face (Micro 5, size 22) with a one-font-pixel outline in a darker shade (30%) of the item's rarity colour, and the number is filled in the rarity colour. The rarity colour replaces the per-item glow tint (Common is white with a dark grey outline). The number no longer swells (the pixel face snaps to multiples of 11); it hops 3 px on a gain and the icon grows a little.
+- Verified: build, boundary guard, fmt. Not seen running: needs the PC capture again (`crop_sweep.input`).
