@@ -76,7 +76,7 @@ pub(super) fn ground(kind: Kind, dx: i32, dz: i32) -> Option<Cell> {
 /// The farm barn: 11 by 7 inside a stone foot, trunk posts and glazed windows, a gabled thatch roof of real stairs with
 /// a slab ridge, a hay-loft with a stair up to it, a hoist beam over the east gable, stalls, barrels and hay inside.
 /// Doors stand open on the south side; the yard has a hitching rail, hay stacks and a small hay cart.
-pub(super) fn barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+fn barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dx.abs() > 9 || dz.abs() > 8 {
         return None;
     }
@@ -264,7 +264,7 @@ fn leaf_clump(dx: i32, dz: i32) -> bool {
 /// cross-gabled porch before the doors, a vented cupola on the ridge, a gallery loft over both side aisles with a stair,
 /// a bridge and rails, horse stalls south and hay bins north, tie beams with hanging lanterns, a hay hoist on the west
 /// gable and a lean-to hay shelter on the east end.
-pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dx.abs() > 13 || dz.abs() > 10 {
         return None;
     }
@@ -388,13 +388,6 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
                     return b(if ax == 3 { "trunk" } else { "plank" });
                 }
             }
-        }
-        // Benches and barrels on the porch.
-        if dy == 1 && dz == 8 && ax == 2 {
-            return b("barrel");
-        }
-        if dy == 1 && dz == 7 && ax == 3 {
-            return b("plank_slab");
         }
         if dy >= 1 && dz <= 8 && dz >= 6 && ax <= 2 && dy <= 6 {
             return AIR;
@@ -540,8 +533,11 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
                 _ => {}
             }
         }
-        if dy == 1 && ((dx == -3 && dz.abs() == 1) || (dx == -2 && dz == 1)) {
-            return b("barrel"); // stools
+        if dy == 1 && dx == -3 && dz.abs() == 1 {
+            return b(plank_stair(if dz < 0 { 's' } else { 'n' })); // chairs, backs away from the table
+        }
+        if dy == 1 && dx == -2 && dz == 1 {
+            return b(plank_stair('n'));
         }
         // Ground floor: horse stalls south, hay bins north, a feed table and barrels at the west end.
         if dy <= 2 {
@@ -549,26 +545,14 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             if stall_post && dy <= 2 && dz != 2 {
                 return b("plank_fence");
             }
-            if dz == 4 && dy == 1 && dx.rem_euclid(4) == 2 {
-                return b("hay_bale"); // feeders
-            }
-            if dz == 2 && dy == 1 && dx.rem_euclid(4) == 1 && dx.abs() <= 6 && dx != -7 {
-                return b("plank_slab"); // water troughs in the stalls' mouths
-            }
             // North bins: boarded on the aisle side, full of hay.
             if dz <= -2 && dz >= -4 && dx.abs() <= 7 {
-                if dz == -2 && dy == 1 && dx.rem_euclid(4) != 0 {
-                    return b("plank_slab_top");
-                }
                 if dy == 1 && dx.rem_euclid(4) != 0 && dz < -2 {
                     return b("hay_bale");
                 }
                 if dy == 2 && dz == -4 && dx.rem_euclid(4) == 2 {
                     return b("hay_bale");
                 }
-            }
-            if dx == -7 && dz == 2 && dy == 1 {
-                return b("barrel");
             }
         }
         // Posts of the gallery.
@@ -591,7 +575,7 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     if az == 6 && ax % 4 == 2 && ax >= 2 && !(dz > 0 && ax <= 4) {
         match dy {
-            1 => return b("plank_slab"),
+            1 => return b("plank"), // flower box: a full block so the flower stands on it
             2 => return b(if dx > 0 { "poppy" } else { "flower_yellow" }),
             _ => {}
         }
@@ -614,6 +598,48 @@ pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return b("plank_fence");
     }
     None
+}
+
+/// The upside-down twin of a roof stair, same facing, so the roof has a stepped underside.
+fn inverted(n: &str) -> Option<&'static str> {
+    Some(match n {
+        "plank_stair_south" => "plank_stair_south_top",
+        "plank_stair_north" => "plank_stair_north_top",
+        "plank_stair_east" => "plank_stair_east_top",
+        "plank_stair_west" => "plank_stair_west_top",
+        "thatch_stair_south" => "thatch_stair_south_top",
+        "thatch_stair_north" => "thatch_stair_north_top",
+        "thatch_stair_east" => "thatch_stair_east_top",
+        "thatch_stair_west" => "thatch_stair_west_top",
+        _ => return None,
+    })
+}
+
+/// Fills the cell under every roof stair (from dy 3 up, so the loft stair and steps stay as built) with an inverted
+/// stair of the same facing wherever the building leaves it empty, so the roof reads as full from inside and below.
+fn with_undersides(
+    base: fn(i32, i32, i32) -> Option<Cell>,
+    dx: i32,
+    dy: i32,
+    dz: i32,
+) -> Option<Cell> {
+    let here = base(dx, dy, dz);
+    if dy >= 3 && matches!(here, None | Some(Cell::Air)) {
+        if let Some(Cell::Block(n)) = base(dx, dy + 1, dz) {
+            if let Some(t) = inverted(n) {
+                return b(t);
+            }
+        }
+    }
+    here
+}
+
+pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    with_undersides(great_barn_base, dx, dy, dz)
+}
+
+pub(super) fn barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    with_undersides(barn_base, dx, dy, dz)
 }
 
 /// The grain silo: a stone-footed round tower of planks, 18 high, trunk hoops, glazed slits, a south door with a step,
