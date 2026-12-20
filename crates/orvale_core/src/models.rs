@@ -555,6 +555,17 @@ pub fn register() {
     groups.extend(garden.iter().map(|g| g.as_slice()));
     model::register(&groups);
     crate::crop_models::register_aim_boxes();
+    // Solid cuboids are aimed by their box, not their silhouette: the irrigation trough would otherwise be outlined
+    // with a notch cut from its top, and a chest or barrel with its lid line. Crops and plants keep the silhouette.
+    for id in 0..=terrane_core::block::BlockId::MAX {
+        if terrane_core::model::is_model(id)
+            && (crate::irrigation::is_channel(id)
+                || blocks::def(id).is_some_and(|d| CHEST.iter().any(|(n, _)| *n == d.name))
+                || crate::barrel::is_barrel(id))
+        {
+            terrane_core::model::mark_box_outline(id);
+        }
+    }
     terrane_core::flames::register(crate::candles::flames());
     // Every block table entry with a `light` level is a light source at that level (lanterns, the burning furnace in
     // every facing, glow stone, and any later source such as candles): one place, so a new source needs only its
