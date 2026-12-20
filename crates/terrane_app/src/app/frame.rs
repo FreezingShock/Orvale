@@ -5168,18 +5168,68 @@ impl App {
         else {
             return false;
         };
-        let (dx, dz) = (me[0] - v.feet[0], me[2] - v.feet[2]);
+        // Stand on open ground in front of the villager's face: try the facing direction first, then swing round
+        // (nearest the player's side first), and shorten the distance, until two free cells of head room and solid
+        // ground are found and the line to the chest is clear (no maple crown, wall or roof in between).
+        let face = v.pose.facing;
+        let chest = [v.feet[0], v.feet[1] + 1.1, v.feet[2]];
+        let mut spots: Vec<f32> = vec![face];
+        for k in 1..=12 {
+            let o = k as f32 * std::f32::consts::PI / 12.0;
+            spots.push(face + o);
+            spots.push(face - o);
+        }
+        let free = |c: &Self, x: f32, y: i32, z: f32| {
+            !c.collision.solid_at(x.floor() as i32, y, z.floor() as i32)
+        };
+        let mut found = None;
+        'search: for d in [dist, dist * 0.8, dist * 0.6, dist * 1.3] {
+            for &a in &spots {
+                let (x, z) = (v.feet[0] + a.cos() * d, v.feet[2] + a.sin() * d);
+                let base = v.feet[1].floor() as i32;
+                for y in (base - 2..=base + 2).rev() {
+                    if self
+                        .collision
+                        .solid_at(x.floor() as i32, y - 1, z.floor() as i32)
+                        && free(self, x, y, z)
+                        && free(self, x, y + 1, z)
+                        && free(self, x, y + 2, z)
+                    {
+                        let eye = [x, y as f32 + 1.62, z];
+                        let clear = (1..8).all(|i| {
+                            let t = i as f32 / 8.0;
+                            let p = [
+                                eye[0] + (chest[0] - eye[0]) * t,
+                                eye[1] + (chest[1] - eye[1]) * t,
+                                eye[2] + (chest[2] - eye[2]) * t,
+                            ];
+                            !self.collision.solid_at(
+                                p[0].floor() as i32,
+                                p[1].floor() as i32,
+                                p[2].floor() as i32,
+                            )
+                        });
+                        if clear {
+                            found = Some([x, y as f32, z]);
+                            break 'search;
+                        }
+                    }
+                    if y == base - 2 {
+                        break;
+                    }
+                }
+            }
+        }
+        let Some(at) = found else {
+            return false;
+        };
+        let (dx, dz) = (at[0] - v.feet[0], at[2] - v.feet[2]);
         let l = (dx * dx + dz * dz).sqrt().max(0.01);
-        let at = [
-            v.feet[0] + dx / l * dist,
-            v.feet[1],
-            v.feet[2] + dz / l * dist,
-        ];
         self.spawn_settle = false;
         self.player.body.feet = at;
         self.player.body.vel = [0.0; 3];
         self.player.yaw = (-dz).atan2(-dx);
-        self.player.pitch = (-0.6f32).atan2(dist);
+        self.player.pitch = (-0.6f32).atan2(l);
         self.player.pos = Vec3::from_array(self.player.body.eye());
         true
     }
