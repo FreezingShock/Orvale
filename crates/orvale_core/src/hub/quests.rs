@@ -539,6 +539,8 @@ pub fn counts(p: &Profile, season: u32) -> (usize, usize) {
 /// One of the Garden's repeatable crop errands as the player stands with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Errand {
+    /// The errand's own key (`garden::CropQuest::key`): it can be pinned like a quest.
+    pub key: &'static str,
     pub giver: &'static str,
     pub crop_name: &'static str,
     pub crop: &'static str,
@@ -564,6 +566,7 @@ pub fn errands(p: &Profile) -> Vec<Errand> {
                     .copied()
                     .unwrap_or_default();
                 Some(Errand {
+                    key: q.key,
                     giver: post.name,
                     crop_name: q.crop_name,
                     crop: q.crop,
@@ -576,6 +579,15 @@ pub fn errands(p: &Profile) -> Vec<Errand> {
             _ => None,
         })
         .collect()
+}
+
+/// Whether `key` names a quest or one of the Garden's crop errands: what a pin may hold.
+pub fn known_key(key: &str) -> bool {
+    use crate::villagers::garden::{Role, POSTS};
+    ALL.iter().any(|q| q.key == key)
+        || POSTS
+            .iter()
+            .any(|p| matches!(p.role, Role::Quest(q) if q.key == key))
 }
 
 /// How many of the Garden chapter's quests are done: the story villager's talk follows it.

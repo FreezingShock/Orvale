@@ -2355,6 +2355,23 @@ mod tests {
     }
 
     #[test]
+    fn a_taken_garden_quest_lights_its_ripe_crop() {
+        let mut vs = Villagers::at_posts(7, &super::super::garden::POSTS);
+        assert!(vs.quest_highlights().is_empty());
+        // Hallie (post 0) holds the wheat quest, whether she stands there or is unloaded.
+        vs.kept = vec![(0, true, 0, 0)];
+        let hl = vs.quest_highlights();
+        assert_eq!(hl.len(), 1, "wheat quest taken");
+        let list = crate::highlight::props(&hl);
+        assert!(!list.is_empty());
+        // A highlight is drawn only if `props` found the ripe wheat models by name.
+        let entries = crate::sprites::world_entries();
+        assert!(list
+            .iter()
+            .all(|(id, _)| entries[*id as usize].name.starts_with("crop_wheat_")));
+    }
+
+    #[test]
     fn the_village_fills_near_and_empties_far() {
         let mut w = Flat {
             walls: HashSet::new(),

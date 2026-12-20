@@ -108,6 +108,7 @@ pub fn view(
             canvas,
             cas.at(2),
             &mut under,
+            nav,
         );
     }
     if !window_open && tips.is_none() {
@@ -609,6 +610,7 @@ fn map_view(
     canvas: Rect,
     b: Beat,
     tips: &mut Tips,
+    nav: &mut Nav,
 ) {
     let p = faded(ui.painter(), b);
     let filter = filter_chips(ui, book, &p, canvas, b.rise);
@@ -732,7 +734,7 @@ fn map_view(
         }
     }
     if line == Line::Garden {
-        errands_strip(profile, &p, area, b.rise);
+        errands_strip(ui, profile, &p, area, b.rise, nav);
     } else {
         chapter_foot(profile, &p, line, canvas, b.rise);
     }
@@ -780,7 +782,7 @@ fn chapter_foot(profile: &Profile, p: &Painter, line: Line, canvas: Rect, rise: 
 
 /// The Garden's crop errands under its map: one card each for the three growers, with the crop's icon, what they
 /// want and pay, and a tag for whether it is open, taken or handed in. Taken and handed in at the talk box.
-fn errands_strip(profile: &Profile, p: &Painter, area: Rect, rise: f32) {
+fn errands_strip(ui: &Ui, profile: &Profile, p: &Painter, area: Rect, rise: f32, nav: &mut Nav) {
     let list = quests::errands(profile);
     if list.is_empty() {
         return;
@@ -799,7 +801,7 @@ fn errands_strip(profile: &Profile, p: &Painter, area: Rect, rise: f32) {
         p,
         Pos2::new(area.right() - 2.0, y + 1.0),
         Align2::RIGHT_CENTER,
-        "Repeatable. Ask the growers in the Garden.",
+        "Repeatable. Click one to pin it.",
         body_font(10.0),
         theme::FAINT,
         1.0,
@@ -817,8 +819,15 @@ fn errands_strip(profile: &Profile, p: &Painter, area: Rect, rise: f32) {
         } else {
             (theme::STROKE, "OPEN".to_string())
         };
+        let (resp, hot, _) = hover(ui, Id::unique(("quest_errand", e.key)), rect, false);
         plate::fill_bevel(p, rect, 4.0, col(theme::SHADE, 0.85));
-        plate::stroke_bevel(p, rect, 4.0, col(tone, 0.9));
+        plate::stroke_bevel(p, rect, 4.0, col(lerp(tone, theme::GLOW, hot), 0.9));
+        if quests::is_tracked(profile, e.key) {
+            flag(p, Pos2::new(rect.right() - 9.0, rect.bottom() - 8.0));
+        }
+        if resp.clicked() {
+            nav.quest_track = Some(e.key);
+        }
         if let Some(stack) = orvale_core::hub::collections::stack_of(e.crop) {
             paint_icon(
                 p,
