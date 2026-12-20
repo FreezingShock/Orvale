@@ -1,6 +1,7 @@
 //! The Garden's barns and silos: the great barn on the central green, the two farm barns and the two grain silos, with
 //! their yards. Pure functions of (dx, dy, dz) relative to the site centre, `dy` counted up from the flattened ground
 //! (the floor is `dy` 0). Every building faces south (+z). Windmills, sheds and the well stay in `buildings.rs`.
+use super::roof::with_undersides;
 use super::*;
 
 fn b(n: &'static str) -> Option<Cell> {
@@ -658,41 +659,6 @@ fn great_barn_yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         };
     }
     None
-}
-
-/// The upside-down twin of a roof stair, facing the other way (its tall back under the outer step, its low front
-/// toward the ridge), so the underside climbs in one smooth diagonal.
-fn inverted(n: &str) -> Option<&'static str> {
-    Some(match n {
-        "plank_stair_south" => "plank_stair_north_top",
-        "plank_stair_north" => "plank_stair_south_top",
-        "plank_stair_east" => "plank_stair_west_top",
-        "plank_stair_west" => "plank_stair_east_top",
-        "thatch_stair_south" => "thatch_stair_north_top",
-        "thatch_stair_north" => "thatch_stair_south_top",
-        "thatch_stair_east" => "thatch_stair_west_top",
-        "thatch_stair_west" => "thatch_stair_east_top",
-        _ => return None,
-    })
-}
-
-/// Fills the cell under every roof stair (from dy 3 up, so the loft stair and steps stay as built) with an inverted
-/// stair of the same facing wherever the building leaves it empty, so the roof reads as full from inside and below.
-fn with_undersides(
-    base: fn(i32, i32, i32) -> Option<Cell>,
-    dx: i32,
-    dy: i32,
-    dz: i32,
-) -> Option<Cell> {
-    let here = base(dx, dy, dz);
-    if dy >= 3 && matches!(here, None | Some(Cell::Air)) {
-        if let Some(Cell::Block(n)) = base(dx, dy + 1, dz) {
-            if let Some(t) = inverted(n) {
-                return b(t);
-            }
-        }
-    }
-    here
 }
 
 pub(super) fn great_barn_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
