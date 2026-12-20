@@ -101,8 +101,7 @@ fn tree_roots_reach_the_ground() {
                 let (x, z) = (t.x + dx, t.z + dz);
                 let wood = |y: i32| matches!(cell(x, y, z), Cell::Block(b) if !b.contains("leaf") && !b.contains("water"));
                 // Only this tree's own root footprint counts, not a neighbour's overlapping it.
-                if !matches!(trees::tree_block(t, dx, 1, dz), Some(Cell::Block(b)) if !b.contains("leaf"))
-                {
+                if !matches!(trees::tree_block(t, dx, 1, dz), Some(Cell::Block(b)) if !b.contains("leaf")) {
                     continue;
                 }
                 let Some(c) = column(x, z) else { continue };
@@ -117,12 +116,7 @@ fn tree_roots_reach_the_ground() {
             }
         }
     }
-    assert!(
-        bad.is_empty(),
-        "{} problems, first: {:?}",
-        bad.len(),
-        &bad[..bad.len().min(5)]
-    );
+    assert!(bad.is_empty(), "{} problems, first: {:?}", bad.len(), &bad[..bad.len().min(5)]);
 }
 
 /// Buildings and tree trunks stay out of the water's footprint (lakes, rivers, banks, bridges).
@@ -396,3 +390,4 @@ fn several_fields_grow_corn_ripe() {
     }
     assert!(cells >= 600, "only {cells} corn cells in the Garden");
 }
+

@@ -561,7 +561,12 @@ pub fn register() {
         if terrane_core::model::is_model(id)
             && (crate::irrigation::is_channel(id)
                 || blocks::def(id).is_some_and(|d| CHEST.iter().any(|(n, _)| *n == d.name))
-                || crate::barrel::is_barrel(id))
+                || crate::barrel::is_barrel(id)
+                || blocks::def(id).is_some_and(|d| {
+                    matches!(d.name, "compost_heap" | "seed_bin" | "shipping_crate")
+                        || crate::villagers::stations::FACING_NAMES.contains(&d.name)
+                        || d.name.starts_with(crate::cooking::BOARD_NAME)
+                }))
         {
             terrane_core::model::mark_box_outline(id);
         }
