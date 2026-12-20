@@ -273,7 +273,9 @@ fn paths_are_one_network_and_end_in_trailheads() {
             }
         }
     }
-    assert_eq!(seen.len(), path.len(), "paths split into several networks");
+    let mut lost: Vec<_> = path.keys().filter(|k| !seen.contains(*k)).collect();
+    lost.sort();
+    assert_eq!(seen.len(), path.len(), "paths split into several networks: {:?}", &lost[..lost.len().min(20)]);
     let ends = details::trail_end_count();
     assert!(ends >= 20, "{ends} trailheads");
     // Each trailhead has a lamp post on it.
@@ -346,7 +348,11 @@ fn farms_are_full_and_each_field_has_one_scarecrow_on_the_grass() {
             c.surface,
             Cell::Block("wet_tilled_dirt") | Cell::Block("tilled_dirt")
         );
-        if tilled && c.above == Cell::Air {
+        let planted_by_building = matches!(
+            super::buildings::building_cell(x, super::ground_natural(x, z) + 1, z),
+            Some(Cell::Crop(..))
+        );
+        if tilled && c.above == Cell::Air && !planted_by_building {
             bare.push((x, z));
         }
         assert!(

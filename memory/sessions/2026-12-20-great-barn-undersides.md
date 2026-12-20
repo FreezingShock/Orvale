@@ -5,6 +5,10 @@
 - Removed barrels (porch, west end, stools), porch bench, stall water troughs and feeders, north bin front boards. Stools became plank stairs facing the table.
 - Flower boxes are full planks (a poppy on a bottom slab hovered half a block).
 
+- Second pass: main roof reaches one block further on every side (eave at az 8, rafter ends and hanging lanterns moved out), porch roof and east lean-to eave likewise.
+- Interior emptied: no stalls, bins, loft hay or hoist hay; only the hearth end, table, chairs and the gallery remain.
+- Surroundings: fenced kitchen garden (carrot, potato, wheat, two water cells) east of the porch, stepped hay stack and loose bales west of it, bale rows along the back wall. The yard rect lies outside the site circle (a bigger circle cut the path network); the farm audit skips tilled cells that a building plants.
+
 ## Verified
 - `cargo test --release -p orvale_core garden_layout`: 40 pass.
 - Headless captures from inside looking up (tools/snap.sh DIM=garden): the roof underside is stepped and full on both slopes. Shots in /mnt/project-files/great-barn2/.

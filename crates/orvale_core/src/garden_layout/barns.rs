@@ -46,7 +46,14 @@ pub(super) fn ground(kind: Kind, dx: i32, dz: i32) -> Option<Cell> {
                 } else {
                     "plank"
                 }
-            } else if (6..=13).contains(&dz) && dx.abs() <= 5 {
+            } else if (8..=11).contains(&dz) && (7..=10).contains(&dx) {
+                // Kitchen garden soil; two watered cells in the middle.
+                if (dx == 8 && dz == 9) || (dx == 9 && dz == 10) {
+                    "water"
+                } else {
+                    "wet_tilled_dirt"
+                }
+            } else if (6..=15).contains(&dz) && dx.abs() <= 5 {
                 if dx.abs() >= 4 {
                     "stone_brick"
                 } else {
@@ -265,7 +272,7 @@ fn leaf_clump(dx: i32, dz: i32) -> bool {
 /// a bridge and rails, horse stalls south and hay bins north, tie beams with hanging lanterns, a hay hoist on the west
 /// gable and a lean-to hay shelter on the east end.
 fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
-    if dx.abs() > 13 || dz.abs() > 10 {
+    if dx.abs() > 16 || dz.abs() > 15 {
         return None;
     }
     let (ax, az) = (dx.abs(), dz.abs());
@@ -277,13 +284,13 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return b("stone_brick_slab");
     }
     // ---- Roof surface: the main gable (a two-block drip overhang all round) and the porch gable, whichever is higher.
-    let main = if az <= 7 { Some(7 + (6 - az)) } else { None };
-    let porch = if ax <= 4 && (2..=9).contains(&dz) {
+    let main = if az <= 8 { Some(7 + (6 - az)) } else { None };
+    let porch = if ax <= 5 && (2..=10).contains(&dz) {
         Some(7 + (4 - ax))
     } else {
         None
     };
-    let in_main_x = (-10..=9).contains(&dx);
+    let in_main_x = (-11..=10).contains(&dx);
     let surf = match (if in_main_x { main } else { None }, porch) {
         (Some(m), Some(p)) => Some(if p > m { (p, true) } else { (m, false) }),
         (Some(m), None) => Some((m, false)),
@@ -314,23 +321,19 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if !by_porch && ax >= 2 && az >= 2 && dy == h + 1 && leaf_clump(dx, dz) {
             return b(if (dx + dz).rem_euclid(3) == 0 { "light_leaf" } else { "leaf" });
         }
-        if !by_porch && az == 7 && dy == h - 1 && leaf_clump(dx, dz) && ax <= 8 {
+        if !by_porch && az == 8 && dy == h - 1 && leaf_clump(dx, dz) && ax <= 8 && ax % 2 == 1 {
             return b("leaf"); // hanging over the eave
         }
-        if by_porch && ax == 4 && dy == h - 1 && dz >= 8 && dz % 2 == 0 {
+        if by_porch && ax == 5 && dy == h - 1 && dz >= 8 && dz % 2 == 0 {
             return b("leaf");
         }
     }
-    // ---- Rafter ends under the drip, with a lantern on a chain hanging from some.
-    if az == 7 && ax % 2 == 0 && ax <= 8 && dy == 5 && !(dz > 0 && ax <= 4) {
+    // ---- Rafter ends under the drip, with a lantern hung from some.
+    if az == 8 && ax % 2 == 0 && ax <= 8 && dy == 4 && !(dz > 0 && ax <= 5) {
         return b("trunk_z");
     }
-    if az == 7 && ax % 4 == 2 && ax <= 6 && !(dz > 0 && ax <= 4) {
-        match dy {
-            4 => return b("chain"),
-            3 => return b("lantern_hanging"),
-            _ => {}
-        }
+    if az == 8 && ax % 4 == 2 && ax <= 6 && dy == 3 && !(dz > 0 && ax <= 5) {
+        return b("lantern_hanging");
     }
     // ---- Cupola on the ridge: a vented 3 by 3 lantern room with a pyramid roof and a weathervane.
     if ax <= 1 && az <= 1 {
@@ -396,6 +399,9 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     // ---- East lean-to: a low shed roof of stairs over a hay store, on trunk posts.
     if (9..=13).contains(&dx) && dz.abs() <= 4 {
         let low = [0, 6, 5, 4, 3, 2][(dx - 8) as usize]; // eave heights: dx 9 -> 6, 12 -> 3
+        if dx <= 12 && dz.abs() == 4 && dy == low {
+            return b(thatch_stair('e')); // the eave runs one block past the posts
+        }
         if dx <= 12 && dz.abs() <= 3 {
             if dy == low {
                 return b(thatch_stair('e'));
@@ -500,9 +506,6 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             {
                 return b("plank_fence"); // rail
             }
-            if (loft_s && dz >= 3 || loft_n && dz <= -3) && (dx + dz).rem_euclid(5) == 0 {
-                return b("hay_bale");
-            }
             if dz.abs() <= 1 && ax == 4 && dz.abs() == 1 {
                 return b("plank_fence"); // bridge rails
             }
@@ -538,22 +541,6 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         if dy == 1 && dx == -2 && dz == 1 {
             return b(plank_stair('n'));
-        }
-        // Ground floor: horse stalls south, hay bins north, a feed table and barrels at the west end.
-        if dy <= 2 {
-            let stall_post = dz >= 2 && ax % 4 == 0 && dz <= 4 && dx.abs() <= 6;
-            if stall_post && dy <= 2 && dz != 2 {
-                return b("plank_fence");
-            }
-            // North bins: boarded on the aisle side, full of hay.
-            if dz <= -2 && dz >= -4 && dx.abs() <= 7 {
-                if dy == 1 && dx.rem_euclid(4) != 0 && dz < -2 {
-                    return b("hay_bale");
-                }
-                if dy == 2 && dz == -4 && dx.rem_euclid(4) == 2 {
-                    return b("hay_bale");
-                }
-            }
         }
         // Posts of the gallery.
         if dy < 6 && ax % 4 == 0 && (dz == 2 || dz == -2) && ax <= 4 {
@@ -591,11 +578,56 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             _ => {}
         }
     }
-    if (-11..=-9).contains(&dx) && dz.abs() <= 1 && dy <= 2 && !(dz == 0 && dx == -11) {
-        return b("hay_bale");
+    great_barn_yard(dx, dy, dz)
+}
+
+/// The ground round the great barn: a fenced kitchen garden east of the porch, a hay yard west of it, bale rows along
+/// the back wall and hitching rails on the apron. `dx`/`dz` are barn-relative; `dy` is above the floor.
+fn great_barn_yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    if dy < 1 {
+        return None;
     }
     if dz == 11 && dy == 1 && dx.abs() == 4 {
-        return b("plank_fence");
+        return b("plank_fence"); // hitching rails
+    }
+    // Kitchen garden: dx 6..11, dz 7..12, fence round it with a gate gap on the porch side, crops in rows inside.
+    if (6..=11).contains(&dx) && (7..=12).contains(&dz) {
+        let rim = dx == 6 || dx == 11 || dz == 7 || dz == 12;
+        if rim {
+            if dx == 6 && dz == 10 {
+                return None; // gate gap
+            }
+            return match dy {
+                1 => b("plank_fence"),
+                2 if (dx == 6 || dx == 11) && (dz == 7 || dz == 12) => b("lantern"),
+                _ => None,
+            };
+        }
+        if dy == 1 && !((dx == 8 && dz == 9) || (dx == 9 && dz == 10)) {
+            let crop = match dz {
+                8 => crops::Crop::Carrot,
+                9 | 10 => crops::Crop::Potato,
+                _ => crops::Crop::Wheat,
+            };
+            return Some(Cell::Crop(crop, crops::RIPE));
+        }
+        return None;
+    }
+    // Hay yard west of the porch: a stepped stack, two loose bales and a bale seat.
+    let stack = [(-12, 8, 1), (-11, 8, 1), (-10, 8, 1), (-12, 9, 1), (-11, 9, 1), (-11, 8, 2), (-12, 8, 2), (-11, 9, 2)];
+    if stack.iter().any(|&(x, z, y)| (x, z, y) == (dx, dz, dy)) {
+        return b("hay_bale");
+    }
+    if dy == 1 && ((dx == -8 && dz == 11) || (dx == -10 && dz == 12) || (dx == -9 && dz == 11)) {
+        return b("hay_bale");
+    }
+    // Bale rows along the back wall, one or two high, under the eaves' shadow line.
+    if dz == -10 && (-6..=6).contains(&dx) && dx % 4 != 0 {
+        return match dy {
+            1 => b("hay_bale"),
+            2 if dx % 2 == 0 && dx.abs() <= 2 => b("hay_bale"),
+            _ => None,
+        };
     }
     None
 }
