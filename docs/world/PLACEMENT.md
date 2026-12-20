@@ -39,6 +39,8 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 
 31. Every tree's roots and trunk touch the ground: where the ground falls away from a tree's foot, the root footprint runs straight down to the terrain, and wood beats the water bank blend and leaves. (test: `tree_roots_reach_the_ground`; Nate, 19 Dec; a slope-side Garden oak had floating roots.)
 
+32. A Garden villager's house holds his trade's workstation and a bed within 12 blocks of his post (`villagers::sim::POST_HOME`): he claims that block, works it by day and sleeps in that bed. Every directional block (stair, chest, furnace, lectern, bed) is named for the way it faces and a test reads the names back. (test: `garden_layout::study::tests`, `a_garden_lorekeeper_works_his_lectern_by_day_and_sleeps_in_his_own_bed`; Nate, 20 Dec.)
+
 ## Lessons (Garden, 18 Dec)
 - A new overlay (water, mountains) changes the ground other generators were tuned to: re-run the audit tests after merging, and move sites rather than loosening a test.
 - Water the fluid sim has not seen is only safe if it already is what the sim would make: generate flow cells (7 and 8) for falls, never a source block hanging in air. The world builder (`thinway::dimension_blocks`) must ask the overlay for void columns and for cells under `bottom`, or falls off the edge and fill under dug ground silently vanish.

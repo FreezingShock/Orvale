@@ -12,6 +12,8 @@ pub(super) enum Kind {
     GreatBarn,
     /// A stone well with a little thatched roof.
     Well,
+    /// The Lorekeeper's study (`study.rs`), east of the avenue.
+    Study,
 }
 
 pub(super) struct Building {
@@ -42,6 +44,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Shed, 20, 96, 6.0),
     site(Kind::GreatBarn, 0, -12, 14.0),
     site(Kind::Well, 12, 8, 4.0),
+    site(Kind::Study, 16, 176, 10.0),
 ];
 
 /// The floor block of a building site: stone inside a mill, planks inside a barn, packed path around.
@@ -49,6 +52,9 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
     for b in BUILDINGS {
         let (dx, dz) = (x - b.x, z - b.z);
         if dist(dx, dz) <= b.r {
+            if b.kind == Kind::Study {
+                return Some(study::ground(dx, dz));
+            }
             if matches!(b.kind, Kind::Windmill | Kind::Shed | Kind::Well) {
                 return Some(Cell::Block(farmsteads::ground(b.kind, dx, dz)));
             }
@@ -59,6 +65,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::Shed => dx.abs() <= 3 && dz.abs() <= 2,
                 Kind::GreatBarn => dx.abs() <= 8 && dz.abs() <= 5,
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
+                Kind::Study => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -68,6 +75,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 (true, Kind::Barn | Kind::Shed) => Cell::Block("plank"),
                 (true, Kind::Silo) => Cell::Block("stone_brick"),
                 (true, Kind::GreatBarn) => Cell::Block("plank"),
+                (true, Kind::Study) => unreachable!("the study is placed above"),
                 (true, Kind::Well) => {
                     if dx == 0 && dz == 0 {
                         Cell::Block("water")
@@ -102,6 +110,7 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Barn => barns::barn_cell(dx, dy, dz),
             Kind::Silo => barns::silo_cell(dx, dy, dz),
             Kind::GreatBarn => barns::great_barn_cell(dx, dy, dz),
+            Kind::Study => study::cell(dx, dy, dz),
         };
     }
     None

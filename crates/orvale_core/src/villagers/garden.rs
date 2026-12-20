@@ -125,10 +125,12 @@ pub const POSTS: [Post; 5] = [
         name: "Wenna",
     },
     Post {
-        at: [3, 165],
+        // In the yard of his study (`garden_layout::study`, site (16, 176)): he works the lectern inside by day, potters
+        // out to the yard now and then, and sleeps in the study's bed.
+        at: [16, 182],
         facing: TO_PORTAL,
-        job: Job::Wanderer,
-        temper: Temper::Still,
+        job: Job::Lorekeeper,
+        temper: Temper::Potter,
         role: Role::Story,
         name: "Old Fennick",
     },
@@ -267,7 +269,10 @@ mod tests {
         for p in POSTS {
             let c = column(p.at[0], p.at[1]).unwrap();
             assert!(
-                matches!(c.zone, Zone::Plaza | Zone::Path | Zone::Avenue),
+                matches!(
+                    c.zone,
+                    Zone::Plaza | Zone::Path | Zone::Avenue | Zone::Building
+                ),
                 "{} on {:?}",
                 p.name,
                 c.zone
