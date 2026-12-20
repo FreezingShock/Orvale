@@ -6,6 +6,7 @@
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
 pub mod craft;
+pub mod fly_in;
 pub mod fps;
 pub mod frame_graph;
 pub mod gain_feed;
@@ -319,6 +320,8 @@ pub struct Hud {
     pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
     /// The "+N Item" counter near the crosshair: what reached the bag, stacked while the run goes on.
     pub gains: orvale_core::crop_fx::Gains,
+    /// Icons swinging into the sack button and the hotbar as items are picked up (`fly_in`).
+    pub fly: fly_in::Fliers<Stack>,
     /// The run of pickups, for the chime that climbs (`pickup_feel`).
     pub chain: orvale_core::pickup_fx::Chain,
     /// The app clock at the last `glints` call.
@@ -1451,6 +1454,8 @@ impl Hud {
         let mut taken: Vec<([u8; 3], Vec<usize>)> = Vec::new();
         // What reached the bag this frame, for the gain counter: item key and count.
         let mut gained: Vec<(String, u32)> = Vec::new();
+        // What reached a sack and what reached the Pack, per drop, for the flight into the HUD.
+        let mut flew: Vec<(Stack, u32, u32)> = Vec::new();
         // Drops that start flying in one frame leave a few hundredths apart, so a rich break streams in.
         let mut launched = 0u32;
         let stream = orvale_core::crop_fx::enabled();
@@ -1469,14 +1474,17 @@ impl Hud {
                     return true;
                 }
                 // A material a sack takes goes into its sack first; only what the sack has no room for reaches the Pack.
+                let mut to_sack = 0;
                 if let Stack::Material { key, count } = &mut d.stack {
                     let moved = orvale_core::gameplay::sack::absorb(profile, key, *count);
                     *count -= moved;
+                    to_sack = moved;
                     if moved > 0 {
                         gained.push((key.to_string(), moved));
                     }
                     if *count == 0 {
                         taken.push((model::colour(&d.stack), Vec::new()));
+                        flew.push((d.stack.clone(), moved, 0));
                         return false;
                     }
                 }
@@ -1489,6 +1497,11 @@ impl Hud {
                         .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
                         .collect();
                     taken.push((model::colour(&d.stack), changed));
+                    let rest = match &d.stack {
+                        Stack::Material { count, .. } => *count,
+                        _ => 1,
+                    };
+                    flew.push((d.stack.clone(), to_sack, rest));
                     return false;
                 }
                 d.flight = None;
@@ -1526,6 +1539,11 @@ impl Hud {
         });
         for (rgb, changed) in taken {
             self.picked_up(rgb, &changed, centre, now);
+        }
+        if fly_in::enabled() {
+            for (stack, sack, bag) in flew {
+                self.fly.add(stack, sack, bag, now);
+            }
         }
         if stream {
             for (key, n) in gained {
