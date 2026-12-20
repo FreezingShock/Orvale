@@ -4819,6 +4819,7 @@ impl App {
                 feet: Vec3::from(mid),
                 flash: 0.0,
                 radius: 0.0,
+                shine: None,
             });
         }
         out.push(crate::crowd::Figure {
@@ -4827,6 +4828,7 @@ impl App {
             feet: Vec3::from(bob),
             flash: 0.0,
             radius: 0.0,
+            shine: None,
         });
         out
     }

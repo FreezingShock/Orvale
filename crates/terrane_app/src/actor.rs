@@ -88,6 +88,8 @@ pub struct Model {
     scale: f32,
     /// The same faces for GPU skinning, in model units with their joint (built once; see `skin.rs`).
     skin: crate::skin::Mesh,
+    /// One box round each part (model units) and its joint: what the shared outline and glint wrap (`figure_shine`).
+    bounds: Vec<(usize, crate::icon_bake::Bx)>,
 }
 
 impl Model {
@@ -142,9 +144,30 @@ impl Model {
                 })
                 .collect(),
         );
+        let bounds = rig
+            .parts
+            .iter()
+            .filter(|p| !p.cells.is_empty())
+            .map(|p| {
+                let lo =
+                    [0, 1, 2].map(|i| p.cells.iter().map(|c| c.p[i]).min().unwrap_or(0) as f32);
+                let hi = [0, 1, 2]
+                    .map(|i| p.cells.iter().map(|c| c.p[i]).max().unwrap_or(0) as f32 + 1.0);
+                (
+                    p.joint,
+                    crate::icon_bake::Bx {
+                        min: lo,
+                        max: hi,
+                        rgb: [255; 3],
+                        glow: false,
+                    },
+                )
+            })
+            .collect();
         Model {
             parts,
             skin,
+            bounds,
             pivots: rig.pivots.map(Vec3::from_array),
             scale: rig.scale,
         }
@@ -252,6 +275,35 @@ impl Frame {
             return;
         }
         push_figure(&mut self.world, model, pose, feet);
+    }
+
+    /// The shared outline and glint round a figure drawn this frame in `pose` at `feet`: one shell per part, through the
+    /// same painters the held enchant look and highlighted props use (`outline` and `glint` follow the Options).
+    /// Draw the figure itself first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn figure_shine(
+        &mut self,
+        model: &Model,
+        pose: &Pose,
+        feet: Vec3,
+        rgb: [u8; 3],
+        outline: bool,
+        glint: bool,
+        eye: Vec3,
+    ) {
+        let m = model.joints(pose, feet);
+        // A fraction of a model unit (a tenth of a block): the rim stands off by a few hundredths of a block.
+        const RIM: f32 = 0.35;
+        const GLINT_GROW: f32 = 0.12;
+        for (joint, b) in &model.bounds {
+            let bx = std::slice::from_ref(b);
+            if outline {
+                self.hull_faces_far(Layer::World, m[*joint], bx, None, RIM, eye, rgb, 235, 0.0);
+            }
+            if glint {
+                self.glint_faces(Layer::World, m[*joint], bx, None, GLINT_GROW, rgb, 215, eye);
+            }
+        }
     }
 
     /// A figure in `pose` with its feet at `feet`, every colour pulled `amount` (0 to 1) of the way to `tint`: a
