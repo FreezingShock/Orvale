@@ -680,7 +680,9 @@ impl Network {
             let x = (s[i].0 + nrm.0 * r as f64).round() as i32;
             let z = (s[i].1 + nrm.1 * r as f64).round() as i32;
             last = (x, z);
-            let Some(c) = self.col_mut(x, z, ground) else { continue };
+            let Some(c) = self.col_mut(x, z, ground) else {
+                continue;
+            };
             if r < 3 {
                 continue; // inside the main walkway, which already stands there
             }
@@ -688,21 +690,32 @@ impl Network {
             c.stamps.push((l - 4, l - 2, plain));
             c.stamps.push((l - 1, l, Cell::Block("water")));
             c.stamps.push((l + 1, l + 2, Cell::Air));
-            c.water = Some(Water { surf: l, bed: l - 2 });
+            c.water = Some(Water {
+                surf: l,
+                bed: l - 2,
+            });
             c.e = -1.0;
             c.span = true;
         }
         // The plunge pool, one more step out and down the face.
-        let (px, pz) = ((s[i].0 + nrm.0 * (run + 1) as f64).round() as i32, (s[i].1 + nrm.1 * (run + 1) as f64).round() as i32);
+        let (px, pz) = (
+            (s[i].0 + nrm.0 * (run + 1) as f64).round() as i32,
+            (s[i].1 + nrm.1 * (run + 1) as f64).round() as i32,
+        );
         let Some(g) = ground(px, pz) else { return };
         let surf = g.0.min(l - 3);
         for dz in -1..=1 {
             for dx in -1..=1 {
                 let (x, z) = (px + dx, pz + dz);
-                let Some(c) = self.col_mut(x, z, ground) else { continue };
+                let Some(c) = self.col_mut(x, z, ground) else {
+                    continue;
+                };
                 c.land = None;
                 c.stamps.push((surf - 3, surf - 2, Cell::Block("stone")));
-                c.water = Some(Water { surf, bed: surf - 2 });
+                c.water = Some(Water {
+                    surf,
+                    bed: surf - 2,
+                });
                 c.e = -1.0;
                 c.span = false;
             }
@@ -716,11 +729,17 @@ impl Network {
                 }
                 let (x, z) = (px + dx, pz + dz);
                 let Some(g) = ground(x, z) else { continue };
-                let Some(c) = self.col_mut(x, z, ground) else { continue };
+                let Some(c) = self.col_mut(x, z, ground) else {
+                    continue;
+                };
                 if c.water.is_some() {
                     continue;
                 }
-                let rock = Cell::Block(if rnd(x, z, 98) < 0.4 { "andesite" } else { "stone" });
+                let rock = Cell::Block(if rnd(x, z, 98) < 0.4 {
+                    "andesite"
+                } else {
+                    "stone"
+                });
                 let from = (g.0 - 6).max(surf - 12);
                 c.stamps.push((from, surf + 1, rock));
             }
@@ -730,8 +749,11 @@ impl Network {
             for dx in -1..=1i32 {
                 let (x, z) = (px + dx, pz + dz);
                 let Some(g) = ground(x, z) else { continue };
-                let Some(c) = self.col_mut(x, z, ground) else { continue };
-                c.stamps.push(((g.0 - 8).max(surf - 12), surf - 4, Cell::Block("stone")));
+                let Some(c) = self.col_mut(x, z, ground) else {
+                    continue;
+                };
+                c.stamps
+                    .push(((g.0 - 8).max(surf - 12), surf - 4, Cell::Block("stone")));
             }
         }
         eprintln!("window: from sample {i} run {run} last {last:?} pool {px},{pz} surf {surf}");
