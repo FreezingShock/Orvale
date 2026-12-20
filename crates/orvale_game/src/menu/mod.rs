@@ -567,6 +567,12 @@ impl terrane_app::game::Game for Builtin {
         self.block_info.preset(name, now);
     }
 
+    fn talk_ui(&self, ctx: &Context, hud: &terrane_app::hud::Hud) {
+        if let Some(t) = &hud.talk {
+            crate::talk_box::show(ctx, t);
+        }
+    }
+
     fn block_info_ui(&self, ctx: &Context, now: f32) {
         let biome = self.biome.alpha(now);
         let covered = self.tier.answerable(now);

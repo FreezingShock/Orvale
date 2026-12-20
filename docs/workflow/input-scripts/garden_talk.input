@@ -1,0 +1,57 @@
+# Garden villagers talk box (20 Dec): walk into the Garden, face the nearest villager, right-click to talk, skip the
+# words with Shift, take the wheat quest (1), hand it in, then say goodbye (3).
+# Run like thinway_garden.input: XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true>
+#      TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+say /time noon
+stand -6.6 55 0.5 -1.5708 0
+wait 10
+conjure 3
+wait_ms 3000
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 2
+expect dimension 1
+wait_settled 30000
+wait 120
+face_crowd 3 any
+wait 1
+click right 640 360
+wait 4
+shot talk_01_typing
+key tap ShiftLeft
+wait 2
+shot talk_02_skipped
+key tap ShiftLeft
+wait 2
+key tap ShiftLeft
+wait 2
+shot talk_03_choices
+key tap Digit1
+wait 30
+shot talk_04_quest
+key tap ShiftLeft
+key tap ShiftLeft
+key tap ShiftLeft
+wait 2
+give orvale:wheat 32
+give orvale:barley 32
+wait 4
+shot talk_05_hand_in_ready
+key tap Digit1
+wait 30
+shot talk_06_paid
+key tap Digit3
+wait 10
+shot talk_07_bye
+wait 120
+shot talk_08_closed

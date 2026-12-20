@@ -10,6 +10,10 @@ use crate::worker::{Cmd, Msg};
 use glam::Vec3;
 use orvale_core::mode::GameMode;
 use std::time::Instant;
+
+/// The Garden's dimension id (`thinway`), and the middle of its arrival green where its people stand.
+const GARDEN_DIM: u32 = 1;
+const GARDEN_GREEN: [f32; 2] = [0.0, 176.0];
 use terrane_core::block::BlockId;
 
 /// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
@@ -1079,7 +1083,11 @@ impl App {
             season: sky.season,
             moon: sky.moon,
             // A scene with its own light also ignores the biome sky tint, which would wash the hall while it eases.
-            tint: if scene_light.is_some() { [1.0; 4] } else { sky.tint },
+            tint: if scene_light.is_some() {
+                [1.0; 4]
+            } else {
+                sky.tint
+            },
             occ: *self.light.bits,
             grid: {
                 // w: the night sky's fast path (atmosphere.wgsl, star_layer), on unless TERRANE_STARS_FAST=0.
@@ -3131,6 +3139,7 @@ impl App {
         };
         self.collision.unloaded_air = air;
         self.trade_frame();
+        self.talk_frame(dt);
         for e in events {
             match e {
                 Event::Gone { kind, at, fleece } => {
@@ -4517,10 +4526,24 @@ impl App {
             }
             return;
         }
-        if self.villagers.seed != self.seed {
-            self.villagers = orvale_core::villagers::sim::Villagers::new(self.seed);
+        // The Garden has its own people at fixed posts; the home world fills its village from job blocks.
+        let garden = self.travel_dimension() == Some(GARDEN_DIM);
+        if self.villagers.seed != self.seed || garden == self.villagers.posts.is_empty() {
+            self.hud.talk = None;
+            self.villagers = if garden {
+                orvale_core::villagers::sim::Villagers::at_posts(
+                    self.seed,
+                    &orvale_core::villagers::garden::POSTS,
+                )
+            } else {
+                orvale_core::villagers::sim::Villagers::new(self.seed)
+            };
         }
-        let plaza = orvale_core::village::plaza_centre(&self.terrain.plan);
+        let plaza = if garden {
+            GARDEN_GREEN
+        } else {
+            orvale_core::village::plaza_centre(&self.terrain.plan)
+        };
         let frozen = self.game.menu_open() || self.capture.is_some() || self.title_showing();
         let threats = self
             .creatures
@@ -4543,7 +4566,7 @@ impl App {
                 [plaza[0], self.player.body.feet[1], plaza[1]],
                 SITE_RANGE,
             ),
-            expect_homes: true,
+            expect_homes: !garden,
             crops: {
                 // Capture aid (TERRANE_GROWER_RIPE=1): every crop counts as ripe, so a run shows the harvest at once.
                 let all_ripe = std::env::var("TERRANE_GROWER_RIPE").as_deref() == Ok("1");
@@ -4563,6 +4586,19 @@ impl App {
                 [plaza[0], self.player.body.feet[1], plaza[1]],
                 SITE_RANGE + 12.0,
             ),
+        };
+        let senses = if garden {
+            // No job blocks, beds or barrels to look for: the Garden's folk keep to their posts.
+            orvale_core::villagers::sim::Senses {
+                stations: Vec::new(),
+                beds: Vec::new(),
+                crops: Vec::new(),
+                gaps: Vec::new(),
+                barrels: Vec::new(),
+                ..senses
+            }
+        } else {
+            senses
         };
         // Capture aid (TERRANE_GROWER_RIPE=1): start work at once and keep a line of state for a script's log.
         if std::env::var("TERRANE_GROWER_RIPE").as_deref() == Ok("1") {
@@ -4738,12 +4774,7 @@ impl App {
         let Some((id, _)) = self.villagers.aimed(eye, dir, 4.5) else {
             return false;
         };
-        let daylight = self.sky.time.daylight(&self.sky.cal);
-        if self
-            .villagers
-            .talk_to(id, self.player.body.feet, daylight)
-            .is_none()
-        {
+        if !self.villagers.listen(id, self.player.body.feet) {
             return false;
         }
         if let Some(v) = self.villagers.list.iter().find(|v| v.id == id) {
@@ -4755,14 +4786,154 @@ impl App {
             self.villagers
                 .hire(id, orvale_core::villagers::jobs::Job::Smelter);
         }
-        // A villager with a trade opens their catalogue in the Pack.
-        if let Some(view) = self.villagers.trade_view(id, &self.profile.inventory) {
-            if let Some(grab) = self.hud.open_trade(view) {
-                self.game.book_reset();
-                self.grab(!grab);
+        // The talk box opens: their greeting and three choices (1 to 3).
+        let Some(v) = self.villagers.list.iter().find(|v| v.id == id) else {
+            return false;
+        };
+        let role = v
+            .post
+            .and_then(|p| self.villagers.posts.get(p))
+            .map(|p| p.role);
+        let (name, job) = (v.name.clone(), v.key.job);
+        let facts = self.talk_facts(id);
+        let story = v.story;
+        let mut talk = orvale_core::villagers::dialogue::Talk::open(id, &name, job, role, facts);
+        talk.set_story(story, facts);
+        self.hud.talk = Some(talk);
+        true
+    }
+
+    /// What a conversation with villager `id` needs to know: its quest state, the bag's count of its crop, whether
+    /// it trades, the time of day.
+    fn talk_facts(&self, id: u32) -> orvale_core::villagers::dialogue::Facts {
+        use orvale_core::villagers::garden::Role;
+        let v = self.villagers.list.iter().find(|v| v.id == id);
+        let crop = v
+            .and_then(|v| v.post)
+            .and_then(|p| self.villagers.posts.get(p))
+            .and_then(|p| match p.role {
+                Role::Quest(q) => Some(q.crop),
+                _ => None,
+            });
+        orvale_core::villagers::dialogue::Facts {
+            taken: v.is_some_and(|v| v.quest_taken),
+            done: v.map_or(0, |v| v.quests_done),
+            have: crop.map_or(0, |c| self.profile.inventory.count(c)),
+            sells: self
+                .villagers
+                .trade_view(id, &self.profile.inventory)
+                .is_some(),
+            night: self.sky.time.daylight(&self.sky.cal) < orvale_core::villagers::sim::DUSK,
+        }
+    }
+
+    /// While the talk box is open: type the words, keep the villager facing us, end it when we walk off.
+    pub(super) fn talk_frame(&mut self, dt: f32) {
+        let Some(id) = self.hud.talk.as_ref().map(|t| t.id) else {
+            return;
+        };
+        let me = self.player.body.feet;
+        let near = self
+            .villagers
+            .list
+            .iter()
+            .find(|v| v.id == id)
+            .is_some_and(|v| {
+                let (dx, dz) = (v.body.feet[0] - me[0], v.body.feet[2] - me[2]);
+                (dx * dx + dz * dz).sqrt() <= orvale_core::villagers::dialogue::LEAVE_RANGE
+            });
+        if !near || self.game.menu_open() || self.hud.pack_open || self.vitals.dead {
+            self.hud.talk = None;
+            return;
+        }
+        let facts = self.talk_facts(id);
+        let t = self.hud.talk.as_mut().unwrap();
+        t.refresh(facts);
+        if !t.tick(dt) {
+            self.hud.talk = None;
+            return;
+        }
+        self.villagers.hold_talk(id);
+    }
+
+    /// A key while the talk box is open: 1 to 3 pick a choice, Shift skips the words, Esc ends the talk. True when
+    /// the key was the talk's (it does nothing else then).
+    pub(super) fn talk_key(&mut self, code: winit::keyboard::KeyCode) -> bool {
+        use winit::keyboard::KeyCode as K;
+        let Some(id) = self.hud.talk.as_ref().map(|t| t.id) else {
+            return false;
+        };
+        match code {
+            K::ShiftLeft | K::ShiftRight => {
+                if !self.hud.talk.as_mut().unwrap().skip() {
+                    self.hud.talk = None;
+                }
+                true
+            }
+            K::Escape => {
+                self.hud.talk = None;
+                true
+            }
+            K::Digit1 | K::Digit2 | K::Digit3 | K::Numpad1 | K::Numpad2 | K::Numpad3 => {
+                let i = match code {
+                    K::Digit1 | K::Numpad1 => 0,
+                    K::Digit2 | K::Numpad2 => 1,
+                    _ => 2,
+                };
+                let facts = self.talk_facts(id);
+                let Some(out) = self.hud.talk.as_mut().unwrap().choose(i, facts) else {
+                    return true;
+                };
+                self.talk_outcome(id, out);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Carries out a choice: a hand-in takes the crops and pays the Marks, a taken quest is remembered, the shop opens.
+    fn talk_outcome(&mut self, id: u32, out: orvale_core::villagers::dialogue::Outcome) {
+        if let Some((key, n)) = out.take {
+            if self.profile.inventory.take_material(key, n).is_err() {
+                return;
+            }
+            self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
+        }
+        if let Some((key, n)) = out.pay {
+            if self.profile.inventory.add_material(key, n).is_err() {
+                self.hud.cues.push(orvale_core::sound::Event::CommandError);
             }
         }
-        true
+        if let Some(taken) = out.quest {
+            let (done, story) = self
+                .villagers
+                .list
+                .iter()
+                .find(|v| v.id == id)
+                .map_or((0, 0), |v| (v.quests_done, v.story));
+            let done = if taken { done } else { done + 1 };
+            self.villagers.set_progress(id, taken, done, story);
+        }
+        if let Some(t) = &self.hud.talk {
+            if t.role == Some(orvale_core::villagers::garden::Role::Story) {
+                let (taken, done) = self
+                    .villagers
+                    .list
+                    .iter()
+                    .find(|v| v.id == id)
+                    .map_or((false, 0), |v| (v.quest_taken, v.quests_done));
+                self.villagers.set_progress(id, taken, done, t.story_at());
+            }
+        }
+        if out.shop {
+            if let Some(view) = self.villagers.trade_view(id, &self.profile.inventory) {
+                self.hud.talk = None;
+                if let Some(grab) = self.hud.open_trade(view) {
+                    self.game.book_reset();
+                    self.grab(!grab);
+                }
+            }
+        }
     }
 
     /// While a trade is open: run the asked trade, refresh the view, keep the villager facing us, close when out of range.
@@ -4856,6 +5027,12 @@ impl App {
             trade::barrel_backed(job, o.get.0),
             trade::barrel_backed(job, o.give.0),
         );
+        // The Garden's stock is endless: no barrel stands behind its Growers' stalls.
+        let (sells, takes) = if self.travel_dimension() == Some(GARDEN_DIM) {
+            (false, false)
+        } else {
+            (sells, takes)
+        };
         let barrel = if sells || takes {
             let plaza = orvale_core::village::plaza_centre(&self.terrain.plan);
             let near = orvale_core::villagers::sites::barrels_near(

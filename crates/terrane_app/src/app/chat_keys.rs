@@ -991,6 +991,9 @@ impl App {
                 game.block_info_ui(ctx, now);
                 crate::gpu_ab::record_ui("p block info", __t.elapsed().as_secs_f32() * 1e3);
             }
+            if hud_on && hud.talk.is_some() {
+                game.talk_ui(ctx, &*hud);
+            }
             {
                 let __t = std::time::Instant::now();
                 game.tier_card_ui(ctx, now, &hub_key, &*profile);

@@ -299,6 +299,10 @@ impl App {
             }
             return;
         }
+        // An open talk box takes 1 to 3, Shift and Esc first.
+        if !repeat && !self.chat.open && !self.game.menu_open() && self.talk_key(code) {
+            return;
+        }
         if is(Action::Map)
             && !repeat
             && !self.game.menu_open()
