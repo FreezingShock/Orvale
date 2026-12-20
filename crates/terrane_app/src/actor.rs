@@ -1130,8 +1130,11 @@ impl Renderer {
         if frame.boxes.is_empty() {
             return;
         }
-        let boxes: &[crate::gpu_particles::BoxInst] =
-            if see_through { &self.box_order } else { &frame.boxes };
+        let boxes: &[crate::gpu_particles::BoxInst] = if see_through {
+            &self.box_order
+        } else {
+            &frame.boxes
+        };
         let need = boxes.len() as u64 * crate::gpu_particles::BOX_BYTES;
         if need > self.box_capacity {
             self.box_capacity = need.next_power_of_two();
@@ -1450,7 +1453,7 @@ mod tests {
         }
     }
 
-        // Alpha 254: see-through boxes stay on the CPU path whether or not opaque boxes are instanced.
+    // Alpha 254: see-through boxes stay on the CPU path whether or not opaque boxes are instanced.
     #[test]
     fn a_streak_is_one_box_lit_outward() {
         let mut f = Frame::default();
@@ -1677,7 +1680,11 @@ mod solid_first_tests {
     use super::*;
 
     fn vert(i: usize, alpha: u8, kind: f32) -> Vert {
-        Vert { pos: [i as f32, 0.0, 0.0, kind], nrm: [0.0; 3], rgba: [1, 2, 3, alpha] }
+        Vert {
+            pos: [i as f32, 0.0, 0.0, kind],
+            nrm: [0.0; 3],
+            rgba: [1, 2, 3, alpha],
+        }
     }
 
     /// The loop `upload` used before: the same split and order, with two passes.
@@ -1714,8 +1721,20 @@ mod solid_first_tests {
                     .map(|i| {
                         let alpha = match mode {
                             0 => 255,
-                            1 => if next() % 7 == 0 { 120 } else { 255 },
-                            _ => if next() % 2 == 0 { 255 } else { 40 },
+                            1 => {
+                                if next() % 7 == 0 {
+                                    120
+                                } else {
+                                    255
+                                }
+                            }
+                            _ => {
+                                if next() % 2 == 0 {
+                                    255
+                                } else {
+                                    40
+                                }
+                            }
                         };
                         vert(i, alpha, if next() % 5 == 0 { GLOW } else { LIT })
                     })

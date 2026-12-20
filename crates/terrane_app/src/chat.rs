@@ -214,7 +214,11 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
                 match piece {
                     Piece::Fill => row.2 = true,
                     Piece::Icon(..) => {
-                        if row.2 { row.1 += ICON_W - 4.0 + nbsp } else { row.0 += ICON_W - 4.0 + nbsp }
+                        if row.2 {
+                            row.1 += ICON_W - 4.0 + nbsp
+                        } else {
+                            row.0 += ICON_W - 4.0 + nbsp
+                        }
                     }
                     Piece::Text { text, pixel, .. } => {
                         for (i, part) in text.split('\n').enumerate() {
@@ -223,7 +227,11 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
                             }
                             let row = rows.last_mut().unwrap();
                             let w = width_of(part, *pixel);
-                            if row.2 { row.1 += w } else { row.0 += w }
+                            if row.2 {
+                                row.1 += w
+                            } else {
+                                row.0 += w
+                            }
                         }
                     }
                 }
@@ -281,9 +289,8 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
                         ..
                     } => {
                         let linked = line.link.is_some() || link.is_some();
-                        char_links.extend(
-                            text.chars().filter(|c| *c != '\n').map(|_| link.clone()),
-                        );
+                        char_links
+                            .extend(text.chars().filter(|c| *c != '\n').map(|_| link.clone()));
                         row_no += text.matches('\n').count();
                         let rgb = if linked {
                             LINK_COLOUR
@@ -371,7 +378,10 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
                 let Some(link) = link else { continue };
                 let rect = Rect::from_min_max(
                     Pos2::new(text_pos.x + gl.pos.x, text_pos.y + top),
-                    Pos2::new(text_pos.x + gl.pos.x + gl.advance_width, text_pos.y + bottom),
+                    Pos2::new(
+                        text_pos.x + gl.pos.x + gl.advance_width,
+                        text_pos.y + bottom,
+                    ),
                 );
                 if hover.is_some_and(|p| rect.contains(p)) {
                     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
