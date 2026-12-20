@@ -127,12 +127,15 @@ struct Highlights {
     target_pipe: wgpu::RenderPipeline,
     /// The aimed model redrawn over everything after its ring, so the outline is seen through the whole model.
     target_fill: wgpu::RenderPipeline,
+    /// The aimed outline of a non-crop model: the same ring, hidden behind what stands in front (`set_target`).
+    target_depth: wgpu::RenderPipeline,
     colours: wgpu::Buffer,
     bind: wgpu::BindGroup,
     /// The slot of each prop id that is highlighted, by prop id; empty when nothing is.
     slot: Vec<Option<u16>>,
     /// The aimed block's cells, when its props are outlined.
     target: Option<([i32; 3], Option<[i32; 3]>)>,
+    target_through: bool,
 }
 
 /// The parts of the highlight look to draw: the outline, the glint, or both (the enchant look's Options).
@@ -337,8 +340,14 @@ impl PropLayer {
     /// Outlines the props standing in the cell `a` (and `b`, the other half of a two-cell block) with a thin white
     /// line, or turns it off with `None`. This is the aimed block's outline: the model's own silhouette, where a
     /// cube gets its box. It draws only the chunks holding those cells, so it costs a few draw calls.
-    pub fn set_target(&mut self, queue: &wgpu::Queue, cells: Option<([i32; 3], Option<[i32; 3]>)>) {
+    pub fn set_target(
+        &mut self,
+        queue: &wgpu::Queue,
+        cells: Option<([i32; 3], Option<[i32; 3]>)>,
+        through: bool,
+    ) {
         self.hl.target = cells;
+        self.hl.target_through = through;
         let Some((a, b)) = cells else { return };
         let cell = |c: Option<[i32; 3]>| {
             c.map_or([0.0; 4], |c| [c[0] as f32, c[1] as f32, c[2] as f32, 1.0])
@@ -374,7 +383,14 @@ impl PropLayer {
         let mut calls = 0;
         // The ring first, then the model over it: the ring is seen through anything in front, and the model's own
         // pixels cover its inner part, so only the edge round the whole silhouette stays white.
-        for pipe in [&self.hl.target_pipe, &self.hl.target_fill] {
+        // A crop's outline is seen through anything in front; any other model's hides behind what stands in front, as a
+        // cube's does (one ring pass that is depth tested, no redraw of the model).
+        let pipes: &[&wgpu::RenderPipeline] = if self.hl.target_through {
+            &[&self.hl.target_pipe, &self.hl.target_fill]
+        } else {
+            &[&self.hl.target_depth]
+        };
+        for pipe in pipes.iter().copied() {
             pass.set_pipeline(pipe);
             for (planned, far) in self.plan.visible(cam, lod) {
                 if !(inside(a, planned.min, planned.max)
@@ -744,6 +760,14 @@ impl Highlights {
                 Some(wgpu::BlendState::ALPHA_BLENDING),
                 false,
             ),
+            target_depth: make(
+                "props target outline depth",
+                "vs_hl_target_depth",
+                "fs_hl_rim",
+                wgpu::CompareFunction::Less,
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+                false,
+            ),
             target_fill: make(
                 "props target model",
                 "vs_prop_target",
@@ -756,6 +780,7 @@ impl Highlights {
             bind,
             slot: Vec::new(),
             target: None,
+            target_through: true,
         }
     }
 }
