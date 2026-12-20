@@ -587,7 +587,14 @@ impl InfoSide {
         // Everything that can be tracked right now: each open quest, and each crop errand that has been taken (its goal
         // is the crop in the bag, which rises as the player harvests), or that is pinned.
         let mut cands: Vec<QuestLine> = Vec::new();
-        for v in board.iter().filter(|v| v.state == quests::State::Active) {
+        // A pinned quest stays on the plate in any state (done or still locked) until it is unpinned.
+        let mut first_open: Option<usize> = None;
+        for v in board.iter().filter(|v| {
+            v.state == quests::State::Active || quests::is_tracked(profile, v.quest.key)
+        }) {
+            if v.state == quests::State::Active && first_open.is_none() {
+                first_open = Some(cands.len());
+            }
             let Some(g) = v.goals.iter().find(|g| !g.done()).or(v.goals.last()) else {
                 continue;
             };
@@ -603,7 +610,6 @@ impl InfoSide {
                 live: false,
             });
         }
-        let first_open = cands.len().min(1);
         let errands_from = cands.len();
         for e in quests::errands(profile)
             .into_iter()
@@ -661,8 +667,8 @@ impl InfoSide {
                 order.push(i);
             }
         }
-        if order.is_empty() && first_open > 0 {
-            order.push(0);
+        if order.is_empty() {
+            order.extend(first_open);
         }
         order.truncate(SHOWN);
         let mut out: Vec<QuestLine> = order.into_iter().map(|i| cands[i].clone()).collect();
@@ -1336,6 +1342,47 @@ mod tests {
             q.iter().map(|q| q.key).collect::<Vec<_>>(),
             ["kindling", "sticky_work"]
         );
+    }
+
+    #[test]
+    fn a_pin_and_a_rising_errand_show_as_two_rows() {
+        let side = InfoSide::default();
+        let mut p = Profile::default();
+        quests::track(&mut p, "seed_money");
+        p.villager_bonds.map.insert(
+            "Wenna".into(),
+            orvale_core::villagers::bond::Bond {
+                taken: true,
+                ..Default::default()
+            },
+        );
+        let q = side.quests_shown(&p, 2, 0.0);
+        assert!(q.iter().any(|q| q.key == "seed_money" && q.pinned), "{q:?}");
+        p.inventory.add_material("orvale:corn", 5).unwrap();
+        let q = side.quests_shown(&p, 2, 1.0);
+        assert_eq!(q.len(), 2, "{q:?}");
+        assert_eq!(q[0].key, "garden_corn");
+        assert!(q[0].live);
+        assert!(q.iter().any(|q| q.key == "seed_money" && q.pinned), "{q:?}");
+    }
+
+    #[test]
+    fn a_pinned_quest_stays_on_the_plate_when_done_or_locked() {
+        let side = InfoSide::default();
+        let mut p = Profile::default();
+        // Seed Money done (seeds in the bag), Second Field locked behind it until then.
+        quests::track(&mut p, "seed_money");
+        quests::track(&mut p, "second_field");
+        let q = side.quests_shown(&p, 2, 0.0);
+        assert_eq!(
+            q.iter().map(|q| q.key).collect::<Vec<_>>(),
+            ["seed_money", "second_field"]
+        );
+        p.collections.record("orvale:wheat_seeds", 25);
+        let _ = side.quests_shown(&p, 2, 30.0);
+        // Once nothing is rising, the done pin is back, still on the plate.
+        let q = side.quests_shown(&p, 2, 60.0);
+        assert!(q.iter().any(|q| q.key == "seed_money" && q.pinned), "{q:?}");
     }
 
     /// Bench (ignored in normal runs): `cargo test --release -p orvale_game info_side_bench -- --ignored --nocapture`.
