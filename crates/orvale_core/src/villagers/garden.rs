@@ -415,7 +415,11 @@ mod tests {
                 _ => None,
             };
             let head = bed_n(cell(h.bed[0], y(h.bed), h.bed[1]));
-            let foot = bed_n(cell(h.bed[0] - h.bed_step[0], y(h.bed), h.bed[1] - h.bed_step[1]));
+            let foot = bed_n(cell(
+                h.bed[0] - h.bed_step[0],
+                y(h.bed),
+                h.bed[1] - h.bed_step[1],
+            ));
             assert!(
                 head.is_some_and(|n| n % 2 == 1) && foot == head.map(|n| n - 1),
                 "{name}'s bed: head {head:?} foot {foot:?}"

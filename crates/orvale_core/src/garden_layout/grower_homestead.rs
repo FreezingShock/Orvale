@@ -69,12 +69,14 @@ pub(super) fn ground(dx: i32, dz: i32) -> &'static str {
     "path"
 }
 
-/// The crop a plot row grows: the west plot grain, the east plot roots.
+/// The crop a plot row grows: the west plot grain, the east plot roots and corn.
 fn row_crop(side: i32, dz: i32) -> Crop {
     match (side, dz) {
         (-1, 7) => Crop::Barley,
         (-1, _) => Crop::Wheat,
         (_, 7) => Crop::Potato,
+        // Every other root row is corn, so Wenna's corn errand has a crop at her own door (20 Dec).
+        (_, dz) if dz % 2 == 0 => Crop::Corn,
         _ => Crop::Carrot,
     }
 }
