@@ -40,6 +40,7 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 31. Every tree's roots and trunk touch the ground: where the ground falls away from a tree's foot, the root footprint runs straight down to the terrain, and wood beats the water bank blend and leaves. (test: `tree_roots_reach_the_ground`; Nate, 19 Dec; a slope-side Garden oak had floating roots.)
 
 32. Directional and blockstate blocks name their facing on purpose and are audited: roof stairs face their low edge away from the ridge, each with an inverted `_top` stair under it so the roof reads full from inside; stations (`loom` is the south-facing item, `_w/_n/_e` the rest) face into the room; a bed's head half lies the way the foot points. (test: `garden_layout::weaver::directional_blocks_face_the_right_way`; Nate, 20 Dec.)
+33. A building site's box can overlap a neighbour's (`building_cell` keeps looking when one returns nothing), and hero buildings keep trees clear for a yard (Fletcher's Lodge: radius plus 9). (test: `buildings_touch_the_ground_and_do_not_cut_slopes`; manual: `tools/snap.sh` from the lane; 20 Dec.)
 
 ## Lessons (Garden, 18 Dec)
 - A new overlay (water, mountains) changes the ground other generators were tuned to: re-run the audit tests after merging, and move sites rather than loosening a test.
