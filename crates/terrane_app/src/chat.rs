@@ -191,9 +191,74 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
         let text = if line.kind == Kind::System {
             let mut job = egui::text::LayoutJob::default();
             job.wrap.max_width = text_w;
-            for piece in orvale_core::chat_rich::pieces(body_text) {
+            use orvale_core::chat_rich::Piece;
+            let pieces = orvale_core::chat_rich::pieces(body_text);
+            let font_of = |pixel: bool| {
+                if pixel {
+                    crate::menu::look::number_font(BODY_SIZE)
+                } else {
+                    body_font(BODY_SIZE)
+                }
+            };
+            let width_of = |t: &str, pixel: bool| {
+                painter
+                    .layout_no_wrap(t.to_string(), font_of(pixel), Color32::WHITE)
+                    .size()
+                    .x
+            };
+            let nbsp = width_of("\u{00A0}", false);
+            // Pass 1: the natural width of each row's left and right halves, so every dotted row ends in one column.
+            let mut rows: Vec<(f32, f32, bool)> = vec![(0.0, 0.0, false)];
+            for piece in &pieces {
+                let row = rows.last_mut().unwrap();
                 match piece {
-                    orvale_core::chat_rich::Piece::Icon(g, rgb) => {
+                    Piece::Fill => row.2 = true,
+                    Piece::Icon(..) => {
+                        if row.2 { row.1 += ICON_W - 4.0 + nbsp } else { row.0 += ICON_W - 4.0 + nbsp }
+                    }
+                    Piece::Text { text, pixel, .. } => {
+                        for (i, part) in text.split('\n').enumerate() {
+                            if i > 0 {
+                                rows.push((0.0, 0.0, false));
+                            }
+                            let row = rows.last_mut().unwrap();
+                            let w = width_of(part, *pixel);
+                            if row.2 { row.1 += w } else { row.0 += w }
+                        }
+                    }
+                }
+            }
+            let column = rows
+                .iter()
+                .filter(|r| r.2)
+                .map(|r| r.0 + r.1)
+                .fold(0.0_f32, f32::max)
+                + 28.0;
+            let mut row_no = 0usize;
+            let mut left_so_far = 0.0_f32;
+            for piece in pieces {
+                match piece {
+                    Piece::Fill => {
+                        let (l, r, _) = rows[row_no];
+                        let gap = (column - l - r).max(8.0);
+                        let dot = width_of(".", false);
+                        let n = (gap / (dot + 4.0)).floor().max(1.0);
+                        let extra = gap / n - dot;
+                        char_links.extend((0..n as usize).map(|_| None));
+                        job.append(
+                            &".".repeat(n as usize),
+                            0.0,
+                            egui::text::TextFormat {
+                                font_id: body_font(BODY_SIZE),
+                                color: col([110, 110, 128], a * 0.8),
+                                extra_letter_spacing: extra,
+                                line_height: Some(BODY_SIZE * 1.5),
+                                ..Default::default()
+                            },
+                        );
+                        let _ = left_so_far;
+                    }
+                    Piece::Icon(g, rgb) => {
                         icons.push((g, rgb));
                         char_links.push(None);
                         job.append(
@@ -202,37 +267,34 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
                             egui::text::TextFormat {
                                 font_id: body_font(BODY_SIZE),
                                 color: Color32::TRANSPARENT,
+                                line_height: Some(BODY_SIZE * 1.5),
                                 ..Default::default()
                             },
                         );
                     }
-                    orvale_core::chat_rich::Piece::Text {
+                    Piece::Text {
                         text,
                         colour,
                         pixel,
+                        rgb: tinted,
                         link,
                         ..
                     } => {
                         let linked = line.link.is_some() || link.is_some();
                         char_links.extend(
-                            text.chars()
-                                .filter(|c| *c != '\n')
-                                .map(|_| link.clone()),
+                            text.chars().filter(|c| *c != '\n').map(|_| link.clone()),
                         );
+                        row_no += text.matches('\n').count();
                         let rgb = if linked {
                             LINK_COLOUR
                         } else {
-                            colour.map_or(theme::CREAM, |k| k.rgb())
+                            tinted.unwrap_or_else(|| colour.map_or(theme::CREAM, |k| k.rgb()))
                         };
                         job.append(
                             &text,
                             0.0,
                             egui::text::TextFormat {
-                                font_id: if pixel {
-                                    crate::menu::look::number_font(BODY_SIZE)
-                                } else {
-                                    body_font(BODY_SIZE)
-                                },
+                                font_id: font_of(pixel),
                                 color: col(rgb, a),
                                 line_height: Some(BODY_SIZE * 1.5),
                                 underline: if linked {

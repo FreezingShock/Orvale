@@ -13,12 +13,16 @@ use crate::glyphs::Glyph;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Piece {
     Icon(&'static Glyph, Rgb),
+    /// Dots out to the message's right-hand column; what follows is right-aligned there.
+    Fill,
     Text {
         text: String,
         colour: Option<Chat>,
         bold: bool,
         /// Drawn in the pixel number face.
         pixel: bool,
+        /// An exact colour that overrides `colour` (`\u{2}c:RRGGBB\u{2}` until `\u{2}c:\u{2}`).
+        rgb: Option<Rgb>,
         /// Inside a link span: what a click on it opens (`recipe:KEY`).
         link: Option<String>,
     },
@@ -31,6 +35,19 @@ pub fn icon(code: &str, rgb: Rgb) -> String {
         rgb[0], rgb[1], rgb[2]
     )
 }
+
+/// Everything after this, up to `untint()`, is drawn in `rgb`.
+pub fn tint(rgb: Rgb) -> String {
+    format!("\u{2}c:{:02X}{:02X}{:02X}\u{2}", rgb[0], rgb[1], rgb[2])
+}
+
+/// Ends a `tint`.
+pub fn untint() -> &'static str {
+    "\u{2}c:\u{2}"
+}
+
+/// Dots to the right-hand column, then right-aligned values.
+pub const FILL: &str = "\u{2}f\u{2}";
 
 /// Wraps `text` in a link that opens the Recipe Book on `key` when clicked.
 pub fn recipe_link(key: &str, text: &str) -> String {
@@ -47,6 +64,7 @@ pub fn pieces(src: &str) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut pixel = false;
     let mut link: Option<String> = None;
+    let mut tinted: Option<Rgb> = None;
     let mut colour: Option<Chat> = None;
     let mut rest = src;
     while !rest.is_empty() {
@@ -64,6 +82,7 @@ pub fn pieces(src: &str) -> Vec<Piece> {
                     colour: r.colour,
                     bold: r.bold,
                     pixel,
+                    rgb: tinted,
                     link: link.clone(),
                 });
             }
@@ -79,6 +98,12 @@ pub fn pieces(src: &str) -> Vec<Piece> {
                         link = Some(k.to_string());
                     } else if tag == "/l" {
                         link = None;
+                    } else if tag == "f" {
+                        out.push(Piece::Fill);
+                    } else if let Some(hex) = tag.strip_prefix("c:") {
+                        tinted = u32::from_str_radix(hex, 16)
+                            .ok()
+                            .map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8]);
                     } else if let Some(p) = marker(tag) {
                         out.push(p);
                     }

@@ -512,23 +512,32 @@ impl Unlock {
         }
         let mut out = vec![head];
         for b in &self.buffs {
+            use crate::chat_rich::{tint, untint, FILL};
             let g = icon(&code(b.code), b.colour);
+            let up = icon("E062", b.colour);
+            let unit = if b.percent { "%" } else { "" };
+            // Name left, dots, then the value right-aligned: all in the attribute's own colour.
             let value = if !b.text.is_empty() {
-                format!("&a{}", b.text)
+                b.text.to_string()
             } else if b.line {
                 String::new()
             } else {
-                let unit = if b.percent { "%" } else { "" };
                 match b.before {
                     Some(before) => format!(
-                        "&7{} &8>> &a{}",
-                        num(&format!("{before}{unit}")),
-                        num(&format!("{}{unit}", b.amount))
+                        "{} {up} {}",
+                        num(&format!("+{before}{unit}")),
+                        num(&format!("+{}{unit}", b.amount))
                     ),
-                    None => format!("&a{}", num(&format!("+{}{unit}", b.amount))),
+                    None => num(&format!("+{}{unit}", b.amount)),
                 }
             };
-            out.push(format!("    {g} &f{}   {value}", b.name));
+            let fill = if b.line { "" } else { FILL };
+            out.push(format!(
+                "    {g}{} {}{fill}{value}{}",
+                tint(b.colour),
+                b.name,
+                untint()
+            ));
         }
         let book = icon("E03C", Chat::Yellow.rgb());
         for key in &self.recipes {
