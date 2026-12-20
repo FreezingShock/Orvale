@@ -126,6 +126,11 @@ pub struct Profile {
     pub race: Option<crate::character::Kind>,
     /// The character's name, shown on the character screen. Empty on a save from before characters.
     pub name: String,
+    /// The quests pinned to the sidebar, newest last, by key (`hub::quests::track`). Saved as `qtrack` lines.
+    pub quest_tracks: Vec<String>,
+    /// The villagers' bonds as the app last read them (the crop errands taken and handed in), for the Quests page.
+    /// Not saved: `villagers.txt` keeps them. The app sets it each frame it changes.
+    pub villager_bonds: crate::villagers::bond::Bonds,
 }
 
 /// The bags without slots that share the pouch moves: the Talismans bag and the Companions pen.
@@ -341,6 +346,8 @@ impl Profile {
             meals: crate::food::Meals::default(),
             race: None,
             name: String::new(),
+            quest_tracks: Vec::new(),
+            villager_bonds: Default::default(),
         }
     }
 

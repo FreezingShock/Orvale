@@ -88,6 +88,9 @@ pub struct Model {
     scale: f32,
     /// The same faces for GPU skinning, in model units with their joint (built once; see `skin.rs`).
     skin: crate::skin::Mesh,
+    /// Each part's voxels as boxes (model units, one per cell), the faces of each that no neighbour covers, and the
+    /// joint: the voxel shell the shared outline and glint wrap (`figure_shine`), as a dropped item's rim does.
+    shells: Vec<(usize, Vec<crate::icon_bake::Bx>, Vec<u8>)>,
 }
 
 impl Model {
@@ -142,9 +145,32 @@ impl Model {
                 })
                 .collect(),
         );
+        let shells = rig
+            .parts
+            .iter()
+            .filter(|p| !p.cells.is_empty())
+            .map(|p| {
+                let boxes: Vec<crate::icon_bake::Bx> = p
+                    .cells
+                    .iter()
+                    .map(|c| {
+                        let lo = c.p.map(f32::from);
+                        crate::icon_bake::Bx {
+                            min: lo,
+                            max: lo.map(|v| v + 1.0),
+                            rgb: c.rgb,
+                            glow: false,
+                        }
+                    })
+                    .collect();
+                let open = crate::hud::model::open_faces(&boxes);
+                (p.joint, boxes, open)
+            })
+            .collect();
         Model {
             parts,
             skin,
+            shells,
             pivots: rig.pivots.map(Vec3::from_array),
             scale: rig.scale,
         }
@@ -252,6 +278,58 @@ impl Frame {
             return;
         }
         push_figure(&mut self.world, model, pose, feet);
+    }
+
+    /// The shared outline and glint round a figure drawn this frame in `pose` at `feet`: one shell per part, through the
+    /// same painters the held enchant look and highlighted props use (`outline` and `glint` follow the Options).
+    /// Draw the figure itself first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn figure_shine(
+        &mut self,
+        model: &Model,
+        pose: &Pose,
+        feet: Vec3,
+        rgb: [u8; 3],
+        outline: bool,
+        glint: bool,
+        eye: Vec3,
+    ) {
+        let m = model.joints(pose, feet);
+        // The prop highlight's numbers (`fine.wgsl` HL_RIM, HL_GLINT and their per-block parts), so a figure's rim is as
+        // thin on screen as a crop's at any distance: the shell grows by a base plus a share of the distance to the eye,
+        // and the rim is pushed back along the view ray so it shows only past the silhouette.
+        let dist = (feet + Vec3::Y * 0.9).distance(eye).max(1.0);
+        let unit = model.unit().max(1e-3);
+        let rim = (0.012 + 0.0009 * dist) / unit;
+        let glint_grow = (0.006 + 0.0005 * dist) / unit;
+        const BACK: f32 = 0.35;
+        for (joint, boxes, open) in &model.shells {
+            if outline {
+                self.hull_faces_far(
+                    Layer::World,
+                    m[*joint],
+                    boxes,
+                    Some(open),
+                    rim,
+                    eye,
+                    rgb,
+                    215,
+                    BACK,
+                );
+            }
+            if glint {
+                self.glint_faces(
+                    Layer::World,
+                    m[*joint],
+                    boxes,
+                    Some(open),
+                    glint_grow,
+                    rgb,
+                    215,
+                    eye,
+                );
+            }
+        }
     }
 
     /// A figure in `pose` with its feet at `feet`, every colour pulled `amount` (0 to 1) of the way to `tint`: a
@@ -1130,8 +1208,11 @@ impl Renderer {
         if frame.boxes.is_empty() {
             return;
         }
-        let boxes: &[crate::gpu_particles::BoxInst] =
-            if see_through { &self.box_order } else { &frame.boxes };
+        let boxes: &[crate::gpu_particles::BoxInst] = if see_through {
+            &self.box_order
+        } else {
+            &frame.boxes
+        };
         let need = boxes.len() as u64 * crate::gpu_particles::BOX_BYTES;
         if need > self.box_capacity {
             self.box_capacity = need.next_power_of_two();
@@ -1450,7 +1531,7 @@ mod tests {
         }
     }
 
-        // Alpha 254: see-through boxes stay on the CPU path whether or not opaque boxes are instanced.
+    // Alpha 254: see-through boxes stay on the CPU path whether or not opaque boxes are instanced.
     #[test]
     fn a_streak_is_one_box_lit_outward() {
         let mut f = Frame::default();
@@ -1677,7 +1758,11 @@ mod solid_first_tests {
     use super::*;
 
     fn vert(i: usize, alpha: u8, kind: f32) -> Vert {
-        Vert { pos: [i as f32, 0.0, 0.0, kind], nrm: [0.0; 3], rgba: [1, 2, 3, alpha] }
+        Vert {
+            pos: [i as f32, 0.0, 0.0, kind],
+            nrm: [0.0; 3],
+            rgba: [1, 2, 3, alpha],
+        }
     }
 
     /// The loop `upload` used before: the same split and order, with two passes.
@@ -1714,8 +1799,20 @@ mod solid_first_tests {
                     .map(|i| {
                         let alpha = match mode {
                             0 => 255,
-                            1 => if next() % 7 == 0 { 120 } else { 255 },
-                            _ => if next() % 2 == 0 { 255 } else { 40 },
+                            1 => {
+                                if next() % 7 == 0 {
+                                    120
+                                } else {
+                                    255
+                                }
+                            }
+                            _ => {
+                                if next() % 2 == 0 {
+                                    255
+                                } else {
+                                    40
+                                }
+                            }
                         };
                         vert(i, alpha, if next() % 5 == 0 { GLOW } else { LIT })
                     })

@@ -1,7 +1,7 @@
 //! The info sidebar (Nate's pick A, 13 Dec 2026; reworked the same night): a plate on the right of the screen, centred
 //! on its middle, with titled sections of what the HUD does not already show. WORLD (biome, season countdown, time to
 //! sunset or sunrise, the moon at night, weather), PLACES (nearest waypoint and bearing, respawn bed), QUEST (the open
-//! quest and its goal bar) and SESSION (XP gained, the companion at your side).
+//! quests, up to two, and their goal bars) and SESSION (XP gained, the companion at your side).
 //!
 //! Everything moves. A row exists only while it has something to say: it slides in from the right and fades up as it
 //! appears, folds away as it leaves, and the plate grows and shrinks around the middle of the screen. Numbers count to
@@ -37,7 +37,7 @@ const GAINS_MIN_HEIGHT: f32 = 800.0;
 const ROW: f32 = 24.0;
 /// A section title is the tooltips' centred `[ TITLE ]` divider, whose row is 26 high (`hud_tip_bar::heading_divider`).
 const TITLE: f32 = 26.0;
-const QUEST: f32 = 62.0;
+const QUEST: f32 = 66.0;
 const SECTION_GAP: f32 = 6.0;
 const PAD: f32 = 12.0;
 /// Size of a glyph's pixel, in points: a 14 pixel glyph is 14 points across.
@@ -92,12 +92,17 @@ enum Spec {
         name: String,
         hue: Rgb,
     },
-    /// The open quest: its name, the goal's label, and the goal's count with a bar.
+    /// A tracked quest: its name in its chapter's colour and glyph, the goal in view with its count and bar, how many
+    /// goals are met, and whether it is pinned or its numbers are rising now.
     Quest {
+        line: quests::Line,
         name: &'static str,
         goal: String,
         have: u32,
         need: u32,
+        met: (usize, usize),
+        pinned: bool,
+        live: bool,
     },
 }
 
@@ -112,7 +117,7 @@ impl Spec {
 
 /// Sections in drawing order, with the title each one carries.
 /// Each is drawn through `hud_tip_bar::heading_divider`, so the colour codes are chat codes: `&6` is gold.
-const SECTIONS: [&str; 4] = ["&6WORLD", "&6PLACES", "&6QUEST", "&6SESSION"];
+const SECTIONS: [&str; 4] = ["&6WORLD", "&6PLACES", "&6QUESTS", "&6SESSION"];
 
 /// The face values and the biome name are set in. Nate asked for a readable face in place of the pixel one (17 Dec);
 /// a capture preset suffix `+font_<name>` picks one so the choices can be shot side by side in one launch, and
@@ -187,16 +192,31 @@ struct State {
     last: HashMap<&'static str, Spec>,
     /// The skill XP when the session began.
     base: Option<[u64; 6]>,
-    /// The quest read, kept a quarter second so the board is not rebuilt every frame.
-    quest: Option<(f32, Option<QuestLine>)>,
+    /// The tracked quests read, kept a quarter second so the board is not rebuilt every frame.
+    quest: Option<(f32, Vec<QuestLine>)>,
+    /// Each open quest's goal total last seen, and when it last went up (the clock `now`), so the tracker can follow
+    /// the quest whose numbers are rising.
+    seen: HashMap<&'static str, (u32, f32)>,
+    /// Every quest key that has had a row, so a row that leaves can fold away.
+    ever: Vec<&'static str>,
 }
+
+/// How long a quest counts as rising after its numbers last went up, in seconds.
+const RISING: f32 = 20.0;
+/// Quests the tracker shows at once.
+const SHOWN: usize = 2;
 
 #[derive(Clone, Debug, PartialEq)]
 struct QuestLine {
+    key: &'static str,
+    line: quests::Line,
     name: &'static str,
     goal: String,
     have: u32,
     need: u32,
+    met: (usize, usize),
+    pinned: bool,
+    live: bool,
 }
 
 #[derive(Default)]
@@ -482,16 +502,31 @@ impl InfoSide {
             }),
         );
 
-        // QUEST
-        let quest = self.quest(profile, feed.season, now).map(|q| Spec::Quest {
-            name: q.name,
-            goal: q.goal,
-            have: q.have,
-            need: q.need,
-        });
-        // The capture pose counts under its own key, so its bar shows full value at once rather than easing up from
-        // the real count seen before the preset.
-        put(2, if self.demo { "quest_demo" } else { "quest" }, quest);
+        // QUESTS: up to two, the ones whose numbers are rising first, then the pinned ones. Each quest keeps its own
+        // row (keyed by the quest), so one leaving folds away while the other stays put.
+        let shown = self.quests_shown(profile, feed.season, now);
+        {
+            let mut st = self.state.borrow_mut();
+            for q in &shown {
+                if !st.ever.contains(&q.key) {
+                    st.ever.push(q.key);
+                }
+            }
+        }
+        let ever = self.state.borrow().ever.clone();
+        for key in ever {
+            let spec = shown.iter().find(|q| q.key == key).map(|q| Spec::Quest {
+                line: q.line,
+                name: q.name,
+                goal: q.goal.clone(),
+                have: q.have,
+                need: q.need,
+                met: q.met,
+                pinned: q.pinned,
+                live: q.live,
+            });
+            put(2, key, spec);
+        }
 
         // SESSION: one row per skill, each present only after it has gained.
         let gains = if screen_h >= GAINS_MIN_HEIGHT {
@@ -538,35 +573,98 @@ impl InfoSide {
         v
     }
 
-    /// The first goal still open on the first open quest, cached for a quarter second.
-    fn quest(&self, profile: &Profile, season: u32, now: f32) -> Option<QuestLine> {
+    /// The quests the tracker shows (at most two), cached for a quarter second: first any whose numbers went up in the
+    /// last `RISING` seconds (the newest first), then the pinned ones in pin order, and the first open quest when
+    /// nothing else is chosen.
+    fn quests_shown(&self, profile: &Profile, season: u32, now: f32) -> Vec<QuestLine> {
         let mut st = self.state.borrow_mut();
         if let Some((at, q)) = &st.quest {
             if now >= *at && now - *at < 0.25 {
                 return q.clone();
             }
         }
-        let q = quests::board(profile, season)
+        let board = quests::board(profile, season);
+        let open: Vec<&quests::QuestView> = board
+            .iter()
+            .filter(|v| v.state == quests::State::Active)
+            .collect();
+        // Which open quests went up since the last read. A quest seen for the first time has not risen.
+        for v in &open {
+            let total: u32 = v.goals.iter().map(|g| g.have).sum();
+            let e = st
+                .seen
+                .entry(v.quest.key)
+                .or_insert((total, f32::NEG_INFINITY));
+            if total > e.0 {
+                *e = (total, now);
+            } else {
+                e.0 = total;
+            }
+        }
+        let rising_at = |key: &str| st.seen.get(key).map_or(f32::NEG_INFINITY, |e| e.1);
+        let is_live = |key: &str| now - rising_at(key) <= RISING && now >= rising_at(key);
+        let mut order: Vec<&quests::QuestView> = Vec::new();
+        let mut live: Vec<&&quests::QuestView> =
+            open.iter().filter(|v| is_live(v.quest.key)).collect();
+        live.sort_by(|a, b| {
+            rising_at(b.quest.key)
+                .partial_cmp(&rising_at(a.quest.key))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        order.extend(live.into_iter().map(|v| *v));
+        for k in &profile.quest_tracks {
+            if let Some(v) = open.iter().find(|v| v.quest.key == k.as_str()) {
+                if !order.iter().any(|o| o.quest.key == v.quest.key) {
+                    order.push(v);
+                }
+            }
+        }
+        if order.is_empty() {
+            order.extend(open.first());
+        }
+        order.truncate(SHOWN);
+        let mut out: Vec<QuestLine> = order
             .into_iter()
-            .find(|v| v.state == quests::State::Active)
-            .and_then(|v| {
+            .filter_map(|v| {
                 let g = v.goals.iter().find(|g| !g.done()).or(v.goals.last())?;
                 Some(QuestLine {
+                    key: v.quest.key,
+                    line: v.quest.line,
                     name: v.quest.name,
                     goal: g.label.clone(),
                     have: g.have,
                     need: g.need,
+                    met: v.met(),
+                    pinned: quests::is_tracked(profile, v.quest.key),
+                    live: is_live(v.quest.key),
                 })
-            });
-        // A capture preset shows the bar part filled.
-        let q = q.map(|mut q| {
-            if self.demo {
-                q.have = q.need * 3 / 5;
-            }
-            q
-        });
-        st.quest = Some((now, q.clone()));
-        q
+            })
+            .collect();
+        // A capture preset shows two quests part filled, the first one rising.
+        if self.demo {
+            out = board
+                .iter()
+                .filter(|v| v.state == quests::State::Active)
+                .take(2)
+                .enumerate()
+                .filter_map(|(i, v)| {
+                    let g = v.goals.first()?;
+                    Some(QuestLine {
+                        key: v.quest.key,
+                        line: v.quest.line,
+                        name: v.quest.name,
+                        goal: g.label.clone(),
+                        have: g.need * if i == 0 { 3 } else { 1 } / if i == 0 { 5 } else { 4 },
+                        need: g.need,
+                        met: (0, v.goals.len()),
+                        pinned: i == 1,
+                        live: i == 0,
+                    })
+                })
+                .collect();
+        }
+        st.quest = Some((now, out.clone()));
+        out
     }
 
     /// Skill XP gained since the first frame. A capture preset shows made-up gains.
@@ -694,22 +792,60 @@ fn draw_row(
             );
         }
         Spec::Quest {
+            line,
             name,
             goal,
             have,
             need,
+            met,
+            pinned,
+            live,
         } => {
-            glyph(p, "E03E", EMBER, Pos2::new(at.x, cy), t);
+            let hue = line.colour();
+            let hue = bright(hue, 0.35);
+            glyph(p, line.glyph(), hue, Pos2::new(at.x, cy), t);
+            // The right end of the title line: a green rising arrow while the numbers climb, else the pin of a pinned
+            // quest, and before it the goals met as pixel digits when there is more than one goal.
+            let mut right = x1;
+            if *live {
+                let pulse = 0.65 + 0.35 * ((ctx.input(|i| i.time) as f32 * 5.0).sin() * 0.5 + 0.5);
+                ctx.request_repaint();
+                glyph(
+                    p,
+                    "E062",
+                    mix(PANEL_BG, GREEN, pulse),
+                    Pos2::new(right - 14.0, cy),
+                    t,
+                );
+                right -= 17.0;
+            } else if *pinned {
+                glyph(p, "E067", EMBER, Pos2::new(right - 14.0, cy), t);
+                right -= 17.0;
+            }
+            if met.1 > 1 {
+                let steps = format!("{}/{}", met.0, met.1);
+                let sw = plate::measure(p, &steps, look::number_font(18.0));
+                plate::text(
+                    p,
+                    Pos2::new(right, cy + 1.0),
+                    Align2::RIGHT_CENTER,
+                    &steps,
+                    look::number_font(18.0),
+                    theme::MUTED,
+                    t,
+                );
+                right -= sw + 6.0;
+            }
             plate::text(
                 p,
                 Pos2::new(at.x + 22.0, cy),
                 Align2::LEFT_CENTER,
-                &trim(p, name, x1 - (at.x + 22.0), 15.0),
+                &trim(p, name, right - (at.x + 22.0), 15.0),
                 look::body_font(15.0),
-                EMBER,
+                hue,
                 t,
             );
-            let cy2 = cy + ROW - 2.0;
+            let cy2 = cy + ROW - 3.0;
             let (count, flash) = value_text(
                 ctx,
                 key,
@@ -720,14 +856,19 @@ fn draw_row(
                 },
                 t,
             );
-            let cw = plate::measure(p, &count, face.font(VALUE));
+            // The count is set in the pixel face, in the goal's colour: green, turning gold as the goal nears, and white
+            // for a moment when it changes.
+            let frac_now = *have as f32 / (*need).max(1) as f32;
+            let count_hue = if frac_now >= 0.8 { theme::GLOW } else { GREEN };
+            let cfont = look::number_font(20.0);
+            let cw = plate::measure(p, &count, cfont.clone());
             plate::text(
                 p,
-                Pos2::new(x1, cy2),
+                Pos2::new(x1, cy2 + 1.0),
                 Align2::RIGHT_CENTER,
                 &count,
-                face.font(VALUE),
-                mix(GREEN, [255, 255, 255], flash * 0.65),
+                cfont,
+                mix(count_hue, [255, 255, 255], flash * 0.7),
                 t,
             );
             plate::text(
@@ -739,17 +880,12 @@ fn draw_row(
                 theme::MUTED,
                 t,
             );
-            let frac = ctx.animate_value_with_time(
-                Id::unique(("side-bar", key)),
-                *have as f32 / (*need).max(1) as f32,
-                COUNT,
-            );
+            let frac = ctx.animate_value_with_time(Id::unique(("side-bar", key)), frac_now, COUNT);
             let bar = Rect::from_min_max(
-                Pos2::new(at.x + 22.0, cy2 + 15.0),
-                Pos2::new(x1, cy2 + 23.0),
+                Pos2::new(at.x + 22.0, cy2 + 14.0),
+                Pos2::new(x1, cy2 + 21.0),
             );
-            let lit = flash;
-            bar_fill(p, bar, frac * smooth(t), t, lit);
+            bar_fill(p, bar, frac * smooth(t), t, flash, hue);
         }
     }
 }
@@ -918,13 +1054,13 @@ fn glyph(painter: &Painter, code: &str, hue: Rgb, at: Pos2, fade: f32) {
 /// The quest bar (17 Dec): a carved track with tick marks at each quarter, a fill that runs from deep moss to bright
 /// green with a light top edge and a bright leading edge, and a sweep of light across the fill just after it grows.
 /// A full bar turns gold. One mesh, a few dozen vertices.
-fn bar_fill(painter: &Painter, r: Rect, frac: f32, fade: f32, lit: f32) {
+fn bar_fill(painter: &Painter, r: Rect, frac: f32, fade: f32, lit: f32, tint: Rgb) {
     let frac = frac.clamp(0.0, 1.0);
     let done = frac >= 0.999;
     let (deep, top) = if done {
         ([150, 104, 40], theme::GLOW)
     } else {
-        ([46, 98, 52], GREEN)
+        (mix([20, 24, 40], tint, 0.5), tint)
     };
     let mut m = egui::Mesh::default();
     let quad = |m: &mut egui::Mesh, r: Rect, l: egui::Color32, rgt: egui::Color32| {
@@ -1097,23 +1233,56 @@ mod tests {
     }
 
     #[test]
-    fn the_capture_pose_fills_the_quest_bar_part_way() {
+    fn the_capture_pose_shows_two_quests_part_filled() {
         let mut side = InfoSide::default();
         let p = Profile::default();
-        let _ = side.quest(&p, 2, 0.0);
+        let _ = side.quests_shown(&p, 2, 0.0);
         side.preset("hud_info_side+font_spectral");
         assert_eq!(side.face, ValueFace::Spectral);
-        let q = side.quest(&p, 2, 0.0).unwrap();
-        assert!(q.have > 0 && q.have < q.need, "{q:?}");
+        let q = side.quests_shown(&p, 2, 0.0);
+        assert_eq!(q.len(), 2);
+        assert!(q.iter().all(|q| q.have > 0 && q.have < q.need), "{q:?}");
+        assert!(q[0].live && q[1].pinned);
     }
 
     #[test]
     fn a_new_profile_has_an_open_quest_and_no_gains() {
         let side = InfoSide::default();
         let p = Profile::default();
-        assert!(side.quest(&p, 2, 0.0).is_some());
+        assert_eq!(side.quests_shown(&p, 2, 0.0).len(), 1);
         assert!(side.gains(&p).is_empty());
     }
+
+    #[test]
+    fn two_pins_show_and_the_quest_whose_numbers_rise_comes_first() {
+        let side = InfoSide::default();
+        let mut p = Profile::default();
+        quests::track(&mut p, "kindling");
+        quests::track(&mut p, "sticky_work");
+        let q = side.quests_shown(&p, 2, 0.0);
+        assert_eq!(
+            q.iter().map(|q| q.key).collect::<Vec<_>>(),
+            ["kindling", "sticky_work"]
+        );
+        assert!(q.iter().all(|q| q.pinned && !q.live));
+        // Sap comes in: Sticky Work leads, marked as rising.
+        p.collections.record("orvale:sap", 3);
+        let q = side.quests_shown(&p, 2, 1.0);
+        assert_eq!(q[0].key, "sticky_work");
+        assert!(q[0].live && !q[1].live);
+        // An unpinned quest that rises takes a slot from the older pin.
+        p.collections.record("orvale:coal", 2);
+        let q = side.quests_shown(&p, 2, 2.0);
+        assert_eq!(q[0].key, "under_the_ridge");
+        assert_eq!(q[1].key, "sticky_work");
+        // After the rising window it goes back to the pins.
+        let q = side.quests_shown(&p, 2, 30.0);
+        assert_eq!(
+            q.iter().map(|q| q.key).collect::<Vec<_>>(),
+            ["kindling", "sticky_work"]
+        );
+    }
+
     /// Bench (ignored in normal runs): `cargo test --release -p orvale_game info_side_bench -- --ignored --nocapture`.
     /// Draws the full demo plate for 600 frames in a headless egui context and prints CPU time per frame (layout and
     /// painting, then tessellation) and the vertex count the plate hands the GPU.

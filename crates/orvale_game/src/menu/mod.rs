@@ -567,6 +567,12 @@ impl terrane_app::game::Game for Builtin {
         self.block_info.preset(name, now);
     }
 
+    fn talk_ui(&self, ctx: &Context, hud: &terrane_app::hud::Hud) {
+        if let Some(t) = &hud.talk {
+            crate::talk_box::show(ctx, t);
+        }
+    }
+
     fn block_info_ui(&self, ctx: &Context, now: f32) {
         let biome = self.biome.alpha(now);
         let covered = self.tier.answerable(now);
@@ -649,6 +655,10 @@ impl terrane_app::game::Game for Builtin {
 
     fn book_reset(&self) {
         self.book.borrow_mut().reset();
+    }
+
+    fn book_open_sacks(&self) {
+        self.book.borrow_mut().open_sacks();
     }
 
     fn open_options(&mut self) {
@@ -756,7 +766,7 @@ impl terrane_app::game::Game for Builtin {
         &self,
         ctx: &egui::Context,
         shown: bool,
-        keys: [&str; 6],
+        keys: [&str; 7],
         mode_glyph: &str,
     ) -> Option<terrane_app::game::HudAct> {
         // The buttons sit under the menus, so they are not drawn or clicked while the menus are open.

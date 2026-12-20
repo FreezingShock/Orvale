@@ -240,6 +240,24 @@ pub fn register(groups: &[&[StateDef]]) {
     });
 }
 
+/// Model blocks whose aimed outline is the box of their bounds, not their silhouette: solid cuboids (a trough, a chest)
+/// whose silhouette would cut a notch from a box the eye reads as one block. Nothing is marked by default.
+static BOX_OUTLINE: [std::sync::atomic::AtomicU64; crate::block::ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; crate::block::ID_WORDS];
+
+/// Marks model block `id` as outlined by the box of its bounds (see `BOX_OUTLINE`).
+pub fn mark_box_outline(id: BlockId) {
+    BOX_OUTLINE[(id >> 6) as usize]
+        .fetch_or(1u64 << (id & 63), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the aimed outline of `id` is its bounds box (see `mark_box_outline`).
+#[inline]
+pub fn box_outline(id: BlockId) -> bool {
+    BOX_OUTLINE[(id >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed) & (1u64 << (id & 63))
+        != 0
+}
+
 /// The table's entry for a block, or `None` when the block is not a model state (or nothing is registered).
 #[inline]
 pub fn info(id: BlockId) -> Option<Info> {

@@ -435,8 +435,10 @@ impl App {
                 }
             }
             Action::Highlight { crop, rgb } => {
-                let (on, list) = orvale_core::highlight::toggle(&crop, rgb);
-                crate::highlight::set(orvale_core::highlight::props(&list));
+                let (on, _) = orvale_core::highlight::toggle(&crop, rgb);
+                crate::highlight::set(orvale_core::highlight::props(
+                    &orvale_core::highlight::combined(),
+                ));
                 let line = match on {
                     None => format!("No crop called {crop}."),
                     Some(_) if crop == "off" => "Highlights off.".to_string(),
@@ -724,23 +726,25 @@ impl App {
         let layout = &self.readout_layout;
         let title = &self.item_title;
         let gain_now = self.started.elapsed().as_secs_f32();
-        let gain_lines: Vec<crate::hud::gain_feed::Line> = self
+        let gain_rows: Vec<(_, _, u32, f32, f32)> = self
             .hud
             .gains
             .show(gain_now)
             .into_iter()
-            .map(|(g, strength)| crate::hud::gain_feed::Line {
-                name: orvale_core::gameplay::sack::name_of(&g.key).to_string(),
-                count: g.count,
-                strength,
-                fresh: (1.0 - (gain_now - g.last) / 0.18).clamp(0.0, 1.0),
+            .filter_map(|(g, strength)| {
+                let key = orvale_core::gameplay::sack::static_key(&g.key)?;
+                let stack = orvale_core::gameplay::inventory::Stack::Material { key, count: 1 };
+                let rarity = orvale_core::gameplay::rarity::of(&stack).colour();
+                Some((
+                    stack,
+                    rarity,
+                    g.shown(gain_now),
+                    strength,
+                    (1.0 - (gain_now - g.last) / 0.18).clamp(0.0, 1.0),
+                ))
             })
             .collect();
-        let gain_look = crate::hud::gain_feed::Look {
-            count: theme::GLOW,
-            name: theme::CREAM,
-            size: 18.0,
-        };
+        let gain_look = crate::hud::gain_feed::Look { size: 18.0 };
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
             accent: theme::GLOW,
@@ -991,6 +995,9 @@ impl App {
                 game.block_info_ui(ctx, now);
                 crate::gpu_ab::record_ui("p block info", __t.elapsed().as_secs_f32() * 1e3);
             }
+            if hud_on && hud.talk.is_some() {
+                game.talk_ui(ctx, &*hud);
+            }
             {
                 let __t = std::time::Instant::now();
                 game.tier_card_ui(ctx, now, &hub_key, &*profile);
@@ -1025,6 +1032,7 @@ impl App {
                     "Esc",
                     &mode_key,
                     &conjure_key,
+                    "",
                 ],
                 mode_glyph,
             );
@@ -1104,7 +1112,29 @@ impl App {
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
+                    let gain_lines: Vec<crate::hud::gain_feed::Line> = gain_rows
+                        .iter()
+                        .map(|(stack, rarity, count, strength, fresh)| {
+                            crate::hud::gain_feed::Line {
+                                icon: crate::hud::model::texture(ctx, stack),
+                                rarity: *rarity,
+                                count: *count,
+                                strength: *strength,
+                                fresh: *fresh,
+                            }
+                        })
+                        .collect();
                     crate::hud::gain_feed::show(ctx, &gain_lines, &gain_look);
+                }
+                if crate::hud::fly_in::enabled() {
+                    let screen = ctx.content_rect();
+                    hud.fly.show(
+                        ctx,
+                        gain_now,
+                        screen.center(),
+                        crate::hud::hotbar_rect(screen),
+                        |ctx, stack| crate::hud::model::texture(ctx, stack),
+                    );
                 }
                 panels = crate::menu::liquid::end(ctx);
             } else if line_show {

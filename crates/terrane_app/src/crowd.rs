@@ -76,6 +76,8 @@ pub struct Figure {
     pub flash: f32,
     /// Shadow radius, in blocks (about half the body's width).
     pub radius: f32,
+    /// An outline and glint in this colour round the figure (the shared highlight look), if any.
+    pub shine: Option<[u8; 3]>,
 }
 
 /// What a frame's draw did, for the frame log.
@@ -122,6 +124,10 @@ pub fn draw(
             FLASH_RGB,
             f.flash.clamp(0.0, 1.0) * FLASH_MAX,
         );
+        if let Some(rgb) = f.shine {
+            let (outline, glint) = crate::hud::model::shine_parts();
+            frame.figure_shine(model, &f.pose, f.feet, rgb, outline, glint, eye);
+        }
         if dist < SHADOW_FAR && f.radius > 0.0 {
             if let Some(g) = ground(f.feet) {
                 let h = (f.feet.y - g).max(0.0);
@@ -191,6 +197,12 @@ fn project(view_proj: Mat4, rect: egui::Rect, w: Vec3) -> Option<(Pos2, f32)> {
         ),
         clip.w,
     ))
+}
+
+/// A colour pulled toward the marker's dark badge as it fades (the glyph painter takes a plain colour).
+fn fade_rgb(c: [u8; 3], a: f32) -> [u8; 3] {
+    let f = |i: usize| (INK[i] as f32 + (c[i] as f32 - INK[i] as f32) * a.clamp(0.0, 1.0)) as u8;
+    [f(0), f(1), f(2)]
 }
 
 fn rgba(c: [u8; 3], a: f32) -> Color32 {
@@ -496,6 +508,7 @@ mod tests {
             feet: Vec3::new(0.0, 0.0, z),
             flash: 0.0,
             radius: 0.4,
+            shine: None,
         };
         let mut f = Frame::default();
         let d = draw(&mut f, &crowd, &[fig(-5.0)], Vec3::Y, Vec3::NEG_Z, |_| None);
@@ -530,6 +543,7 @@ mod tests {
             feet: Vec3::new(0.0, 0.0, -4.0),
             flash: 1.0,
             radius: 0.4,
+            shine: None,
         };
         draw(&mut f, &crowd, &[fig], Vec3::Y, Vec3::NEG_Z, |_| None);
         assert!(f.world.iter().all(|v| v.rgba[0] > v.rgba[2]));
@@ -548,6 +562,20 @@ pub struct Bubble {
     pub speech: Option<(String, f32)>,
     /// 0 to 1: the plate's fade (with distance).
     pub alpha: f32,
+    /// A marker over the head (work on offer, a hand-in ready), drawn above the plate. A bubble with no name and no
+    /// role is a marker alone (seen from further than a plate is).
+    pub mark: Option<Mark>,
+    /// 0 to 1: the marker's own fade (with distance); the plate has `alpha`.
+    pub mark_alpha: f32,
+}
+
+/// A glyph over a head.
+#[derive(Clone, Copy, Debug)]
+pub struct Mark {
+    pub glyph: &'static [&'static str],
+    pub rgb: [u8; 3],
+    /// Pulses (a ring that swells) to say "ready now".
+    pub pulse: bool,
 }
 
 /// The bubble's colours: the same glass and cream rim as the health bars, gold for the role.
@@ -577,14 +605,55 @@ pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
     // Pass 1: every name tag, on a soft glass backing so a pale sky or wall behind cannot wash it out. Their boxes
     // are kept so no speech bubble is laid over a tag (pass 2).
     let mut taken: Vec<egui::Rect> = Vec::new();
+    let now = ctx.input(|i| i.time) as f32;
     for (b, p, depth) in &order {
         let k = (9.0 / depth.max(1.0)).clamp(0.6, 1.0);
         let a = b.alpha.clamp(0.0, 1.0);
-        if a <= 0.01 {
-            continue;
-        }
         let nsize = (13.0 * k).round().max(10.0);
         let rsize = (10.0 * k).round().max(8.0);
+        // The marker sits over the plate (or over the head when there is none), bobbing a little.
+        if let Some(m) = b.mark {
+            let ma = b.mark_alpha.clamp(0.0, 1.0);
+            if ma > 0.01 {
+                let plate = if b.name.is_empty() && b.role.is_empty() || a <= 0.01 {
+                    0.0
+                } else {
+                    rsize + nsize + 12.0 * k
+                };
+                let bob = (now * 2.4 + p.x * 0.05).sin() * 2.0 * k;
+                let c = Pos2::new(p.x, p.y - plate - 13.0 * k + bob);
+                let half = 11.0 * k;
+                let badge = egui::Rect::from_center_size(c, Vec2::splat(half * 2.0));
+                let pulse = if m.pulse {
+                    0.5 + 0.5 * (now * 4.0).sin()
+                } else {
+                    0.0
+                };
+                if m.pulse {
+                    let grow = 2.0 + 4.0 * pulse;
+                    painter.add(Shape::convex_polygon(
+                        chamfer(
+                            badge.min - Vec2::splat(grow),
+                            badge.max + Vec2::splat(grow),
+                            5.0 * k,
+                        ),
+                        rgba(m.rgb, ma * 0.28 * (1.0 - pulse * 0.5)),
+                        Stroke::NONE,
+                    ));
+                }
+                painter.add(Shape::convex_polygon(
+                    chamfer(badge.min, badge.max, 4.0 * k),
+                    rgba(INK, ma * 0.72),
+                    Stroke::new(1.0, rgba(m.rgb, ma * 0.9)),
+                ));
+                let px = if *depth < 18.0 { 1.0 } else { 0.75 };
+                draw_mono_centred(&painter, m.glyph, fade_rgb(m.rgb, ma), c, px);
+                taken.push(badge.expand(3.0 * k));
+            }
+        }
+        if a <= 0.01 || b.name.is_empty() && b.role.is_empty() {
+            continue;
+        }
         let role_at = Pos2::new(p.x, p.y);
         let name_at = Pos2::new(p.x, p.y - rsize - 2.0 * k);
         let name_g = painter.layout_no_wrap(b.name.clone(), display_font(nsize), rgba(WHITE, a));

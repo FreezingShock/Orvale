@@ -299,6 +299,10 @@ impl App {
             }
             return;
         }
+        // An open talk box takes 1 to 3, Shift and Esc first.
+        if !repeat && !self.chat.open && !self.game.menu_open() && self.talk_key(code) {
+            return;
+        }
         if is(Action::Map)
             && !repeat
             && !self.game.menu_open()
@@ -854,6 +858,15 @@ impl App {
             crate::game::HudAct::Pack => {
                 if self.mode.mode().can_interact() {
                     self.toggle_pack();
+                }
+            }
+            // The Sack of Sacks: the book, turned to it (opened first when it is not showing).
+            crate::game::HudAct::Sacks => {
+                if self.mode.mode().can_interact() {
+                    if !(self.hud.pack_open && self.hud.face == crate::hud::Face::Book) {
+                        self.toggle_book();
+                    }
+                    self.game.book_open_sacks();
                 }
             }
             crate::game::HudAct::Pause => {

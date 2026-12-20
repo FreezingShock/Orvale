@@ -95,10 +95,7 @@ pub(super) fn old_oak_site_ok(x: i32, z: i32) -> bool {
                 || (c.zone == Zone::Rock
                     && c.top < GROUND_Y + 40
                     && c.surface != Cell::Block("snow"));
-            if !open
-                || crate::garden_water::footprint(px, pz).is_some()
-                || feeder_cell(px, c.top, pz).is_some()
-            {
+            if !open || crate::garden_water::footprint(px, pz).is_some() {
                 return false;
             }
         }
@@ -169,7 +166,6 @@ fn build_forest() -> Forest {
                     crate::garden_water::footprint(x, z).is_none()
                         && detail_cell(x, y, z)
                             .or_else(|| building_cell(x, y, z))
-                            .or_else(|| feeder_cell(x, y, z))
                             .is_none()
                 })
             })

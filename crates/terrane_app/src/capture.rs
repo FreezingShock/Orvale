@@ -1214,7 +1214,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "villagers_row"
             | "villagers_acts"
             | "villagers_faces"
-            | "villagers_talk" => (
+            | "villagers_gestures"
+            | "villagers_talk"
+            | "hud_talk_box_rain"
+            | "hud_talk_box_snow"
+            | "hud_talk_box_autumn" => (
                 Vec3::new(0.0, ground + 2.2, -16.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.06,

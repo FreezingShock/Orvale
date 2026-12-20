@@ -142,6 +142,74 @@ const NIGHT: &[&str] = &[
     "Mind the dark out there.",
 ];
 
+/// What the sky is doing as a villager talks: time of day, season (0 spring to 3 winter) and weather.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sky {
+    pub night: bool,
+    /// Hour of the day, 0 to 24.
+    pub hour: f32,
+    pub season: u8,
+    pub rain: bool,
+    pub snow: bool,
+}
+
+const RAIN: &[&str] = &[
+    "Rain on the roofs. I do love the sound of it.",
+    "Mind the mud, the paths drink the rain.",
+    "The crops are glad of this rain, whatever the rest of us think.",
+];
+const SNOW: &[&str] = &[
+    "Snow again! The lanterns look lovely in it.",
+    "Keep your hands warm out there. Snow bites.",
+    "Hear that hush? That's the snow.",
+];
+const MORNING: &[&str] = &[
+    "Early light on the cairn. A good start to the day.",
+    "Up with the sun, are we? Me too.",
+];
+const EVENING: &[&str] = &[
+    "The sunset's something tonight, isn't it?",
+    "Soon the lanterns need lighting. I like that hour.",
+];
+const SEASONS: [&[&str]; 4] = [
+    &[
+        "Everything's budding. Even the old hedge is trying.",
+        "Spring air smells of turned earth.",
+    ],
+    &[
+        "Long days, short shadows. Summer suits this place.",
+        "Too hot to haggle, but I'll try.",
+    ],
+    &[
+        "Leaves are turning. The whole valley's gone gold.",
+        "Autumn harvest, my favourite noise: baskets filling.",
+    ],
+    &[
+        "Winter's settling in. Stay close to a hearth.",
+        "Frost on the water barrels this morning.",
+    ],
+];
+
+/// A line about the weather, the hour or the season, or None when it has nothing to add. Weather wins over the hour,
+/// and the hour over the season, so a rainy dusk talks about the rain; `n` rotates which of the three it falls on.
+pub fn sky_line(s: Sky, id: u32, n: u32) -> Option<&'static str> {
+    if s.night {
+        return None;
+    }
+    let set: &[&str] = if s.snow {
+        SNOW
+    } else if s.rain {
+        RAIN
+    } else {
+        match (id.wrapping_add(n)) % 3 {
+            0 if (5.0..10.0).contains(&s.hour) => MORNING,
+            0 if (17.0..21.0).contains(&s.hour) => EVENING,
+            _ => SEASONS[(s.season as usize).min(3)],
+        }
+    };
+    Some(pick(set, id, n))
+}
+
 fn pick<'a>(lines: &[&'a str], id: u32, n: u32) -> &'a str {
     let h = id
         .wrapping_mul(0x9E37_79B1)
@@ -189,6 +257,24 @@ mod tests {
                 a.contains("Mara") && a.contains(&j.name().to_lowercase()),
                 "{a}"
             );
+        }
+    }
+
+    #[test]
+    fn the_sky_changes_what_they_say() {
+        let dry = Sky {
+            hour: 12.0,
+            season: 2,
+            ..Sky::default()
+        };
+        let wet = Sky { rain: true, ..dry };
+        let snow = Sky { snow: true, ..dry };
+        assert!(RAIN.contains(&sky_line(wet, 3, 1).unwrap()));
+        assert!(SNOW.contains(&sky_line(snow, 3, 1).unwrap()));
+        assert!(SEASONS[2].contains(&sky_line(dry, 3, 1).unwrap()));
+        assert_eq!(sky_line(Sky { night: true, ..dry }, 3, 1), None);
+        for season in 0..4 {
+            assert!(sky_line(Sky { season, ..dry }, 1, 0).is_some());
         }
     }
 

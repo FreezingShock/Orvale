@@ -11,7 +11,7 @@
 //!    line (an [`Event::Murmur`] for the sound and the speech bubble).
 //! 3. **Glance**: the player is within [`GLANCE_RANGE`]: the head follows them, the body turns if they linger.
 //! 4. **Wander**: walk a path to a spot near its anchor, stand a while with a gesture, pick another spot.
-use super::anim::{self, Act, Doing, Gesture};
+use super::anim::{self, Act, Doing, Gesture, CHAT_TIME};
 use super::look::{VillagerKey, FACES};
 use super::path::{self, Cell};
 use super::Job;
@@ -231,6 +231,32 @@ pub struct Villager {
     worked: f32,
     /// Doors it opened and must shut behind it: the cell and the shape the door took when it opened.
     opened: Vec<(Cell, usize)>,
+    /// How it spends idle time (`garden::Temper`): the village roams; Garden folk stand still or potter.
+    pub temper: super::garden::Temper,
+    /// The way a still villager turns back to when nobody holds its eye.
+    rest_facing: Option<f32>,
+    /// While chatting with a neighbour: the way to face them (radians), and who (its id).
+    chat: Option<(f32, u32)>,
+    /// Garden role, by post index (`garden::POSTS`).
+    pub post: Option<usize>,
+    /// A crop quest the player has taken from it, how many times it was handed in, and how far its story is told.
+    pub quest_taken: bool,
+    pub quests_done: u32,
+    pub story: usize,
+    /// Whether its kept bond (`bond::Bonds`) has been applied yet.
+    pub bonded: bool,
+}
+
+impl Villager {
+    /// How well it knows the player (`bond::Level`).
+    pub fn level(&self) -> super::bond::Level {
+        super::bond::Level::from_points(self.quests_done * 3 + self.trades_done)
+    }
+
+    /// Familiar: enough trades, or a friendship deep enough, to open its deeper offers.
+    pub fn familiar(&self) -> bool {
+        self.trades_done >= super::trade::FAMILIAR || self.level() >= super::bond::Level::Friend
+    }
 }
 
 /// One villager's offers as the trade menu shows them (`Villagers::trade_view`).
@@ -252,6 +278,10 @@ pub struct Villagers {
     events: Vec<Event>,
     /// Seconds spent waiting for the village's job blocks to load before filling it anyway.
     waited: f32,
+    /// Fixed posts (the Garden): when set, these people stand there instead of the village filling from job blocks.
+    pub posts: Vec<super::garden::Post>,
+    /// Quest and story progress by post, kept while the people are unloaded (walking away and back).
+    kept: Vec<(usize, bool, u32, usize)>,
 }
 
 /// One villager as drawn this frame.
@@ -310,6 +340,186 @@ impl Villagers {
         Villagers {
             seed,
             ..Default::default()
+        }
+    }
+
+    /// The Garden's people at their fixed posts.
+    pub fn at_posts(seed: u64, posts: &[super::garden::Post]) -> Villagers {
+        Villagers {
+            seed,
+            posts: posts.to_vec(),
+            ..Default::default()
+        }
+    }
+
+    /// Fills the fixed posts once every post's ground has loaded. Each stands on the nearest standable cell to its
+    /// column, facing its way, with its trade already on.
+    fn populate_posts(&mut self, w: &mut impl World) {
+        let mut cells = Vec::new();
+        for p in &self.posts {
+            let found = (0..9).find_map(|k: i32| {
+                let (dx, dz) = [
+                    (0, 0),
+                    (1, 0),
+                    (-1, 0),
+                    (0, 1),
+                    (0, -1),
+                    (2, 0),
+                    (-2, 0),
+                    (0, 2),
+                    (0, -2),
+                ][k as usize];
+                let (x, z) = (p.at[0] + dx, p.at[1] + dz);
+                let top = post_ground(w, x, z)?;
+                path::settle(w, [x, top + 1, z])
+            });
+            match found {
+                Some(c) => cells.push(c),
+                None => return,
+            }
+        }
+        for (i, (p, c)) in self.posts.clone().iter().zip(cells).enumerate() {
+            let h = hash(self.seed, 0x6A + i as u64);
+            let feet = [c[0] as f32 + 0.5, c[1] as f32, c[2] as f32 + 0.5];
+            let kept = self.kept.iter().find(|k| k.0 == i).copied();
+            let home = own_home(p.name);
+            self.list.push(Villager {
+                id: 100 + i as u32,
+                key: VillagerKey {
+                    job: p.job,
+                    face: ((h >> 16) as usize % FACES.len()) as u8,
+                },
+                name: p.name.to_string(),
+                body: Body::new(feet, HALF, HEIGHT),
+                facing: p.facing,
+                phase: 0.0,
+                time: 0.0,
+                seed: ((h >> 24) & 255) as f32 / 255.0,
+                mind: Mind::Idle {
+                    left: 2.0 + (h % 5) as f32,
+                    gesture: None,
+                },
+                anchor: home.map_or(feet, |h| cell_centre(h.0)),
+                look: [0.0, 0.0],
+                since_greet: GREET_AGAIN,
+                watched: 0.0,
+                startle: 0.0,
+                rng: h | 1,
+                // A villager with its own house holds that job block and bed from the start (`garden::HOMES`).
+                claim: home.map(|h| h.0),
+                tend: None,
+                hand: Vec::new(),
+                meal: 0,
+                tend_fail: 0,
+                fail_note: String::new(),
+                deposit: None,
+                cut: Vec::new(),
+                seek: 1.0e9,
+                bed: home.map(|h| h.1),
+                // Potterers keep to a few blocks of their post for good.
+                homebody: f32::MAX,
+                home_seek: 0.0,
+                shelter: None,
+                opened: Vec::new(),
+                tries: 0,
+                trades_done: 0,
+                stock: Vec::new(),
+                worked: 0.0,
+                shunned: Vec::new(),
+                speech: None,
+                topic: super::talk::Topic::Hello,
+                said: 0,
+                temper: p.temper,
+                rest_facing: Some(p.facing),
+                chat: None,
+                post: Some(i),
+                quest_taken: kept.is_some_and(|k| k.1),
+                quests_done: kept.map_or(0, |k| k.2),
+                story: kept.map_or(0, |k| k.3),
+                bonded: false,
+            });
+        }
+    }
+
+    /// What the Garden's people want from the player right now, by post: for each post that gives a crop quest, whether
+    /// it is taken. Counts people who are away (unloaded) as well as those standing there.
+    pub fn quest_states(&self) -> Vec<(usize, bool)> {
+        let mut out: Vec<(usize, bool)> = self.kept.iter().map(|k| (k.0, k.1)).collect();
+        for v in &self.list {
+            if let Some(p) = v.post {
+                out.retain(|o| o.0 != p);
+                out.push((p, v.quest_taken));
+            }
+        }
+        out
+    }
+
+    /// The highlight families of the quests that are taken (the ripe crop of each, in the quest's colour).
+    pub fn quest_highlights(&self) -> Vec<(crate::highlight::Family, [u8; 3])> {
+        let mut out = Vec::new();
+        for (p, taken) in self.quest_states() {
+            if !taken {
+                continue;
+            }
+            if let Some(super::garden::Role::Quest(q)) = self.posts.get(p).map(|p| p.role) {
+                out.extend(q.highlight());
+            }
+        }
+        out
+    }
+
+    /// Keeps a Garden villager's quest and story state (also kept across the people unloading).
+    pub fn set_progress(&mut self, id: u32, taken: bool, done: u32, story: usize) {
+        if let Some(v) = self.list.iter_mut().find(|v| v.id == id) {
+            v.quest_taken = taken;
+            v.quests_done = done;
+            v.story = story;
+        }
+    }
+
+    /// The key a villager is kept under in `bond::Bonds`: a Garden post's name, else "name/trade".
+    fn bond_key(&self, v: &Villager) -> String {
+        match v.post {
+            Some(_) => v.name.clone(),
+            None => format!("{}/{}", v.name, v.key.job.name()),
+        }
+    }
+
+    /// Everyone's current bonds (merged over `old`, so people who are away keep theirs).
+    pub fn bonds(&self, old: &super::bond::Bonds) -> super::bond::Bonds {
+        let mut out = old.clone();
+        for v in self.list.iter().filter(|v| v.bonded) {
+            out.map.insert(
+                self.bond_key(v),
+                super::bond::Bond {
+                    taken: v.quest_taken,
+                    done: v.quests_done,
+                    story: v.story,
+                    trades: v.trades_done,
+                },
+            );
+        }
+        out
+    }
+
+    /// Gives each newly arrived villager the bond kept for it. Call every frame; it only touches new people.
+    pub fn apply_bonds(&mut self, kept: &super::bond::Bonds) {
+        let keys: Vec<(usize, String)> = self
+            .list
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| !v.bonded)
+            .map(|(i, v)| (i, self.bond_key(v)))
+            .collect();
+        for (i, k) in keys {
+            let v = &mut self.list[i];
+            if let Some(b) = kept.map.get(&k) {
+                v.quest_taken = b.taken;
+                v.quests_done = b.done;
+                v.story = b.story;
+                v.trades_done = b.trades;
+            }
+            v.bonded = true;
         }
     }
 
@@ -432,6 +642,14 @@ impl Villagers {
                 speech: None,
                 topic: super::talk::Topic::Hello,
                 said: 0,
+                temper: super::garden::Temper::Roam,
+                rest_facing: None,
+                chat: None,
+                post: None,
+                quest_taken: false,
+                quests_done: 0,
+                story: 0,
+                bonded: false,
             });
         }
     }
@@ -439,7 +657,11 @@ impl Villagers {
     /// Steps the village by `dt` seconds. Returns the events of this frame.
     pub fn update(&mut self, w: &mut impl World, s: &Senses, dt: f32) -> Vec<Event> {
         let near = flat(s.player, [s.plaza[0], s.player[1], s.plaza[1]]);
-        if self.list.is_empty() && near < WAKE_RANGE {
+        if self.list.is_empty() && !self.posts.is_empty() {
+            if near < WAKE_RANGE {
+                self.populate_posts(w);
+            }
+        } else if self.list.is_empty() && near < WAKE_RANGE {
             // Wait a little for the houses' job blocks to load, so everyone starts at home with their trade.
             self.waited += dt;
             if !s.expect_homes || !s.stations.is_empty() || self.waited > HOME_WAIT {
@@ -447,6 +669,11 @@ impl Villagers {
                 self.waited = 0.0;
             }
         } else if !self.list.is_empty() && near > SLEEP_RANGE {
+            self.kept = self
+                .list
+                .iter()
+                .filter_map(|v| Some((v.post?, v.quest_taken, v.quests_done, v.story)))
+                .collect();
             self.list.clear();
         }
         self.acc = (self.acc + dt).min(TICK * 6.0);
@@ -460,6 +687,7 @@ impl Villagers {
                 self.list[i] = v;
             }
             separate(&mut self.list);
+            pair_chats(&mut self.list);
         }
         std::mem::take(&mut self.events)
     }
@@ -469,7 +697,8 @@ impl Villagers {
     /// takes the trade on arrival (`think`).
     fn claims(&mut self, w: &mut impl World, s: &Senses) {
         for i in 0..self.list.len() {
-            let lost = self.list[i].claim.is_some_and(|c| {
+            // A Garden villager keeps its own house's block even while the chunk is not noted (or after a break).
+            let lost = self.list[i].post.is_none() && self.list[i].claim.is_some_and(|c| {
                 !s.stations
                     .iter()
                     .any(|(sc, j)| *sc == c && Some(*j) == job_at(&self.list[i], s, c))
@@ -504,7 +733,7 @@ impl Villagers {
         }
         if s.daylight < DUSK {
             for i in 0..self.list.len() {
-                if self.list[i].bed.is_some() {
+                if self.list[i].bed.is_some() || self.list[i].post.is_some() {
                     continue;
                 }
                 let feet = self.list[i].body.feet;
@@ -530,6 +759,7 @@ impl Villagers {
         }
         for i in 0..self.list.len() {
             if self.list[i].claim.is_some()
+                || self.list[i].post.is_some()
                 || self.list[i].key.job != Job::Wanderer
                 || s.daylight < DUSK
             {
@@ -612,6 +842,26 @@ impl Villagers {
         let to = (player[2] - v.body.feet[2]).atan2(player[0] - v.body.feet[0]);
         v.facing = to;
         Some(line)
+    }
+
+    /// The player opens a conversation with villager `id`: it stops and turns to them, without a speech bubble (the
+    /// talk box carries the words). False when it is asleep, frightened, changing or too far.
+    pub fn listen(&mut self, id: u32, player: [f32; 3]) -> bool {
+        let Some(v) = self.list.iter_mut().find(|v| v.id == id) else {
+            return false;
+        };
+        if matches!(
+            v.mind,
+            Mind::Sleep | Mind::Flee { .. } | Mind::Change { .. }
+        ) || flat(v.body.feet, player) > TALK_RANGE + 0.5
+        {
+            return false;
+        }
+        v.speech = None;
+        v.mind = Mind::Talk { left: TALK_TIME };
+        v.since_greet = 0.0;
+        v.facing = (player[2] - v.body.feet[2]).atan2(player[0] - v.body.feet[0]);
+        true
     }
 
     /// The villager whose body the ray from `eye` along `dir` meets first within `max` blocks: its id and distance.
@@ -768,7 +1018,7 @@ impl Villagers {
         if offers.is_empty() {
             return None;
         }
-        let familiar = v.trades_done >= trade::FAMILIAR;
+        let familiar = v.familiar();
         Some(TradeView {
             id,
             name: v.name.clone(),
@@ -802,7 +1052,7 @@ impl Villagers {
             .ok_or(Refused::NoSuchOffer)?;
         let offers = trade::offers(v.key.job);
         let o = offers.get(index).ok_or(Refused::NoSuchOffer)?;
-        if o.deep && v.trades_done < trade::FAMILIAR {
+        if o.deep && !v.familiar() {
             return Err(Refused::Locked);
         }
         if v.stock.len() != offers.len() {
@@ -1152,6 +1402,34 @@ pub fn staged(which: &str, origin: [f32; 3], facing: f32, time: f32) -> Vec<Show
                 v.speech = line.map(|(t, u)| (t.to_string(), u));
             }
         }
+        "gestures" => {
+            // Each trade's own idle gesture, then a chatting pair (the two halves of a talk), named; the first three
+            // wear the quest markers (`villager_marks` in the app).
+            let cast = [
+                (Job::Grower, Gesture::CheckCrop, "Hallie"),
+                (Job::Cook, Gesture::Restock, "Isabel"),
+                (Job::Toolwright, Gesture::Inspect, "Bram"),
+                (Job::Mason, Gesture::Measure, "Tamsin"),
+                (Job::Lorekeeper, Gesture::Peruse, "Ilsa"),
+                (Job::Hearthseer, Gesture::Palm, "Orrin"),
+                (Job::Weaver, Gesture::Chat, "Wenna"),
+                (Job::Fletcher, Gesture::Listen, "Fen"),
+            ];
+            for (i, (job, g, _)) in cast.iter().enumerate() {
+                put(
+                    i,
+                    cast.len(),
+                    VillagerKey {
+                        job: *job,
+                        face: i as u8 % 8,
+                    },
+                    Doing::Stand(Some((*g, 0.5))),
+                );
+            }
+            for (v, (_, _, name)) in out.iter_mut().zip(cast) {
+                v.name = name.to_string();
+            }
+        }
         "faces" => {
             for f in 0..FACES.len() {
                 put(
@@ -1188,6 +1466,23 @@ pub fn staged(which: &str, origin: [f32; 3], facing: f32, time: f32) -> Vec<Show
     out
 }
 
+/// The job block cell and the bed (head cell and step) of a Garden villager's own house, from the layout.
+fn own_home(name: &str) -> Option<(Cell, (Cell, [i32; 2]))> {
+    let h = super::garden::home_of(name)?;
+    let top = |c: [i32; 2]| crate::garden_layout::column(c[0], c[1]).map(|c| c.top + 1);
+    let block = [h.block[0], top(h.block)?, h.block[1]];
+    let head = [h.bed[0], top(h.bed)?, h.bed[1]];
+    Some((block, (head, h.bed_step)))
+}
+
+/// The ground under a Garden post's column. `World::surface` reads the home world's generated height, which is far
+/// below the Garden's island (its ground is about y 131), so the Garden's own layout gives the height.
+fn post_ground(w: &mut impl World, x: i32, z: i32) -> Option<i32> {
+    crate::garden_layout::column(x, z)
+        .map(|c| c.top)
+        .or_else(|| w.surface(x, z))
+}
+
 /// Picks a spot within `ROAM` of the anchor and a path to it.
 fn plan_walk(v: &mut Villager, w: &mut impl World) -> bool {
     let from = [
@@ -1203,7 +1498,12 @@ fn plan_walk(v: &mut Villager, w: &mut impl World) -> bool {
         let dx = ((next(&mut v.rng) * 2.0 - 1.0) * roam) as i32;
         let dz = ((next(&mut v.rng) * 2.0 - 1.0) * roam) as i32;
         let (x, z) = (v.anchor[0] as i32 + dx, v.anchor[2] as i32 + dz);
-        let Some(top) = w.surface(x, z) else {
+        let top = if v.post.is_some() {
+            post_ground(w, x, z)
+        } else {
+            w.surface(x, z)
+        };
+        let Some(top) = top else {
             continue;
         };
         let Some(to) = path::settle(w, [x, top + 1, z]) else {
@@ -1435,9 +1735,21 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                     *gesture = None;
                 }
             }
+            if let Some((face, _)) = v.chat {
+                // Chatting: face the neighbour; the player coming close ends it.
+                if gesture.is_none() || v.watched > 1.5 {
+                    v.chat = None;
+                } else {
+                    v.facing += angle_to(v.facing, face) * (1.0 - (-TICK * 4.0f32).exp());
+                }
+            }
             // A watched villager turns to face the player after a moment.
-            if v.watched > 1.5 {
+            if v.chat.is_some() {
+            } else if v.watched > 1.5 {
                 v.facing += angle_to(v.facing, to_player) * (1.0 - (-TICK * 3.0f32).exp());
+            } else if let Some(rest) = v.rest_facing.filter(|_| v.watched == 0.0) {
+                // A villager at its post turns slowly back to its own view once nobody holds its eye.
+                v.facing += angle_to(v.facing, rest) * (1.0 - (-TICK * 1.2f32).exp());
             }
             // A Grower that reached its crop starts work there.
             if let Some((c, _)) = v.tend {
@@ -1513,7 +1825,7 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                     v.shunned.push((c, SHUN_TIME));
                     v.anchor = [s.plaza[0], v.anchor[1], s.plaza[1]];
                     v.seek = 1.0;
-                    if v.key.job != Job::Wanderer {
+                    if v.key.job != Job::Wanderer && v.post.is_none() {
                         v.mind = Mind::Change {
                             t: 0.0,
                             to: Job::Wanderer,
@@ -1532,10 +1844,28 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
                     left: 4.0,
                     gesture: Some((Gesture::LookAbout, 0.0)),
                 };
+            } else if done && v.temper != super::garden::Temper::Roam {
+                // Garden folk: mostly idle. A still one only gestures now and then; a potterer sometimes takes a few
+                // steps near its post. Either way a long stand comes next.
+                let still = v.temper == super::garden::Temper::Still;
+                let r = next(&mut v.rng);
+                if r < 0.14 {
+                    let g = pick_gesture(v);
+                    v.mind = Mind::Idle {
+                        left: g.length() + 4.0 + next(&mut v.rng) * 5.0,
+                        gesture: Some((g, 0.0)),
+                    };
+                } else if !still && r < 0.26 && plan_walk(v, w) {
+                    // A few steps (plan_walk keeps a homebody to ROAM_HOME of its anchor).
+                } else {
+                    v.mind = Mind::Idle {
+                        left: 6.0 + next(&mut v.rng) * 9.0,
+                        gesture: None,
+                    };
+                }
             } else if done {
                 if v.watched > 0.0 || next(&mut v.rng) < 0.35 {
-                    let g = Gesture::ALL[(next(&mut v.rng) * Gesture::ALL.len() as f32) as usize
-                        % Gesture::ALL.len()];
+                    let g = pick_gesture(v);
                     v.mind = Mind::Idle {
                         left: g.length() + 1.0 + next(&mut v.rng) * 3.0,
                         gesture: Some((g, 0.0)),
@@ -1559,6 +1889,67 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
         }
     }
 }
+
+/// A random idle gesture: half the time the trade's own (if it has one), else one of the common set.
+fn pick_gesture(v: &mut Villager) -> Gesture {
+    if let Some(g) = Gesture::of_job(v.key.job) {
+        if next(&mut v.rng) < 0.5 {
+            return g;
+        }
+    }
+    Gesture::ALL[(next(&mut v.rng) * Gesture::ALL.len() as f32) as usize % Gesture::ALL.len()]
+}
+
+/// Two idle neighbours stop to chat now and then: close (1.4 to 3.5 blocks), both standing with nothing to do, nobody
+/// watching either of them. Rare (about once in three minutes for a pair that stays close). Each faces the other, one
+/// plays `Chat`, the other `Listen`; the two halves swap the floor on the same clock.
+fn pair_chats(list: &mut [Villager]) {
+    const NEAR: f32 = 3.5;
+    const CLOSE: f32 = 1.4;
+    const CHANCE: f32 = 0.0004;
+    let free = |v: &Villager| {
+        v.chat.is_none()
+            && v.watched == 0.0
+            && v.tend.is_none()
+            && matches!(
+                v.mind,
+                Mind::Idle { left, gesture: None } if left > CHAT_NEEDS
+            )
+    };
+    for i in 0..list.len() {
+        if !free(&list[i]) {
+            continue;
+        }
+        for j in (i + 1)..list.len() {
+            if !free(&list[j]) {
+                continue;
+            }
+            let d = flat(list[i].body.feet, list[j].body.feet);
+            if !(CLOSE..NEAR).contains(&d) {
+                continue;
+            }
+            if next(&mut list[i].rng) >= CHANCE {
+                continue;
+            }
+            let (a, b) = (list[i].body.feet, list[j].body.feet);
+            let to_b = (b[2] - a[2]).atan2(b[0] - a[0]);
+            let to_a = (a[2] - b[2]).atan2(a[0] - b[0]);
+            let (ia, ib) = (list[i].id, list[j].id);
+            for (k, g, face, with) in [(i, Gesture::Chat, to_b, ib), (j, Gesture::Listen, to_a, ia)]
+            {
+                list[k].chat = Some((face, with));
+                list[k].mind = Mind::Idle {
+                    left: CHAT_TIME + 1.0,
+                    gesture: Some((g, 0.0)),
+                };
+            }
+            break;
+        }
+    }
+}
+
+/// Idle time a villager must have left to be drawn into a chat.
+const CHAT_NEEDS: f32 = 1.5;
 
 /// The night routine. At dusk a villager with a bed walks to it and lies down; one without looks for a roofed spot
 /// near by and stands there. At dawn a sleeper gets up beside the bed with a stretch.
@@ -1905,6 +2296,78 @@ mod tests {
             barrels: Vec::new(),
             gaps: Vec::new(),
         }
+    }
+
+    #[test]
+    fn two_idle_neighbours_chat_face_each_other_and_stop_when_watched() {
+        let mut w = Flat {
+            walls: HashSet::new(),
+        };
+        let mut vs = Villagers::new(7);
+        vs.update(&mut w, &senses([0.0, 1.0, 40.0]), 0.1);
+        assert!(vs.list.len() >= 2);
+        for v in vs.list.iter_mut().take(2) {
+            v.mind = Mind::Idle {
+                left: 30.0,
+                gesture: None,
+            };
+        }
+        vs.list[0].body.feet = [0.0, 1.0, 0.0];
+        vs.list[1].body.feet = [2.5, 1.0, 0.0];
+        let (a, b) = (vs.list[0].id, vs.list[1].id);
+        vs.list[0].watched = 0.0;
+        vs.list[1].watched = 0.0;
+        for i in 2..vs.list.len() {
+            vs.list[i].body.feet = [300.0 + 10.0 * i as f32, 1.0, 300.0];
+        }
+        // Rare: tick the pairing pass until it fires.
+        let mut fired = false;
+        for _ in 0..40_000 {
+            super::pair_chats(&mut vs.list);
+            if vs.list[0].chat.is_some() {
+                fired = true;
+                break;
+            }
+        }
+        assert!(fired, "a close idle pair chats in the end");
+        assert_eq!(vs.list[0].chat.map(|c| c.1), Some(b));
+        assert_eq!(vs.list[1].chat.map(|c| c.1), Some(a));
+        assert!(matches!(
+            vs.list[0].mind,
+            Mind::Idle {
+                gesture: Some((Gesture::Chat, _)),
+                ..
+            }
+        ));
+        assert!(matches!(
+            vs.list[1].mind,
+            Mind::Idle {
+                gesture: Some((Gesture::Listen, _)),
+                ..
+            }
+        ));
+        // A chat is not picked from the random set, and a trade's gesture is.
+        assert!(!Gesture::ALL.contains(&Gesture::Chat));
+        assert_eq!(Gesture::of_job(Job::Grower), Some(Gesture::CheckCrop));
+        assert_eq!(Gesture::of_job(Job::Cook), Some(Gesture::Restock));
+        assert_eq!(Gesture::of_job(Job::Wanderer), None);
+    }
+
+    #[test]
+    fn a_taken_garden_quest_lights_its_ripe_crop() {
+        let mut vs = Villagers::at_posts(7, &super::super::garden::POSTS);
+        assert!(vs.quest_highlights().is_empty());
+        // Hallie (post 0) holds the wheat quest, whether she stands there or is unloaded.
+        vs.kept = vec![(0, true, 0, 0)];
+        let hl = vs.quest_highlights();
+        assert_eq!(hl.len(), 1, "wheat quest taken");
+        let list = crate::highlight::props(&hl);
+        assert!(!list.is_empty());
+        // A highlight is drawn only if `props` found the ripe wheat models by name.
+        let entries = crate::sprites::world_entries();
+        assert!(list
+            .iter()
+            .all(|(id, _)| entries[*id as usize].name.starts_with("crop_wheat_")));
     }
 
     #[test]

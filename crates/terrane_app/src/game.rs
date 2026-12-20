@@ -113,6 +113,8 @@ pub enum HudAct {
     Mode,
     /// The portal wheel (the hold key): opens it, and a second press picks.
     Conjure,
+    /// The Sack of Sacks: opens the book on it.
+    Sacks,
 }
 
 /// What the window lends the game for one frame of its menus.
@@ -170,6 +172,8 @@ pub trait Game {
     fn book_back(&self) -> bool;
     /// The book opens on its first page (called when the Pack opens on the book, and when the book is left).
     fn book_reset(&self);
+    /// Turn the open book to its Sack of Sacks page.
+    fn book_open_sacks(&self);
     /// Open the settings from the book. `key` is not needed: Back returns to the world.
     fn open_options(&mut self);
     /// Open the pause menu (Esc in the world).
@@ -199,7 +203,7 @@ pub trait Game {
         &self,
         ctx: &Context,
         shown: bool,
-        keys: [&str; 6],
+        keys: [&str; 7],
         mode_glyph: &str,
     ) -> Option<HudAct>;
     /// Set the menus' look once the egui context exists.
@@ -252,6 +256,8 @@ pub trait Game {
 
     /// Draws the block info panel at the top middle, in the chat's egui pass. Default: nothing.
     fn block_info_ui(&self, _ctx: &Context, _now: f32) {}
+    /// Draw the talk box of an open conversation with a figure of the crowd (`Hud::talk`). Default: nothing.
+    fn talk_ui(&self, _ctx: &Context, _hud: &Hud) {}
 
     /// A tier of a collection was claimed: `key` is the item, `tier` the tier reached. The game shows its unlock card.
     /// Default: nothing.

@@ -32,6 +32,23 @@ pub enum Gesture {
     Rock,
     /// Taps a foot.
     FootTap,
+    // ---- A trade's own idle gestures (`Gesture::of_job`), and the two halves of a chat (`Chat`, `Listen`) ----
+    /// Grower: bends over the crop, a hand brushing the heads, a nod.
+    CheckCrop,
+    /// Cook, Smokehand: tidies the goods in front, a pat on a loaf, a step back to look.
+    Restock,
+    /// Smiths, Weaver, Fletcher: holds a piece up to the light and turns it.
+    Inspect,
+    /// Carpenter, Mason: measures with spread hands, looks, nods.
+    Measure,
+    /// Lorekeeper, Wayfinder: a page held low, eyes down, a finger run along the line.
+    Peruse,
+    /// Hearthseer: an open palm held out, watched, head tilted.
+    Palm,
+    /// Talks to a neighbour: hands move with the words, in turns with `Listen`.
+    Chat,
+    /// Listens to a neighbour: nods, arms folded, in turns with `Chat`.
+    Listen,
 }
 
 impl Gesture {
@@ -61,9 +78,37 @@ impl Gesture {
             Gesture::SkyCheck => 3.0,
             Gesture::Rock => 4.0,
             Gesture::FootTap => 3.0,
+            Gesture::CheckCrop => 4.5,
+            Gesture::Restock => 5.0,
+            Gesture::Inspect => 4.5,
+            Gesture::Measure => 4.0,
+            Gesture::Peruse => 6.0,
+            Gesture::Palm => 4.0,
+            Gesture::Chat | Gesture::Listen => CHAT_TIME,
         }
     }
+
+    /// The gesture that belongs to a trade, if it has one (the Angler and the Wanderer keep the common set).
+    pub fn of_job(job: Job) -> Option<Gesture> {
+        Some(match job {
+            Job::Grower => Gesture::CheckCrop,
+            Job::Cook | Job::Smokehand => Gesture::Restock,
+            Job::Smelter
+            | Job::Armourer
+            | Job::Toolwright
+            | Job::Bladewright
+            | Job::Weaver
+            | Job::Fletcher => Gesture::Inspect,
+            Job::Carpenter | Job::Mason => Gesture::Measure,
+            Job::Lorekeeper | Job::Wayfinder => Gesture::Peruse,
+            Job::Hearthseer => Gesture::Palm,
+            Job::Angler | Job::Wanderer => return None,
+        })
+    }
 }
+
+/// How long a chat between two villagers lasts, seconds (both halves play it).
+pub const CHAT_TIME: f32 = 9.0;
 
 /// What the body is doing, for the pose.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -349,6 +394,80 @@ fn gesture_pose(j: &mut [Joint; JOINTS], p: &mut Pose, g: Gesture, u: f32, t: f3
             }
             p.lean += 0.06 * (t * 2.6).sin() * e;
             p.lift += 0.02 * (t * 2.6).sin().max(0.0) * e;
+        }
+        Gesture::CheckCrop => {
+            let down = envelope(u, 0.25) * idle;
+            p.lean += 0.34 * down;
+            j[HEAD].swing += 0.2 * down;
+            j[ARM_R].swing = mix(j[ARM_R].swing, 0.9, down);
+            j[ARM_R].spread = mix(j[ARM_R].spread, 0.12 + 0.1 * (t * 1.4).sin(), down);
+            j[ARM_L].swing = mix(j[ARM_L].swing, -0.3, down);
+            j[HEAD].twist += 0.2 * (t * 0.9).sin() * down;
+            // A nod at the end: it is good.
+            j[HEAD].swing += 0.18 * (smooth((u - 0.7) / 0.1) - smooth((u - 0.9) / 0.1)) * idle;
+        }
+        Gesture::Restock => {
+            let r = (t * 1.5).sin();
+            for (a, s) in [(ARM_L, 1.0f32), (ARM_R, -1.0)] {
+                j[a].swing = mix(j[a].swing, 1.15 + 0.18 * r * s, e);
+                j[a].spread = mix(j[a].spread, 0.1, e);
+            }
+            j[HEAD].swing += 0.22 * e;
+            j[TORSO].twist += 0.1 * (t * 0.75).sin() * e;
+            p.lean += 0.06 * e;
+        }
+        Gesture::Inspect => {
+            let up = envelope(u, 0.3) * idle;
+            j[ARM_R].swing = mix(j[ARM_R].swing, 1.75, up);
+            j[ARM_R].spread = mix(j[ARM_R].spread, 0.3, up);
+            j[ARM_R].twist = 0.9 * (t * 1.1).sin() * up;
+            j[ARM_L].swing = mix(j[ARM_L].swing, 0.6, up);
+            j[HEAD].swing += 0.12 * up;
+            j[HEAD].twist += -0.25 * up;
+        }
+        Gesture::Measure => {
+            let w = smooth((u - 0.15) / 0.2).min(smooth((0.85 - u) / 0.15)) * idle;
+            let narrow = 0.22 + 0.2 * (u * PI * 2.0).sin().abs();
+            for a in [ARM_L, ARM_R] {
+                j[a].swing = mix(j[a].swing, 1.35, w);
+                j[a].spread = mix(j[a].spread, narrow, w);
+            }
+            j[HEAD].swing += 0.1 * w;
+            j[HEAD].twist += 0.18 * (u * TAU).sin() * w;
+        }
+        Gesture::Peruse => {
+            for a in [ARM_L, ARM_R] {
+                j[a].swing = mix(j[a].swing, 1.05, e);
+                j[a].spread = mix(j[a].spread, -0.2, e);
+            }
+            j[ARM_R].swing += 0.05 * (t * 0.9).sin() * e;
+            j[HEAD].swing += 0.42 * e;
+            j[HEAD].twist += 0.12 * (t * 0.5).sin() * e;
+        }
+        Gesture::Palm => {
+            j[ARM_R].swing = mix(j[ARM_R].swing, 1.4, e);
+            j[ARM_R].spread = mix(j[ARM_R].spread, 0.35, e);
+            j[ARM_R].twist = 0.3 * e;
+            j[HEAD].swing += 0.3 * e;
+            j[HEAD].twist += -0.2 * e;
+            p.lift += 0.01 * (t * 2.0).sin() * e;
+        }
+        Gesture::Chat | Gesture::Listen => {
+            // Two halves of a talk: the speaker's share swells and fades across the chat, the listener has the rest.
+            let said = (0.5 + 0.5 * (u * TAU * 1.5).sin()).powf(0.7);
+            let mine = if g == Gesture::Chat { said } else { 1.0 - said };
+            let k = e * mine;
+            let hold = e * (1.0 - mine);
+            for (a, s) in [(ARM_L, 1.0f32), (ARM_R, -1.0)] {
+                j[a].swing = mix(j[a].swing, 1.1 + 0.4 * (t * 3.1 + s).sin(), k);
+                j[a].spread = mix(j[a].spread, 0.3 + 0.1 * (t * 2.3).sin(), k);
+                // Listening: arms folded.
+                j[a].swing = mix(j[a].swing, 1.25, hold * 0.8);
+                j[a].spread = mix(j[a].spread, -0.65, hold * 0.8);
+            }
+            j[HEAD].swing += 0.07 * (t * 2.6).sin() * k + 0.18 * (t * 1.8).sin().max(0.0) * hold;
+            j[HEAD].twist += 0.1 * (t * 1.3).sin() * k;
+            j[TORSO].twist += 0.06 * (t * 1.1).sin() * k;
         }
         Gesture::FootTap => {
             let tap = (t * 9.0).sin().max(0.0);

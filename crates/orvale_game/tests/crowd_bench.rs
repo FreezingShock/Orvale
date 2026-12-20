@@ -24,6 +24,7 @@ fn crowd_bench() {
                     feet: Vec3::new(a.sin() * dist, 60.0, a.cos() * dist + dist),
                     flash: if i % 4 == 0 { 0.5 } else { 0.0 },
                     radius: 0.4,
+                    shine: None,
                 }
             })
             .collect();

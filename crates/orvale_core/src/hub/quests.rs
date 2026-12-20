@@ -22,7 +22,20 @@ pub enum Line {
     Fields,
     Shore,
     Festival,
+    /// The Garden's people: Old Fennick's questline (20 Dec).
+    Garden,
 }
+
+/// The chapters in the order the page lists them.
+pub const LINES: [Line; 7] = [
+    Line::Hearth,
+    Line::Woods,
+    Line::Smithy,
+    Line::Fields,
+    Line::Shore,
+    Line::Garden,
+    Line::Festival,
+];
 
 impl Line {
     /// The short tag on the card and in the tooltip.
@@ -34,6 +47,48 @@ impl Line {
             Line::Fields => "Fields",
             Line::Shore => "Shore",
             Line::Festival => "Festival",
+            Line::Garden => "Garden",
+        }
+    }
+
+    /// A chapter's own sentence, for the top of its page.
+    pub const fn blurb(self) -> &'static str {
+        match self {
+            Line::Hearth => "The village hearth, and whatever keeps it lit.",
+            Line::Woods => "Trees to fell and trees to plant back.",
+            Line::Smithy => "Stone, coal and iron for Tobin's forge.",
+            Line::Fields => "Seed, soil and a second field.",
+            Line::Shore => "The cove, the nets and the pearls.",
+            Line::Garden => {
+                "Old Fennick's worry about the island's soil, and a pair of steady hands."
+            }
+            Line::Festival => "One errand a season, open only while the festival is on.",
+        }
+    }
+
+    /// The chapter's glyph code (Nate's glyph set), for the sidebar's quest rows.
+    pub const fn glyph(self) -> &'static str {
+        match self {
+            Line::Hearth => "E03D",
+            Line::Woods => "E054",
+            Line::Smithy => "E053",
+            Line::Fields => "E051",
+            Line::Shore => "E052",
+            Line::Garden => "E05D",
+            Line::Festival => "E03F",
+        }
+    }
+
+    /// The sprite on the chapter's row in the list.
+    pub const fn sprite(self) -> &'static str {
+        match self {
+            Line::Hearth => "level",
+            Line::Woods => "skill_foraging",
+            Line::Smithy => "skill_mining",
+            Line::Fields => "skill_farming",
+            Line::Shore => "skill_fishing",
+            Line::Garden => "map",
+            Line::Festival => "calendar",
         }
     }
 
@@ -46,6 +101,7 @@ impl Line {
             Line::Fields => "Ida, of the fields",
             Line::Shore => "Old Hale, down at the shore",
             Line::Festival => "The festival board in the square",
+            Line::Garden => "Old Fennick, in the Garden",
         }
     }
 
@@ -59,6 +115,7 @@ impl Line {
             Line::Fields => Chat::Yellow,
             Line::Shore => Chat::Aqua,
             Line::Festival => Chat::LightPurple,
+            Line::Garden => Chat::DarkGreen,
         }
         .rgb()
     }
@@ -227,6 +284,46 @@ pub const ALL: &[Quest] = &[
         &[Gather("orvale:pearl", 5), Skill(HubSkill::Fishing, 3)],
         40,
         None,
+    ),
+    q(
+        "garden_settled",
+        "Settled Fields",
+        Line::Garden,
+        "Show me the rows are steady: grain in the bin from every one.",
+        &[
+            Gather("orvale:wheat", 64),
+            Gather("orvale:barley", 64),
+            Gather("orvale:corn", 48),
+        ],
+        40,
+        None,
+    ),
+    q(
+        "garden_far_plots",
+        "The Far Plots",
+        Line::Garden,
+        "The far plots regrow slower than they should. Work them and tell me what you see.",
+        &[Gather("orvale:wheat", 200), Skill(HubSkill::Farming, 8)],
+        60,
+        Some("garden_settled"),
+    ),
+    q(
+        "garden_scarecrows",
+        "Scarecrows Facing the Wrong Way",
+        Line::Garden,
+        "They turn of a morning. Keep the barley and the corn coming and watch them.",
+        &[Gather("orvale:barley", 150), Gather("orvale:corn", 150)],
+        70,
+        Some("garden_far_plots"),
+    ),
+    q(
+        "garden_heart",
+        "Under the Big Oak",
+        Line::Garden,
+        "Whatever the old keeper planted is still down there. You will need a steady hand.",
+        &[Gather("orvale:wheat", 400), Skill(HubSkill::Farming, 15)],
+        120,
+        Some("garden_scarecrows"),
     ),
     festival(
         "blossom_fair",
@@ -439,6 +536,161 @@ pub fn counts(p: &Profile, season: u32) -> (usize, usize) {
     )
 }
 
+/// One of the Garden's repeatable crop errands as the player stands with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Errand {
+    pub giver: &'static str,
+    pub crop_name: &'static str,
+    pub crop: &'static str,
+    pub count: u32,
+    pub reward: u32,
+    /// Taken and waiting for the crops.
+    pub taken: bool,
+    /// Times handed in.
+    pub done: u32,
+}
+
+/// The three crop errands with their state from the villagers' bonds (kept in `villagers.txt`).
+pub fn errands(p: &Profile) -> Vec<Errand> {
+    use crate::villagers::garden::{Role, POSTS};
+    POSTS
+        .iter()
+        .filter_map(|post| match post.role {
+            Role::Quest(q) => {
+                let b = p
+                    .villager_bonds
+                    .map
+                    .get(post.name)
+                    .copied()
+                    .unwrap_or_default();
+                Some(Errand {
+                    giver: post.name,
+                    crop_name: q.crop_name,
+                    crop: q.crop,
+                    count: q.count,
+                    reward: q.reward,
+                    taken: b.taken,
+                    done: b.done,
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// How many of the Garden chapter's quests are done: the story villager's talk follows it.
+pub fn garden_progress(p: &Profile) -> usize {
+    line_progress(p, Line::Garden).0
+}
+
+/// The most quests pinned to the sidebar at once.
+pub const MAX_TRACKED: usize = 2;
+
+/// Pins a quest (newest last; the oldest pin drops when the list is full). False when it is already pinned.
+pub fn track(p: &mut Profile, key: &str) -> bool {
+    if is_tracked(p, key) {
+        return false;
+    }
+    if p.quest_tracks.len() >= MAX_TRACKED {
+        p.quest_tracks.remove(0);
+    }
+    p.quest_tracks.push(key.to_string());
+    true
+}
+
+/// Unpins a quest.
+pub fn untrack(p: &mut Profile, key: &str) {
+    p.quest_tracks.retain(|k| k != key);
+}
+
+/// Pins the quest when it is not, unpins it when it is. Returns whether it is now pinned.
+pub fn toggle_track(p: &mut Profile, key: &str) -> bool {
+    if is_tracked(p, key) {
+        untrack(p, key);
+        false
+    } else {
+        track(p, key)
+    }
+}
+
+pub fn is_tracked(p: &Profile, key: &str) -> bool {
+    p.quest_tracks.iter().any(|k| k == key)
+}
+
+/// The pinned quests that are still open, in pin order (a finished or locked one stays pinned but is not listed).
+pub fn tracked(p: &Profile, season: u32) -> Vec<QuestView> {
+    p.quest_tracks
+        .iter()
+        .filter_map(|k| ALL.iter().find(|q| q.key == *k))
+        .map(|q| view(p, q, season))
+        .filter(|v| v.state == State::Active)
+        .collect()
+}
+
+/// The quest the sidebar shows: the first open pinned quest, else the first open one on the board.
+pub fn headline(p: &Profile, season: u32) -> Option<QuestView> {
+    tracked(p, season).into_iter().next().or_else(|| {
+        board(p, season)
+            .into_iter()
+            .find(|v| v.state == State::Active)
+    })
+}
+
+/// The quests of one chapter in authored order.
+pub fn of_line(line: Line) -> impl Iterator<Item = &'static Quest> {
+    ALL.iter().filter(move |q| q.line == line)
+}
+
+/// Done and all, for a chapter's bar.
+pub fn line_progress(p: &Profile, line: Line) -> (usize, usize) {
+    let all = of_line(line).count();
+    (of_line(line).filter(|q| done(p, q)).count(), all)
+}
+
+/// A quest's place on its chapter's map: a column (how far along its chain) and a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Node {
+    pub quest: &'static Quest,
+    pub col: usize,
+    pub row: usize,
+    /// The quest it hangs from, when that one is in the same chapter.
+    pub parent: Option<&'static Quest>,
+}
+
+/// The chapter's map: a chain runs left to right, a quest with no prerequisite starts a new row.
+pub fn layout(line: Line) -> Vec<Node> {
+    let mut nodes: Vec<Node> = Vec::new();
+    // A chapter with no chain at all (the festivals) is one row, left to right.
+    if of_line(line).all(|q| q.after.is_none()) {
+        return of_line(line)
+            .enumerate()
+            .map(|(col, quest)| Node {
+                quest,
+                col,
+                row: 0,
+                parent: None,
+            })
+            .collect();
+    }
+    for q in of_line(line) {
+        let parent = q
+            .after
+            .and_then(|a| nodes.iter().find(|n| n.quest.key == a).copied());
+        let col = parent.map_or(0, |n| n.col + 1);
+        let mut row = parent.map_or(0, |n| n.row);
+        while nodes.iter().any(|n| n.col == col && n.row == row) {
+            row += 1;
+        }
+        nodes.push(Node {
+            quest: q,
+            col,
+            row,
+            parent: parent.map(|n| n.quest),
+        });
+    }
+    nodes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,6 +723,61 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn every_chapter_has_quests_and_a_map_with_no_overlap() {
+        for line in LINES {
+            let nodes = layout(line);
+            assert!(!nodes.is_empty(), "{}", line.name());
+            for (i, a) in nodes.iter().enumerate() {
+                assert!(nodes[i + 1..]
+                    .iter()
+                    .all(|b| (a.col, a.row) != (b.col, b.row)));
+            }
+        }
+        assert_eq!(
+            ALL.len(),
+            LINES.iter().map(|l| of_line(*l).count()).sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn errands_follow_the_villagers_bonds() {
+        let mut p = Profile::new();
+        let e = errands(&p);
+        assert_eq!(e.len(), 3);
+        assert!(e.iter().all(|x| !x.taken && x.done == 0));
+        p.villager_bonds.map.insert(
+            "Hallie".into(),
+            crate::villagers::bond::Bond {
+                taken: true,
+                done: 2,
+                ..Default::default()
+            },
+        );
+        let h = errands(&p)
+            .into_iter()
+            .find(|x| x.giver == "Hallie")
+            .unwrap();
+        assert!(h.taken && h.done == 2 && h.crop_name == "Wheat");
+        assert_eq!(garden_progress(&p), 0);
+    }
+
+    #[test]
+    fn pins_keep_two_newest_and_only_open_ones_show() {
+        let mut p = Profile::new();
+        for k in ["kindling", "sticky_work", "seed_money"] {
+            assert!(track(&mut p, k));
+        }
+        assert_eq!(p.quest_tracks, ["sticky_work", "seed_money"]);
+        assert!(!track(&mut p, "seed_money"));
+        assert!(!toggle_track(&mut p, "seed_money"));
+        assert_eq!(tracked(&p, 0).len(), 1);
+        assert_eq!(headline(&p, 0).unwrap().quest.key, "sticky_work");
+        // A locked quest stays pinned but does not headline.
+        track(&mut p, "long_winter");
+        assert!(tracked(&p, 0).iter().all(|v| v.quest.key != "long_winter"));
     }
 
     #[test]

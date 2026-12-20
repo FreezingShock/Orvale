@@ -59,7 +59,8 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 - `anim.rs`: gait from the stride, breathing and weight shift, ten gestures (look about, stretch, scratch head, arms
   crossed, hands on hips, yawn, dust off, sky check, rock, foot tap), wave, talk, flee, sit, sleep, change of clothes,
   and a working motion per trade (hammer, stir, chop, read, weave, grind, saw, fletch, dig, sort the catch).
-- Captures: presets `villagers_row`, `villagers_acts`, `villagers_faces`. `TERRANE_VILLAGERS=0` turns them off.
+- Captures: presets `villagers_row`, `villagers_acts`, `villagers_faces`, `villagers_gestures` (trade gestures, a chatting pair, quest markers).
+- Trade idle gestures (`Gesture::of_job`), neighbour chats (`sim::pair_chats`), quest markers over heads (gold = work, purple = story, green check = hand-in ready) and quest crop highlights (`CropQuest::tint`): `memory/sessions/2026-12-20-villager-gestures-markers.md`. `TERRANE_VILLAGERS=0` turns them off.
 
 ## Plan
 
@@ -115,3 +116,24 @@ places them, recipes in `gameplay/data.rs`. They do nothing on their own yet.
 - A new village fills with each villager beside one of the houses' job blocks (nearest the plaza first), that trade already taken and the nearest free bed (within 12 blocks) theirs. Only when there are more people than blocks does anyone start on the plaza ring as a Wanderer.
 - The village waits up to 6 s for job blocks to load (`Senses::expect_homes`, `HOME_WAIT`) so nobody starts unemployed because a chunk was late.
 - For their first 40-120 s each potters within 3 blocks of home (`ROAM_HOME`); after that the usual work, wander, talk and sleep take over. Nothing forces a timetable.
+
+## Talking, and the Garden's people (20 Dec 2026, Nate)
+
+- Right-click a villager: the talk box opens low in the middle of the screen (`orvale_game/src/talk_box.rs`, rules in
+  `orvale_core::villagers::dialogue`). Their words type out a page at a time. Shift finishes the page, a second Shift
+  turns it, so spamming Shift skips the speech. Three numbered choices: 1 = small talk (or the villager's quest or story),
+  2 = shop (opens the trade catalogue when they trade), 3 = goodbye. Esc or walking more than 6 blocks away ends it.
+  While it is open, 1 to 3 and Shift belong to the box (no hotbar switch, no crouch).
+- The Garden (dimension 1) has five people at fixed posts (`villagers::garden::POSTS`), not the village's job-block
+  fill: Hallie (wheat, 32 for 5 Marks), Bertram (barley, 32 for 5), Wenna (corn, 24 for 6) give repeatable crop quests;
+  Old Fennick tells the opening of a questline (4 pages, `garden::STORY`), to be carried on with the quest menu upgrade;
+  Isabel keeps a market stall (Cook trades). Quest state lives in memory only (lost on quit) until the quest system
+  upgrade gives it a save.
+- Temper (`garden::Temper`): Still villagers stand at their post and turn back to their own view; Potterers stand
+  6-15 s, and only about 1 time in 8 take a few steps near their post or 1 in 7 make a gesture. Fleeing and night
+  routines still win. The home village keeps `Roam`.
+- Garden Growers sell without a barrel behind them (the Garden's stock is endless).
+- 20 Dec follow-up (Nate): coloured glyphs before choices: Quests glyph gold (quest), light purple (questline), bag aqua (shop opens).
+
+## Friendship and saved quests (20 Dec 2026)
+`villagers/bond.rs`: quest taken, hand-ins, story and trades are kept per villager in `villagers.txt` (world save folder, written by `villagers/keeper.rs`). Friendship points = 3 per hand-in + 1 per trade; levels Acquaintance 3, Friend 9, Trusted 18. Levels add warm lines to talk; Friend opens the deep shop offers.

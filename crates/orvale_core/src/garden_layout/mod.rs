@@ -34,8 +34,8 @@ mod barns;
 mod buildings;
 mod details;
 mod farmsteads;
-mod feeders;
 mod fields;
+pub mod grower_homestead;
 mod mountains;
 pub mod old_oak;
 mod trees;
@@ -43,7 +43,6 @@ pub mod underside;
 
 use buildings::*;
 use details::*;
-use feeders::*;
 use fields::*;
 use mountains::*;
 use trees::*;
@@ -477,14 +476,12 @@ fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
     let wet = crate::garden_water::overlay(x, y, z);
     if matches!(wet, Some(Cell::Air | Cell::Block("tall_grass"))) {
         if let Some(w @ Cell::Block(b)) = tree_cell(x, y, z) {
-            if !b.contains("leaf") && feeder_cell(x, y, z).is_none() {
+            if !b.contains("leaf") {
                 return Some(w);
             }
         }
     }
-    feeder_cell(x, y, z)
-        .or(wet)
-        .or_else(|| detail_cell(x, y, z))
+    wet.or_else(|| detail_cell(x, y, z))
         .or_else(|| building_cell(x, y, z))
         .or_else(|| tree_cell(x, y, z))
 }
@@ -1043,6 +1040,7 @@ mod tests {
                 Kind::Shed => (0, 2),
                 Kind::GreatBarn => (0, 5),
                 Kind::Well => (0, 0),
+                Kind::GrowerHome => (0, 4),
             };
             assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
             assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);

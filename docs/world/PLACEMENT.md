@@ -51,3 +51,5 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 
 ## How to add a rule
 Append new rules from Nate at the bottom of the list, with his date. Work that teaches a lesson adds a rule here (or in DETAIL / TERRAIN), marked test or manual, in the same PR. See also DETAIL.md and TERRAIN.md.
+
+32. Garden villagers each have their own house or area with their own job block and bed, named in `villagers::garden::HOMES` (one line per villager). A home's block and bed are real registry blocks facing the way the layout says; the Growers' compost bins face east (`compost_bin_e`) under a lean-to, beds run foot to head toward the back wall. (test: `garden::homes_match_the_building`; Nate, 20 Dec.) Roof stairs get an upside-down stair under them so the roof reads full from inside.

@@ -14,4 +14,5 @@ pub mod hud_tip_motion;
 pub mod hud_tip_rich;
 mod info_side;
 pub mod menu;
+mod talk_box;
 mod tier_card;

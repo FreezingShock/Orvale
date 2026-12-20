@@ -152,9 +152,50 @@ pub fn toggle(word: &str, rgb: Option<[u8; 3]>) -> (Option<bool>, Vec<(Family, [
     (Some(on), active.clone())
 }
 
+/// What open quests highlight (set by `set_quest`), kept apart from what `/highlight` has turned on.
+static QUEST: std::sync::Mutex<Vec<(Family, [u8; 3])>> = std::sync::Mutex::new(Vec::new());
+
+/// Sets the quest highlights: the ripe crop of each taken quest, in the quest's colour. Returns whether the list
+/// changed (so the caller hands the renderer a new list only then).
+pub fn set_quest(list: Vec<(Family, [u8; 3])>) -> bool {
+    let mut q = QUEST.lock().unwrap_or_else(|e| e.into_inner());
+    if *q == list {
+        return false;
+    }
+    *q = list;
+    true
+}
+
+/// Whether any quest highlight is on.
+pub fn has_quest() -> bool {
+    !QUEST.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
+/// Everything that is highlighted: the `/highlight` families, then the quests' (a quest's colour wins on a clash).
+pub fn combined() -> Vec<(Family, [u8; 3])> {
+    let mut all = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    all.extend(
+        QUEST
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .copied(),
+    );
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quest_highlights_ride_along_and_report_changes() {
+        let list = vec![(Family::Ripe(Crop::Wheat), [245, 180, 60])];
+        assert!(set_quest(list.clone()));
+        assert!(!set_quest(list.clone()));
+        assert!(combined().contains(&list[0]));
+        assert!(set_quest(Vec::new()));
+    }
 
     #[test]
     fn wheat_catches_every_wheat_stage_and_nothing_else() {

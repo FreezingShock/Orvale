@@ -219,6 +219,12 @@ pub struct Book {
     coll_pages: std::cell::Cell<usize>,
     /// The quest on the Quests page's card, by key (None: the first open one).
     quest: std::cell::Cell<Option<&'static str>>,
+    /// The Quests page's quest window (open or not), chapter (0 the Journal, then `quests::LINES`), filter (0 All,
+    /// 1 Open, 2 Done) and the Journal's first shown row.
+    quest_open: std::cell::Cell<bool>,
+    quest_chap: std::cell::Cell<usize>,
+    quest_filter: std::cell::Cell<u8>,
+    quest_scroll: std::cell::Cell<usize>,
     /// The Calendar page's chosen day (days since the world began) and the season it shows (None: today's).
     cal_day: std::cell::Cell<Option<u64>>,
     cal_season: std::cell::Cell<Option<u32>>,
@@ -247,6 +253,10 @@ impl Default for Book {
             coll_page: Default::default(),
             coll_pages: Default::default(),
             quest: Default::default(),
+            quest_open: Default::default(),
+            quest_chap: Default::default(),
+            quest_filter: Default::default(),
+            quest_scroll: Default::default(),
             cal_day: Default::default(),
             cal_season: Default::default(),
         }
@@ -255,6 +265,11 @@ impl Default for Book {
 
 impl Book {
     /// The book opens on its main page, its items rising in and its ring filling from empty.
+    /// Turns to the Sack of Sacks page (the book is opened and reset first).
+    pub fn open_sacks(&mut self) {
+        self.go(BookPage::Bags(bags::Page::Sacks));
+    }
+
     pub fn reset(&mut self) {
         self.page = BookPage::Main;
         self.viewer = Default::default();
@@ -277,6 +292,22 @@ impl Book {
     }
 
     /// Move to `page`: it rises into place, the old one gone at once.
+    /// Opens the quest window on `key`; `chapter` also turns the canvas to the quest's chapter.
+    pub fn show_quest(&self, key: &'static str, chapter: bool) {
+        self.quest.set(Some(key));
+        self.quest_open.set(true);
+        if chapter {
+            if let Some(q) = orvale_core::hub::quests::ALL.iter().find(|q| q.key == key) {
+                if let Some(i) = orvale_core::hub::quests::LINES
+                    .iter()
+                    .position(|l| *l == q.line)
+                {
+                    self.quest_chap.set(i + 1);
+                }
+            }
+        }
+    }
+
     pub fn go(&mut self, page: BookPage) {
         // Walking from item to item keeps a trail, so Back climbs the chain; any other page forgets it.
         match (self.page, page) {
@@ -403,6 +434,23 @@ impl Book {
                 self.viewer.tab.set(t);
             } else if let Some(c) = part.strip_prefix("card=").and_then(|c| c.parse().ok()) {
                 self.viewer.card.set(c);
+            } else if let Some(c) = part.strip_prefix("chap=") {
+                // The Quests page: `+chap=garden` a chapter, `+win=garden_settled` the quest window, `+filter=done`.
+                use orvale_core::hub::quests::LINES;
+                if let Some(i) = LINES.iter().position(|l| l.name().eq_ignore_ascii_case(c)) {
+                    self.quest_chap.set(i + 1);
+                }
+            } else if let Some(k) = part.strip_prefix("win=") {
+                if let Some(q) = orvale_core::hub::quests::ALL.iter().find(|q| q.key == k) {
+                    self.show_quest(q.key, false);
+                }
+            } else if let Some(f) = part.strip_prefix("filter=") {
+                self.quest_filter.set(
+                    ["all", "open", "done"]
+                        .iter()
+                        .position(|n| *n == f)
+                        .unwrap_or(0) as u8,
+                );
             }
         }
     }
@@ -537,6 +585,8 @@ struct Nav {
     step: Option<i8>,
     /// A sack control was pressed; applied to the profile after the page is drawn.
     bag: Option<BagAct>,
+    /// The quest window's Track button was pressed for this quest; applied to the profile after the page is drawn.
+    quest_track: Option<&'static str>,
 }
 
 /// What a Your Bags control asked for.
@@ -3067,6 +3117,9 @@ impl Book {
         if let Some(i) = nav.emblem.take() {
             profile.hearth.emblem = Some(i);
         }
+        if let Some(key) = nav.quest_track.take() {
+            orvale_core::hub::quests::toggle_track(profile, key);
+        }
         if let Some((key, on)) = nav.star.take() {
             profile.collections.set_favourite(key, on);
         }
@@ -3649,13 +3702,13 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
 /// switcher (G, showing the current mode's glyph). Each is a raised
 /// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
 /// button's action; the window does what its key does. Returns the one clicked this frame.
-pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<HudAct> {
-    // Six square plates, 38 each. The gap is one fifth of a plate (7.6), the glyph (about 21, 1.5 points a cell) sits in a 26 well with 2 of
+pub fn hud_buttons(ctx: &Context, keys: [&str; 7], mode_glyph: &str) -> Option<HudAct> {
+    // Seven square plates, 34 each, so the row is no wider than the six 38 point plates were. The gap is one fifth of a plate (7.6), the glyph (about 21, 1.5 points a cell) sits in a 26 well with 2 of
     // air all round, and a key cap may be as wide as the plate plus a gap less 4, so neighbours never touch.
-    const SIZE: f32 = 38.0;
+    const SIZE: f32 = 34.0;
     const GAP: f32 = SIZE * 0.2;
     let screen = ctx.content_rect();
-    let total = 6.0 * SIZE + 5.0 * GAP;
+    let total = 7.0 * SIZE + 6.0 * GAP;
     let left = screen.right() - total - 24.0;
     let top = screen.bottom() - SIZE - DROP_BIG - 28.0 - 24.0;
     let buttons = [
@@ -3665,6 +3718,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
         (HudAct::Pause, keys[3]),
         (HudAct::Mode, keys[4]),
         (HudAct::Conjure, keys[5]),
+        (HudAct::Sacks, keys[6]),
     ];
     let mut clicked = None;
     for (i, (act, key)) in buttons.into_iter().enumerate() {
@@ -3673,6 +3727,15 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
             Vec2::splat(SIZE),
         );
         let id = Id::unique(("hud_button", i));
+        // The sack button tells the pickup flight where it is, and reads back how hard icons are landing on it.
+        let knock = if act == HudAct::Sacks {
+            ctx.data_mut(|d| d.insert_temp(Id::new(terrane_app::hud::fly_in::TARGET_ID), rect));
+            ctx.data(|d| d.get_temp::<f32>(Id::new(terrane_app::hud::fly_in::KNOCK_ID)))
+                .unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let rect = rect.translate(Vec2::new(0.0, 2.0 * knock));
         egui::Area::new(id)
             .fixed_pos(Pos2::ZERO)
             .order(Order::Middle)
@@ -3680,7 +3743,8 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                 let resp = ui.allocate_rect(rect, Sense::click());
                 let hot = ui
                     .ctx()
-                    .animate_bool_with_time(id.with("hot"), resp.hovered(), 0.12);
+                    .animate_bool_with_time(id.with("hot"), resp.hovered(), 0.12)
+                    .max(knock);
                 let press = resp.is_pointer_button_down_on();
                 let p = ui.painter();
                 let face = raised(
@@ -3703,6 +3767,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                 );
                 match act {
                     HudAct::Hub => hud_glyph(p, face.center(), "E05C"),
+                    HudAct::Sacks => hud_glyph(p, face.center(), "E0B2"),
                     HudAct::Pack => hud_glyph(p, face.center(), "E05E"),
                     HudAct::Pause => hud_glyph(p, face.center(), "E05F"),
                     HudAct::Map => hud_glyph(p, face.center(), "E05D"),
@@ -3711,17 +3776,24 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                     // The mode button shows the glyph of the mode you are in, in that mode's colour.
                     HudAct::Mode => hud_glyph(p, face.center(), mode_glyph),
                 }
-                plate::key_cap_max(
-                    p,
-                    Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
-                    key,
-                    1.0,
-                    SIZE + GAP - 4.0,
-                );
+                if !key.is_empty() {
+                    plate::key_cap_max(
+                        p,
+                        Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
+                        key,
+                        1.0,
+                        SIZE + GAP - 4.0,
+                    );
+                }
                 if resp.hovered() {
                     let (code, title, line) = match act {
                         HudAct::Map => ("E05D", "Map", "Open the world map."),
                         HudAct::Hub => ("E05C", "Hearthbook", "Skills, quests, recipes and more."),
+                        HudAct::Sacks => (
+                            "E0B2",
+                            "Sack of Sacks",
+                            "Your five sacks of materials. Pickups swing in here.",
+                        ),
                         HudAct::Pack => ("E05E", "Pack", "Your bag, gear and crafting."),
                         HudAct::Pause => ("E05F", "Pause", "Options, saving and quitting."),
                         HudAct::Mode => (mode_glyph, "Game mode", "Switch between the game modes."),
@@ -3738,7 +3810,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 6], mode_glyph: &str) -> Option<H
                             &terrane_app::hud::LabelTip {
                                 title,
                                 title_rgb: hue,
-                                key: Some(key),
+                                key: (!key.is_empty()).then_some(key),
                                 lines: &[line],
                                 accent: hue,
                                 bar: None,
