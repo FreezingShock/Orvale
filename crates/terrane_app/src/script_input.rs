@@ -149,6 +149,10 @@ pub enum Check {
     Card(bool),
     /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
     Debug(String),
+    /// The weather being held is this `/weather` word, or `natural` while the climate decides.
+    Weather(String),
+    /// The time choice nearest the clock (or the hour it is sweeping to), such as `Night`.
+    Time(String),
     Selected(usize),
     /// The creative window's selected tab: 0 is All, then the categories in order.
     CreativeTab(usize),
@@ -158,6 +162,8 @@ pub enum Check {
     Held(String),
     /// The name of the block the aim meets (`none` when nothing is aimed at).
     Aimed(String),
+    /// The aim meets anything but this block (cut soil reads wet, tilled or plain dirt depending on the moment).
+    AimedNot(String),
     /// The gear slot `slot` (a name such as `helmet`, index 0 to 3 in `Armour` order) holds the item key `item`.
     /// An empty `item` means the slot is empty (written `none` in a script).
     Gear {
@@ -742,6 +748,8 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             health: num(health)?,
             ms: num(ms)?,
         }),
+        ["expect", "weather", w] => ops.push(Op::Act(Act::Expect(Check::Weather(w.to_string())))),
+        ["expect", "time", t] => ops.push(Op::Act(Act::Expect(Check::Time(t.to_string())))),
         ["expect", "breath", min, max] => ops.push(Op::Act(Act::Expect(Check::Breath {
             min: num(min)?,
             max: num(max)?,
@@ -972,6 +980,9 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "hand", "empty"] => ops.push(Op::Act(Act::Expect(Check::Hand(false)))),
         ["expect", "held", item] => ops.push(Op::Act(Act::Expect(Check::Held(item.to_string())))),
         ["expect", "aimed", name] => ops.push(Op::Act(Act::Expect(Check::Aimed(name.to_string())))),
+        ["expect", "aimed_not", name] => {
+            ops.push(Op::Act(Act::Expect(Check::AimedNot(name.to_string()))))
+        }
         ["expect", "creative", "tab", n] => {
             ops.push(Op::Act(Act::Expect(Check::CreativeTab(num(n)?))))
         }

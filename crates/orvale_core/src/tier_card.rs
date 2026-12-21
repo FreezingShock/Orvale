@@ -26,6 +26,8 @@ pub const HOLD_MAX: f32 = 8.0;
 pub const EXIT: f32 = 0.55;
 /// Seconds the same exit takes when a newer card replaces this one.
 pub const SWAP_EXIT: f32 = 0.30;
+/// How long after a level card arrives the next level still joins it.
+pub const JOIN: f32 = 1.0;
 /// Particles in the burst, and the seconds each lives.
 pub const SPARKS: usize = 12;
 pub const SPARK_LIFE: f32 = 1.1;
@@ -52,6 +54,8 @@ pub struct Buff {
     pub text: &'static str,
     /// A row that is only its name (a skill's "+4% Mining Wisdom", an unlock): no leader and no value.
     pub line: bool,
+    /// How many levels of a run gave this same line (shown as "x7" when more than one).
+    pub times: u32,
 }
 
 /// One tier-up: what to show.
@@ -81,6 +85,9 @@ pub struct Unlock {
     pub sub: String,
     /// The count at which the next tier starts, or None at the top of the ladder (or with no ladder).
     pub next_at: Option<u32>,
+    /// The first and last level of a skill, Hearth Level or collection card (a collection's levels are its tiers).
+    /// None for every other card.
+    pub levels: Option<(u32, u32)>,
 }
 
 /// The Mining stat keys' look. A stat the game has no attribute for yet gets its own icon and colour.
@@ -116,6 +123,7 @@ fn buff(key: &'static str, amount: u32, before: Option<u32>) -> Buff {
         xp: false,
         text: "",
         line: false,
+        times: 1,
     }
 }
 
@@ -144,6 +152,7 @@ impl Unlock {
             glyph: "",
             sub: String::new(),
             count: None,
+            levels: Some((tier, tier)),
             next_at: crate::gameplay::collection::tiers_for(key)
                 .get(tier as usize)
                 .copied(),
@@ -181,6 +190,7 @@ impl Unlock {
                     xp: true,
                     text: "",
                     line: false,
+                    times: 1,
                 }),
             }
         }
@@ -195,6 +205,7 @@ impl Unlock {
             xp: true,
             text: "",
             line: false,
+            times: 1,
         });
         Some(u)
     }
@@ -216,6 +227,7 @@ impl Unlock {
             xp: false,
             text: "",
             line: false,
+            times: 1,
         };
         Some(Unlock {
             item: "",
@@ -248,6 +260,7 @@ impl Unlock {
                     xp: false,
                     text: "",
                     line: false,
+                    times: 1,
                 },
             ],
             recipes: Vec::new(),
@@ -258,6 +271,7 @@ impl Unlock {
             sub: String::new(),
             count: None,
             next_at: None,
+            levels: None,
         })
     }
 
@@ -285,6 +299,7 @@ impl Unlock {
             sub: String::new(),
             count: None,
             next_at: None,
+            levels: None,
         }
     }
 
@@ -308,6 +323,7 @@ impl Unlock {
             xp: false,
             text: "",
             line: false,
+            times: 1,
         });
         self
     }
@@ -325,6 +341,7 @@ impl Unlock {
             xp: true,
             text: "",
             line: false,
+            times: 1,
         });
         self
     }
@@ -349,6 +366,7 @@ impl Unlock {
             xp: false,
             text: "",
             line: false,
+            times: 1,
         });
         self
     }
@@ -372,6 +390,7 @@ impl Unlock {
             xp: false,
             text: word,
             line: false,
+            times: 1,
         });
         self
     }
@@ -389,6 +408,7 @@ impl Unlock {
             xp: false,
             text: "",
             line: true,
+            times: 1,
         });
         self
     }
@@ -403,7 +423,7 @@ impl Unlock {
     /// None for a skill without a pad button yet.
     pub fn for_skill(skill: crate::hub::skills::HubSkill, level: u32) -> Option<Unlock> {
         use crate::hub::rewards::{view, Of, Row};
-        let button = skill.button()?;
+        skill.button()?;
         let page = view(
             Of::Level(skill, level.min(255) as u8),
             &crate::gameplay::profile::Profile::new(),
@@ -411,6 +431,7 @@ impl Unlock {
         let mut u = Unlock::custom("SKILL LEVEL UP", skill.name(), skill_code(skill), 0, 0)
             .with_accent(skill_chat(skill).rgb());
         u.sub = format!("Level {level}");
+        u.levels = Some((level, level));
         let colour = skill_chat(skill).rgb();
         for row in page.rows {
             u = match row {
@@ -439,6 +460,7 @@ impl Unlock {
         let mut u =
             Unlock::custom("HEARTH LEVEL UP", "Hearth Level", "E03D", 0, 0).with_accent(title.rgb);
         u.sub = format!("Level {level}  ·  {}", title.name);
+        u.levels = Some((level, level));
         let (now, before) = (stat_total(level), stat_total(level - 1));
         let total = |v: &[(Stat, f32)], s: Stat| -> u32 {
             v.iter()
@@ -505,7 +527,12 @@ impl Unlock {
             self.name
         );
         if self.tier > 0 && self.of > 0 {
-            head = format!("{head} {}", roman(self.tier));
+            head = match self.levels {
+                Some((from, to)) if from < to => {
+                    format!("{head} {} to {}", roman(from), roman(to))
+                }
+                _ => format!("{head} {}", roman(self.tier)),
+            };
         }
         if !self.sub.is_empty() {
             head = format!("{head} &7- {}", self.sub);
@@ -519,6 +546,8 @@ impl Unlock {
             // Name left, dots, then the value right-aligned: all in the attribute's own colour.
             let value = if !b.text.is_empty() {
                 b.text.to_string()
+            } else if b.line && b.times > 1 {
+                num(&format!("x{}", b.times))
             } else if b.line {
                 String::new()
             } else {
@@ -531,7 +560,7 @@ impl Unlock {
                     None => num(&format!("+{}{unit}", b.amount)),
                 }
             };
-            let fill = if b.line { "" } else { FILL };
+            let fill = if value.is_empty() { "" } else { FILL };
             out.push(format!(
                 "    {g}{} {}{fill}{value}{}",
                 tint(b.colour),
@@ -549,6 +578,50 @@ impl Unlock {
             }
         }
         out
+    }
+
+    /// Folds the next level of the same skill, Hearth Level or collection into this card, so a run of levels is one card
+    /// and one chat message: "Level 19 to 25", each stat from before the run to after it. False when `next` is
+    /// not the level that follows this card's.
+    pub fn absorb(&mut self, next: &Unlock) -> bool {
+        let (Some((from, to)), Some((level, _))) = (self.levels, next.levels) else {
+            return false;
+        };
+        if self.label != next.label
+            || self.name != next.name
+            || self.item != next.item
+            || level != to + 1
+        {
+            return false;
+        }
+        for b in &next.buffs {
+            let same = self.buffs.iter_mut().find(|a| a.name == b.name);
+            match same {
+                None => self.buffs.push(*b),
+                Some(a) if a.line => a.times += 1,
+                Some(a) if !a.text.is_empty() => *a = *b,
+                Some(a) if a.before.is_some() && b.before.is_some() => a.amount = b.amount,
+                // A rank is where you stand, not something that adds up.
+                Some(a) if a.name == "Hearth Mark rank" => a.amount = a.amount.max(b.amount),
+                Some(a) => a.amount += b.amount,
+            }
+        }
+        for key in &next.recipes {
+            if !self.recipes.contains(key) {
+                self.recipes.push(key);
+            }
+        }
+        self.levels = Some((from, level));
+        if self.item.is_empty() {
+            // "Level 25  ·  Gatherer" keeps what follows the number.
+            let tail = next.sub.find("  ·").map_or("", |i| &next.sub[i..]);
+            self.sub = format!("Level {from} to {level}{tail}");
+        } else {
+            self.tier = next.tier;
+            self.next_at = next.next_at;
+        }
+        self.accent = next.accent;
+        true
     }
 
     /// Reward rows, buffs then recipes: the order they appear in.
@@ -753,8 +826,9 @@ pub fn ember(i: usize, n: usize, age: f32) -> Option<(f32, f32, f32)> {
 pub struct Queue {
     waiting: Option<Unlock>,
     current: Option<Live>,
-    /// Chat lines for every card pushed (a burst shows only its last card, the chat keeps them all).
-    chat: Vec<String>,
+    /// Every card pushed and not yet told to the chat (a burst shows only its last card, the chat keeps them
+    /// all; a run of levels is one).
+    chat: Vec<Unlock>,
 }
 
 /// The card on screen.
@@ -790,9 +864,27 @@ impl Live {
 }
 
 impl Queue {
-    /// Adds a card. It replaces the one showing (which folds away) and any card still waiting.
+    /// Adds a card. It replaces the one showing (which folds away) and any card still waiting, except that the
+    /// next level of a card that has only just arrived joins it.
     pub fn push(&mut self, unlock: Unlock, now: f32) {
-        self.chat.push(unlock.chat_lines().join("\n"));
+        if !self
+            .chat
+            .last_mut()
+            .is_some_and(|last| last.absorb(&unlock))
+        {
+            self.chat.push(unlock.clone());
+        }
+        if let Some(w) = self.waiting.as_mut() {
+            if w.absorb(&unlock) {
+                self.step(now);
+                return;
+            }
+        } else if let Some(c) = self.current.as_mut() {
+            if now - c.started < JOIN && !c.leaving(now) && c.unlock.absorb(&unlock) {
+                c.leave.at = hold_for(c.unlock.rows());
+                return;
+            }
+        }
         self.waiting = Some(unlock);
         if let Some(c) = self.current.as_mut() {
             // A card that has barely opened goes at once; one that has been read folds away.
@@ -804,6 +896,9 @@ impl Queue {
     /// The chat lines of the cards pushed since the last call.
     pub fn take_chat(&mut self) -> Vec<String> {
         std::mem::take(&mut self.chat)
+            .iter()
+            .map(|u| u.chat_lines().join("\n"))
+            .collect()
     }
 
     /// Starts the waiting card when none shows or the last one is over.
@@ -1040,5 +1135,37 @@ mod tests {
             .iter()
             .filter(|b| !b.xp)
             .all(|b| !b.code.is_empty()));
+    }
+
+    #[test]
+    fn a_run_of_levels_is_one_card_and_one_chat_message() {
+        let mut q = Queue::default();
+        for level in 19..=25 {
+            if let Some(u) = Unlock::for_hearth(level) {
+                q.push(u, 1.0);
+            }
+        }
+        let (live, _) = q.live(1.5).expect("a card shows");
+        assert_eq!(live.unlock.levels, Some((19, 25)));
+        assert!(live.unlock.sub.starts_with("Level 19 to 25"));
+        let health = live.unlock.buffs.iter().find(|b| b.name == "Health");
+        let health = health.expect("health rises");
+        assert_eq!(health.amount - health.before.unwrap_or(0), 7);
+        assert_eq!(q.take_chat().len(), 1);
+    }
+
+    #[test]
+    fn tiers_of_one_collection_join_too() {
+        let mut a = Unlock::for_tier("cobble", 1).expect("tier I");
+        assert!(a.absorb(&Unlock::for_tier("cobble", 2).expect("tier II")));
+        assert_eq!((a.tier, a.levels), (2, Some((1, 2))));
+        assert!(a.chat_lines()[0].contains("I to II"));
+    }
+
+    #[test]
+    fn a_level_that_does_not_follow_gets_its_own_card() {
+        let mut a = Unlock::for_hearth(3).expect("level 3");
+        assert!(!a.absorb(&Unlock::for_hearth(5).expect("level 5")));
+        assert!(!a.absorb(&Unlock::for_tier("cobble", 1).expect("tier I")));
     }
 }

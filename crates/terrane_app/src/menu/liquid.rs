@@ -26,8 +26,8 @@ const PANEL_REFRACT: f32 = 26.0;
 const BUTTON_REFRACT: f32 = 9.0;
 
 /// Panels: a dark blue-purple sheet, a little lighter at the top.
-const SHEET_TOP: Tint = ([0x2A, 0x2F, 0x43], 0.70);
-const SHEET_BOTTOM: Tint = ([0x1E, 0x22, 0x33], 0.78);
+const SHEET_TOP: Tint = ([0x2A, 0x2F, 0x43], 0.80);
+const SHEET_BOTTOM: Tint = ([0x1E, 0x22, 0x33], 0.88);
 
 /// The pause, seed and options screens: the world blurred and cooled.
 pub const DIM_TOP: Tint = ([0x1E, 0x22, 0x33], 0.38);
@@ -354,8 +354,8 @@ pub fn button(ui: &Ui, face: Rect, tone: Tone, state: State, hot: f32) {
         ),
         (Tone::Stone, State::Press) => ((theme::NIGHT, 0.80), (theme::NIGHT, 0.86)),
         (Tone::Stone, _) => (
-            (mix_rgb([0x55, 0x4C, 0x75], theme::HAZE, hot), 0.50),
-            (mix_rgb(theme::DUSK, theme::HAZE, hot), 0.70),
+            (mix_rgb([0x4C, 0x4C, 0x7A], theme::HAZE, hot), 0.78),
+            (mix_rgb(theme::DUSK, theme::HAZE, hot), 0.86),
         ),
         // A clash: the same glass as stone, with a red cast.
         (Tone::Clash, State::Press) => (([0x3E, 0x08, 0x14], 0.92), ([0x3E, 0x08, 0x14], 0.96)),

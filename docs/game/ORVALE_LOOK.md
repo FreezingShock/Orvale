@@ -1,5 +1,8 @@
 # The Orvale look
 
+The logo, icon, cairn and brand screens follow `brand/STYLE.md` (Oathblade, 21 December 2026), which wins over
+this page for those.
+
 Status: Decided, 30 Nov 2026. The look was called "Farcairn" until then (`memory/decisions/2026/2026-11-30-orvale-look.md`).
 The values live in `crates/orvale_shell/src/theme.rs`. This page says why they are what they are. If the two disagree,
 fix the code and this page together.
