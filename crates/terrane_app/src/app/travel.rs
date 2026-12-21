@@ -24,10 +24,11 @@ pub(crate) struct Trip {
     held: std::collections::VecDeque<Msg>,
 }
 
-/// Most messages a trip holds (`TERRANE_DIM_HOLD_MAX`). Chunks come nearest first, so this is the near rings; past it
-/// the staged world's own back-pressure takes over and the rest streams after the walk-in. PC bench 18 Dec: holding
-/// everything (up to 7101 going home) cost +615 MB peak; about 85 KB a message.
-const HOLD_MAX: usize = 2560;
+/// Most messages a trip holds (`TERRANE_DIM_HOLD_MAX`). The staged world builds nearest first (`near_first`), so this
+/// is the near rings; past it the staged world's own back-pressure takes over and the rest streams after the walk-in.
+/// A held message is about 85 KB (PC bench 18 Dec), so halving 2560 to 1280 should save about 100 MB (estimate, not yet
+/// measured on the PC).
+const HOLD_MAX: usize = 1280;
 
 fn hold_max() -> usize {
     std::env::var("TERRANE_DIM_HOLD_MAX")
@@ -41,8 +42,43 @@ fn predrain_on() -> bool {
     std::env::var("TERRANE_DIM_PREDRAIN").map_or(true, |v| v != "0")
 }
 
+/// The staged world builds nearest first, so what a trip holds is everything round the arrival and the far side
+/// fills outward after the walk-in (Nate, 21 Dec). `TERRANE_DIM_ORDER=coarse` restores the horizon-first build.
+fn near_first() -> bool {
+    std::env::var("TERRANE_DIM_ORDER").as_deref() != Ok("coarse")
+}
+
 fn counts(m: &Msg) -> bool {
     matches!(m, Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..))
+}
+
+/// The held meshes counted per detail level, finest first ("L0 310 L1 120"), for the `dim: swap` line.
+fn levels_of(held: &std::collections::VecDeque<Msg>) -> String {
+    let mut n = std::collections::BTreeMap::new();
+    for m in held {
+        if let Msg::Mesh(pos, ..) = m {
+            *n.entry(pos.lod).or_insert(0usize) += 1;
+        }
+    }
+    n.iter()
+        .map(|(l, c)| format!("L{l} {c}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Bytes of chunk data a trip holds (vertices, collision bits and plants), for the `dim: swap` line.
+fn bytes_of(held: &std::collections::VecDeque<Msg>) -> usize {
+    use std::mem::{size_of, size_of_val};
+    held.iter()
+        .map(|m| match m {
+            Msg::Mesh(_, verts, ..) => size_of_val(verts.as_slice()),
+            Msg::Solid(..) => size_of::<crate::player::Bits>(),
+            Msg::Props(_, props, ids) => {
+                size_of_val(props.as_slice()) + size_of_val(ids.as_slice())
+            }
+            _ => 0,
+        })
+        .sum()
 }
 
 /// Where the player is: in a dimension, with the main-world spot to return to.
@@ -88,6 +124,9 @@ impl App {
         self.travel_cancel();
         let (to_world, from_world, thread, link, backlog) =
             crate::worker::start_world_in(self.seed, view, leaf, Some(plan.clone()), dim.clone());
+        if near_first() {
+            let _ = to_world.send(Cmd::NearFirst);
+        }
         let _ = to_world.send(Cmd::Camera([eye[0] as i32, eye[1] as i32, eye[2] as i32]));
         dim_log(&format!(
             "dim: preload {} in {:.1} ms",
@@ -192,6 +231,8 @@ impl App {
         };
         let held = std::mem::take(&mut trip.held);
         let held_n = held.len();
+        let by_level = levels_of(&held);
+        let held_mb = bytes_of(&held) >> 20;
         // Replayed messages are taken off the backlog again by the frame, so count them back on.
         let held_counted = held.iter().filter(|m| counts(m)).count();
         trip.st
@@ -251,10 +292,12 @@ impl App {
         self.travel.held = held;
         self.travel.replay_since = (held_n > 0).then(Instant::now);
         dim_log(&format!(
-            "dim: swap {:.1} ms, {} messages ready, {} held, preloaded {:.0} ms before",
+            "dim: swap {:.1} ms, {} messages ready, {} held ({} MB; chunks by level {}), preloaded {:.0} ms before",
             t0.elapsed().as_secs_f32() * 1e3,
             ready,
             held_n,
+            held_mb,
+            by_level,
             age
         ));
         true

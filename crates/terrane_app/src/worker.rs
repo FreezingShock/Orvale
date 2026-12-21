@@ -99,6 +99,9 @@ pub(crate) enum UseKind {
 
 pub(crate) enum Cmd {
     Camera([i32; 3]),
+    /// Build the first view strictly nearest first (not `spawn_fill`'s coarse-first): for a world staged behind a
+    /// gateway, whose held chunks must be a solid disc round the arrival (`app/travel.rs`). Sent before `Camera`.
+    NearFirst,
     /// The player's Reach in blocks: how far a break, placement or use reaches from the eye. Sent every frame from the
     /// stat total (`orvale_core::stats::Stat::Reach`), so gear and prefixes count at once.
     Reach(f32),
@@ -897,6 +900,7 @@ fn worker(
     let mut teleported = false;
     let mut motion = Motion::default();
     let mut fill_after_jump = spawn_fill(); // after a teleport (and for the first view, `spawn_fill`): build the horizon coarse first (`lod::teleport_order`)
+    let mut near_first = false; // `Cmd::NearFirst`, until the first view is on screen
     let mut on_screen = false; // the last pass left nothing queued, in flight or stale
     let mut holes: u32 = 0; // see `WorldStats::holes`
                             // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
@@ -1141,6 +1145,7 @@ fn worker(
         }
         for c in cmds {
             match c {
+                Cmd::NearFirst => near_first = true,
                 Cmd::Camera(p) => {
                     if (0..3).any(|a| (p[a] - cam[a]).abs() >= TELEPORT_STEP) {
                         teleported = true;
@@ -1795,7 +1800,7 @@ fn worker(
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            queue = if fill_after_jump {
+            queue = if fill_after_jump && !near_first {
                 let levels = view.1;
                 lod::teleport_order((cam[0], cam[1], cam[2]), pending, 64, |p| {
                     ground_is_bare(p, &masks, levels)
@@ -2126,6 +2131,7 @@ fn worker(
         on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
         if on_screen {
             fill_after_jump = false;
+            near_first = false;
         }
         if on_screen {
             settled = true;
