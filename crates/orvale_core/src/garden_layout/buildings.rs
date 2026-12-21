@@ -83,7 +83,9 @@ pub(super) const BUILDINGS: &[Building] = &[
     site_f(Kind::Cookhouse, -66, 188, 11.5, Facing::North),
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
-    // The greenhouse (`greenhouse.rs`) is built and tested but not placed: its site comes from the Garden site plan.
+    // The greenhouse and the orchard stand in their boxes of the site plan (`sites.rs`), both facing west.
+    site_f(Kind::Greenhouse, super::greenhouse::X, super::greenhouse::Z, super::greenhouse::R, Facing::West),
+    site_f(Kind::Orchard, super::orchard::X, super::orchard::Z, super::orchard::R, Facing::West),
     site(Kind::Festival, super::festival::X, super::festival::Z, super::festival::R),
     site_f(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R, Facing::West),
 ];

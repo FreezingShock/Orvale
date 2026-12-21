@@ -13,13 +13,16 @@ fn b(n: &'static str) -> Option<Cell> {
 }
 
 /// Site size: half-width and half-depth of the tree block, and the radius a site box should claim.
-pub const HX: i32 = 12;
-pub const HZ: i32 = 9;
-pub const R: f64 = 16.0;
+pub const HX: i32 = 9;
+pub const HZ: i32 = 7;
+pub const R: f64 = 12.0;
+/// The site centre (`sites.rs`: box x 52..76, z 74..94, facing west).
+pub const X: i32 = 64;
+pub const Z: i32 = 84;
 
 /// Tree centres along x (columns) and z (rows).
-const COLS: [i32; 4] = [-9, -3, 3, 9];
-const ROWS: [i32; 3] = [-6, 0, 6];
+const COLS: [i32; 4] = [-7, -3, 3, 7];
+const ROWS: [i32; 3] = [-5, 0, 5];
 
 /// The tree whose trunk is nearest to the cell: its centre offsets and whether it bears apples.
 fn tree_at(dx: i32, dz: i32) -> Option<(i32, i32, bool)> {
@@ -44,11 +47,11 @@ pub(super) fn ground(dx: i32, dz: i32) -> Cell {
 
 /// The blocks of the orchard above the ground.
 pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
-    if dx.abs() > HX + 1 || dz.abs() > HZ + 6 {
+    if dx.abs() > HX + 1 || dz.abs() > HZ + 5 {
         return None;
     }
     // Lantern posts either side of the walk at both ends.
-    if dx.abs() == 1 && dz.abs() == HZ + 4 {
+    if dx.abs() == 3 && dz == HZ + 3 {
         return match dy {
             1 | 2 => b("plank_fence"),
             3 => b("lantern"),

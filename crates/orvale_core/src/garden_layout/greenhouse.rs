@@ -21,16 +21,16 @@ const AIR: Option<Cell> = Some(Cell::Air);
 const WX: i32 = 7;
 const WZ: i32 = 5;
 
-/// Provisional site centre (the site plan may move it): south-west of the central green.
-pub const X: i32 = -900;
-pub const Z: i32 = 148;
+/// The site centre (`sites.rs`: box x 43..65, z 99..121, facing west).
+pub const X: i32 = 54;
+pub const Z: i32 = 110;
 /// Radius of the levelled site: the walls' corner (about 8.6) plus a front yard.
 pub const R: f64 = 11.0;
 
 /// The crops of the four beds, back pair first: each bed is one crop so the rows read as rows.
 const BEDS: [(i32, Crop); 4] = [
-    (-4, Crop::Corn),
-    (-3, Crop::Rice),
+    (-3, Crop::Corn),
+    (-2, Crop::Rice),
     (2, Crop::Carrot),
     (3, Crop::Potato),
 ];
@@ -56,8 +56,16 @@ fn roof_top(dz: i32) -> i32 {
 pub(super) fn ground(dx: i32, dz: i32) -> Cell {
     let (ax, az) = (dx.abs(), dz.abs());
     if ax <= WX && az <= WZ {
+        // Under the walls: the stone foot.
+        if ax == WX || az == WZ {
+            return Cell::Block(kit::foot(dx, 0, dz));
+        }
         if ax <= 1 {
             return Cell::Block(kit::foot(dx, 0, dz));
+        }
+        // The back row is turf under the cherry bushes.
+        if dz == -4 {
+            return Cell::Hook(&GARDEN_TURF);
         }
         if BEDS.iter().any(|&(r, _)| r == dz) {
             return Cell::Block("wet_tilled_dirt");
