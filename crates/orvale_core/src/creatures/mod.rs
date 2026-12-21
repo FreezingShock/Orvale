@@ -417,6 +417,8 @@ pub struct Creature {
     /// A hostile under open daylight: seconds it has burnt, and seconds to the next flame puff.
     burning: Option<f32>,
     flames_in: f32,
+    /// Called up to be fought (the village elder's practice zombie): daylight does not burn it.
+    practice: bool,
     /// A facing the mind holds this tick (a skeleton watching its target while it strafes).
     face: Option<f32>,
 }
@@ -454,6 +456,7 @@ impl Creature {
             draw: 0.0,
             burning: None,
             flames_in: 0.0,
+            practice: false,
             face: None,
         };
         c.yaw = c.roll() * std::f32::consts::TAU;
@@ -1066,7 +1069,7 @@ impl Creatures {
                 turn_toward(&mut c.yaw, vz.atan2(vx), 7.0 * TICK);
             }
             // Daylight under open sky sets a hostile alight (looked at every tenth tick); water puts it out.
-            if c.kind.hostile() && c.alive() && (ticks + u64::from(c.id)) % 10 == 0 {
+            if c.kind.hostile() && !c.practice && c.alive() && (ticks + u64::from(c.id)) % 10 == 0 {
                 let open = s.daylight > BURN_LIGHT && !c.body.in_water && {
                     let [x, y, z] = c.body.feet;
                     let head = (y + c.body.height).floor() as i32;
@@ -1564,6 +1567,16 @@ impl Creatures {
         c.body.on_ground = true;
         c.set_level(level::roll(feet, self.seed));
         self.list.push(c);
+        Some(id)
+    }
+
+    /// A level 1 zombie to practise on, at `feet`. It takes the place of an earlier one and does not burn in daylight.
+    pub fn summon_practice(&mut self, feet: [f32; 3]) -> Option<u32> {
+        self.list.retain(|c| !c.practice);
+        let id = self.summon(Kind::Zombie, feet, Fleece::Cream)?;
+        let c = self.list.iter_mut().find(|c| c.id == id)?;
+        c.practice = true;
+        c.set_level(level::MIN);
         Some(id)
     }
 

@@ -156,6 +156,30 @@ impl App {
                 )),
                 None => run.record(false, format!("quest track {key}: no such quest")),
             },
+            Act::Craft(key) => {
+                let ok = self.script_craft(&key);
+                run.record(ok, format!("craft {key}"));
+            }
+            Act::TradeBuy => {
+                let ok = self.script_trade_buy();
+                run.record(ok, "trade buy".to_string());
+            }
+            Act::Strike(name) => {
+                // A miss is no failure: a script strikes until the thing is down.
+                let hit = self.script_strike(&name);
+                let left = hit.map_or_else(|| "none".into(), |h| format!("health left {h:.0}"));
+                run.report.push(format!("strike {name} ({left})"));
+            }
+            Act::FarmXp(n) => {
+                self.farming_xp(n);
+                run.report.push(format!("farm_xp {n}"));
+            }
+            Act::Die => {
+                let max =
+                    orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Health);
+                self.hurt(1.0e9, 0.0, max as f32);
+                run.record(self.vitals.dead, "die".to_string());
+            }
             Act::QuestTake(name) => {
                 let ok = self.script_quest_take(&name);
                 run.record(ok, format!("quest take {name}"));
@@ -357,6 +381,10 @@ impl App {
                     got >= *n,
                     format!("expect barrel_min {item} {n} (got {got})"),
                 )
+            }
+            Check::Guide { done } => {
+                let got = orvale_core::hub::first_hour::done_count(&self.profile);
+                (got == *done, format!("expect guide {done} (got {got})"))
             }
             Check::Kills { creature, min } => {
                 let got = self.profile.creature_kills(creature);

@@ -2937,7 +2937,7 @@ impl App {
 
 impl App {
     /// A hit: the health loss, the hurt sound, and the screen shake that goes with it.
-    fn hurt(&mut self, amount: f32, defense: f32, max: f32) {
+    pub(super) fn hurt(&mut self, amount: f32, defense: f32, max: f32) {
         if self.vitals.hurt(amount, defense, max) > 0.0 {
             self.play_event(orvale_core::sound::Event::Hurt);
             self.player.act_hurt = true;
@@ -5221,16 +5221,16 @@ impl App {
 
     /// The elder's practice zombie: level 1, a few blocks ahead of the player.
     fn practice_zombie(&mut self) {
-        use orvale_core::creatures::{Fleece, Kind};
         let f = self.player.forward();
         let flat = Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::X);
         let at = self.camera_eye() + flat * 5.0;
         let feet = floor_of(&self.collision, at);
-        if let Some(id) = self
-            .creatures
-            .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
-        {
-            self.creatures.set_level(id, 1);
+        if self.creatures.summon_practice(feet.to_array()).is_none() {
+            self.notify(
+                orvale_core::notice::Kind::CantDo,
+                "Too many creatures about. Ask again in a moment.",
+                None,
+            );
         }
     }
 
@@ -5553,6 +5553,65 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// For scripts: one of `key`'s recipe from the bag, counted as the pack's crafting counts it.
+    pub(super) fn script_craft(&mut self, key: &str) -> bool {
+        use orvale_core::gameplay::{hearth::Find, recipe};
+        let Some(r) = recipe::by_key(key) else {
+            return false;
+        };
+        if recipe::craft(&r, &mut self.profile.inventory).is_err() {
+            return false;
+        }
+        recipe::sync_unlocks(&mut self.profile, &[]);
+        self.profile.hearth.record(Find::Craft, r.key);
+        true
+    }
+
+    /// For scripts: one purchase with Hearth Marks from the nearest villager who will sell, through the trade itself.
+    pub(super) fn script_trade_buy(&mut self) -> bool {
+        use orvale_core::villagers::trade;
+        let me = self.player.body.feet;
+        let mut ids: Vec<(f32, u32)> = self
+            .villagers
+            .list
+            .iter()
+            .map(|v| {
+                let (dx, dz) = (v.body.feet[0] - me[0], v.body.feet[2] - me[2]);
+                (dx * dx + dz * dz, v.id)
+            })
+            .collect();
+        ids.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, id) in ids {
+            let Some(job) = self.villagers.job_of(id) else {
+                continue;
+            };
+            let offers = trade::offers_for(job, self.villagers.is_stall(id));
+            for (i, o) in offers.iter().enumerate() {
+                if o.give.0 == "orvale:hearth_mark" && self.trade_once(id, i).is_ok() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// For scripts: one blow on the nearest creature called `name`.
+    pub(super) fn script_strike(&mut self, name: &str) -> Option<f32> {
+        let me = self.player.body.feet;
+        let near = self
+            .creatures
+            .iter()
+            .filter(|c| c.alive() && c.kind.def().name.eq_ignore_ascii_case(name))
+            .min_by(|a, b| {
+                let d = |f: [f32; 3]| (f[0] - me[0]).powi(2) + (f[2] - me[2]).powi(2);
+                d(a.body.feet).total_cmp(&d(b.body.feet))
+            })
+            .map(|c| c.id);
+        let id = near?;
+        self.strike_one(id, me);
+        Some(self.creatures.get(id).map_or(0.0, |c| c.health))
     }
 
     /// For scripts: the villager called `name` takes the player's errand (the quest and its crop highlight turn on).
