@@ -1,36 +1,54 @@
-//! Toasts: the short notices at the top of the screen. They wear the mode toast's look from `switcher.rs`
-//! (Mode toast, #130), in the plate style (`docs/game/PLATE_STYLE.md`): a dark plate with cut corners and a
-//! shadow, a lined border with a gold inner line, a gold diamond between the tag and the text, and Marcellus
-//! type. The rules (how many show, how each enters, leaves and closes the gap) are in `terrane_core::toast`,
-//! and the call is in `docs/game/TOASTS.md`.
-use crate::menu::look::{self, body_font, display_font};
-use crate::menu::plate;
-use crate::menu::sprite::draw_mono;
+//! Toasts: the notices at the top of the screen. Each is a card in the tooltip plate (`menu::plate`), so it
+//! matches the menus: a bevelled frame in the notice's colour, a glyph in its own well, a small label, the title,
+//! and, when there is more to say, wrapped lines and stat chips. Colours are the 16 chat colours. The rules (how
+//! many show, how long each holds, how the gap closes) are in `terrane_core::toast`; the kinds are in
+//! `orvale_core::notice`; the call is in `docs/game/TOASTS.md`.
+use crate::menu::look::{self, display_font};
+use crate::menu::plate::{self, BEVEL};
+use crate::menu::sprite::draw_mono_centred;
 use crate::menu::tooltip::AMOUNT_SIZE;
-use egui::{Align2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
-use orvale_core::theme::{self, Rgb};
-use terrane_core::toast::{Stack, Tone, View};
+use egui::{
+    Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2,
+};
+use orvale_core::chat_palette::Chat;
+use orvale_core::notice;
+use orvale_core::theme;
+use terrane_core::toast::{Card, Stack, View};
 
-/// Top of the first toast, from the top of the screen. The same height as the mode toast.
-const TOP: f32 = 58.0;
-/// Height of one toast, in points. The mode toast's height.
-const H: f32 = 46.0;
-/// Gap between two toasts, in points.
-const GAP: f32 = 8.0;
-/// How far a toast drops in as it enters, in points. The mode toast drops 10.
-const DROP: f32 = 10.0;
-/// Padding inside a toast, at the left and right, in points. The mode toast's.
-const PAD: f32 = 26.0;
-/// Gap either side of the gold diamond, in points. The mode toast's.
-const SEP: f32 = 14.0;
-/// A chip's icon width, and the gap before each chip.
-const CHIP_ICON: f32 = 14.0;
-const CHIP_GAP: f32 = 14.0;
-/// The line that says a longer breakdown is in the chat.
-const DETAIL: &str = "details in chat";
+/// Top of the first toast, from the top of the screen: under the season pill.
+const TOP: f32 = 62.0;
+/// The narrowest card.
+const MIN_W: f32 = 340.0;
+/// Padding inside a card.
+const PAD: f32 = 14.0;
+/// The glyph's well, and the gap between it and the text.
+const WELL: f32 = 44.0;
+const WELL_GAP: f32 = 14.0;
+/// The label and title block, one line of body text, and the chips' row.
+const HEAD: f32 = 44.0;
+const LINE: f32 = 19.0;
+const CHIP_H: f32 = 26.0;
+const TITLE_SIZE: f32 = 22.0;
+const TAG_SIZE: f32 = 13.0;
+const BODY_SIZE: f32 = 14.0;
+/// Characters in a line of body text, and the most lines a card shows.
+pub const BODY_COLS: usize = 52;
+pub const BODY_LINES: usize = 4;
 
-/// Under this height in points the stack shows two toasts, not three.
-const SHORT_SCREEN: f32 = 800.0;
+/// How tall a card is with `lines` of body text and, maybe, chips. The stack places cards by this.
+pub fn height(lines: usize, chips: bool) -> f32 {
+    let body = if lines > 0 {
+        8.0 + lines as f32 * LINE
+    } else {
+        0.0
+    };
+    let chips = if chips { 8.0 + CHIP_H } else { 0.0 };
+    PAD + HEAD + body + chips + PAD
+}
+
+fn body_font() -> FontId {
+    FontId::new(BODY_SIZE, FontFamily::Name("tip".into()))
+}
 
 /// Draw the stack for this frame at `now`, centred at the top of the screen.
 pub fn show(ctx: &Context, stack: &Stack, now: f32) {
@@ -40,164 +58,281 @@ pub fn show(ctx: &Context, stack: &Stack, now: f32) {
     let screen = ctx.content_rect();
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("toasts")));
     let views = stack.views(now);
-    // On a short window the full stack would cover the creature nameplates: show the newest two, the older ones
-    // fading out as they glide up.
-    let cap = (screen.height() < SHORT_SCREEN).then_some(2.0_f32);
-    let last = views.iter().map(|v| v.slot).fold(0.0_f32, f32::max);
-    for mut view in views {
-        if let Some(cap) = cap {
-            view.alpha *= (view.slot - (last - cap)).clamp(0.0, 1.0);
-        }
-        draw_one(&painter, screen, view);
+    // On a short window a tall stack would cover the middle of the view: leave out the oldest ones that do not
+    // fit and move the rest up. The newest always shows.
+    let room = (screen.height() * 0.66 - TOP).max(0.0);
+    let end = views
+        .iter()
+        .map(|v| v.y + v.toast.card.height)
+        .fold(0.0_f32, f32::max);
+    let newest = views.iter().map(|v| v.toast.id).max();
+    let fits = |v: &View| Some(v.toast.id) == newest || end - v.y <= room;
+    let skipped = views
+        .iter()
+        .filter(|v| fits(v))
+        .map(|v| v.y)
+        .fold(f32::MAX, f32::min);
+    for view in views.iter().filter(|v| fits(v)) {
+        draw_one(&painter, screen, *view, view.y - skipped);
     }
 }
 
-/// The diamond's colour and the tag's colour. Warnings use Cream for the tag, because Rose text on the plate
-/// does not reach 4.5 to 1.
-fn accent(tone: Tone) -> (Rgb, Rgb) {
-    match tone {
-        Tone::Plain => (theme::EMBER, theme::EMBER),
-        Tone::Gain => (theme::GLOW, theme::GLOW),
-        Tone::Warn => (theme::ROSE, theme::CREAM),
-        Tone::Tinted(c) => (c, c),
-        // A rare find wears the light purple of luck (chat code d).
-        Tone::Rare => ([0xFF, 0x55, 0xFF], [0xFF, 0x55, 0xFF]),
-    }
+/// Ease out with a small overshoot, for the unfold and the mark's pop.
+fn back_out(p: f32) -> f32 {
+    let q = p.clamp(0.0, 1.0) - 1.0;
+    1.0 + 2.4 * q * q * q + 1.4 * q * q
 }
 
-fn draw_one(p: &egui::Painter, screen: Rect, v: View) {
-    if v.alpha <= 0.0 {
-        return;
-    }
+/// Where `p` is between `a` and `b`, 0 to 1.
+fn part(p: f32, a: f32, b: f32) -> f32 {
+    ((p - a) / (b - a)).clamp(0.0, 1.0)
+}
+
+/// The chat colour of a card's accent.
+fn accent_of(card: &Card) -> Chat {
+    notice::nearest(card.accent)
+}
+
+fn draw_one(p: &egui::Painter, screen: Rect, v: View, y: f32) {
     let t = v.toast;
-    let a = v.alpha;
-    let tag_font = display_font(theme::SIZE_LABEL);
-    let text_font = display_font(theme::SIZE_HEADING);
-    let tag_w = plate::measure(p, &t.tag, tag_font.clone());
-    let text_w = plate::measure(p, &t.text, text_font.clone());
-    let detail_w = if t.has_detail {
-        SEP + plate::measure(p, DETAIL, body_font(13.0))
+    let card = &t.card;
+    let accent = card.accent;
+    let deep = notice::deep(accent_of(card)).rgb();
+    let white = Chat::White.rgb();
+
+    let title_w = plate::measure(p, &card.text, display_font(TITLE_SIZE));
+    let count = (t.count > 1).then(|| format!("x{}", t.count));
+    let tag_w =
+        plate::measure(p, &card.tag, display_font(TAG_SIZE)) + count.as_ref().map_or(0.0, |_| 56.0);
+    let body_w = card
+        .body
+        .iter()
+        .map(|l| plate::measure(p, l, body_font()))
+        .fold(0.0_f32, f32::max);
+    let chip_w = |c: &terrane_core::toast::Chip| {
+        let text = look::digit_runs_width(p, &[(c.text.clone(), Color32::WHITE)], AMOUNT_SIZE);
+        9.0 + 15.0 + 7.0 + text + 10.0
+    };
+    let chips_w: f32 = card.chips.iter().map(|c| chip_w(c) + 6.0).sum::<f32>() - 6.0;
+    let text_w = title_w.max(tag_w).max(body_w).max(chips_w);
+    let width = (PAD + WELL + WELL_GAP + text_w + PAD + 8.0)
+        .max(MIN_W)
+        .min(screen.width() - 24.0)
+        .round();
+    let h = card.height;
+
+    // Entrance: the card drops in as a narrow plate and springs open. Exit: the inside fades, the plate draws in
+    // and lifts away.
+    let gone = v.exit;
+    let open = 0.3 + 0.7 * back_out(part(v.enter, 0.0, 0.85));
+    let shut = part(gone, 0.3, 1.0);
+    let wide = width * open * (1.0 - 0.6 * shut * shut);
+    let drop = 24.0 * (1.0 - back_out(v.enter)) + 16.0 * gone * gone;
+    // A repeat gives the card a small hop.
+    let hop = if t.count > 1 {
+        (1.0 - part(v.since, 0.0, 0.22)) * 4.0
     } else {
         0.0
     };
-    let chip_font =
-        |t: &str| look::digit_runs_width(p, &[(t.to_string(), Color32::WHITE)], AMOUNT_SIZE);
-    let chips_w: f32 = t
-        .chips
-        .iter()
-        .map(|c| CHIP_GAP + CHIP_ICON + 3.0 + chip_font(&c.text))
-        .sum();
-    let width = PAD + tag_w + SEP + text_w + chips_w + detail_w + PAD;
-    // The mode toast's entrance: it drops into place while it fades in.
-    let top = screen.top() + TOP - v.slide * DROP + v.slot * (H + GAP);
-    let r = Rect::from_min_size(
-        Pos2::new(screen.center().x - width * 0.5, top),
-        Vec2::new(width, H),
-    );
-    let (mark, tag) = accent(t.tone);
-    let c = theme::PANEL_CHAMFER;
-
-    // The mode toast's layers: a shadow, the plate, the outline, then the gold inner line.
-    look::chamfer_fill(
-        p,
-        r.translate(Vec2::new(0.0, 4.0)),
-        c,
-        look::alpha(theme::SHADE, 0.5 * a),
-    );
-    look::chamfer_fill(p, r, c, look::alpha(theme::NIGHT, 0.92 * a));
-    look::chamfer_line(
-        p,
-        r,
-        c,
-        Stroke::new(1.0_f32, look::alpha(theme::STROKE, 0.8 * a)),
-    );
-    look::chamfer_line(
-        p,
-        r.shrink(theme::PANEL_FRAME_INSET),
-        c * 0.6,
-        Stroke::new(1.0_f32, look::alpha(theme::EMBER, 0.45 * a)),
-    );
-
-    let cy = r.center().y;
-    let x_tag = r.left() + PAD;
-    plate::text(
-        p,
-        Pos2::new(x_tag, cy),
-        Align2::LEFT_CENTER,
-        &t.tag,
-        tag_font,
-        tag,
-        a,
-    );
-    // A small gold diamond between the tag and the text.
-    let dx = x_tag + tag_w + SEP * 0.5;
-    p.add(Shape::convex_polygon(
-        vec![
-            Pos2::new(dx, cy - 3.5),
-            Pos2::new(dx + 3.5, cy),
-            Pos2::new(dx, cy + 3.5),
-            Pos2::new(dx - 3.5, cy),
-        ],
-        look::alpha(mark, a),
-        Stroke::NONE,
-    ));
-    plate::text(
-        p,
-        Pos2::new(x_tag + tag_w + SEP, cy),
-        Align2::LEFT_CENTER,
-        &t.text,
-        text_font,
-        theme::CREAM,
-        a,
-    );
-    let mut cx = x_tag + tag_w + SEP + text_w;
-    for c in &t.chips {
-        cx += CHIP_GAP;
-        // The icon fades into the plate as the toast does.
-        let night = theme::NIGHT;
-        let rgb = [0, 1, 2].map(|i| {
-            (night[i] as f32 + (c.icon_rgb[i] as f32 - night[i] as f32) * a).round() as u8
-        });
-        draw_mono(
-            p,
-            orvale_core::glyphs::glyph(&c.icon),
-            rgb,
-            Pos2::new(cx, cy - CHIP_ICON * 0.5),
-            1.0,
-        );
-        cx += CHIP_ICON + 3.0;
-        let col = Color32::from_rgba_unmultiplied(
-            c.text_rgb[0],
-            c.text_rgb[1],
-            c.text_rgb[2],
-            (255.0 * a) as u8,
-        );
-        let runs = [(c.text.clone(), col)];
-        let dark = [(
-            c.text.clone(),
-            Color32::from_rgba_unmultiplied(0, 0, 0, (160.0 * a) as u8),
-        )];
-        look::paint_digit_runs(
-            p,
-            Pos2::new(cx + 1.0, cy + 1.0 - 2.0),
-            &dark,
-            AMOUNT_SIZE,
-            None,
-        );
-        look::paint_digit_runs(p, Pos2::new(cx, cy - 2.0), &runs, AMOUNT_SIZE, None);
-        cx += chip_font(&c.text);
+    let fade = part(v.enter, 0.0, 0.35) * (1.0 - gone * gone);
+    if fade <= 0.0 {
+        return;
     }
-    if t.has_detail {
+    let inner_fade = part(v.enter, 0.3, 0.9) * (1.0 - part(gone, 0.0, 0.45));
+
+    let top = (screen.top() + TOP + y - drop - hop).round();
+    let cx = screen.center().x.round();
+    let full = Rect::from_min_size(
+        Pos2::new(cx - (width * 0.5).round(), top),
+        Vec2::new(width, h),
+    );
+    let r = Rect::from_center_size(full.center(), Vec2::new(wide, h));
+    let mut p = p.clone();
+    p.multiply_opacity(fade);
+
+    // A soft glow of the accent around the frame, brightest as it lands.
+    let glow = 0.10 + 0.35 * (1.0 - part(v.since, 0.2, 0.8));
+    for (grow, a) in [(2.0_f32, 1.0_f32), (4.0, 0.55), (7.0, 0.25)] {
+        look::chamfer_line(
+            &p,
+            r.expand(grow),
+            BEVEL + grow,
+            Stroke::new(2.0_f32, look::alpha(accent, glow * a)),
+        );
+    }
+    plate::tooltip_plate(&p, r, 1.0, accent, accent);
+    // Colour washing in from the mark's side.
+    wash(&p, r.shrink(5.0), deep, 0.55);
+    // The frame flashes white as it opens.
+    let flash = 1.0 - part(v.enter, 0.35, 1.0);
+    if flash > 0.0 {
+        plate::stroke_bevel(&p, r, BEVEL, look::alpha(white, 0.9 * flash));
+    }
+    // Diamonds where the frame's top and bottom edges meet the middle, and at the two sides.
+    for at in [r.center_top(), r.center_bottom()] {
+        plate::diamond(&p, at, 5.0, look::color(theme::NIGHT));
+        plate::diamond(&p, at, 3.5, look::color(accent));
+    }
+    for at in [r.left_center(), r.right_center()] {
+        plate::diamond(&p, at, 4.0, look::color(accent));
+    }
+
+    let mut q = p.with_clip_rect(r.shrink(2.0));
+    q.multiply_opacity(inner_fade);
+
+    // The mark: a well in the accent's deep colour, with the glyph centred by its ink.
+    let pop = back_out(part(v.enter, 0.25, 1.0));
+    let well = Rect::from_min_size(
+        Pos2::new(full.left() + PAD, full.top() + PAD),
+        Vec2::splat(WELL),
+    );
+    let shown = Rect::from_center_size(well.center(), well.size() * pop.max(0.0));
+    look::chamfer_fill(&q, shown, 6.0, look::color(theme::NIGHT));
+    look::chamfer_fill(&q, shown, 6.0, look::alpha(deep, 0.55));
+    look::chamfer_line(&q, shown, 6.0, Stroke::new(2.0_f32, look::color(accent)));
+    if pop > 0.6 {
+        draw_mono_centred(
+            &q,
+            orvale_core::glyphs::glyph(&card.icon),
+            white,
+            well.center(),
+            2.0,
+        );
+    }
+
+    // The words slide in from the mark.
+    let x = well.right() + WELL_GAP - 10.0 * (1.0 - part(v.enter, 0.3, 1.0));
+    let head = full.top() + PAD;
+    let shadowed = |at: Pos2, anchor: Align2, s: &str, font: FontId, c: [u8; 3]| {
         plate::text(
-            p,
-            Pos2::new(r.right() - PAD, cy),
-            Align2::RIGHT_CENTER,
-            DETAIL,
-            body_font(13.0),
-            theme::FAINT,
-            a,
+            &q,
+            at + Vec2::new(1.0, 2.0),
+            anchor,
+            s,
+            font.clone(),
+            [0, 0, 0],
+            0.7,
+        );
+        plate::text(&q, at, anchor, s, font, c, 1.0)
+    };
+    let tag = shadowed(
+        Pos2::new(x, head + 8.0),
+        Align2::LEFT_CENTER,
+        &card.tag,
+        display_font(TAG_SIZE),
+        accent,
+    );
+    if let Some(count) = &count {
+        let w = look::digits_width(&q, count, AMOUNT_SIZE, Color32::WHITE) + 12.0;
+        let pill = Rect::from_min_size(Pos2::new(tag.right() + 8.0, head), Vec2::new(w, 17.0));
+        look::chamfer_fill(&q, pill, 4.0, look::color(accent));
+        look::paint_digits(
+            &q,
+            pill.center(),
+            Align2::CENTER_CENTER,
+            count,
+            AMOUNT_SIZE,
+            look::color([0, 0, 0]),
         );
     }
+    shadowed(
+        Pos2::new(x, head + 30.0),
+        Align2::LEFT_CENTER,
+        &card.text,
+        display_font(TITLE_SIZE),
+        white,
+    );
+
+    let mut row = head + HEAD;
+    if !card.body.is_empty() {
+        // A thin rule in the accent between the title and the rest.
+        q.hline(
+            x..=full.right() - PAD,
+            row + 3.0,
+            Stroke::new(1.0_f32, look::alpha(accent, 0.45)),
+        );
+        row += 8.0;
+        for line in &card.body {
+            shadowed(
+                Pos2::new(x, row + LINE * 0.5),
+                Align2::LEFT_CENTER,
+                line,
+                body_font(),
+                Chat::Gray.rgb(),
+            );
+            row += LINE;
+        }
+    }
+    if !card.chips.is_empty() {
+        row += 8.0;
+        let mut cx = x;
+        for c in &card.chips {
+            let w = chip_w(c);
+            let pill =
+                Rect::from_min_size(Pos2::new(cx.round(), row.round()), Vec2::new(w, CHIP_H));
+            look::chamfer_fill(&q, pill, 5.0, look::color(theme::NIGHT));
+            look::chamfer_line(
+                &q,
+                pill,
+                5.0,
+                Stroke::new(1.0_f32, look::alpha(c.icon_rgb, 0.8)),
+            );
+            draw_mono_centred(
+                &q,
+                orvale_core::glyphs::glyph(&c.icon),
+                c.icon_rgb,
+                Pos2::new(pill.left() + 9.0 + 7.0, pill.center().y),
+                1.0,
+            );
+            look::paint_digits(
+                &q,
+                Pos2::new(pill.left() + 9.0 + 15.0 + 7.0, pill.center().y),
+                Align2::LEFT_CENTER,
+                &c.text,
+                AMOUNT_SIZE,
+                look::color(c.text_rgb),
+            );
+            cx += w + 6.0;
+        }
+    }
+
+    // A light that sweeps across once, just after the card lands.
+    let sweep = part(v.age, 0.3, 0.75);
+    if sweep > 0.0 && sweep < 1.0 {
+        let sx = r.left() - 40.0 + (r.width() + 80.0) * sweep;
+        for (dx, a) in [(0.0_f32, 0.16_f32), (9.0, 0.08), (-9.0, 0.08)] {
+            q.line_segment(
+                [
+                    Pos2::new(sx + dx + 14.0, r.top()),
+                    Pos2::new(sx + dx - 14.0, r.bottom()),
+                ],
+                Stroke::new(9.0_f32, look::alpha(white, a)),
+            );
+        }
+    }
+
+    // Time left: a line along the bottom that drains towards the middle.
+    let half = (r.width() * 0.5 - BEVEL - 6.0).max(0.0) * v.left;
+    let bar = Rect::from_center_size(
+        Pos2::new(r.center().x, r.bottom() - 6.5),
+        Vec2::new(half * 2.0, 2.0),
+    );
+    q.rect_filled(bar, 0.0, look::color(accent));
+}
+
+/// A wash of `rgb` over `r`, strongest at the left and gone by two thirds across.
+fn wash(p: &egui::Painter, r: Rect, rgb: [u8; 3], strength: f32) {
+    let on = look::alpha(rgb, strength);
+    let off = look::alpha(rgb, 0.0);
+    let mid = r.left() + r.width() * 0.68;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(r.left_top(), on);
+    mesh.colored_vertex(Pos2::new(mid, r.top()), off);
+    mesh.colored_vertex(Pos2::new(mid, r.bottom()), off);
+    mesh.colored_vertex(r.left_bottom(), on);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.add(egui::Shape::mesh(mesh));
 }
 
 #[cfg(test)]
@@ -221,13 +356,29 @@ mod bench {
         for f in 0..frames + 10 {
             let now = f as f32 / 60.0;
             if f % 24 == 0 {
-                let tone = [Tone::Plain, Tone::Gain, Tone::Warn][(f / 24) % 3];
-                stack.push("LEVEL UP", "Level 4 reached", tone, f % 48 == 0, now);
+                let kind = notice::Kind::ALL[(f / 24) % notice::Kind::ALL.len()];
+                let body = notice::wrap(
+                    "A longer line that wraps under the title of the card.",
+                    BODY_COLS,
+                    BODY_LINES,
+                );
+                stack.push(
+                    Card {
+                        tag: kind.tag().into(),
+                        text: format!("Level {f} reached"),
+                        height: height(body.len(), false),
+                        body,
+                        icon: kind.glyph().into(),
+                        accent: kind.colour().rgb(),
+                        chips: Vec::new(),
+                    },
+                    now,
+                );
             }
             stack.update(now);
             max_visible = max_visible.max(stack.visible());
             let input = RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(P::ZERO, V::new(1280.0, 720.0))),
+                screen_rect: Some(egui::Rect::from_min_size(P::ZERO, V::new(1280.0, 800.0))),
                 ..Default::default()
             };
             let t0 = Instant::now();

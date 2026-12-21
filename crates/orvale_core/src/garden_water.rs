@@ -758,47 +758,86 @@ impl Network {
                 }
             }
         }
-        // The plunge pool: a round basin, three across each way and three deep, cut into the foot of the fall. The water
-        // drops eight blocks into it. Rock walls it in and runs down the face under it, so it is a pond in the mountain.
+        // The plunge pool: a round tarn on a rock ledge that fills the gully between two ribs of the cliff. The fall lands
+        // near its back wall, boulders stand round the rim, and the ledge runs down the gully as a broken rock slope, so
+        // the mountain carries the pool instead of a pillar.
+        const RAD: f64 = 6.8;
+        const RIM: f64 = RAD + 2.2;
+        const REACH: i32 = 26;
         let (px, pz) = (
-            (s[i].0 + nrm.0 * (run + 3) as f64).round() as i32,
-            (s[i].1 + nrm.1 * (run + 3) as f64).round() as i32,
+            (s[i].0 + nrm.0 * (run + 5) as f64).round() as i32,
+            (s[i].1 + nrm.1 * (run + 5) as f64).round() as i32,
         );
         let surf = l - 8;
-        let rad = 4.2f64;
-        for dz in -7..=7i32 {
-            for dx in -7..=7i32 {
+        for dz in -REACH..=REACH {
+            for dx in -REACH..=REACH {
                 let (x, z) = (px + dx, pz + dz);
-                let r = ((dx * dx + dz * dz) as f64).sqrt();
+                // The outline swells and dips a little, so no side of the pool is a straight run.
+                let turn = (dz as f64).atan2(dx as f64);
+                let wave = 0.6 * (turn * 3.0 + 1.0).sin() + 0.4 * (turn * 5.0 + 2.0).sin();
+                let r = ((dx * dx + dz * dz) as f64).sqrt() - wave;
+                // How far this column lies out from the cliff, along the way the fall faces.
+                let out = dx as f64 * nrm.0 + dz as f64 * nrm.1;
                 let Some(g) = ground(x, z) else { continue };
+                // The slope under the ledge: about two blocks down for each block out, in uneven steps.
+                let slope = surf - 1 - ((r - RIM) * 1.9 + 2.5 * rnd(x.div_euclid(2), z.div_euclid(2), 97)) as i32;
+                // The rock on the open side is laid back from the rim, so the pool shows from the side.
+                let laid_back = surf + 2 + ((r - RIM).max(0.0) * 2.0) as i32;
+                let cut = out > -1.0 && r <= RIM + 5.0 && g.0 > laid_back;
+                if r > RIM && !cut && (out < -2.0 || slope <= g.0) {
+                    continue;
+                }
                 let Some(c) = self.col_mut(x, z, ground) else {
                     continue;
                 };
                 if c.water.is_some() {
                     continue;
                 }
-                let rock = Cell::Block(if rnd(x, z, 98) < 0.35 { "andesite" } else { "stone" });
-                let from = (g.0 - 8).max(surf - 14);
-                if r <= rad {
+                let rock = Cell::Block(match rnd(x, z, 98) {
+                    v if v < 0.3 => "andesite",
+                    v if v < 0.42 => "mossy_cobble",
+                    _ => "stone",
+                });
+                let from = g.0.min(surf) - 6;
+                let (lx, lz) = ((x - last.0) as f64, (z - last.1) as f64);
+                let by_lip = (lx * lx + lz * lz).sqrt() <= 1.6;
+                if by_lip && lx * nrm.0 + lz * nrm.1 < 0.5 {
+                    // Rock beside the lip, so the water can only leave the bore forwards.
+                    c.stamps.push((from, l + 2, rock));
+                } else if r <= RAD {
+                    // Shallow at the edge and three deep in the middle.
+                    let bed = if r > RAD - 1.3 { surf - 1 } else { surf - 3 };
                     c.land = None;
-                    c.stamps.push((from, surf - 3, rock));
-                    // Open the basin above the water too, so it is a grotto and not a pond buried under rock. The
-                    // columns the fall drops through keep their own cells.
-                    let (lx, lz) = ((x - last.0) as f64, (z - last.1) as f64);
-                    if (lx * lx + lz * lz).sqrt() > 1.6 {
-                        c.stamps.push((surf + 1, surf + 5, Cell::Air));
+                    c.stamps.push((from, bed, rock));
+                    // Open to the sky, except round the fall, whose columns keep their own cells.
+                    if !by_lip {
+                        c.stamps
+                            .push((surf + 1, (g.0 + 1).max(surf + 5), Cell::Air));
                     }
-                    c.water = Some(Water { surf, bed: surf - 3 });
+                    c.water = Some(Water { surf, bed });
                     c.e = -1.0;
                     c.span = false;
-                } else if r <= rad + 1.5 {
-                    // The rim: a smooth ring of rock one block over the water, with only a few stones standing a block
-                    // higher, so the outline is round and the pool reads as a bowl.
-                    let top = surf + 1 + i32::from(rnd(x, z, 99) < 0.2);
+                } else if r <= RIM {
+                    // The rim: a low lip with five clumps of boulders standing two to four blocks over the water.
+                    let clump = (turn * 5.0 + 0.6).sin();
+                    let top = match clump {
+                        v if v > 0.75 => surf + 3 + i32::from(rnd(x, z, 99) < 0.4),
+                        v if v > 0.35 => surf + 2,
+                        _ => surf + 1,
+                    };
                     c.stamps.push((from, top, rock));
-                } else if r <= rad + 4.5 && g.0 > surf + 2 && (dx as f64 * nrm.0 + dz as f64 * nrm.1) > -1.0 {
-                    // Cut back the rock shoulders on the open side so the pool can be seen from the side.
-                    c.stamps.push((surf + 3, g.0 + 1, Cell::Air));
+                    if g.0 > surf && rnd(x, z, 96) < 0.45 {
+                        // Spray keeps the cliff behind the pool mossy too.
+                        c.stamps
+                            .push((surf, top.min(g.0), Cell::Block("mossy_cobble")));
+                    }
+                    if out > -1.0 && g.0 > top {
+                        c.stamps.push((top + 1, g.0 + 1, Cell::Air));
+                    }
+                } else if cut {
+                    c.stamps.push((laid_back + 1, g.0 + 1, Cell::Air));
+                } else {
+                    c.stamps.push((from, slope, rock));
                 }
             }
         }
@@ -812,7 +851,6 @@ impl Network {
                 }
             }
         }
-        eprintln!("window: from sample {i} run {run} last {last:?} pool {px},{pz} surf {surf}");
     }
 
     /// Record "this column is `e` blocks outside water of level `surf`" with its bank shape, if it beats what is there.

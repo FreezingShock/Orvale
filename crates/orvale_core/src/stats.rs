@@ -297,8 +297,8 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::Respiration,
         name: "Respiration",
         group: Group::Misc,
-        text: "Longer breath underwater. 30 is the base.",
-        keep: "Stands in for wiki Respiration (base 30). Display only for now.",
+        text: "Longer breath underwater. Each point is half a second; 30 is the base.",
+        keep: "Stands in for wiki Respiration (base 30). Sets the breath bar (health::max_breath).",
     },
     Info {
         stat: Stat::WisdomCombat,

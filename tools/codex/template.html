@@ -3,16 +3,16 @@
 <title>Orvale Codex</title>
 <meta name="claude:search" content="The Orvale Codex: a themed compendium of a voxel game. Every icon glyph, attribute, item with its real in-game tooltip, weapons, armour sets, rarities, palette, lore chapters and idea proposals, generated from the game's own data. Search everything, inspect and compare items, browse on phone or desktop.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600&family=Marcellus&family=Micro+5&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600&family=Marcellus&family=Jersey+10&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a keeper's ledger, warm and quiet, game-true.
    IDEA: the Hearthbook itself, opened in a browser.
    PICTURE: the full wall of the game's own icon glyphs.
-   COLOUR and TYPE: night-blue panels, ember accent, rarity and chat-palette colours; Marcellus, Spectral, Micro 5 numbers, Chakra Petch tooltip body (as in the game, #1090).
+   COLOUR and TYPE: night-blue panels, ember accent, rarity and chat-palette colours; Marcellus, Spectral, Jersey 10 numbers, Chakra Petch tooltip body (as in the game, #1090).
    LAYOUT: glyph wall, chapter gallery, chapter pages; bottom tab bar on phones. */
 @font-face{font-family:OrvaleIcons;src:url(data:font/woff2;base64,/*FONT*/) format('woff2');font-display:block}
 :root{color-scheme:dark;--night:#1E2233;--panel:#2A2F43;--panel-hi:#323852;--shade:#161A2C;--rule:#4A4F68;--stroke:#7D82A8;--ember:#F7B45A;--glow:#FBD58A;--cream:#F4EBD0;--muted:#C9C3D2;--faint:#A9A3B8;--violet:#3A3F6B;
---disp:'Marcellus',Georgia,serif;--body:'Spectral',Georgia,serif;--num:'Micro 5',ui-monospace,monospace;--tip:'Chakra Petch',system-ui,sans-serif;
+--disp:'Marcellus',Georgia,serif;--body:'Spectral',Georgia,serif;--num:'Jersey 10',ui-monospace,monospace;--tip:'Chakra Petch',system-ui,sans-serif;
 --bev:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px);
 --bev4:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px);
 --bev5:polygon(5px 0,calc(100% - 5px) 0,100% 5px,100% calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,0 calc(100% - 5px),0 5px);--sb:env(safe-area-inset-bottom,0px)}
@@ -588,7 +588,7 @@ world(b){const S=k=>D.items.filter(i=>i.id.endsWith(k)),sw=D.items.filter(i=>i.t
  ${card('Station blocks','#FFAA00',['Right-click opens the block menu.','Crafting table with workbench sides. Anvil as a 3D model: reforges, combines and applies books.','Enchanting table: pick an enchant and level, or bind a book. Costs the item price plus XP levels.','Chests and furnaces open block menus. Chests face you and their lids swing open; furnaces tick and show a lit state.'],['orvale:crafting_table','orvale:anvil','orvale:enchanting_table'].map(k=>IT[k]).filter(Boolean))}
  ${card('Sword abilities','#55FFFF',['Key X, paid in mana (Intelligence, 2% regen per second; free in Creative). A refused press fizzles.','Glow Steel: Arclight Cleave, 40 mana, 5 s, 180 damage.','Rime: Frostfall, 70 mana, 8 s, 240 damage.','Verdant: Wildstep, 50 mana, 6 s, 150 damage, a dash of about 6 blocks.','All particles run on one engine system.'],sw)}
  ${card('Water','#5555FF',['Clear, refracting surface with underwater fog and light shafts; LOD seams fixed.','Rivers are graded and carved into valleys so they reach the sea; the sea shelves off fast into deeper water. River water is capped at the valley floor, so no giant waterfalls.','The current streaks are tinted from the water colour.','Waterfalls throw spray and mist; splashes and bubbles.','A waterline and wet lens when you cross the surface; sound muffles underwater.','Low path kept: TERRANE_WATER=low.'])}
- </div><h3 class="sub">Damage numbers</h3><p class="count">One painter for creature hits and your own loss: Micro 5 pixel digits with a blue-purple outline, a pixel pop, a sideways arc and a fade. Crits get a star each side (glyph E007) and a gold, ember, rose and dusk gradient sliding across.</p>
+ </div><h3 class="sub">Damage numbers</h3><p class="count">One painter for creature hits and your own loss: Jersey 10 pixel digits with a blue-purple outline, a pixel pop, a sideways arc and a fade. Crits get a star each side (glyph E007) and a gold, ember, rose and dusk gradient sliding across.</p>
  <div class="dmg"><span>12</span><span class="crit">${gi('E007','#FFD25A')}48${gi('E007','#FFD25A')}</span><span style="animation-delay:.6s">8</span><span class="hurt" style="animation-delay:1.1s">-10</span></div>`},
 attributes(b){const G=[...new Set(D.stats.map(s=>s.group))];
  b.innerHTML=G.map(g=>`<h3 class="sub">${g}</h3><div class="cards">`+D.stats.filter(s=>s.group==g).map(s=>{const gv=D.items.filter(i=>i.tip&&i.tip.stats.some(x=>x[0]==s.key)).sort((a,c)=>RORD.indexOf(c.r)-RORD.indexOf(a.r)),mx=gv.length?Math.max(...gv.map(i=>i.tip.stats.find(x=>x[0]==s.key)[1])):0;

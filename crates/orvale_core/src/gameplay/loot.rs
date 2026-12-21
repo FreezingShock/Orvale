@@ -8,7 +8,8 @@ use terrane_core::block::BlockId;
 use terrane_core::registry::Material;
 
 /// A second, rarer drop from a broken block: a trunk sometimes gives sap (one break in four), and glow stone
-/// sometimes crumbles to gem dust (one in three). Chosen from the cell, so a block always gives the same answer.
+/// sometimes crumbles to gem dust (one in three). Chosen from `cell`: a break passes the `salted` cell, so each one
+/// rolls afresh.
 /// Sap and gem dust are the ingredients of the oak axe and the charms, so these two are how the chain starts.
 pub fn bonus_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
     // Every log gives sap, whichever way it lies (10 Dec: every wood makes the wood tools, which need sap).
@@ -104,7 +105,8 @@ pub fn is_mining_block(block: BlockId) -> bool {
 }
 
 /// The rare Mining bonus a broken block gives, or `None`. Ore Luck is a fraction that scales each row's chance
-/// (0.2 means 20% more often). Chosen from the cell, so the same break always gives the same answer.
+/// (0.2 means 20% more often). Chosen from `cell`, which for a break is the `salted` one: a lucky place is not lucky
+/// every time.
 pub fn mining_bonus_for_block(
     block: BlockId,
     cell: [i32; 3],
@@ -128,10 +130,28 @@ pub fn fortune_skill(block: BlockId) -> Option<crate::buttons::Skill> {
     use crate::buttons::Skill;
     if is_mining_block(block) {
         Some(Skill::Mining)
-    } else if block == Block::Trunk as BlockId {
+    } else if block == Block::Trunk as BlockId || is_log(block) {
         Some(Skill::Foraging)
     } else if crate::farming::crop_stage(block).is_some() {
         Some(Skill::Farming)
+    } else {
+        None
+    }
+}
+
+/// Skill XP for breaking one Mining block: about 2,000 blocks (an hour of mining) to Lv 10.
+pub const MINING_BREAK_XP: u64 = 5;
+/// Skill XP for breaking one log: about 830 logs (an hour of felling) to Lv 10.
+pub const FORAGING_BREAK_XP: u64 = 12;
+
+/// The gathering skill a broken block trains: Mining for `MINING_BLOCKS`, Foraging for a log of any wood. `None` for
+/// everything else; crops pay Farming XP through `garden_rules::xp_for`.
+pub fn break_xp_skill(block: BlockId) -> Option<crate::buttons::Skill> {
+    use crate::buttons::Skill;
+    if is_mining_block(block) {
+        Some(Skill::Mining)
+    } else if block == Block::Trunk as BlockId || is_log(block) {
+        Some(Skill::Foraging)
     } else {
         None
     }
@@ -229,6 +249,10 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     }
     if let Some((_, key)) = ORE_DROPS.iter().find(|(name, _)| named(block, name)) {
         return Some(key);
+    }
+    // A fruiting leaf gives its fruit (a shake, `orchard`).
+    if let Some(fruit) = crate::orchard::fruit_of(block) {
+        return Some(fruit);
     }
     // A cherry bush gives a cherry (a young bush planted again); its fruit comes on top (`seeds_for_block`).
     if crate::cherry_bush::is_bush(block) {
@@ -354,7 +378,8 @@ mod tests {
                 assert_eq!(drop, Some(*key), "{} gives its bars or coal", def.name);
             } else if def.material == Material::Leaf {
                 assert!(
-                    drop.is_none_or(|d| d.ends_with("_sapling")),
+                    drop.is_none_or(|d| d.ends_with("_sapling"))
+                        || crate::orchard::fruit_of(id) == drop,
                     "{} gives a sapling or nothing, not {drop:?}",
                     def.name
                 );
@@ -506,6 +531,39 @@ mod tests {
     }
 
     #[test]
+    fn stone_trains_mining_and_every_log_trains_foraging() {
+        use crate::buttons::Skill;
+        let id = |n: &str| blocks::REGISTRY.id_of(n).unwrap();
+        assert_eq!(break_xp_skill(id("iron_ore")), Some(Skill::Mining));
+        assert_eq!(break_xp_skill(Block::Stone as BlockId), Some(Skill::Mining));
+        assert_eq!(
+            break_xp_skill(Block::Trunk as BlockId),
+            Some(Skill::Foraging)
+        );
+        for (base, x, z) in blocks::AXIS_LOGS.iter().filter(|l| l.0 != "stripped_trunk") {
+            for name in [base, x, z] {
+                if let Some(log) = blocks::REGISTRY.id_of(name) {
+                    assert_eq!(break_xp_skill(log), Some(Skill::Foraging), "{name}");
+                }
+            }
+        }
+        assert_eq!(break_xp_skill(Block::Plank as BlockId), None);
+    }
+
+    #[test]
+    fn foraging_fortune_covers_every_log_whichever_way_it_lies() {
+        use crate::buttons::Skill;
+        for (base, x, z) in blocks::AXIS_LOGS.iter().filter(|l| l.0 != "stripped_trunk") {
+            for name in [base, x, z] {
+                if let Some(log) = blocks::REGISTRY.id_of(name) {
+                    assert_eq!(fortune_skill(log), Some(Skill::Foraging), "{name}");
+                    assert_eq!(fortune_extra(log, [1, 2, 3], 200.0), 1, "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn fortune_100_is_one_drop_200_is_two_and_150_is_between() {
         let stone = Block::Stone as BlockId;
         let sum = |f: f32| -> u32 { (0..2000).map(|x| fortune_drops(f, [x, 3, 5])).sum() };
@@ -525,6 +583,25 @@ mod tests {
     fn leaves_are_deterministic_per_cell() {
         let a = material_for_block(Block::Leaf as BlockId, [10, 20, 30]);
         assert_eq!(a, material_for_block(Block::Leaf as BlockId, [10, 20, 30]));
+    }
+
+    /// One dark stone broken over and over (the Garden grows it back) gives a diamond at the table's rate.
+    #[test]
+    fn a_lucky_cell_is_not_lucky_on_every_break() {
+        let dark = blocks::REGISTRY.id_of("dark_stone").unwrap();
+        let lucky = (0..)
+            .map(|x| [x, 5, 9])
+            .find(|&c| bonus_drop(dark, c, 0.0) == Some("orvale:diamond"))
+            .unwrap();
+        let mut nonce = 1u32;
+        let diamonds = (0..8000)
+            .filter(|_| {
+                nonce = nonce.rotate_left(7).wrapping_add(0x9E37_79B9);
+                bonus_drop(dark, salted(lucky, nonce), 0.0) == Some("orvale:diamond")
+            })
+            .count();
+        // One in 80, less the one in 8 that rolls redspark first: about 87 of 8000.
+        assert!((40..160).contains(&diamonds), "{diamonds}");
     }
 
     #[test]

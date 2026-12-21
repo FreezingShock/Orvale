@@ -66,6 +66,31 @@ impl Crowd {
     }
 }
 
+/// A crowd being meshed on its own thread.
+pub type Job = Option<std::thread::JoinHandle<Crowd>>;
+
+/// Starts meshing a crowd off the main thread, so the first frame with a figure to draw does not stall on it.
+/// `TERRANE_CROWD_BG=0` leaves the job empty, so the crowd is built in that frame (the old way), for a before and after.
+pub fn start(build: fn() -> Crowd) -> Job {
+    if std::env::var("TERRANE_CROWD_BG").is_ok_and(|v| v == "0") {
+        return None;
+    }
+    std::thread::Builder::new()
+        .name("crowd-mesh".into())
+        .spawn(build)
+        .ok()
+}
+
+/// The finished crowd, or None while its thread is still meshing (draw no figures this frame). `wait` blocks for it
+/// (captures, which must show everyone). With no job, or if the thread failed, it is built here.
+pub fn collect(job: &mut Job, wait: bool, build: fn() -> Crowd) -> Option<Crowd> {
+    if !wait && job.as_ref().is_some_and(|j| !j.is_finished()) {
+        return None;
+    }
+    let done = job.take().and_then(|j| j.join().ok());
+    Some(done.unwrap_or_else(build))
+}
+
 /// One figure to draw this frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Figure {

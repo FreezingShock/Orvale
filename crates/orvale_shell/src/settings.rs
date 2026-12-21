@@ -126,6 +126,8 @@ pub struct Settings {
     pub bob_amount: f32,
     /// A faint trail behind a sword's blade through the hit of a stroke. Off draws the blade alone.
     pub slash_trail: bool,
+    /// The most tiny icons a pickup streak's burst puts on screen, 0 to 64. 0 lets the count fade with no burst.
+    pub pickup_icons: u8,
     /// A rarity-coloured outline round an enchanted item held in the hand.
     pub enchant_outline: bool,
     /// A rarity-coloured glint with a sweeping band over an enchanted item held in the hand.
@@ -251,6 +253,7 @@ impl Default for Settings {
             fov_effects: true,
             bob_amount: 1.0,
             slash_trail: true,
+            pickup_icons: 64,
             enchant_outline: true,
             enchant_glint: true,
             crisp_stop: true,
@@ -384,6 +387,9 @@ impl Settings {
                 "crisp_stop" => s.crisp_stop = parse_bool(value).unwrap_or(s.crisp_stop),
                 "snappy_feel" => s.snappy_feel = parse_bool(value).unwrap_or(s.snappy_feel),
                 "slash_trail" => s.slash_trail = parse_bool(value).unwrap_or(s.slash_trail),
+                "pickup_icons" => {
+                    s.pickup_icons = value.parse::<u8>().unwrap_or(s.pickup_icons).min(64)
+                }
                 "enchant_outline" => {
                     s.enchant_outline = parse_bool(value).unwrap_or(s.enchant_outline)
                 }
@@ -448,6 +454,7 @@ impl Settings {
              fov_effects = {}\n\
              bob_amount = {}\n\
              slash_trail = {}\n\
+             pickup_icons = {}\n\
              enchant_outline = {}\n\
              enchant_glint = {}\n\
              crisp_stop = {}\n\
@@ -506,6 +513,7 @@ impl Settings {
             self.fov_effects,
             self.bob_amount,
             self.slash_trail,
+            self.pickup_icons,
             self.enchant_outline,
             self.enchant_glint,
             self.crisp_stop,
@@ -1031,6 +1039,17 @@ mod tests {
             ..Settings::default()
         };
         assert!(!Settings::from_text(&off.to_text()).slash_trail);
+    }
+
+    #[test]
+    fn pickup_icons_round_trip_and_stay_in_range() {
+        assert_eq!(Settings::default().pickup_icons, 64);
+        let low = Settings {
+            pickup_icons: 16,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_text(&low.to_text()).pickup_icons, 16);
+        assert_eq!(Settings::from_text("pickup_icons = 200").pickup_icons, 64);
     }
 
     #[test]

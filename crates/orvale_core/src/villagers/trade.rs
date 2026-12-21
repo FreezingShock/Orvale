@@ -43,6 +43,12 @@ const fn deep(o: Offer) -> Offer {
     Offer { deep: true, ..o }
 }
 
+/// The bought items that count toward their Collection: honeycomb has no other source, and Tide Regatta asks for it.
+/// Everything else is gathered in the world, so Marks can't buy a Collection.
+pub fn counts_for_collection(item: &str) -> bool {
+    item == "orvale:honeycomb"
+}
+
 /// A trade's offers, buys first. The Wanderer has none.
 pub fn offers(job: Job) -> &'static [Offer] {
     match job {
@@ -302,6 +308,31 @@ pub fn exchange(bag: &mut Inventory, o: &Offer) -> Result<(), Refused> {
 mod tests {
     use super::*;
     use crate::gameplay::inventory::find_giveable;
+
+    #[test]
+    fn honeycomb_is_sold_and_counts_for_the_regatta() {
+        use crate::gameplay::collection::Collections;
+        use crate::hub::quests;
+        let offer = offers(Job::Cook)
+            .iter()
+            .find(|o| counts_for_collection(o.get.0))
+            .expect("the cook sells honeycomb");
+        let need = quests::ALL
+            .iter()
+            .find(|q| q.key == "tide_regatta")
+            .and_then(|q| {
+                q.goals.iter().find_map(|g| match g {
+                    quests::Goal::Gather(k, n) if *k == offer.get.0 => Some(*n),
+                    _ => None,
+                })
+            })
+            .expect("the regatta asks for honeycomb");
+        // One restock of the offer is enough, and the Collection keeps what was bought.
+        assert!(offer.get.1 * u32::from(STOCK) >= need);
+        let mut c = Collections::default();
+        c.record(offer.get.0, need);
+        assert_eq!(c.count(offer.get.0), need);
+    }
 
     #[test]
     fn stall_offers_name_real_items() {
