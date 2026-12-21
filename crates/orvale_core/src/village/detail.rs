@@ -9,11 +9,9 @@
 //!
 //! Orvale content (the village), so it lives in `orvale_core`; the engine only sees blocks.
 use super::*;
+use crate::building_kit::{parts, Piece as KitPiece};
 use crate::stairs::{stair_id, Half, Stair};
 use std::collections::HashMap;
-
-/// Underside stairs face uphill (true) or downhill (false). Chosen by looking at captures.
-const UNDERSIDE_UPHILL: bool = false;
 
 /// Block ids that depend on the house's wood.
 struct Ids {
@@ -661,24 +659,15 @@ pub(super) fn pieces(h: &House, i: usize, seed: u64) -> Vec<Piece> {
     plan(h, i, seed)
 }
 
-/// The slope of the roof over local cell (`lx`, `lz`): the distance to the eaves and the downhill local step, or None
-/// on the ridge (two opposite sides equally close).
+/// The slope of a hip roof over local cell (`lx`, `lz`): the distance to the eaves and the downhill local step, or None
+/// on the ridge (two opposite sides equally close). Gable roofs come from the building kit.
 fn slope(h: &House, lx: i32, lz: i32) -> Option<(i32, (i32, i32))> {
-    let sides: [(i32, (i32, i32)); 4] = if h.gable {
-        [
-            (lz + 1, (0, -1)),
-            (h.d - lz, (0, 1)),
-            (i32::MAX, (-1, 0)),
-            (i32::MAX, (1, 0)),
-        ]
-    } else {
-        [
-            (lz + 1, (0, -1)),
-            (h.d - lz, (0, 1)),
-            (lx + 1, (-1, 0)),
-            (h.w - lx, (1, 0)),
-        ]
-    };
+    let sides: [(i32, (i32, i32)); 4] = [
+        (lz + 1, (0, -1)),
+        (h.d - lz, (0, 1)),
+        (lx + 1, (-1, 0)),
+        (h.w - lx, (1, 0)),
+    ];
     let t = sides.iter().map(|s| s.0).min()?;
     let near: Vec<(i32, i32)> = sides.iter().filter(|s| s.0 == t).map(|s| s.1).collect();
     if near.len() > 1
@@ -764,11 +753,12 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
         Use::Cottage | Use::Tavern | Use::Barn | Use::Smithy
     ) {
         let ex = w - 2;
-        if lx == ex && lz == d && (1..=h.wall + 3).contains(&dy) {
-            return Some(stone("stone_brick"));
-        }
-        if lx == ex && lz == d && dy == h.wall + 4 {
-            return Some(named("stone_brick_slab"));
+        if lx == ex && lz == d {
+            let (x, z) = (h.cx + ex, h.cz);
+            if let Some(n) = parts::chimney(x, dy, z, 1, h.wall + 4, None).and_then(KitPiece::name)
+            {
+                return Some(named(n));
+            }
         }
     }
     // Ceiling beams and the room's furniture.
@@ -784,22 +774,33 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
         }
     }
     // The roof's underside: upside-down stairs under the roof's own stairs, so the attic reads as a vaulted ceiling.
-    // A gable roof overhangs each end by one block (lx = -1 and w); the steps there get the same lining.
-    let over = if h.gable { -1..=w } else { 0..=w - 1 };
-    if dy > h.wall && !h.steep && over.contains(&lx) && (0..d).contains(&lz) {
-        let gable_end = h.gable && (lx == 0 || lx == w - 1);
+    // Each faces the opposite way to the stair above it (BUILDING.md section 3).
+    if let Some(g) = gable_of(h, seed) {
+        // Not in the end walls' triangle, and not over the door, where the house's lantern hangs.
+        let end_wall = (lx == 0 || lx == w - 1) && (0..d).contains(&lz);
+        let lamp = !h.smithy && lz == -1 && lx == w / 2;
+        if !end_wall && !lamp {
+            if let Some(KitPiece::Stair {
+                facing, top: true, ..
+            }) = g.at(lx, dy, lz)
+            {
+                let [x, z] = facing.step();
+                return Some(stair_id(
+                    super::roof_stair_material(themed(seed, h.roof))?,
+                    Stair {
+                        facing: world_dir(h, x, z),
+                        half: Half::Top,
+                    },
+                ));
+            }
+        }
+    } else if dy > h.wall && !h.steep && (0..w).contains(&lx) && (0..d).contains(&lz) {
         let (t, down) = slope(h, lx, lz)?;
-        if !gable_end && dy == h.wall + t && t >= 1 {
-            let mat = super::roof_stair_material(themed(seed, h.roof))?;
-            let low = if UNDERSIDE_UPHILL {
-                (-down.0, -down.1)
-            } else {
-                down
-            };
+        if dy == h.wall + t && t >= 1 {
             return Some(stair_id(
-                mat,
+                super::roof_stair_material(themed(seed, h.roof))?,
                 Stair {
-                    facing: world_dir(h, low.0, low.1),
+                    facing: world_dir(h, -down.0, -down.1),
                     half: Half::Top,
                 },
             ));

@@ -7,7 +7,7 @@ Start from `docs/INDEX.md` (the row for your area names the file below). Read `C
 files below that match your task. Then open the code. The code wins over any file here: if a path or name has moved, fix
 the file in your PR.
 
-Checked against `main` at `9bee40c` (6 Dec 2026). The module list is in `MODULE_MAP.md`; the subsystem files below were last checked on 5 Dec, so check their names before you rely on them. Lines marked **(inferred)** were worked out from module headers, names and
+Checked against `main` at `9bee40c` (6 Dec 2026). The module list is in `MODULE_MAP.md`; the subsystem files below were last checked on 5 Dec, so check their names before you rely on them. For a list that cannot go stale, run `sh tools/module_map.sh <word>`. Shared painters and helpers are in `PATTERNS.md`. Lines marked **(inferred)** were worked out from module headers, names and
 call sites, not read in full. Check them before you rely on them.
 
 ## Rules for these files
@@ -40,6 +40,7 @@ call sites, not read in full. Check them before you rely on them.
 | App | [app/window-loop-and-threads.md](app/window-loop-and-threads.md) | `App`, the event loop, `Game` seam, the per-frame order, input, startup, pacing, memory |
 | App | [app/menus-and-glass.md](app/menus-and-glass.md) | egui layer, the glass and plate looks, title, pause, options, morphs |
 | App | [app/hud-pack-readout.md](app/hud-pack-readout.md) | Hotbar, Pack, crafting window, drops, item titles, F3 readout, FPS plate |
+| App | [app/launch-splash.md](app/launch-splash.md) | The launch splash |
 | App | [app/hearthbook.md](app/hearthbook.md) | The in-game hub menu: its data, pages, storage page, sprites |
 | Game | [game/items-recipes-loot.md](game/items-recipes-loot.md) | Items, materials, gear, recipes, drops, rarity, tooltips, item models |
 | Game | [game/breaking-modes-mining.md](game/breaking-modes-mining.md) | Break times, held-button mining, game modes, the build palette |
@@ -62,7 +63,7 @@ orvale_game      the game binary (named terrane_app.exe), its menus             
 orvale_launcher  the launcher window                                                                       (tooling)
 ```
 
-Note: `terrane_app` depends on `orvale_core`, so it still names the game in about 36 files (6 Dec 2026). The list is `KNOWN_BREAKS` in
+Note: `terrane_app` depends on `orvale_core`, so it still still names the game in some files. The list is `KNOWN_BREAKS` in
 `crates/terrane_core/tests/boundaries.rs`. The split is planned in `memory/decisions/2026/2026-12-04-engine-game-split.md`.
 
 ## Fast facts every thread uses

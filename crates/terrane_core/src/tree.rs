@@ -399,11 +399,7 @@ pub fn grow_axes(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B, Axis)) {
             };
             for i in 0..nb {
                 let ang = r.f() * std::f32::consts::TAU;
-                let len = if kind < 0.35 {
-                    r.range(2, 3)
-                } else {
-                    r.range(2, 3)
-                };
+                let len = r.range(2, 3);
                 let hb = th - 1 - (i % 3);
                 let (ox, oz) = off(hb);
                 let (cx, cz) = (ang.cos(), ang.sin());

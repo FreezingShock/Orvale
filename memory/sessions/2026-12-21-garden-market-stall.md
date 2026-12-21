@@ -16,3 +16,9 @@
 - Interior: keeper's cell (0,-1) clear, counter row at dz 1, bales and pots on the counter, back shelf with two lanterns.
 - Moved to the site plan's box (-14, 170) facing east. Two fixes it forced: `building_cell_inner` returned `None` for the whole loop when one site's floor was above the cell (now `continue`), and the audit judges each column against the nearest site's floor only. Flowers are potted, per the brief.
 - `tools/snap_site.sh` was not in my tree; checked with `tools/snap.sh` views in /mnt/project-files/garden-market/ (front, ang, top, back).
+
+## Trade script (coordinator ask)
+- `docs/workflow/input-scripts/garden_market_trade.input`: entry as the barn script, stand at the counter, talk to Tobin (choice 2), sell 24 wheat for 2 Marks, buy 8 wheat seeds for 1 Mark. Headless run: all 6 count checks PASS (screens in /mnt/project-files/garden-market/). Talk box now labels him "Market stall" (was "Cook"); the Trade menu header still says the job name "Cook". Offer pixel positions (583,335) assume the 1280x720 headless layout; the PC run should confirm.
+
+## Follow-up (PR after 1785 merged)
+- #1785 squash-merged before my last push, so the trade script and the talk-box label went into a second PR. Trade menu header now says "Market stall" (`TradeView.stall`). Headless run of garden_market_trade.input: 11 PASS, 0 FAIL.

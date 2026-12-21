@@ -34,8 +34,15 @@ impl Ground for Flat {
 }
 
 impl World for Flat {
-    fn top(&mut self, x: i32, z: i32, _from: i32) -> Option<i32> {
-        (x.abs() <= self.edge && z.abs() <= self.edge).then_some(self.floor)
+    fn top(&mut self, x: i32, z: i32, from: i32) -> Option<i32> {
+        let wall = self
+            .walls
+            .iter()
+            .filter(|w| w[0] == x && w[2] == z && w[1] <= from)
+            .map(|w| w[1])
+            .max();
+        (x.abs() <= self.edge && z.abs() <= self.edge)
+            .then_some(wall.map_or(self.floor, |y| y.max(self.floor)))
     }
     fn biome(&mut self, _x: i32, _z: i32) -> Biome {
         self.biome
@@ -1353,4 +1360,129 @@ fn every_wild_biome_has_a_sensible_cast() {
         sheep_in_maple < 80,
         "{sheep_in_maple} of 400 maple herds are sheep"
     );
+}
+
+fn paddock() -> PenSpec {
+    PenSpec {
+        at: [400.5, 400.5],
+        top: 60,
+        radius: 4.5,
+        animals: vec![(Kind::Sheep, 2), (Kind::Chicken, 3), (Kind::Pig, 1)],
+    }
+}
+
+#[test]
+fn a_pen_stocks_its_animals_and_they_keep_to_it() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    c.set_pens(&[paddock()]);
+    let s = Senses {
+        spawning: true,
+        ..senses([404.0, 61.0, 404.0])
+    };
+    run(&mut c, &mut w, &s, 2.0);
+    let penned =
+        |c: &Creatures, k: Kind| c.iter().filter(|x| x.home.is_some() && x.kind == k).count();
+    assert_eq!(penned(&c, Kind::Sheep), 2);
+    assert_eq!(penned(&c, Kind::Chicken), 3);
+    assert_eq!(penned(&c, Kind::Pig), 1);
+    // A minute of wandering: nobody strays far from the middle (the wall of the real pen does the rest).
+    run(&mut c, &mut w, &s, 60.0);
+    for a in c.iter().filter(|x| x.home.is_some()) {
+        let d = (a.body.feet[0] - 400.5).hypot(a.body.feet[2] - 400.5);
+        assert!(d < 12.0, "{:?} strayed {d}", a.kind);
+    }
+    // Clearing the pens takes the animals away; a second identical call changes nothing.
+    c.set_pens(&[paddock()]);
+    assert!(c.iter().any(|x| x.home.is_some()));
+    c.set_pens(&[]);
+    assert!(!c.iter().any(|x| x.home.is_some()));
+}
+
+#[test]
+fn a_pen_stocks_everyone_on_its_floor_and_never_on_the_roof_or_hay() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    // A shade roof three up over the north half, and a hay bale by the middle.
+    for x in 396..=404 {
+        for z in 396..=399 {
+            w.walls.push([x, 63, z]);
+        }
+    }
+    w.walls.push([401, 61, 400]);
+    c.set_pens(&[paddock()]);
+    let s = Senses {
+        spawning: true,
+        ..senses([404.0, 61.0, 404.0])
+    };
+    // One update: they are stocked at once, before anyone walks.
+    c.update(&mut w, &s, 0.0);
+    let penned: Vec<_> = c.iter().filter(|x| x.home.is_some()).collect();
+    assert_eq!(penned.len(), 6, "someone was left out");
+    for a in penned {
+        let y = a.body.feet[1];
+        assert!((y - 61.0).abs() < 1e-3, "{:?} stands at {y}", a.kind);
+    }
+}
+
+#[test]
+fn feeding_regrows_fleece_and_makes_a_hen_lay() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let sheep = c
+        .summon(Kind::Sheep, [10.5, 61.0, 10.5], Fleece::Cream)
+        .unwrap();
+    let hen = c
+        .summon(Kind::Chicken, [12.5, 61.0, 10.5], Fleece::Cream)
+        .unwrap();
+    let pig = c
+        .summon(Kind::Pig, [14.5, 61.0, 10.5], Fleece::Cream)
+        .unwrap();
+    c.shear(sheep).unwrap();
+    assert!(c.feed(sheep, "orvale:oak_log").is_none(), "wrong food");
+    assert_eq!(
+        c.feed(sheep, "orvale:wheat"),
+        Some(livestock::Produce::Fleece)
+    );
+    assert!(!c.get(sheep).unwrap().shorn);
+    assert!(c.feed(sheep, "orvale:wheat").is_none(), "still full");
+    assert!(matches!(
+        c.feed(pig, "orvale:wheat"),
+        Some(livestock::Produce::Item {
+            key: "orvale:fertilizer",
+            ..
+        })
+    ));
+    assert!(matches!(
+        c.feed(hen, "orvale:wheat"),
+        Some(livestock::Produce::Item {
+            key: "orvale:egg",
+            ..
+        })
+    ));
+    let s = Senses {
+        spawning: false,
+        ..senses([30.0, 61.0, 10.5])
+    };
+    let ev = run(&mut c, &mut w, &s, 8.0);
+    let eggs = ev
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                Event::Laid {
+                    key: "orvale:egg",
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(eggs, 1);
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        Event::Laid {
+            key: "orvale:fertilizer",
+            ..
+        }
+    )));
 }

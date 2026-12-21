@@ -332,6 +332,11 @@ impl Library {
             meshes: meshes.into_iter().flatten().collect(),
         }
     }
+    /// Swaps prop `id`'s two meshes for ones built elsewhere, for a shape that is not solid voxels (flat cards).
+    pub fn replace(&mut self, id: u32, full: &[Vert], half: &[Vert]) {
+        self.meshes[mesh_index(id, false)] = pack(full);
+        self.meshes[mesh_index(id, true)] = pack(half);
+    }
     pub fn mesh_count(&self) -> usize {
         self.meshes.len()
     }

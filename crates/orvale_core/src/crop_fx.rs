@@ -1,6 +1,6 @@
 //! What breaking a crop shows and sounds like, and the tell that a crop is ripe. A small burst of the plant's leaf and
-//! seed bits, a faint gold sparkle that rises off ripe crops near the player, and the gain counter's data (`Gains`):
-//! "+37 Wheat" stacked near the crosshair, counting up through a sweep and fading when it stops.
+//! seed bits, and a faint gold sparkle that rises off ripe crops near the player. (The "+37" count is the pickup
+//! streak, `hud/streak.rs` in the app.)
 //!
 //! Everything is on the one particle system (`terrane_core::particles`) and kept small: a field is cut thousands of
 //! times, so the burst is a dozen specks, never a shower. `sample` is pure: it asks the world through a closure.
@@ -20,7 +20,7 @@ pub const GLINT: [u8; 3] = [0xFF, 0xF0, 0xB0];
 /// Cooler seed tone of a young plant.
 pub const SEED_GREEN: [u8; 3] = [0xB8, 0xE0, 0x7C];
 
-/// Whether crop feel is on: the burst, hit-stop, sparkle, cut sound, the drop stream and the gain counter. Read once from
+/// Whether crop feel is on: the burst, hit-stop, sparkle, cut sound and the drop stream. Read once from
 /// `TERRANE_CROP_FX` (`off` turns all of it off, for an A/B against the plain game).
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -137,133 +137,9 @@ pub fn sample(
     }
 }
 
-/// How long after the last gain the counter stays up before it fades, and how long the fade takes, in seconds.
-pub const HOLD: f32 = 1.4;
-pub const FADE: f32 = 0.5;
-/// Lines the counter shows at once (the most recent items).
-pub const LINES: usize = 3;
-
-/// One counted item: what, how many so far in this run, and when it last grew.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Gain {
-    pub key: String,
-    pub count: u32,
-    /// The count before the last gain, so the number can roll up to `count` instead of jumping.
-    pub prev: u32,
-    pub last: f32,
-}
-
-/// Seconds the number takes to roll from the old count to the new one.
-pub const ROLL: f32 = 0.16;
-
-impl Gain {
-    /// The count to draw at `now`: eases from `prev` to `count` over `ROLL` seconds after the last gain.
-    pub fn shown(&self, now: f32) -> u32 {
-        let t = ((now - self.last) / ROLL).clamp(0.0, 1.0);
-        let e = 1.0 - (1.0 - t) * (1.0 - t);
-        let span = self.count.saturating_sub(self.prev) as f32;
-        (self.prev as f32 + span * e).round() as u32
-    }
-}
-
-/// The stacked "+N Item" counter: each pickup adds to its item's line; a line fades `HOLD` seconds after its last gain
-/// and then goes, so a sweep counts up and a pause starts a fresh count.
-#[derive(Clone, Debug, Default)]
-pub struct Gains {
-    lines: Vec<Gain>,
-}
-
-impl Gains {
-    /// `n` of `key` just reached the bag at `now` (seconds on the app clock).
-    pub fn add(&mut self, key: &str, n: u32, now: f32) {
-        if n == 0 {
-            return;
-        }
-        self.prune(now);
-        match self.lines.iter_mut().find(|g| g.key == key) {
-            Some(g) => {
-                // A gain landing mid-roll starts from what was on screen, so the number never steps back.
-                g.prev = g.shown(now);
-                g.count = g.count.saturating_add(n);
-                g.last = now;
-            }
-            None => self.lines.push(Gain {
-                key: key.to_owned(),
-                count: n,
-                prev: 0,
-                last: now,
-            }),
-        }
-    }
-
-    fn prune(&mut self, now: f32) {
-        self.lines.retain(|g| now - g.last < HOLD + FADE);
-    }
-
-    /// The lines to draw at `now`, newest first, each with its strength (1 while held, falling to 0 over `FADE`).
-    pub fn show(&self, now: f32) -> Vec<(&Gain, f32)> {
-        let mut v: Vec<(&Gain, f32)> = self
-            .lines
-            .iter()
-            .filter_map(|g| {
-                let age = now - g.last;
-                (age < HOLD + FADE).then(|| (g, (1.0 - (age - HOLD) / FADE).clamp(0.0, 1.0)))
-            })
-            .collect();
-        v.sort_by(|a, b| b.0.last.total_cmp(&a.0.last));
-        v.truncate(LINES);
-        v
-    }
-
-    /// How long ago the newest line grew, for the pop on a fresh gain. Large when there is none.
-    pub fn since_last(&self, now: f32) -> f32 {
-        self.lines
-            .iter()
-            .map(|g| now - g.last)
-            .fold(f32::INFINITY, f32::min)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_sweep_counts_up_and_a_pause_starts_over() {
-        let mut g = Gains::default();
-        g.add("wheat", 3, 1.0);
-        g.add("wheat", 4, 1.3);
-        assert_eq!(g.show(1.4)[0].0.count, 7);
-        // Held, then fading, then gone.
-        assert_eq!(g.show(1.3 + HOLD - 0.1)[0].1, 1.0);
-        assert!(g.show(1.3 + HOLD + FADE * 0.5)[0].1 < 0.6);
-        assert!(g.show(1.3 + HOLD + FADE + 0.01).is_empty());
-        g.add("wheat", 2, 10.0);
-        assert_eq!(g.show(10.0)[0].0.count, 2);
-    }
-
-    #[test]
-    fn the_number_rolls_up_and_never_steps_back() {
-        let mut g = Gains::default();
-        g.add("wheat", 10, 1.0);
-        assert_eq!(g.show(1.0)[0].0.shown(1.0), 0);
-        assert_eq!(g.show(1.0)[0].0.shown(1.0 + ROLL), 10);
-        g.add("wheat", 10, 1.0 + ROLL / 2.0);
-        let mid = g.show(1.0)[0].0.prev;
-        assert!(mid > 0 && mid < 10);
-        assert_eq!(g.show(1.0)[0].0.shown(5.0), 20);
-    }
-
-    #[test]
-    fn newest_line_first_and_at_most_three() {
-        let mut g = Gains::default();
-        for (i, k) in ["a", "b", "c", "d"].into_iter().enumerate() {
-            g.add(k, 1, i as f32 * 0.1);
-        }
-        let s = g.show(0.35);
-        assert_eq!(s.len(), LINES);
-        assert_eq!(s[0].0.key, "d");
-    }
 
     #[test]
     fn the_burst_is_small() {

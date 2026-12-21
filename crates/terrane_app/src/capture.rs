@@ -604,6 +604,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The flower lab (TERRANE_FLOWER_LAB=1): every wild flower in clumps of three.
+        if base == "flower_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::flower_models::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The pot lab (TERRANE_POT_LAB=1): every flower pot, empty and potted, in rows, close and on a shelf.
         if base == "pot_lab" {
             let rest = &name[base.len()..];
@@ -827,6 +843,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "chat_notices"
             | "toast_stack"
             | "toast_burst"
+            | "toast_cards"
+            | "toast_more"
+            | "toast_motion"
             | "biome_card"
             | "biome_card_enter"
             | "block_info"
@@ -939,7 +958,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
             // Moved up the slope (14 Dec): the deeper sea since #1126 left the old spot over bare deep bed; the seagrass
             // now grows on the shallower terraces ahead.
-            "underwater" => (Vec3::new(385.0, 45.0, 100.0), 0.0, -0.2),
+            "underwater" | "hud_breath" => (Vec3::new(385.0, 45.0, 100.0), 0.0, -0.2),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(366.0, 40.0, 100.0), 0.0, 0.7),
             // Under the sea, looking up and a little ahead, where the light shafts reach down from the surface (seed 7).
@@ -1573,6 +1592,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
+            ),
+            // The pickup streak, `ms` after the last gain (`hud::pickup_capture`): high over the plaza, clear of trees.
+            fx if fx.starts_with("hud_pickup_t") => (
+                Vec3::new(0.0, ground + 34.0, -60.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.2,
             ),
             fx if fx.starts_with("hud_iconfx_pack") => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),

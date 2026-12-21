@@ -25,3 +25,16 @@ launcher_log.txt
 
 # The Mac app bundle, made from target/release by scripts/make_mac_app.sh.
 /Orvale.app
+
+# Saves, map dumps and caches made by running the tools from the repo root.
+/save/
+*.ppm
+*.trn
+__pycache__/
+.DS_Store
+
+# The website's generated data (tools/site/update.sh writes it).
+/site/js/data.js
+/site/js/models.js
+/site/js/versions.js
+/site/assets/

@@ -37,7 +37,7 @@ read them, never append. Older session logs are in `memory/sessions/archive/`.
 ## How changes land
 
 Branch from a fresh `origin/main`, open the PR ready for review (not a draft), and turn on squash auto-merge in the same
-step. Auto-merge lands it once `core-tests`, `app-windows` and `app-macos` pass. Never push to `main`. Docs-only PRs skip the
+step. Auto-merge lands it once `core-tests` and `app-windows` pass; `app-macos` runs after the merge, on `main`. Never push to `main`. Docs-only PRs skip the
 app builds. Steps and REST commands: `docs/WORKFLOW.md`. Check a PR on GitHub before calling it merged.
 
 ## How to work with Nathan

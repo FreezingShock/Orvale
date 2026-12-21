@@ -50,6 +50,10 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 - A hard cutoff in a height function (a radius test that clips where the bump is not zero) makes a cliff; test with the neighbour-step scan.
 - Windmill sails and eaves may overhang a slope; audit the base block, not every block.
 
+- A levelled site whose centre sits on the lower of two terraces carves a bowl with a curved riser round it. Move the centre a few blocks up the step instead of adding terraces (Fletcher's Lodge, 21 Dec).
+- Water on a cliff needs a ledge the mountain could carry: fill the gully between two ribs with a rock slope, then cut a pool at least 13 blocks across. Patching the rim of a 4-block pool on a pillar failed three times (plunge pool, 21 Dec).
+- A repeat such as `(a * x + b * z) % n` must step along x, z and both diagonals: with `b` a multiple of `n`, one wall got a lantern on every block (21 Dec).
+
 ## Ideas to try
 - Max slope beside a trunk as a test; doors face the path; a bench or lantern every N path blocks; a "footprint overlap" scan across all structures.
 

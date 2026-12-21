@@ -9,6 +9,9 @@
 #   name  x y z  at tx ty tz [h=17] [d=36] [wx=rain]    the eye at x y z looks at the point tx ty tz (easiest to aim)
 # Options after the numbers: h=<hour 0-24>, d=<day of year>, wx=<rain|storm|snow|cloudy|fog|clear>.
 #
+# Creatures are cleared and frozen in every view unless its name starts with "pens": name a view pens_<x> to see the
+# Garden's farm animals (they stand in the paddock by the first picture).
+#
 # Environment (all optional):
 #   DIM=garden   shoot inside a dimension (a number or part of its Hold key: 1, garden). Default: the home world.
 #   SEED=2026    world seed (default 7, what the presets use).
@@ -19,7 +22,7 @@
 # Prints one line a picture: its path, seconds since launch, seconds for this view. Look at them with the Read tool.
 set -e
 spec=$1
-[ -n "$spec" ] || { sed -n '2,22p' "$0"; exit 1; }
+[ -n "$spec" ] || { sed -n '2,25p' "$0"; exit 1; }
 [ "$spec" = "-" ] && { spec=$(mktemp); cat > "$spec"; }
 bin=${TERRANE_BIN:-$(cd "$(dirname "$0")/.." && pwd)/target/release/terrane_app}
 [ -x "$bin" ] || { echo "no $bin: cargo build --release -p orvale_game"; exit 1; }

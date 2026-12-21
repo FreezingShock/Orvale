@@ -217,7 +217,11 @@ fn head(p: &Painter, r: Rect, view: &TradeView, profile: &Profile, a: f32, flash
         p,
         pos2(x, r.top() + 2.0),
         Align2::LEFT_TOP,
-        view.key.job.name(),
+        if view.stall {
+            "Market stall"
+        } else {
+            view.key.job.name()
+        },
         display(26.0),
         theme::GLOW,
         a,

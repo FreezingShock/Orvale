@@ -250,6 +250,8 @@ pub(crate) enum Msg {
     Rings(Vec<terrane_core::lod::Bounds>),
     /// A block was broken: its id and cell. The HUD turns it into a drop.
     Broke(BlockId, [i32; 3]),
+    /// A block that gives nothing was broken where it grows straight back: only its sound and burst.
+    Barren(BlockId, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
     Placed(BlockId, [i32; 3], Option<usize>),
     /// A sign was put down: the block as it stands (its state is the way it faces) and its cell, for its writing box.
@@ -556,6 +558,8 @@ fn worker(
     let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
     // The pot lab (TERRANE_POT_LAB): every flower pot, empty and potted (`orvale_core::flower_pots::lab_cells`).
     let pot_lab = std::env::var_os("TERRANE_POT_LAB").is_some();
+    // The flower lab (TERRANE_FLOWER_LAB): every wild flower in clumps (`orvale_core::flower_models::lab_cells`).
+    let flower_lab = std::env::var_os("TERRANE_FLOWER_LAB").is_some();
     // The garden lab (TERRANE_GARDEN_LAB): the Garden's blocks in a row, hedges, a bridge and soils (`orvale_core::garden_blocks::lab_cells`).
     let garden_lab = std::env::var_os("TERRANE_GARDEN_LAB").is_some();
     // The drop lab: the `hud_drops*` captures stand on a plate of their own (`orvale_core::drop_lab`), not on terrain.
@@ -566,6 +570,7 @@ fn worker(
         || garden_lab
         || cake_lab
         || pot_lab
+        || flower_lab
         || lab
         || carpentry
         || door_lab
@@ -788,6 +793,11 @@ fn worker(
     }
     if cake_lab {
         for ([x, y, z], id) in orvale_core::cake::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if flower_lab {
+        for ([x, y, z], id) in orvale_core::flower_models::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -1096,6 +1106,9 @@ fn worker(
             if grow_bushes(&mut world, &mut sent, cam, from, bush_at) {
                 dirty = true;
             }
+            if regrow_fruit(&mut world, &mut sent, cam, from, bush_at) {
+                dirty = true;
+            }
         }
         if bush_at > saplings_to {
             let from = saplings_to;
@@ -1209,7 +1222,16 @@ fn worker(
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
                         aim_moved = true;
-                        let _ = tx.send(Msg::Broke(block, cell));
+                        // Where the block is still as generated after a break it grew back (the Garden); one that
+                        // is no resource gives nothing.
+                        let barren = !respawn.is_empty()
+                            && !world.is_edited(cell[0], cell[1], cell[2])
+                            && !orvale_core::garden_rules::gives_when_regrown(block);
+                        let _ = tx.send(if barren {
+                            Msg::Barren(block, cell)
+                        } else {
+                            Msg::Broke(block, cell)
+                        });
                         // Sweep: the logs touching a broken log come down with it, up to the player's Sweep.
                         let log = terrane_core::block::is_tree(block)
                             && !terrane_core::block::is_leaf(block);
@@ -1596,6 +1618,7 @@ fn worker(
                         || orvale_core::fence_gates::is_gate(id)
                         || orvale_core::trapdoors::is_trapdoor(id)
                         || orvale_core::cherry_bush::has_fruit(id)
+                        || orvale_core::orchard::is_fruiting(id)
                         || orvale_core::cake::is_cake(id),
                     rests: orvale_core::beds::is_bed(id),
                     snuffs: orvale_core::candles::is_lit(id),
@@ -2234,8 +2257,11 @@ fn break_block(
         return None;
     }
     if world.get_block(cell[0], cell[1], cell[2]) == AIR {
-        world.remove_plant(cell[0], cell[1], cell[2]);
-        remesh(sent, cell);
+        // Where the world grows its blocks back (the Garden), a generated plant stays too.
+        if respawn.is_empty() || !respawn_enabled() {
+            world.remove_plant(cell[0], cell[1], cell[2]);
+            remesh(sent, cell);
+        }
         return Some((id, cell));
     }
     let Some(hit) = edit_hit(world, eye, dir, reach) else {
@@ -3040,6 +3066,18 @@ fn use_on(
                     PICKED.with(|p| p.set(Some((h.id, h.block))));
                     return Some(h.block);
                 }
+                // A fruiting leaf is shaken: the fruit comes down (the world reports it as a break) and a plain leaf stays.
+                Some(h) if orvale_core::orchard::is_fruiting(h.id) => {
+                    world.set_block(
+                        h.block[0],
+                        h.block[1],
+                        h.block[2],
+                        orvale_core::orchard::spent_of(h.id).unwrap_or(h.id),
+                    );
+                    remesh(sent, h.block);
+                    PICKED.with(|p| p.set(Some((h.id, h.block))));
+                    return Some(h.block);
+                }
                 // A fence gate turns its leaf (the picture is queued; `UseKind::Door` hands it on).
                 Some(h) if orvale_core::fence_gates::is_gate(h.id) => {
                     return orvale_core::fence_gates::toggle(
@@ -3281,6 +3319,58 @@ fn grow_bushes(
         let next = cb::grow(stage, cell, from, to);
         if next != stage {
             world.set_block(cell[0], cell[1], cell[2], cb::stage_id(next));
+            remesh(sent, cell);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// A shaken orchard leaf bears fruit again (`orchard::regrow`): one look over the loaded full-detail chunks near `cam`,
+/// skipping every chunk with no bare leaf in its palette. Returns whether any leaf changed.
+fn regrow_fruit(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cam: [i32; 3],
+    from: u64,
+    to: u64,
+) -> bool {
+    let cs = terrane_core::CS as i32;
+    let bare = orvale_core::orchard::bare_leaves();
+    let (ccx, ccz) = (cam[0].div_euclid(cs), cam[2].div_euclid(cs));
+    let mut found: Vec<([i32; 3], BlockId)> = Vec::new();
+    for p in world.loaded_positions() {
+        let near = |a: i32, b: i32| (a - b).abs() <= orvale_core::cherry_bush::GROW_REACH;
+        if p.lod != 0 || !near(p.x, ccx) || !near(p.z, ccz) {
+            continue;
+        }
+        let chunk = world.chunk(p);
+        if !chunk
+            .palette
+            .iter()
+            .any(|&b| bare.iter().any(|&(k, _)| k == b))
+        {
+            continue;
+        }
+        for ly in 0..cs {
+            for lz in 0..cs {
+                for lx in 0..cs {
+                    let b = chunk.get(terrane_core::chunk::idx(
+                        lx as usize,
+                        ly as usize,
+                        lz as usize,
+                    ));
+                    if let Some(&(_, fruit)) = bare.iter().find(|&&(k, _)| k == b) {
+                        found.push(([p.x * cs + lx, p.y * cs + ly, p.z * cs + lz], fruit));
+                    }
+                }
+            }
+        }
+    }
+    let mut changed = false;
+    for (cell, fruit) in found {
+        if orvale_core::orchard::regrow(cell, from, to) {
+            world.set_block(cell[0], cell[1], cell[2], fruit);
             remesh(sent, cell);
             changed = true;
         }

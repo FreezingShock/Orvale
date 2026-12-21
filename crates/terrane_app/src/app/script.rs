@@ -14,6 +14,7 @@ impl App {
         };
         let now = Instant::now();
         run.landed_frame(self.player.body.on_ground, now);
+        run.vitals_frame(self.breath_left(), self.vitals.hp, now);
         // The world thread's stats are sent between its passes, and a pass can block on a mesh batch for seconds, so
         // "on screen" in them can predate a teleport. Ask it directly: it answers once it has caught up.
         if run.settle_ask(now) {
@@ -583,6 +584,13 @@ impl App {
                 (
                     (*min..=*max).contains(&mana),
                     format!("expect mana {min} to {max} (got {mana:.1})"),
+                )
+            }
+            Check::Breath { min, max } => {
+                let air = self.breath_left();
+                (
+                    (*min..=*max).contains(&air),
+                    format!("expect breath {min} to {max} (got {air:.1})"),
                 )
             }
             Check::Health { min, max } => {

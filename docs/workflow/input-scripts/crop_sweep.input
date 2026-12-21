@@ -5,7 +5,7 @@
 # Run: TERRANE_FARM_LAB=1 XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # Field: cells x 1553..1572, z 1014..1033, ripe wheat at y 181 (LAB_BASE 1536 180 1024, BIG_FIELD_X0 17). The hover pose keeps the eye clear of the wheat (standing in it puts the camera inside a plant).
 # Bugs this catches: no burst or hand freeze on a ripe crop, a counter that restarts at every break or never fades, drops that
-# pile up instead of flying in, a sweep that gives no wheat. Toggle for A/B: TERRANE_CROP_FX=off turns off every crop effect, including the drop stream and the counter.
+# pile up instead of flying in, a sweep that gives no wheat. Toggle for A/B: TERRANE_CROP_FX=off turns off every crop effect, including the drop stream (the counter is the pickup streak and stays).
 wait_ms 3000
 click left 640 466
 wait_ms 9000
@@ -98,7 +98,7 @@ wait_ms 100
 click left
 wait_ms 100
 shot sweep_4_counter_high
-# Walk onto the drops so they fly in, then stop: the counter holds about 1.4 s and fades.
+# Walk onto the drops so they fly in, then stop: the counter holds 1 s, winds up and bursts into icons (`hud/streak.rs`).
 stand 1557.0 182.6 1023.5 0 -0.45
 wait_ms 600
 shot sweep_5_drops_flying

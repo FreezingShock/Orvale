@@ -404,7 +404,8 @@ impl App {
         if self.mode.set(m) {
             self.apply_mode_body();
             // The one on-screen notice for a mode change (the chat line comes from the mode log).
-            self.notify(orvale_core::notice::Kind::ModeChange, &mode_notice(m), None);
+            let now = self.wave_clock();
+            self.mode_toast(m, now);
         }
     }
 
@@ -427,18 +428,26 @@ impl App {
         }
     }
 
+    /// The mode-change notice, in the mode's own glyph and colour.
+    pub(super) fn mode_toast(&mut self, m: GameMode, now: f32) {
+        let icon = orvale_core::glyphs::mode_code(m.key());
+        self.notify_styled(
+            orvale_core::notice::Kind::ModeChange,
+            icon,
+            orvale_core::notice::nearest(orvale_core::glyphs::face_hue(icon)),
+            &mode_notice(m),
+            None,
+            now,
+        );
+    }
+
     /// The `mode_toast` capture: the mode-change notice, as a real switch makes it.
     pub(super) fn mode_toast_preset(&mut self, name: &str) {
         if name.split('+').next() == Some("mode_toast") {
             // The notice alone: a real change here would also land the free capture camera.
             // Placed half a second back, so the shot shows it settled rather than mid-way in.
             let now = self.wave_clock();
-            self.notify_at(
-                orvale_core::notice::Kind::ModeChange,
-                &mode_notice(GameMode::Adventure),
-                None,
-                now - 0.5,
-            );
+            self.mode_toast(GameMode::Adventure, now - 0.5);
         }
     }
 }

@@ -5,6 +5,7 @@ exact. Entry points are the `main` functions and `lib.rs` module lists, so the r
 plan is my best match by name, not checked against the plans: find the plan's "Owned files" section before you edit, because a
 plan can name files that have moved since it was written. The `orvale/` paths in older plans mean `crates/orvale_core/`.
 
+Newer files are not all here: `sh tools/module_map.sh <word>` lists every Rust file with its header line, straight from the code.
 Read this file after `docs/INDEX.md` has sent you here. Read the subsystem file in `docs/kb/` for how the code works.
 
 ## Crates and entry points
@@ -85,7 +86,7 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Area | Key files | Owning plan (by name) |
 | --- | --- | --- |
 | Launcher | `crates/orvale_launcher/src/` `main.rs`, `ui.rs`, `process.rs`, `single.rs`, `worlds.rs` | `launcher-devtools.md` |
-| CI and workflows | `.github/workflows/ci.yml` (jobs `core-tests`, `app-windows`, `app-macos`, `changes`), `update-open-prs.yml` | none (`docs/WORKFLOW.md` §9) |
+| CI and workflows | `.github/workflows/ci.yml` (jobs `core-tests`, `app-windows`, `app-macos`, `changes`), `tag-main.yml`, `benches.yml` | none (`docs/WORKFLOW.md` §9) |
 | Scripts | `scripts/run.bat`, `scripts/update_and_run.bat`, `scripts/update_and_run.sh`; `Orvale.vbs`, `Orvale.command` at root | none |
 
 ## Added 10 Dec 2026: where the newest systems live
@@ -96,7 +97,7 @@ Checked by listing the files on `main` at c7b50cf. Each system's doc says how it
 | --- | --- | --- |
 | Connected ground (`TERRANE_BLEND`) | `crates/terrane_core/src/blend.rs` (`top_fringe`, `face_fringe`), `crates/terrane_app/src/block_art.rs` (switch), `mesher.rs`, `pool.rs`, `worker.rs` | `docs/engine/GROUND_BLEND.md` |
 | Icon set (14 by 14 glyphs) | `crates/orvale_core/src/glyphs.rs` (`GLYPHS`, `glyph`), `crates/terrane_app/src/menu/sprite.rs` (`draw_mono`), `stats.rs` (`Stat::icon`) | `docs/game/ICONS_AND_TEXT.md` |
-| Micro 5 numbers | `crates/orvale_shell/src/theme.rs` (`FONT_NUMBERS`), `crates/terrane_app/src/menu/look.rs` (`number_font`), `menu/tooltip.rs` (`AMOUNT_SIZE`) | `docs/game/ICONS_AND_TEXT.md` |
+| Jersey 10 numbers | `crates/orvale_shell/src/theme.rs` (`FONT_NUMBERS`), `crates/terrane_app/src/menu/look.rs` (`number_font`), `menu/tooltip.rs` (`AMOUNT_SIZE`) | `docs/game/ICONS_AND_TEXT.md` |
 | Chat palette and `&` codes | `crates/orvale_shell/src/chat_palette.rs`, `crates/orvale_game/src/hud_tip.rs` (`paint_tagged`) | `docs/game/ICONS_AND_TEXT.md` |
 | Item tooltip (as drawn) | `crates/orvale_game/src/hud_tip.rs` (`item_tip`, `draw_tip`, `header`), `crates/orvale_game/src/hud_tip_frame.rs` (rarity corners and crests, #918), `crates/terrane_app/src/menu/tooltip.rs`, `crates/orvale_core/src/gameplay/tip.rs` (data, optional sections), `gameplay/rarity.rs` | `docs/game/TOOLTIPS_AND_ATTRIBUTES.md` |
 | Attributes and profile tiles | `crates/orvale_core/src/profile_page.rs`, `stats.rs`, `crates/orvale_game/src/menu/book/profile.rs` | `docs/game/TOOLTIPS_AND_ATTRIBUTES.md` |
@@ -148,7 +149,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_shell/src/patch_notes.rs` | Patch notes in player language, built from merged pull requests. The update feed (`history`) carries each merge |
 | `crates/orvale_core/src/save/home.rs` | A world's home point: the place `/home` goes to, set with `/sethome`. One small text file in the world's |
 | `crates/orvale_core/src/save/waypoints.rs` | A world's waypoints on disk: `saves/seed_<n>/waypoints.txt`, beside the player save and `home.txt`. The format and the |
-| `crates/orvale_core/src/crop_fx.rs` | Crop break feel: `burst` (leaf and seed bits, 14 particles at most), `ripe_glint` and `sample` (the ripe tell, worker `Cmd::Ripe`), `Gains` (the stacked "+N Item" counter, drawn by `hud/gain_feed.rs`). Hand freeze: `app/hand.rs` `hit_stop`. Toggle `TERRANE_CROP_FX`. |
+| `crates/orvale_core/src/crop_fx.rs` | Crop break feel: `burst` (leaf and seed bits, 14 particles at most), `ripe_glint` and `sample` (the ripe tell, worker `Cmd::Ripe`). Hand freeze: `app/hand.rs` `hit_stop`. Toggle `TERRANE_CROP_FX`. |
 | `crates/orvale_core/src/leaf_fall.rs` | Leaves that drop from dense canopy blocks: `sample` (worker, `Cmd::Fall`) and `flake` (the particle, drifting on the wind). Toggle `TERRANE_LEAF_FALL`. |
 | `crates/orvale_core/src/ambient_life.rs` | Ambient life: fireflies, sun motes and butterflies as particles (birds and sky leaves removed 15 Dec). `Life::update(&Scene, ground)` each frame; `pool()` is drawn with the other particles. Glue: `app/character.rs` `ambient_life`. Toggle `TERRANE_AMBIENT`. |
 | `crates/orvale_core/src/sound/events.rs` | The event table: which game event makes which sound. This is the one place to add a sound for an event. The app |
@@ -172,6 +173,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/terrane_app/src/hud/hotbar.rs` | The hotbar's motion and cell drawing, in terms that name no game. |
 | `crates/terrane_app/src/hud/icons.rs` | Small icons drawn from shapes on a 12 by 12 grid, the same each time: a flame, the inventory's bag and the creative grid. |
 | `crates/terrane_app/src/hud/stack.rs` | The strip above the hotbar, in one place: the vitals row (health, defence, mana), the shift bar (sprint stamina), |
+| `crates/terrane_app/src/hud/streak.rs` | Pickup streaks: the icon and "+N" beside the crosshair, its burst, and the tiny icons flying to the hotbar slot, bag or sack button that took the items. Glue: `Hud::pick_up`, `Hud::show_streaks`. |
 | `crates/terrane_app/src/load_log.rs` | The load timeline: when the world finished the nearby chunks and then every chunk in view, in milliseconds from |
 | `crates/terrane_app/src/map/render_cache.rs` | The map's rendered tile cache: each drawn tile (256 px RGBA) kept on disk, LZ4-compressed, so a reopen does not |
 | `crates/terrane_app/src/map/stress.rs` | Stress test for the map thread, without a window or a GPU. It starts the real map thread on a saved store, then |
