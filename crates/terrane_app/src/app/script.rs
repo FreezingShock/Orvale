@@ -519,6 +519,13 @@ impl App {
                 let got = self.aimed_name();
                 (got == name, format!("expect aimed {name} (got {got})"))
             }
+            Check::AimedNot(name) => {
+                let got = self.aimed_name();
+                (
+                    got != name && got != "none",
+                    format!("expect aimed_not {name} (got {got})"),
+                )
+            }
             Check::Selected(n) => {
                 let got = self.profile.hotbar.selected();
                 (got == *n, format!("expect selected {n} (got {got})"))
