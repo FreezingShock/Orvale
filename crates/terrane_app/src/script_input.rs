@@ -278,7 +278,7 @@ pub enum Act {
     },
     /// Makes one of a recipe from the bag, as the pack's crafting does (`craft <recipe>`).
     Craft(String),
-    /// Buys from the nearest villager who sells something for Hearth Marks (`trade buy`).
+    /// Buys from the nearest person who sells something for money (`trade buy`).
     TradeBuy,
     /// One blow of the held item on the nearest creature of this name (`strike Zombie`).
     Strike(String),

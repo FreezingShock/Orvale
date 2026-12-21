@@ -175,10 +175,8 @@ impl App {
                 run.report.push(format!("farm_xp {n}"));
             }
             Act::Die => {
-                let max =
-                    orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Health);
-                self.hurt(1.0e9, 0.0, max as f32);
-                run.record(self.vitals.dead, "die".to_string());
+                let dead = self.script_die();
+                run.record(dead, "die".to_string());
             }
             Act::QuestTake(name) => {
                 let ok = self.script_quest_take(&name);
@@ -383,7 +381,7 @@ impl App {
                 )
             }
             Check::Guide { done } => {
-                let got = orvale_core::hub::first_hour::done_count(&self.profile);
+                let got = self.guide_done();
                 (got == *done, format!("expect guide {done} (got {got})"))
             }
             Check::Kills { creature, min } => {

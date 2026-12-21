@@ -5555,6 +5555,18 @@ impl App {
         Ok(())
     }
 
+    /// For scripts: how many steps of the guide are done.
+    pub(super) fn guide_done(&self) -> usize {
+        orvale_core::hub::first_hour::done_count(&self.profile)
+    }
+
+    /// For scripts: a hit far over the health bar. True when it killed.
+    pub(super) fn script_die(&mut self) -> bool {
+        let max = orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Health);
+        self.hurt(1.0e9, 0.0, max as f32);
+        self.vitals.dead
+    }
+
     /// For scripts: one of `key`'s recipe from the bag, counted as the pack's crafting counts it.
     pub(super) fn script_craft(&mut self, key: &str) -> bool {
         use orvale_core::gameplay::{hearth::Find, recipe};
