@@ -1,8 +1,8 @@
 """Write the website's generated files from the game's own tables.
 
-    python3 tools/site/build.py codex.json releases.json tags.txt [site folder]
+    python3 tools/site/build.py codex.json wiki.json releases.json tags.txt [site folder]
 
-codex.json comes from `codexdump`, releases.json and tags.txt from GitHub (tools/site/update.sh fetches both).
+codex.json comes from `codexdump`, wiki.json (biomes and creatures) from `wikidump`, releases.json and tags.txt from GitHub (tools/site/update.sh fetches both).
 Writes js/data.js, js/models/*.js, js/versions.js, assets/items/*.webp, assets/orvale-icons.woff2 and assets/brand/
 (brand.py). All are ignored by git: they are large or copied from elsewhere in the repo.
 
@@ -77,11 +77,26 @@ def js(**values):
         f"window.{k}={dump(v)};\n" for k, v in values.items())
 
 
+def same_world(world):
+    """Stop when the wiki's biome or creature pages are not the ones the game has: a page to write, or one to drop."""
+    world["biomes"] = [b for b in world["biomes"] if b["worlds"]]  # one that never generates has no page
+    content = (ROOT / "site/js/content.js").read_text(encoding="utf-8")
+    pages = content[content.index("window.BIOMES=["):content.index("window.RACES=[")]
+    for what, game, wiki in (
+            ("biome", {b["name"] for b in world["biomes"]}, set(re.findall(r"\{id:'[\w-]+',n:'([^']+)'", pages))),
+            ("creature", {c["key"] for c in world["creatures"]}, set(re.findall(r"\bmob:'(\w+)'", content)))):
+        if game != wiki:
+            sys.exit(f"site: {what} pages differ from the game. Write a page in site/js/content.js for: "
+                     f"{sorted(game - wiki) or 'none'}. Remove: {sorted(wiki - game) or 'none'}.")
+
+
 def main():
     d = json.loads(Path(sys.argv[1]).read_text())
-    releases = json.loads(Path(sys.argv[2]).read_text())
-    tags = Path(sys.argv[3]).read_text().split()
-    site = Path(sys.argv[4]) if len(sys.argv) > 4 else ROOT / "site"
+    world = json.loads(Path(sys.argv[2]).read_text())
+    releases = json.loads(Path(sys.argv[3]).read_text())
+    tags = Path(sys.argv[4]).read_text().split()
+    site = Path(sys.argv[5]) if len(sys.argv) > 5 else ROOT / "site"
+    same_world(world)
     (site / "assets").mkdir(parents=True, exist_ok=True)
     brand.main(site)
 
@@ -109,7 +124,7 @@ def main():
         names.update((key, label) for key, _, label in inputs)
     data = {"glyphs": [[g["code"], g["name"]] for g in d["glyphs"]], "items": items,
             "recipes": [[r[0], r[1], [x[:2] for x in r[2]], r[3]] for r in d["recipes"]], "recipeNames": names,
-            "smelts": d["smelts"], "alloys": d["alloys"], **{k: d[k] for k in COPIED}}
+            "smelts": d["smelts"], "alloys": d["alloys"], "world": world, **{k: d[k] for k in COPIED}}
 
     for n, sheet in enumerate(sheets):
         sheet.save(site / f"assets/items/{n}.webp", quality=80, alpha_quality=70, method=6)

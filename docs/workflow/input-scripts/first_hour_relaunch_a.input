@@ -1,0 +1,41 @@
+# The guided first hour across a relaunch, part A: seven steps, then quit. Run part B next.
+# env: TERRANE_SAVES_DIR=<a new empty folder, the same for both parts> TERRANE_GARDEN_LOCK=1
+wait_ms 3000
+click left 640 470
+wait_ms 20000
+wait_near 60000
+wait_settled 90000
+shot fhr_in
+expect guide 0
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 8000
+shot fhr_a_talk
+expect guide 1
+key tap Escape
+wait 6
+give orvale:oak_log 4
+collect orvale:oak_log 10
+craft plank
+craft crafting_table
+wait 8
+expect guide 3
+key tap KeyM
+wait 8
+quest open first_book
+wait 12
+key tap Escape
+wait 6
+collect cobble 20
+collect orvale:wheat 8
+wait 8
+expect guide 6
+face_crowd 3 job
+wait_ms 5000
+trade buy
+wait 8
+expect guide 7
+wait_ms 5000
+shot fhr_a
+quit
