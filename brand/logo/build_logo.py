@@ -12,8 +12,7 @@ import cairosvg
 from PIL import Image
 
 import art
-from art import (CAP, GEM, GOLD, INK, NIGHT_BOTTOM, NIGHT_TOP, advance, cairn, chisel, f, glow, glyph_box,
-                 glyph_d, lin, poly, scale, swash_r, sword, threaded)
+from art import GEM, GOLD, NIGHT_BOTTOM, NIGHT_TOP, cairn, chisel, glow, glyph_box, glyph_d, lin, name_d, scale, sword, threaded
 
 LOGO_DIR = os.path.dirname(os.path.abspath(__file__))
 BRAND = os.path.dirname(LOGO_DIR)
@@ -34,37 +33,8 @@ def svg(w, h, body, vb=None):
 
 # ---- Letters ----
 
-def word_width(rest, size, track):
-    return sum(advance(c) * scale(size) + track * size for c in rest) - track * size
-
-
-def underlined(x, base, size, lead, track=0.032):
-    """`lead` (letters before the R), then R with its underline tail, then VALE. Returns SVG and the end x."""
-    shapes, cx = [], x
-    for c in lead:
-        shapes.append((glyph_d(c), cx, base))
-        cx += advance(c) * scale(size) + track * size
-    rx = cx
-    cx += advance("R") * scale(size) + track * size
-    for c in "vale":
-        shapes.append((glyph_d(c), cx, base))
-        cx += advance(c) * scale(size) + track * size
-    end = cx - track * size - 8 * scale(size)
-    shapes.insert(len(lead), (swash_r((end - rx) / scale(size)), rx, base))
-    body = chisel(shapes, size, edge_w=size * 0.042, bev=size * 0.0135, drop=size * 0.028)
-    # the gem that closes the underline
-    gy, r = base + 0.169 * size, size * 0.052
-    body += poly([(end, gy - r), (end + r, gy), (end, gy + r), (end - r, gy)], GEM, INK, size * 0.016)
-    body += poly([(end, gy - r * 0.55), (end - r * 0.5, gy), (end, gy)], "#e8ffff")
-    return body, end + r
-
-
-def plain(x, base, size, text, track=0.032):
-    shapes, cx = [], x
-    for c in text:
-        shapes.append((glyph_d(c), cx, base))
-        cx += advance(c) * scale(size) + track * size
-    return chisel(shapes, size, edge_w=size * 0.07, bev=size * 0.014, rim=None, drop=size * 0.04)
+def letters(d, x, base, size, rim=GOLD, edge=0.042):
+    return chisel([(d, x, base)], size, edge_w=size * edge, bev=size * 0.0135, rim=rim, drop=size * 0.028)
 
 
 # ---- Emblem: the O with the sword through it ----
@@ -83,36 +53,36 @@ def emblem(cx, cy, size, small=False):
                     lambda: sword(cx, cy, size * 1.22, ang, art.SWORD, w=1.9 if small else 1.05, simple=small), ang)
 
 
-# ---- Titles ----
+# ---- Titles: the name with the sword through its O. No underline; the letters' own tails do that. ----
+
+def title(w, h, rim=GOLD, edge=0.042):
+    size, mark = 190, 252
+    d, (_, low, right, _) = name_d("RVALE")
+    x0 = (w - (mark * 0.90 + right * scale(size))) / 2
+    base = h / 2 + 46
+    return svg(w, h, letters(d, x0 + mark * 0.90, base, size, rim, edge) + emblem(x0 + mark * 0.43, base - 66, mark))
+
 
 def title_wide():
-    w, h, size, mark = 1000, 360, 182, 252
-    rest = word_width("Rvale", size, 0.032)
-    x0 = (w - (mark * 0.90 + rest)) / 2
-    base = h / 2 + 56
-    letters, _ = underlined(x0 + mark * 0.90, base, size, "")
-    return svg(w, h, letters + emblem(x0 + mark * 0.43, base - 66, mark))
+    return title(1000, 360)
 
 
 def title_stacked():
-    w, h, size = 600, 600, 118
-    x = (w - word_width("orvale", size, 0.032)) / 2
-    letters, _ = underlined(x, 522, size, "o")
-    return svg(w, h, emblem(w / 2, 230, 300) + letters)
-
-
-def wordmark():
-    w, h, size = 640, 190, 130
-    x = (w - word_width("orvale", size, 0.032)) / 2
-    letters, _ = underlined(x, 135, size, "o")
-    return svg(w, h, letters)
+    """The title screen and splash: the same title on a squarer canvas."""
+    return title(1000, 600)
 
 
 def title_small():
-    """For rows under about 200 px wide: no underline or gold rim, heavier outline."""
-    size = 110
-    wd = word_width("orvale", size, 0.032)
-    return svg(round(wd + 24), 104, plain(12, 90, size, "orvale"))
+    """For rows under about 200 px wide: no gold rim, heavier outline."""
+    return title(1000, 360, rim=None, edge=0.07)
+
+
+def wordmark():
+    """The name alone, without the sword."""
+    w, h, size = 640, 190, 126
+    d, (left, _, right, _) = name_d("ORVALE")
+    x = (w - (right - left) * scale(size)) / 2 - left * scale(size)
+    return svg(w, h, letters(d, x, 130, size))
 
 
 # ---- Icon ----

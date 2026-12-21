@@ -48,9 +48,9 @@ outlined, so no font is needed, and every SVG has its own id prefix so several c
 | File | Use |
 | --- | --- |
 | `logo/orvale-lockup-horizontal.svg` | Wide title (1000 x 360): banners, launcher, pause |
-| `logo/orvale-lockup-stacked.svg` | Stacked title (600 x 600): title screen, splash |
-| `logo/orvale-title-small.svg` | Letters only, about 120 to 200 px wide: web header |
-| `logo/orvale-wordmark.svg` | Letters with the underline, no sword |
+| `logo/orvale-lockup-stacked.svg` | The same title on a squarer canvas (1000 x 600): title screen, splash |
+| `logo/orvale-title-small.svg` | The title without its gold rim, about 120 to 200 px wide: web header |
+| `logo/orvale-wordmark.svg` | The name alone, no sword |
 | `logo/orvale-emblem.svg` | O and sword with no background |
 | `logo/orvale-icon.svg`, `orvale-icon-small.svg` | App icon; the small drawing for 48 px and under |
 | `logo/orvale-mark.svg`, `orvale-mark-small.svg` | The cairn with the sword planted in it; small for 128 px and under |
@@ -62,8 +62,9 @@ edge).
 
 ## Rules
 
-- Do not stretch, recolour or add effects to a title. Do not put a line through or under the letters: the R's
-  tail is the underline.
+- The title is the name with the sword through its O, nothing else (Nate, 21 December). No underline, no line
+  through the letters, no second O above it. The curly tails stay.
+- Do not stretch, recolour or add effects to a title.
 - Leave clear space of at least the sword's guard width around a title.
 - On light grounds the titles work as they are; the ink outline and gold rim hold them.
 - Fonts: Cinzel Decorative Black by Natanael Gama, SIL Open Font License (`fonts/OFL-CinzelDecorative.txt`).

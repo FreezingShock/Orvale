@@ -2,7 +2,7 @@
 
 ## Made
 - `brand/`: new titles, emblem, app icon (with small drawing), cairn, banner, `STYLE.md`, generator rewritten.
-- The underline is the R's tail joined with `skia-pathops`; other letters are the font's plain capitals.
+- Title: the sword O and the font's swash capitals RVALE, joined with `skia-pathops`. No underline (Nate).
 - App icons (`.ico`, `.icns`, in-game RGBA) are already the new art.
 
 ## Verified

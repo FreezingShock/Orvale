@@ -9,6 +9,7 @@ import random
 import pathops
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -115,26 +116,16 @@ def place(x, base, size):
     return f"translate({f(x)},{f(base)}) scale({s:.5f},{-s:.5f})"
 
 
-def swash_r(end):
-    """The R with its tail drawn on into the underline: one shape, so no line crosses a letter.
-
-    `end` is how far the underline runs, in font units from the R's own origin. Its top stays below
-    -110 once past the R, so it never touches the letters that follow."""
+def name_d(text):
+    """A whole word joined into one shape, so the curly tails cross cleanly. Returns (path, bounds)."""
     path = pathops.Path()
-    _draw("R", path.getPen())
-    tail = pathops.Path()
-    p = tail.getPen()
-    u = font()["head"].unitsPerEm
-    mid = 0.5 * (end + 1.0 * u)
-    p.moveTo((0.78 * u, -0.105 * u))
-    p.curveTo((0.98 * u, -0.215 * u), (mid, -0.125 * u), (end, -0.160 * u))
-    p.lineTo((end, -0.178 * u))
-    p.curveTo((mid, -0.190 * u), (1.22 * u, -0.238 * u), (0.945 * u, -0.232 * u))
-    p.curveTo((0.86 * u, -0.230 * u), (0.76 * u, -0.150 * u), (0.78 * u, -0.105 * u))
-    p.closePath()
+    x = 0
+    for ch in text:
+        _draw(ch, TransformPen(path.getPen(), (1, 0, 0, 1, x, 0)))
+        x += advance(ch)
     out = SVGPathPen(None)
-    pathops.union(list(path.contours) + list(tail.contours), out)
-    return out.getCommands()
+    pathops.union(list(path.contours), out)
+    return out.getCommands(), path.bounds
 
 
 def chisel(shapes, size, edge_w=8.0, bev=2.4, rim=GOLD, drop=5.0):
