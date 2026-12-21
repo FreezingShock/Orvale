@@ -248,6 +248,13 @@ const WOOD_DEFS: [BlockDef; 12] = {
 /// The first id of the carpentry set: the slabs (bottom, top, in `SLABS` order), then the fences.
 pub const FIRST_CARPENTRY_ID: usize = BASE_DEFS.len();
 /// The farming blocks, last of all: dry and wet tilled dirt (`farming`). Their ids are the final two.
+/// Tilled dirt that stays wet by itself (the Damp Soil perk). Appended last of all, so no older id moves.
+pub const DAMP_DEFS: [BlockDef; 1] = [BlockDef::cube(
+    "damp_tilled_dirt",
+    [36, 20, 26],
+    0.6,
+    Material::Earth,
+)];
 const FARM_DEFS: [BlockDef; 2] = [
     BlockDef::cube("tilled_dirt", [122, 92, 66], 0.6, Material::Earth),
     BlockDef::cube("wet_tilled_dirt", [34, 18, 22], 0.6, Material::Earth),
@@ -1202,7 +1209,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + crate::garden_blocks::COUNT // the Garden's models and rich soil
     + crate::flower_pots::COUNT // the flower pots: the empty pot and each potted plant
     + TORCH_DEFS.len() // the torch
-    + STAINED_GLASS.len() * 2; // the stained glass and panes, last of all
+    + STAINED_GLASS.len() * 2
+    + DAMP_DEFS.len(); // the stained glass and panes, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1670,6 +1678,7 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 2;
         g += 1;
     }
+    out[at] = DAMP_DEFS[0];
     out
 }
 
@@ -2716,8 +2725,11 @@ mod tests {
             + crate::flower_pots::COUNT
             + TORCH_DEFS.len();
         // Stained glass and its panes are last of all; the checks below look at the table without them.
-        assert_eq!(DEFS[DEFS.len() - 1].name, STAINED_PANES[15]);
-        let old = &DEFS[..DEFS.len() - STAINED_GLASS.len() * 2];
+        // The damp tilled block came after those.
+        let stained = DEFS.len() - DAMP_DEFS.len();
+        assert_eq!(DEFS[stained].name, DAMP_DEFS[0].name);
+        assert_eq!(DEFS[stained - 1].name, STAINED_PANES[15]);
+        let old = &DEFS[..stained - STAINED_GLASS.len() * 2];
         let end = old.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
