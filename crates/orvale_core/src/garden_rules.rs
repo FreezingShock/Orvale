@@ -155,28 +155,20 @@ pub fn needs_paddy(crop: Crop) -> bool {
 pub const FARMING_XP_PER_RUNG: u32 = 2;
 
 /// Farming XP for breaking a crop at `stage` (Nate, 18 Dec): ripe 4 rungs, the stage before 3, the one before that 2,
-<<<<<<< HEAD
 /// any younger stage 1. The same for every crop. A crop that has not grown at all (stage 0) pays nothing, so clicking a
 /// replanted one again and again earns nothing.
 pub fn xp_for(_crop: Crop, stage: u8) -> u32 {
     if stage == 0 {
         return 0;
     }
-=======
-/// any younger stage 1. The same for every crop.
-pub fn xp_for(_crop: Crop, stage: u8) -> u32 {
->>>>>>> origin/main
     ladder(RIPE.saturating_sub(stage.min(RIPE)))
 }
 
 /// Farming XP for breaking a cherry bush at `stage` (0 young to 3 ripe): the same ladder as the crops.
 pub fn bush_xp(stage: u8) -> u32 {
-<<<<<<< HEAD
     if stage == 0 {
         return 0;
     }
-=======
->>>>>>> origin/main
     ladder(crate::cherry_bush::RIPE.saturating_sub(stage.min(crate::cherry_bush::RIPE)))
 }
 
@@ -284,11 +276,7 @@ mod tests {
     #[test]
     fn cherry_bushes_pay_xp_by_stage_and_are_replanted() {
         let xp: Vec<u32> = (0..=crate::cherry_bush::RIPE).map(bush_xp).collect();
-<<<<<<< HEAD
         assert_eq!(xp, [0, 4, 6, 8]);
-=======
-        assert_eq!(xp, [2, 4, 6, 8]);
->>>>>>> origin/main
         for s in 0..=crate::cherry_bush::RIPE {
             let id = crate::cherry_bush::stage_id(s);
             assert!(replanted_on_break(id));
@@ -359,11 +347,7 @@ mod tests {
     fn xp_follows_the_stage() {
         for c in Crop::ALL {
             let xp: Vec<u32> = (0..=RIPE).map(|s| xp_for(c, s)).collect();
-<<<<<<< HEAD
             assert_eq!(xp, [0, 2, 2, 2, 2, 4, 6, 8]);
-=======
-            assert_eq!(xp, [2, 2, 2, 2, 2, 4, 6, 8]);
->>>>>>> origin/main
         }
     }
 
