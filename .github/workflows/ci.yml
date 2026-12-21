@@ -4,7 +4,7 @@ name: CI
 #   core-tests, app-windows. app-macos runs on pushes to main and by hand, so it is not required (9 Dec 2026).
 # lint is informational until the existing rustfmt and clippy debt is cleared.
 #
-# Docs-only pull requests skip the two app builds. A skipped job reports as passing for a
+# Docs-only and website-only pull requests skip the two app builds. A skipped job reports as passing for a
 # required check, so auto-merge is not held up. Pushes to main and merge-queue runs always
 # build everything. Every job name above is still reported on every pull request.
 
@@ -51,7 +51,7 @@ jobs:
           if [ "$EVENT" = "pull_request" ]; then
             files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename') || files=""
             if [ -n "$files" ]; then
-              code_files=$(printf '%s\n' "$files" | grep -Ev '^(docs/|memory/|brand/|[^/]+\.md$)' || true)
+              code_files=$(printf '%s\n' "$files" | grep -Ev '^(docs/|memory/|brand/|site/|[^/]+\.md$)' || true)
               if [ -z "$code_files" ]; then code=false; fi
             fi
           fi
