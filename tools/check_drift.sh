@@ -1,6 +1,7 @@
 #!/bin/sh
 # Catch drift in the repo's own docs and code conventions: a doc that names a file that moved, a second tooltip
-# painter beside the shared one, the old name of the Orvale look in new text, and a decision file with no Status line.
+# painter beside the shared one, the old name of the Orvale look in new text, a decision file with no Status line, a doc
+# missing from its folder's index, a committed save or cache file, and a start file that has grown past its budget.
 #
 #   sh tools/check_drift.sh                 list every problem, exit 0
 #   sh tools/check_drift.sh --strict        exit 1 on any problem not in docs/workflow/drift-baseline.txt (CI runs this)
@@ -52,6 +53,33 @@ grep -rn --include=*.rs --include=*.md --include=*.wgsl 'Farcairn' crates docs C
 # 4. Decision files need a Status line.
 for d in $(find memory/decisions -name '*.md' 2>/dev/null); do
   grep -q '^Status:' "$d" || echo "no-status $d" >>"$problems"
+done
+
+# 5. Every doc is listed in its folder's index, so an index cannot silently fall behind.
+for f in docs/*.md docs/*/*.md docs/kb/*/*.md; do
+  [ -f "$f" ] || continue
+  case $f in
+    docs/INDEX.md | docs/*/README.md | docs/*/INDEX.md) continue ;;
+    docs/kb/*/*) idx=docs/kb/INDEX.md ;;
+    docs/pitfalls/*) idx=PITFALLS.md ;;
+    docs/*/*) idx=${f%/*}/README.md; [ -f "$idx" ] || idx=${f%/*}/INDEX.md ;;
+    *) idx=docs/INDEX.md ;;
+  esac
+  grep -qF "${f##*/}" "$idx" 2>/dev/null || echo "unlisted-doc $f: add it to $idx" >>"$problems"
+done
+
+# 6. Saves, map dumps and caches do not belong in a public repo.
+git ls-files 2>/dev/null | grep -E '\.(ppm|trn|pyc)$|^saves?/|(^|/)__pycache__/|(^|/)(\.DS_Store$|\._)' \
+  | sed 's/^/junk-file /' >>"$problems"
+
+# 7. Files every thread reads stay small. Over budget means condense, not raise the number.
+for pair in CLAUDE.md:6000 PITFALLS.md:8200 docs/INDEX.md:5000 docs/WORKFLOW.md:5000 docs/pitfalls/*.md:18000; do
+  file=${pair%:*}
+  budget=${pair##*:}
+  for f in $file; do
+    [ -f "$f" ] || continue
+    [ "$(tr -d '\r' <"$f" | wc -c)" -le "$budget" ] || echo "over-budget $f: condense it below $budget bytes" >>"$problems"
+  done
 done
 
 sort -u "$problems" -o "$problems"
