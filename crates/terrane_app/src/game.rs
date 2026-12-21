@@ -130,6 +130,9 @@ pub struct MenuIo<'a, Settings, Profile> {
     pub hud: &'a mut Hud,
 }
 
+/// Half the width of the card `tier_card_ui` draws, so the chat can stay clear of it.
+pub const TIER_CARD_HALF_WIDTH: f32 = 220.0;
+
 /// Everything the window asks of the game. The window calls these at fixed points of its frame (see
 /// docs/engine/APP_STRUCTURE.md); the game keeps its own state behind them.
 pub trait Game {
