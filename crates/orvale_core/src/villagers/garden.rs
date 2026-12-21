@@ -116,7 +116,12 @@ const TO_PORTAL: f32 = std::f32::consts::FRAC_PI_2;
 /// either side of the avenue going in.
 pub const POSTS: [Post; 7] = [
     Post {
-        at: crate::garden_layout::world_col(crate::garden_layout::grower_homestead::X, crate::garden_layout::grower_homestead::Z, 6, -3),
+        at: crate::garden_layout::world_col(
+            crate::garden_layout::grower_homestead::X,
+            crate::garden_layout::grower_homestead::Z,
+            6,
+            -3,
+        ),
         facing: TO_PORTAL,
         job: Job::Grower,
         temper: Temper::Still,
@@ -124,7 +129,12 @@ pub const POSTS: [Post; 7] = [
         name: "Hallie",
     },
     Post {
-        at: crate::garden_layout::world_col(crate::garden_layout::grower_homestead::X, crate::garden_layout::grower_homestead::Z, 6, -1),
+        at: crate::garden_layout::world_col(
+            crate::garden_layout::grower_homestead::X,
+            crate::garden_layout::grower_homestead::Z,
+            6,
+            -1,
+        ),
         facing: TO_PORTAL,
         job: Job::Grower,
         temper: Temper::Potter,
@@ -132,7 +142,12 @@ pub const POSTS: [Post; 7] = [
         name: "Bertram",
     },
     Post {
-        at: crate::garden_layout::world_col(crate::garden_layout::grower_homestead::X, crate::garden_layout::grower_homestead::Z, 6, 1),
+        at: crate::garden_layout::world_col(
+            crate::garden_layout::grower_homestead::X,
+            crate::garden_layout::grower_homestead::Z,
+            6,
+            1,
+        ),
         facing: TO_PORTAL,
         job: Job::Grower,
         temper: Temper::Potter,

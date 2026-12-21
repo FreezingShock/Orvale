@@ -98,7 +98,11 @@ fn barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
                 b("trunk_x") // a ridge beam, with the thatch cap on top
             } else if az == 4 {
                 // The drip edge is a dark spruce course under the thatch.
-                b(if dz > 0 { "spruce_plank_stair_south" } else { "spruce_plank_stair_north" })
+                b(if dz > 0 {
+                    "spruce_plank_stair_south"
+                } else {
+                    "spruce_plank_stair_north"
+                })
             } else {
                 b(thatch_stair(if dz > 0 { 's' } else { 'n' }))
             };
