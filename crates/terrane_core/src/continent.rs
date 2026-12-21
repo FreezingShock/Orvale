@@ -195,11 +195,26 @@ fn gorge(seed: u64, x: f32, z: f32) -> Option<Gorge> {
     }
     let swell = (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 16.0;
     Some(Gorge {
-        floor: sea - 1.0 + 6.0 + 13.0 * smoothstep(80.0, 900.0, inland) + swell,
+        floor: (sea + 5.0 + 13.0 * smoothstep(80.0, 900.0, inland) + swell).max(sea + 3.0),
         cut: 1.0 - smoothstep(0.014, 0.022, line),
         bridge: value(seed ^ salt::CONT_BRIDGE, x * 0.026, z * 0.026) > 0.60,
     })
 }
+
+/// Cuts a gorge into ground of height `h`: a narrow walkable floor between sheer walls. Where a bridge of rock is
+/// left standing the ground keeps its height, and `underpass` hollows the way through beneath it. `clear` (0..=1)
+/// is how far the point is from any river, so water never pours into a gorge.
+pub(crate) fn cut_gorge(seed: u64, x: f32, z: f32, h: f32, clear: f32) -> f32 {
+    match gorge(seed, x, z) {
+        Some(g) if h > g.floor && !(g.bridge && h > g.floor + BRIDGE_OVER) => {
+            h + (g.floor - h) * g.cut * clear
+        }
+        _ => h,
+    }
+}
+
+/// Rock is left across a gorge only where the ground stands this far over its floor.
+const BRIDGE_OVER: f32 = 14.0;
 
 /// The hollow under a rock bridge at a column: the lowest and highest block of air, if any. The caller hollows it
 /// only where enough rock stands above.
@@ -308,15 +323,6 @@ pub(crate) fn parts(seed: u64, x: f32, z: f32) -> crate::terrain::BaseParts {
         };
         extra *= out;
         mountains = (mountains * out).max(wall * (1.0 - out) * (1.0 - c.gap));
-    }
-    // Gorges: a narrow walkable floor between sheer walls, cut through raised ground. Where a bridge of rock is
-    // left standing the ground keeps its height, and `underpass` hollows the way through beneath it.
-    if let Some(g) = gorge(seed, x, z) {
-        if !g.bridge && h > g.floor + 14.0 {
-            h += (g.floor - h) * g.cut;
-            extra *= 1.0 - g.cut;
-            mountains *= 1.0 - g.cut;
-        }
     }
     // The shore keeps the coast where the continent puts it: land never dips to the sea's level far inland.
     h = h.max(sea - 1.0 + 3.0 * shore);

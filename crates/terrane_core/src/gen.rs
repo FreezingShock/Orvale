@@ -761,7 +761,10 @@ impl Generator {
             let (i, k) = ((c_idx % CS) as i32, (c_idx / CS) as i32);
             let (x, z) = (ox + i * cell + cell / 2, oz + k * cell + cell / 2);
             if let Some((lo, hi)) = crate::continent::underpass(seed, x as f32, z as f32) {
-                if c.height > hi + 3 && c.water < lo {
+                if c.height > hi + 3
+                    && c.water < lo
+                    && self.terrain.surface(x as f32, z as f32).water_near < lo
+                {
                     out.push((c_idx, lo, hi));
                 }
             }

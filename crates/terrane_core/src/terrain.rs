@@ -1606,6 +1606,15 @@ impl Terrain {
             && trail_profile.is_some_and(|ph| (h - ph).abs() < 0.02)
             && td <= crate::trail::STEP_REACH
             && h - h.floor() >= 0.5;
+        // Gorges come last, after every river has found its course: a river never runs along a gorge floor, and a
+        // gorge stops short of a channel or a lake.
+        if crate::continent::on() && water <= SEA && water_near <= SEA && lake_w <= 0.0 {
+            let past = cut.as_ref().and_then(holding).map_or(f32::MAX, |c| c.past);
+            let clear = smoothstep(6.0, 18.0, past) * smoothstep(8.0, 14.0, td) * (1.0 - lm_w);
+            if clear > 0.0 {
+                h = crate::continent::cut_gorge(seed, x, z, h, clear);
+            }
+        }
         Surface {
             h,
             on_trail,
