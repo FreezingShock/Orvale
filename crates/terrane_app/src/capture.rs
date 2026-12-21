@@ -864,6 +864,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "tier_card_exit"
             | "tier_card_fold"
             | "tier_card_custom"
+            | "tier_card_run"
             | "tier_card_skill"
             | "tier_card_hearth"
             | "tier_card_iron"
