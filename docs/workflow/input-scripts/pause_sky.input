@@ -1,0 +1,58 @@
+# Pause menu sky picker: each click sets the time, the season or the weather at once and stays on the page, the sky turns
+# while the game is paused, and Esc hands the world back. Coordinates are window pixels at 1280x720. Presses are written
+# out (move, wait, down, up), because a slow renderer drops a one-line click.
+wait_ms 6000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 5000
+expect menu closed
+key tap Escape
+wait_ms 1500
+expect menu open
+expect weather natural
+shot sky_0_open
+# Storm, the last weather.
+mouse move 843 463
+wait 3
+mouse down left
+mouse up left
+wait_ms 7000
+expect weather storm
+expect menu open
+shot sky_1_storm
+# Night, the fifth time.
+mouse move 791 357
+wait 3
+mouse down left
+mouse up left
+wait_ms 2500
+expect time Night
+shot sky_2_night
+# Clear, then back to the climate's own weather.
+mouse move 635 463
+wait 3
+mouse down left
+mouse up left
+wait 3
+expect weather clear
+mouse move 583 463
+wait 3
+mouse down left
+mouse up left
+wait 3
+expect weather natural
+mouse move 583 357
+wait 3
+mouse down left
+mouse up left
+wait 3
+expect time Morning
+expect menu open
+key tap Escape
+wait 3
+expect menu closed
+wait_ms 800
+shot sky_3_back
+quit

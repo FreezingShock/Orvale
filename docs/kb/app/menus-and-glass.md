@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Draw every menu (title, pause, options, seed prompt, time and season pickers, the hub, the versions cards, the gallery)
+Draw every menu (title, pause, options, seed prompt, the hub, the versions cards, the gallery)
 over the world, in one of two looks: stone (the default) or liquid glass (blurred panels). The menus are egui code. The
 window owns drawing; the game owns what the menus say and what they ask for.
 
@@ -37,7 +37,7 @@ Game (`crates/orvale_game/src/menu/`):
 - `morph.rs`: `Morph` and `Layer`. For the pause-family pages, each page is a layer whose opacity and scale `motion::spring` drives
   toward shown or hidden. A page that is already fading is retargeted, so presses never restart it. `go`, `leave_all`, `step(dt)`, `layers`,
   `settled`.
-- `pause.rs`: pause (Esc), the seed prompt, the time and season pickers. `title.rs`: the title screen with its live
+- `pause.rs`: pause (Esc) and the seed prompt. `sky_rows.rs`: the pause page's sky picker (time, season, weather; icons in `sky_glyphs.rs`), which acts at once and lifts the blur while in use. `title.rs`: the title screen with its live
   panorama. `options.rs`: tabs (Graphics, Sound, Controls, Interface) and their rows; each row is `Rows::row(ui, label, ..)`, and `SETTINGS` plus the binds feed the search (a test keeps the two in step). `search.rs`: the shared search (bar, ranked list with gold matches, `Provider` hook so another menu such as the recipe viewer can add hits; `Menu::pending_jump` carries a hit the options page does not own). Ctrl+F focuses the bar, Enter jumps, Esc clears first. Capture presets: `options+find_<words>`, `options+jump_<label>`. `versions.rs`: one card per release
   from `orvale_core::changelog`. `gallery.rs`: every control state on one page, for captures. `book.rs`: the
   Hearthbook, drawn inside the Pack (see `app/hearthbook.md`).

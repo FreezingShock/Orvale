@@ -29,7 +29,7 @@ Engine (`crates/terrane_core/src/lod.rs`):
   leaf tufts poking into the chunk above) reads its bit by position, and without this stayed drawn over the finer
   ring's trees.
 - `keep(bounds, lod, p, t)`: whether ring `lod` draws fragment `p` at dither threshold `t`. The finer ring keeps its copy
-  until `t` passes the fade; the coarser keeps the rest. The finer copy fades out across the band; the coarse copy stays through it, pushed back in depth (`COARSE_PUSH`), and yields only a whole coarse chunk inside the finer ring (12 Dec 2026, `seamscan`). The shaders mirror this.
+  until `t` passes the fade; the coarser keeps the rest. The finer copy fades out across the band; the coarse copy stays through it, pushed back in depth (`COARSE_PUSH`), and yields only a whole coarse chunk inside the finer ring (12 Dec 2026, `seamscan`). The finer fade ends half a coarse chunk in (`FINE_FADE`, 21 Dec 2026): the gap keeps a grazing ray from losing both copies where the coarse surface sits a block higher. The shaders mirror this.
 - `load_order` and `load_order_within` (with `NEAR_BLOCKS` = 208): build the nearest chunks first.
 - `open_faces(selected, pos)`: for each face of a chunk, whether the neighbour across it is at another level and so must
   be walled off (`[bool; 6]`, -x, +x, -y, +y, -z, +z).

@@ -8,9 +8,12 @@ use terrane_core::block::BlockId;
 /// The middle of the plate's top surface, minus one block of height: the plate is the layer at this y.
 pub const LAB_BASE: [i32; 3] = [-1100, 180, 1024];
 
-/// Whether this process was started to capture a `hud_drops*` preset.
+/// Whether this process was started to capture a `hud_drops*` or `hud_pickup*` preset, or asked for the plate with
+/// `TERRANE_DROP_LAB=1` (the scripts that throw items stand on it).
 pub fn wanted() -> bool {
-    std::env::var("TERRANE_CAPTURE").is_ok_and(|v| v.contains("hud_drops"))
+    std::env::var("TERRANE_CAPTURE")
+        .is_ok_and(|v| v.contains("hud_drops") || v.contains("hud_pickup"))
+        || std::env::var("TERRANE_DROP_LAB").is_ok_and(|v| v == "1")
 }
 
 /// Where the eye stands for the drop captures, looking along +z over the plate: the middle of the near edge.

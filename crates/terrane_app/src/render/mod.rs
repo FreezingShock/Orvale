@@ -131,6 +131,8 @@ fn lamp_fade_on() -> bool {
 #[derive(Clone, Copy, Debug)]
 struct LampState {
     pos: [f32; 3],
+    /// The light level the source gives off, 1 to 15.
+    level: f32,
     weight: f32,
 }
 
@@ -143,33 +145,44 @@ pub(crate) struct LampFade {
 }
 
 impl LampFade {
-    /// Advances every lantern's fade by `dt` seconds and packs the shader slots, nearest first. Lanterns still
-    /// fading out take a slot only after the ones that are wanted, so the list never exceeds `LAMP_SLOTS`.
+    /// Advances every source's fade by `dt` seconds and packs the shader slots, strongest at the camera first (its
+    /// level less its distance, so a crowd of candles does not push a lantern out). Sources still fading out take a
+    /// slot only after the ones that are wanted, so the list never exceeds `LAMP_SLOTS`. Each slot is the position and
+    /// w: twice the level plus the fade (0 to 1); an empty slot is 0.
     pub(crate) fn pack(
         &mut self,
-        lamps: impl Iterator<Item = [f32; 3]>,
+        lamps: impl Iterator<Item = [f32; 4]>,
         from: glam::Vec3,
         dt: f32,
     ) -> [[f32; 4]; LAMP_SLOTS] {
-        // Nearest first. Rank only decides who is wanted this frame: a lantern beyond the slots fades out.
-        let mut near: Vec<(f32, [f32; 3])> = lamps
-            .map(|p| ((glam::Vec3::from_array(p) - from).length_squared(), p))
+        // Rank only decides who is wanted this frame: a source beyond the slots fades out. Lower ranks first.
+        let rank = |p: [f32; 3], level: f32| (glam::Vec3::from_array(p) - from).length() - level;
+        let mut near: Vec<(f32, [f32; 3], f32)> = lamps
+            .map(|l| {
+                let p = [l[0], l[1], l[2]];
+                (rank(p, l[3]), p, l[3])
+            })
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let wanted: std::collections::HashSet<[i32; 3]> =
-            near.iter().take(LAMP_SLOTS).map(|(_, p)| key(*p)).collect();
+        let wanted: std::collections::HashSet<[i32; 3]> = near
+            .iter()
+            .take(LAMP_SLOTS)
+            .map(|(_, p, _)| key(*p))
+            .collect();
         // Snapping (fade off) moves a weight in one step to its target: an infinite step reaches 0 or 1 at once.
         let step = if lamp_fade_on() {
             dt / LAMP_FADE_SECS
         } else {
             f32::INFINITY
         };
-        for (_, p) in &near {
+        for (_, p, level) in &near {
             let entry = self.lamps.entry(key(*p)).or_insert(LampState {
                 pos: *p,
+                level: *level,
                 weight: 0.0,
             });
             entry.pos = *p;
+            entry.level = *level;
         }
         self.lamps.retain(|k, st| {
             let target = if wanted.contains(k) { 1.0 } else { 0.0 };
@@ -182,12 +195,12 @@ impl LampFade {
             };
             st.weight > 0.0
         });
-        // The slots: wanted lanterns first (nearest first), then the ones still fading out, brightest first.
+        // The slots: wanted lanterns first (best rank first), then the ones still fading out, brightest first.
         let mut order: Vec<(bool, f32, LampState)> = self
             .lamps
             .iter()
             .map(|(k, st)| {
-                let d = (glam::Vec3::from_array(st.pos) - from).length_squared();
+                let d = rank(st.pos, st.level);
                 (
                     !wanted.contains(k),
                     if wanted.contains(k) { d } else { -st.weight },
@@ -198,7 +211,7 @@ impl LampFade {
         order.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         let mut out = [[0.0; 4]; LAMP_SLOTS];
         for (slot, (_, _, st)) in out.iter_mut().zip(order) {
-            *slot = [st.pos[0], st.pos[1], st.pos[2], st.weight];
+            *slot = [st.pos[0], st.pos[1], st.pos[2], st.level * 2.0 + st.weight];
         }
         out
     }
@@ -715,8 +728,14 @@ fn normalize(a: [f32; 3]) -> [f32; 3] {
 mod lamp_fade_tests {
     use super::*;
 
-    fn at(x: f32) -> [f32; 3] {
-        [x, 10.5, 0.5]
+    /// A lantern (level 14) at `x`.
+    fn at(x: f32) -> [f32; 4] {
+        [x, 10.5, 0.5, 14.0]
+    }
+
+    /// The fade (0 to 1) packed in a slot's w.
+    fn fade(slot: [f32; 4]) -> f32 {
+        slot[3] - 2.0 * ((slot[3] - 0.00001) * 0.5).floor().max(0.0)
     }
 
     #[test]
@@ -725,13 +744,13 @@ mod lamp_fade_tests {
         let from = glam::Vec3::ZERO;
         let first = f.pack([at(2.0)].into_iter(), from, 0.1);
         assert!(
-            first[0][3] > 0.0 && first[0][3] < 1.0,
+            fade(first[0]) > 0.0 && fade(first[0]) < 1.0,
             "fading in, not snapped: {}",
-            first[0][3]
+            fade(first[0])
         );
-        let mut w = first[0][3];
+        let mut w = fade(first[0]);
         for _ in 0..20 {
-            w = f.pack([at(2.0)].into_iter(), from, 0.1)[0][3];
+            w = fade(f.pack([at(2.0)].into_iter(), from, 0.1)[0]);
         }
         assert_eq!(w, 1.0, "fully on after the fade time");
     }
@@ -745,9 +764,9 @@ mod lamp_fade_tests {
         }
         let out = f.pack(std::iter::empty(), from, 0.1);
         assert!(
-            out[0][3] > 0.0 && out[0][3] < 1.0,
+            fade(out[0]) > 0.0 && fade(out[0]) < 1.0,
             "fading out: {}",
-            out[0][3]
+            fade(out[0])
         );
         for _ in 0..20 {
             f.pack(std::iter::empty(), from, 0.1);
@@ -760,21 +779,47 @@ mod lamp_fade_tests {
     fn slots_never_overflow_and_the_nearest_are_wanted() {
         let mut f = LampFade::default();
         let from = glam::Vec3::ZERO;
-        let many: Vec<[f32; 3]> = (0..40).map(|i| at(i as f32 * 2.0)).collect();
+        let many: Vec<[f32; 4]> = (0..40).map(|i| at(i as f32 * 2.0)).collect();
         f.pack(many.iter().copied(), from, 10.0);
         let out = f.pack(many.iter().copied(), from, 10.0);
         // Nearest lantern (x = 0.0) is on and first; the list holds at most LAMP_SLOTS filled slots.
         assert_eq!(out[0][0], 0.0);
-        assert!(out.iter().all(|s| s[3] >= 0.0 && s[3] <= 1.0));
+        assert!(out.iter().all(|s| fade(*s) >= 0.0 && fade(*s) <= 1.0));
         let filled = out.iter().filter(|s| s[3] > 0.0).count();
         assert_eq!(filled, LAMP_SLOTS);
+    }
+
+    #[test]
+    fn a_slot_carries_its_sources_level_and_full_fade() {
+        let mut f = LampFade::default();
+        let candle = [2.0, 10.5, 0.5, 6.0];
+        let out = f.pack([candle].into_iter(), glam::Vec3::ZERO, 10.0);
+        let out = if fade(out[0]) < 1.0 {
+            f.pack([candle].into_iter(), glam::Vec3::ZERO, 10.0)
+        } else {
+            out
+        };
+        assert_eq!(out[0][3], 13.0, "twice level 6 plus a full fade");
+        assert_eq!(fade(out[0]), 1.0);
+    }
+
+    #[test]
+    fn a_crowd_of_candles_does_not_push_a_lantern_out() {
+        let mut f = LampFade::default();
+        let from = glam::Vec3::new(0.0, 10.5, 0.5);
+        let mut all: Vec<[f32; 4]> = (1..=20)
+            .map(|i| [i as f32 * 0.25, 10.5, 0.5, 6.0])
+            .collect();
+        all.push(at(9.0));
+        let out = f.pack(all.into_iter(), from, 10.0);
+        assert!(out.iter().any(|s| s[0] == 9.0));
     }
 
     #[test]
     fn packing_forty_lanterns_each_frame_is_cheap() {
         let mut f = LampFade::default();
         let from = glam::Vec3::ZERO;
-        let many: Vec<[f32; 3]> = (0..4000).map(|i| at((i % 200) as f32 * 3.0)).collect();
+        let many: Vec<[f32; 4]> = (0..4000).map(|i| at((i % 200) as f32 * 3.0)).collect();
         let t = std::time::Instant::now();
         for _ in 0..200 {
             f.pack(many.iter().copied(), from, 1.0 / 60.0);

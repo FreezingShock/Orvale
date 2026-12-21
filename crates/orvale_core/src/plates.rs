@@ -308,13 +308,16 @@ pub fn groups() -> Vec<Vec<StateDef>> {
 
 // ---- rules ----------------------------------------------------------------------------------------------------------
 
-/// What the plates need of the world: read a block, write one, and swing a door, trapdoor or fence gate. `swing` turns
-/// the one at the cell and returns its new block, or `None` when it is not one of those or should be left alone.
+/// What the plates need of the world: read a block, write one, and swing a door, trapdoor or fence gate. `from` is the
+/// plate's cell. `swing` turns the one at `cell` and returns every cell it turned (a door is two cells, a double door
+/// four), or `None` when it is not one of those or already stands as asked.
 pub trait PlateWorld {
     fn get(&mut self, cell: [i32; 3]) -> BlockId;
     fn set(&mut self, cell: [i32; 3], id: BlockId);
-    /// Opens the door, trapdoor or gate at `cell` (when `open`) or shuts it, and returns the block it became.
-    fn swing(&mut self, cell: [i32; 3], open: bool) -> Option<BlockId>;
+    /// Opens the door, trapdoor or gate at `cell` (when `open`) or shuts it.
+    fn swing(&mut self, cell: [i32; 3], from: [i32; 3], open: bool) -> Option<Vec<[i32; 3]>>;
+    /// The cells of the door, trapdoor or gate at `cell` when it already stands open, else `None`.
+    fn standing_open(&mut self, cell: [i32; 3], from: [i32; 3]) -> Option<Vec<[i32; 3]>>;
 }
 
 /// The four cells beside a plate.
@@ -333,8 +336,12 @@ struct Held {
 #[derive(Default)]
 pub struct Tracker {
     held: HashMap<[i32; 3], Held>,
-    /// Each door opened by a plate: the block it became, and how many pressed plates hold it open.
+    /// Each door opened by a plate, under the cell the plate reached it by: the block that cell became, and how many
+    /// pressed plates hold it open.
     opened: HashMap<[i32; 3], (BlockId, u32)>,
+    /// Every cell of an opened door (both halves, both leaves of a double door) to its key in `opened`, so a second
+    /// plate beside another leaf shares the door instead of swinging it shut.
+    mates: HashMap<[i32; 3], [i32; 3]>,
 }
 
 impl Tracker {
@@ -366,17 +373,34 @@ impl Tracker {
                 h.until = h.until.max(until);
                 continue;
             }
+            // Pressed in the world but not held here: left over from a save made while something stood on it. Its
+            // doors may still stand open, so this press takes them over and shuts them when it lets go.
+            let stale = pressed;
             if !pressed {
                 world.set(cell, plate_id(plate, true));
             }
             let mut doors = Vec::new();
             for side in sides(cell) {
-                if let Some((_, n)) = self.opened.get_mut(&side) {
-                    // Already open for another plate: it waits for this one too.
-                    *n += 1;
-                    doors.push(side);
-                } else if let Some(now_id) = world.swing(side, true) {
-                    self.opened.insert(side, (now_id, 1));
+                if let Some(&key) = self.mates.get(&side) {
+                    if doors.contains(&key) {
+                        continue;
+                    }
+                    if let Some((after, n)) = self.opened.get_mut(&key) {
+                        // Already open for another plate: it waits for this one too. Shut by hand since: open it again.
+                        *n += 1;
+                        doors.push(key);
+                        if world.get(key) != *after && world.swing(key, cell, true).is_some() {
+                            *after = world.get(key);
+                        }
+                    }
+                    continue;
+                }
+                let turned = world
+                    .swing(side, cell, true)
+                    .or_else(|| stale.then(|| world.standing_open(side, cell)).flatten());
+                if let Some(cells) = turned {
+                    self.opened.insert(side, (world.get(side), 1));
+                    self.mates.extend(cells.into_iter().map(|c| (c, side)));
                     doors.push(side);
                 }
             }
@@ -406,14 +430,33 @@ impl Tracker {
                 }
                 let after = *after;
                 self.opened.remove(&door);
+                self.mates.retain(|_, key| *key != door);
                 // Shut it only if it is still as the plate left it: a hand that turned it meanwhile has the last word.
                 if world.get(door) == after {
-                    world.swing(door, false);
+                    world.swing(door, cell, false);
                 }
             }
             changed = true;
         }
         changed
+    }
+}
+
+/// Whether the shut door `door` at `cell` lies across a way that runs along z (its edge is north or south). The way is
+/// read from the frame: walls (or the other leaf) at both sides of x mean it runs along z, and the other way round. With
+/// no frame to read, it is the way from the plate at `from` to the door.
+fn way_is_z(cell: [i32; 3], from: [i32; 3], get: &mut impl FnMut([i32; 3]) -> BlockId) -> bool {
+    let [x, y, z] = cell;
+    let mut framed = |c: [i32; 3]| {
+        let id = get(c);
+        terrane_core::player::is_solid(id) || crate::doors::is_door(id)
+    };
+    let along_x = u8::from(framed([x - 1, y, z])) + u8::from(framed([x + 1, y, z]));
+    let along_z = u8::from(framed([x, y, z - 1])) + u8::from(framed([x, y, z + 1]));
+    match along_x.cmp(&along_z) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => from[2] != z,
     }
 }
 
@@ -434,25 +477,56 @@ impl PlateWorld for Live<'_> {
         (self.remesh)(c);
     }
 
-    fn swing(&mut self, c: [i32; 3], open: bool) -> Option<BlockId> {
+    fn swing(&mut self, c: [i32; 3], from: [i32; 3], open: bool) -> Option<Vec<[i32; 3]>> {
         let here = self.get(c);
-        let turned = if crate::fence_gates::is_gate(here) {
+        if crate::fence_gates::is_gate(here) {
             if crate::fence_gates::gate_of(here)?.1.open == open {
                 return None;
             }
-            crate::fence_gates::toggle(self.world, &mut *self.remesh, c, None)
+            crate::fence_gates::toggle(self.world, &mut *self.remesh, c, None)?;
+            Some(vec![c])
         } else if crate::trapdoors::is_trapdoor(here) {
             if crate::trapdoors::trapdoor_of(here)?.1.open == open {
                 return None;
             }
-            crate::trapdoors::toggle(self.world, &mut *self.remesh, c)
+            crate::trapdoors::toggle(self.world, &mut *self.remesh, c)?;
+            Some(vec![c])
         } else if crate::doors::is_door(here) {
-            // A door's shape does not say whether it is open: a plate takes the doors beside it for shut ones.
-            crate::door_edits::toggle(self.world, &mut *self.remesh, c)
+            if open && self.standing_open(c, from).is_some() {
+                return None;
+            }
+            let cells = self.door_cells(c);
+            crate::door_edits::toggle(self.world, &mut *self.remesh, c)?;
+            Some(cells)
         } else {
             None
-        };
-        turned.map(|_| self.get(c))
+        }
+    }
+
+    fn standing_open(&mut self, c: [i32; 3], from: [i32; 3]) -> Option<Vec<[i32; 3]>> {
+        let here = self.get(c);
+        if crate::fence_gates::is_gate(here) {
+            crate::fence_gates::gate_of(here)?.1.open.then(|| vec![c])
+        } else if crate::trapdoors::is_trapdoor(here) {
+            crate::trapdoors::trapdoor_of(here)?.1.open.then(|| vec![c])
+        } else {
+            // A door's shape does not say whether it is open: its frame does (`way_is_z`).
+            let (_, door) = crate::doors::door_of(here)?;
+            let across_z = door.edge.step()[1] != 0;
+            let shut = way_is_z(c, from, &mut |p| self.get(p)) == across_z;
+            (!shut).then(|| self.door_cells(c))
+        }
+    }
+}
+
+impl Live<'_> {
+    /// Every cell a toggle of the door at `c` turns.
+    fn door_cells(&mut self, c: [i32; 3]) -> Vec<[i32; 3]> {
+        let world = std::cell::RefCell::new(&mut *self.world);
+        crate::doors::toggle(c, &|p| world.borrow_mut().get_block(p[0], p[1], p[2]))
+            .into_iter()
+            .map(|(at, _)| at)
+            .collect()
     }
 }
 
@@ -537,6 +611,9 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use terrane_core::door::Door;
+    use terrane_core::model::Dir;
+    use terrane_core::world::World;
 
     /// A tiny world: blocks by cell, with doors that just flip between two ids.
     #[derive(Default)]
@@ -553,7 +630,10 @@ mod tests {
         fn set(&mut self, cell: [i32; 3], id: BlockId) {
             self.blocks.insert(cell, id);
         }
-        fn swing(&mut self, cell: [i32; 3], open: bool) -> Option<BlockId> {
+        fn standing_open(&mut self, cell: [i32; 3], _: [i32; 3]) -> Option<Vec<[i32; 3]>> {
+            (self.get(cell) == OPEN).then(|| vec![cell])
+        }
+        fn swing(&mut self, cell: [i32; 3], _: [i32; 3], open: bool) -> Option<Vec<[i32; 3]>> {
             let b = self.get(cell);
             let to = match (b, open) {
                 (SHUT, true) => OPEN,
@@ -562,7 +642,7 @@ mod tests {
             };
             self.swings += 1;
             self.blocks.insert(cell, to);
-            Some(to)
+            Some(vec![cell])
         }
     }
 
@@ -682,6 +762,140 @@ mod tests {
         assert_eq!(Kind::of(GOLD), Kind::Gold);
         assert_eq!(Kind::of(IRON), Kind::Iron);
         assert_eq!(Kind::of(WOODS), Kind::Stone);
+    }
+
+    /// A flat stone floor high in a real world, with a wall along x at z = 0 that has a gap `doors` cells wide from x = 0
+    /// holding oak doors, and oak plates in front of (z = 1) and behind (z = -1) each.
+    fn doorway(doors: i32) -> (World, [i32; 3]) {
+        // The doors' colliders.
+        crate::models::register();
+        let mut w = World::new(7, 64 << 20, None);
+        let [bx, by, bz] = [64, 200, 64];
+        for x in -2..=3 {
+            for z in -2..=2 {
+                w.set_block(bx + x, by - 1, bz + z, id_of("stone"));
+            }
+            for y in 0..2 {
+                let wall = x < 0 || x >= doors;
+                w.set_block(bx + x, by + y, bz, if wall { id_of("stone") } else { 0 });
+            }
+        }
+        for x in 0..doors {
+            let toward = if x == 0 { Dir::East } else { Dir::West };
+            let toward = if doors == 1 { Dir::East } else { toward };
+            let id = crate::doors::door_id(0, Door::new(Dir::North, toward).unwrap().index());
+            w.set_block(bx + x, by, bz, id);
+            w.set_block(bx + x, by + 1, bz, id);
+            for z in [-1, 1] {
+                w.set_block(bx + x, by, bz + z, plate_id(0, false));
+            }
+        }
+        (w, [bx, by, bz])
+    }
+
+    fn step(t: &mut Tracker, w: &mut World, now: f32, on: &[[i32; 3]]) {
+        let who: Vec<_> = on.iter().map(|&c| (c, Who::Player)).collect();
+        t.step(
+            now,
+            &who,
+            &mut Live {
+                world: w,
+                remesh: &mut |_| {},
+            },
+        );
+        crate::door_edits::release(&mut |_| {}, &crate::door_edits::take_held());
+        crate::door_edits::take_swings(w);
+    }
+
+    fn blocks_of(w: &mut World, b: [i32; 3], doors: i32) -> Vec<BlockId> {
+        (0..doors)
+            .flat_map(|x| [0, 1].map(|y| [b[0] + x, b[1] + y, b[2]]))
+            .map(|c| w.get_block(c[0], c[1], c[2]))
+            .collect()
+    }
+
+    #[test]
+    fn a_double_door_stays_open_while_either_leafs_plate_is_down() {
+        let (mut w, b) = doorway(2);
+        let shut = blocks_of(&mut w, b, 2);
+        let mut t = Tracker::default();
+        let (near, far) = ([b[0], b[1], b[2] + 1], [b[0] + 1, b[1], b[2] + 1]);
+        step(&mut t, &mut w, 0.0, &[near]);
+        let open = blocks_of(&mut w, b, 2);
+        assert!(shut.iter().zip(&open).all(|(a, b)| a != b));
+        step(&mut t, &mut w, 0.2, &[far]);
+        assert_eq!(blocks_of(&mut w, b, 2), open, "the second plate shut it");
+        step(&mut t, &mut w, 1.1, &[far]);
+        assert_eq!(blocks_of(&mut w, b, 2), open);
+        step(&mut t, &mut w, 3.0, &[]);
+        assert_eq!(blocks_of(&mut w, b, 2), shut);
+    }
+
+    #[test]
+    fn a_door_opened_by_hand_is_not_shut_by_stepping_on_its_plate() {
+        for doors in [1, 2] {
+            let (mut w, b) = doorway(doors);
+            crate::door_edits::toggle(&mut w, &mut |_| {}, b);
+            crate::door_edits::release(&mut |_| {}, &crate::door_edits::take_held());
+            let open = blocks_of(&mut w, b, doors);
+            let mut t = Tracker::default();
+            step(&mut t, &mut w, 0.0, &[[b[0], b[1], b[2] + 1]]);
+            assert_eq!(blocks_of(&mut w, b, doors), open);
+            step(&mut t, &mut w, 3.0, &[]);
+            assert_eq!(blocks_of(&mut w, b, doors), open, "the hand's choice stays");
+        }
+    }
+
+    #[test]
+    fn a_plate_saved_while_pressed_still_shuts_its_door_later() {
+        let (mut w, b) = doorway(1);
+        let shut = blocks_of(&mut w, b, 1);
+        let near = [b[0], b[1], b[2] + 1];
+        step(&mut Tracker::default(), &mut w, 0.0, &[near]);
+        // The world is loaded again: the plate is still down, the door still open, and nothing remembers why.
+        let mut t = Tracker::default();
+        step(&mut t, &mut w, 10.0, &[near]);
+        assert_ne!(
+            blocks_of(&mut w, b, 1),
+            shut,
+            "it must not swing shut under them"
+        );
+        step(&mut t, &mut w, 13.0, &[]);
+        assert_eq!(blocks_of(&mut w, b, 1), shut);
+        assert_eq!(
+            plate_of(w.get_block(near[0], near[1], near[2])),
+            Some((0, false))
+        );
+    }
+
+    /// Walk from one side of the doorway to the other down the middle of the cell, as the player does.
+    #[test]
+    fn a_body_walks_down_the_middle_of_an_open_doorway() {
+        use terrane_core::player::{Input, Player};
+        let (mut w, b) = doorway(1);
+        let mut p = Player::new([b[0] as f32 + 0.5, b[1] as f32, b[2] as f32 + 2.5]);
+        let mut t = Tracker::default();
+        let mut now = 0.0;
+        for _ in 0..180 {
+            let f = p.feet;
+            let cell = [
+                f[0].floor() as i32,
+                (f[1] + 0.05).floor() as i32,
+                f[2].floor() as i32,
+            ];
+            step(&mut t, &mut w, now, &[cell]);
+            p.step(
+                &mut w,
+                // Face -z, through the doorway.
+                Input {
+                    wish: [0.0, 0.0, -1.0],
+                    ..Input::default()
+                },
+                1.0 / 60.0,
+            );
+            now += 1.0 / 60.0;
+        }
+        assert!(p.feet[2] < b[2] as f32 - 0.5, "stopped at {:?}", p.feet);
     }
 
     #[test]

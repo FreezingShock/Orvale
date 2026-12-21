@@ -1255,10 +1255,25 @@ impl App {
             .then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
         lap.end(crate::frame_stats::UNIFORMS);
         // The glass panels of this frame's menu, if the menu is open.
+        // A menu that just closed leaves its glass fading over the HUD's, so the blur lifts instead of cutting out.
+        let leaving = if self.game.menu_open() {
+            Vec::new()
+        } else {
+            self.game.leaving_panels()
+        };
+        let mixed: Vec<Panel>;
         let panels: &[Panel] = if self.game.menu_open() {
             self.game.panels()
-        } else {
+        } else if leaving.is_empty() {
             &self.hud_panels
+        } else {
+            mixed = leaving
+                .iter()
+                .chain(self.hud_panels.iter())
+                .copied()
+                .take(terrane_ui::glass::MAX_PANELS)
+                .collect();
+            &mixed
         };
         crate::startup::mark("drawn_before");
         // The seed-switch reveal waits while the spawn's chunk is still loading (see render/ring.rs).

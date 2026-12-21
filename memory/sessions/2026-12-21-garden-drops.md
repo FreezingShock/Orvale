@@ -16,5 +16,7 @@
 - The GPU check on the PC is owed. The trade that counts honeycomb was not run in the app.
 
 ## Next
+- PC run of the script: 44 pass, 2 fail. Garden wheat is generated ripe; a Grower had cut the script's cell (14 blocks from
+  their posts) before the run reached it. The script now uses wheat 101 blocks away; rerun on the PC is owed.
 - Stage 0 crops still pay 1 Farming XP and their seeds on every break in the Garden (Nate's ladder; his call).
 - Felled leaves give saplings that do not count toward Collections (New Growth counts only hand-broken ones).
