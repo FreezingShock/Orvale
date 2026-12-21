@@ -93,6 +93,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect debug fps\|compact\|full` | The debug plate's preset (F3 steps through them). |
 | `expect held <item>` | The bag key of the stack in the selected hotbar slot, or `none`. |
 | `expect aimed <name>` | The block the aim meets, by its block name (`gold_leaf`, `cobble`), or `none`. |
+| `expect aimed_not <name>` | The aim meets a block, and it is not this one (a cut crop's soil can read wet, tilled or plain dirt). |
 | `expect gear <slot> <item>` | The armour slot `helmet`, `chestplate` (or `chest`), `leggings` or `boots` holds the item key, such as `orvale:wood_helmet`. `none` means the slot is empty. |
 | `expect pos <x> <y> <z> [tol]` | The player's feet are within `tol` blocks (default 0.5) of x, y, z on every axis. |
 | `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
@@ -106,6 +107,8 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect holes <max>` | At most `max` chunks were dropped so far while the ground they covered was still wanted and nothing else drew it (a hole opened by an unload). Should stay 0. A teleport's deliberate clear is not counted. |
 | `tick skip <n>` | Jumps the growth clock (crops, bushes, orchard fruit) ahead n game ticks, 20 a second. |
 | `quit` | Ends the run here. |
+
+A `stand` far from spawn (a lab) needs `wait_settled` before a `shot`: aim checks pass at once because the world thread has the blocks, but the picture is bare sky until the chunks stream in.
 
 Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a
 game that needs a frame between them sees one. `drag` is a press, one move per frame, and a release.
