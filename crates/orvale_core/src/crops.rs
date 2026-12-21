@@ -221,7 +221,10 @@ pub fn stage_of_block(name: &str) -> Option<u8> {
 
 /// Seeds plant only on tilled dirt, dry or wet, by block name.
 pub fn can_plant_on(ground: &str) -> bool {
-    matches!(ground, "tilled_dirt" | "wet_tilled_dirt" | "rich_soil")
+    matches!(
+        ground,
+        "tilled_dirt" | "wet_tilled_dirt" | "damp_tilled_dirt" | "rich_soil"
+    )
 }
 
 /// Hash of a position, a tick and a salt: the only source of randomness here. Deterministic and well mixed.

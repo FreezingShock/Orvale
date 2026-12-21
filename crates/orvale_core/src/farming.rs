@@ -117,12 +117,25 @@ pub fn register() {
     let (dry, wet) = ids();
     terrane_core::block::mark_shaved_block(dry, dry, SHAVED_TOP);
     terrane_core::block::mark_shaved_block(wet, wet, SHAVED_TOP);
+    terrane_core::block::mark_shaved_block(damp_id(), damp_id(), SHAVED_TOP);
 }
 
 /// Whether a block id is tilled dirt, dry or wet.
 pub fn is_tilled(id: BlockId) -> bool {
     let (dry, wet) = ids();
-    id == dry || id == wet
+    id == dry || id == wet || id == damp_id()
+}
+
+/// Tilled dirt that stays wet by itself.
+pub const DAMP_TILLED: &str = "damp_tilled_dirt";
+
+pub fn damp_id() -> BlockId {
+    static ID: OnceLock<BlockId> = OnceLock::new();
+    *ID.get_or_init(|| {
+        blocks::REGISTRY
+            .id_of(DAMP_TILLED)
+            .expect("damp block is in the table")
+    })
 }
 
 /// The tilled block for a cell: wet or dry.
