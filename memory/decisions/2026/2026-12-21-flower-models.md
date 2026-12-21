@@ -9,5 +9,5 @@ Status: Decided (made by the thread, Nate may change it)
 - Cost: mean 589 vertices full and 279 half a model (old solid flowers 646 and 278). Every head and bud off the
   middle column has a short card of its own across the drawing, so none thins to a line seen edge-on (PC check of
   #1801, 21 Dec). Without those cards the full mean was 519. The half mesh leaves them out. Flower vertices in three sample
-  meadow views are within 4% of main.
+  meadow views were within 4% of main before those cards (not recounted since).
 - Three models a species, picked per cell through `grass_models::variant`.
