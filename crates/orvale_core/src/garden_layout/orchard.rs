@@ -73,7 +73,7 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return None;
     }
     // The outer layer at dy 4 hangs the fruit: about one leaf in three.
-    if dy <= 5 && ax + az >= 2 && kit::mix(dx, dy, dz) < 34 {
+    if dy <= 5 && ax + az >= 2 && kit::mix(dx, dy, dz) < 26 {
         return b(if apple {
             "apple_leaf_fruit"
         } else {

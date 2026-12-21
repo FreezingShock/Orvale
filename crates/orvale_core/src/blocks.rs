@@ -2317,8 +2317,8 @@ pub const NATURE_DEFS: [BlockDef; 16] = [
     plant("maple_leaf_litter_4", [208, 74, 52]),
     // The orchard's fruiting leaves (`orchard.rs`): a leaf block warmed red (apple) or gold-green (pear) where the
     // fruit hangs. Right click shakes the fruit down and leaves a plain leaf.
-    BlockDef::cube("apple_leaf_fruit", [176, 98, 62], 0.6, Material::Leaf),
-    BlockDef::cube("pear_leaf_fruit", [170, 168, 70], 0.6, Material::Leaf),
+    BlockDef::cube("apple_leaf_fruit", [214, 52, 56], 0.6, Material::Leaf),
+    BlockDef::cube("pear_leaf_fruit", [228, 206, 72], 0.6, Material::Leaf),
     // A shaken leaf, plain green until its fruit grows back (`orchard::regrow`).
     BlockDef::cube("apple_leaf_bare", [63, 154, 52], 0.6, Material::Leaf),
     BlockDef::cube("pear_leaf_bare", [63, 154, 52], 0.6, Material::Leaf),

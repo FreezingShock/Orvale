@@ -36,19 +36,19 @@ const BEDS: [(i32, Crop); 4] = [
 ];
 
 fn is_post_x(dx: i32) -> bool {
-    matches!(dx.abs(), 7 | 4 | 1)
+    matches!(dx.abs(), 7 | 3)
 }
 fn is_post_z(dz: i32) -> bool {
-    matches!(dz.abs(), 5 | 2)
+    matches!(dz.abs(), 5 | 0)
 }
 
-/// The height of the glass roof over row `dz` (the eave row is a stair at 5, the ridge is a beam at 8).
+/// The height of the glass roof over row `dz` (the eave row is a stair at 6, the ridge is a beam at 9).
 fn roof_top(dz: i32) -> i32 {
     match dz.abs() {
-        5 => 5,
-        4 | 3 => 6,
-        2 | 1 => 7,
-        _ => 8,
+        5 => 6,
+        4 | 3 => 7,
+        2 | 1 => 8,
+        _ => 9,
     }
 }
 
@@ -96,7 +96,7 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dx.abs() > WX + 2 || dz.abs() > WZ + 5 {
         return None;
     }
-    if dx.abs() > WX + 1 || dz.abs() > WZ + 1 {
+    if dx.abs() > WX || dz.abs() > WZ {
         return yard(dx, dy, dz);
     }
     let (ax, az) = (dx.abs(), dz.abs());
@@ -121,23 +121,23 @@ fn wall(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     match dy {
         1 => b(kit::foot(dx, dy, dz)),
-        2 | 3 => {
+        2..=4 => {
             if post {
                 b("trunk")
             } else {
                 b("glass_pane")
             }
         }
-        4 => b(if az == WZ { "trunk_x" } else { "trunk_z" }),
-        5 if az == WZ && ax < WX => b(if dz > 0 {
+        5 => b(if az == WZ { "trunk_x" } else { "trunk_z" }),
+        6 if az == WZ && ax < WX => b(if dz > 0 {
             "plank_stair_south"
         } else {
             "plank_stair_north"
         }),
-        5.. => {
+        6.. => {
             // The gable ends rise to the ridge in glass between posts; the long walls end at the eave.
-            if ax == WX && dy < roof_top(dz) + 1 && dy <= 8 {
-                if az == 0 || is_post_z(dz) {
+            if ax == WX && dy < roof_top(dz) + 1 && dy <= 9 {
+                if az == 0 {
                     b("trunk")
                 } else {
                     b("glass")
@@ -152,7 +152,7 @@ fn wall(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
 
 fn roof(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let top = roof_top(dz);
-    if dz == 0 && dy == 8 {
+    if dz == 0 && dy == 9 {
         return b("trunk_x"); // the ridge beam
     }
     if dy == top {
@@ -167,7 +167,7 @@ fn roof(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     // A riser block under the roof where the next row outward is lower, so the glazing has no daylight gaps.
     let outer = roof_top(dz + if dz > 0 { 1 } else { -1 });
-    if dz != 0 && dy < top && dy > outer && dy >= 5 {
+    if dz != 0 && dy < top && dy > outer && dy >= 6 {
         return b("glass");
     }
     None
@@ -176,10 +176,10 @@ fn roof(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
 fn interior(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let ax = dx.abs();
     // Tie beams across the house at the third posts, each with a hanging lantern at the middle.
-    if dy == 4 && ax == 4 {
+    if dy == 5 && ax == 4 {
         return b("trunk_z");
     }
-    if dy == 3 && ax == 4 && dz == 0 {
+    if dy == 4 && ax == 4 && dz == 0 {
         return b("lantern_hanging");
     }
     // The back wall: a trellis run with cherry bushes in front of it.
@@ -265,10 +265,10 @@ mod tests {
         assert_eq!(cell(0, 1, WZ), Some(Cell::Air));
         assert_eq!(cell(0, 2, WZ), Some(Cell::Air));
         // The roof's low edge faces outward on both long sides.
-        assert_eq!(cell(3, 5, WZ), b("plank_stair_south"));
-        assert_eq!(cell(3, 5, -WZ), b("plank_stair_north"));
+        assert_eq!(cell(3, 6, WZ), b("plank_stair_south"));
+        assert_eq!(cell(3, 6, -WZ), b("plank_stair_north"));
         // The ridge runs the length of the house.
-        assert_eq!(cell(2, 8, 0), b("trunk_x"));
+        assert_eq!(cell(2, 9, 0), b("trunk_x"));
     }
 
     /// Scan for sites (flat, dry, no field, clear of other sites and walkways): prints the best few. Run with

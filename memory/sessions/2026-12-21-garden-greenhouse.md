@@ -26,3 +26,14 @@
 - Place both from `garden_layout/sites.rs` once PR 1789 merges (greenhouse (54,110) west, orchard (64,84) west); capture with tools/snap_site.sh.
 - Shaken leaves become `*_leaf_bare` and bear again after about 20 minutes (`orchard::regrow`, `worker::regrow_fruit`); apple and pear have collection entries and sack slots.
 - Switch the greenhouse roof to PR 1782's Gable helper once it merges.
+
+## Placed (later 21 Dec)
+- Greenhouse at (54,110) and orchard at (64,84), both facing west, from `garden_layout/sites.rs`. 108 garden tests pass,
+  including `audit_buildings.rs`.
+- Brief: greenhouse = spruce-and-oak timber frame, stone foot, glass walls and glazed gable roof, ripe beds; orchard = twelve
+  apple and pear trees on turf with a flagged centre walk.
+- Seen with `tools/snap_site.sh` (contact sheets in /mnt/project-files/greenhouse-orchard/, v4 greenhouse, v2 orchard).
+  First captures showed floating roof glass (a ring of roof cells outside the walls) and fruit that vanished into the
+  autumn tint; fixed, fruit leaves are now saturated red and gold.
+- Still weak: the greenhouse keeps a dark log band over the windows and reads more timber than glass; interior and the
+  shake action not seen running; the pear and apple leaves are full cubes, not hanging fruit.
