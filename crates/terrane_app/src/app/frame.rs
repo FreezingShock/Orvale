@@ -716,10 +716,12 @@ impl App {
                     // Stone, ore and logs train their skill, felled ones included (each sends its own break).
                     match orvale_core::gameplay::loot::break_xp_skill(block) {
                         Some(orvale_core::buttons::Skill::Mining) => {
-                            self.hud.pending_mining_xp += orvale_core::gameplay::loot::BREAK_XP;
+                            self.hud.pending_mining_xp +=
+                                orvale_core::gameplay::loot::MINING_BREAK_XP;
                         }
                         Some(orvale_core::buttons::Skill::Foraging) => {
-                            self.hud.pending_foraging_xp += orvale_core::gameplay::loot::BREAK_XP;
+                            self.hud.pending_foraging_xp +=
+                                orvale_core::gameplay::loot::FORAGING_BREAK_XP;
                         }
                         _ => {}
                     }
