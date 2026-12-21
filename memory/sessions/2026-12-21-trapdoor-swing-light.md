@@ -13,3 +13,7 @@
 
 ## Next
 - PC check: mid-swing shots match rest shots at night beside a lantern; doors and gates too.
+
+## Follow-up (barn script)
+- `trapdoor_swing_light_barn.input`: Garden great barn south porch at night, shutter trapdoors beside the window and a hanging lantern (Nate's screenshots). Pose found with `DIM=garden VIEW=3 tools/snap.sh`; ran headless here (software GL, 1 s a frame, so its 60/120/200 ms shots are NOT timed): entry passes, `expect dimension 1` passes, framing matches Nate's shot and the aim hits an oak trapdoor. Final GPU look still needs the PC run.
+- Wall vs floor: both go through `door_edits::take_swings` and the same `Swing.light` path; the old lantern-only path was the same for both, so no separate wall bug found.
