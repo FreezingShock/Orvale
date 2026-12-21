@@ -48,20 +48,27 @@ pub(super) fn verge_plant(x: i32, z: i32, h: u64, lush: u64) -> Cell {
     }
 }
 
-/// Centres of the plaza planters, relative to the pad centre (clear of the arrival line at x 0).
-const PLANTERS: [(i32, i32); 4] = [(-6, -4), (6, -4), (-6, 4), (6, 4)];
+/// Centres of the plaza planters, relative to the pad centre: two pairs flanking the arrival axis (x 0), clear of it.
+pub(super) const PLANTERS: [(i32, i32); 4] = [(-6, -5), (6, -5), (-7, 4), (7, 4)];
 
-/// The entry plaza (`ex`, `ez` from the pad centre, radius `PAD_R`). Concentric bands of different stone with the
-/// rim breaking up into grass, moss and flower patches, so it reads as old paving the meadow is taking back.
-/// Returns the surface and what stands above it; lanterns on the ring are kept by the caller.
+/// The arrival medallion's centre, relative to the pad centre. The spawn and the return portal are at (0, 6); the
+/// medallion and the axial walk to the avenue are centred on that line so the plaza is built around the arrival.
+const MEDALLION: (f64, f64) = (0.0, 5.0);
+
+/// The four lanterns of the plaza (relative to the pad centre): few and placed, not a ring.
+pub(super) const LANTERNS: [(i32, i32); 4] = [(-9, 1), (9, 1), (-3, -9), (3, -9)];
+
+/// The entry plaza (`ex`, `ez` from the pad centre, radius `PAD_R`). A round medallion of gravel brick and stone round
+/// the arrival, a wide stone walk running north on its axis, mossy and cobbled courses beyond, the rim breaking into
+/// grass and flower patches, and four walled planters (5x5, a cherry tree in each; see `plaza_trees.rs`).
+/// Returns the surface and what stands above it.
 pub(super) fn plaza(x: i32, z: i32, ex: i32, ez: i32) -> (Cell, Cell) {
-    let r = ((ex * ex + ez * ez) as f64).sqrt();
     let h = hash(x, z, 91);
-    // Four raised planters flank the arrival circle: a wall ring round a turf bed of flowers.
+    // Planters: stone-brick ring wall of low cobble, a turf bed of flowers inside; the tree stands in the middle.
     for (px, pz) in PLANTERS {
         let (dx, dz) = (ex - px, ez - pz);
         let ring = dx.abs().max(dz.abs());
-        if ring == 1 {
+        if ring == 2 {
             let wall = if h % 3 == 0 {
                 "cobble_wall"
             } else {
@@ -69,16 +76,21 @@ pub(super) fn plaza(x: i32, z: i32, ex: i32, ez: i32) -> (Cell, Cell) {
             };
             return (Cell::Block("stone_brick"), Cell::Block(wall));
         }
-        if ring == 0 {
+        if ring == 1 {
             return (Cell::Hook(&GARDEN_TURF), flower(x, z, h));
         }
+        if ring == 0 {
+            return (Cell::Hook(&GARDEN_TURF), Cell::Air);
+        }
     }
-    // Wobble the bands with noise so no ring is a clean circle.
-    let r = r + 1.3 * (vnoise(x as f64 / 5.0, z as f64 / 5.0, 92) - 0.5);
+    let wob = 1.1 * (vnoise(x as f64 / 5.0, z as f64 / 5.0, 92) - 0.5);
+    let r = ((ex * ex + ez * ez) as f64).sqrt() + wob;
+    let (mx, mz) = (ex as f64 - MEDALLION.0, ez as f64 - MEDALLION.1);
+    let rm = (mx * mx + mz * mz).sqrt() + wob;
     let roll = h % 100;
     // Grass and flowers take the rim back: none in the middle, a third of the outer ring.
-    if r > 8.4 {
-        let share = ((r - 8.4) * 14.0) as u64;
+    if r > 8.6 {
+        let share = ((r - 8.6) * 15.0) as u64;
         if roll < share {
             let above = if h % 3 == 0 {
                 flower(x, z, h)
@@ -88,31 +100,36 @@ pub(super) fn plaza(x: i32, z: i32, ex: i32, ez: i32) -> (Cell, Cell) {
             return (Cell::Hook(&GARDEN_TURF), above);
         }
     }
-    let surface = if r < 2.6 {
-        // The arrival circle: tight gravel brick round the portal.
-        Cell::Block(if roll < 12 {
-            "stone_brick"
+    let surface = if rm < 1.5 {
+        Cell::Block("gravel_bricks")
+    } else if rm < 2.5 {
+        Cell::Block(if roll < 15 {
+            "mossy_stone_brick"
         } else {
+            "stone_brick"
+        })
+    } else if rm < 3.5 {
+        // The medallion's cobble border.
+        Cell::Block(if roll < 25 { "mossy_cobble" } else { "cobble" })
+    } else if mx.abs() < 1.6 + wob && ez < 5 {
+        // The axial walk north to the avenue: three wide, in clean stone brick.
+        Cell::Block(if roll < 8 {
             "gravel_bricks"
+        } else {
+            "stone_brick"
         })
-    } else if r < 5.6 {
+    } else if r < 7.2 {
         Cell::Block(match roll {
-            0..=9 => "mossy_stone_brick",
-            10..=15 => "cobble",
+            0..=14 => "mossy_stone_brick",
+            15..=24 => "cobble",
+            25..=31 => "gravel_bricks",
             _ => "stone_brick",
-        })
-    } else if r < 7.4 {
-        // The cobble ring.
-        Cell::Block(match roll {
-            0..=14 => "mossy_cobble",
-            15..=24 => "gravel_bricks",
-            _ => "cobble",
         })
     } else {
         Cell::Block(match roll {
             0..=24 => "mossy_stone_brick",
-            25..=32 => "mossy_cobble",
-            33..=40 => "gravel",
+            25..=34 => "mossy_cobble",
+            35..=42 => "gravel",
             _ => "stone_brick",
         })
     };
@@ -221,4 +238,15 @@ pub(super) fn bare_soil(x: i32, z: i32, h: u64) -> Cell {
     } else {
         "dirt"
     })
+}
+
+/// Open ground inside a plot that would otherwise be a flat green stretch (DETAIL.md rule 1): in a patch of the
+/// noise a thick drift of low flowers and ferns, elsewhere nothing, so the planting comes in clumps.
+pub(super) fn drift(x: i32, z: i32, h: u64) -> Cell {
+    let n = vnoise(x as f64 / 8.0, z as f64 / 8.0, 100);
+    if n > 0.6 && h % 100 < 45 {
+        verge_plant(x, z, h / 3, 100)
+    } else {
+        Cell::Air
+    }
 }

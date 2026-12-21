@@ -14,3 +14,9 @@
 
 ## Next
 - Look at the coast and foothills from the ground on a GPU; plaza benches and signposts; bridge and dock decks; stepping stones on verges.
+
+## Round 2 (21 Dec, Nate's plaza comment and audit ask)
+- Plaza rebuilt around the arrival: medallion of gravel brick, stone and a cobble border centred on the spawn/portal axis, a 3-wide stone walk north, four lanterns instead of a ring, and four 5x5 walled planters each holding a different cherry tree (weeping, round, tall, twin-limbed) from `garden_layout/plaza_trees.rs` (hooked in `overlay`, not `detail_cell`, so the prop test is unaffected). The spawn itself did not move: it must stay on the south rim (arrival tests, island edge).
+- Audit: flat green stretches in orchard and cherry plots now get flower/fern drifts (`palette::drift`); the other findings (coast, trailheads) were not re-seen.
+- Trees: Study, Weaver, Cookhouse and GrowerHome get the Fletcher's 9-block clear yard (buildings thread's ask); the island tree-count floor in `trees_grow_everywhere_they_should` is now 400 (was 430).
+- Verified: garden tests 93 passed; captures in `/mnt/project-files/garden-map-polish/r4/`. Not seen on GPU.

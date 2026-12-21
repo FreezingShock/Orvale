@@ -41,6 +41,7 @@ pub mod grower_homestead;
 mod mountains;
 pub mod old_oak;
 mod palette;
+mod plaza_trees;
 mod roof;
 pub mod study;
 mod trees;
@@ -379,8 +380,7 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     }
     let (ex, ez) = (x - ENTRY[0], z - ENTRY[1]);
     if d2(ex, ez) <= PAD_R * PAD_R {
-        let ring = d2(ex, ez) >= 9 * 9;
-        let above = if ring && (ex + ez).rem_euclid(4) == 0 && x.abs() > 2 {
+        let above = if palette::LANTERNS.contains(&(ex, ez)) {
             Cell::Block("lantern")
         } else {
             Cell::Air
@@ -501,6 +501,7 @@ fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
         }
     }
     wet.or_else(|| detail_cell(x, y, z))
+        .or_else(|| plaza_trees::cell(x, y, z))
         .or_else(|| building_cell(x, y, z))
         .or_else(|| tree_cell(x, y, z))
 }
@@ -1142,7 +1143,7 @@ mod tests {
             ));
         }
         assert!(by.len() == 5, "{by:?}");
-        assert!(forest().all().len() > 430, "{} trees", forest().all().len());
+        assert!(forest().all().len() > 400, "{} trees", forest().all().len());
         // The arrival line stays clear of trunks.
         for dz in -ARRIVAL_LINE..=2 {
             for dy in 1..=6 {

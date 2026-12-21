@@ -203,6 +203,7 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
                 8..=15 => Cell::Block("sunflower"),
                 16..=30 => palette::flower(x, z, h),
                 31..=34 => Cell::Block("fern"),
+                35..=60 => palette::drift(x, z, h),
                 _ => Cell::Air,
             };
             (Cell::Hook(&GARDEN_TURF), above)
@@ -230,7 +231,7 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
                     _ => Cell::Air,
                 }
             } else {
-                Cell::Air
+                palette::drift(x, z, h)
             };
             (Cell::Hook(&GARDEN_TURF), above)
         }
