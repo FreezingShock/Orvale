@@ -95,6 +95,8 @@ struct Chunk {
     origins: wgpu::Buffer,
     /// Byte offset of the far subset inside `origins`.
     far_offset: u64,
+    /// The cell of each full-detail instance, in buffer order, so the aimed block's outline draws only its own.
+    cells: Vec<[i32; 3]>,
 }
 
 pub struct PropLayer {
@@ -116,6 +118,27 @@ pub struct PropLayer {
 
 /// Bytes per highlight slot in the colour buffer: the dynamic-offset alignment every device accepts.
 const HL_SLOT: u64 = 256;
+/// Bytes of one slot the shader reads: the colour, the two target cells and the outline's shift.
+const HL_BYTES: u64 = 64;
+/// The eight ways the aimed model is shifted to draw its outline, each in its own slot after the highlight colours.
+const HL_DIRS: [[f32; 2]; 8] = {
+    const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    [
+        [1.0, 0.0],
+        [-1.0, 0.0],
+        [0.0, 1.0],
+        [0.0, -1.0],
+        [D, D],
+        [-D, D],
+        [D, -D],
+        [-D, -D],
+    ]
+};
+
+/// The outline's width in pixels for a picture `height` pixels tall.
+fn target_line_px(height: u32) -> f32 {
+    (height as f32 / 540.0).max(1.5)
+}
 /// Distinct prop ids that can be highlighted at once (each crop stage and variant is one id).
 pub const HL_SLOTS: usize = 512;
 
@@ -123,12 +146,14 @@ pub const HL_SLOTS: usize = 512;
 struct Highlights {
     rim: wgpu::RenderPipeline,
     glint: wgpu::RenderPipeline,
-    /// The thin white outline of the aimed block's props (`PropLayer::set_target`).
-    target_pipe: wgpu::RenderPipeline,
-    /// The aimed model redrawn over everything after its ring, so the outline is seen through the whole model.
+    /// The aimed model redrawn over everything, which also marks the pixels it covers (`PropLayer::set_target`).
     target_fill: wgpu::RenderPipeline,
-    /// The aimed outline of a non-crop model: the same ring, hidden behind what stands in front (`set_target`).
-    target_depth: wgpu::RenderPipeline,
+    /// The same mark with no colour, for a model that hides behind what stands in front of it.
+    target_mask: wgpu::RenderPipeline,
+    /// Widens the mark: a shifted copy with no colour.
+    target_widen: wgpu::RenderPipeline,
+    /// The thin white outline of the aimed block's props: a shifted copy, seen only off the mark.
+    target_ring: wgpu::RenderPipeline,
     colours: wgpu::Buffer,
     bind: wgpu::BindGroup,
     /// The slot of each prop id that is highlighted, by prop id; empty when nothing is.
@@ -338,13 +363,15 @@ impl PropLayer {
     }
 
     /// Outlines the props standing in the cell `a` (and `b`, the other half of a two-cell block) with a thin white
-    /// line, or turns it off with `None`. This is the aimed block's outline: the model's own silhouette, where a
-    /// cube gets its box. It draws only the chunks holding those cells, so it costs a few draw calls.
+    /// line, or turns it off with `None`. This is the aimed block's outline: one line round the model's own
+    /// silhouette, where a cube gets its box. `through` shows it through whatever stands in front. `screen` is the
+    /// picture's size in pixels.
     pub fn set_target(
         &mut self,
         queue: &wgpu::Queue,
         cells: Option<([i32; 3], Option<[i32; 3]>)>,
         through: bool,
+        screen: [u32; 2],
     ) {
         self.hl.target = cells;
         self.hl.target_through = through;
@@ -352,73 +379,85 @@ impl PropLayer {
         let cell = |c: Option<[i32; 3]>| {
             c.map_or([0.0; 4], |c| [c[0] as f32, c[1] as f32, c[2] as f32, 1.0])
         };
-        let v: [[f32; 4]; 3] = [[1.0; 4], cell(Some(a)), cell(b)];
-        queue.write_buffer(
-            &self.hl.colours,
-            HL_SLOTS as u64 * HL_SLOT,
-            bytemuck::cast_slice(&v),
-        );
+        let px = target_line_px(screen[1]);
+        let [w, h] = screen.map(|n| n.max(1) as f32);
+        // Eight slots that widen the mark by one width, then eight that draw the line at two.
+        let line = if through { 1.0 } else { 0.0 };
+        for (ring, (reach, kind)) in [(1.0, 2.0), (2.0, line)].into_iter().enumerate() {
+            for (k, [dx, dy]) in HL_DIRS.into_iter().enumerate() {
+                // Clip space is two units across the picture.
+                let shift = [
+                    dx * reach * px * 2.0 / w,
+                    dy * reach * px * 2.0 / h,
+                    kind,
+                    0.0,
+                ];
+                let v: [[f32; 4]; 4] = [[1.0; 4], cell(Some(a)), cell(b), shift];
+                queue.write_buffer(
+                    &self.hl.colours,
+                    (HL_SLOTS + ring * HL_DIRS.len() + k) as u64 * HL_SLOT,
+                    bytemuck::cast_slice(&v),
+                );
+            }
+        }
     }
 
-    /// Draws the aimed block's outline (`set_target`), after `draw`. Returns the draw calls made.
+    /// Draws the aimed block's outline (`set_target`), after `draw` and after everything else that reads the depth:
+    /// it leaves the aimed model's pixels marked at the near plane. Returns the draw calls made.
     pub fn draw_target<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
-        cam: [f32; 3],
-        lod: Lod,
         shadow: &'a wgpu::BindGroup,
     ) -> u32 {
         let Some((a, b)) = self.hl.target else {
             return 0;
         };
-        let inside = |c: [i32; 3], min: [f32; 3], max: [f32; 3]| {
-            (0..3).all(|k| c[k] as f32 >= min[k] - 1.0 && (c[k] as f32) < max[k] + 1.0)
-        };
+        // The aimed block is within reach, so its full-detail instances are the ones on screen.
+        let mut found: Vec<(&wgpu::Buffer, plan::Span, u32)> = Vec::new();
+        let spans = self.plan.spans();
+        for (key, runs) in self.plan.near_runs() {
+            let Some(chunk) = self.chunks.get(key) else {
+                continue;
+            };
+            for run in runs {
+                for i in run.start..run.start + run.count {
+                    let cell = chunk.cells[i as usize];
+                    let s = spans[mesh_index(run.prop, false)];
+                    if (cell == a || Some(cell) == b) && s.index_count > 0 {
+                        found.push((&chunk.origins, s, i));
+                    }
+                }
+            }
+        }
+        if found.is_empty() {
+            return 0;
+        }
         pass.set_bind_group(0, &self.globals_bg, &[]);
         pass.set_bind_group(1, shadow, &[]);
-        pass.set_bind_group(2, &self.hl.bind, &[HL_SLOTS as u32 * HL_SLOT as u32]);
         pass.set_vertex_buffer(0, self.verts.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        let spans = self.plan.spans();
-        let mut calls = 0;
-        // The ring first, then the model over it: the ring is seen through anything in front, and the model's own
-        // pixels cover its inner part, so only the edge round the whole silhouette stays white.
-        // A crop's outline is seen through anything in front; any other model's hides behind what stands in front, as a
-        // cube's does (one ring pass that is depth tested, no redraw of the model).
-        let pipes: &[&wgpu::RenderPipeline] = if self.hl.target_through {
-            &[&self.hl.target_pipe, &self.hl.target_fill]
+        let mark = if self.hl.target_through {
+            &self.hl.target_fill
         } else {
-            &[&self.hl.target_depth]
+            &self.hl.target_mask
         };
-        for pipe in pipes.iter().copied() {
+        // The whole mark first, then its widening, then the line round it.
+        let n = HL_DIRS.len();
+        let passes = std::iter::once((mark, 0))
+            .chain((0..n).map(|k| (&self.hl.target_widen, k)))
+            .chain((n..2 * n).map(|k| (&self.hl.target_ring, k)));
+        let mut calls = 0;
+        for (pipe, k) in passes {
             pass.set_pipeline(pipe);
-            for (planned, far) in self.plan.visible(cam, lod) {
-                if !(inside(a, planned.min, planned.max)
-                    || b.is_some_and(|b| inside(b, planned.min, planned.max)))
-                {
-                    continue;
-                }
-                let Some(chunk) = self.chunks.get(&planned.key) else {
-                    continue;
-                };
-                let (offset, runs) = if far {
-                    (chunk.far_offset, &planned.far_runs)
-                } else {
-                    (0, &planned.runs)
-                };
-                pass.set_vertex_buffer(1, chunk.origins.slice(offset..));
-                for run in runs {
-                    let s = spans[mesh_index(run.prop, far)];
-                    if s.index_count == 0 {
-                        continue;
-                    }
-                    pass.draw_indexed(
-                        s.first_index..s.first_index + s.index_count,
-                        s.base_vertex,
-                        run.start..run.start + run.count,
-                    );
-                    calls += 1;
-                }
+            pass.set_bind_group(2, &self.hl.bind, &[(HL_SLOTS + k) as u32 * HL_SLOT as u32]);
+            for &(origins, s, i) in &found {
+                pass.set_vertex_buffer(1, origins.slice(..));
+                pass.draw_indexed(
+                    s.first_index..s.first_index + s.index_count,
+                    s.base_vertex,
+                    i..i + 1,
+                );
+                calls += 1;
             }
         }
         calls
@@ -545,6 +584,7 @@ impl PropLayer {
         let chunk = Chunk {
             origins: origin_buffer(device, "props instances", &all, &self.traits, light),
             far_offset,
+            cells: lay.sorted.iter().map(|p| [p.x, p.y, p.z]).collect(),
         };
         self.chunks.insert(key, chunk);
     }
@@ -669,7 +709,8 @@ impl Highlights {
     ) -> Self {
         let colours = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("props highlight colours"),
-            size: HL_SLOT * (HL_SLOTS as u64 + 1), // the last slot is the aimed block's outline
+            // The slots after the colours are the aimed block's outline: two rings of one a direction.
+            size: HL_SLOT * (HL_SLOTS + 2 * HL_DIRS.len()) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -681,7 +722,7 @@ impl Highlights {
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(48),
+                    min_binding_size: wgpu::BufferSize::new(HL_BYTES),
                 },
                 count: None,
             }],
@@ -694,7 +735,7 @@ impl Highlights {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &colours,
                     offset: 0,
-                    size: wgpu::BufferSize::new(48),
+                    size: wgpu::BufferSize::new(HL_BYTES),
                 }),
             }],
         });
@@ -709,6 +750,11 @@ impl Highlights {
                     compare: wgpu::CompareFunction,
                     blend: Option<wgpu::BlendState>,
                     write: bool| {
+            let colour = if label.starts_with("props target mask") {
+                wgpu::ColorWrites::empty()
+            } else {
+                wgpu::ColorWrites::ALL
+            };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipe_layout),
@@ -724,7 +770,7 @@ impl Highlights {
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
                         blend,
-                        write_mask: wgpu::ColorWrites::ALL,
+                        write_mask: colour,
                     })],
                     compilation_options: Default::default(),
                 }),
@@ -759,22 +805,6 @@ impl Highlights {
                 Some(wgpu::BlendState::ALPHA_BLENDING),
                 false,
             ),
-            target_pipe: make(
-                "props target outline",
-                "vs_hl_target",
-                "fs_hl_rim",
-                wgpu::CompareFunction::Always,
-                Some(wgpu::BlendState::ALPHA_BLENDING),
-                false,
-            ),
-            target_depth: make(
-                "props target outline depth",
-                "vs_hl_target_depth",
-                "fs_hl_rim",
-                wgpu::CompareFunction::Less,
-                Some(wgpu::BlendState::ALPHA_BLENDING),
-                false,
-            ),
             target_fill: make(
                 "props target model",
                 "vs_prop_target",
@@ -782,6 +812,30 @@ impl Highlights {
                 wgpu::CompareFunction::LessEqual,
                 None,
                 true,
+            ),
+            target_mask: make(
+                "props target mask",
+                "vs_prop_target",
+                "fs_prop",
+                wgpu::CompareFunction::LessEqual,
+                None,
+                true,
+            ),
+            target_widen: make(
+                "props target mask widen",
+                "vs_hl_target",
+                "fs_hl_rim",
+                wgpu::CompareFunction::LessEqual,
+                None,
+                true,
+            ),
+            target_ring: make(
+                "props target outline",
+                "vs_hl_target",
+                "fs_hl_rim",
+                wgpu::CompareFunction::Less,
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+                false,
             ),
             colours,
             bind,
@@ -888,7 +942,14 @@ mod tests {
             .map(|e| e.name.as_str())
             .collect();
         assert!(names.contains(&"vs_prop") && names.contains(&"fs_prop"));
-        for e in ["vs_hl_rim", "fs_hl_rim", "vs_hl_glint", "fs_hl_glint"] {
+        for e in [
+            "vs_hl_rim",
+            "fs_hl_rim",
+            "vs_hl_glint",
+            "fs_hl_glint",
+            "vs_prop_target",
+            "vs_hl_target",
+        ] {
             assert!(names.contains(&e), "{e} missing");
         }
     }

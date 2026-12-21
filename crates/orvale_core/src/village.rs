@@ -2250,3 +2250,38 @@ mod interior_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod roof_audit {
+    use super::*;
+    use crate::stairs::{stair_of, Half};
+
+    /// The village half of `audit_buildings::roof_undersides_exist_and_face_the_right_way`: no upright roof stair
+    /// above the drip edge has open air under it.
+    #[test]
+    fn no_village_roof_stair_has_a_bare_underside() {
+        let stair = |x, y, z| state_block(x, y, z, 7).and_then(stair_of).map(|p| p.1);
+        let mut bad = Vec::new();
+        for h in HOUSES.iter() {
+            let r = h.w.max(h.d) / 2 + 3;
+            for x in h.cx - r..=h.cx + r {
+                for z in h.cz - r..=h.cz + r {
+                    for y in h.wall + 1..40 {
+                        let Some(s) = stair(x, y, z).filter(|s| s.half == Half::Bottom) else {
+                            continue;
+                        };
+                        let empty = state_block(x, y - 1, z, 7).is_none()
+                            && block(x, y - 1, z, 7).is_none_or(|b| b == B::Air);
+                        let [sx, sz] = s.facing.step();
+                        let goes_on =
+                            stair(x + sx, y - 1, z + sz).is_some_and(|d| d.half == Half::Bottom);
+                        if empty && goes_on {
+                            bad.push((x, y, z));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "bare roof undersides: {bad:?}");
+    }
+}
