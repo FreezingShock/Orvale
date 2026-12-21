@@ -913,7 +913,7 @@ fn water_ramp_with(
             .any(|&(ax, az)| {
                 let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);
                 (0..=1).any(|k| {
-                    yp >= k + 1
+                    yp > k
                         && crate::block::is_flow(p[pidx(px, yp - k, pz)])
                         && is_water(p[pidx(px, yp - k - 1, pz)])
                 })
@@ -1366,10 +1366,7 @@ mod tests {
         p[pidx(6, 5, 5)] = stone;
         let lv = slab_levels(top_of(&mesh_padded(&p)));
         assert!(lv.iter().any(|&l| l < 3), "the wall side darkens: {lv:?}");
-        assert!(
-            lv.iter().any(|&l| l == 3),
-            "the far side stays open: {lv:?}"
-        );
+        assert!(lv.contains(&3), "the far side stays open: {lv:?}");
     }
 
     // A shaved block (tilled dirt): a full cell with its top at 15/16. Its faces are flagged like a slab's, the top

@@ -23,7 +23,7 @@ This is what an item tooltip shows, what it does not show, and where the attribu
    the item name beside it, then the rarity pill and the kind pill side by side. A Legendary or higher rarity pill gets stars.
 2. **Lines and tags:** plain text lines from `tip::Content`, drawn with `paint_tagged` so `&` colour codes work.
 3. **Stats section:** one row per stat. Each row has the stat's glyph (14 pt, see `ICONS_AND_TEXT.md`), its name in its
-   colour, a dotted leader, and the amount in Micro 5.
+   colour, a dotted leader, and the amount in Jersey 10.
 4. **Set section** (only on a worn armour set): a rule, the set's name in the set's colour, then one row per bonus.
    The piece count comes from `stats::worn_in_set`.
 5. **Frame:** the outline and inner border take the rarity colour (`rar` in `item_tip`). The plate is the shared bevelled

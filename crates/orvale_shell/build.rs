@@ -28,10 +28,8 @@ fn main() {
     if let Some(head) = git(&["rev-parse", "--git-path", "HEAD"]) {
         watch.push(head);
     }
-    // The index changes on `git add` and checkout, so the '+' dirty mark is rechecked when it does.
-    if let Some(index) = git(&["rev-parse", "--git-path", "index"]) {
-        watch.push(index);
-    }
+    // The index is deliberately not watched: `git status`, `git add` and a CI checkout rewrite it, and each rewrite
+    // rebuilt this crate and everything above it. So the '+' dirty mark is only as fresh as the last commit or checkout.
     if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
         if let Some(path) = git(&["rev-parse", "--git-path", &r]) {
             watch.push(path);
@@ -43,7 +41,8 @@ fn main() {
             println!("cargo:rerun-if-changed={}", full.display());
         }
     }
-    let dirty = git(&["status", "--porcelain"]).is_some_and(|s| !s.is_empty());
+    let dirty =
+        git(&["--no-optional-locks", "status", "--porcelain"]).is_some_and(|s| !s.is_empty());
     let label = match (hash.is_empty(), dirty) {
         (true, _) => String::new(),
         (false, true) => format!("{hash}+"),

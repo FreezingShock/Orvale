@@ -83,9 +83,9 @@ tier `Collections::record` returns, which unlocks the tier's recipes and calls `
 
 - Layout (redesigned 15 Dec, Nate's picks from mockups): everything on one centre line, gold accent for every
   collection card (a Bestiary card keeps its family colour). Label, item slot, name (Marcellus), "Milestone III of V"
-  (serif words, Micro 5 numeral), pips, then the shared gold diamond divider (`hud_tip_bar::divider`).
+  (serif words, Jersey 10 numeral), pips, then the shared gold diamond divider (`hud_tip_bar::divider`).
 - Rows: the attribute's own glyph (`stats::ICONS`), serif name, dotted leader, then `+previous`, a bobbing green arrow (E062)
-  and `+now` in Micro 5. The values are the item's running total of that stat before and after this milestone
+  and `+now` in Jersey 10. The values are the item's running total of that stat before and after this milestone
   (`Buff::before`, `Buff::amount`). Hearth XP is the last row: dark gray "+", aqua amount. A second divider, then each
   recipe centred: slot, serif name in its rarity colour, gray "RECIPE". Serif for words, pixel font for values only.
 - Motion: a light line grows from the middle (0.30 s), the plate unfolds from it with a small overshoot and a spark

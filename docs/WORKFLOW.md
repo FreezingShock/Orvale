@@ -20,7 +20,7 @@ On a fresh Linux container run `sh tools/setup_linux.sh` first.
 
 | What changed | Run |
 | --- | --- |
-| Any Rust | `cargo fmt --all -- --check`; `cargo test --release -p terrane_core` (includes the boundary guard) |
+| Any Rust | `sh tools/fmt_new.sh`; `cargo test --release -p terrane_core` (includes the boundary guard) |
 | `terrane_core` generation, meshing, LOD, saves | The test above. A change that must not change the world: compare digests for seeds 7, 2026, 1 with `cargo run --release -p orvale_core --bin digest` |
 | `orvale_core` | `cargo test --release -p orvale_core` |
 | Game, launcher or `terrane_app` | `cargo build --release -p orvale_game -p orvale_launcher --locked`, and `cargo test --release -p terrane_app` |
@@ -40,7 +40,7 @@ report path. At most six screenshots per post.
 ## 4. PR and merge
 
 Write the session log (and any decision file) first. Push, then open the PR **ready, not draft**, with squash auto-merge on
-in the same step (required checks `core-tests`, `app-windows`, `app-macos`). If a player would notice the change, add a
+in the same step (required checks `core-tests`, `app-windows`; `app-macos` runs on `main` after the merge). If a player would notice the change, add a
 `## Player notes` section with one `- ` bullet per change in plain words. Fix a failing check on the same branch; never
 skip a test to get green. Check a PR number on GitHub before you call it open or merged.
 
