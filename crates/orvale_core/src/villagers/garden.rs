@@ -156,7 +156,12 @@ pub const POSTS: [Post; 7] = [
     },
     Post {
         // In the yard of his study (`garden_layout::study`, site (49, 178)); his house is in `HOMES`.
-        at: [49, 184],
+        at: crate::garden_layout::world_col(
+            crate::garden_layout::study::X,
+            crate::garden_layout::study::Z,
+            0,
+            6,
+        ),
         facing: TO_PORTAL,
         job: Job::Lorekeeper,
         temper: Temper::Potter,
@@ -221,9 +226,9 @@ const fn grower_home(i: usize) -> Home {
 const fn weaver_home() -> Home {
     use crate::garden_layout::weaver as w;
     Home {
-        block: [w::X + w::LOOM.0, w::Z + w::LOOM.1],
-        bed: [w::X + w::BED_HEAD.0, w::Z + w::BED_HEAD.1],
-        bed_step: [0, -1],
+        block: crate::garden_layout::world_col(w::X, w::Z, w::LOOM.0, w::LOOM.1),
+        bed: crate::garden_layout::world_col(w::X, w::Z, w::BED_HEAD.0, w::BED_HEAD.1),
+        bed_step: crate::garden_layout::world_step(w::X, w::Z, 0, -1),
     }
 }
 
@@ -264,9 +269,9 @@ pub const HOMES: &[(&str, Home)] = &[
 const fn fennick_home() -> Home {
     use crate::garden_layout::study as s;
     Home {
-        block: [s::X, s::Z + s::LECTERN_DZ],
-        bed: [s::X + s::BED_DX, s::Z + s::BED_HEAD_DZ],
-        bed_step: [0, 1],
+        block: crate::garden_layout::world_col(s::X, s::Z, 0, s::LECTERN_DZ),
+        bed: crate::garden_layout::world_col(s::X, s::Z, s::BED_DX, s::BED_HEAD_DZ),
+        bed_step: crate::garden_layout::world_step(s::X, s::Z, 0, 1),
     }
 }
 
