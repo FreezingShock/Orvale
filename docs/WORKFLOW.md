@@ -1,34 +1,23 @@
 # How work happens on Orvale
 
-Nathan runs a coordinator Claude and worker threads, each owning one lane (section 5). `CLAUDE.md` holds the rules, `docs/INDEX.md` says what to read for your area.
+Nathan runs a coordinator Claude and worker threads, each owning one lane (section 5). `CLAUDE.md` is the guide; this page is read on demand.
 This page is the short sequence; the full PR, merge and log steps are in `docs/workflow/pr-steps.md`.
 
 ## 1. Start
 
-1. Read `CLAUDE.md`, your row in `docs/AREAS.md` (found from `docs/INDEX.md`), and the `PITFALLS.md` sections it names. Check
-   `docs/game/PRIORITIES.md` (stability gate, then entities, then underground) before you pick a task.
-2. Decisions and sessions by keyword: `tools/memory_index.sh decisions <kw>` and `... sessions <kw>`. Read the two or three that match.
-3. `git fetch origin main`; `git log origin/main -1 --oneline`. A stale `origin/main` hides merged work.
-4. Check open PRs that own your files: `gh api "repos/FreezingShock/Orvale/pulls?state=open" --jq '.[] | "#\(.number) \(.title)"'`.
-   Two threads never edit the same file. Ask the coordinator before you touch one an open PR owns.
-5. Name your lane and expected files in your first message to the coordinator.
-6. Branch from `origin/main`: `git switch -c <part>-<short-name> origin/main`. On the PC, use a worktree (`C:\dev\orvale-<slug>`).
+1. Follow "Start" in `CLAUDE.md`.
+2. `git fetch origin main`; a stale `origin/main` hides merged work. Branch from it:
+   `git switch -c <part>-<short-name> origin/main`. On the PC, use a worktree (`C:\dev\orvale-<slug>`).
+3. `sh tools/overlap.sh <files you plan to edit>`. Name your lane and files in your first message to the coordinator.
 
 ## 2. Build and test
 
-On a fresh Linux container run `sh tools/setup_linux.sh` first.
+The command table is in `CLAUDE.md` ("Test and render"). Also:
 
-| What changed | Run |
-| --- | --- |
-| Any Rust | `sh tools/fmt_new.sh`; `cargo test --release -p terrane_core` (includes the boundary guard) |
-| `terrane_core` generation, meshing, LOD, saves | The test above. A change that must not change the world: compare digests for seeds 7, 2026, 1 with `cargo run --release -p orvale_core --bin digest` |
-| `orvale_core` | `cargo test --release -p orvale_core` |
-| Game, launcher or `terrane_app` | `cargo build --release -p orvale_game -p orvale_launcher --locked`, and `cargo test --release -p terrane_app` |
-| Linux without ALSA | Add `--no-default-features` (`docs/pitfalls/build-and-run.md`) |
-| Anything the eye judges | Section 3 |
-| Docs only | Nothing to build. CI skips the two app builds |
-
-Run builds through `tools/quiet.sh <label> <cmd>` (`docs/workflow/read-cheaply.md`). Say what you ran; never write "works" for what you did not see running.
+- A change that must not change the world (generation, meshing, LOD, saves): compare digests for seeds 7, 2026, 1 with
+  `cargo run --release -p orvale_core --bin digest`.
+- Linux without ALSA: add `--no-default-features` (`docs/pitfalls/build-and-run.md`).
+- Docs only: nothing to build. CI skips the two app builds.
 
 ## 3. Screenshots: visual changes
 
@@ -39,7 +28,7 @@ report path. At most six screenshots per post.
 
 ## 4. PR and merge
 
-Write the session log (and any decision file) first. Push, then open the PR **ready, not draft**, with squash auto-merge on
+Write the session log with its Lessons section (and any decision file) first. Push, then open the PR **ready, not draft**, with squash auto-merge on
 in the same step (required checks `core-tests`, `app-windows`; `app-macos` runs on `main` after the merge). If a player would notice the change, add a
 `## Player notes` section with one `- ` bullet per change in plain words. Fix a failing check on the same branch; never
 skip a test to get green. Check a PR number on GitHub before you call it open or merged.

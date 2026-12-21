@@ -1323,21 +1323,11 @@ impl App {
                 }
                 frame.particles(&self.wind.leaves, self.player.pos);
                 frame.particles(&self.leaf_pool, self.player.pos);
-                frame.particles(&self.gateway.shape, self.player.pos);
-                frame.particles(&self.gateway.sparks, self.player.pos);
-                if let Some((g, _)) = &self.gateway.live {
-                    // The gateway's light on the air round it, and a bloom at the snap.
-                    let glow = 0.12 * g.aperture() + 0.8 * g.flash();
-                    if glow > 0.01 {
-                        frame.halo(
-                            Vec3::from_array(g.place.at),
-                            self.player.pos,
-                            terrane_core::gateway::RADIUS * (1.3 + 0.6 * g.flash()),
-                            g.tint.rim,
-                            glow.min(1.0),
-                        );
-                    }
-                }
+                let screen = self.gpu.as_ref().map_or([1280.0, 720.0], |g| {
+                    [g.config.width as f32, g.config.height as f32]
+                });
+                self.gateway
+                    .draw(&mut frame, self.player.pos, self.player.body.feet, screen);
                 let (stamina, exhausted) = (body.stamina, body.exhausted);
                 if self.sleep.is_none() {
                     self.first_person_hand(&mut frame);
@@ -4601,6 +4591,9 @@ impl App {
         self.player.act_strike = true;
         if let Some(line) = self.character.fishing.line.as_mut() {
             line.reel();
+            self.play_event(orvale_core::sound::Event::Act(
+                orvale_core::sound::Act::Reel,
+            ));
             return true;
         }
         let (eye, dir) = self.aim();
@@ -4628,6 +4621,9 @@ impl App {
         }
         self.character.fishing.line = Some(line);
         self.character.fishing.ring = 0.0;
+        self.play_event(orvale_core::sound::Event::Act(
+            orvale_core::sound::Act::Cast,
+        ));
         true
     }
 
@@ -4672,6 +4668,10 @@ impl App {
                     orvale_core::fishing_fx::ring(&mut self.character.particles, at, 0.2);
                     orvale_core::fishing_fx::bubbles(&mut self.character.particles, at);
                     self.splashes.push((at, 0.1));
+                    self.spot_sounds.push((
+                        orvale_core::sound::Sound::Act(orvale_core::sound::Act::Nibble),
+                        at,
+                    ));
                 }
                 FishEvent::Bite(at) => {
                     orvale_core::fishing_fx::splash(&mut self.character.particles, at, 0.8);
@@ -4682,6 +4682,10 @@ impl App {
                         self.fishing_notice("Bite!");
                     }
                     self.splashes.push((at, 0.7));
+                    // Heard at full level: it is the moment to click.
+                    self.play_event(orvale_core::sound::Event::Act(
+                        orvale_core::sound::Act::Strike,
+                    ));
                     self.character.hand.strike();
                 }
                 FishEvent::Escaped(at) => {
@@ -4908,8 +4912,14 @@ impl App {
             return;
         }
         let dt = gateway::step_override().unwrap_or(dt);
-        self.return_portal_step();
+        self.return_portal_step(dt);
         let g = &mut self.gateway;
+        if !g.planned && !self.game.menu_open() {
+            // A world's plan takes about a quarter of a second to build. Built at the first conjure it froze that frame.
+            g.planned = true;
+            let built = HOLDS.iter().filter_map(orvale_core::thinway::dimension);
+            crate::worker::prefetch_plans(built.map(|d| d.seed).collect());
+        }
         g.cooldown = (g.cooldown - dt).max(0.0);
         let blocked = self.game.menu_open()
             || self.hud.pack_open
@@ -4930,79 +4940,105 @@ impl App {
         g.shown += (target - g.shown) * (1.0 - (-16.0 * dt).exp());
         let mut sounds: Vec<Event> = Vec::new();
         let mut chosen = None;
+        let mut looked_at = None;
         match event {
             Some(Wheel::Opened) => sounds.push(Event::WheelOpen),
-            Some(Wheel::Hover(Some(_))) => sounds.push(Event::ButtonHover),
+            Some(Wheel::Hover(Some(i))) => {
+                sounds.push(Event::ButtonHover);
+                looked_at = Some(i);
+            }
             Some(Wheel::Chosen(Some(i))) => chosen = Some(i),
             _ => {}
         }
-        // The standing gateway: step it, build its shape, and see whether the player stepped through.
-        let feet = self.player.body.feet;
-        let mut entered = None;
-        let mut gone_unused = false;
-        if let Some((gate, slot)) = g.live.as_mut() {
-            let mut cues = Vec::new();
-            gate.step(dt, &mut g.sparks, |c| cues.push(c));
-            gate.shape(&mut g.shape);
-            if gate.contains([feet[0], feet[1] + 0.9, feet[2]]) {
-                gate.close();
-                entered = Some(*slot);
-            }
-            for c in cues {
-                match c {
-                    Cue::Begin => sounds.push(Event::ThinwayHum),
-                    Cue::Join => sounds.push(Event::ThinwayRise),
-                    Cue::Snap => sounds.push(Event::ThinwaySnap),
-                    Cue::Closing => sounds.push(Event::ThinwayClose),
-                    Cue::Gone => {}
-                }
-            }
+        // The conjured gateway: its beats are heard.
+        if let Some((gate, _)) = g.live.as_mut() {
+            gate.step(dt, &mut g.sparks, |c| match c {
+                Cue::Begin => sounds.push(Event::ThinwayHum),
+                Cue::Join => sounds.push(Event::ThinwayRise),
+                Cue::Snap => sounds.push(Event::ThinwaySnap),
+                Cue::Closing => sounds.push(Event::ThinwayClose),
+                Cue::Gone => {}
+            });
             if gate.gone() {
                 g.live = None;
-                g.fixed = false;
-                g.shape.clear();
-                if entered.is_none() {
-                    // Closed without a walk-in (hurt, or it timed out): the staged world is not needed.
-                    gone_unused = true;
-                }
-            }
-        } else {
-            g.sparks.step(dt);
-            g.shape.clear();
-        }
-        if let Some((t, _)) = g.wash.as_mut() {
-            *t += dt;
-            if *t > gateway::WASH_IN + gateway::WASH_OUT {
-                g.wash = None;
             }
         }
-        if let Some(i) = entered {
-            let hold = &HOLDS[i];
-            g.wash = Some((
-                0.0,
-                terrane_core::color::mix_rgb(hold.rim, [255, 250, 235], 0.35),
-            ));
+        if let Some(gate) = g.fixed.as_mut() {
+            gate.step(dt, &mut g.sparks, |_| {});
+        }
+        if let Some(gate) = g.exit.as_mut() {
+            gate.step(dt, &mut g.sparks, |_| {});
+            if gate.gone() {
+                g.exit = None;
+            }
+        }
+        g.sparks.step(dt);
+        // Whether the player stepped through one of them, by the body's whole move since the last frame.
+        let feet = self.player.body.feet;
+        let middle = [feet[0], feet[1] + 0.9, feet[2]];
+        let was = g.was.replace(middle);
+        let entered = was.and_then(|was| {
+            let conjured = g.live.iter().map(|(gate, slot)| (gate, *slot));
+            // The way home stands in Home's slot, the first.
+            let fixed = g.fixed.iter().map(|gate| (gate, 0));
+            conjured
+                .chain(fixed)
+                .find_map(|(gate, slot)| Some((gate.crossed(was, middle)?, slot, gate.clone())))
+        });
+        // A capture pose can stand inside a gateway (the Garden's spawn is its return portal). Stepping through would
+        // swap worlds, and the shot would wait for ever on the world it left.
+        if let Some((crossing, slot, gate)) = entered.filter(|_| self.capture.is_none()) {
             sounds.push(Event::ThinwayEnter);
-            if self.travel_enter() {
-                for s in sounds {
-                    self.play_event(s);
+            self.gateway.veil = Some(gateway::Veil {
+                tint: gate.colours(),
+                phase: gate.phase(),
+                age: 0.0,
+                lifting: None,
+            });
+            if !self.gateway_enter(crossing, &gate) {
+                // It leads nowhere built yet: out of the other side, with a word about why.
+                if let Some((gate, _)) = self.gateway.live.as_mut() {
+                    gate.close();
                 }
-                return;
+                let hold = &HOLDS[slot];
+                let text = orvale_core::thinway::arrival_toast(hold);
+                let now = self.wave_clock();
+                let kind = orvale_core::notice::Kind::Thinway;
+                self.notify_styled(
+                    kind,
+                    kind.glyph(),
+                    orvale_core::notice::nearest(hold.rim),
+                    &text,
+                    None,
+                    now,
+                );
             }
-            let text = orvale_core::thinway::arrival_toast(hold);
-            let now = self.wave_clock();
-            let kind = orvale_core::notice::Kind::Thinway;
-            self.notify_styled(
-                kind,
-                kind.glyph(),
-                orvale_core::notice::nearest(hold.rim),
-                &text,
-                None,
-                now,
-            );
         }
-        if gone_unused {
-            self.travel_cancel();
+        if let Some(mut veil) = self.gateway.veil {
+            let ready = self.veil_done(veil.age);
+            let held = veil.lifting.is_none();
+            let on = veil.step(dt, ready);
+            if held && ready {
+                super::travel::dim_log(&format!(
+                    "dim: veil lifts {:.0} ms after the walk-in",
+                    veil.age * 1e3
+                ));
+            }
+            self.gateway.veil = on.then_some(veil);
+        }
+        // A world is loaded ahead from the moment its slot is pointed at, and let go once nothing leads there. (Inside
+        // a dimension the way home decides: `return_portal_step`.)
+        if self.travel_dimension().is_none() {
+            let shut = !self.gateway.wheel.open && self.gateway.live.is_none();
+            if let Some(i) = looked_at {
+                let free = !self.mode.mode().stocks_blocks() || self.gateway.cooldown <= 0.0;
+                let locked = HOLDS[i].key == "ondras_garden" && self.garden_locked();
+                if free && !locked && orvale_core::thinway::open_in(&HOLDS[i], false) {
+                    self.travel_preload(i);
+                }
+            } else if shut && chosen.is_none() && self.travel.trip.is_some() {
+                self.travel_cancel();
+            }
         }
         for s in sounds {
             self.play_event(s);
@@ -5042,7 +5078,6 @@ impl App {
         let feet = Vec3::from_array(self.player.body.feet);
         let centre = feet + flat * 2.5 + Vec3::Y * (RADIUS + 0.1);
         let place = Place::facing(centre.to_array(), flat.to_array());
-        self.gateway.fixed = false;
         self.gateway.live = Some((
             Gateway::new(
                 place,
@@ -5065,7 +5100,9 @@ impl App {
         }
         // A Thinway to a built Hold (or home, from inside one) starts that world now, so it is there at the walk-in.
         if in_dim {
-            self.travel_preload_home();
+            if !self.travel_staged(None) {
+                self.travel_preload_home();
+            }
         } else if !self.travel_preload(i) {
             self.travel_cancel();
         }
@@ -5078,6 +5115,9 @@ impl App {
         let Some(spec) = orvale_core::thinway::dimension(hold) else {
             return false;
         };
+        if self.travel_staged(Some(spec.id)) {
+            return true;
+        }
         let plan = crate::worker::plan_for(spec.seed);
         let (eye, yaw, pitch) =
             orvale_core::thinway::dimension_spawn(spec.id).unwrap_or_else(|| {
@@ -5106,15 +5146,80 @@ impl App {
         self.travel_start(None, plan, eye, yaw, pitch);
     }
 
-    /// The way home inside a dimension (Nate, 18 Dec): a fixed portal at the middle that opens (with its conjure
-    /// animation) as the player comes within `RETURN_NEAR` and closes past `RETURN_FAR`. The main world is staged at
-    /// its spawn while it stands, so walking through is as quick as walking in.
-    fn return_portal_step(&mut self) {
-        /// Seconds into a gateway's life where a fixed one is held: just past fully open.
-        const HOLD_OPEN: f32 = terrane_core::gateway::SNAP + terrane_core::gateway::OPEN + 0.5;
-        use orvale_core::thinway::{dimension_return, HOLDS, RETURN_FAR, RETURN_NEAR};
+    /// The body stepped through `gate`: go where it leads, the walk carried on. False when it leads nowhere built.
+    fn gateway_enter(
+        &mut self,
+        crossing: terrane_core::gateway::Crossing,
+        gate: &terrane_core::gateway::Gateway,
+    ) -> bool {
+        use orvale_core::thinway::{dimension_return, HOME_HEART, HOME_RIM};
+        use terrane_core::gateway::{Gateway, Tint, EXIT, RADIUS};
+        let inside = self.travel_dimension().is_some();
+        if self.travel.trip.is_none() {
+            if !inside {
+                return false;
+            }
+            // Straight back in before the way home was loaded: the swirl covers the wait.
+            self.travel_preload_home();
+        }
+        let [ax, _, az] = crossing.along;
+        let vel = self.player.body.vel;
+        let turn = self.player.yaw - az.atan2(ax);
+        let carry = super::travel::Carry {
+            side: crossing.side,
+            turn: turn.sin().atan2(turn.cos()),
+            pitch: self.player.pitch,
+            vel: [vel[2] * ax - vel[0] * az, vel[1], vel[0] * ax + vel[2] * az],
+        };
+        if !self.travel_enter(carry) {
+            return false;
+        }
+        let g = &mut self.gateway;
+        (g.live, g.fixed, g.exit, g.was) = (None, None, None, None);
+        g.sparks.clear();
+        // Behind the arrival stands the far end of the gateway, still in the colours that were walked into.
+        let home = Tint {
+            rim: HOME_RIM,
+            heart: HOME_HEART,
+        };
+        match self.travel_dimension().and_then(dimension_return) {
+            Some((at, facing)) => {
+                let centre = [at[0], at[1] + RADIUS + 0.1, at[2]];
+                self.gateway.fixed =
+                    Some(Gateway::standing(Place::facing(centre, facing), home).follow(gate));
+            }
+            None => {
+                let yaw = self.player.yaw - carry.turn;
+                let ahead = [yaw.cos(), 0.0, yaw.sin()];
+                let feet = self.player.body.feet;
+                let side = carry.side.clamp(-0.9, 0.9);
+                let centre = [
+                    feet[0] - ahead[0] * EXIT + ahead[2] * side,
+                    feet[1] + RADIUS + 0.1,
+                    feet[2] - ahead[2] * EXIT - ahead[0] * side,
+                ];
+                self.gateway.exit =
+                    Some(Gateway::exit(Place::facing(centre, ahead), home).follow(gate));
+            }
+        }
+        true
+    }
+
+    /// The way home inside a dimension (Nate, 18 and 21 Dec): a permanent portal that is always open. It idles calm and
+    /// wakes as the player comes near, turns to them until they are about to step in, and sends them to the world
+    /// spawn. The main world is loaded behind it within `RETURN_NEAR` and let go past `RETURN_FAR`.
+    fn return_portal_step(&mut self, dt: f32) {
+        use orvale_core::thinway::{dimension_return, RETURN_FAR, RETURN_NEAR};
         use terrane_core::gateway::{Gateway, Tint, RADIUS};
+        /// It is fully awake this close and calm past the second distance; it turns to the player between the two of
+        /// `TURNS`, at `TURN_RATE` radians a second at most.
+        const WAKE: [f32; 2] = [5.0, 20.0];
+        const TURNS: [f32; 2] = [3.5, 60.0];
+        const TURN_RATE: f32 = 1.5;
+        /// Seconds after an arrival before the way back is loaded: the place just reached comes first.
+        const SETTLE: f32 = 3.0;
         let Some((at, facing)) = self.travel_dimension().and_then(dimension_return) else {
+            self.gateway.fixed = None;
             return;
         };
         // Fell off the island (past its edge or through a hole): back to the arrival spot, unhurt.
@@ -5136,40 +5241,42 @@ impl App {
             }
         }
         let feet = self.player.body.feet;
-        let d = ((feet[0] - at[0]).powi(2) + (feet[2] - at[2]).powi(2)).sqrt();
-        let fixed_live = self.gateway.fixed && self.gateway.live.is_some();
+        let (dx, dz) = (at[0] - feet[0], at[2] - feet[2]);
+        let d = dx.hypot(dz);
         let centre = [at[0], at[1] + RADIUS + 0.1, at[2]];
-        // Always turned to the player (Nate, 18 Dec); straight on, the old facing.
-        let to_me = [centre[0] - feet[0], 0.0, centre[2] - feet[2]];
-        let face = if to_me[0].abs() + to_me[2].abs() > 0.3 {
-            to_me
-        } else {
-            facing
-        };
-        if d < RETURN_NEAR && self.gateway.live.is_none() {
-            let _ = &HOLDS[0];
-            self.gateway.live = Some((
-                Gateway::new(
-                    Place::facing(centre, face),
-                    Tint {
-                        rim: orvale_core::thinway::HOME_RIM,
-                        heart: orvale_core::thinway::HOME_HEART,
-                    },
-                ),
-                0,
-            ));
-            self.gateway.fixed = true;
+        let gate = self.gateway.fixed.get_or_insert_with(|| {
+            Gateway::standing(
+                Place::facing(centre, facing),
+                Tint {
+                    rim: orvale_core::thinway::HOME_RIM,
+                    heart: orvale_core::thinway::HOME_HEART,
+                },
+            )
+        });
+        if d > TURNS[0] && d < TURNS[1] {
+            // Both faces are alike, so it takes the shorter way round to whichever is nearer.
+            let f = gate.place.forward;
+            let (now, want) = (f[2].atan2(f[0]), dz.atan2(dx));
+            let mut by = want - now;
+            by -= (by / std::f32::consts::PI).round() * std::f32::consts::PI;
+            let yaw = now + by.clamp(-TURN_RATE * dt, TURN_RATE * dt);
+            gate.place = Place::facing(centre, [yaw.cos(), 0.0, yaw.sin()]);
+        }
+        let near = 1.0 - ((d - WAKE[0]) / (WAKE[1] - WAKE[0])).clamp(0.0, 1.0);
+        let slept = gate.wake() < 0.5;
+        gate.set_wake(near, dt);
+        if slept && gate.wake() >= 0.5 {
             self.play_event(orvale_core::sound::Event::ThinwayHum);
+        }
+        let settled = self
+            .travel
+            .arrived
+            .is_none_or(|t| t.elapsed().as_secs_f32() > SETTLE);
+        let staged = self.travel.trip.is_some();
+        if d < RETURN_NEAR && settled && !staged {
             self.travel_preload_home();
-        } else if fixed_live {
-            let (g, _) = self.gateway.live.as_mut().unwrap();
-            g.place = Place::facing(centre, face);
-            if d > RETURN_FAR {
-                g.close();
-            } else if !g.is_closing() && g.t > HOLD_OPEN {
-                // Stays open while the player is near: the standing time is held just past fully open.
-                g.t = HOLD_OPEN;
-            }
+        } else if d > RETURN_FAR && staged && self.gateway.live.is_none() {
+            self.travel_cancel();
         }
     }
 
@@ -5390,7 +5497,11 @@ impl App {
             &palette,
             n,
         );
-        self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
+        use orvale_core::sound::{Act, Event};
+        self.hud.cues.push(Event::Act(Act::Bite));
+        if last {
+            self.hud.cues.push(Event::Act(Act::Gulp));
+        }
     }
 
     /// The Pack right-clicked a food slot (`Hud::eat_request`): eat it at once.
@@ -5418,7 +5529,9 @@ impl App {
     pub(super) fn eat_slice(&mut self, key: &'static str) {
         if self.profile.meals.eat(key).is_ok() {
             self.meal_toast(key);
-            self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
+            self.hud.cues.push(orvale_core::sound::Event::Act(
+                orvale_core::sound::Act::Bite,
+            ));
         }
     }
 

@@ -56,6 +56,8 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 
 - A cliff fall needs a source you can see and something to break it: cut a cleft with a stream on its floor, step it over ledges at least 2 down each. A bare column from a hole reads as a pillar. Boulders on the lips read as dark holes in the water; vary the height and reach of each ledge instead, and make the fall a good part of the cliff's height or it vanishes from the paths (ridge waterfall, 21 Dec).
 - A water column in `garden_water` clears everything above it to the sky unless `roof` is set, so a channel under a mountain slices it open even when the walkway beside it has a ceiling. Check a tunnel from the air, not only from inside (test: `the_ridge_river_never_sees_the_sky_inside_the_mountain`, 21 Dec).
+- A river tunnel reads as a culvert when its width, roof and floor are constant. Vary the water's width along the way, let the walls stand back unevenly, vault the roof, and floor it in the mountain's stone; keep paving for bridges (21 Dec).
+- Water steps are two blocks or more: a one-block step is not settled, its water creeps over the pool below. Rocks standing in a fall break it the same way, so put them beside the water (21 Dec).
 
 ## Ideas to try
 - Max slope beside a trunk as a test; doors face the path; a bench or lantern every N path blocks; a "footprint overlap" scan across all structures.

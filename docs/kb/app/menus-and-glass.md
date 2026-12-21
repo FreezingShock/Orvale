@@ -53,7 +53,9 @@ egui paints the content. The window acts on the `Act`s (seed, time, season, save
 
 - Both looks must stay usable. Stone is the default; glass is a switchable prototype (decision 2026-11-30, Temporary).
 - Option rows put the label and choices on one line, active in gold, hover in a lighter gold, the rest gray (Nate's
-  instruction, 3 Dec). Button hover is two orange lines that grow outward (4 Dec). Check these against the presets.
+  instruction, 3 Dec). Choices sit against the right edge and wrap under the label when they do not fit. Button hover is two orange lines that grow outward (4 Dec). Check these against the presets.
+- Shared menu pieces, so a restyle is one edit: `look::section` (section heading), `icons::lead_button` and `lead_pair`
+  (buttons with an icon), `widgets::tab_lead` (the plate slides between tabs), `choice_sel` in `options.rs`.
 - Pause-family pages (pause, seed, time, season) are tweened and spammable on `Morph`: a change never restarts an open page.
   Keep new pages in that family on `Morph`.
 - Every other open, close and slide uses `motion::Tween` on `Menu` (`hub_open`, `hub_slide`, `hearth_ring`) or on the HUD

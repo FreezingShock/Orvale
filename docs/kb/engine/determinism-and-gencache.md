@@ -36,7 +36,7 @@ A cache directory is keyed by `generator_version`, then by seed (`v<hex version>
   `tests/load_order.rs` is the guard for this (inferred from its name: it compares output across build orders; read it).
 - The cache holds unedited terrain only. Player edits are applied after the cache read (see `saves.md`).
 - Changing any listed generation file clears the cache for every seed. Colour edits in `block.rs` also clear it, because
-  colours share that file. A cold load then costs about 2.5x a warm one for that run (PITFALLS, "Worldgen").
+  colours share that file. A cold load then costs about 2.5x a warm one for that run (`docs/pitfalls/worldgen.md`).
 - A new module that `gen.rs` reaches must be added to `SOURCES`, or stale chunks are served silently. The guard test is the
   only protection, so run it.
 - A failed cache write does not stop a save; it is counted and retried on the next flush (`World::flush`).

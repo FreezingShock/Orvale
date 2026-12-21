@@ -370,6 +370,7 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "seed" => Some((Page::Seed, Tab::Graphics)),
         "worlds" => Some((Page::Worlds, Tab::Graphics)),
         "new_world" => Some((Page::NewWorld, Tab::Graphics)),
+        "credits" => Some((Page::Credits, Tab::Graphics)),
         "versions" | "updates" => Some((Page::Updates, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
         "options_performance" | "options_perf" => Some((Page::Options, Tab::Performance)),

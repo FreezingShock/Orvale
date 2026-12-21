@@ -3,7 +3,7 @@
 //!
 //! The block and body sounds (placing, breaking, walking, landing) keep their own entry points in `sound`, because
 //! they depend on the block or the ground. Everything else the player hears is here.
-use super::{ui::Ui, Sound};
+use super::{actions::Act, ui::Ui, Sound};
 
 /// Something in the game that makes a sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +83,8 @@ pub enum Event {
     ThinwaySnap,
     ThinwayClose,
     ThinwayEnter,
+    /// Something done by hand (see `actions`).
+    Act(Act),
 }
 
 /// The sound of crafting `recipe`: fletching for arrows, the slot click for everything else.
@@ -100,6 +102,7 @@ pub fn craft_event(recipe: &crate::gameplay::recipe::Recipe) -> Event {
 /// The sound an event makes.
 pub fn sound_for(event: Event) -> Sound {
     Sound::Ui(match event {
+        Event::Act(a) => return Sound::Act(a),
         Event::ButtonHover => Ui::Hover,
         Event::MenuOpen => Ui::MenuOpen,
         Event::MenuClose => Ui::MenuClose,

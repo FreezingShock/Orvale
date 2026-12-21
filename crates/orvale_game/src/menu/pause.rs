@@ -203,26 +203,6 @@ pub fn show(
     }
 }
 
-/// A line that names the part below it: small caps, then a hairline to the panel's edge.
-fn section(ui: &mut Ui, text: &str) {
-    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 18.0), Sense::hover());
-    let p = ui.painter();
-    let word = p.text(
-        r.left_center() + Vec2::new(2.0, 0.0),
-        Align2::LEFT_CENTER,
-        text.to_uppercase(),
-        look::display_font(theme::SIZE_CAPTION),
-        color(theme::EMBER),
-    );
-    p.line_segment(
-        [
-            Pos2::new(word.right() + 12.0, r.center().y),
-            Pos2::new(r.right(), r.center().y),
-        ],
-        Stroke::new(1.0_f32, alpha(theme::STROKE, 0.45)),
-    );
-}
-
 /// The pause page, in the order it is used: back to the game, the two places a player goes from here, the sky, then the
 /// ways out. The seed, the updates and the credits are icons at the foot: rare, and one of them replaces the world.
 fn pause_page(
@@ -256,7 +236,7 @@ fn pause_page(
             acts.push(Act::OpenBook);
         }
         ui.add_space(theme::SPACE_M);
-        reveal::element(ui, cas.at(3), |ui| section(ui, "Sky"));
+        reveal::element(ui, cas.at(3), |ui| look::section(ui, "Sky"));
         ui.add_space(theme::SPACE_S);
         sky_rows::show(ui, menu, acts, &cas, 4);
         ui.add_space(theme::SPACE_L);

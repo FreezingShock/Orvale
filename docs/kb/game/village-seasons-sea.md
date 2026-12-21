@@ -50,10 +50,10 @@ saves the time to `saves/seed_<n>/time.txt`.
 - Village blocks are a pure function of offset and seed. A chunk draws only its own part and never reads a neighbour (module
   doc). The landmark must not read the next chunk.
 - Coarse levels sample landmark blocks at cell centres. A plaza ground layer at an odd height can vanish at levels 2 and up.
-  Set paving on the column (`terrain::column_with`, via `village::surface`) instead (PITFALLS, "Worldgen").
+  Set paving on the column (`terrain::column_with`, via `village::surface`) instead (`docs/pitfalls/worldgen.md`).
 - A square cut into a ramp reads as a pit. Use the same circle for the flat area and the paving (`Kind::blend_flat`,
-  `terrain::village_top`) (PITFALLS).
-- The spawn ground is forced to at least `SEA + 6` (PITFALLS). The plateau sits on the plan's blend.
+  `terrain::village_top`) (`docs/pitfalls/worldgen.md`).
+- The spawn ground is forced to at least `SEA + 6` (`docs/pitfalls/worldgen.md`). The plateau sits on the plan's blend.
 - The village will change heavily (Nate, 5 Dec). Do not plan village life yet.
 - Digest baselines move when the spawn village moves (decision 2026-12-05, digest baseline buttons). Note it in the PR.
 - Season and clock names are game text. Keep them in `seasons.rs`, not in the engine.

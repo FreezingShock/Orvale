@@ -3,26 +3,32 @@
     python3 tools/site/build.py codex.json releases.json tags.txt [site folder]
 
 codex.json comes from `codexdump`, releases.json and tags.txt from GitHub (tools/site/update.sh fetches both).
-Writes js/data.js, js/models.js, js/versions.js, assets/items.webp and assets/orvale-icons.woff2. All five are ignored
-by git: they are large, and they change with every item.
+Writes js/data.js, js/models/*.js, js/versions.js, assets/items/*.webp, assets/orvale-icons.woff2 and assets/brand/
+(brand.py). All are ignored by git: they are large or copied from elsewhere in the repo.
+
+Item icons come in sheets of 100, in the order the item page lists them (rarest first), so a page fetches and decodes
+only the sheets it has on screen. One sheet of everything was 1.8 MB and 35 MB once decoded. Voxel models are split the
+same way, because an item page needs one of them, not all.
 """
 import base64
 import io
 import json
-import math
 import re
+import shutil
 import sys
 from multiprocessing import Pool
 from pathlib import Path
 
-from fontTools.ttLib import TTFont
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/codex"))
+import brand  # noqa: E402
 import render  # noqa: E402
 
 ICON = 96
+SHEET = 10  # icons along each side of a sheet; .ico in site.css depends on it
+MODEL_FILES = 40
 COPIED = ("palette", "rarities", "stats", "sets", "enchants", "prefixes", "talismans", "equipment", "companions")
 
 
@@ -40,25 +46,11 @@ def draw(item):
 
 
 def icon_font(glyphs):
-    """The game's glyph font, made by the Codex generator's own function, with every glyph centred in its cell.
-
-    The game centres an icon by its ink. A browser centres the cell, which leaves an off-centre glyph looking crooked."""
+    """The game's glyph font, made by the Codex generator's own function."""
     src = (ROOT / "tools/codex/build.py").read_text()
     scope = {"io": io, "base64": base64}
     exec(src[src.index("from fontTools.fontBuilder"):src.index("font=make_font")], scope)
-    font = TTFont(io.BytesIO(base64.b64decode(scope["make_font"](glyphs))))
-    for name, (advance, _) in list(font["hmtx"].metrics.items()):
-        glyph = font["glyf"][name]
-        if glyph.numberOfContours > 0:
-            glyph.recalcBounds(font["glyf"])
-            middle = font["hhea"].ascent + font["hhea"].descent
-            glyph.coordinates.translate((round((advance - glyph.xMax - glyph.xMin) / 2),
-                                         round((middle - glyph.yMax - glyph.yMin) / 2)))
-            glyph.recalcBounds(font["glyf"])
-            font["hmtx"].metrics[name] = (advance, glyph.xMin)
-    out = io.BytesIO()
-    font.save(out)
-    return out.getvalue()
+    return base64.b64decode(scope["make_font"](glyphs))
 
 
 def versions(releases):
@@ -93,31 +85,43 @@ def main():
     tags = Path(sys.argv[3]).read_text().split()
     site = Path(sys.argv[4]) if len(sys.argv) > 4 else ROOT / "site"
     (site / "assets").mkdir(parents=True, exist_ok=True)
+    brand.main(site)
 
-    side = math.ceil(math.sqrt(len(d["items"])))
-    atlas, items, models = Image.new("RGBA", (side * ICON, side * ICON)), [], {}
+    for folder in ("assets/items", "js/models"):
+        shutil.rmtree(site / folder, ignore_errors=True)
+        (site / folder).mkdir(parents=True)
+    rank = {r["name"]: k for k, r in enumerate(d["rarities"])}
+    listed = sorted(range(len(d["items"])), key=lambda k: (-rank[d["items"][k]["rarity"]], d["items"][k]["name"].lower()))
+    place = {k: n for n, k in enumerate(listed)}
+    per = SHEET * SHEET
+    sheets = [Image.new("RGBA", (SHEET * ICON, SHEET * ICON)) for _ in range(-(-len(listed) // per))]
+    items, models = [], [{} for _ in range(MODEL_FILES)]
     with Pool() as pool:
         for k, (i, (icon, model)) in enumerate(zip(d["items"], pool.imap(draw, d["items"], 8))):
-            atlas.paste(Image.open(io.BytesIO(icon)), (k % side * ICON, k // side * ICON))
+            n = place[k]
+            sheets[n // per].paste(Image.open(io.BytesIO(icon)), (n % SHEET * ICON, n % per // SHEET * ICON))
             if model:
-                models[i["id"]] = model
+                models[n % MODEL_FILES][i["id"]] = model
             tip = {a: b for a, b in i["tip"].items() if b not in (None, [], "")}
             items.append({"id": i["id"], "n": i["name"], "cat": i["cat"], "r": i["rarity"], "form": i["form"],
-                          "ic": k, "tip": tip})
+                          "ic": n, "tip": tip})
     names = {}
     for made, _, inputs, _, name in d["recipes"]:
         names[made] = name
         names.update((key, label) for key, _, label in inputs)
-    data = {"N": side, "glyphs": [[g["code"], g["name"]] for g in d["glyphs"]], "items": items,
+    data = {"glyphs": [[g["code"], g["name"]] for g in d["glyphs"]], "items": items,
             "recipes": [[r[0], r[1], [x[:2] for x in r[2]], r[3]] for r in d["recipes"]], "recipeNames": names,
             "smelts": d["smelts"], "alloys": d["alloys"], **{k: d[k] for k in COPIED}}
 
-    atlas.save(site / "assets/items.webp", quality=88, method=4)
+    for n, sheet in enumerate(sheets):
+        sheet.save(site / f"assets/items/{n}.webp", quality=80, alpha_quality=70, method=6)
     (site / "assets/orvale-icons.woff2").write_bytes(icon_font(d["glyphs"]))
     (site / "js/data.js").write_text(js(ORVALE=data), encoding="utf-8")
-    (site / "js/models.js").write_text(js(MODELS=models), encoding="utf-8")
+    for n, group in enumerate(models):
+        text = "Object.assign(window.MODELS??={}," + json.dumps(group, separators=(",", ":")) + ");\n"
+        (site / f"js/models/{n}.js").write_text(text, encoding="utf-8")
     (site / "js/versions.js").write_text(js(VERSIONS=versions(releases), TAGS=tag_groups(tags)), encoding="utf-8")
-    print(f"site: {len(items)} items, {len(models)} models, {len(data['recipes'])} recipes, "
+    print(f"site: {len(items)} items, {sum(map(len, models))} models, {len(data['recipes'])} recipes, "
           f"{len(releases)} releases, {len(tags)} tags -> {site}")
 
 
