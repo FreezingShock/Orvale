@@ -13,6 +13,7 @@
 mod detail;
 mod plaza;
 mod pots;
+mod ring;
 use crate::models::lantern_id;
 use crate::village_layout::{self as layout, FarmKind, Rect, FARMS, HAY, ROADS, SLOTS};
 use terrane_core::block::BlockId;
@@ -44,6 +45,9 @@ impl SpawnContent for Spawn {
     fn state_block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
         state_block(dx, dy, dz, seed)
     }
+    fn reach(&self) -> f32 {
+        REACH
+    }
     fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<B> {
         surface(dx, dz, seed)
     }
@@ -63,6 +67,7 @@ impl SpawnContent for Spawn {
         concat!(
             include_str!("village.rs"),
             include_str!("village/detail.rs"),
+            include_str!("village/ring.rs"),
             include_str!("building_kit/gable.rs"),
             include_str!("building_kit/parts.rs"),
             include_str!("village_layout.rs"),
@@ -71,6 +76,10 @@ impl SpawnContent for Spawn {
         )
     }
 }
+
+/// How far from the centre the village places blocks: past the landmark's 40 blocks, for the meadow ring and the
+/// canopies of its trees.
+const REACH: f32 = 58.0;
 
 /// Radius of the stone disc around the cairn. Past it, paths and grass take over.
 const DISC: f32 = 13.0;
@@ -330,14 +339,17 @@ fn tree_spots(seed: u64) -> Vec<(i32, i32)> {
         _ => 0.15,
     };
     let mut out = Vec::new();
-    for i in -6..=6 {
-        for j in -6..=6 {
+    for i in -9..=9 {
+        for j in -9..=9 {
             let x = i * 6 + (rand(seed ^ salt::TREE_SPECIES, i, j + 500) * 5.0) as i32 - 2;
             let z = j * 6 + (rand(seed ^ salt::TREE_SPECIES, i + 500, j) * 5.0) as i32 - 2;
             let r2 = x * x + z * z;
-            if (24 * 24..=37 * 37).contains(&r2)
+            // Past the houses (the meadow ring) they stand thinner, and never by a road out.
+            let outer = r2 > 37 * 37;
+            if (24 * 24..=50 * 50).contains(&r2)
                 && tree_ok(x, z)
-                && rand(seed ^ salt::TREE_SUBSEED, x, z) < density
+                && !(outer && ring::on_a_road(x, z, seed, 6.0))
+                && rand(seed ^ salt::TREE_SUBSEED, x, z) < density * if outer { 0.45 } else { 1.0 }
             {
                 out.push((x, z));
             }
@@ -699,6 +711,9 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = lone_tree(dx, dy, dz, seed) {
         return Some(b);
     }
+    if let Some(b) = ring::block(dx, dy, dz, seed) {
+        return Some(b);
+    }
     if let Some(b) = market(dx - MARKET_SHIFT, dy, dz) {
         return Some(b);
     }
@@ -1009,7 +1024,7 @@ fn tree_ok(x: i32, z: i32) -> bool {
 }
 
 pub fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    let reach = 37 + terrane_core::tree::MAX_REACH;
+    let reach = 50 + terrane_core::tree::MAX_REACH;
     let near = dx.abs() <= reach && dz.abs() <= reach;
     if !near || dy < 1 {
         return None;
@@ -1647,6 +1662,9 @@ pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
         if let Some(b) = crop_fields(dx, dy, dz, seed) {
             return Some(b);
         }
+    }
+    if let Some(b) = ring::state(dx, dy, dz, seed) {
+        return Some(b);
     }
     if (0..=HEIGHT).contains(&dy) {
         for (i, h) in HOUSES.iter().enumerate() {

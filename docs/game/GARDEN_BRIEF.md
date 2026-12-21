@@ -27,5 +27,7 @@ nothing ruined.
 - **Slabs:** no slab is upside-down by mistake.
 - **Interiors:** rooms are uncluttered, with a clear walk from the door to the bed and the job block.
 - **Doorways:** no tree or prop in front of a door, and the door faces a path.
-- **Yard walls:** a house has one ring of yard wall with a gate on its front, and never doubled walls.
+- **Yard walls:** a house has one ring of yard wall with a gate on its front, and never doubled walls. The wall is
+  one block high (the house shows over it), with a lantern on every fifth post cell. No ground plants grow on the
+  ring or beside it, or tall grass hides it.
 - **Before shipping:** see every building from outside: approach, side, doorway and from above.

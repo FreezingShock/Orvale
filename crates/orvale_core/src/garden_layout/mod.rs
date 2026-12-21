@@ -390,6 +390,25 @@ fn is_walkway_bare(x: i32, z: i32) -> bool {
 }
 
 fn column_impl(x: i32, z: i32, with_doors: bool) -> Option<Column> {
+    let mut c = column_ground(x, z, with_doors)?;
+    let stays = |n: &str| {
+        n.ends_with("_wall")
+            || n.ends_with("_fence")
+            || n.starts_with("potted_")
+            || n == "lantern"
+    };
+    let plant = match c.above {
+        Cell::Air | Cell::Crop(..) => false,
+        Cell::Block(n) => !stays(n),
+        _ => true,
+    };
+    if plant && by_yard_wall(x, z) {
+        c.above = Cell::Air;
+    }
+    Some(c)
+}
+
+fn column_ground(x: i32, z: i32, with_doors: bool) -> Option<Column> {
     let er = edge_r(x, z);
     if er > R_ISLAND {
         return None;

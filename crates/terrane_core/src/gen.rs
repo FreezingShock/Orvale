@@ -589,7 +589,12 @@ impl Generator {
             .landmarks
             .iter()
             .filter(|l| {
-                let r = l.radius as i32 + 2;
+                let r = if l.kind == Kind::SpawnPlaza {
+                    l.radius.max(plan.spawn.reach())
+                } else {
+                    l.radius
+                } as i32
+                    + 2;
                 l.x + r >= ox
                     && l.x - r < ox + span
                     && l.z + r >= oz
@@ -707,7 +712,11 @@ impl Generator {
             let spawn = lm.kind == Kind::SpawnPlaza;
             // A cell of the spawn plaza can hold part of a shape that reaches past its centre, so
             // its cull allows one cell more.
-            let reach = lm.radius + 2.0 + if spawn { cell as f32 } else { 0.0 };
+            let reach = if spawn {
+                lm.radius.max(plan.spawn.reach()) + 2.0 + cell as f32
+            } else {
+                lm.radius + 2.0
+            };
             for k in 0..CS {
                 for i in 0..CS {
                     let (x0, z0) = (ox + i as i32 * cell - lm.x, oz + k as i32 * cell - lm.z);
