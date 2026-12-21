@@ -27,8 +27,8 @@ fn b(n: &'static str) -> Option<Cell> {
 const AIR: Option<Cell> = Some(Cell::Air);
 
 /// The lodge's site centre.
-pub const FX: i32 = -23;
-pub const FZ: i32 = 125;
+pub const FX: i32 = -44;
+pub const FZ: i32 = 113;
 /// The fletching bench (south-facing: its front is +z), against the north wall, as (dx, dz) from the site centre.
 pub const BENCH: [i32; 2] = [0, -2];
 /// The bed: head cell and foot cell as (dx, dz). It lies along z with the pillow to the north (facing North).
