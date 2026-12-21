@@ -110,10 +110,10 @@ pub const STEPS: [Step; 10] = [
     Step {
         key: "first_fields",
         name: "Green Hands",
-        blurb: "The way to the Garden opens to a practised farmer.",
-        goal: "Reach Farming 5",
-        hint: "Keep harvesting and replanting until Farming 5.",
-        elder: "There's a Garden beyond the Thinway, but it only opens to a farmer. Reach Farming 5.",
+        blurb: "The Garden opens at Farming 5. Harvest ripe crops and plant each one again. While they grow back, sell spare wheat or gather wood and stone.",
+        goal: "XP to Farming 5",
+        hint: "Harvest and replant to Farming 5. While crops regrow, trade or gather.",
+        elder: "The Garden only opens at Farming 5. Harvest, and plant every one again. While they grow, sell your spare wheat or fetch wood and stone.",
         gift: None,
     },
     Step {
@@ -178,11 +178,12 @@ fn counted(p: &Profile, i: usize) -> Vec<(&'static str, u32, u32)> {
             ("Make a sword", flag(has_sword(p)), 1),
             ("Beat a zombie", flag(p.hearth.has(Find::Slay, "Zombie")), 1),
         ],
-        8 => vec![(
-            step.goal,
-            skills::level(p, HubSkill::Farming).min(GARDEN_LEVEL),
-            GARDEN_LEVEL,
-        )],
+        // Counted in XP, so the bar moves with every harvest and not only five times.
+        8 => {
+            let need = crate::buttons::xp_for(GARDEN_LEVEL) as u32;
+            let xp = p.buttons.skill_xp[crate::buttons::Skill::Farming.index()];
+            vec![(step.goal, xp.min(u64::from(need)) as u32, need)]
+        }
         _ => {
             let taken = crate::hub::quests::errands(p)
                 .iter()
@@ -364,5 +365,18 @@ mod tests {
             })
             .unwrap();
         assert_eq!(parts(&p, FIGHT)[0].1, 1);
+    }
+
+    #[test]
+    fn the_farming_step_counts_xp_and_ends_when_the_garden_opens() {
+        let mut p = Profile::new();
+        let need = crate::buttons::xp_for(GARDEN_LEVEL);
+        let farm = crate::buttons::Skill::Farming.index();
+        p.buttons.skill_xp[farm] = need - 1;
+        assert_eq!(parts(&p, 8)[0].1, need as u32 - 1);
+        assert!(!garden_open(&p));
+        p.buttons.skill_xp[farm] = need;
+        assert_eq!(parts(&p, 8)[0].1, need as u32);
+        assert!(garden_open(&p));
     }
 }
