@@ -8,7 +8,8 @@ use terrane_core::block::BlockId;
 use terrane_core::registry::Material;
 
 /// A second, rarer drop from a broken block: a trunk sometimes gives sap (one break in four), and glow stone
-/// sometimes crumbles to gem dust (one in three). Chosen from the cell, so a block always gives the same answer.
+/// sometimes crumbles to gem dust (one in three). Chosen from `cell`: a break passes the `salted` cell, so each one
+/// rolls afresh.
 /// Sap and gem dust are the ingredients of the oak axe and the charms, so these two are how the chain starts.
 pub fn bonus_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str> {
     // Every log gives sap, whichever way it lies (10 Dec: every wood makes the wood tools, which need sap).
@@ -104,7 +105,8 @@ pub fn is_mining_block(block: BlockId) -> bool {
 }
 
 /// The rare Mining bonus a broken block gives, or `None`. Ore Luck is a fraction that scales each row's chance
-/// (0.2 means 20% more often). Chosen from the cell, so the same break always gives the same answer.
+/// (0.2 means 20% more often). Chosen from `cell`, which for a break is the `salted` one: a lucky place is not lucky
+/// every time.
 pub fn mining_bonus_for_block(
     block: BlockId,
     cell: [i32; 3],
@@ -581,6 +583,25 @@ mod tests {
     fn leaves_are_deterministic_per_cell() {
         let a = material_for_block(Block::Leaf as BlockId, [10, 20, 30]);
         assert_eq!(a, material_for_block(Block::Leaf as BlockId, [10, 20, 30]));
+    }
+
+    /// One dark stone broken over and over (the Garden grows it back) gives a diamond at the table's rate.
+    #[test]
+    fn a_lucky_cell_is_not_lucky_on_every_break() {
+        let dark = blocks::REGISTRY.id_of("dark_stone").unwrap();
+        let lucky = (0..)
+            .map(|x| [x, 5, 9])
+            .find(|&c| bonus_drop(dark, c, 0.0) == Some("orvale:diamond"))
+            .unwrap();
+        let mut nonce = 1u32;
+        let diamonds = (0..8000)
+            .filter(|_| {
+                nonce = nonce.rotate_left(7).wrapping_add(0x9E37_79B9);
+                bonus_drop(dark, salted(lucky, nonce), 0.0) == Some("orvale:diamond")
+            })
+            .count();
+        // One in 80, less the one in 8 that rolls redspark first: about 87 of 8000.
+        assert!((40..160).contains(&diamonds), "{diamonds}");
     }
 
     #[test]
