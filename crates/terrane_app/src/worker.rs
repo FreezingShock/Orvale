@@ -336,6 +336,8 @@ pub(crate) enum Msg {
     SaveFailed(String),
     /// A save that had failed has now written. The app says so once.
     SaveRecovered,
+    /// A save file was damaged or left alone. The app tells the player.
+    SaveNote(String),
 }
 
 /// Write the blocks now standing in a structure's box, with the edits made there, to its file under the saves.
@@ -1812,6 +1814,9 @@ fn worker(
             if tx.send(Msg::Stats(stats)).is_err() {
                 return;
             }
+        }
+        for note in world.take_save_notes() {
+            let _ = tx.send(Msg::SaveNote(note));
         }
         if last_save.elapsed() >= Duration::from_secs(30) {
             last_save = Instant::now();

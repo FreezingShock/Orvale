@@ -1774,34 +1774,15 @@ impl App {
         self.bed_spawn = orvale_core::save::bed_spawn::read(crate::seed::saves_dir(), seed);
         self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(crate::seed::saves_dir(), seed);
-        self.save.open(!matches!(start, Start::Newer { .. }));
+        self.save
+            .open(!matches!(start, Start::Newer { .. } | Start::Locked { .. }));
         let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed);
-        match orvale_core::containers::store::read(&folder) {
-            Ok(found) => {
-                self.hud.containers = found;
-                self.container_saver.open(self.save.writable());
-            }
-            // A damaged file is left alone (never overwritten) so it can be looked at.
-            Err(e) => eprintln!("containers not loaded: {e}"),
-        }
-        match orvale_core::banner_designs::read(&folder) {
-            Ok(found) => {
-                self.hud.banner_designs = found;
-                self.banner_saver.open(self.save.writable());
-            }
-            Err(e) => eprintln!("banners not loaded: {e}"),
-        }
+        self.load_block_files(&folder);
         self.add_village_banners(seed);
         self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
-        match orvale_core::signs_text::read(&folder) {
-            Ok(found) => {
-                self.sign_texts = found;
-                self.sign_saver.open(self.save.writable());
-            }
-            Err(e) => eprintln!("signs not loaded: {e}"),
-        }
         self.merge_structures();
         // A world with no player save yet may still have an old buttons file (from before player saves).
+        let note = orvale_core::save::store::note;
         let legacy_new = if matches!(start, Start::New) {
             orvale_core::buttons::save::load_legacy(seed)
         } else {
@@ -1819,15 +1800,17 @@ impl App {
                 (Some(snapshot), notes)
             }
             Start::Newer { version } => {
-                let detail = format!(
-                    "This world's player save is format {version}, which this version of Orvale cannot read. \
-                     Progress made here is not saved until you update Orvale."
-                );
-                self.notify(
-                    Kind::Warning,
-                    "This world was saved by a newer Orvale",
-                    Some(&detail),
-                );
+                note(format!(
+                    "This world's player save is format {version}, from a newer Orvale. Your bag, chests and \
+                     progress are not saved until you update; blocks you change are."
+                ));
+                (None, Vec::new())
+            }
+            Start::Locked { why } => {
+                note(format!(
+                    "Your player save could not be opened ({why}). Nothing was changed, and progress made now is \
+                     not saved. Close other programs using the saves folder, then open the world again."
+                ));
                 (None, Vec::new())
             }
             Start::Damaged { kept, notes } => {
@@ -1839,11 +1822,7 @@ impl App {
                     )),
                     None => detail.push_str(" A new player was started."),
                 }
-                self.notify(
-                    Kind::Warning,
-                    "Your player save could not be read",
-                    Some(&detail),
-                );
+                note(detail);
                 (None, Vec::new())
             }
         };
@@ -1864,9 +1843,8 @@ impl App {
         if imported {
             self.save.retire_legacy_on_write(seed);
         }
-        let now = self.wave_clock();
-        for note in notes {
-            self.chat.log.push(ChatKind::System, &note, now);
+        for line in notes {
+            note(line);
         }
     }
 
@@ -1972,17 +1950,23 @@ impl App {
     fn save_banners(&mut self) {
         let folder = self.world_folder();
         if let Err(e) = self.banner_saver.save(&folder, &self.hud.banner_designs) {
-            eprintln!("banners not saved: {e}");
+            orvale_core::save::store::note(format!(
+                "Some of your world (banners) could not be saved: {e}."
+            ));
         }
         if let Err(e) = self.placed.save(&folder) {
-            eprintln!("placed blocks not saved: {e}");
+            orvale_core::save::store::note(format!(
+                "Some of your world (placed blocks) could not be saved: {e}."
+            ));
         }
     }
 
     fn save_containers(&mut self) {
         let folder = self.world_folder();
         if let Err(e) = self.container_saver.save(&folder, &self.hud.containers) {
-            eprintln!("containers not saved: {e}");
+            orvale_core::save::store::note(format!(
+                "Some of your world (containers) could not be saved: {e}."
+            ));
         }
     }
 
@@ -2118,6 +2102,7 @@ impl App {
 
     /// Saves the player if the autosave interval has passed.
     pub(super) fn autosave(&mut self) {
+        self.tell_save_notes();
         if self.save.autosave_due() {
             self.save_player();
         }
@@ -2153,15 +2138,10 @@ impl App {
     /// only Spawn, at its way home).
     pub(super) fn world_files_load(&mut self) {
         let folder = self.world_folder();
-        self.hud.containers = orvale_core::containers::store::read(&folder).unwrap_or_else(|e| {
-            eprintln!("containers not loaded: {e}");
-            Default::default()
-        });
+        self.load_block_files(&folder);
         self.hud.container_at = None;
-        self.hud.banner_designs = orvale_core::banner_designs::read(&folder).unwrap_or_default();
         self.hud.banner_at = None;
         self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
-        self.sign_texts = orvale_core::signs_text::read(&folder).unwrap_or_default();
         self.sign_edit = None;
         self.waypoints = if self.travel_dimension().is_some() {
             Default::default()
@@ -2169,6 +2149,46 @@ impl App {
             orvale_core::save::waypoints::read(crate::seed::saves_dir(), self.seed)
         };
         self.refresh_builtin_waypoints();
+    }
+
+    /// Reads the chests, banners and signs of one world folder. Each saver may write only if its own file was read
+    /// or recovered, so a file that must be left alone is never replaced by an empty one.
+    fn load_block_files(&mut self, folder: &std::path::Path) {
+        let writable = self.save.writable();
+        let (containers, ok) = orvale_core::containers::store::load(folder);
+        self.hud.containers = containers;
+        self.container_saver.open(writable && ok);
+        let (designs, ok) = orvale_core::banner_designs::load(folder);
+        self.hud.banner_designs = designs;
+        self.banner_saver.open(writable && ok);
+        let (signs, ok) = orvale_core::signs_text::load(folder);
+        self.sign_texts = signs;
+        self.sign_saver.open(writable && ok);
+    }
+
+    /// Shows what was recovered or left alone since the last look, in a notice and in the chat.
+    pub(super) fn tell_save_notes(&mut self) {
+        // Held while a menu is up: a world is loaded behind the title screen, where a notice would be gone before
+        // Play.
+        if self.game.menu_open() {
+            return;
+        }
+        let notes = orvale_core::save::store::take_notes();
+        if notes.is_empty() {
+            return;
+        }
+        let now = self.wave_clock();
+        for note in &notes {
+            self.chat.log.push(ChatKind::System, note, now);
+        }
+        let body = match notes.as_slice() {
+            [one] => one.clone(),
+            _ => format!(
+                "{} files needed attention. The chat says which.",
+                notes.len()
+            ),
+        };
+        self.notify(Kind::Warning, "Check your save", Some(&body));
     }
 
     fn refresh_builtin_waypoints(&mut self) {

@@ -1,5 +1,6 @@
 //! The pause menu (Esc) and the seed prompt. They are stone panels over the dimmed world, or liquid glass. The pages share one morph (see `morph`): each is a layer that fades and scales in and
 //! out, so a change between them flows instead of cutting.
+use super::brand;
 use super::credits;
 use super::icons::{self, Icon};
 use super::liquid;
@@ -92,7 +93,7 @@ pub(super) fn panel(
     ctx.move_to_top(shown.response.layer_id);
 }
 
-/// The mark, the name over an ember ornament rule, and the tagline. It sits at the top of the panel.
+/// The brand title and the tagline. It sits at the top of the panel.
 pub(super) fn header(ui: &mut Ui) {
     lockup(ui);
     ui.add_space(theme::SPACE_XS);
@@ -105,18 +106,11 @@ pub(super) fn header(ui: &mut Ui) {
     });
 }
 
-/// The horizontal lockup over the ember ornament rule.
+/// The brand title on its own row. No rule under it: the letters' own tails are the underline.
 fn lockup(ui: &mut Ui) {
     let (row, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), egui::Sense::hover());
-    look::lockup_horizontal(ui.painter(), row, 48.0, 32.0, true);
-    ui.add_space(theme::SPACE_XS);
-    ui.vertical_centered(|ui| {
-        let (ornament, _) =
-            ui.allocate_exact_size(Vec2::new(theme::ORNAMENT_RULE_W, 2.0), egui::Sense::hover());
-        ui.painter()
-            .rect_filled(ornament, 0.0, alpha(theme::EMBER, 1.0));
-    });
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), egui::Sense::hover());
+    brand::title(ui.painter(), row.center(), 64.0, true, 1.0);
 }
 
 /// Draw the pause family: the dimmed world, then each page of the morph bottom to top. Pages fade and grow in and
