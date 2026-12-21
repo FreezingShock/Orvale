@@ -102,3 +102,8 @@ h2 .num,.lede .num{font-size:1.25em;color:var(--ember)}
 /* tooltip on touch: the card and its buttons share one plate at the foot of the screen */
 #ftip.tap{filter:none;padding:10px;background:linear-gradient(var(--panel),var(--panel)) 1px 1px/calc(100% - 2px) calc(100% - 2px) no-repeat,var(--stroke);clip-path:var(--bev)}#ftip.tap .tapbar{margin-top:10px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}#ftip.tap .tapbar .btn{width:100%;justify-content:center;text-align:center}
 @media(max-width:1080px){.top.open .nav a::after,.top.open .nav a::before{display:none}.top.open .nav a.on,.top.open .nav a[aria-current]{border-left:2px solid var(--ember);padding-left:12px;background:linear-gradient(90deg,rgba(217,169,79,.13),transparent)}}
+
+/* shares from the game's survey: every row the same width beside the info box, and a quiet line saying what was counted */
+.shr{display:flow-root}.shr .br{grid-template-columns:minmax(118px,176px) 1fr 52px}
+.body .src{color:var(--faint);font-size:15px;margin:10px 0 14px}
+@media(max-width:700px){.tbl table{min-width:0;font-size:15px}.tbl th,.tbl td{padding:9px 7px}.tbl th{white-space:normal}}
