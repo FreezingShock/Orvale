@@ -5153,6 +5153,21 @@ impl App {
         Ok(())
     }
 
+    /// For scripts: the villager called `name` takes the player's errand (the quest and its crop highlight turn on).
+    pub(super) fn script_quest_take(&mut self, name: &str) -> bool {
+        let Some((id, done, story)) = self
+            .villagers
+            .list
+            .iter()
+            .find(|v| v.name.eq_ignore_ascii_case(name))
+            .map(|v| (v.id, v.quests_done, v.story))
+        else {
+            return false;
+        };
+        self.villagers.set_progress(id, true, done, story);
+        true
+    }
+
     /// For scripts: stand `dist` blocks from the nearest villager of trade `role` or called `role` by first name ("any" for all), looking at its chest; "job" picks any villager with a trade.
     pub(super) fn face_crowd(&mut self, dist: f32, role: &str) -> bool {
         let me = self.player.body.feet;
