@@ -8,12 +8,12 @@
 - `first_hour_full.input`: steps 1 to 10 with cheats. The title screen is one Play click now.
 
 ## Verified
-- Headless (lavapipe, seed 7, after the village moved in #1843): steps 1 to 9 pass, including dying before the
-  zombie kill and the Garden refused below Farming 5.
+- Headless (lavapipe, seed 7, after the village moved in #1843): all ten steps pass (with cheats), including dying before the
+  zombie kill, the Garden refused below Farming 5 and the walk through at 5. Gateway walks need frame waits.
 - Unit tests: all ten steps with a save and load after each.
 
 ## Not verified
-- Step 10 in the running app (rerun pending). A real quit and relaunch (scripted runs never save). Real GPU.
+- A real quit and relaunch (scripted runs never save). Real GPU.
 
 ## Next
 - PC run of `first_hour_full.input`; Nate's hour of play.
