@@ -169,7 +169,9 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:bone" => "Defeat skeletons",
         "orvale:ember" => "Rare drop from zombies and skeletons, Lv. 10 and up",
         "orvale:fox_tail" => "Hunt foxes",
-        k if crate::creatures::egg::kind_of(k).is_some() => "Creative menu only: right-click a block",
+        k if crate::creatures::egg::kind_of(k).is_some() => {
+            "Creative menu only: right-click a block"
+        }
         "orvale:feather" => "Startle a bird, or hunt chickens",
         "orvale:flint" => "Break gravel (about one in four)",
         "orvale:bone_meal" => "Grind bones into meal",

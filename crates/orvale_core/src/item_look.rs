@@ -909,7 +909,8 @@ fn material_look(key: &str) -> Option<Look> {
             )
         }
         k if crate::creatures::egg::kind_of(k).is_some() => {
-            let c = crate::creatures::egg::colours(crate::creatures::egg::kind_of(k).expect("checked"));
+            let c =
+                crate::creatures::egg::colours(crate::creatures::egg::kind_of(k).expect("checked"));
             small(forge::spawn_egg(c.shell, c.accent), c.accent)
         }
         k if crate::cooking::is_knife(k) => {

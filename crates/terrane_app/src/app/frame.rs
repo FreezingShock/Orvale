@@ -4532,10 +4532,19 @@ impl App {
         if self.creatures.seed != self.seed {
             self.creatures = orvale_core::creatures::Creatures::new(self.seed);
         }
-        let spot = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32 + 1.0, cell[2] as f32 + 0.5);
-        let n = (cell[0].wrapping_mul(31) ^ cell[2].wrapping_mul(17) ^ cell[1]).unsigned_abs() as usize;
+        let spot = Vec3::new(
+            cell[0] as f32 + 0.5,
+            cell[1] as f32 + 1.0,
+            cell[2] as f32 + 0.5,
+        );
+        let n =
+            (cell[0].wrapping_mul(31) ^ cell[2].wrapping_mul(17) ^ cell[1]).unsigned_abs() as usize;
         let fleece = Fleece::ALL[n % Fleece::ALL.len()];
-        if self.creatures.summon(kind, spot.to_array(), fleece).is_some() {
+        if self
+            .creatures
+            .summon(kind, spot.to_array(), fleece)
+            .is_some()
+        {
             self.character.hand.strike();
             self.player.act_strike = true;
         }
