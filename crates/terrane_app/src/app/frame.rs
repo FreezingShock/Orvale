@@ -32,7 +32,12 @@ fn upload_budget() -> f32 {
         if std::env::var_os("TERRANE_CAPTURE_DIRECT").is_some() {
             1.0
         } else {
-            UPLOAD_BUDGET_SECS
+            // `TERRANE_UPLOAD_MS` tries another budget, for timing loads.
+            std::env::var("TERRANE_UPLOAD_MS")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .map_or(UPLOAD_BUDGET_SECS, |ms| ms / 1000.0)
         }
     })
 }
@@ -495,6 +500,7 @@ impl App {
                     gpu.set_outline(
                         target.map(|a| (a.block, a.id)),
                         target.and_then(|a| a.other),
+                        target.map(|a| a.around),
                     );
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
@@ -1015,6 +1021,7 @@ impl App {
             }
         }
         crate::load_log::add(crate::load_log::Stage::Upload, t_recv.elapsed());
+        crate::load_log::took(msgs);
         // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
         if self.capture.as_ref().is_none_or(|c| c.synced) {
             if let Some((eye, forward)) = self.hud.demo_drops.take() {
@@ -3134,7 +3141,7 @@ impl App {
         // Nothing is aimed in bed: drop the outline and the block card now rather than on the world's next answer.
         self.aimed = None;
         if let Some(gpu) = self.gpu.as_mut() {
-            gpu.set_outline(None, None);
+            gpu.set_outline(None, None, None);
         }
         let from = rest_cam::View {
             eye: self.player.pos,

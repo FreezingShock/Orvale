@@ -6,7 +6,7 @@ the baseline; a later row says nothing about the change unless the numbers moved
 
 | Column | What it measures | How |
 | --- | --- | --- |
-| Start bytes | Reading every thread does before its first task (CLAUDE.md, INDEX, PITFALLS, WORKFLOW) | `wc -c` |
+| Start bytes | Reading every thread does before its first task (CLAUDE.md; rows up to 11 Dec count CLAUDE, INDEX, PITFALLS and WORKFLOW). One area file, at most 9,000 bytes, comes on top | `wc -c` |
 | Start files | How many files that reading covers | fixed list in the script |
 | Drift problems | Known stale paths, painters, old names, missing Status lines still in the baseline | line count of `docs/workflow/drift-baseline.txt`; falls with each fix |
 | Decisions without Status | Decision files that break the rule in `docs/WORKFLOW.md` | `grep '^Status:'` |

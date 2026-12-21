@@ -519,7 +519,10 @@ pub fn heading_divider_in(
             p.line_segment([pos2(bx, y + dy), pos2(bx - side * 3.0, y + dy)], ink);
         }
     }
-    p.galley(
+    // The words fade with the rules.
+    let mut words = p.clone();
+    words.multiply_opacity(alpha);
+    words.galley(
         pos2(mid - tw / 2.0, y - th / 2.0 - 0.5),
         galley,
         Color32::WHITE,

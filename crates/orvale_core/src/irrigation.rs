@@ -65,6 +65,15 @@ pub fn is_channel(id: BlockId) -> bool {
     ids()[..4].contains(&id) || ids()[12..].contains(&id)
 }
 
+/// Every channel block running along one axis, dry, wet and fed.
+pub fn channel_ids(along_z_axis: bool) -> Vec<BlockId> {
+    let ids = ids();
+    ids.iter()
+        .copied()
+        .filter(|&id| is_channel(id) && along_z(id) == along_z_axis)
+        .collect()
+}
+
 /// Whether `id` is one of the waterfall ribbons.
 pub fn is_fall(id: BlockId) -> bool {
     ids()[4..12].contains(&id)

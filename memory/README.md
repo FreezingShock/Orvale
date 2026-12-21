@@ -1,13 +1,13 @@
 # Memory folder: what is where
 
-Read this first. It says which files are live, which are frozen, and how to find the few that matter. The rules for
-reading are in `docs/INDEX.md`. The overview of the project is in `CLAUDE.md`.
+Read this first. It says which files are live, which are frozen, and how to find the few that matter. The guide is `CLAUDE.md`; where
+facts live is in `docs/INDEX.md`.
 
 | File or folder | Status | What it is | Read it when |
 | --- | --- | --- | --- |
-| `../CLAUDE.md` (repo root) | Live, source of truth | Rules for every Claude thread: read order, fixed points, how changes land | Always, first |
-| `../docs/INDEX.md` | Live | Crate map, the area table, and the commands to find decisions and sessions | Always, second |
-| `../PITFALLS.md` (repo root) | Live | Mistakes already made, one or two lines each, with an index by area | **Code** and **Repo and parallel threads**, and the area file its index names |
+| `../CLAUDE.md` (repo root) | Live, source of truth | The guide for every thread: start, map, tests, done, lessons, fixed points | Always, first |
+| `../docs/INDEX.md` | Live | Crate map, the area table, and the commands to find decisions and sessions | On demand |
+| `../docs/pitfalls/` | Live | Traps by kind of work; `CLAUDE.md` says which file to open | The one for your work |
 | `decisions/<year>/` | Live. One file per decision, `<YYYY-MM-DD>-<slug>.md`, with a `Status:` line | What was decided, and why | Find them with `tools/memory_index.sh decisions <keyword>`, then read those |
 | `sessions/` | Live. One file per session, `<YYYY-MM-DD>-<slug>.md` (Made, Verified, Not verified, Next) | What a session changed and what it left open | Find them with `tools/memory_index.sh sessions <keyword>` |
 | `sessions/archive/` | Live history. Sessions before 4 Dec 2026 | Older session logs, moved here, not edited | Only when the index points there |
