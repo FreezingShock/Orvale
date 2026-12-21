@@ -495,6 +495,7 @@ impl App {
                     gpu.set_outline(
                         target.map(|a| (a.block, a.id)),
                         target.and_then(|a| a.other),
+                        target.map(|a| a.around),
                     );
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
@@ -2355,7 +2356,8 @@ impl App {
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         lap.mark("hud effects");
         self.audio.tick();
-        self.audio.warm_up(crate::startup::reached(&["near_done"]) == 1);
+        self.audio
+            .warm_up(crate::startup::reached(&["near_done"]) == 1);
         lap.mark("audio.tick");
         self.sync_stream_centre();
     }
@@ -3058,7 +3060,7 @@ impl App {
         // Nothing is aimed in bed: drop the outline and the block card now rather than on the world's next answer.
         self.aimed = None;
         if let Some(gpu) = self.gpu.as_mut() {
-            gpu.set_outline(None, None);
+            gpu.set_outline(None, None, None);
         }
         let from = rest_cam::View {
             eye: self.player.pos,

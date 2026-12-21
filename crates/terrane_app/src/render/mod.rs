@@ -389,6 +389,7 @@ pub(crate) struct Gpu {
     pub(crate) outline: wgpu::RenderPipeline,
     pub(crate) outline_halo: wgpu::RenderPipeline,
     pub(crate) outline_buf: wgpu::Buffer,
+    outline_edges: Vec<terrane_core::edge_outline::Edge>,
     pub(crate) outline_count: u32,
     pub(crate) outline_halo_count: u32,
     /// The block the outline is round, from the last `set_outline`. `build_outline` rebuilds the quads each frame.
@@ -453,7 +454,11 @@ impl Gpu {
         &mut self,
         block: Option<([i32; 3], BlockId)>,
         other: Option<[i32; 3]>,
+        around: Option<terrane_core::edge_outline::Around>,
     ) {
+        // Worked out once per aim: a shaped block's edges (none for any other block).
+        self.outline_edges =
+            around.map_or_else(Vec::new, |a| terrane_core::edge_outline::edges(&a));
         // A block the prop layer draws (a crop, a plant, a model block) is outlined along its own model: a thin white
         // line from the prop layer, not a box. Everything else keeps the box.
         let model = block.filter(|&(_, id)| {
@@ -488,6 +493,7 @@ impl Gpu {
         const GROW: f32 = 0.004;
         const LINE_HALF_PX: f32 = 1.0;
         const HALO_HALF_PX: f32 = 2.5;
+        const EDGE_HALO_HALF_PX: f32 = 2.0;
         // World width of one pixel, per unit of distance: the main view's vertical field of view over the height.
         let px_per_dist =
             2.0 * (OUTLINE_FOV_DEG.to_radians() * 0.5).tan() / self.config.height.max(1) as f32;
@@ -500,6 +506,30 @@ impl Gpu {
                 lo[a] = lo[a].min(o[a] as f32 + bounds[a] - GROW);
                 hi[a] = hi[a].max(o[a] as f32 + bounds[a + 3] + GROW);
             }
+        }
+        if !self.outline_edges.is_empty() {
+            let local = [0, 1, 2].map(|a| eye[a] - b[a] as f32);
+            let mut halo = Vec::new();
+            let mut line = Vec::new();
+            for e in self.outline_edges.iter().filter(|e| e.faces_eye(local)) {
+                let out = e.outward();
+                let at = |p: [f32; 3]| [0, 1, 2].map(|k| b[k] as f32 + p[k] + out[k] * GROW);
+                let (p0, p1) = (at(e.a), at(e.b));
+                let mid = [0, 1, 2].map(|k| (p0[k] + p1[k]) * 0.5);
+                let dir = normalize([0, 1, 2].map(|k| p1[k] - p0[k]));
+                let view = [0, 1, 2].map(|k| eye[k] - mid[k]);
+                let px = length(view).max(0.1) * px_per_dist;
+                let side = cross(dir, view);
+                if length(side) < 1e-6 {
+                    continue;
+                }
+                let side = normalize(side);
+                push_quad(&mut line, p0, p1, side, px * LINE_HALF_PX);
+                // The voxel steps are small, so the halo is thinner than a whole block's.
+                push_quad(&mut halo, p0, p1, side, px * EDGE_HALO_HALF_PX);
+            }
+            self.upload_outline(halo, line);
+            return;
         }
         let corner = |i: usize| [0, 1, 2].map(|a| if (i >> a) & 1 == 1 { hi[a] } else { lo[a] });
         let mut halo: Vec<[f32; 3]> = Vec::with_capacity(72);
@@ -528,7 +558,19 @@ impl Gpu {
                 push_quad(&mut halo, p0, p1, side, dist * px_per_dist * HALO_HALF_PX);
             }
         }
+        self.upload_outline(halo, line);
+    }
+
+    /// Writes the halo's quads and then the line's, cut off at what the buffer holds.
+    fn upload_outline(&mut self, mut halo: Vec<[f32; 3]>, mut line: Vec<[f32; 3]>) {
+        halo.truncate(OUTLINE_VERTS / 2);
+        line.truncate(OUTLINE_VERTS / 2);
         let points: Vec<[f32; 3]> = halo.iter().chain(line.iter()).copied().collect();
+        if points.is_empty() {
+            self.outline_count = 0;
+            self.outline_halo_count = 0;
+            return;
+        }
         self.queue
             .write_buffer(&self.outline_buf, 0, bytemuck::cast_slice(&points));
         self.outline_halo_count = halo.len() as u32;
@@ -635,6 +677,9 @@ mod tests {
         }
     }
 }
+
+/// The most vertices the outline holds, halo and line together: 500 edges of each, more than a shaped block has.
+pub(crate) const OUTLINE_VERTS: usize = 6000;
 
 /// The main view's vertical field of view, in degrees (the perspective the world is drawn with).
 const OUTLINE_FOV_DEG: f32 = 70.0;
