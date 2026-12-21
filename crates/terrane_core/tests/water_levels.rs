@@ -7,7 +7,7 @@ use terrane_core::{chunk::idx, world::World, ChunkPos, CS};
 /// happen: a coarse cell is water when any fine column under it is under water.
 #[test]
 fn coarse_cells_are_water_wherever_fine_water_is() {
-    let mut w = World::new(7, 1 << 28, None);
+    let mut w = World::new(3, 1 << 28, None);
     let mut stats: BTreeMap<&str, u32> = BTreeMap::new();
     for cx in -6..6 {
         for cz in -6..6 {

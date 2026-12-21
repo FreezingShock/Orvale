@@ -177,3 +177,5 @@ pub const SHRUB_PATCH_Z: u64 = 0xC4C2;
 pub const SHRUB_COUNT: u64 = 0xC4C3;
 pub const SHRUB_SPOT: u64 = 0xC4C4;
 pub const SHRUB_STAGE: u64 = 0xC4C5;
+pub const LATITUDE: u64 = 0xC1A7;
+pub const MEADOW_GLADE: u64 = 0xC1A8;
