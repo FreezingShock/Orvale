@@ -1,0 +1,36 @@
+# The trading menu: talk to the grower, skip the words with Shift, choose "Show me your wares" (2), pick an offer.
+# Every offer shows in whole rows in the first shot; the second has the detail panel beside the Pack.
+# Needs cheats = true in settings.txt: point ORVALE_CONFIG_DIR at a temp folder that holds one. Seed 7, 1280x720.
+wait_ms 5000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 7000
+key tap KeyR
+wait_ms 800
+key tap KeyR
+wait_ms 800
+say /time noon
+give orvale:hearth_mark 40
+give orvale:wheat 30
+wait 10
+face_crowd 2.8 grower
+wait 4
+click right 640 360
+wait 8
+key tap ShiftLeft
+wait 6
+key tap ShiftLeft
+wait 6
+key tap ShiftLeft
+wait 6
+key tap Digit2
+wait 16
+shot trade_catalogue
+mouse move 420 300
+wait 3
+mouse down left
+mouse up left
+wait 20
+shot trade_detail

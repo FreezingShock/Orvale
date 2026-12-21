@@ -124,6 +124,7 @@ before, and each checks what it can:
 | --- | --- | --- |
 | `title_hover_updates.input` | Hover on a title button, then move away and back | Two shots a fixed time apart, and a re-entry shot, to compare by eye (the shine must not restart). Checks the menu is open. |
 | `furnace_menu.input` | Places a furnace at the spawn, opens it, shift-clicks cobble and coal in | The furnace is aimed and its menu opens. By eye: gray flame and arrow at rest, a lit flame and a filling gold arrow while it smelts. |
+| `trade_menu.input` | Talks to the grower, asks for their wares, picks an offer | The grower is found. By eye: every offer in whole rows, then the detail panel beside the Pack. |
 | `title_menus.input` | Options, three tabs clicked in quick succession, a frame cap, a switch, Back, Updates folded, Esc | The menu stays open. Compare by eye: the tab plate and the choice mark sit on the last pick, and the newest update folds. |
 | `pack_move_item_count.input` | Inventory dupe: move a stack with two clicks | The count stays at 5 after the move. The duplicate bug changes it. Shots before and after. |
 | `chat_close_then_m.input` | Chat closes, then M | After the chat closes, M opens the Pack (on its book) and the expect passes. Shot to see the Pack is not greyed. |
