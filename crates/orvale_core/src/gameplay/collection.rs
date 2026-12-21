@@ -1107,6 +1107,44 @@ pub const SKILL_ITEMS: &[SkillItem] = &[
     },
     SkillItem {
         skill: "farming",
+        key: "orvale:apple",
+        name: "Apple",
+        source: "Shaken from orchard trees.",
+        ladder: &[
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
+        key: "orvale:pear",
+        name: "Pear",
+        source: "Shaken from orchard trees.",
+        ladder: &[
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 1)],
+            &[stat("farming_fortune", 2)],
+        ],
+    },
+    SkillItem {
+        skill: "farming",
         key: "orvale:carrot",
         name: "Carrot",
         source: "Pulled ripe from the field.",
@@ -1246,9 +1284,8 @@ const CACTUS_TIERS: [u32; 9] = [100, 250, 500, 1000, 2500, 5000, 10_000, 25_000,
 /// The counts `key` needs for each tier. Most items use `COLLECTION_TIERS`; the Farming crops have their own.
 pub fn tiers_for(key: &str) -> &'static [u32] {
     match key {
-        "orvale:wheat" | "orvale:barley" | "orvale:rice" | "orvale:corn" | "orvale:cherry" => {
-            &WHEAT_TIERS
-        }
+        "orvale:wheat" | "orvale:barley" | "orvale:rice" | "orvale:corn" | "orvale:cherry"
+        | "orvale:apple" | "orvale:pear" => &WHEAT_TIERS,
         "orvale:carrot" => &CARROT_TIERS,
         "orvale:potato" => &POTATO_TIERS,
         "orvale:wheat_seeds" => &SEED_TIERS,
@@ -1263,8 +1300,8 @@ pub fn tiers_for(key: &str) -> &'static [u32] {
 pub fn hearth_xp_for(key: &str) -> u32 {
     match key {
         "orvale:wheat" | "orvale:barley" | "orvale:rice" | "orvale:corn" | "orvale:cherry"
-        | "orvale:carrot" | "orvale:potato" | "orvale:wheat_seeds" | "sugarcane" | "cactus"
-        | "orvale:raw_mutton" => 4,
+        | "orvale:apple" | "orvale:pear" | "orvale:carrot" | "orvale:potato"
+        | "orvale:wheat_seeds" | "sugarcane" | "cactus" | "orvale:raw_mutton" => 4,
         _ => HEARTH_XP_PER_MILESTONE,
     }
 }

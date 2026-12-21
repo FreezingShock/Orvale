@@ -591,6 +591,8 @@ fn dump_dir_names() {
         Kind::Weaver,
         Kind::GrowerHome,
         Kind::Fletcher,
+        Kind::Greenhouse,
+        Kind::Orchard,
     ] {
         let mut names = BTreeSet::new();
         for dx in -16..=16 {
@@ -601,6 +603,8 @@ fn dump_dir_names() {
                         Kind::Cookhouse => cookhouse::cell(dx, dy, dz),
                         Kind::Weaver => weaver::cell(dx, dy, dz),
                         Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
+                        Kind::Greenhouse => greenhouse::cell(dx, dy, dz),
+                        Kind::Orchard => orchard::cell(dx, dy, dz),
                         Kind::Festival => festival::cell(dx, dy, dz),
                         _ => fletcher::cell(dx, dy, dz),
                     };
