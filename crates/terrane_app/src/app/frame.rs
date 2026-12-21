@@ -2852,8 +2852,8 @@ impl App {
         }
         if self.vitals.dead && self.vitals.dead_for == 0.0 {
             self.notify(
-                orvale_core::notice::Kind::Announcement,
-                "You were knocked out.",
+                orvale_core::notice::Kind::Defeat,
+                "You were knocked out",
                 Some("Back at the plaza, with full health. Nothing was lost."),
             );
         }
