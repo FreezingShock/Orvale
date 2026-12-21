@@ -52,7 +52,7 @@ pub fn is_prop(kind: f32) -> bool {
 /// the true flat normal of the face (as the standing prop layer does) and not one worked out from screen derivatives,
 /// which go wrong along every triangle edge and left dark bands and bright lines on a swinging door.
 /// A side normal is its turn about +y in `PROP_STEPS` steps; straight up is `PROP_STEPS`, straight down one more.
-pub fn prop_kind(n: Vec3, sides: u8) -> f32 {
+pub fn prop_kind(n: Vec3, sides: u8, light: Option<u8>) -> f32 {
     let code = if n.y > 0.5 {
         PROP_STEPS
     } else if n.y < -0.5 {
@@ -61,7 +61,9 @@ pub fn prop_kind(n: Vec3, sides: u8) -> f32 {
         let a = n.z.atan2(n.x).rem_euclid(std::f32::consts::TAU);
         (a / std::f32::consts::TAU * PROP_STEPS).round() % PROP_STEPS
     };
-    PROP + (code + PROP_FACES * f32::from(sides & 63)) / PROP_DEN
+    // The baked block light of the cell rides above the sides: 0 is not baked, else level + 1 (up to 16).
+    let baked = light.map_or(0.0, |l| f32::from(l.min(15)) + 1.0);
+    PROP + (code + PROP_FACES * (f32::from(sides & 63) + 64.0 * baked)) / PROP_DEN
 }
 
 const NORMALS: [[f32; 3]; 6] = [
@@ -608,17 +610,19 @@ impl Frame {
         faces: &[u8],
         centre: &dyn Fn(&Bx) -> Vec3,
         sides: &dyn Fn(&Bx) -> u8,
+        light: &dyn Fn(&Bx) -> Option<u8>,
     ) {
         let normal = m.inverse().transpose();
         for (bi, b) in boxes.iter().enumerate() {
             let at = centre(b);
             let touching = sides(b);
+            let baked = light(b);
             for f in 0..6 {
                 if faces[bi] & (1 << f) == 0 {
                     continue;
                 }
                 let (n, q) = box_face(b, f, 0.0);
-                let kind = prop_kind(normal.transform_vector3(n).normalize_or_zero(), touching);
+                let kind = prop_kind(normal.transform_vector3(n).normalize_or_zero(), touching, baked);
                 for i in [0, 1, 2, 0, 2, 3] {
                     let w = m.transform_point3(q[i]);
                     self.world.push(Vert {

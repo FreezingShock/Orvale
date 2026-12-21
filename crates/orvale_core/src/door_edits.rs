@@ -169,8 +169,37 @@ pub fn take_swings(world: &mut World) -> Vec<terrane_core::swing::Swing> {
                 m
             })
             .collect();
+        s.light = baked_light(world, s.cell, s.sides.len() as i32);
     }
     out
+}
+
+/// The baked block light (what the standing shape takes) at `rows` cells up from `cell`: a flood fill of the sources
+/// round it, the same fill the mesher runs (`terrane_core::light`), over a window wide enough for the brightest one.
+fn baked_light(world: &mut World, cell: [i32; 3], rows: i32) -> Vec<u8> {
+    use terrane_core::light::{flood_n, REACH};
+    let half = REACH as i32 + 2;
+    let n = (2 * half + 1) as usize;
+    let mut blocks = vec![0; n * n * n];
+    for y in 0..n {
+        for z in 0..n {
+            for x in 0..n {
+                blocks[x + z * n + y * n * n] = world.get_block(
+                    cell[0] + x as i32 - half,
+                    cell[1] + y as i32 - half,
+                    cell[2] + z as i32 - half,
+                );
+            }
+        }
+    }
+    let mut light = vec![0u8; n * n * n];
+    flood_n(&blocks, &mut light, n);
+    (0..rows)
+        .map(|r| {
+            let (x, z, y) = (half as usize, half as usize, (half + r) as usize);
+            light[x + z * n + y * n * n]
+        })
+        .collect()
 }
 
 /// Lets the mesh show the door cells again once its picture has turned, and re-meshes them.

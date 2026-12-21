@@ -1,0 +1,47 @@
+# Trapdoor lit while it swings, at night beside a lantern (the bug: a turning trapdoor took only the nearest lanterns,
+# not the baked block light the standing one takes, so it went dark for the length of the turn).
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Compare the "mid" shots with the "rest" shots: the trapdoor must be as bright mid-swing as before and after. Needs a real GPU.
+# The paved ground west of the spawn plaza is open at (-6.6, 0.5), y 55 (as door_swing.input).
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+give oak_trapdoor 2
+give lantern 2
+wait 10
+say /time midnight
+wait_ms 1500
+# 1. The trapdoor on the ground ahead, then a lantern beside it.
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 3000
+key tap Digit1
+click right
+wait_ms 800
+key tap Digit2
+stand -5.6 55 0.5 -1.5708 -0.9
+wait_ms 800
+click right
+wait_ms 1500
+stand -6.6 55 -1.2 1.5708 -0.5
+wait_ms 2500
+shot trapdoor_light_1_rest_closed
+# 2. Open it and shoot while it turns (the turn is short: shoot at once, twice).
+key tap Digit1
+click right
+wait_ms 120
+shot trapdoor_light_2_mid_open
+wait_ms 120
+shot trapdoor_light_2b_mid_open
+wait_ms 2500
+shot trapdoor_light_3_rest_open
+# 3. And shut it again.
+click right
+wait_ms 120
+shot trapdoor_light_4_mid_shut
+wait_ms 2500
+shot trapdoor_light_5_rest_shut
+log done
