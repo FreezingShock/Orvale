@@ -695,6 +695,7 @@ impl App {
             self.game.block_aimed(aimed, (held.class, held.tier), now);
         }
         let sign_box = self.sign_box();
+        let garden_locked = self.garden_locked();
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
@@ -706,7 +707,7 @@ impl App {
         // The gateway wheel, the walk-through wash and the snap's flash share this pass too.
         let gate = &self.gateway;
         let gate_slots = if gate.shown > 0.01 {
-            Self::gateway_slots(self.travel.inside.is_some())
+            Self::gateway_slots(self.travel.inside.is_some(), garden_locked)
         } else {
             Vec::new()
         };

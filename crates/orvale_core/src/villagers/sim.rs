@@ -53,6 +53,8 @@ pub const TALK_RANGE: f32 = 4.0;
 pub const CHANGE_TIME: f32 = 0.9;
 /// People in the village (one per bed, once beds are claimed).
 pub const POPULATION: usize = 9;
+/// The elder's id (the village's own people are 1 to `POPULATION`, Garden posts start at 100).
+pub const ELDER_ID: u32 = 99;
 const HALF: f32 = 0.3;
 const HEIGHT: f32 = 1.85;
 
@@ -239,6 +241,8 @@ pub struct Villager {
     chat: Option<(f32, u32)>,
     /// Garden role, by post index (`garden::POSTS`).
     pub post: Option<usize>,
+    /// The village elder (`garden::ELDER`), who stands in the home village on top of its own people.
+    pub elder: bool,
     /// A crop quest the player has taken from it, how many times it was handed in, and how far its story is told.
     pub quest_taken: bool,
     pub quests_done: u32,
@@ -284,6 +288,8 @@ pub struct Villagers {
     pub posts: Vec<super::garden::Post>,
     /// Quest and story progress by post, kept while the people are unloaded (walking away and back).
     kept: Vec<(usize, bool, u32, usize)>,
+    /// The posts stand in the home world, so their ground is the world's own, not the Garden's layout.
+    home_posts: bool,
 }
 
 /// One villager as drawn this frame.
@@ -372,7 +378,11 @@ impl Villagers {
                     (0, -2),
                 ][k as usize];
                 let (x, z) = (p.at[0] + dx, p.at[1] + dz);
-                let top = post_ground(w, x, z)?;
+                let top = if self.home_posts {
+                    w.surface(x, z)?
+                } else {
+                    post_ground(w, x, z)?
+                };
                 path::settle(w, [x, top + 1, z])
             });
             match found {
@@ -435,11 +445,29 @@ impl Villagers {
                 rest_facing: Some(p.facing),
                 chat: None,
                 post: Some(i),
+                elder: false,
                 quest_taken: kept.is_some_and(|k| k.1),
                 quests_done: kept.map_or(0, |k| k.2),
                 story: kept.map_or(0, |k| k.3),
                 bonded: false,
             });
+        }
+    }
+
+    /// Stands the elder at `at` in the home village, once the village is filled and the ground there is loaded.
+    pub fn ensure_elder(&mut self, w: &mut impl World, at: [i32; 2]) {
+        if self.list.is_empty() || !self.posts.is_empty() || self.list.iter().any(|v| v.elder) {
+            return;
+        }
+        let mut one = Villagers::at_posts(self.seed, &[super::garden::ELDER]);
+        one.posts[0].at = at;
+        one.home_posts = true;
+        one.populate_posts(w);
+        if let Some(mut v) = one.list.pop() {
+            v.id = ELDER_ID;
+            v.post = None;
+            v.elder = true;
+            self.list.push(v);
         }
     }
 
@@ -648,6 +676,7 @@ impl Villagers {
                 rest_facing: None,
                 chat: None,
                 post: None,
+                elder: false,
                 quest_taken: false,
                 quests_done: 0,
                 story: 0,
@@ -2377,6 +2406,27 @@ mod tests {
         assert_eq!(Gesture::of_job(Job::Grower), Some(Gesture::CheckCrop));
         assert_eq!(Gesture::of_job(Job::Cook), Some(Gesture::Restock));
         assert_eq!(Gesture::of_job(Job::Wanderer), None);
+    }
+
+    #[test]
+    fn the_elder_joins_the_filled_village_on_its_own_ground() {
+        let mut w = Flat {
+            walls: HashSet::new(),
+        };
+        let mut vs = Villagers::new(7);
+        // Nobody to join yet.
+        vs.ensure_elder(&mut w, [-12, 2]);
+        assert!(vs.list.is_empty());
+        vs.update(&mut w, &senses([0.0, 1.0, 10.0]), 0.1);
+        vs.ensure_elder(&mut w, [-12, 2]);
+        vs.ensure_elder(&mut w, [-12, 2]);
+        let elders: Vec<_> = vs.list.iter().filter(|v| v.elder).collect();
+        assert_eq!(elders.len(), 1);
+        assert_eq!(elders[0].id, ELDER_ID);
+        assert!(
+            elders[0].body.feet[1] < 45.0,
+            "on the flat, not the Garden's island"
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@
 //! Each finished quest adds its reward to Hearth XP (`hub::hearth_sources`). No goal reads the Hearth Level itself, so
 //! the two never depend on each other. Data only, no drawing: the Hearthbook's Quests page draws it.
 
+use super::first_hour;
 use super::skills::{self, HubSkill};
 use crate::gameplay::inventory::Stack;
 use crate::gameplay::profile::Profile;
@@ -16,6 +17,8 @@ use crate::theme::Rgb;
 /// Who gives a quest, which sets its tag, its colour and the name on the card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
+    /// The guided first hour (`hub::first_hour`).
+    FirstSteps,
     Hearth,
     Woods,
     Smithy,
@@ -27,7 +30,8 @@ pub enum Line {
 }
 
 /// The chapters in the order the page lists them.
-pub const LINES: [Line; 7] = [
+pub const LINES: [Line; 8] = [
+    Line::FirstSteps,
     Line::Hearth,
     Line::Woods,
     Line::Smithy,
@@ -41,6 +45,7 @@ impl Line {
     /// The short tag on the card and in the tooltip.
     pub const fn name(self) -> &'static str {
         match self {
+            Line::FirstSteps => "First Steps",
             Line::Hearth => "Hearth",
             Line::Woods => "Woods",
             Line::Smithy => "Smithy",
@@ -54,6 +59,7 @@ impl Line {
     /// A chapter's own sentence, for the top of its page.
     pub const fn blurb(self) -> &'static str {
         match self {
+            Line::FirstSteps => "Elder Rowan's first lessons, from the cairn to the Garden.",
             Line::Hearth => "The village hearth, and whatever keeps it lit.",
             Line::Woods => "Trees to fell and trees to plant back.",
             Line::Smithy => "Stone, coal and iron for Tobin's forge.",
@@ -69,6 +75,7 @@ impl Line {
     /// The chapter's glyph code (Nate's glyph set), for the sidebar's quest rows.
     pub const fn glyph(self) -> &'static str {
         match self {
+            Line::FirstSteps => "E03D",
             Line::Hearth => "E03D",
             Line::Woods => "E054",
             Line::Smithy => "E053",
@@ -82,6 +89,7 @@ impl Line {
     /// The sprite on the chapter's row in the list.
     pub const fn sprite(self) -> &'static str {
         match self {
+            Line::FirstSteps => "quests",
             Line::Hearth => "level",
             Line::Woods => "skill_foraging",
             Line::Smithy => "skill_mining",
@@ -95,7 +103,8 @@ impl Line {
     /// The person who asks, as the card names them.
     pub const fn giver(self) -> &'static str {
         match self {
-            Line::Hearth => "Elder Maren, at the village hearth",
+            Line::FirstSteps => "Elder Rowan, by the cairn",
+            Line::Hearth => "Elder Rowan, at the village hearth",
             Line::Woods => "Wren, who keeps the woods",
             Line::Smithy => "Tobin, the smith",
             Line::Fields => "Ida, of the fields",
@@ -109,6 +118,7 @@ impl Line {
     pub fn colour(self) -> Rgb {
         use crate::chat_palette::Chat;
         match self {
+            Line::FirstSteps => Chat::Aqua,
             Line::Hearth => Chat::Gold,
             Line::Woods => Chat::Green,
             Line::Smithy => Chat::Gray,
@@ -128,6 +138,8 @@ pub enum Goal {
     Gather(&'static str, u32),
     /// Reach this level in a skill.
     Skill(HubSkill, u32),
+    /// Part `.1` of guided step `.0` (`hub::first_hour`).
+    Guide(usize, usize),
 }
 
 /// One quest as authored.
@@ -188,10 +200,39 @@ const fn festival(
     }
 }
 
-use Goal::{Gather, Skill};
+use Goal::{Gather, Guide, Skill};
+
+/// A step of the First Steps chapter: named and worded by `hub::first_hour`, waiting on the step before it.
+const fn step(i: usize, goals: &'static [Goal], reward: u32) -> Quest {
+    let s = &first_hour::STEPS[i];
+    let after = if i == 0 {
+        None
+    } else {
+        Some(first_hour::STEPS[i - 1].key)
+    };
+    q(
+        s.key,
+        s.name,
+        Line::FirstSteps,
+        s.blurb,
+        goals,
+        reward,
+        after,
+    )
+}
 
 /// Every quest, in the order the page lists them within a state.
 pub const ALL: &[Quest] = &[
+    step(0, &[Guide(0, 0)], 10),
+    step(1, &[Guide(1, 0)], 10),
+    step(2, &[Guide(2, 0)], 10),
+    step(3, &[Guide(3, 0)], 10),
+    step(4, &[Guide(4, 0)], 10),
+    step(5, &[Guide(5, 0)], 10),
+    step(6, &[Guide(6, 0)], 10),
+    step(7, &[Guide(7, 0), Guide(7, 1)], 20),
+    step(8, &[Guide(8, 0)], 10),
+    step(9, &[Guide(9, 0)], 10),
     q(
         "kindling",
         "Kindling",
@@ -464,6 +505,16 @@ fn goal_view(p: &Profile, g: Goal) -> GoalView {
             item: None,
             sprite: skill.sprite(),
         },
+        Guide(step, part) => {
+            let (label, have, need) = first_hour::parts(p, step)[part];
+            GoalView {
+                label: label.to_string(),
+                have,
+                need,
+                item: None,
+                sprite: "quests",
+            }
+        }
     }
 }
 
@@ -672,6 +723,23 @@ pub struct Node {
 /// The chapter's map: a chain runs left to right, a quest with no prerequisite starts a new row.
 pub fn layout(line: Line) -> Vec<Node> {
     let mut nodes: Vec<Node> = Vec::new();
+    // The ten first steps would not fit in one row: they snake, five across.
+    if line == Line::FirstSteps {
+        let all: Vec<&'static Quest> = of_line(line).collect();
+        return all
+            .iter()
+            .enumerate()
+            .map(|(i, &quest)| {
+                let (row, at) = (i / 5, i % 5);
+                Node {
+                    quest,
+                    col: if row % 2 == 0 { at } else { 4 - at },
+                    row,
+                    parent: i.checked_sub(1).map(|p| all[p]),
+                }
+            })
+            .collect();
+    }
     // A chapter with no chain at all (the festivals) is one row, left to right.
     if of_line(line).all(|q| q.after.is_none()) {
         return of_line(line)
