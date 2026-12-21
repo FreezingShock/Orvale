@@ -17,4 +17,4 @@ Also: holding the button on a plant the Garden replants now breaks it once per p
 held button broke a stage-0 crop again and again.
 
 A crop or cherry bush at stage 0 (just sown or replanted) pays no Farming XP, so re-clicking it earns nothing. Stages
-that have grown keep Nathan's ladder.
+that have grown keep Nathan's ladder. This replaces the 18 Dec "1 otherwise" for stage 0 (Nathan confirmed zero, 21 Dec).
