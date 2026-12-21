@@ -65,7 +65,7 @@ fn herds_spawn_on_grass_and_stand_on_the_ground() {
     let mut w = Flat::meadow();
     run(&mut c, &mut w, &senses(OUT), 3.0);
     assert!(!c.is_empty(), "no herd within {SPAWN_RANGE} blocks");
-    assert!(c.len() <= SHEEP_CAP);
+    assert!(c.len() <= HARD_CAP);
     for s in c.iter() {
         assert!(s.body.on_ground, "{:?}", s.body.feet);
         assert!((s.body.feet[1] - 61.0).abs() < 1e-3, "{:?}", s.body.feet);
@@ -370,6 +370,89 @@ fn a_hare_bolts_before_it_is_touched_and_a_deer_drops_its_haul() {
 }
 
 #[test]
+fn passive_creatures_take_levels_and_grow_health_xp_and_drops() {
+    use super::level::Scale;
+    let s = Scale::passive(100);
+    assert!((s.health - (1.0 + level::PASSIVE_HEALTH_PER_LEVEL * 99.0)).abs() < 1e-4);
+    assert!((s.xp - (1.0 + level::PASSIVE_XP_PER_LEVEL * 99.0)).abs() < 1e-4);
+    assert!((s.drops - 1.495).abs() < 1e-3);
+    assert_eq!(Scale::passive(1), Scale::ONE);
+    // Hostiles keep their own table: their drops never grow.
+    assert_eq!(Scale::of(100).drops, 1.0);
+
+    let mut c = Creatures::new(7);
+    let deer = c
+        .summon(Kind::Deer, [OUT[0] + 2.0, 61.0, OUT[2]], Fleece::Cream)
+        .unwrap();
+    assert!(c.set_level(deer, 100));
+    let full = Kind::Deer.def().health * s.health;
+    assert!((c.get(deer).unwrap().max_health() - full).abs() < 1e-3);
+}
+
+#[test]
+fn passive_drops_average_the_level_multiplier() {
+    let mut loot = drops::Loot::default();
+    loot.add(drops::RAW_VENISON, 2);
+    // Lv. 1 draws nothing extra: the same loot comes back.
+    let same = drops::fortune(&loot, 1.0, || panic!("a Lv. 1 kill draws nothing"));
+    assert_eq!(same.count(drops::RAW_VENISON), 2);
+    // Lv. 100 averages about 1.5 of each drop, so two venison average about 2.99.
+    let mut state = 12_345u64;
+    let mut roll = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let m = level::Scale::passive(100).drops;
+    let n = 20_000u32;
+    let total: u32 = (0..n)
+        .map(|_| drops::fortune(&loot, m, &mut roll).count(drops::RAW_VENISON))
+        .sum();
+    let avg = total as f32 / n as f32;
+    assert!((avg - 2.0 * m).abs() < 0.03, "average {avg}");
+}
+
+#[test]
+fn maple_spruce_foxes_are_russet_and_share_the_fox_kind() {
+    use terrane_core::terrain::Biome;
+    let (mut maple_fox, mut other) = (false, false);
+    for cx in 0..200 {
+        let slot = spawn::Slot {
+            cell: (cx, 0),
+            at: [0, 0],
+            size: 3,
+            salt: spawn::mix(cx as u64 * 29 + 11),
+        };
+        if species(&slot, Biome::MapleSpruce) == Kind::Fox {
+            maple_fox = true;
+            assert_eq!(fox_coat(&slot, Biome::MapleSpruce), Fleece::Maple);
+        } else {
+            other = true;
+        }
+    }
+    assert!(
+        maple_fox && other,
+        "maple spruce should hold foxes and sheep"
+    );
+    // Every model key stays unique, so the Maple fox gets its own mesh.
+    let keys: Vec<_> = look::LookKey::all()
+        .into_iter()
+        .map(|k| k.index())
+        .collect();
+    let mut sorted = keys.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), keys.len());
+    let maple = look::LookKey {
+        kind: Kind::Fox,
+        fleece: Fleece::Maple,
+        shorn: false,
+    };
+    assert!(maple.index() < look::LookKey::all().len());
+}
+
+#[test]
 fn foxes_live_in_wooded_country_and_never_in_meadow() {
     use terrane_core::terrain::Biome;
     let (mut forest, mut meadow) = (false, false);
@@ -442,11 +525,13 @@ fn foxes_come_red_and_grey_and_both_models_exist() {
         .into_iter()
         .filter(|k| k.kind == Kind::Fox)
         .collect();
-    assert_eq!(keys.len(), 2);
+    assert_eq!(keys.len(), 3);
     let coat = |k: look::LookKey| -> Vec<[u8; 3]> {
         look::rig(k).parts[0].cells.iter().map(|c| c.rgb).collect()
     };
     assert_ne!(coat(keys[0]), coat(keys[1]));
+    assert_ne!(coat(keys[0]), coat(keys[2]));
+    assert_ne!(coat(keys[1]), coat(keys[2]));
 }
 
 #[test]
@@ -472,6 +557,8 @@ fn a_fox_drops_at_most_a_hide() {
     let fox = c
         .summon(Kind::Fox, [OUT[0], 61.0, OUT[2]], Fleece::Cream)
         .unwrap();
+    // At Lv. 1 the table is as written; a higher level grows the count (see passive_drops_average...).
+    c.set_level(fox, 1);
     let st = c.hit(fox, 999.0, OUT, false, 0.0).unwrap();
     assert!(
         st.killed
@@ -1136,7 +1223,8 @@ fn hostiles_level_up_with_distance_and_passives_stay_level_one() {
     assert!(lv(&c, near) <= 3, "{}", lv(&c, near));
     assert!((47..=53).contains(&lv(&c, far)), "{}", lv(&c, far));
     assert_eq!(lv(&c, edge), level::MAX);
-    assert_eq!(lv(&c, sheep), 1);
+    // Passive creatures take the same distance levels now (they stay gentler in health and drops).
+    assert_eq!(lv(&c, sheep), level::roll([1_530.0, 61.0, 3.0], 7));
     // Health is full at the level's maximum, and the nameplate sees the level.
     let z = c.get(far).unwrap();
     assert_eq!(z.health, z.max_health());
@@ -1145,12 +1233,12 @@ fn hostiles_level_up_with_distance_and_passives_stay_level_one() {
     let of = |id| shown.iter().find(|s| s.id == id).unwrap();
     assert_eq!(of(far).level, Some(lv(&c, far)));
     assert_eq!(of(far).max, c.get(far).unwrap().max_health());
-    assert_eq!(of(sheep).level, None);
-    // Setting a level clamps, and passives refuse one.
+    assert_eq!(of(sheep).level, Some(lv(&c, sheep)));
+    // Setting a level clamps, for hostiles and passives alike.
     assert!(c.set_level(far, 250));
     assert_eq!(lv(&c, far), level::MAX);
     c.set_level(sheep, 40);
-    assert_eq!(lv(&c, sheep), 1);
+    assert_eq!(lv(&c, sheep), 40);
 }
 
 #[test]
@@ -1209,4 +1297,159 @@ fn spawned_hostiles_carry_their_ground_level() {
         assert_eq!(h.health, h.max_health());
     }
     assert!(any);
+}
+
+#[test]
+fn farm_animals_fill_some_sheep_slots_and_drop_their_meat() {
+    use super::drops::{table, EGG, FEATHER, RAW_CHICKEN, RAW_PORK};
+    let mut seen = std::collections::HashSet::new();
+    for cx in -40..40 {
+        for cz in -40..40 {
+            if let Some(slot) = spawn::slot(7, (cx, cz)) {
+                seen.insert(species(&slot, Biome::Meadow));
+            }
+        }
+    }
+    assert!(seen.contains(&Kind::Chicken) && seen.contains(&Kind::Pig));
+    let items = |k: Kind| table(k).iter().map(|r| r.item).collect::<Vec<_>>();
+    assert!(items(Kind::Chicken).contains(&RAW_CHICKEN));
+    assert!(items(Kind::Chicken).contains(&FEATHER));
+    assert!(items(Kind::Chicken).contains(&EGG));
+    assert!(items(Kind::Pig).contains(&RAW_PORK));
+}
+
+#[test]
+fn every_wild_biome_has_a_sensible_cast() {
+    use std::collections::HashSet;
+    let mut seen: HashSet<(u8, Kind)> = HashSet::new();
+    for i in 0..400u64 {
+        let slot = spawn::Slot {
+            cell: (i as i32, 0),
+            at: [0, 0],
+            size: 3,
+            salt: spawn::mix(i),
+        };
+        for b in [Biome::MapleSpruce, Biome::Cherry, Biome::OldGrowth] {
+            seen.insert((b as u8, species(&slot, b)));
+        }
+    }
+    // Maple woods: no flock to speak of; the old growth is deer country; blossom uplands have hares.
+    assert!(seen.contains(&(Biome::MapleSpruce as u8, Kind::Deer)));
+    assert!(seen.contains(&(Biome::OldGrowth as u8, Kind::Deer)));
+    assert!(seen.contains(&(Biome::Cherry as u8, Kind::Hare)));
+    assert!(grassy(Biome::Cherry) && grassy(Biome::OldGrowth));
+    let sheep_in_maple = (0..400u64)
+        .filter(|&i| {
+            let slot = spawn::Slot {
+                cell: (i as i32, 0),
+                at: [0, 0],
+                size: 3,
+                salt: spawn::mix(i),
+            };
+            species(&slot, Biome::MapleSpruce) == Kind::Sheep
+        })
+        .count();
+    assert!(
+        sheep_in_maple < 80,
+        "{sheep_in_maple} of 400 maple herds are sheep"
+    );
+}
+
+fn paddock() -> PenSpec {
+    PenSpec {
+        at: [400.5, 400.5],
+        top: 60,
+        radius: 4.5,
+        animals: vec![(Kind::Sheep, 2), (Kind::Chicken, 3), (Kind::Pig, 1)],
+    }
+}
+
+#[test]
+fn a_pen_stocks_its_animals_and_they_keep_to_it() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    c.set_pens(&[paddock()]);
+    let s = Senses {
+        spawning: true,
+        ..senses([404.0, 61.0, 404.0])
+    };
+    run(&mut c, &mut w, &s, 2.0);
+    let penned =
+        |c: &Creatures, k: Kind| c.iter().filter(|x| x.home.is_some() && x.kind == k).count();
+    assert_eq!(penned(&c, Kind::Sheep), 2);
+    assert_eq!(penned(&c, Kind::Chicken), 3);
+    assert_eq!(penned(&c, Kind::Pig), 1);
+    // A minute of wandering: nobody strays far from the middle (the wall of the real pen does the rest).
+    run(&mut c, &mut w, &s, 60.0);
+    for a in c.iter().filter(|x| x.home.is_some()) {
+        let d = (a.body.feet[0] - 400.5).hypot(a.body.feet[2] - 400.5);
+        assert!(d < 12.0, "{:?} strayed {d}", a.kind);
+    }
+    // Clearing the pens takes the animals away; a second identical call changes nothing.
+    c.set_pens(&[paddock()]);
+    assert!(c.iter().any(|x| x.home.is_some()));
+    c.set_pens(&[]);
+    assert!(!c.iter().any(|x| x.home.is_some()));
+}
+
+#[test]
+fn feeding_regrows_fleece_and_makes_a_hen_lay() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let sheep = c
+        .summon(Kind::Sheep, [10.5, 61.0, 10.5], Fleece::Cream)
+        .unwrap();
+    let hen = c
+        .summon(Kind::Chicken, [12.5, 61.0, 10.5], Fleece::Cream)
+        .unwrap();
+    let pig = c
+        .summon(Kind::Pig, [14.5, 61.0, 10.5], Fleece::Cream)
+        .unwrap();
+    c.shear(sheep).unwrap();
+    assert!(c.feed(sheep, "orvale:oak_log").is_none(), "wrong food");
+    assert_eq!(
+        c.feed(sheep, "orvale:wheat"),
+        Some(livestock::Produce::Fleece)
+    );
+    assert!(!c.get(sheep).unwrap().shorn);
+    assert!(c.feed(sheep, "orvale:wheat").is_none(), "still full");
+    assert!(matches!(
+        c.feed(pig, "orvale:wheat"),
+        Some(livestock::Produce::Item {
+            key: "orvale:fertilizer",
+            ..
+        })
+    ));
+    assert!(matches!(
+        c.feed(hen, "orvale:wheat"),
+        Some(livestock::Produce::Item {
+            key: "orvale:egg",
+            ..
+        })
+    ));
+    let s = Senses {
+        spawning: false,
+        ..senses([30.0, 61.0, 10.5])
+    };
+    let ev = run(&mut c, &mut w, &s, 8.0);
+    let eggs = ev
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                Event::Laid {
+                    key: "orvale:egg",
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(eggs, 1);
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        Event::Laid {
+            key: "orvale:fertilizer",
+            ..
+        }
+    )));
 }

@@ -267,7 +267,7 @@ fn family_name(family: &str) -> String {
     out
 }
 
-/// A talisman's family section: the rank in pips, the one-line rule, and where it counts from.
+/// A talisman's family section: the rank in pips, and the one-line rule.
 pub fn talisman(t: &super::talisman::Talisman) -> Vec<Block> {
     let ranks = super::talisman::ALL
         .iter()
@@ -275,7 +275,6 @@ pub fn talisman(t: &super::talisman::Talisman) -> Vec<Block> {
         .count()
         .max(1) as u8;
     let name = family_name(&t.family);
-    let green = Chat::Green.rgb();
     let mut out = vec![title(format!("Family: {name}"), Chat::Blue.rgb())];
     if ranks > 1 {
         out.push(Block::Pips {
@@ -290,12 +289,6 @@ pub fn talisman(t: &super::talisman::Talisman) -> Vec<Block> {
     } else {
         "&7A duplicate counts once."
     }));
-    out.push(title("Counts from", Chat::DarkGray.rgb()));
-    out.push(Block::Chips(vec![
-        chip("Pouch", Some(GLYPH_CHECK), green),
-        chip("Pack", Some(GLYPH_CHECK), green),
-        chip("Hand", Some(GLYPH_CHECK), green),
-    ]));
     out
 }
 
@@ -354,53 +347,35 @@ pub const DYE_NAMES: [&str; 16] = [
     "black",
 ];
 
-/// A bed or wool block's section. `key` is the block key (`red_bed`, `red_wool`), None for neither.
+/// The dye colour of a coloured item (`red_bed`, `pink_wool`, `blue_carpet`, `lime_banner`, `red_dye`, `red_candle`), or
+/// None.
+/// Banner keys may carry a design after `@`.
+pub fn dye_rgb(key: &str) -> Option<Rgb> {
+    let key = key.strip_prefix("orvale:").unwrap_or(key);
+    let key = key.split_once('@').map_or(key, |(b, _)| b);
+    let dye = [
+        "_bed",
+        "_wool",
+        "_carpet",
+        "_banner",
+        "_dye",
+        "_glass_pane",
+        "_glass",
+        "_candle",
+    ]
+    .iter()
+    .find_map(|s| key.strip_suffix(s))?;
+    DYE_NAMES.iter().position(|d| *d == dye).map(|i| DYE_RGB[i])
+}
+
+/// A bed's one hint. The Sleep, Made from and Colours sections are gone: a coloured item is told apart by its
+/// COLORFUL tag and tinted icon instead.
 pub fn bedding(key: &str) -> Vec<Block> {
-    let (dye, bed) = match key
-        .strip_suffix("_bed")
-        .map(|d| (d, true))
-        .or_else(|| key.strip_suffix("_wool").map(|d| (d, false)))
-        .or_else(|| key.strip_suffix("_carpet").map(|d| (d, false)))
-    {
-        Some(x) => x,
-        None => return Vec::new(),
-    };
-    let me = DYE_NAMES.iter().position(|d| *d == dye);
-    let mut out = Vec::new();
-    if key.ends_with("_carpet") {
-        out.push(title("Made from", Chat::Aqua.rgb()));
-        out.push(Block::Chips(vec![chip(
-            format!("2 {} wool", dye.replace('_', " ")),
-            None,
-            me.map_or(Chat::Gray.rgb(), |i| DYE_RGB[i]),
-        )]));
-    } else if bed {
-        out.push(title("Sleep", Chat::Aqua.rgb()));
-        out.push(text(
-            "&7Night only, after dusk.\n&7Sets your respawn point.\n&7Skips to morning.",
-        ));
+    if key.ends_with("_bed") && dye_rgb(key).is_some() {
+        vec![hint(None, "Needs two free cells")]
     } else {
-        out.push(title("Made from", Chat::Aqua.rgb()));
-        out.push(Block::Chips(vec![
-            chip("Wool fibre", None, Chat::Gray.rgb()),
-            chip(
-                format!("{} dye", dye.replace('_', " ")),
-                None,
-                me.map_or(Chat::Gray.rgb(), |i| DYE_RGB[i]),
-            ),
-        ]));
+        Vec::new()
     }
-    if let Some(me) = me {
-        out.push(title("Colours", Chat::DarkGray.rgb()));
-        out.push(Block::Swatches {
-            colours: DYE_RGB.to_vec(),
-            me,
-        });
-    }
-    if bed {
-        out.push(hint(None, "Needs two free cells"));
-    }
-    out
 }
 
 /// A station block's section: one titled job each, and the use hint.
@@ -481,7 +456,13 @@ mod tests {
     fn dyes_line_up() {
         assert_eq!(DYE_RGB.len(), DYE_NAMES.len());
         assert!(!bedding("red_bed").is_empty());
-        assert!(!bedding("red_wool").is_empty());
+        assert!(bedding("red_wool").is_empty());
+        assert_eq!(dye_rgb("pink_carpet"), Some(DYE_RGB[6]));
+        assert_eq!(dye_rgb("red_banner@x"), Some(DYE_RGB[14]));
+        assert_eq!(dye_rgb("lime_glass"), Some(DYE_RGB[5]));
+        assert_eq!(dye_rgb("lime_glass_pane"), Some(DYE_RGB[5]));
+        assert_eq!(dye_rgb("glass"), None);
+        assert_eq!(dye_rgb("stone"), None);
         assert!(bedding("stone").is_empty());
     }
 

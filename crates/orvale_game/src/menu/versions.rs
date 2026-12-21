@@ -8,13 +8,13 @@ use super::Menu;
 use egui::{Color32, Context, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
 use orvale_core::patch_notes;
 use orvale_core::theme;
-use orvale_core::updates::{self, Group, Icon, Prim};
+use orvale_core::updates::{self, Group};
 use terrane_ui::reveal::{self, Cascade, RISE};
 
 /// The width of the Updates panel.
 const PANEL_WIDTH: f32 = 560.0;
 /// The side of a milestone's motif.
-const MOTIF: f32 = 46.0;
+const MOTIF: f32 = 42.0;
 
 /// The Updates screen over the title or pause menu.
 pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
@@ -65,7 +65,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
 /// by default, the rest start folded. Same behaviour as the launcher's Update log.
 fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
     let accent = color(group.theme.accent);
-    let id = ui.make_persistent_id(("milestone", group.minor));
+    let id = ui.make_persistent_id(("milestone", group.milestone.clone()));
     let w = ui.available_width();
     look::panel_frame(ui, w, 12.0, |ui| {
         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
@@ -78,9 +78,9 @@ fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
 
 fn header(ui: &mut egui::Ui, group: &Group) {
     let accent = color(group.theme.accent);
-    ui.horizontal_top(|ui| {
+    ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(MOTIF), Sense::hover());
-        motif(ui.painter(), rect, group.theme.icon, accent);
+        paint_glyph(ui.painter(), rect, group.theme.glyph, accent);
         ui.add_space(theme::SPACE_S);
         ui.vertical(|ui| {
             let name = match &group.milestone {
@@ -88,17 +88,11 @@ fn header(ui: &mut egui::Ui, group: &Group) {
                 None => "Unreleased".to_string(),
             };
             ui.label(display(&name, theme::SIZE_HEADING, group.theme.accent));
-            ui.label(
-                RichText::new(&group.headline)
-                    .size(theme::SIZE_BODY)
-                    .color(color(theme::CREAM)),
-            );
             let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
             ui.label(
                 RichText::new(format!(
-                    "{} · {} · {} {}",
-                    group.date,
-                    group.theme.name,
+                    "{} · {} {}",
+                    updates::pretty_date(&group.date),
                     changes,
                     if changes == 1 { "change" } else { "changes" }
                 ))
@@ -154,44 +148,32 @@ fn patches(ui: &mut egui::Ui, group: &Group, accent: Color32) {
     }
 }
 
-/// Paint a milestone's motif into `rect`, from the shared shapes in `orvale_core::updates::icon_prims`.
-fn motif(painter: &Painter, rect: Rect, icon: Icon, c: Color32) {
-    let at = |[x, y]: [f32; 2]| {
-        Pos2::new(
-            rect.left() + x * rect.width(),
-            rect.top() + y * rect.height(),
-        )
-    };
-    for prim in updates::icon_prims(icon) {
-        match prim {
-            Prim::Poly(points) => {
-                // The motifs are star-shaped around their middle, so a fan of triangles from the middle fills
-                // them, including the concave points that a single convex fill would clip.
-                let pts: Vec<Pos2> = points.iter().map(|&p| at(p)).collect();
-                let mid = Pos2::new(
-                    pts.iter().map(|p| p.x).sum::<f32>() / pts.len() as f32,
-                    pts.iter().map(|p| p.y).sum::<f32>() / pts.len() as f32,
+/// Paint the release's Orvale glyph into `rect` in one colour with a hard drop shadow, in runs so no seams show.
+fn paint_glyph(painter: &Painter, rect: Rect, code: &str, c: Color32) {
+    let cell = rect.width() / 14.0;
+    let glyph = orvale_core::glyphs::glyph(code);
+    for (pass, tint) in [(1.0_f32, color(theme::SHADE)), (0.0, c)] {
+        let off = Vec2::splat(pass * cell);
+        for (y, row) in glyph.iter().enumerate() {
+            let b = row.as_bytes();
+            let mut x = 0;
+            while x < 14 {
+                if b[x] != b'X' {
+                    x += 1;
+                    continue;
+                }
+                let start = x;
+                while x < 14 && b[x] == b'X' {
+                    x += 1;
+                }
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        rect.min + off + Vec2::new(start as f32 * cell, y as f32 * cell),
+                        rect.min + off + Vec2::new(x as f32 * cell, (y + 1) as f32 * cell),
+                    ),
+                    0.0,
+                    tint,
                 );
-                for pair in pts.windows(2) {
-                    painter.add(Shape::convex_polygon(
-                        vec![mid, pair[0], pair[1]],
-                        c,
-                        Stroke::NONE,
-                    ));
-                }
-                if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
-                    painter.add(Shape::convex_polygon(
-                        vec![mid, last, first],
-                        c,
-                        Stroke::NONE,
-                    ));
-                }
-            }
-            Prim::Line([x0, y0, x1, y1]) => {
-                painter.line_segment([at([x0, y0]), at([x1, y1])], Stroke::new(2.0_f32, c));
-            }
-            Prim::Dot([x, y, r]) => {
-                painter.circle_filled(at([x, y]), r * rect.width(), c);
             }
         }
     }

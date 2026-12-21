@@ -219,6 +219,11 @@ pub fn of_dye(key: &str) -> Option<&'static Colour> {
     COLOURS.iter().find(|c| c.dye == key)
 }
 
+/// Whether `id` is a wool carpet.
+pub fn is_carpet(id: terrane_core::block::BlockId) -> bool {
+    crate::blocks::def(id).is_some_and(|d| carpet_sprite(d.name).is_some())
+}
+
 /// The flat sprite of a carpet block, by block name.
 pub fn carpet_sprite(block_name: &str) -> Option<&'static str> {
     COLOURS

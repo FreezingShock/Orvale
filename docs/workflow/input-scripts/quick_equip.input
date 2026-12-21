@@ -1,0 +1,42 @@
+# Right-click equip: a talisman or companion in the selected hotbar slot goes into its bag with a toast.
+# Checks the swap inside a family (the old one comes back to the hand), the refusal of a lower rank and of a
+# duplicate (nothing moves), and a companion coming to your side. Survival, seed 7 spawn.
+# Shots: qe_talisman (equipped, with its stat figures), qe_swap, qe_refused, qe_pet.
+wait_ms 8000
+click left 640 466
+wait_ms 40000
+wield orvale:hearth_mark_1
+mouse down right
+wait 1
+mouse up right
+wait 2
+shot qe_talisman
+expect bag charms 1
+expect slot hot 0 none
+wield orvale:hearth_mark_2
+mouse down right
+wait 1
+mouse up right
+wait 2
+shot qe_swap
+expect bag charms 1
+expect slot hot 0 orvale:hearth_mark_1
+# A lower rank than the bag's is refused and stays in hand.
+wield orvale:hearth_mark_1
+mouse down right
+wait 1
+mouse up right
+wait 2
+shot qe_refused
+expect bag charms 1
+expect slot hot 0 orvale:hearth_mark_1
+# A companion joins the pen and comes to your side.
+wield orvale:cairn_owl
+mouse down right
+wait 1
+mouse up right
+wait 2
+shot qe_pet
+expect bag companions 1
+expect side orvale:cairn_owl
+expect slot hot 0 none

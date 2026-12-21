@@ -155,7 +155,14 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "clover" => "clover",
         "yarrow" => "yarrow",
         "bluebell" => "bluebell",
-        "wheat" => "wheat",
+        "fern" => "fern",
+        "maple_fern" => "fern_maple",
+        "bracken" => "bracken",
+        "tall_fern" => "fern_double",
+        "tall_maple_fern" => "fern_maple_double",
+        "double_tall_grass" => "grass_double",
+        "dry_grass" => "grass_dry",
+        "red_shrub" => "red_shrub",
         "cherry_petals" => "petal_drift_1",
         "cherry_petals_2" => "petal_drift_2",
         "cherry_petals_3" => "petal_drift_3",
@@ -165,14 +172,12 @@ pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
         "maple_leaf_litter_3" => "litter_drift_3",
         "maple_leaf_litter_4" => "litter_drift_4",
         "moss_carpet" => "moss_mat",
-        "wheat_sprout" => "wheat_grow_0",
-        "wheat_seedling" => "wheat_grow_1",
-        "wheat_shoot" => "wheat_grow_2",
-        "wheat_stalk" => "wheat_grow_3",
-        "wheat_joint" => "wheat_grow_4",
-        "wheat_boot" => "wheat_grow_5",
-        "wheat_flower" => "wheat_grow_6",
-        n => return crate::dyes::carpet_sprite(n),
+        n => {
+            if let Some((crop, stage)) = crate::crops::crop_of_block(n) {
+                return Some(crate::crop_models::sprite_name(crop, stage, 0));
+            }
+            return crate::dyes::carpet_sprite(n);
+        }
     })
 }
 
@@ -198,7 +203,8 @@ fn sprite_pieces(name: &str) -> Vec<Piece> {
     let Some(s) = sprite_table().iter().find(|s| s.name == name) else {
         return Vec::new();
     };
-    voxel_pieces(&s.voxels, s.grid)
+    // A double-tall plant stands two blocks high: its icon shrinks to fit one block, on a grid of its box's side.
+    voxel_pieces(&s.voxels, sprites::side_of(s.name, s.grid))
 }
 
 /// Voxels on a grid as boxes, centred on the origin, the grid filling one block.
@@ -589,6 +595,20 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some(depth) = crate::snow_layers::depth_of(id).filter(|&d| d < 8) {
+        // A snow layer is the snow block squashed to its depth, lying on the floor of the cell.
+        let k = f32::from(depth) / 8.0;
+        let mut pieces = cube_pieces(crate::carpentry::art_block(id));
+        for p in pieces.iter_mut() {
+            p.min[1] = (p.min[1] + 0.5) * k - 0.5;
+            p.max[1] = (p.max[1] + 0.5) * k - 0.5;
+        }
+        return Look {
+            pieces,
+            form: Form::Block,
+            glow,
+        };
+    }
     if let Some((m, _)) = crate::stairs::stair_of(id) {
         // A stair is its bag form (the straight south-facing bottom step), painted with its material's art.
         return Look {
@@ -601,6 +621,25 @@ pub fn block_look(id: BlockId) -> Look {
         // A door item is the whole door, held upright.
         return Look {
             pieces: voxel_pieces(&crate::doors::item_voxels(wood), 32),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if let Some(stage) = crate::cherry_bush::stage_of(id) {
+        // A cherry bush in the hand or an icon is the bush at its stage, upright like a plant.
+        return Look {
+            pieces: voxel_pieces(&crate::cherry_bush::voxels(stage), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if let Some((k, _)) = crate::saplings::kind_of(id) {
+        // A sapling in the hand or an icon is the young tree, upright like a plant, whichever stage the block is.
+        return Look {
+            pieces: voxel_pieces(
+                &crate::saplings::voxels(k, crate::saplings::YOUNG),
+                crate::models::GRID,
+            ),
             form: Form::Plant,
             glow,
         };
@@ -640,6 +679,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some((wood, _)) = crate::fence_gates::gate_of(id) {
+        // A gate item is the shut gate, held upright like a fence.
+        return Look {
+            pieces: voxel_pieces(&crate::fence_gates::item_voxels(wood), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if let Some((wood, _)) = crate::trapdoors::trapdoor_of(id) {
         // A trapdoor item is the shut board, shown from above like a slab, so it reads as a hatch and not as a picture.
         return Look {
@@ -660,6 +707,34 @@ pub fn block_look(id: BlockId) -> Look {
         // A pane is its post with an arm either side, held upright like a fence.
         return Look {
             pieces: voxel_pieces(&crate::panes::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if crate::iron_bars::is_bars(id) {
+        // Iron bars are a short grate: three rods and their links, held upright like a fence.
+        return Look {
+            pieces: voxel_pieces(&crate::iron_bars::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if crate::chains::is_chain(id) {
+        // A chain item is three of its links, upright.
+        return Look {
+            pieces: voxel_pieces(&crate::chains::item_voxels(), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
+    }
+    if crate::models::attach_of(id).is_some() {
+        // A lantern is the standing lantern with its knob; the flame stays bright in a dark hand.
+        let mut pieces = voxel_pieces(&crate::models::item_voxels(), crate::models::GRID);
+        for p in pieces.iter_mut() {
+            p.glow = p.rgb == crate::models::CORE;
+        }
+        return Look {
+            pieces,
             form: Form::Plant,
             glow,
         };
@@ -705,6 +780,7 @@ fn material_look(key: &str) -> Option<Look> {
             let base = crate::dyes::rgb(i);
             small(dye_container(DYE_CONTAINER, base), base)
         }
+        "orvale:hearth_mark" => small(forge::coin(), GOLD),
         "orvale:iron_ingot" => ingot_look(3),
         "orvale:gold_ingot" => small(forge::ingot(&forge::GOLD), GOLD),
         "orvale:sunbrass_ingot" => ingot_look(4),
@@ -832,17 +908,67 @@ fn material_look(key: &str) -> Option<Look> {
                 f.body,
             )
         }
+        k if crate::cooking::is_knife(k) => {
+            let (sw, glow) = forge::knife_swatch(k);
+            Look {
+                pieces: forge::knife(&sw),
+                form: Form::Tool,
+                glow,
+            }
+        }
         "orvale:shears" => Look {
             pieces: forge::shears(),
             form: Form::Tool,
             glow: IRON,
+        },
+        "orvale:flint_and_steel" => Look {
+            pieces: forge::flint_and_steel(),
+            form: Form::Tool,
+            glow: [0xFF, 0xB4, 0x4A],
         },
         "orvale:stick" => Look {
             pieces: forge::stick(),
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
+        // A tied sheaf of golden stalks, so the item never reads as the single plant the crop block draws.
+        "orvale:wheat" => small(forge::wheat_sheaf(), [0xEE, 0xBC, 0x44]),
         "orvale:wheat_seeds" => small(forge::seed_pouch(), [0xF2, 0xC2, 0x4A]),
+        // Barley: a nodding, bearded sheaf bound in dusk blue, and its seeds in a grey linen pouch.
+        "orvale:barley" => small(forge::barley_sheaf(), [0xE8, 0xA6, 0x48]),
+        "orvale:barley_seeds" => small(forge::barley_seed_pouch(), [0xDE, 0xC4, 0x7A]),
+        // Rice: a golden sheaf with bowed panicles, and its seeds in a pale pouch with a green cord.
+        "orvale:rice" => small(forge::rice_sheaf(), [0xE8, 0xBE, 0x4C]),
+        "orvale:rice_seeds" => small(forge::rice_seed_pouch(), [0xF2, 0xEA, 0xC8]),
+        // Corn: a husked ear with silk, and its seeds in a tan pouch with a gold cord.
+        "orvale:corn" => small(forge::corn_cob(), [0xF8, 0xCE, 0x3A]),
+        "orvale:corn_seeds" => small(forge::corn_seed_pouch(), [0xD2, 0xB0, 0x72]),
+        // The root crops: an orange carrot with its green tuft, and a lumpy tan potato.
+        "orvale:carrot" => small(forge::carrot(), [0xFA, 0xA6, 0x48]),
+        "orvale:potato" => small(forge::potato(), [0xEC, 0xCA, 0x88]),
+        "orvale:golden_carrot" => small(forge::golden_carrot(), [0xFC, 0xD8, 0x54]),
+        "orvale:baked_potato" => small(forge::baked_potato(), [0xC4, 0x8E, 0x4C]),
+        "orvale:carrot_cake_slice" => small(forge::carrot_cake_slice(), [0xEC, 0xA2, 0x58]),
+        "orvale:cherry_pie_slice" => small(forge::cherry_pie_slice(), [0xC8, 0x32, 0x4C]),
+        "orvale:wheat_pretzel" => small(forge::wheat_pretzel(), [0xCC, 0x86, 0x3E]),
+        "orvale:honey_biscuit" => small(forge::honey_biscuit(), [0xF2, 0xC4, 0x4A]),
+        "orvale:wheat_flour" => small(forge::wheat_flour_sack(), [0xF2, 0xDC, 0xA8]),
+        "orvale:barley_flour" => small(forge::barley_flour_sack(), [0xDC, 0xCE, 0xB4]),
+        "orvale:wheat_bread" => small(forge::wheat_bread(), [0xE8, 0xAE, 0x58]),
+        "orvale:barley_bread" => small(forge::barley_bread(), [0xB8, 0x8A, 0x58]),
+        // Two dark red cherries on stalks that meet at a leaf, in fine voxels like the bush they grow on.
+        "orvale:apple" => small(
+            voxel_pieces(&crate::orchard::apple_voxels(), crate::models::GRID),
+            [0xBA, 0x34, 0x3C],
+        ),
+        "orvale:pear" => small(
+            voxel_pieces(&crate::orchard::pear_voxels(), crate::models::GRID),
+            [0xB2, 0xBA, 0x48],
+        ),
+        "orvale:cherry" => small(
+            voxel_pieces(&crate::cherry_bush::cherry_voxels(), crate::models::GRID),
+            [0xCE, 0x46, 0x52],
+        ),
         "orvale:fertilizer" => small(
             forge::lump(
                 11,
@@ -860,23 +986,6 @@ fn material_look(key: &str) -> Option<Look> {
             forge::drop_of([SAP_DEEP, SAP, SAP_LIGHT, [0xFF, 0xF0, 0xC0]]),
             SAP,
         ),
-        "orvale:sapling" => {
-            // A stem with three leaf clusters.
-            let mut pieces = vec![boxed([0.0, -0.2, 0.0], [0.08, 0.6, 0.08], STEM)];
-            for &(c, s, rgb) in &[
-                ([0.0, 0.18, 0.0], [0.3, 0.2, 0.3], LEAF),
-                ([-0.15, 0.0, 0.05], [0.22, 0.14, 0.2], LEAF),
-                ([0.14, -0.05, -0.04], [0.2, 0.14, 0.22], LEAF),
-                ([0.0, 0.3, 0.0], [0.14, 0.1, 0.14], LEAF_LIGHT),
-            ] {
-                pieces.push(boxed(c, s, rgb));
-            }
-            Look {
-                pieces,
-                form: Form::Plant,
-                glow: LEAF,
-            }
-        }
         "orvale:honeycomb" => small(forge::honeycomb(), HONEY),
         "orvale:pearl" => small(
             forge::ball(
@@ -1054,6 +1163,23 @@ fn material_look(key: &str) -> Option<Look> {
         "orvale:cooked_venison" => meat([0x9A, 0x62, 0x3E], [0xD8, 0xBE, 0x92], [0x6E, 0x42, 0x32]),
         "orvale:raw_rabbit" => meat([0xE0, 0x8C, 0x8C], [0xF0, 0xE4, 0xD8], [0xB8, 0x66, 0x72]),
         "orvale:cooked_rabbit" => meat([0xC8, 0x92, 0x58], [0xEC, 0xD4, 0xA4], [0x92, 0x62, 0x44]),
+        "orvale:raw_chicken" => meat([0xEC, 0xB4, 0xA6], [0xF4, 0xEA, 0xDC], [0xC8, 0x82, 0x84]),
+        "orvale:cooked_chicken" => meat([0xD8, 0xA4, 0x62], [0xF0, 0xDC, 0xB0], [0xA2, 0x6E, 0x46]),
+        "orvale:raw_mutton" => meat([0xC4, 0x5C, 0x6E], [0xEE, 0xE2, 0xD4], [0x96, 0x40, 0x58]),
+        "orvale:cooked_mutton" => meat([0x8C, 0x5A, 0x40], [0xD0, 0xB4, 0x8C], [0x62, 0x3C, 0x34]),
+        "orvale:raw_pork" => meat([0xEC, 0x9A, 0xA0], [0xF6, 0xE6, 0xDC], [0xC8, 0x6E, 0x80]),
+        "orvale:cooked_pork" => meat([0xC0, 0x84, 0x5A], [0xE8, 0xC8, 0xA0], [0x8E, 0x58, 0x44]),
+        // An egg: an oval shell, paler at the top, with a soft shade down one side.
+        "orvale:egg" => small(
+            vec![
+                boxed([0.0, -0.16, 0.0], [0.2, 0.1, 0.2], [0xC4, 0xA6, 0x8E]),
+                boxed([0.0, -0.06, 0.0], [0.3, 0.14, 0.3], [0xE0, 0xC4, 0xA8]),
+                boxed([0.0, 0.08, 0.0], [0.34, 0.16, 0.34], [0xF0, 0xDA, 0xBE]),
+                boxed([0.0, 0.2, 0.0], [0.28, 0.1, 0.28], [0xF8, 0xE8, 0xD0]),
+                boxed([0.0, 0.29, 0.0], [0.16, 0.06, 0.16], [0xFC, 0xF0, 0xDC]),
+            ],
+            [0xF0, 0xDA, 0xBE],
+        ),
         "orvale:ember" => small(forge::ember(), EMBER_HOT),
         _ => return None,
     })
@@ -1350,6 +1476,12 @@ pub fn of(stack: &Stack) -> Look {
 pub fn of_key(key: &str) -> Look {
     // An item that puts a block down is drawn as that block, so the hand, the icon and the world agree (a log in the
     // hand is the trunk block it places).
+    // The one exception: a cherry plants a young bush but is held as the cherry, like a seed.
+    if key == crate::cherry_bush::CHERRY {
+        if let Some(look) = material_look(key) {
+            return look;
+        }
+    }
     if let Some(id) = crate::gameplay::inventory::placed_block_of_key(key) {
         return block_look(id);
     }
@@ -1493,6 +1625,23 @@ mod tests {
             ("WORKBENCH", Pattern::Workbench),
             ("FURNACE", Pattern::Furnace),
             ("FURNACE_TOP", Pattern::FurnaceTop),
+            ("BALE", Pattern::Bale),
+            ("BALE_END", Pattern::BaleEnd),
+            ("POLISHED", Pattern::Polished),
+            ("TILE", Pattern::Tile),
+            ("COLUMNS", Pattern::Columns),
+            ("STRATA", Pattern::Strata),
+            ("PEBBLE_BRICK", Pattern::PebbleBrick),
+            ("DUNE", Pattern::Dune),
+            ("TUFF", Pattern::Tuff),
+            ("BEVEL_BRICK", Pattern::BevelBrick),
+            ("MOSSY_BRICK", Pattern::MossyBrick),
+            ("TILE_SMALL", Pattern::TileSmall),
+            ("SLATE", Pattern::Slate),
+            ("CRAG", Pattern::Crag),
+            ("POLISHED_TUFF", Pattern::PolishedTuff),
+            ("SAND_TOP", Pattern::SandTop),
+            ("GRANITE", Pattern::Granite),
         ];
         for (name, pattern) in all {
             let line = format!("const P_{name}: u32 = {}u;", pattern as u8);
@@ -1534,17 +1683,39 @@ mod tests {
             "orvale:stick",
             "orvale:bucket",
             "orvale:water_bucket",
+            "orvale:wheat",
             "orvale:wheat_seeds",
+            "orvale:barley",
+            "orvale:barley_seeds",
+            "orvale:rice",
+            "orvale:rice_seeds",
+            "orvale:corn",
+            "orvale:corn_seeds",
+            "orvale:carrot",
+            "orvale:potato",
+            "orvale:golden_carrot",
+            "orvale:baked_potato",
+            "orvale:carrot_cake_slice",
+            "orvale:cherry_pie_slice",
+            "orvale:wheat_pretzel",
+            "orvale:honey_biscuit",
+            "orvale:wheat_flour",
+            "orvale:barley_flour",
+            "orvale:wheat_bread",
+            "orvale:barley_bread",
             "orvale:fertilizer",
             "orvale:sap",
             "orvale:gem_dust",
-            "orvale:sapling",
+            "oak_sapling",
             "orvale:honeycomb",
             "orvale:pearl",
             "orvale:wool",
             "orvale:red_dye",
             "orvale:white_dye",
             "orvale:hide",
+            "orvale:cherry",
+            "orvale:apple",
+            "orvale:pear",
             "orvale:cloth",
             "orvale:antler",
             "orvale:rotting_flesh",
@@ -1557,7 +1728,18 @@ mod tests {
             "orvale:cooked_venison",
             "orvale:raw_rabbit",
             "orvale:cooked_rabbit",
+            "orvale:raw_chicken",
+            "orvale:cooked_chicken",
+            "orvale:raw_mutton",
+            "orvale:cooked_mutton",
+            "orvale:raw_pork",
+            "orvale:cooked_pork",
+            "orvale:egg",
             "orvale:shears",
+            "orvale:flint_and_steel",
+            "orvale:iron_knife",
+            "orvale:gold_knife",
+            "orvale:diamond_knife",
             "orvale:fishing_rod",
             "orvale:raw_carp",
             "orvale:cooked_bream",

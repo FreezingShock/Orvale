@@ -69,3 +69,8 @@ check the position on screen).
 - Calendar: capture a full moon and a festival day, which the captures do not show yet.
 - The Collections page has no per-item description text, because the game has none. Do not add a description pass without
   Nate's words for each item.
+
+## Update 19 Dec
+
+The unlock card no longer needs a click, is replaced by a newer card, folds away in reverse and has a tier track and a
+"next milestone" line. Timings above are out of date: see `docs/game/TOASTS.md`.

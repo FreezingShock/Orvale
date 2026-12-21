@@ -41,6 +41,8 @@ pub struct Content {
     pub set_blocks: Vec<Block>,
     /// A dim "[max +60]" beside a stat's amount: companions show what levelling buys.
     pub stat_max: Vec<(crate::stats::Stat, f32)>,
+    /// A food's length in minutes: drawn as a green Duration row under the stats. None for everything else.
+    pub duration: Option<u32>,
 }
 
 /// An item ability: a name with its trigger, a description, and an optional cooldown, mana cost and damage. Text uses
@@ -89,7 +91,9 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 } else {
                     lines
                 },
-                stat_lines: Vec::new(),
+                stat_lines: crate::food::of(key)
+                    .map(|f| f.buffs.to_vec())
+                    .unwrap_or_default(),
                 stat_parts: Vec::new(),
                 enchants: Vec::new(),
                 set: None,
@@ -102,6 +106,7 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 blocks: material_blocks(key),
                 set_blocks: Vec::new(),
                 stat_max: Vec::new(),
+                duration: crate::food::of(key).map(|f| f.minutes),
             })
         }
         Stack::Gear(gear) => gear_content(gear, footer),
@@ -224,24 +229,11 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
             "&7Hold right-click to draw. Damage &f{a:.0}&7, &f{b:.0}&7, &f{c:.0}&7 by draw stage."
         ));
     }
-    if let Layer::Tool(super::action::Action::Fight) = def.layer {
-        if crate::gameplay::weapons::kind_of(def.key) == crate::gameplay::weapons::Kind::Spear {
-            let r = crate::gameplay::weapons::spear_reach(def.tier.max(1));
-            lines.push(format!(
-                "&7Held, it lengthens your Reach by &f+{r:.1}&7 blocks."
-            ));
-        }
-    }
     if let Layer::Break(class) = def.layer {
-        // A hoe speeds up no block yet, so it gets no "faster on" line: its stat line shows its Farming bonus.
+        // A hoe speeds up no block yet, and the break speed is implied, so no tool shows a "faster on" line: its stat line shows its Farming bonus.
         if class == terrane_core::registry::Tool::Hoe {
             tags.push("FARMING".to_string());
         } else {
-            let speed = crate::breaking::SPEED_PER_TIER * f32::from(def.tier);
-            lines.push(format!(
-                "Faster on {} blocks: {speed:.0}x",
-                breaks_word(class)
-            ));
             tags.push(breaks_word(class).to_uppercase());
         }
     }
@@ -292,6 +284,7 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         blocks,
         set_blocks: set_blocks_for(def.key, set_ref.as_ref(), 0),
         stat_max: Vec::new(),
+        duration: None,
     })
 }
 
@@ -301,13 +294,26 @@ fn material_tag(key: &str, family: super::stat::Family) -> String {
     let k = key.strip_prefix("orvale:").unwrap_or(key);
     let tag = if k.ends_with("_dye") {
         "DYE"
-    } else if k.starts_with("raw_") || k.starts_with("cooked_") {
+    } else if k.starts_with("raw_")
+        || k.starts_with("cooked_")
+        || k.ends_with("_bread")
+        || crate::food::of(key).is_some()
+    {
         "FOOD"
     } else if matches!(k, "hide" | "antler") {
         "DROP"
     } else if k == "bone_meal" || k == "fertilizer" {
         "FERTILIZER"
-    } else if matches!(k, "fishing_rod" | "bucket" | "water_bucket" | "shears") {
+    } else if matches!(
+        k,
+        "fishing_rod"
+            | "bucket"
+            | "water_bucket"
+            | "shears"
+            | "iron_knife"
+            | "gold_knife"
+            | "diamond_knife"
+    ) {
         "TOOL"
     } else if super::super::bow::arrow_def(key).is_some() {
         "AMMO"
@@ -339,8 +345,9 @@ fn material_lines(key: &str) -> Vec<String> {
     if k.starts_with("raw_") {
         return vec!["&7Smelt it in a furnace to cook it.".to_string()];
     }
-    if k.starts_with("cooked_") {
-        return vec!["&7Cooked through. Nothing eats it yet.".to_string()];
+    if let Some(food) = crate::food::of(key) {
+        let _ = food;
+        return vec!["&e&lRight click to eat.".to_string()];
     }
     Vec::new()
 }
@@ -583,6 +590,7 @@ pub fn sample_content() -> Content {
         blocks: Vec::new(),
         set_blocks: Vec::new(),
         stat_max: Vec::new(),
+        duration: None,
     }
 }
 
@@ -662,11 +670,7 @@ mod wording_tests {
         let spear = Stack::Gear(Gear::new("orvale:iron_spear"));
         assert_eq!(kind::line(&spear), "RARE SPEAR");
         let c = content(&spear).unwrap();
-        assert!(
-            c.lines.iter().any(|l| l.contains("Reach by")),
-            "{:?}",
-            c.lines
-        );
+        assert!(c.lines.is_empty(), "{:?}", c.lines);
         let tip = super::material_lines("orvale:red_tipped_arrow");
         assert!(tip.iter().any(|l| l.contains("Red")), "{tip:?}");
         let bow = content(&Stack::Gear(Gear::new("orvale:oak_bow"))).unwrap();
@@ -712,5 +716,9 @@ mod food_tests {
         .unwrap();
         assert_eq!(raw.lines.len(), 1);
         assert_eq!(cooked.lines.len(), 1);
+        assert!(cooked.lines[0].contains("Right click to eat."));
+        assert!(!cooked.stat_lines.is_empty());
+        assert_eq!(cooked.duration, Some(5));
+        assert_eq!(raw.duration, None);
     }
 }

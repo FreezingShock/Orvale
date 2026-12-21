@@ -35,6 +35,8 @@ pub fn weight(kind: Kind) -> f32 {
     match kind {
         Kind::Hare => 1.25,
         Kind::Fox => 1.1,
+        Kind::Chicken => 1.3,
+        Kind::Pig => 0.8,
         Kind::Sheep => 1.0,
         Kind::Skeleton => 0.9,
         Kind::Deer => 0.85,

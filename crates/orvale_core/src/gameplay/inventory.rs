@@ -23,6 +23,8 @@ pub fn item_block(key: &str) -> Option<BlockId> {
 fn placed_as(key: &str) -> Option<BlockId> {
     match key {
         "orvale:oak_log" => blocks::REGISTRY.id_of("trunk"),
+        // A cherry planted is a young cherry bush.
+        crate::cherry_bush::CHERRY => blocks::REGISTRY.id_of(crate::cherry_bush::STAGES[0]),
         _ => None,
     }
 }
@@ -99,6 +101,16 @@ pub fn find_giveable(text: &str) -> Option<&'static Giveable> {
 }
 
 pub const STACK_LIMIT: u32 = 99;
+
+/// Most of material `key` in one slot: tools that live in a material slot (a knife, a bucket, a rod) are one to a
+/// slot, everything else stacks to `STACK_LIMIT`.
+pub fn stack_limit(key: &str) -> u32 {
+    if super::kind::is_tool_item(key) {
+        1
+    } else {
+        STACK_LIMIT
+    }
+}
 
 /// A recipe ingredient that takes any log kind (the wood tools): the bag counts and takes every log below as one.
 /// It is never held as a stack of its own.
@@ -177,6 +189,21 @@ impl Inventory {
         }
     }
 
+    /// Empties every slot; returns how many items (summed stack counts) were removed.
+    pub fn clear_all(&mut self) -> u32 {
+        let n = self
+            .slots
+            .iter()
+            .flatten()
+            .map(|s| match s {
+                Stack::Material { count, .. } => *count,
+                Stack::Gear(_) => 1,
+            })
+            .sum();
+        self.slots.iter_mut().for_each(|s| *s = None);
+        n
+    }
+
     pub fn free_slots(&self) -> usize {
         self.slots.iter().filter(|s| s.is_none()).count()
     }
@@ -197,19 +224,19 @@ impl Inventory {
     }
 
     /// Room left for material `key`: the gap in partial stacks plus every empty slot.
-    fn room_for(&self, key: &str) -> u64 {
+    pub fn room_for(&self, key: &str) -> u64 {
         let partial: u64 = self
             .slots
             .iter()
             .flatten()
             .map(|stack| match stack {
                 Stack::Material { key: k, count } if *k == key => {
-                    u64::from(STACK_LIMIT.saturating_sub(*count))
+                    u64::from(stack_limit(key).saturating_sub(*count))
                 }
                 _ => 0,
             })
             .sum();
-        partial + self.free_slots() as u64 * u64::from(STACK_LIMIT)
+        partial + self.free_slots() as u64 * u64::from(stack_limit(key))
     }
 
     /// Adds `count` of material `key`, topping up partial stacks first. All or nothing.
@@ -223,8 +250,8 @@ impl Inventory {
         let mut left = count;
         for stack in self.slots.iter_mut().flatten() {
             if let Stack::Material { key: k, count: c } = stack {
-                if *k == key && *c < STACK_LIMIT {
-                    let add = (STACK_LIMIT - *c).min(left);
+                if *k == key && *c < stack_limit(key) {
+                    let add = (stack_limit(key) - *c).min(left);
                     *c += add;
                     left -= add;
                 }
@@ -235,7 +262,7 @@ impl Inventory {
                 break;
             }
             if slot.is_none() {
-                let add = left.min(STACK_LIMIT);
+                let add = left.min(stack_limit(key));
                 *slot = Some(Stack::Material { key, count: add });
                 left -= add;
             }

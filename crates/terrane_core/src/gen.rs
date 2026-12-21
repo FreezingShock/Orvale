@@ -149,10 +149,23 @@ pub struct Generator {
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
     pub limit: Option<crate::bounds::Limit>,
+    /// Authored boxes the game hands in (`zone.rs`): where one reaches, its chunks stand in for the terrain.
+    pub zones: Vec<Arc<crate::zone::LazyZone>>,
+    /// While set, everything outside the zones reads as air and nothing of the world is generated, so a staged scene
+    /// stands alone (see `set_only_zones`).
+    pub only_zones: std::sync::atomic::AtomicBool,
     /// Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water
     /// (`TERRANE_FINE_WATER=1`). Off by default: terrain stays as it was, and the exact search costs load time.
     pub exact_near_sea: bool,
+    /// An authored world (`World::with_blocks`): the block at each world cell comes from this function instead of the
+    /// terrain. Coarse chunks sample it at each coarse cell's lowest corner. Same for every seed and load order.
+    pub authored: Option<BlockFn>,
 }
+
+/// One column of an authored world: `f(x, z, y0, step, out)` fills `out[i]` with the block at (x, y0 + i * step, z).
+/// A column at a time, so the game works out each column once per chunk. Must be pure: generation runs on many threads.
+pub type BlockFn = Arc<dyn Fn(i32, i32, i32, i32, &mut [BlockId]) + Send + Sync>;
+
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
         Self {
@@ -163,7 +176,10 @@ impl Generator {
             corners: corner_cache_on().then(|| Mutex::new(HashMap::new())),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
+            zones: Vec::new(),
+            only_zones: std::sync::atomic::AtomicBool::new(false),
             exact_near_sea: std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1"),
+            authored: None,
         }
     }
     /// The exact water depth at each world point in `pts` (water level minus whole-block ground, 0..=255), the value
@@ -199,7 +215,16 @@ impl Generator {
     }
     /// Whether `pos` lies wholly past the world border, so it is not generated and reads as air.
     pub fn outside(&self, pos: ChunkPos) -> bool {
-        self.limit.is_some_and(|l| !l.contains_chunk(pos))
+        let size = CS as i32 * pos.cell();
+        pos.y * size >= crate::BUILD_TOP_Y
+            || (pos.y + 1) * size <= crate::BUILD_MIN_Y
+            || self.limit.is_some_and(|l| !l.contains_chunk(pos))
+            || (self.only_zones.load(std::sync::atomic::Ordering::Relaxed) && !self.in_zone(pos))
+    }
+    /// Show only the zones: the rest of the world reads as air until this is turned off again.
+    pub fn set_only_zones(&self, on: bool) {
+        self.only_zones
+            .store(on, std::sync::atomic::Ordering::Relaxed);
     }
     /// The 32x32 columns under a chunk. Shared by every chunk stacked above the same ground.
     pub fn columns(&self, lod: u8, cx: i32, cz: i32) -> Arc<Vec<Column>> {
@@ -521,9 +546,23 @@ impl Generator {
     pub fn insert_columns(&self, lod: u8, cx: i32, cz: i32, cols: Vec<Column>) {
         self.put_columns(lod, cx, cz, Arc::new(cols));
     }
+    /// The authored chunk for `pos`, if a zone reaches it.
+    /// Whether a zone's box reaches this chunk (at any detail), without building the zone.
+    pub fn in_zone(&self, pos: ChunkPos) -> bool {
+        self.zones.iter().any(|z| z.overlaps(pos))
+    }
+    pub fn zone_chunk(&self, pos: ChunkPos) -> Option<Chunk> {
+        self.zones.iter().find_map(|z| z.chunk(pos))
+    }
     pub fn generate(&self, pos: ChunkPos) -> Chunk {
+        if let Some(c) = self.zone_chunk(pos) {
+            return c;
+        }
         if self.outside(pos) {
             return Chunk::uniform(B::Air as BlockId);
+        }
+        if let Some(f) = &self.authored {
+            return authored_chunk(f, pos);
         }
         self.build(pos, true)
     }
@@ -553,6 +592,11 @@ impl Generator {
                     && oy + span > l.ground as i32 - 2
             })
             .collect();
+        // Natural terrain stops at NATURAL_FLOOR_Y: a chunk wholly under it is empty, so it costs nothing to make,
+        // mesh or keep. A coarse chunk that straddles the floor stays whole stone, so the floor is a chunk edge.
+        if oy + span <= crate::NATURAL_FLOOR_Y && near.is_empty() {
+            return Chunk::uniform(B::Air as BlockId);
+        }
         if exits && near.is_empty() {
             // cheap exits: all sky, or all deep rock
             // A tree on higher ground just outside the footprint can lean its crown in, so sky is only sky when no
@@ -683,6 +727,7 @@ impl Generator {
             if cell == 1 {
                 self.plant_cacti(&mut d, ox, oy, oz);
                 self.plant_reeds(&mut d, ox, oy, oz);
+                self.plant_shrubs(&mut d, ox, oy, oz);
             }
         }
         Chunk::from_dense(&d)
@@ -777,7 +822,7 @@ impl Generator {
                 if c.biome == Biome::Beach && !self.cell_is_dry(x, z, cell) {
                     continue;
                 }
-                let leaf = tree::choose(
+                let far_species = tree::choose(
                     c.biome,
                     c.height,
                     rand(
@@ -785,12 +830,12 @@ impl Generator {
                         ox + i as i32 * cell,
                         oz + k as i32 * cell,
                     ),
-                )
-                .far_leaf(c.biome);
+                );
+                let leaf = far_species.far_leaf(c.biome);
                 for j in 0..CS {
                     let y = oy + j as i32 * cell;
                     if y > c.height && y <= c.height + tall * cell {
-                        d[idx(i, j, k)] = leaf as BlockId;
+                        d[idx(i, j, k)] = far_species.leaf_id(leaf);
                     }
                 }
             }
@@ -838,6 +883,22 @@ impl Generator {
             },
         );
     }
+    /// Forest-floor shrubs (`shrubs`), level 0 only, filling air and nothing else, like reeds.
+    fn plant_shrubs(&self, d: &mut [BlockId], ox: i32, oy: i32, oz: i32) {
+        crate::shrubs::plant(
+            &self.terrain.plan,
+            (ox, oz),
+            CS as i32,
+            &|x, z| self.tree_column(x, z),
+            &mut |x, y, z, id| {
+                if let Some(a) = in_chunk(x - ox, y - oy, z - oz) {
+                    if d[a] == 0 {
+                        d[a] = id;
+                    }
+                }
+            },
+        );
+    }
     /// Shore reeds (`reeds`), level 0 only, filling air and nothing else, like cacti.
     fn plant_reeds(&self, d: &mut [BlockId], ox: i32, oy: i32, oz: i32) {
         let id = crate::reeds::block_id();
@@ -869,6 +930,8 @@ impl Generator {
         let mut over = vec![B::Air; CS3];
         // The species wood id of each coarse cell that holds wood (0 elsewhere): the cell keeps its own tree's log colour.
         let mut over_wood = vec![0 as BlockId; CS3];
+        // The own leaf block of the species whose leaf holds the coarse cell, when it has one (0 otherwise).
+        let mut over_leaf = vec![0 as BlockId; CS3];
         // Leaf blocks that fall in each coarse cell, so a cell the canopy only grazes can be left empty (see below).
         let mut leaf_hits = vec![0u16; CS3];
         for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
@@ -901,6 +964,7 @@ impl Generator {
                 }
                 let mut species =
                     tree::choose(c.biome, c.height, rand(seed ^ salt::TREE_SPECIES, gx, gz));
+                let full_species = species;
                 // Thin ground (a wood's rim, a sparse grove) grows bushes and saplings among the full trees.
                 // Only broadleaf trees are swapped; spruce, palms and willows keep their shape.
                 if matches!(
@@ -909,6 +973,7 @@ impl Generator {
                         | tree::Species::Birch
                         | tree::Species::Maple
                         | tree::Species::Acacia
+                        | tree::Species::Cherry
                 ) && rand(seed ^ salt::TREE_SMALL, gx, gz) < tree::small_share(c.tree_density)
                 {
                     species = tree::small_species(rand(seed ^ salt::TREE_SMALL_KIND, gx, gz));
@@ -918,6 +983,7 @@ impl Generator {
                     continue;
                 }
                 let tree = Tree {
+                    leaf_of: (species != full_species).then_some(full_species),
                     species,
                     x: tx,
                     base: c.height,
@@ -947,7 +1013,7 @@ impl Generator {
                             d[a] = if tree::is_wood(b) {
                                 tree.species.wood_id_along(axis)
                             } else {
-                                b as BlockId
+                                tree.leaf_species().leaf_id(b)
                             };
                         }
                     } else if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
@@ -956,6 +1022,12 @@ impl Generator {
                         over[a] = b;
                         over_wood[a] = if tree::is_wood(b) {
                             tree.species.wood_id()
+                        } else {
+                            0
+                        };
+                        over_leaf[a] = if !tree::is_wood(b) && tree.leaf_species().has_own_leaves()
+                        {
+                            tree.leaf_species().leaf_id(b)
                         } else {
                             0
                         };
@@ -990,6 +1062,7 @@ impl Generator {
                         }
                         let mut leaves = 0;
                         let mut lead = B::Air;
+                        let mut lead_at = a;
                         for (di, dj, dk) in [
                             (-1, 0, 0),
                             (1, 0, 0),
@@ -1008,6 +1081,7 @@ impl Generator {
                                     leaves += 1;
                                     if lead == B::Air {
                                         lead = n;
+                                        lead_at = idx(ni as usize, nj as usize, nk as usize);
                                     }
                                 }
                             }
@@ -1017,6 +1091,7 @@ impl Generator {
                         let need = if snap[a] == B::Birch { 2 } else { 3 };
                         if leaves >= need {
                             over[a] = lead;
+                            over_leaf[a] = over_leaf[lead_at];
                         }
                     }
                 }
@@ -1028,8 +1103,10 @@ impl Generator {
                 if d[a] == 0 {
                     d[a] = if tree::is_wood(b) && over_wood[a] != 0 {
                         over_wood[a]
+                    } else if over_leaf[a] != 0 && b != B::Air {
+                        over_leaf[a]
                     } else {
-                        b as BlockId
+                        tree::leaf_id(b)
                     };
                 }
             }
@@ -1274,4 +1351,31 @@ mod ring_cache_tests {
             }
         }
     }
+}
+
+/// A chunk of an authored world: each cell takes the block at its lowest corner. All air stays a uniform chunk.
+fn authored_chunk(f: &BlockFn, pos: ChunkPos) -> Chunk {
+    let cell = pos.cell();
+    let (ox, oy, oz) = pos.origin();
+    let air = B::Air as BlockId;
+    let mut c = Chunk::uniform(air);
+    let mut col = [air; CS];
+    for z in 0..CS {
+        for x in 0..CS {
+            col.fill(air);
+            f(
+                ox + x as i32 * cell,
+                oz + z as i32 * cell,
+                oy,
+                cell,
+                &mut col,
+            );
+            for (y, &b) in col.iter().enumerate() {
+                if b != air {
+                    c.set(crate::chunk::idx(x, y, z), b);
+                }
+            }
+        }
+    }
+    c
 }

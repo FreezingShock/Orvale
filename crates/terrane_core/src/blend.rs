@@ -472,18 +472,31 @@ mod tests {
                         p[pidx((x as isize + dx) as usize, 4, (z as isize + dz) as usize)]
                     };
                     let own = r[at(0, 0) as usize];
-                    let sides = [(1, 0, SIDE_PX, 0), (-1, 0, SIDE_NX, 1), (0, 1, SIDE_PZ, 2), (0, -1, SIDE_NZ, 3)];
+                    let sides = [
+                        (1, 0, SIDE_PX, 0),
+                        (-1, 0, SIDE_NX, 1),
+                        (0, 1, SIDE_PZ, 2),
+                        (0, -1, SIDE_NZ, 3),
+                    ];
                     let mut kinds_seen = Vec::new();
                     for (dx, dz, bit, slot) in sides {
                         let n = at(dx, dz);
-                        assert!(f.mask & bit == 0 || r[n as usize] > own, "mask bit for side {slot} without a spiller");
+                        assert!(
+                            f.mask & bit == 0 || r[n as usize] > own,
+                            "mask bit for side {slot} without a spiller"
+                        );
                         if f.mask & bit != 0 {
                             if !kinds_seen.contains(&n) {
                                 kinds_seen.push(n);
                             }
                         }
                     }
-                    let corners = [(1, 1, CORNER_PXPZ), (-1, 1, CORNER_NXPZ), (1, -1, CORNER_PXNZ), (-1, -1, CORNER_NXNZ)];
+                    let corners = [
+                        (1, 1, CORNER_PXPZ),
+                        (-1, 1, CORNER_NXPZ),
+                        (1, -1, CORNER_PXNZ),
+                        (-1, -1, CORNER_NXNZ),
+                    ];
                     for (dx, dz, bit) in corners {
                         let n = at(dx, dz);
                         if f.mask & bit != 0 && !kinds_seen.contains(&n) {
@@ -498,7 +511,12 @@ mod tests {
                             wrong += 1;
                         }
                     }
-                    let cs = [(1, 1, CORNER_PXPZ, 0), (-1, 1, CORNER_NXPZ, 1), (1, -1, CORNER_PXNZ, 2), (-1, -1, CORNER_NXNZ, 3)];
+                    let cs = [
+                        (1, 1, CORNER_PXPZ, 0),
+                        (-1, 1, CORNER_NXPZ, 1),
+                        (1, -1, CORNER_PXNZ, 2),
+                        (-1, -1, CORNER_NXNZ, 3),
+                    ];
                     for (dx, dz, bit, k) in cs {
                         if f.mask & bit != 0 && source(&f, CORNER_SLOT[k]) != at(dx, dz) {
                             wrong += 1;

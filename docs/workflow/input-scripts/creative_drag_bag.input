@@ -1,6 +1,6 @@
 # Creative drag into the Pack (Nate, 10 Dec): a stack dragged from the creative grid lands in an empty bag slot and an
 # empty hotbar slot, and the dragged stack is drawn whole above the sheet (not cut off at the grid's well).
-# Window 1280x720. First grid cell (416,197) holds acacia_door; bag slot 0 (416,403); hotbar slot 1 (472,584).
+# Window 1280x720. First grid cell (416,197) holds trunk; bag slot 0 (416,403); hotbar slot 1 (472,584).
 # Needs `cheats = true` in the settings file for /gamemode.
 wait_ms 3000
 mouse move 640 466
@@ -16,7 +16,7 @@ key tap KeyE
 wait 10
 wait_ms 2000
 expect pack open
-expect count acacia_door 0
+expect count trunk 0
 mouse move 416 197
 wait 4
 mouse move 416 197
@@ -34,8 +34,8 @@ mouse move 416 403
 wait 3
 mouse up left
 wait 8
-expect count acacia_door 99
-expect slot bag 9 acacia_door
+expect count trunk 99
+expect slot bag 9 trunk
 mouse move 416 197
 wait 4
 mouse move 416 197
@@ -50,8 +50,8 @@ mouse move 472 584
 wait 3
 mouse up left
 wait 8
-expect count acacia_door 198
-expect slot hot 1 acacia_door
+expect count trunk 198
+expect slot hot 1 trunk
 # Click to hold a stack, then carry it with the button down onto bag slot 1 (472,403): it lands there.
 mouse move 416 197
 wait 4
@@ -70,8 +70,8 @@ wait 3
 mouse up left
 wait 8
 expect hand empty
-expect count acacia_door 297
-expect slot bag 10 acacia_door
+expect count trunk 297
+expect slot bag 10 trunk
 shot drag_done
 key tap Escape
 wait 8

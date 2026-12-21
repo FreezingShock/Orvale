@@ -278,12 +278,12 @@ pub(crate) fn expand(
             }
             // Baked block light (TERRANE_BLOCK_LIGHT=1): the four cells touching this corner on the air side of the face.
             let glow = light.map(|l| corner_light(l, base, u, v, d, face % 2 == 0, p[u], p[v]));
-            // Blended ground carries its biome colour (tint mode), with the light baked in; every other block
-            // carries its id and its light level, and the shader takes its colours and pattern from the art table
-            // and applies the light (see `surface` and `vs_main`).
+            // Blended ground carries its biome colour (tint mode) and its light level in the colour's low bits; every
+            // other block carries its id and its light level, and the shader takes its colours and pattern from the
+            // art table. Either way the shader adds the light (see `vs_main` and atmosphere.wgsl `block_light`).
             let rgb = if grass {
                 let c = ground.corner_rgb(p);
-                tinted(glow.map_or(c, |lv| lit(c, lv)))
+                tinted_lit(c, glow.unwrap_or(0))
             } else {
                 by_id(block as BlockId, glow.unwrap_or(0))
             };
@@ -390,6 +390,7 @@ pub(crate) fn expand(
             // Shells (legacy) are drawn to 110 blocks: no trim then.
             far: if shells { total } else { far },
             mid: if shells { total } else { mid },
+            dry: false,
         },
         fringe_words,
     )
@@ -670,7 +671,20 @@ fn shape_level(
 }
 
 pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {
-    [rgb[0], rgb[1] | 1, rgb[2]]
+    tinted_lit(rgb, 0)
+}
+
+/// `tinted` with a baked block light level (0 to LIGHT_MAX) in the colour's low bits: red's bits 0-1 hold the level's
+/// low two bits and green's bits 1-2 its high two (green's bit 0 is the tint flag). The colour moves at most 3/255 in
+/// red and 6/255 in green, under the per-block brightness jitter. The shader adds the light (atmosphere.wgsl
+/// `block_light`), the same as for an art-mode vertex, so ground and blocks share one pool.
+pub(crate) fn tinted_lit(rgb: [u8; 3], level: u8) -> [u8; 3] {
+    let l = level.min(terrane_core::light::LIGHT_MAX);
+    [
+        (rgb[0] & !3) | (l & 3),
+        (rgb[1] & !7) | ((l >> 2) << 1) | 1,
+        rgb[2],
+    ]
 }
 
 /// The colour bytes of a vertex that names its block (art mode): red is the block id and green is 0 (low bit clear),
@@ -706,11 +720,16 @@ pub(crate) fn fringe_flags(fr: u32) -> u32 {
 /// oak and birch (full recolour); 2 for blocks that keep their colour all year but take snow in winter (the
 /// autumn wood, steppe grass and wheat, worn village grass, pine and willow needles); 0 for everything else
 /// (desert, beach, palms, stone, buildings).
-/// Whether block light is baked into the vertex colours (TERRANE_BLOCK_LIGHT=1). Off by default: the per-pixel
-/// lantern path stays the default until the bench and the GPU check say otherwise.
+/// Whether block light is baked into the vertex colours: on by default (light overhaul, 17 Dec 2026), so every light
+/// source lights the world through the flood fill (`terrane_core::light`), walls stop it, and the shader skips the
+/// per-pixel lantern search on blocks. `TERRANE_BLOCK_LIGHT=0` (or `TERRANE_LIGHTING=old`) brings back the
+/// per-pixel lantern path of the 16 nearest lanterns for an A/B.
 pub(crate) fn block_light_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("TERRANE_BLOCK_LIGHT").as_deref() == Ok("1"))
+    *ON.get_or_init(|| {
+        !crate::look::old_lighting()
+            && crate::look::on_unless_off(std::env::var("TERRANE_BLOCK_LIGHT").ok().as_deref())
+    })
 }
 
 /// How strongly a full-bright cell warms and brightens its colour. Multiplies the albedo, so it never darkens.
@@ -721,6 +740,110 @@ pub(crate) fn lit(rgb: [u8; 3], level: u8) -> [u8; 3] {
     let f = level as f32 / terrane_core::light::LIGHT_MAX as f32;
     const WARM: [f32; 3] = [1.0, 0.74, 0.5];
     std::array::from_fn(|k| (rgb[k] as f32 * (1.0 + BAKE_GAIN * f * WARM[k])).min(255.0) as u8)
+}
+
+/// Splits the merged solid quads whose baked light is not the same at every cell corner back into single cells, so a
+/// light's pool shows on a floor the greedy mesher merged into one big rectangle (a merged quad only carries light at
+/// its four corners). `fringe` is the mesh's per-quad fringe word list, kept in step: a split quad's cells each take
+/// its word. A quad with a ground-blend fringe is left whole (its fringe belongs to the quad's outer edges). Quads
+/// with even light everywhere stay merged, so only the faces inside a pool cost more.
+pub(crate) fn split_lit(quads: &mut Vec<u64>, fringe: &mut Vec<u64>, light: &[u8]) {
+    let mut q_out = Vec::with_capacity(quads.len());
+    let mut f_out = Vec::with_capacity(fringe.len());
+    let has_fringe = fringe.len() == quads.len();
+    for (i, &q) in quads.iter().enumerate() {
+        let fr = if has_fringe { fringe[i] } else { 0 };
+        let (w, h) = (((q >> 18) & 31) + 1, ((q >> 23) & 31) + 1);
+        let keep = |q_out: &mut Vec<u64>, f_out: &mut Vec<u64>, q: u64| {
+            q_out.push(q);
+            if has_fringe {
+                f_out.push(fr);
+            }
+        };
+        if (w == 1 && h == 1) || fr & 255 != 0 {
+            keep(&mut q_out, &mut f_out, q);
+            continue;
+        }
+        let face = ((q >> 28) & 7) as usize;
+        let d = face / 2;
+        let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+        let plus = face % 2 == 0;
+        let cell = [q & 63, (q >> 6) & 63, (q >> 12) & 63];
+        let mut base = cell.map(|c| c as f32);
+        if plus {
+            base[d] += 1.0;
+        }
+        let at = |a: u64, b: u64| {
+            corner_light(
+                light,
+                base,
+                u,
+                v,
+                d,
+                plus,
+                base[u] + a as f32,
+                base[v] + b as f32,
+            )
+        };
+        let (wu, hu) = (w as usize, h as usize);
+        let grid: Vec<u8> = (0..=h)
+            .flat_map(|b| (0..=w).map(move |a| (a, b)))
+            .map(|(a, b)| at(a, b))
+            .collect();
+        let first = grid[0];
+        if grid.iter().all(|&l| l == first) {
+            keep(&mut q_out, &mut f_out, q);
+            continue;
+        }
+        // Re-merge inside the quad: a cell whose four corners share one level joins its neighbours of the same
+        // level into rectangles (the dark rim and the bright core of a pool stay large), and only the cells the
+        // light changes across are drawn one by one. Bits 0-17 hold the cell, 18-22 the width less one (along u),
+        // 23-27 the height less one (along v).
+        let flat = |a: usize, b: usize| -> Option<u8> {
+            let g = |a: usize, b: usize| grid[a + b * (wu + 1)];
+            let l = g(a, b);
+            (g(a + 1, b) == l && g(a, b + 1) == l && g(a + 1, b + 1) == l).then_some(l)
+        };
+        let rest = q & !((1u64 << 28) - 1);
+        let mut used = vec![false; wu * hu];
+        for b in 0..hu {
+            for a in 0..wu {
+                if used[a + b * wu] {
+                    continue;
+                }
+                let (mut rw, mut rh) = (1, 1);
+                if let Some(l) = flat(a, b) {
+                    let same = |x: usize, y: usize, used: &[bool]| {
+                        !used[x + y * wu] && flat(x, y) == Some(l)
+                    };
+                    while a + rw < wu && same(a + rw, b, &used) {
+                        rw += 1;
+                    }
+                    while b + rh < hu && (a..a + rw).all(|x| same(x, b + rh, &used)) {
+                        rh += 1;
+                    }
+                }
+                for y in b..b + rh {
+                    for x in a..a + rw {
+                        used[x + y * wu] = true;
+                    }
+                }
+                let mut c = cell;
+                c[u] += a as u64;
+                c[v] += b as u64;
+                let size = ((rw as u64 - 1) << 18) | ((rh as u64 - 1) << 23);
+                keep(
+                    &mut q_out,
+                    &mut f_out,
+                    rest | size | c[0] | c[1] << 6 | c[2] << 12,
+                );
+            }
+        }
+    }
+    *quads = q_out;
+    if has_fringe {
+        *fringe = f_out;
+    }
 }
 
 /// Smooth block light at a corner of a face. `base` is the rectangle's first cell, `u` and `v` the face's plane
@@ -768,7 +891,94 @@ mod id_tests {
 
 #[cfg(test)]
 mod light_tests {
-    use super::lit;
+    use super::{lit, tinted_lit};
+
+    /// The shader's decode of a tint-mode level (shader.wgsl `vs_main`).
+    fn level_of(c: [u8; 3]) -> u8 {
+        (c[0] & 3) | (((c[1] >> 1) & 3) << 2)
+    }
+
+    #[test]
+    fn a_merged_floor_splits_where_its_light_varies() {
+        use terrane_core::light::{flood, PADDED_LEN};
+        use terrane_core::mesh::{pidx, P};
+        // A lantern above the middle of a 4 by 4 top face (face 2, +y) at cell y = 10: the face's light varies, so it
+        // becomes 16 cells; the same face far from any light stays one quad.
+        let mut blocks = vec![0 as terrane_core::block::BlockId; PADDED_LEN];
+        let c = P / 2;
+        blocks[pidx(c + 1, 12, c + 1)] =
+            terrane_core::block::Block::Lantern as terrane_core::block::BlockId;
+        let mut light = vec![0u8; PADDED_LEN];
+        flood(&blocks, &mut light);
+        let quad =
+            |x: u64, y: u64, z: u64| x | y << 6 | z << 12 | 3 << 18 | 3 << 23 | 2 << 28 | 4 << 32;
+        let (cx, cz) = ((c - 2) as u64, (c - 2) as u64);
+        let mut quads = vec![quad(cx, 10, cz), quad(0, 1, 0)];
+        let mut fringe = vec![0u64, 7];
+        super::split_lit(&mut quads, &mut fringe, &light);
+        assert_eq!(quads.len(), 17, "16 lit cells and the dark quad");
+        assert_eq!(fringe.len(), 17);
+        assert_eq!(fringe[16], 7, "the fringe word follows its quad");
+        assert!(
+            quads[..16].iter().all(|q| (q >> 18) & 1023 == 0),
+            "single cells"
+        );
+        assert!(
+            quads[..16].iter().all(|q| q >> 28 == 2 | 4 << 4),
+            "face and block kept"
+        );
+    }
+
+    #[test]
+    fn a_wide_floor_splits_only_where_the_light_changes_and_covers_every_cell_once() {
+        use terrane_core::light::{flood, PADDED_LEN};
+        use terrane_core::mesh::{pidx, P};
+        // A 32 by 32 top face at y = 10 with a lantern near one corner: the far, dark part and the cells under the
+        // brightest level stay merged, and the pieces tile the face exactly.
+        let mut blocks = vec![0 as terrane_core::block::BlockId; PADDED_LEN];
+        blocks[pidx(4, 12, 4)] =
+            terrane_core::block::Block::Lantern as terrane_core::block::BlockId;
+        let mut light = vec![0u8; PADDED_LEN];
+        flood(&blocks, &mut light);
+        let q = 31u64 << 18 | 31 << 23 | 2 << 28 | 4 << 32 | 10 << 6;
+        let mut quads = vec![q];
+        let mut fringe = Vec::new();
+        super::split_lit(&mut quads, &mut fringe, &light);
+        assert!(quads.len() > 1, "the light varies, so the face splits");
+        assert!(
+            quads.len() < 32 * 32 / 4,
+            "but far fewer pieces than cells: {}",
+            quads.len()
+        );
+        let mut seen = [[0u8; 32]; 32];
+        for p in &quads {
+            let (x, z) = ((p & 63) as usize, ((p >> 12) & 63) as usize);
+            let (w, h) = (((p >> 18) & 31) as usize + 1, ((p >> 23) & 31) as usize + 1);
+            assert_eq!((p >> 6) & 63, 10);
+            // Face 2 (+y): u is z, v is x.
+            for a in 0..w {
+                for b in 0..h {
+                    seen[x + b][z + a] += 1;
+                }
+            }
+        }
+        assert!(
+            seen.iter().flatten().all(|&n| n == 1),
+            "every cell drawn once"
+        );
+    }
+
+    #[test]
+    fn a_tinted_vertex_carries_its_level_and_keeps_its_colour() {
+        let rgb = [201, 157, 88];
+        for level in 0..=15u8 {
+            let c = tinted_lit(rgb, level);
+            assert_eq!(level_of(c), level);
+            assert_eq!(c[1] & 1, 1, "tint flag");
+            assert!(rgb[0].abs_diff(c[0]) <= 3 && rgb[1].abs_diff(c[1]) <= 7 && c[2] == rgb[2]);
+        }
+        assert_eq!(level_of(tinted_lit(rgb, 99)), 15, "clamped");
+    }
 
     #[test]
     fn baked_light_never_darkens_and_warms() {
@@ -809,18 +1019,19 @@ fn season_mode(block: usize) -> u8 {
 
 fn follows_seasons(block: usize) -> bool {
     use terrane_core::block::Block as B;
-    [
-        B::Grass,
-        B::ForestGrass,
-        B::ForestLight,
-        B::PineGrass,
-        B::PineLight,
-        B::Leaf,
-        B::LightLeaf,
-        B::LeafMeadow,
-        B::LeafForest,
-        B::LeafForestLight,
-    ]
-    .iter()
-    .any(|&b| b as usize == block)
+    terrane_core::block::is_seasonal_marked(block as terrane_core::block::BlockId)
+        || [
+            B::Grass,
+            B::ForestGrass,
+            B::ForestLight,
+            B::PineGrass,
+            B::PineLight,
+            B::Leaf,
+            B::LightLeaf,
+            B::LeafMeadow,
+            B::LeafForest,
+            B::LeafForestLight,
+        ]
+        .iter()
+        .any(|&b| b as usize == block)
 }

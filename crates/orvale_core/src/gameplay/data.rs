@@ -27,11 +27,6 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
-        key: "orvale:sapling",
-        name: "Sapling",
-        family: Family::Oak,
-    },
-    MaterialDef {
         key: "orvale:stick",
         name: "Stick",
         family: Family::Oak,
@@ -51,14 +46,131 @@ pub const MATERIALS: &[MaterialDef] = &[
         name: "Shears",
         family: Family::Iron,
     },
+    // Flint and steel (17 Dec 2026): strikes a spark to light a candle (`candles`).
+    MaterialDef {
+        key: "orvale:flint_and_steel",
+        name: "Flint and Steel",
+        family: Family::Iron,
+    },
+    // Knives (15 Dec 2026): kitchen tools for the cooking stations (`cooking.rs`). They have no use yet.
+    MaterialDef {
+        key: "orvale:iron_knife",
+        name: "Iron Knife",
+        family: Family::Iron,
+    },
+    MaterialDef {
+        key: "orvale:gold_knife",
+        name: "Gold Knife",
+        family: Family::Iron,
+    },
+    MaterialDef {
+        key: "orvale:diamond_knife",
+        name: "Diamond Knife",
+        family: Family::Iron,
+    },
     MaterialDef {
         key: "orvale:water_bucket",
         name: "Water Bucket",
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:wheat",
+        name: "Wheat",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:wheat_seeds",
         name: "Wheat Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:barley",
+        name: "Barley",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:barley_seeds",
+        name: "Barley Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:rice",
+        name: "Rice",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:rice_seeds",
+        name: "Rice Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:corn",
+        name: "Corn",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:corn_seeds",
+        name: "Corn Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:carrot",
+        name: "Carrot",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:potato",
+        name: "Potato",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:wheat_flour",
+        name: "Wheat Flour",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:barley_flour",
+        name: "Barley Flour",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:wheat_bread",
+        name: "Wheat Bread",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:barley_bread",
+        name: "Barley Bread",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:golden_carrot",
+        name: "Golden Carrot",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:baked_potato",
+        name: "Baked Potato",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:carrot_cake_slice",
+        name: "Carrot Cake Slice",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:cherry_pie_slice",
+        name: "Cherry Pie Slice",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:wheat_pretzel",
+        name: "Wheat Pretzel",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:honey_biscuit",
+        name: "Honey Biscuit",
         family: Family::Oak,
     },
     MaterialDef {
@@ -69,6 +181,11 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:gem_dust",
         name: "Glowstone Dust",
+        family: Family::Gems,
+    },
+    MaterialDef {
+        key: "orvale:hearth_mark",
+        name: "Hearth Mark",
         family: Family::Gems,
     },
     MaterialDef {
@@ -253,6 +370,21 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:apple",
+        name: "Apple",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:pear",
+        name: "Pear",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:cherry",
+        name: "Cherry",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:hide",
         name: "Hide",
         family: Family::Wool,
@@ -405,6 +537,41 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "orvale:cooked_rabbit",
         name: "Cooked Rabbit",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_chicken",
+        name: "Raw Chicken",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_chicken",
+        name: "Cooked Chicken",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_mutton",
+        name: "Raw Mutton",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_mutton",
+        name: "Cooked Mutton",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:raw_pork",
+        name: "Raw Pork",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:cooked_pork",
+        name: "Cooked Pork",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:egg",
+        name: "Egg",
         family: Family::Wool,
     },
     MaterialDef {
@@ -875,6 +1042,61 @@ pub const ITEMS: &[ItemDef] = &[
         ],
     ),
     breaker(
+        "orvale:sunbrass_axe",
+        "Sunbrass Axe",
+        Tool::Axe,
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:azure_axe",
+        "Azure Axe",
+        Tool::Axe,
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:glow_steel_axe",
+        "Glow Steel Axe",
+        Tool::Axe,
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:rime_axe",
+        "Rime Axe",
+        Tool::Axe,
+        7,
+        &[
+            ("orvale:rime_diamond_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:verdant_axe",
+        "Verdant Axe",
+        Tool::Axe,
+        8,
+        &[
+            ("orvale:verdant_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
         "orvale:wood_shovel",
         "Wood Shovel",
         Tool::Shovel,
@@ -897,6 +1119,61 @@ pub const ITEMS: &[ItemDef] = &[
             ("orvale:oak_log", 1),
             ("orvale:sap", 1),
             ("orvale:iron_bars", 2),
+        ],
+    ),
+    breaker(
+        "orvale:sunbrass_shovel",
+        "Sunbrass Shovel",
+        Tool::Shovel,
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:azure_shovel",
+        "Azure Shovel",
+        Tool::Shovel,
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:glow_steel_shovel",
+        "Glow Steel Shovel",
+        Tool::Shovel,
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:rime_shovel",
+        "Rime Shovel",
+        Tool::Shovel,
+        7,
+        &[
+            ("orvale:rime_diamond_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    breaker(
+        "orvale:verdant_shovel",
+        "Verdant Shovel",
+        Tool::Shovel,
+        8,
+        &[
+            ("orvale:verdant_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
         ],
     ),
     breaker(
@@ -990,7 +1267,7 @@ pub const ITEMS: &[ItemDef] = &[
         effects: &[Effect::EveryNthPress {
             action: Action::Chop,
             n: 10,
-            drop: "orvale:sapling",
+            drop: "oak_sapling",
         }],
     },
     // Ore chain armour sets, tiers 2 to 8 (docs/plans/ore-progression.md). Each piece carries no stats of its own:
@@ -1373,7 +1650,11 @@ pub const ITEMS: &[ItemDef] = &[
         "Wayfarer Cloak",
         Trinket::Cloak,
         2,
-        &[("wheat", 10), ("orvale:sap", 6), ("orvale:iron_ingot", 1)],
+        &[
+            ("orvale:wheat", 10),
+            ("orvale:sap", 6),
+            ("orvale:iron_ingot", 1),
+        ],
     ),
     trinket(
         "orvale:dusk_mantle",
@@ -1381,7 +1662,7 @@ pub const ITEMS: &[ItemDef] = &[
         Trinket::Cloak,
         3,
         &[
-            ("wheat", 20),
+            ("orvale:wheat", 20),
             ("orvale:lapis_lazuli", 6),
             ("orvale:gold_ingot", 2),
         ],
@@ -1391,7 +1672,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Twine Belt",
         Trinket::Belt,
         1,
-        &[("wheat", 6), ("orvale:sap", 1)],
+        &[("orvale:wheat", 6), ("orvale:sap", 1)],
     ),
     trinket(
         "orvale:brass_buckle_belt",
@@ -1623,14 +1904,14 @@ pub const ITEMS: &[ItemDef] = &[
         "orvale:twine_sheaf",
         "Twine Sheaf",
         1,
-        &[("wheat", 8), ("orvale:sap", 1)],
+        &[("orvale:wheat", 8), ("orvale:sap", 1)],
     ),
     talisman(
         "orvale:harvest_sheaf",
         "Harvest Sheaf",
         2,
         &[
-            ("wheat", 5),
+            ("orvale:wheat", 5),
             ("orvale:gem_dust", 2),
             ("orvale:gold_ingot", 1),
         ],
@@ -1640,7 +1921,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Golden Sheaf",
         3,
         &[
-            ("wheat", 8),
+            ("orvale:wheat", 8),
             ("orvale:gem_dust", 4),
             ("orvale:glow_steel_ingot", 1),
         ],
@@ -1791,14 +2072,18 @@ pub const ITEMS: &[ItemDef] = &[
         "orvale:straw_skep",
         "Straw Skep",
         1,
-        &[("wheat", 6), ("orvale:stick", 2), ("orvale:gem_dust", 1)],
+        &[
+            ("orvale:wheat", 6),
+            ("orvale:stick", 2),
+            ("orvale:gem_dust", 1),
+        ],
     ),
     talisman(
         "orvale:honey_skep",
         "Honey Skep",
         2,
         &[
-            ("wheat", 10),
+            ("orvale:wheat", 10),
             ("orvale:stick", 3),
             ("orvale:gem_dust", 2),
             ("orvale:gold_ingot", 1),
@@ -1809,7 +2094,7 @@ pub const ITEMS: &[ItemDef] = &[
         "Golden Skep",
         3,
         &[
-            ("wheat", 16),
+            ("orvale:wheat", 16),
             ("orvale:stick", 4),
             ("orvale:gem_dust", 4),
             ("orvale:glow_steel_ingot", 1),
@@ -2254,7 +2539,7 @@ pub const ITEMS: &[ItemDef] = &[
     companion(
         "orvale:hearth_cat",
         "Hearth Cat",
-        &[("wheat", 6), ("clay", 2)],
+        &[("orvale:wheat", 6), ("clay", 2)],
     ),
     companion(
         "orvale:cairn_owl",
@@ -2296,17 +2581,17 @@ pub const ITEMS: &[ItemDef] = &[
     companion(
         "orvale:meadow_bee",
         "Meadow Bee",
-        &[("wheat", 12), ("orvale:sap", 2)],
+        &[("orvale:wheat", 12), ("orvale:sap", 2)],
     ),
     companion(
         "orvale:harvest_hen",
         "Harvest Hen",
-        &[("wheat", 24), ("orvale:gold_ingot", 1)],
+        &[("orvale:wheat", 24), ("orvale:gold_ingot", 1)],
     ),
     companion(
         "orvale:pond_frog",
         "Pond Frog",
-        &[("clay", 6), ("sand", 6), ("wheat", 2)],
+        &[("clay", 6), ("sand", 6), ("orvale:wheat", 2)],
     ),
     companion(
         "orvale:river_otter",
@@ -2507,7 +2792,7 @@ pub const PREFIXES: &[Prefix] = &[
             categories: &[Category::Weapon, Category::Tool],
             bonuses: &[Bonus {
                 stat: Stat::AttackSpeed,
-                by_rarity: [0.0, 3.0, 5.0, 7.0, 10.0, 13.0, 16.0],
+                by_rarity: [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0],
             }],
         },
         tier1: 0.0,
@@ -2550,7 +2835,7 @@ pub const PREFIXES: &[Prefix] = &[
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, -2.0, -4.0, -6.0, -9.0, -12.0, -16.0],
+                    by_rarity: [0.0, -1.0, -1.0, -1.0, -1.0, -1.0, -2.0],
                 },
             ],
         },
@@ -2572,7 +2857,7 @@ pub const PREFIXES: &[Prefix] = &[
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, -4.0, -8.0, -12.0, -18.0, -24.0, -32.0],
+                    by_rarity: [0.0, -1.0, -1.0, -1.0, -2.0, -2.0, -3.0],
                 },
             ],
         },
@@ -2656,7 +2941,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, 5.0, 10.0, 15.0, 22.0, 30.0, 40.0],
+                    by_rarity: [0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 4.0],
                 },
                 Bonus {
                     stat: Stat::CritChance,
@@ -2730,7 +3015,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
+                    by_rarity: [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0],
                 },
                 Bonus {
                     stat: Stat::Speed,
@@ -2838,12 +3123,12 @@ pub const PREFIXES: &[Prefix] = &[
         name: "Delver",
         weight: Grade::Rare.weight(),
         grade: Grade::Rare,
-        blurb: "Built for Deepdelve: shrugs off depth pressure.",
+        blurb: "Built for Deepdelve: tougher hide for the dark below.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Mining],
             bonuses: &[
                 Bonus {
-                    stat: Stat::PressureResist,
+                    stat: Stat::Defense,
                     by_rarity: [0.0, 4.0, 8.0, 12.0, 18.0, 24.0, 32.0],
                 },
                 Bonus {
@@ -2984,7 +3269,7 @@ pub const PREFIXES: &[Prefix] = &[
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                    by_rarity: [0.0, -1.0, -1.0, -1.0, -1.0, -2.0, -2.0],
                 },
             ],
         },
@@ -3001,7 +3286,7 @@ pub const PREFIXES: &[Prefix] = &[
             categories: &[Category::Chopping],
             bonuses: &[Bonus {
                 stat: Stat::ChopPower,
-                by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 15.0],
+                by_rarity: [0.0, 0.2, 0.4, 0.6, 0.9, 1.2, 1.5],
             }],
         },
         tier1: 0.0,
@@ -3034,7 +3319,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::ChopPower,
-                    by_rarity: [0.0, 3.0, 6.0, 9.0, 14.0, 18.0, 24.0],
+                    by_rarity: [0.0, 0.3, 0.6, 0.9, 1.4, 1.8, 2.4],
                 },
                 Bonus {
                     stat: Stat::ForagingFortune,
@@ -3056,11 +3341,11 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::ChopPower,
-                    by_rarity: [0.0, 8.0, 16.0, 24.0, 36.0, 48.0, 64.0],
+                    by_rarity: [0.0, 0.8, 1.6, 2.4, 3.6, 4.8, 6.4],
                 },
                 Bonus {
                     stat: Stat::AttackSpeed,
-                    by_rarity: [0.0, -3.0, -6.0, -9.0, -14.0, -18.0, -24.0],
+                    by_rarity: [0.0, -1.0, -1.0, -1.0, -1.0, -2.0, -2.0],
                 },
             ],
         },
@@ -3100,7 +3385,7 @@ pub const PREFIXES: &[Prefix] = &[
             bonuses: &[
                 Bonus {
                     stat: Stat::ChopPower,
-                    by_rarity: [0.0, 10.0, 20.0, 30.0, 45.0, 60.0, 80.0],
+                    by_rarity: [0.0, 1.0, 2.0, 3.0, 4.5, 6.0, 8.0],
                 },
                 Bonus {
                     stat: Stat::ForagingFortune,
@@ -3447,16 +3732,10 @@ pub const PREFIXES: &[Prefix] = &[
         blurb: "Longer under water and deeper down.",
         kind: PrefixKind::Attribute {
             categories: &[Category::Armour],
-            bonuses: &[
-                Bonus {
-                    stat: Stat::Respiration,
-                    by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
-                },
-                Bonus {
-                    stat: Stat::PressureResist,
-                    by_rarity: [0.0, 2.0, 4.0, 6.0, 9.0, 12.0, 16.0],
-                },
-            ],
+            bonuses: &[Bonus {
+                stat: Stat::Respiration,
+                by_rarity: [0.0, 6.0, 12.0, 18.0, 27.0, 36.0, 48.0],
+            }],
         },
         tier1: 0.0,
         tier3: 0.0,
@@ -3904,6 +4183,44 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 2)],
+    },
+    // Flint and steel: a flint struck on an iron bar. Right-click an unlit candle with it to light it.
+    Recipe {
+        key: "orvale:flint_and_steel",
+        name: "Flint and Steel",
+        makes: Makes::Items {
+            key: "orvale:flint_and_steel",
+            count: 1,
+        },
+        ingredients: &[("orvale:flint", 1), ("orvale:iron_bars", 1)],
+    },
+    // Knives: a metal blade on a stick handle. One recipe per metal, from `cooking::KNIVES`.
+    Recipe {
+        key: "orvale:iron_knife",
+        name: "Iron Knife",
+        makes: Makes::Items {
+            key: "orvale:iron_knife",
+            count: 1,
+        },
+        ingredients: &[("orvale:iron_ingot", 2), ("orvale:stick", 1), ("plank", 1)],
+    },
+    Recipe {
+        key: "orvale:gold_knife",
+        name: "Gold Knife",
+        makes: Makes::Items {
+            key: "orvale:gold_knife",
+            count: 1,
+        },
+        ingredients: &[("orvale:gold_ingot", 2), ("orvale:stick", 1), ("plank", 1)],
+    },
+    Recipe {
+        key: "orvale:diamond_knife",
+        name: "Diamond Knife",
+        makes: Makes::Items {
+            key: "orvale:diamond_knife",
+            count: 1,
+        },
+        ingredients: &[("orvale:diamond", 2), ("orvale:stick", 1), ("plank", 1)],
     },
     // A fishing rod: the bow's own wood and wool (no string exists yet). Right-click casts, right-click again reels.
     Recipe {
@@ -4561,6 +4878,7 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
     ),
     // Stone and earth.
     makes("sandstone", "Sandstone", 1, &[("sand", 4)]),
+    makes("red_sandstone", "Red Sandstone", 1, &[("red_sand", 4)]),
     makes(
         "mossy_cobble",
         "Mossy Cobble",
@@ -4573,7 +4891,7 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         4,
         &[("brick", 4), ("orvale:coal", 1)],
     ),
-    makes("tile", "Tile", 2, &[("brick", 2)]),
+    makes("tile", "Tiles", 2, &[("brick", 2)]),
     makes("whitewash", "Whitewash", 4, &[("clay", 2), ("sand", 2)]),
     makes(
         "packed_earth",
@@ -4610,7 +4928,7 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         2,
         &[("plank", 2), ("orvale:stick", 2)],
     ),
-    makes("thatch", "Thatch", 2, &[("wheat", 4)]),
+    makes("thatch", "Thatch", 2, &[("orvale:wheat", 4)]),
     // A second way to a lantern: coal for the flame and an iron frame, as mods add.
     alt(
         "lantern_iron",
@@ -4619,8 +4937,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         2,
         &[("orvale:iron_bars", 1), ("orvale:coal", 1), ("glass", 1)],
     ),
+    // The chain (16 Dec 2026): iron links that hang a lantern (`chains.rs`).
+    makes("chain", "Chain", 3, &[("orvale:iron_ingot", 1)]),
     // Farming.
-    makes("orvale:wheat_seeds", "Wheat Seeds", 2, &[("wheat", 1)]),
+    makes(
+        "orvale:wheat_seeds",
+        "Wheat Seeds",
+        2,
+        &[("orvale:wheat", 1)],
+    ),
     alt(
         "fertilizer_peat",
         "orvale:fertilizer",
@@ -4629,7 +4954,409 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         &[("peat", 1)],
     ),
     // Bone: ground to meal (a fertilizer that also coaxes flowers), and pressed into blocks that grind back.
-    // TODO(bone): the bone -> 3 bone meal recipe lands once orvale:bone is on main (bestiary PR).
+    makes("orvale:bone_meal", "Bone Meal", 3, &[("orvale:bone", 1)]),
+    makes(
+        "orvale:barley_seeds",
+        "Barley Seeds",
+        2,
+        &[("orvale:barley", 1)],
+    ),
+    makes("orvale:rice_seeds", "Rice Seeds", 2, &[("orvale:rice", 1)]),
+    makes("orvale:corn_seeds", "Corn Seeds", 2, &[("orvale:corn", 1)]),
+    // Bread (16 Dec 2026): three flour of one kind bake into that loaf at the grid.
+    makes(
+        "orvale:wheat_bread",
+        "Wheat Bread",
+        1,
+        &[("orvale:wheat_flour", 3)],
+    ),
+    makes(
+        "orvale:barley_bread",
+        "Barley Bread",
+        1,
+        &[("orvale:barley_flour", 3)],
+    ),
+    // Wheat sweets (17 Dec 2026): a pretzel is two flour baked into two; a honey biscuit is flour and honeycomb baked
+    // into four; a cherry pie is a block you put on the floor and eat slice by slice (`cake`).
+    makes(
+        "orvale:wheat_pretzel",
+        "Wheat Pretzel",
+        2,
+        &[("orvale:wheat_flour", 2)],
+    ),
+    makes(
+        "orvale:honey_biscuit",
+        "Honey Biscuit",
+        4,
+        &[("orvale:wheat_flour", 2), ("orvale:honeycomb", 1)],
+    ),
+    makes(
+        "cherry_pie",
+        "Cherry Pie",
+        1,
+        &[
+            ("orvale:wheat_flour", 3),
+            ("orvale:cherry", 4),
+            ("orvale:sap", 1),
+        ],
+    ),
+    // Golden carrot (17 Dec 2026): a carrot gilded with a gold ingot.
+    makes(
+        "orvale:golden_carrot",
+        "Golden Carrot",
+        1,
+        &[("orvale:carrot", 1), ("orvale:gold_ingot", 1)],
+    ),
+    // Carrot cake (17 Dec 2026): a block you put on the floor and eat slice by slice (`cake`). Flour for the sponge,
+    // carrots, an egg to bind it and sap to sweeten it.
+    makes(
+        "carrot_cake",
+        "Carrot Cake",
+        1,
+        &[
+            ("orvale:wheat_flour", 3),
+            ("orvale:carrot", 3),
+            ("orvale:egg", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    // The Garden's blocks (18 Dec 2026, `garden_blocks`): fixtures a farm is built from.
+    makes(
+        "sprinkler",
+        "Sprinkler",
+        1,
+        &[("orvale:iron_ingot", 3), ("orvale:stick", 1)],
+    ),
+    makes(
+        "scarecrow",
+        "Scarecrow",
+        1,
+        &[("hay_bale", 1), ("orvale:stick", 3)],
+    ),
+    makes(
+        "trellis",
+        "Trellis",
+        2,
+        &[("orvale:stick", 6), ("orvale:sap", 1)],
+    ),
+    makes("hedge", "Hedge", 2, &[("grass", 4), ("orvale:sap", 1)]),
+    makes(
+        "plank_bridge",
+        "Plank Bridge",
+        4,
+        &[("plank", 3), ("orvale:stick", 2)],
+    ),
+    makes(
+        "compost_heap",
+        "Compost Heap",
+        1,
+        &[("plank", 4), ("dirt", 2), ("grass", 2)],
+    ),
+    makes(
+        "seed_bin",
+        "Seed Bin",
+        1,
+        &[("plank", 5), ("orvale:wheat_seeds", 2)],
+    ),
+    makes(
+        "rich_soil",
+        "Rich Soil",
+        2,
+        &[
+            ("dirt", 2),
+            ("orvale:bone_meal", 2),
+            ("orvale:fertilizer", 1),
+        ],
+    ),
+    // Garden batch 2 (18 Dec 2026). Boulder, stump, bramble patch, old trellis and sunflower stalk are wild props you
+    // clear: no recipe.
+    makes(
+        "garden_wicket",
+        "Garden Wicket",
+        1,
+        &[("plank", 3), ("orvale:stick", 3), ("orvale:sap", 1)],
+    ),
+    makes(
+        "irrigation_channel",
+        "Irrigation Channel",
+        2,
+        &[("stone", 3), ("glass_pane", 2), ("orvale:iron_ingot", 1)],
+    ),
+    makes(
+        "shipping_crate",
+        "Shipping Crate",
+        1,
+        &[("plank", 6), ("orvale:iron_ingot", 1)],
+    ),
+    makes(
+        "bookshelf",
+        "Bookshelf",
+        1,
+        &[("plank", 6), ("orvale:paper", 3)],
+    ),
+    makes(
+        "sundial",
+        "Sundial",
+        1,
+        &[("stone", 5), ("orvale:iron_ingot", 1)],
+    ),
+    makes(
+        "bloom_lamp",
+        "Bloom Lamp",
+        1,
+        &[
+            ("orvale:gem_dust", 1),
+            ("sunflower", 1),
+            ("orvale:stick", 1),
+        ],
+    ),
+    // Bales (14 Dec 2026): nine sheaves pack into a bale, and a bale breaks back into nine. Barley straw thatches too.
+    makes("hay_bale", "Hay Bale", 1, &[("orvale:wheat", 9)]),
+    alt(
+        "wheat_from_bale",
+        "orvale:wheat",
+        "Wheat",
+        9,
+        &[("hay_bale", 1)],
+    ),
+    makes("barley_bale", "Barley Bale", 1, &[("orvale:barley", 9)]),
+    alt(
+        "barley_from_bale",
+        "orvale:barley",
+        "Barley",
+        9,
+        &[("barley_bale", 1)],
+    ),
+    // The barrel (a chest's cousin, its hatch faces the player) and the ladder (climb a wall of blocks), 15 Dec 2026.
+    makes("barrel", "Barrel", 1, &[("plank", 6), ("orvale:stick", 2)]),
+    makes("ladder", "Ladder", 3, &[("orvale:stick", 6)]),
+    // The cooking stations (15 Dec 2026): they only stand, face the player and break for now (`cooking.rs`).
+    makes(
+        "cutting_board",
+        "Cutting Board",
+        1,
+        &[("plank", 2), ("orvale:stick", 1)],
+    ),
+    makes("smoker", "Smoker", 1, &[("plank", 6), ("furnace", 1)]),
+    // The villager job blocks (15 Dec 2026, `villagers::stations`): a villager claims one as its workplace.
+    makes(
+        "compost_bin",
+        "Compost Bin",
+        1,
+        &[("plank", 5), ("dirt", 2)],
+    ),
+    makes(
+        "whetwheel",
+        "Whetwheel",
+        1,
+        &[("stone", 3), ("plank", 2), ("orvale:stick", 2)],
+    ),
+    makes(
+        "lectern",
+        "Lectern",
+        1,
+        &[("plank", 5), ("orvale:stick", 3)],
+    ),
+    makes("loom", "Loom", 1, &[("plank", 4), ("orvale:wool", 2)]),
+    makes(
+        "fletching_bench",
+        "Fletching Bench",
+        1,
+        &[("plank", 4), ("orvale:stick", 4)],
+    ),
+    makes(
+        "stone_saw",
+        "Stone Saw",
+        1,
+        &[("stone", 2), ("glass", 1), ("orvale:sap", 1)],
+    ),
+    makes(
+        "map_table",
+        "Map Table",
+        1,
+        &[("plank", 4), ("glass_pane", 1)],
+    ),
+    makes(
+        "blast_furnace",
+        "Blast Furnace",
+        1,
+        &[("furnace", 1), ("orvale:iron_ingot", 5), ("stone", 3)],
+    ),
+    // Storage blocks (15 Dec 2026): nine of an item pack into a block, and a block breaks back into nine.
+    makes(
+        "iron_bars_block",
+        "Iron Bars Block",
+        1,
+        &[("orvale:iron_bars", 9)],
+    ),
+    alt(
+        "iron_bars_from_iron_bars_block",
+        "orvale:iron_bars",
+        "Iron Bars",
+        9,
+        &[("iron_bars_block", 1)],
+    ),
+    makes("iron_block", "Iron Block", 1, &[("orvale:iron_ingot", 9)]),
+    alt(
+        "iron_ingot_from_iron_block",
+        "orvale:iron_ingot",
+        "Iron Ingot",
+        9,
+        &[("iron_block", 1)],
+    ),
+    makes(
+        "gold_bars_block",
+        "Gold Bars Block",
+        1,
+        &[("orvale:gold_bars", 9)],
+    ),
+    alt(
+        "gold_bars_from_gold_bars_block",
+        "orvale:gold_bars",
+        "Gold Bars",
+        9,
+        &[("gold_bars_block", 1)],
+    ),
+    makes("gold_block", "Gold Block", 1, &[("orvale:gold_ingot", 9)]),
+    alt(
+        "gold_ingot_from_gold_block",
+        "orvale:gold_ingot",
+        "Gold Ingot",
+        9,
+        &[("gold_block", 1)],
+    ),
+    makes("coal_block", "Coal Block", 1, &[("orvale:coal", 9)]),
+    alt(
+        "coal_from_coal_block",
+        "orvale:coal",
+        "Coal",
+        9,
+        &[("coal_block", 1)],
+    ),
+    makes(
+        "lapis_block",
+        "Lapis Block",
+        1,
+        &[("orvale:lapis_lazuli", 9)],
+    ),
+    alt(
+        "lapis_lazuli_from_lapis_block",
+        "orvale:lapis_lazuli",
+        "Lapis Lazuli",
+        9,
+        &[("lapis_block", 1)],
+    ),
+    makes(
+        "redspark_block",
+        "Redspark Block",
+        1,
+        &[("orvale:redspark_dust", 9)],
+    ),
+    alt(
+        "redspark_dust_from_redspark_block",
+        "orvale:redspark_dust",
+        "Redspark",
+        9,
+        &[("redspark_block", 1)],
+    ),
+    makes(
+        "diamond_block",
+        "Diamond Block",
+        1,
+        &[("orvale:diamond", 9)],
+    ),
+    alt(
+        "diamond_from_diamond_block",
+        "orvale:diamond",
+        "Diamond",
+        9,
+        &[("diamond_block", 1)],
+    ),
+    makes(
+        "emerald_block",
+        "Emerald Block",
+        1,
+        &[("orvale:emerald", 9)],
+    ),
+    alt(
+        "emerald_from_emerald_block",
+        "orvale:emerald",
+        "Emerald",
+        9,
+        &[("emerald_block", 1)],
+    ),
+    makes(
+        "sunbrass_block",
+        "Sunbrass Block",
+        1,
+        &[("orvale:sunbrass_ingot", 9)],
+    ),
+    alt(
+        "sunbrass_ingot_from_sunbrass_block",
+        "orvale:sunbrass_ingot",
+        "Sunbrass Ingot",
+        9,
+        &[("sunbrass_block", 1)],
+    ),
+    makes(
+        "azure_steel_block",
+        "Azure Steel Block",
+        1,
+        &[("orvale:azure_steel_ingot", 9)],
+    ),
+    alt(
+        "azure_steel_ingot_from_azure_steel_block",
+        "orvale:azure_steel_ingot",
+        "Azure Steel Ingot",
+        9,
+        &[("azure_steel_block", 1)],
+    ),
+    makes(
+        "glow_steel_block",
+        "Glow Steel Block",
+        1,
+        &[("orvale:glow_steel_ingot", 9)],
+    ),
+    alt(
+        "glow_steel_ingot_from_glow_steel_block",
+        "orvale:glow_steel_ingot",
+        "Glow Steel Ingot",
+        9,
+        &[("glow_steel_block", 1)],
+    ),
+    makes(
+        "rime_diamond_block",
+        "Rime Diamond Block",
+        1,
+        &[("orvale:rime_diamond_ingot", 9)],
+    ),
+    alt(
+        "rime_diamond_ingot_from_rime_diamond_block",
+        "orvale:rime_diamond_ingot",
+        "Rime Diamond Ingot",
+        9,
+        &[("rime_diamond_block", 1)],
+    ),
+    makes(
+        "verdant_block",
+        "Verdant Block",
+        1,
+        &[("orvale:verdant_ingot", 9)],
+    ),
+    alt(
+        "verdant_ingot_from_verdant_block",
+        "orvale:verdant_ingot",
+        "Verdant Ingot",
+        9,
+        &[("verdant_block", 1)],
+    ),
+    alt(
+        "thatch_barley",
+        "thatch",
+        "Thatch",
+        2,
+        &[("orvale:barley", 4)],
+    ),
     makes("bone_block", "Bone Block", 1, &[("orvale:bone_meal", 9)]),
     alt(
         "bone_meal_from_block",
@@ -4747,7 +5474,11 @@ mod tests {
                         assert!(stat_index(stat).is_some(), "unknown stat {stat}")
                     }
                     Effect::EveryNthPress { drop, .. } => {
-                        assert!(material(drop).is_some(), "unknown drop {drop}")
+                        assert!(
+                            material(drop).is_some()
+                                || crate::blocks::REGISTRY.id_of(drop).is_some(),
+                            "unknown drop {drop}"
+                        )
                     }
                     _ => {}
                 }
@@ -4799,6 +5530,30 @@ mod tests {
             assert_eq!(hoes.len(), 1, "tier {tier}");
             assert!(hoes[0].key.ends_with("_hoe"), "{}", hoes[0].key);
             assert!(hoes[0].power == 0.0, "a break tool has no press power");
+        }
+    }
+}
+
+#[cfg(test)]
+mod axe_tier_tests {
+    use super::*;
+
+    #[test]
+    fn every_tier_has_an_axe_with_more_sweep_than_the_last() {
+        let mut last = 0.0;
+        for t in 1..=8u8 {
+            let axe = ITEMS
+                .iter()
+                .find(|d| d.layer == Layer::Break(Tool::Axe) && d.tier == t)
+                .unwrap_or_else(|| panic!("no axe of tier {t}"));
+            let sweep = crate::stats::sweep_of_tier(t);
+            assert!(
+                sweep > last,
+                "{} sweeps no more than tier {}",
+                axe.name,
+                t - 1
+            );
+            last = sweep;
         }
     }
 }

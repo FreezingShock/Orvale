@@ -64,8 +64,11 @@ pub struct Culler {
     pipe: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
-    /// One cull bind group per page, made on first use. Pages are never freed or replaced, so they stay valid.
+    /// One cull bind group per page, made on first use. Pages are never removed; one whose buffers are replaced bumps `Pool::page_epoch` and the groups are remade.
     groups: Vec<wgpu::BindGroup>,
+    /// `Pool::page_epoch` the groups were made for. A page that got fresh buffers (trim) needs a new group: the old
+    /// one would cull into the buffers the draws no longer read, and the chunks in that page would never show.
+    epoch: u32,
 }
 
 impl Culler {
@@ -127,6 +130,7 @@ impl Culler {
             layout,
             params,
             groups: Vec::new(),
+            epoch: 0,
         }
     }
 
@@ -152,6 +156,10 @@ impl Culler {
         pool: &Pool,
         timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
+        if self.epoch != pool.page_epoch() {
+            self.groups.clear();
+            self.epoch = pool.page_epoch();
+        }
         for page in &pool.pages[self.groups.len()..] {
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("cull"),

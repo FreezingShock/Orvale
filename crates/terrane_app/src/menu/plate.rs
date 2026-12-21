@@ -39,6 +39,9 @@ pub const SCROLL_GAP: f32 = 4.0;
 pub struct Item<'a> {
     pub label: &'a str,
     pub hint: &'a str,
+    /// An inline icon and colour for the label's last word: the label's first part, then the icon, then that word in
+    /// the colour. Chat suggestions use it for attributes and skills.
+    pub accent: Option<(&'static orvale_core::glyphs::Glyph, Rgb)>,
 }
 
 /// An Orvale colour at `fade` (0 to 1).
@@ -153,15 +156,50 @@ pub fn rows(painter: &Painter, rect: Rect, items: &[Item], selected: usize, fade
             );
         }
         let label_color = if chosen { theme::CREAM } else { theme::MUTED };
-        text(
-            painter,
-            Pos2::new(row.left() + INSET, row.center().y),
-            Align2::LEFT_CENTER,
-            item.label,
-            body_font(18.0),
-            label_color,
-            fade,
-        );
+        let at = Pos2::new(row.left() + INSET, row.center().y);
+        match item.accent {
+            Some((glyph, rgb)) => {
+                // Prefix, a 14 point icon, then the name in its colour.
+                let split = item.label.rfind(' ').map_or(0, |i| i + 1);
+                let (prefix, name) = item.label.split_at(split);
+                let font = body_font(18.0);
+                let w = painter
+                    .layout_no_wrap(prefix.to_string(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x;
+                text(
+                    painter,
+                    at,
+                    Align2::LEFT_CENTER,
+                    prefix,
+                    font.clone(),
+                    label_color,
+                    fade,
+                );
+                let icon_c = Pos2::new(at.x + w + 7.0, at.y);
+                crate::menu::sprite::draw_mono_centred(painter, glyph, rgb, icon_c, 1.0);
+                text(
+                    painter,
+                    Pos2::new(at.x + w + 18.0, at.y),
+                    Align2::LEFT_CENTER,
+                    name,
+                    font,
+                    rgb,
+                    fade,
+                );
+            }
+            None => {
+                text(
+                    painter,
+                    at,
+                    Align2::LEFT_CENTER,
+                    item.label,
+                    body_font(18.0),
+                    label_color,
+                    fade,
+                );
+            }
+        }
         text(
             painter,
             Pos2::new(row.right() - INSET, row.center().y),
@@ -247,13 +285,27 @@ pub fn key_badge(painter: &Painter, center: Pos2, label: &str, fade: f32) {
 /// gold, so the letter reads on any scene (the bare `key_badge` outline lets the world show through). It is 22 points
 /// tall and as wide as the label needs, at least 26 (38 for a word such as Esc). Centred on `center`.
 pub fn key_cap(painter: &Painter, center: Pos2, label: &str, fade: f32) {
-    let font = display_font(14.0);
-    let min_w = if label.chars().count() > 1 {
+    key_cap_max(painter, center, label, fade, f32::INFINITY);
+}
+
+/// A key cap that never grows wider than `max_w`: a long label ("Space", "Ctrl") shrinks its type to fit, so a
+/// row of caps under evenly spaced buttons cannot run into each other.
+pub fn key_cap_max(painter: &Painter, center: Pos2, label: &str, fade: f32, max_w: f32) {
+    let mut font = display_font(14.0);
+    let mut min_w: f32 = if label.chars().count() > 1 {
         38.0
     } else {
         26.0
     };
-    let w = (measure(painter, label, font.clone()) + 14.0).max(min_w);
+    min_w = min_w.min(max_w);
+    let mut w = (measure(painter, label, font.clone()) + 14.0).max(min_w);
+    if w > max_w {
+        let size = (14.0 * (max_w - 14.0) / (w - 14.0)).clamp(8.0, 14.0);
+        font = display_font(size);
+        w = (measure(painter, label, font.clone()) + 14.0)
+            .max(min_w)
+            .min(max_w);
+    }
     let rect = Rect::from_center_size(center, Vec2::new(w, 22.0));
     fill_bevel(
         painter,

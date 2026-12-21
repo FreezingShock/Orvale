@@ -82,3 +82,11 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
 - **Test a face by the cell it fills, not its plane.** LOD ring keep tests used the bare face position; a top face on a ring box's floor read as inside the finer ring, so neither ring drew it and sky streaked through the ground when flying up (13 Dec, #1255). Instead: Test the block a face belongs to (offset along its normal), and capture at heights where terrain tops sit on a chunk line (y=64, camera 128-191).
 
 - **Shared caches duplicate work across threads.** Generator::columns caches a column set, but with no in-flight marker every thread that starts a chunk of the same stack builds the set too. The repeated work grew with the thread count (+42% at 16) and the PC loaded a world slower on 16 threads than on 8 (13 Dec). Instead: Hand out work so items that share a cache entry go to one thread (World::prepare groups column stacks), and count cache misses at several thread counts, not only time.
+
+- **A ring lead must be judged on turns, not only straight flight.** Leading the rings sideways cut straight-flight front lag 3x but made zigzag front lag 17x worse, because each turn faced the side the lead had coarsened. Instead: Run zigzag (and flyup for vertical changes) in the stream check for any selection change, and keep only the direction that wins on every path.
+
+- **A game check in an engine app file trips the boundary guard.** The candle snuff check called orvale_core from terrane_app/src/app/input.rs, which is not a known break, and the boundaries test failed (#1546). Instead: Compute the game rule in worker.rs (a known break) as a flag on Aimed (swings, rests, snuffs) and read only the flag in input.rs.
+
+- **Software-GPU captures wait on the 4 ms chunk intake.** On lavapipe a frame takes about 0.3 s and took only ~48 chunks, so a view loaded over many frames; the first shot also built the spawn plaza (123 s for 4 shots). Instead: Use tools/snap.sh (TERRANE_CAPTURE_DIRECT: starts at the first pose, 1 s intake). Do not time loads on the cloud box with the default budget.
+
+- **Lazy model builds in a draw path.** The villager crowd was meshed on first draw, a 55-90 ms stall that looked like character-select cost (#1807). Instead: Mesh off the main thread at start (crowd::start/collect), and log which screen a slow span is on before blaming one.

@@ -23,7 +23,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use terrane_core::lod::{self, Bounds};
-use terrane_core::{ChunkPos, CS, WORLD_CHUNKS_Y};
+use terrane_core::{ChunkPos, CS};
 
 /// One frame of the check, as at 60 fps.
 const FRAME: Duration = Duration::from_micros(16_667);
@@ -53,6 +53,8 @@ enum Move {
     },
     /// One step of this many blocks (a teleport).
     Jump([f32; 3]),
+    /// A teleport, a settle there, and a teleport back to where it started (the character select's Play is one).
+    JumpBack([f32; 3]),
     /// Back and forth along x, `amp` blocks each way, at `speed` blocks a second, for `secs`.
     Zigzag { amp: f32, speed: f32, secs: f32 },
 }
@@ -84,6 +86,39 @@ const SCENARIOS: &[Scenario] = &[
         lift: 2.0,
         moves: Move::Still,
         still: 30.0,
+    },
+    // Farming while standing still: block edits (dirt placed, tilled, sown, fertilized, broken) over a patch of ground
+    // under the camera. Nothing in view may unload or open a hole because of an edit (see `farm_step`).
+    Scenario {
+        name: "farm",
+        settle_first: true,
+        lift: 12.0,
+        moves: Move::Still,
+        still: 50.0,
+    },
+    // The same walk with no edits: the baseline for "farmwalk".
+    Scenario {
+        name: "walk",
+        settle_first: true,
+        lift: 12.0,
+        moves: Move::Zigzag {
+            amp: 24.0,
+            speed: 5.0,
+            secs: 60.0,
+        },
+        still: 20.0,
+    },
+    // The same edits while walking back and forth (the selection moves, chunks are re-meshed and swapped as well).
+    Scenario {
+        name: "farmwalk",
+        settle_first: true,
+        lift: 12.0,
+        moves: Move::Zigzag {
+            amp: 24.0,
+            speed: 5.0,
+            secs: 60.0,
+        },
+        still: 20.0,
     },
     // Flight at the plain fly speed and at the sprint fly speed (terrane_core::player FLY_SPEED, FLY_SPRINT_SPEED).
     Scenario {
@@ -139,6 +174,14 @@ const SCENARIOS: &[Scenario] = &[
         lift: 30.0,
         moves: Move::Jump([3000.0, 0.0, -1200.0]),
         still: 60.0,
+    },
+    // A teleport far away and back to the first spot: the ground there must refine again to what a fresh view shows.
+    Scenario {
+        name: "teleport_back",
+        settle_first: true,
+        lift: 30.0,
+        moves: Move::JumpBack([3000.0, 0.0, -1200.0]),
+        still: 150.0,
     },
     // Back and forth over the same ground: ring edges cross and recross.
     Scenario {
@@ -197,8 +240,10 @@ impl Screen {
     fn surface_chunks(l: u8, x: i32, h: i32, z: i32) -> Vec<ChunkPos> {
         let cell = 1i32 << l;
         let size = CS as i32 * cell;
-        let top = (WORLD_CHUNKS_Y * CS as i32 - 1) / size;
-        let lo = (h - 2 * cell).div_euclid(size).max(0);
+        let top = (terrane_core::BUILD_TOP_Y - 1).div_euclid(size);
+        let lo = (h - 2 * cell)
+            .div_euclid(size)
+            .max(terrane_core::BUILD_MIN_Y.div_euclid(size));
         let hi = (h + 2 * cell).div_euclid(size).min(top);
         (lo..=hi)
             .map(|y| ChunkPos::new(l, x.div_euclid(size), y, z.div_euclid(size)))
@@ -298,6 +343,11 @@ struct Check {
     front_holes: u32,
     front_lag: u32,
     front_base: u32,
+    /// Samples drawn at a different level than at the last check (a level switch the player can see).
+    switches: u32,
+    /// Switches where the new level's chunks were already there at the last check: the ring bounds moved (a ring pop),
+    /// not a chunk arriving.
+    ring_switches: u32,
     hidden_chunks: u32,
     queued: u32,
     upload_ms: f32,
@@ -391,6 +441,11 @@ struct Run<'a> {
     look: Option<[f32; 2]>,
     /// The camera at the last frame.
     eye: [f32; 3],
+    /// The level each ground sample showed at the last check, to count how many switch level at once (a pop).
+    prev_level: HashMap<(i32, i32), (u8, [bool; 8])>,
+    /// The "farm" scenario: the last edit step sent, and the number of edit commands sent.
+    farm_done: Option<usize>,
+    edits: usize,
 }
 
 impl<'a> Run<'a> {
@@ -544,6 +599,16 @@ impl<'a> Run<'a> {
                     }
                 }
             }
+            if let Seen::Drawn(l) = seen {
+                if let Some((old, old_has)) = self.prev_level.insert((x, z), (l, has)) {
+                    if old != l {
+                        c.switches += 1;
+                        if old_has[l as usize] {
+                            c.ring_switches += 1;
+                        }
+                    }
+                }
+            }
             match seen {
                 Seen::Drawn(l) => {
                     if lagbase {
@@ -610,9 +675,18 @@ impl<'a> Run<'a> {
                 ideal_level(&bounds, [x as f32 + 0.5, h as f32 + 0.99, z as f32 + 0.5])
                     .unwrap_or((ideal, lagbase));
             let (seen, _) = self.screen.see(x, h, z, levels, &self.sel);
+            // The world's own rings (the last `Msg::Rings`) can sit a ring step away from this harness's, because the
+            // world moved them with the flight lead (`TERRANE_RING_LEAD`) and `Hold` keeps them until the camera moves.
+            // Ground right for those rings is not wrong.
+            let own = ideal_level(
+                &self.screen.rings,
+                [x as f32 + 0.5, h as f32 + 0.99, z as f32 + 0.5],
+            )
+            .map(|(l, _)| l);
             let bad = match seen {
-                Seen::Drawn(l) => !holes && lagbase && l > ideal,
-                _ => true,
+                Seen::Drawn(l) => !holes && lagbase && l > ideal && own.map_or(true, |o| l > o),
+                // Outside every one of the world's own rings: beyond its view edge, not a hole.
+                _ => self.screen.rings.is_empty() || own.is_some(),
             };
             if !bad {
                 continue;
@@ -935,7 +1009,7 @@ fn summarize(name: &str, phase: &str, log: &PhaseLog) -> String {
     let fmax = f.last().copied().unwrap_or(0.0);
     let last = log.checks.last().copied().unwrap_or_default();
     format!(
-        "{name:9} {phase:6} holes mean {:5.2}% max {:5.1}% (hidden {:4.1}% bounds {:4.1}%) clear {:5.1}s{} | lag mean {:5.2}% (bounds {:4.1}%) max {:5.1}% clear {:5.1}s{} | end holes {} lag {} hidden {} | drops {} wanted-drops {} world-holes {} meshes {} (remeshes {}) | recv p99 {:.1} ms max {:.1} ms | front holes {:5.2}% lag {:5.2}%",
+        "{name:9} {phase:6} holes mean {:5.2}% max {:5.1}% (hidden {:4.1}% bounds {:4.1}%) clear {:5.1}s{} | lag mean {:5.2}% (bounds {:4.1}%) max {:5.1}% clear {:5.1}s{} | end holes {} lag {} hidden {} | drops {} wanted-drops {} world-holes {} meshes {} (remeshes {}) | recv p99 {:.1} ms max {:.1} ms | front holes {:5.2}% lag {:5.2}% | switches mean {:5.2}% max {:5.2}% per check (ring moves mean {:5.3}% max {:5.2}%)",
         mean(&hole),
         max(&hole),
         mean(&|c| pct(c.hidden_holes, c.samples)),
@@ -959,6 +1033,10 @@ fn summarize(name: &str, phase: &str, log: &PhaseLog) -> String {
         fmax,
         front_hole,
         front_lag,
+        mean(&|c| pct(c.switches, c.samples)),
+        max(&|c| pct(c.switches, c.samples)),
+        mean(&|c| pct(c.ring_switches, c.samples)),
+        max(&|c| pct(c.ring_switches, c.samples)),
     )
 }
 
@@ -1027,10 +1105,13 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
             hold_cam: [i32::MIN / 2; 3],
             sent_cam: [i32::MIN; 3],
             look: None,
+            prev_level: HashMap::new(),
             eye: [0.0; 3],
             clock: Instant::now(),
             last_seen: HashMap::new(),
             sel: HashSet::new(),
+            farm_done: None,
+            edits: 0,
         };
         let mut csv = String::from("phase,t,samples,holes,hidden_holes,bounds_holes,lag,lag_bounds,lag_base,hidden_chunks,queued,recv_ms\n");
         let mut cam = start;
@@ -1059,7 +1140,7 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
                 Move::Line { secs, .. } | Move::Zigzag { secs, .. } => secs,
                 _ => 0.0,
             };
-            if let Move::Jump(d) = sc.moves {
+            if let Move::Jump(d) | Move::JumpBack(d) = sc.moves {
                 for a in 0..3 {
                     cam[a] += d[a];
                 }
@@ -1075,6 +1156,23 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
                     shots_still,
                 );
                 phases.push(("jump", log));
+                if matches!(sc.moves, Move::JumpBack(_)) {
+                    for a in 0..3 {
+                        cam[a] -= d[a];
+                    }
+                    let log = run_phase(
+                        &mut run,
+                        sc.name,
+                        "back",
+                        &mut csv,
+                        &mut cam,
+                        Move::Still,
+                        sc.still,
+                        false,
+                        shots_still,
+                    );
+                    phases.push(("back", log));
+                }
             } else {
                 let log = run_phase(
                     &mut run, sc.name, "move", &mut csv, &mut cam, sc.moves, secs, false,
@@ -1083,7 +1181,7 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
                 phases.push(("move", log));
             }
         }
-        if !matches!(sc.moves, Move::Jump(_)) {
+        if !matches!(sc.moves, Move::Jump(_) | Move::JumpBack(_)) {
             let log = run_phase(
                 &mut run,
                 sc.name,
@@ -1121,6 +1219,53 @@ pub fn main(seed: u64, list: &str, view: (i32, u8), leaf: u8) -> i32 {
     }
     let _ = std::fs::write("stream_check/report.txt", &report);
     0
+}
+
+/// Farming edits for the "farm" scenario: every 0.2 s one command on a 6 x 6 patch of ground under the camera, aimed
+/// straight down from 20 blocks up (the world's reach is raised to match). Per cell, in order: place dirt, till it, sow,
+/// fertilize three times, break the crop. Each command re-meshes the chunks around the cell.
+fn farm_step(run: &mut Run, cam: [f32; 3], t: f32) {
+    use crate::worker::UseKind;
+    const OPS: usize = 7;
+    let n = (t / 0.2) as usize;
+    if run.farm_done == Some(n) {
+        return;
+    }
+    run.farm_done = Some(n);
+    if n == 0 {
+        let _ = run.to_world.send(Cmd::Reach(60.0));
+    }
+    let cell = (n / OPS) % 36;
+    let cx = cam[0].floor() as i32 - 3 + (cell % 6) as i32;
+    let cz = cam[2].floor() as i32 - 3 + (cell / 6) as i32;
+    let eye = [cx as f32 + 0.5, cam[1] + 20.0, cz as f32 + 0.5];
+    let dir = [0.0, -1.0, 0.0];
+    let use_ = |kind| Cmd::Use {
+        eye,
+        dir,
+        kind,
+        slot: None,
+    };
+    let cmd = match n % OPS {
+        0 => Cmd::Place {
+            eye,
+            dir,
+            block: terrane_core::block::Block::Dirt as _,
+            slot: None,
+            sneak: false,
+        },
+        1 => use_(UseKind::Till),
+        2 => use_(UseKind::Plant(0)),
+        3..=5 => use_(UseKind::Fertilize),
+        _ => Cmd::Break {
+            eye,
+            dir,
+            expect: None,
+            sweep: 1.0,
+        },
+    };
+    run.edits += 1;
+    let _ = run.to_world.send(cmd);
 }
 
 /// Runs one phase for `secs` seconds (or, with `until_settled`, until the view is settled, at most `secs`), moving the
@@ -1188,6 +1333,9 @@ fn run_phase(
                 run.look = Some([if out { 1.0 } else { -1.0 }, 0.0]);
             }
             _ => {}
+        }
+        if scenario.starts_with("farm") && phase != "settle" {
+            farm_step(run, *cam, t);
         }
         let ms = run.frame(*cam, dt);
         log.frame_ms.push(ms);

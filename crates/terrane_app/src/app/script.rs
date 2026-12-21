@@ -14,6 +14,7 @@ impl App {
         };
         let now = Instant::now();
         run.landed_frame(self.player.body.on_ground, now);
+        run.vitals_frame(self.breath_left(), self.vitals.hp, now);
         // The world thread's stats are sent between its passes, and a pass can block on a mesh batch for seconds, so
         // "on screen" in them can predate a teleport. Ask it directly: it answers once it has caught up.
         if run.settle_ask(now) {
@@ -148,8 +149,43 @@ impl App {
                 }
                 run.report.push(format!("collect {item} {n}"));
             }
+            Act::QuestTrack(key) => match self.script_quest_track(&key) {
+                Some(on) => run.report.push(format!(
+                    "quest track {key} ({})",
+                    if on { "pinned" } else { "unpinned" }
+                )),
+                None => run.record(false, format!("quest track {key}: no such quest")),
+            },
+            Act::QuestTake(name) => {
+                let ok = self.script_quest_take(&name);
+                run.record(ok, format!("quest take {name}"));
+            }
+            Act::QuestOpen(key) => {
+                if self.script_quest_open(&key) {
+                    run.report.push(format!("quest open {key}"));
+                } else {
+                    run.record(false, format!("quest open {key}: no such quest"));
+                }
+            }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
+            Act::Conjure(slot) => self.gateway_conjure(slot),
+            Act::StandReturn => {
+                if let Some((at, yaw)) = self.return_approach() {
+                    self.script_act(
+                        run,
+                        Act::Stand {
+                            at,
+                            yaw,
+                            pitch: 0.0,
+                        },
+                    );
+                }
+            }
+            Act::FaceCrowd { dist, role } => {
+                let ok = self.face_crowd(dist, &role);
+                run.record(ok, format!("face_crowd {dist} {role}"));
+            }
             Act::Side(item) => {
                 let ok = self.script_side(&item);
                 run.record(ok, format!("side {item}"));
@@ -215,7 +251,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1} particles {}/{} dropped {} seed {} ground {}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1} particles {}/{} dropped {} seed {} ground {} creatures {} crowd {}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.hud.book_open),
@@ -240,6 +276,21 @@ impl App {
                     self.collision
                         .ground_under(self.player.body.feet)
                         .map_or("unloaded".to_string(), |y| format!("{y:.0}")),
+                    {
+                        // Alive creatures by kind, e.g. "3 Sheep:2 Deer:1".
+                        let mut kinds: Vec<(String, usize)> = Vec::new();
+                        for c in self.creatures.iter() {
+                            let k = format!("{:?}", c.kind);
+                            match kinds.iter_mut().find(|e| e.0 == k) {
+                                Some(e) => e.1 += 1,
+                                None => kinds.push((k, 1)),
+                            }
+                        }
+                        let parts: Vec<String> =
+                            kinds.iter().map(|e| format!("{}:{}", e.0, e.1)).collect();
+                        format!("{} {}", self.creatures.len(), parts.join(" "))
+                    },
+                    self.crowd_report(),
                 );
                 let text = if label.is_empty() {
                     line
@@ -290,12 +341,31 @@ impl App {
                     format!("expect count_min {item} {n} (got {got})"),
                 )
             }
+            Check::HaveMin { item, n } => {
+                let got = self.profile.inventory.count(item) + self.profile.sacks.count(item);
+                (
+                    got >= *n,
+                    format!("expect have_min {item} {n} (got {got}, bag and sacks)"),
+                )
+            }
+            Check::BarrelMin { item, n } => {
+                let got = self.barrel_total(item);
+                (
+                    got >= *n,
+                    format!("expect barrel_min {item} {n} (got {got})"),
+                )
+            }
             Check::Kills { creature, min } => {
                 let got = self.profile.creature_kills(creature);
                 (
                     got >= *min,
                     format!("expect kills {creature} {min} (got {got})"),
                 )
+            }
+            Check::Bag { companions, n } => {
+                let got = self.profile.bag_len(*companions);
+                let name = if *companions { "companions" } else { "charms" };
+                (got == *n, format!("expect bag {name} {n} (got {got})"))
             }
             Check::Pouch { n } => {
                 let got = self.profile.pouch_len();
@@ -374,6 +444,18 @@ impl App {
                 (
                     got == item,
                     format!("expect side {} (got {})", shown(item), shown(got)),
+                )
+            }
+            Check::Pinned { key } => {
+                let pins = &self.profile.quest_tracks;
+                let ok = if key.is_empty() || key == "none" {
+                    pins.is_empty()
+                } else {
+                    pins.iter().any(|k| k == key)
+                };
+                (
+                    ok,
+                    format!("expect pinned {key} (pins: {})", pins.join(",")),
                 )
             }
             Check::SlotBag { n, item } => {
@@ -490,11 +572,25 @@ impl App {
                 let n = self.gpu.as_ref().map_or(0, |g| g.pool.chunks.len());
                 (n >= *min, format!("expect chunks at least {min} (got {n})"))
             }
+            Check::Dimension(want) => {
+                let now = self.travel_dimension();
+                (
+                    now == *want,
+                    format!("expect dimension {want:?} (got {now:?})"),
+                )
+            }
             Check::Mana { min, max } => {
                 let mana = self.mana_left();
                 (
                     (*min..=*max).contains(&mana),
                     format!("expect mana {min} to {max} (got {mana:.1})"),
+                )
+            }
+            Check::Breath { min, max } => {
+                let air = self.breath_left();
+                (
+                    (*min..=*max).contains(&air),
+                    format!("expect breath {min} to {max} (got {air:.1})"),
                 )
             }
             Check::Health { min, max } => {

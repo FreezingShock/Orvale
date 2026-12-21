@@ -1,0 +1,56 @@
+# A door, a fence gate and a trapdoor swinging, shot at rest, mid-turn and at rest again, in the real spawn world.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Look for: the moving leaf lit like the standing one (flat faces, no dark bands, no bright lines), no gap or pop at the
+# end of the turn. Compare *_rest with *_mid and *_end by eye. Reuses the door_swing.input start (paved ground west of the plaza).
+# Run with TERRANE_SWING_SLOW=10 (turns take 4.2 s): a software renderer draws a frame in half a second, so three shots
+# a little apart catch the turn at different angles.
+# Needs TERRANE_DOOR_LAB=1 (the lab stands at 1024 180 1100: an oak-row door at x 1022, a shut gate at x 1022 z 1100 and a
+# floor trapdoor at x 1022 z 1106; all aimed from the middle of their cell, so the aim hits the slab).
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+hold
+nobody
+# Door (spruce, row x -2), seen from the south.
+stand 1022.5 181 1099.5 -1.5708 0
+wait_ms 9000
+shot hinge_door_rest
+click right
+wait_ms 1000
+shot hinge_door_mid
+wait_ms 800
+shot hinge_door_mid2
+wait_ms 800
+shot hinge_door_mid3
+wait_ms 3000
+shot hinge_door_end
+# Gate at x -2, z 0, seen from the south side and a little above.
+stand 1022.5 181 1103.5 -1.5708 -0.35
+wait_ms 1500
+shot hinge_gate_rest
+click right
+wait_ms 1000
+shot hinge_gate_mid
+wait_ms 800
+shot hinge_gate_mid2
+wait_ms 800
+shot hinge_gate_mid3
+wait_ms 3000
+shot hinge_gate_end
+# Trapdoor on the floor at x -2, z 6, from the north looking down on it.
+stand 1022.5 181 1102.5 1.5708 -0.37
+wait_ms 1500
+shot hinge_trap_rest
+click right
+wait_ms 1000
+shot hinge_trap_mid
+wait_ms 800
+shot hinge_trap_mid2
+wait_ms 800
+shot hinge_trap_mid3
+wait_ms 3000
+shot hinge_trap_end
+log done
+quit

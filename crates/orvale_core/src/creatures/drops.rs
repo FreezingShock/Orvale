@@ -106,6 +106,18 @@ const DEER: &[Rule] = &[
     Rule::sometimes(ANTLER, 0.2),
     Rule::always(RAW_VENISON, 1, 3),
 ];
+pub const FEATHER: &str = "orvale:feather";
+pub const EGG: &str = "orvale:egg";
+pub const RAW_CHICKEN: &str = "orvale:raw_chicken";
+pub const RAW_MUTTON: &str = "orvale:raw_mutton";
+pub const RAW_PORK: &str = "orvale:raw_pork";
+const CHICKEN: &[Rule] = &[
+    Rule::always(RAW_CHICKEN, 1, 1),
+    Rule::always(FEATHER, 1, 2),
+    Rule::sometimes(EGG, 0.4),
+];
+const SHEEP: &[Rule] = &[Rule::always(RAW_MUTTON, 1, 2)];
+const PIG: &[Rule] = &[Rule::always(RAW_PORK, 1, 3), Rule::sometimes(HIDE, 0.3)];
 const FOX: &[Rule] = &[Rule::sometimes(HIDE, 0.6), Rule::sometimes(FOX_TAIL, 0.5)];
 const HARE: &[Rule] = &[Rule::sometimes(HIDE, 0.5), Rule::always(RAW_RABBIT, 1, 2)];
 pub const ROTTING_FLESH: &str = "orvale:rotting_flesh";
@@ -147,13 +159,35 @@ const SKELETON: &[Rule] = &[
 /// A kind's drop rules.
 pub fn table(kind: Kind) -> &'static [Rule] {
     match kind {
-        Kind::Sheep => &[],
+        Kind::Sheep => SHEEP,
         Kind::Deer => DEER,
         Kind::Hare => HARE,
         Kind::Fox => FOX,
+        Kind::Chicken => CHICKEN,
+        Kind::Pig => PIG,
         Kind::Zombie => ZOMBIE,
         Kind::Skeleton => SKELETON,
     }
+}
+
+/// The rarity band a drop's chance puts it in, for the Bestiary's drop list: 50% and up Common, 20% Uncommon, 5% Rare,
+/// 1% Epic, rarer Legendary. (It is the drop's rarity, not the item's.)
+pub fn chance_rarity(chance: f32) -> crate::gameplay::rarity::Rarity {
+    use crate::gameplay::rarity::Rarity;
+    match chance {
+        c if c >= 0.5 => Rarity::Common,
+        c if c >= 0.2 => Rarity::Uncommon,
+        c if c >= 0.05 => Rarity::Rare,
+        c if c >= 0.01 => Rarity::Epic,
+        _ => Rarity::Legendary,
+    }
+}
+
+/// A kind's drop rows for display, most common first (rarity band, then chance high to low).
+pub fn listed(kind: Kind) -> Vec<Rule> {
+    let mut v: Vec<Rule> = table(kind).to_vec();
+    v.sort_by(|a, b| b.chance.total_cmp(&a.chance));
+    v
 }
 
 /// Most different items one kill can drop.
@@ -195,6 +229,28 @@ impl Loot {
     }
 }
 
+/// A count grown by `mult` (1 is no change), Fortune-style: `n * mult` rounded down is guaranteed and the fraction left
+/// over is the chance of one more. Draws a number only when there is a fraction, so `mult` of 1 draws nothing.
+pub fn fortune_count(n: u32, mult: f32, mut roll: impl FnMut() -> f32) -> u32 {
+    if n == 0 {
+        return 0;
+    }
+    let total = n as f32 * mult;
+    let whole = total.floor();
+    let frac = total - whole;
+    let extra = (frac > 0.0 && roll() < frac) as u32;
+    whole as u32 + extra
+}
+
+/// `loot` with every count grown by [`fortune_count`]. Items that come out at zero are left out.
+pub fn fortune(loot: &Loot, mult: f32, mut roll: impl FnMut() -> f32) -> Loot {
+    let mut out = Loot::default();
+    for (item, n) in loot.iter() {
+        out.add(item, fortune_count(n, mult, &mut roll));
+    }
+    out
+}
+
 /// Rolls `rules` for `kill`, drawing numbers in 0..1 from `roll`. A rule whose conditions fail draws nothing, so adding
 /// a gated row does not change what the other rows give at levels it does not reach.
 pub fn roll_rules(rules: &[Rule], kill: &Kill, mut roll: impl FnMut() -> f32) -> Loot {
@@ -232,17 +288,15 @@ pub fn chance_of(kind: Kind, item: &str) -> f32 {
         .unwrap_or(1.0)
 }
 
-/// Magic Find's second copies (Nate, 13 Dec): every item in `loot` rolls once at
-/// `base x (1 + magic_find / 100)` (`gameplay::bestiary::second_chance`), where the base is 10% or the item's own drop
-/// chance when rarer. A win drops the same count again. What it returns is only the extra.
-pub fn lucky(kind: Kind, loot: &Loot, magic_find: f32, mut roll: impl FnMut() -> f32) -> Loot {
-    use crate::gameplay::bestiary::{second_base, second_chance};
+/// Magic Find on a drop (Nate, 14 Dec, Fortune-style): every item in `loot` that dropped gets `magic_find / 100` extra
+/// sets of itself (`gameplay::bestiary::extra_sets`): the whole part is guaranteed, the fraction is the chance of one
+/// more set. Rare or common, every drop counts. What it returns is only the extra.
+pub fn lucky(_kind: Kind, loot: &Loot, magic_find: f32, mut roll: impl FnMut() -> f32) -> Loot {
+    let (whole, frac) = crate::gameplay::bestiary::extra_sets(magic_find);
     let mut extra = Loot::default();
     for (item, n) in loot.iter() {
-        let p = second_chance(second_base(chance_of(kind, item)), magic_find);
-        if roll() < p {
-            extra.add(item, n);
-        }
+        let sets = whole + u32::from(frac > 0.0 && roll() < frac);
+        extra.add(item, n * sets);
     }
     extra
 }
@@ -341,14 +395,15 @@ mod tests {
             assert!(h.count(HIDE) <= 1);
             assert!((1..=2).contains(&h.count(RAW_RABBIT)));
         }
-        assert!(roll(
+        // Sheep give 1-2 raw mutton (wool is rolled in creature code).
+        let m = roll(
             &Kill {
                 kind: Kind::Sheep,
-                level: 100
+                level: 100,
             },
-            stream(5)
-        )
-        .is_empty());
+            stream(5),
+        );
+        assert!((1..=2).contains(&m.count(RAW_MUTTON)));
         let mut r = stream(9);
         for _ in 0..200 {
             let z = roll(
@@ -400,16 +455,23 @@ mod tests {
     }
 
     #[test]
-    fn lucky_rolls_once_per_item_at_the_formula() {
+    fn lucky_gives_fortune_style_extra_sets() {
         let mut loot = Loot::default();
         loot.add(HIDE, 2);
         loot.add(RAW_VENISON, 3);
-        // A roll under 10% wins every item at no Magic Find; one at 15% loses at 0 and wins at 100 (20%).
-        let all = lucky(Kind::Deer, &loot, 0.0, || 0.05);
-        assert_eq!(all.count(HIDE), 2);
-        assert_eq!(all.count(RAW_VENISON), 3);
-        assert!(lucky(Kind::Deer, &loot, 0.0, || 0.15).is_empty());
-        assert_eq!(lucky(Kind::Deer, &loot, 100.0, || 0.15).count(HIDE), 2);
+        assert!(lucky(Kind::Deer, &loot, 0.0, || 0.0).is_empty());
+        // 50 Magic Find: half a set. A roll under 0.5 wins every item, one over loses.
+        assert_eq!(lucky(Kind::Deer, &loot, 50.0, || 0.4).count(HIDE), 2);
+        assert!(lucky(Kind::Deer, &loot, 50.0, || 0.6).is_empty());
+        // 150: one guaranteed set, plus a half chance of another.
+        assert_eq!(
+            lucky(Kind::Deer, &loot, 150.0, || 0.9).count(RAW_VENISON),
+            3
+        );
+        assert_eq!(
+            lucky(Kind::Deer, &loot, 150.0, || 0.1).count(RAW_VENISON),
+            6
+        );
         // Wool is not in the sheep's table: it counts as a sure drop, so its base is 10%.
         assert_eq!(chance_of(Kind::Sheep, "orvale:wool"), 1.0);
         assert!((chance_of(Kind::Deer, ANTLER) - 0.7).abs() < 1e-6);

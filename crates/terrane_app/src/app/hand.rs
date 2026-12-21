@@ -47,6 +47,8 @@ const SPRINT_CALM: f32 = 0.4;
 pub(crate) struct Hand {
     /// Seconds into the current swing. At `SWING_SECONDS` or more the hand is at rest.
     swing: f32,
+    /// Seconds the swing is held still at its hit (a ripe crop cut: `hit_stop`).
+    stop: f32,
     /// How far the hand has risen into place after the switch into first person: 0 just switched, 1 in place.
     raise: f32,
     /// Whether the first-person view was ready last frame, to spot the switch.
@@ -68,6 +70,7 @@ impl Hand {
     pub(crate) fn new() -> Hand {
         Hand {
             swing: SWING_SECONDS,
+            stop: 0.0,
             raise: 1.0,
             ready: false,
             walk: 0.0,
@@ -79,6 +82,11 @@ impl Hand {
                 .collect(),
             beat: terrane_core::moves::REST,
         }
+    }
+
+    /// Holds the swing still for `secs` at its hit: the crisp stop of cutting a ripe crop.
+    pub(crate) fn hit_stop(&mut self, secs: f32) {
+        self.stop = self.stop.max(secs);
     }
 
     /// Start one swing: a block was broken or placed.
@@ -102,7 +110,14 @@ impl Hand {
     /// the hand rises from low on the frame that starts.
     pub(crate) fn update(&mut self, dt: f32, digging: bool, speed: f32, ready: bool) {
         self.time += dt;
-        self.swing = (self.swing + dt).min(SWING_SECONDS);
+        // A hit-stop holds the swing where it is for a frame or two, then lets it go on.
+        let moving = if self.stop > 0.0 {
+            self.stop -= dt;
+            0.0
+        } else {
+            dt
+        };
+        self.swing = (self.swing + moving).min(SWING_SECONDS);
         if digging && self.swing >= SWING_SECONDS {
             self.swing = 0.0;
         }
@@ -239,6 +254,68 @@ impl Hand {
             * Mat4::from_scale(Vec3::splat(model.unit()))
             * Mat4::from_translation(-pivot)
     }
+}
+
+impl Hand {
+    /// Both arms in the conjuring pose (`terrane_core::gateway::Arms`): raised from below the screen, the fists
+    /// tracing circles, the right clockwise and the left counter-clockwise as seen. This is the one place the view
+    /// shows two arms; everywhere else a held item hides the arm (`docs/game` held-item rule).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_conjure(
+        &self,
+        frame: &mut Frame,
+        kind: Kind,
+        eye: Vec3,
+        basis: (Vec3, Vec3, Vec3),
+        tan_main: f32,
+        arms: terrane_core::gateway::Arms,
+    ) {
+        let model = self.arm(kind);
+        let (fwd, right, up) = basis;
+        let tan_hand = (HAND_FOV_DEG.to_radians() / 2.0).tan();
+        let k = tan_main / tan_hand;
+        let camera = Mat4::from_cols(
+            right.extend(0.0),
+            up.extend(0.0),
+            fwd.extend(0.0),
+            eye.extend(1.0),
+        );
+        let rise = smooth(arms.raise);
+        for (joint, side) in [(ARM_R, 1.0_f32), (terrane_core::anim::ARM_L, -1.0_f32)] {
+            let shoulder = Vec3::new(0.3 * side, -0.5, 0.92);
+            // Below the screen and drawn back until raised.
+            let lift = Vec3::new(0.0, -0.55 * (1.0 - rise), -0.15 * (1.0 - rise));
+            // The fist's circle: a turn of the arm about the shoulder, a quarter-screen wide at full reach.
+            let a = side * arms.turn;
+            let sweep = 0.32 * arms.reach;
+            let circle = Mat4::from_rotation_y(-a.cos() * sweep * side)
+                * Mat4::from_rotation_x(a.sin() * sweep);
+            let pivot = model.pivot(joint);
+            let local = Mat4::from_translation(shoulder + lift)
+                * circle
+                * hold_reaching(Vec3::new(-0.22 * side, 0.62, 0.75))
+                * Mat4::from_scale(Vec3::splat(model.unit()))
+                * Mat4::from_translation(-pivot);
+            frame.view_part(
+                model,
+                joint,
+                camera * Mat4::from_scale(Vec3::new(k, k, 1.0)) * local,
+            );
+        }
+    }
+}
+
+/// `hold` for any reach: the model's down-the-arm runs along `reach` (view axes), knuckles toward the eye.
+fn hold_reaching(reach: Vec3) -> Mat4 {
+    let y = -reach.normalize();
+    let z = (Vec3::NEG_Z - y * Vec3::NEG_Z.dot(y)).normalize();
+    let x = z.cross(y);
+    Mat4::from_cols(
+        x.extend(0.0),
+        y.extend(0.0),
+        z.extend(0.0),
+        Vec4::new(0.0, 0.0, 0.0, 1.0),
+    )
 }
 
 /// Turns the hand's view axes (x right, y up, z forward) into the arm's model axes: the inverse of `hold`. A held item

@@ -26,6 +26,8 @@ pub const PAGE_SLOTS: u32 = 4096;
 pub const INDEXED_BIT: u32 = 1 << 20;
 /// Bit where a chunk's coverage mask starts in its instance code (`Pool::cover_mask`; bit 20 is `INDEXED_BIT`).
 pub const MASK_SHIFT: u32 = 21;
+/// Instance bit 30: the chunk lies where it never snows. The shader reads it as bit 9 of the mask word (`shade`).
+pub const DRY_BIT: u32 = 1 << 30;
 /// The mask bit that says the chunk's parent (the next coarser chunk over it) is drawn.
 pub const PARENT_BIT: u32 = 1 << 8;
 /// Every octant covered and the parent drawn: the ring crossfade exactly as it was before the masks.
@@ -89,6 +91,8 @@ pub struct Ranges {
     /// within `CARD_RANGE` of the eye, `[mid, total)` (the inner planes) only within `INNER_RANGE`. See gpu_cull.wgsl.
     pub far: u32,
     pub mid: u32,
+    /// The chunk's ground is somewhere it never snows (desert, steppe): settled snow skips its faces (`DRY_BIT`).
+    pub dry: bool,
 }
 
 /// Free ranges of one page, sorted by start. First fit, with neighbours joined on free.
@@ -285,7 +289,13 @@ impl Page {
             })
         };
         let records = 2 * PAGE_SLOTS as u64;
-        let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let storage = wgpu::BufferUsages::STORAGE
+            | wgpu::BufferUsages::COPY_DST
+            | if pool_dump_on() {
+                wgpu::BufferUsages::COPY_SRC
+            } else {
+                wgpu::BufferUsages::empty()
+            };
         let indirect = wgpu::BufferUsages::INDIRECT
             | wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC;
@@ -418,6 +428,17 @@ const COMPACT_BELOW: f64 = 0.75;
 /// Compaction runs only while at least this share of the live pages is free space (below it, moving chunks gains little).
 const COMPACT_SLACK: f64 = 0.2;
 
+/// `TERRANE_SKIP_LOD=4,5`: levels the pool never shows (diagnostic, to bisect which level a stray slab belongs to).
+fn skip_lod(lod: u8) -> bool {
+    static SKIP: OnceLock<Vec<u8>> = OnceLock::new();
+    SKIP.get_or_init(|| {
+        std::env::var("TERRANE_SKIP_LOD")
+            .map(|v| v.split(',').filter_map(|t| t.trim().parse().ok()).collect())
+            .unwrap_or_default()
+    })
+    .contains(&lod)
+}
+
 fn compact_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("TERRANE_POOL_COMPACT").as_deref() != Ok("0"))
@@ -433,6 +454,7 @@ impl Pool {
         // Trim runs every frame, not only when a chunk arrives: after a flight ends or a seed switch nothing is inserted
         // for a while, and the emptied pages must still go back (long-play audit 13 Dec: 65 pages held at idle).
         self.trim(device);
+        self.sync_codes(queue);
         if !compact_on() || self.clock - self.last_compact < COMPACT_EVERY {
             return;
         }
@@ -577,6 +599,7 @@ impl Pool {
                     bytemuck::bytes_of(&Record::default()),
                 );
             }
+            e.coded.set(e.code());
             a.ranges.free(old_first, span);
             e.page = dst;
             e.first = first;
@@ -605,6 +628,8 @@ pub struct Entry {
     pub span: u32,
     /// The leaf part is stored four vertices a quad and drawn with the shared index buffer (leaf_index.rs).
     pub indexed: bool,
+    /// The code last written to this chunk's records (`Pool::sync_codes` rewrites them if `code()` moved on).
+    coded: std::cell::Cell<u32>,
     /// Vertices skipped between the opaque and the indexed leaf part (0 to 2), for 4-vertex alignment.
     pub pad: u32,
     pub ranges: Ranges,
@@ -639,7 +664,9 @@ impl Entry {
 
     /// The instance code the shaders get for this chunk: level, rise, glow and coverage mask.
     fn code(&self) -> u32 {
-        instance_code(self.pos.lod as u32, self.rise, self.glow) | (self.mask << MASK_SHIFT)
+        instance_code(self.pos.lod as u32, self.rise, self.glow)
+            | (self.mask << MASK_SHIFT)
+            | if self.ranges.dry { DRY_BIT } else { 0 }
     }
 }
 
@@ -722,6 +749,13 @@ pub struct Pool {
     /// The layout of a page's fringe bind group (group 2 of the chunk pipelines). Set by `configured`.
     fringe_layout: Option<wgpu::BindGroupLayout>,
     pub pages: Vec<Page>,
+    /// Counts the times a page was given fresh buffers (`trim`, a retired page coming back). Bind groups made on the
+    /// old buffers are stale after that, so the GPU culler remakes its own when this changes.
+    page_epoch: u32,
+    /// Stale code words `sync_codes` has rewritten.
+    pub synced: usize,
+    verify_prev: HashSet<(ChunkPos, usize, u32)>,
+    verify_dropped: HashSet<(ChunkPos, usize, u32)>,
     /// The shared indices of the indexed leaf draw, and how many quads they cover.
     leaf_indices: Option<(wgpu::Buffer, u32)>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
@@ -988,6 +1022,7 @@ impl Pool {
                     // (offset 32) carries the rise and the glow.
                     let count = if hidden { 0 } else { e.counts[kind] };
                     queue.write_buffer(&p.records, base + 28, &count.to_le_bytes());
+                    e.coded.set(e.code());
                     let code = e.code()
                         | if kind == LEAVES && e.indexed {
                             INDEXED_BIT
@@ -1040,7 +1075,8 @@ impl Pool {
     /// counts as drawn, since nothing will ever stand there.
     fn drawn(&self, p: ChunkPos) -> bool {
         let size = CS as i32 * p.cell();
-        if p.y * size >= terrane_core::WORLD_CHUNKS_Y * CS as i32 {
+        if p.y * size >= terrane_core::BUILD_TOP_Y || (p.y + 1) * size <= terrane_core::BUILD_MIN_Y
+        {
             return true;
         }
         self.empty.contains(&p) || self.chunks.get(&p).is_some_and(|e| !e.hidden)
@@ -1096,6 +1132,180 @@ impl Pool {
         (m, ruled)
     }
 
+    /// `TERRANE_POOL_DUMP=1`: every chunk whose box lies within `reach` blocks of `eye`, per level: how many, and for
+    /// levels above 0 the first few with their coverage mask, rise and whether they are hidden. Shows which levels the
+    /// pool really holds around the player (a coarse level that stays here is a selection fault, not a draw fault).
+    pub fn dump_near(&self, eye: [f32; 3], reach: f32, max: usize) -> String {
+        let mut per: [usize; 8] = [0; 8];
+        let mut lines = Vec::new();
+        for e in self.chunks.values() {
+            let size = (CS as i32 * e.pos.cell()) as f32;
+            let o = e.pos.origin();
+            let o = [o.0 as f32, o.1 as f32, o.2 as f32];
+            let mut d2 = 0.0f32;
+            for a in 0..3 {
+                let g = (o[a] - eye[a]).max(eye[a] - (o[a] + size)).max(0.0);
+                d2 += g * g;
+            }
+            if d2.sqrt() > reach {
+                continue;
+            }
+            per[(e.pos.lod as usize).min(7)] += 1;
+            if e.pos.lod >= 1 {
+                lines.push((
+                    e.pos.lod,
+                    format!(
+                        "   L{} {},{},{} mask {:#04x} hidden {} rise {} verts {}",
+                        e.pos.lod,
+                        e.pos.x,
+                        e.pos.y,
+                        e.pos.z,
+                        e.mask & 0xFF,
+                        e.hidden,
+                        e.rise,
+                        e.ranges.total
+                    ),
+                ));
+            }
+        }
+        let mut out = format!(
+            "pool near {} blocks of {:.0},{:.0},{:.0}: chunks per level {:?}",
+            reach, eye[0], eye[1], eye[2], per
+        );
+        lines.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, l) in lines.into_iter().take(max) {
+            out.push('\n');
+            out.push_str(&l);
+        }
+        out
+    }
+
+    /// A diagnostic for coarse ground that stays drawn next to the camera (`TERRANE_POOL_DUMP=1`, see `app/frame.rs`):
+    /// every coarse chunk within `reach` blocks of `eye` whose coverage mask leaves an octant undrawn by the finer
+    /// level, with what each such octant's finer chunk is in the pool: absent, empty, hidden, or drawn. A coarse chunk
+    /// that stays on screen over finer ground shows up here with the reason. Up to `max` chunks.
+    pub fn dump_uncovered(&self, eye: [f32; 3], reach: f32, max: usize) -> String {
+        let mut lines = Vec::new();
+        let mut total = 0;
+        let state = |c: ChunkPos| -> &'static str {
+            if self.empty.contains(&c) {
+                "empty"
+            } else if let Some(e) = self.chunks.get(&c) {
+                if e.hidden {
+                    "HIDDEN"
+                } else {
+                    "drawn"
+                }
+            } else if c.lod > 0 && (0..8).all(|o| self.drawn(child(c, o))) {
+                "drawn-by-children"
+            } else if self.outside_finer(c) {
+                "outside-ring"
+            } else {
+                "ABSENT"
+            }
+        };
+        for e in self.chunks.values().filter(|e| e.pos.lod > 0) {
+            let size = (CS as i32 * e.pos.cell()) as f32;
+            // Distance from the eye to the chunk's box, not its middle: a level 4 or 5 chunk is hundreds of blocks
+            // wide, and its middle is far from a player standing on it.
+            let lo = [
+                e.pos.x as f32 * size,
+                e.pos.y as f32 * size,
+                e.pos.z as f32 * size,
+            ];
+            let mut d2 = 0.0f32;
+            for a in 0..3 {
+                let g = (lo[a] - eye[a]).max(eye[a] - (lo[a] + size)).max(0.0);
+                d2 += g * g;
+            }
+            if d2.sqrt() > reach {
+                continue;
+            }
+            let (m, _) = self.cover_mask_ruled(e.pos);
+            if m & 0xFF == 0xFF {
+                continue;
+            }
+            total += 1;
+            if lines.len() < max {
+                let kids: Vec<String> = (0..8u32)
+                    .filter(|o| m & (1 << o) == 0)
+                    .map(|o| {
+                        let c = child(e.pos, o);
+                        format!("o{o}:{}[{},{},{}]={}", c.lod, c.x, c.y, c.z, state(c))
+                    })
+                    .collect();
+                lines.push(format!(
+                    "  L{}[{},{},{}] mask {:03x} hidden {} {}",
+                    e.pos.lod,
+                    e.pos.x,
+                    e.pos.y,
+                    e.pos.z,
+                    m,
+                    e.hidden,
+                    kids.join(" ")
+                ));
+            }
+        }
+        format!(
+            "pool dump: {total} coarse chunks within {reach:.0} blocks of {:.0},{:.0},{:.0} leave an octant to the finer level undrawn; rings {}\n{}",
+            eye[0],
+            eye[1],
+            eye[2],
+            self.rings.len(),
+            lines.join("\n")
+        )
+    }
+
+    /// A consistency check of the page buffers (`TERRANE_POOL_DUMP=1`): no two chunks may share vertices of a page,
+    /// and an indexed leaf part must start on a multiple of four. Returns a line per fault (at most `max`) and the
+    /// counts, so a stretched-triangle picture can be told from a draw-order or a coverage fault.
+    pub fn check_pages(&self, max: usize) -> String {
+        let mut by_page: HashMap<usize, Vec<(u32, u32, ChunkPos)>> = HashMap::new();
+        let mut faults = Vec::new();
+        for e in self.chunks.values() {
+            by_page
+                .entry(e.page)
+                .or_default()
+                .push((e.first, e.span, e.pos));
+            if e.indexed {
+                let at = e.first + e.ranges.solid + e.pad;
+                if at % 4 != 0 && faults.len() < max {
+                    faults.push(format!(
+                        "  misaligned leaf part: {:?} first {} solid {} pad {} (starts at {})",
+                        e.pos, e.first, e.ranges.solid, e.pad, at
+                    ));
+                }
+            }
+        }
+        let mut overlaps = 0;
+        for (page, v) in by_page.iter_mut() {
+            v.sort_unstable();
+            for w in v.windows(2) {
+                if w[0].0 + w[0].1 > w[1].0 {
+                    overlaps += 1;
+                    if faults.len() < max {
+                        faults.push(format!(
+                            "  overlap in page {page}: {:?} [{}, {}) and {:?} [{}, {})",
+                            w[0].2,
+                            w[0].0,
+                            w[0].0 + w[0].1,
+                            w[1].2,
+                            w[1].0,
+                            w[1].0 + w[1].1
+                        ));
+                    }
+                }
+            }
+        }
+        format!(
+            "pool check: {} chunks on {} pages, {overlaps} overlapping ranges, {} faults listed\n{}",
+            self.chunks.len(),
+            by_page.len(),
+            faults.len(),
+            faults.join("\n")
+        )
+    }
+
     /// Whether the chunk `c` lies outside the ring of its own level (no rings yet: false).
     fn outside_finer(&self, c: ChunkPos) -> bool {
         let Some(b) = self.rings.get(c.lod as usize) else {
@@ -1145,6 +1355,7 @@ impl Pool {
     fn write_code(&self, queue: &wgpu::Queue, e: &Entry) {
         let p = &self.pages[e.page];
         let code = e.code();
+        e.coded.set(code);
         for (kind, slot) in e.slots.iter().enumerate() {
             let Some(slot) = *slot else { continue };
             let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
@@ -1233,6 +1444,11 @@ impl Pool {
         lamps: Vec<[f32; 3]>,
         fringe: &[u32],
     ) {
+        if skip_lod(pos.lod) {
+            // `TERRANE_SKIP_LOD=4,5`: diagnostic, these levels are never shown (to find which level a stray slab is).
+            self.remove_quiet(queue, pos);
+            return;
+        }
         if self.reveals.len() > MAX_REVEALS {
             // Footprints far from the player are forgotten: their chunks are long gone, and one that comes back
             // that far away is new ground again.
@@ -1243,6 +1459,9 @@ impl Pool {
         }
         if self.chunks.is_empty() {
             self.shown.clear();
+        }
+        if pool_dump_on() {
+            log_stretched(pos, vertices);
         }
         let seen = self.on_screen(pos);
         self.remove_quiet(queue, pos);
@@ -1330,7 +1549,9 @@ impl Pool {
         log_insert(self.clock, !self.instant, pos, start, rise, hidden);
         let counts = [ranges.solid, ranges.total - ranges.solid];
         let (mask, ruled) = self.cover_mask_ruled(pos);
-        let code = instance_code(pos.lod as u32, rise, glow) | (mask << MASK_SHIFT);
+        let code = instance_code(pos.lod as u32, rise, glow)
+            | (mask << MASK_SHIFT)
+            | if ranges.dry { DRY_BIT } else { 0 };
         let p = &mut self.pages[page];
         if indexed {
             let split = (ranges.solid as u64 * VERTEX_BYTES) as usize;
@@ -1379,6 +1600,7 @@ impl Pool {
                 first,
                 span,
                 indexed,
+                coded: std::cell::Cell::new(code),
                 pad,
                 ranges,
                 lamps,
@@ -1418,6 +1640,7 @@ impl Pool {
             let since = *p.empty_since.get_or_insert(clock);
             if clock - since >= TRIM_AFTER {
                 *p = Page::new(device, layout, 6, self.blend);
+                self.page_epoch = self.page_epoch.wrapping_add(1);
                 p.ranges.retire();
             }
         }
@@ -1469,6 +1692,183 @@ impl Pool {
     }
 
     /// Forgets every chunk. Records are left as they are: slots above the high-water marks are never read.
+    /// `TERRANE_POOL_DUMP=1`: reads every page's records and draw arguments back from the GPU and compares them with
+    /// what each chunk should have (`make_record`), and the culler's draw arguments with the records. Blocks the frame
+    /// for a moment; for diagnosis only. Returns the counts and up to `max` faults.
+    pub fn verify_records(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frustum: &Frustum,
+        max: usize,
+    ) -> String {
+        let slots = PAGE_SLOTS as u64;
+        let mut faults: Vec<String> = Vec::new();
+        let (mut bad_rec, mut bad_args, mut checked, mut persistent) = (0, 0, 0, 0);
+        let mut now_bad: HashSet<(ChunkPos, usize, u32)> = HashSet::new();
+        let mut now_dropped: HashSet<(ChunkPos, usize, u32)> = HashSet::new();
+        let mut persistent_dropped = 0;
+        let mut staged = Vec::new();
+        let mut enc = device.create_command_encoder(&Default::default());
+        for p in &self.pages {
+            let rb = 2 * slots * RECORD_BYTES;
+            let ab = 2 * slots * 16 + slots * 4;
+            let mk = |size: u64| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("verify"),
+                    size,
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            };
+            let (r, a) = (mk(rb), mk(ab.min(p.args.size())));
+            enc.copy_buffer_to_buffer(&p.records, 0, &r, 0, rb);
+            enc.copy_buffer_to_buffer(&p.args, 0, &a, 0, ab.min(p.args.size()));
+            staged.push((r, a));
+        }
+        queue.submit([enc.finish()]);
+        let mut maps = Vec::new();
+        for (r, a) in &staged {
+            for b in [r, a] {
+                let (tx, rx) = std::sync::mpsc::channel();
+                b.slice(..).map_async(wgpu::MapMode::Read, move |res| {
+                    let _ = tx.send(res);
+                });
+                maps.push(rx);
+            }
+        }
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
+        for rx in maps {
+            let _ = rx.recv();
+        }
+        let sorted = sort_opaque();
+        for e in self.chunks.values() {
+            let (r, a) = &staged[e.page];
+            let rd = r.slice(..).get_mapped_range().expect("mapped");
+            let ad = a.slice(..).get_mapped_range().expect("mapped");
+            let recs: &[Record] = bytemuck::cast_slice(&rd);
+            let args: &[u32] = bytemuck::cast_slice(&ad);
+            for kind in [OPAQUE, LEAVES] {
+                let Some(slot) = e.slots[kind] else { continue };
+                checked += 1;
+                let want = make_record(
+                    e.pos,
+                    &e.ranges,
+                    e.indexed,
+                    kind,
+                    e.first,
+                    e.pad,
+                    e.hidden,
+                    e.code(),
+                );
+                let got = recs[(kind as u64 * slots) as usize + slot as usize];
+                if got.first != want.first
+                    || got.count != want.count
+                    || got.lod != want.lod
+                    || got.min != want.min
+                    || got.max != want.max
+                {
+                    bad_rec += 1;
+                    if faults.len() < max {
+                        faults.push(format!(
+                            "record chunk {},{},{} lod {} kind {kind} slot {slot}: first {}/{} count {}/{} code {:#x}/{:#x} (got/want)",
+                            e.pos.x, e.pos.y, e.pos.z, e.pos.lod, got.first, want.first,
+                            got.count, want.count, got.lod, want.lod
+                        ));
+                    }
+                }
+                // Draw arguments, identity order. A plain draw is 4 words (count, 1, first, instance) at the slot; an
+                // indexed leaf draw is 5 (count, 1, 0, base vertex, instance) after the opaque half.
+                if !sorted && got.count > 0 {
+                    let indexed_leaf = kind == LEAVES && crate::leaf_index::enabled();
+                    let (at, first_at, inst_at) = if indexed_leaf {
+                        let at = (slots * 4) as usize + slot as usize * 5;
+                        (at, at + 3, at + 4)
+                    } else {
+                        let at = (kind as u64 * slots * 4) as usize + slot as usize * 4;
+                        (at, at + 2, at + 3)
+                    };
+                    if inst_at < args.len() {
+                        let in_view = frustum
+                            .contains_box(glam::Vec3::from(got.min), glam::Vec3::from(got.max));
+                        let dropped = in_view && args[at] == 0;
+                        if dropped {
+                            now_dropped.insert((e.pos, kind, got.first));
+                        }
+                        let dropped_twice =
+                            dropped && self.verify_dropped.contains(&(e.pos, kind, got.first));
+                        if dropped_twice {
+                            persistent_dropped += 1;
+                            if faults.len() < max {
+                                faults.push(format!(
+                                    "CULLED IN VIEW chunk {},{},{} lod {} kind {kind} slot {slot}: record count {} args count 0",
+                                    e.pos.x, e.pos.y, e.pos.z, e.pos.lod, got.count
+                                ));
+                            }
+                        }
+                        if args[first_at] != got.first || args[inst_at] != got.lod {
+                            bad_args += 1;
+                            now_bad.insert((e.pos, kind, got.first));
+                            if self.verify_prev.contains(&(e.pos, kind, got.first)) {
+                                persistent += 1;
+                                if faults.len() < max {
+                                    faults.push(format!(
+                                        "PERSISTENT args chunk {},{},{} lod {} kind {kind}: first {}/{} inst {:#x}/{:#x}",
+                                        e.pos.x, e.pos.y, e.pos.z, e.pos.lod, args[first_at],
+                                        got.first, args[inst_at], got.lod
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (r, a) in &staged {
+            r.unmap();
+            a.unmap();
+        }
+        self.verify_prev = now_bad;
+        self.verify_dropped = now_dropped;
+        let mut out = format!(
+            "pool verify: {checked} parts, {bad_rec} bad records, {bad_args} bad draw args, {persistent} of them also bad 5 s ago, {persistent_dropped} in view but culled twice"
+        );
+        for f in faults {
+            out.push_str("\n   ");
+            out.push_str(&f);
+        }
+        out
+    }
+
+    /// Safety net: rewrites the code word of any chunk whose records disagree with `code()` (a mask or rise change that
+    /// missed its write). The GPU culler draws with the record's code, the CPU path with a fresh one, so a stale word
+    /// shows only on the GPU path. Logs how many it fixed (`TERRANE_CHUNK_LOG`). `TERRANE_POOL_SYNC=0` turns it off.
+    pub fn sync_codes(&mut self, queue: &wgpu::Queue) {
+        static ON: OnceLock<bool> = OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_POOL_SYNC").as_deref() != Ok("0")) {
+            return;
+        }
+        let mut fixed = 0;
+        for e in self.chunks.values() {
+            if e.code() != e.coded.get() {
+                self.write_code(queue, e);
+                fixed += 1;
+            }
+        }
+        if fixed > 0 {
+            self.synced += fixed;
+            log_mark(&format!("pool sync: rewrote {fixed} stale code words"));
+        }
+    }
+
+    /// See `page_epoch`.
+    pub fn page_epoch(&self) -> u32 {
+        self.page_epoch
+    }
+
     pub fn clear(&mut self) {
         self.shown.clear();
         self.empty.clear();
@@ -1509,6 +1909,7 @@ impl Pool {
         // A page whose big buffers were given back (`trim`) is the first to come back.
         if let Some(i) = self.pages.iter().position(|p| p.ranges.is_retired()) {
             self.pages[i] = Page::new(device, layout, PAGE_VERTICES.max(vertices), self.blend);
+            self.page_epoch = self.page_epoch.wrapping_add(1);
             let first = self.pages[i]
                 .ranges
                 .alloc(vertices)
@@ -1746,6 +2147,7 @@ mod tests {
             first: 0,
             span: 0,
             indexed: false,
+            coded: std::cell::Cell::new(0),
             pad: 0,
             ranges: Ranges {
                 solid: 0,
@@ -1753,6 +2155,7 @@ mod tests {
                 total: 0,
                 far: 0,
                 mid: 0,
+                dry: false,
             },
             lamps: Vec::new(),
             slots: [None, None],
@@ -1996,5 +2399,50 @@ fn log_release(now: f32, pos: ChunkPos, dist: f32, frontier: f32, forced: bool) 
             "rel t={now:.3} chunk={},{},{} lod={} dist={dist:.1} frontier={frontier:.1} forced={forced}",
             pos.x, pos.y, pos.z, pos.lod
         );
+    }
+}
+
+/// `TERRANE_POOL_DUMP=1`: the pool's diagnostics (see `Pool::dump_uncovered`, `Pool::check_pages`, `log_stretched`).
+pub(crate) fn pool_dump_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_POOL_DUMP").is_some())
+}
+
+/// Logs a chunk whose mesh holds a vertex more than four cells outside its own box: such a vertex draws a stretched
+/// triangle across the world. Runs on every insert while `TERRANE_POOL_DUMP=1`.
+fn log_stretched(pos: ChunkPos, vertices: &[u8]) {
+    let Ok(verts) = bytemuck::try_cast_slice::<u8, crate::mesh::Vertex>(vertices) else {
+        return;
+    };
+    let size = (CS as i32 * pos.cell()) as f32;
+    let (ox, oy, oz) = pos.origin();
+    // Leaf tufts, cards and seam walls reach a little past the box; 4 cells of the level is generous.
+    let m = 4.0 * pos.cell() as f32;
+    let lo = [ox as f32 - m, oy as f32 - m, oz as f32 - m];
+    let hi = [
+        ox as f32 + size + m,
+        oy as f32 + size + m,
+        oz as f32 + size + m,
+    ];
+    let mut bad = 0;
+    let mut first = None;
+    for v in verts {
+        let p = v.pos;
+        let out = !(0..3).all(|a| p[a].is_finite() && p[a] >= lo[a] && p[a] < hi[a]);
+        if out {
+            bad += 1;
+            first.get_or_insert(p);
+        }
+    }
+    if bad > 0 {
+        log_mark(&format!(
+            "STRETCHED chunk {},{},{} lod={}: {bad} of {} vertices outside its box by more than 4 cells, first at {:?}",
+            pos.x,
+            pos.y,
+            pos.z,
+            pos.lod,
+            verts.len(),
+            first.unwrap_or_default()
+        ));
     }
 }

@@ -18,6 +18,9 @@ use terrane_ui::glass::Panel;
 pub enum Act {
     /// Close the menus and take the mouse (Play on the title, Resume in the pause menu).
     Resume,
+    /// Open the saved world with this id (the world list's Play, or a world just made): the window switches to its
+    /// folder and seed, then hands over to the game's next screen (`Game::world_chosen`).
+    OpenWorld(u64),
     /// Use the typed text as the seed (blank means random).
     UseSeed(String),
     RandomSeed,
@@ -32,6 +35,45 @@ pub enum Act {
     /// Close the menus and open the Pack on its book, where the game has set the page it should land on (a search
     /// hit that names a book page, such as an item's recipes).
     OpenBook,
+}
+
+/// One figure of a staged scene: which of the game's bodies it wears (an index into the game's own list of bodies), where
+/// its feet stand, its pose, a colour pulled over it (`tint` by `tint_amount`, 0 to 1), and an item key held in the right
+/// hand, if any.
+#[derive(Clone, Debug)]
+pub struct SceneFigure {
+    pub body: usize,
+    pub at: [f32; 3],
+    pub pose: terrane_core::anim::Pose,
+    pub tint: [u8; 3],
+    pub tint_amount: f32,
+    pub holds: Option<String>,
+}
+
+/// The fixed light of a scene, in place of the world's time and weather: the sky hour (night or day colours), the
+/// direction and strength of the direct light, the moon's ambient, and how far the lanterns glow (0 day, 1 night).
+#[derive(Clone, Copy, Debug)]
+pub struct SceneLight {
+    pub hour: f32,
+    pub direction: [f32; 3],
+    pub strength: f32,
+    pub moon: f32,
+    pub night: f32,
+}
+
+/// A scene the game stages with the world's own renderer: where the camera is and which way it looks, and the figures
+/// standing in front of it. While a scene is on, the window shows it in place of the player's view and the player's body.
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    pub eye: [f32; 3],
+    /// The point the camera looks at.
+    pub look: [f32; 3],
+    /// The point the world streams round. Fixed for a whole scene, so a camera flight never makes the world thread
+    /// re-pick chunks mid-flight. None streams round the eye.
+    pub anchor: Option<[f32; 3]>,
+    /// A light of its own. None keeps the world's time and weather.
+    pub light: Option<SceneLight>,
+    pub figures: Vec<SceneFigure>,
 }
 
 /// Where the Pack lends the game room for its book (the second face of the Pack, beside Gear), for one frame.
@@ -69,6 +111,10 @@ pub enum HudAct {
     Pause,
     /// The game mode switcher (G).
     Mode,
+    /// The portal wheel (the hold key): opens it, and a second press picks.
+    Conjure,
+    /// The Sack of Sacks: opens the book on it.
+    Sacks,
 }
 
 /// What the window lends the game for one frame of its menus.
@@ -95,6 +141,15 @@ pub trait Game {
     fn menu_open(&self) -> bool;
     /// Whether the title screen is the open page.
     fn title_showing(&self) -> bool;
+    /// The staged scene for this frame, if the game has one on (a character screen in a hall far from the map).
+    /// Default: none.
+    fn scene(&self) -> Option<&Scene> {
+        None
+    }
+    /// A world was chosen (from the world list): the game moves on to its next screen. Default: nothing.
+    fn world_chosen(&mut self, _world: &str) {}
+    /// The window is about to save the player: the game may keep its own copy of the profile (the character file).
+    fn profile_saved(&mut self, _profile: &Self::Profile) {}
     /// Draw the book inside the Pack (see `BookFrame`). The game keeps the book's page and motion itself.
     fn book(
         &self,
@@ -117,6 +172,8 @@ pub trait Game {
     fn book_back(&self) -> bool;
     /// The book opens on its first page (called when the Pack opens on the book, and when the book is left).
     fn book_reset(&self);
+    /// Turn the open book to its Sack of Sacks page.
+    fn book_open_sacks(&self);
     /// Open the settings from the book. `key` is not needed: Back returns to the world.
     fn open_options(&mut self);
     /// Open the pause menu (Esc in the world).
@@ -146,7 +203,7 @@ pub trait Game {
         &self,
         ctx: &Context,
         shown: bool,
-        keys: [&str; 5],
+        keys: [&str; 7],
         mode_glyph: &str,
     ) -> Option<HudAct>;
     /// Set the menus' look once the egui context exists.
@@ -199,6 +256,8 @@ pub trait Game {
 
     /// Draws the block info panel at the top middle, in the chat's egui pass. Default: nothing.
     fn block_info_ui(&self, _ctx: &Context, _now: f32) {}
+    /// Draw the talk box of an open conversation with a figure of the crowd (`Hud::talk`). Default: nothing.
+    fn talk_ui(&self, _ctx: &Context, _hud: &Hud) {}
 
     /// A tier of a collection was claimed: `key` is the item, `tier` the tier reached. The game shows its unlock card.
     /// Default: nothing.
@@ -208,15 +267,32 @@ pub trait Game {
     /// its unlock card. Default: nothing.
     fn creature_tier_up(&mut self, _creature: &str, _tier: u32, _now: f32) {}
 
+    /// A pad skill reached `level` (`skill` is its index in the button list). The game shows its level-up card, which
+    /// replaces the card showing. Default: nothing.
+    fn skill_level_card(&mut self, _skill: usize, _level: u32, _now: f32) {}
+
+    /// The player's overall level reached `level`. The game shows its level-up card. Default: nothing.
+    fn profile_level_card(&mut self, _level: u32, _now: f32) {}
+
+    /// Chat lines the game wants written for what it just showed (a line may carry inline glyphs and pixel numbers). Default: none.
+    fn take_chat_lines(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// A capture preset that sets the unlock card by hand. Default: nothing.
     fn tier_card_preset(&mut self, _name: &str, _now: f32) {}
 
     /// Draws the unlock card at the top middle, in the chat's egui pass. `hub_key` is the label of the book key,
     /// shown as a hint. Default: nothing.
-    fn tier_card_ui(&self, _ctx: &Context, _now: f32, _hub_key: &str) {}
+    fn tier_card_ui(&self, _ctx: &Context, _now: f32, _hub_key: &str, _profile: &Self::Profile) {}
 
     /// True while an unlock card is on screen and can be answered by a click or the book key.
     fn tier_card_answerable(&self, _now: f32) -> bool {
+        false
+    }
+
+    /// True while an unlock card is on screen at all, armed or not. Toasts stay hidden then. Default: false.
+    fn tier_card_showing(&self, _now: f32) -> bool {
         false
     }
 

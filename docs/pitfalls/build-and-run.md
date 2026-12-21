@@ -105,3 +105,7 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **wgpu is pinned to 30 with egui 0.38** (#785, 9 Dec). Check with `cargo tree -p terrane_app -i wgpu`.
 
 - **Bench the binary you changed.** A bench built from the wrong package gave identical Ir three times (13 Dec, water thread): bench is built by -p terrane_core --bins, not -p orvale_game. Instead: Rebuild with the package that owns the bench binary and check its mtime before trusting a before/after.
+
+- **cargo fmt on a whole crate.** A crate-wide cargo fmt reformatted files another thread owned and they rode into my PR, then conflicted. Instead: Format only your files (rustfmt <file>) or check git status before committing.
+
+- **Cloud app builds need apt packages.** terrane_app failed with alsa not found in the cloud container. Instead: Run apt-get update, then install libasound2-dev libxkbcommon-x11-0 mesa-vulkan-drivers xvfb.

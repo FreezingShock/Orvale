@@ -229,7 +229,7 @@ fn search_box(ui: &mut Ui, r: Rect, book: &Book, beat: Beat, shown: usize) -> bo
 
 /// A raised chip with a label, for the tabs and the star list. Returns whether it was clicked.
 #[allow(clippy::too_many_arguments)]
-fn chip(
+pub(super) fn chip(
     ui: &Ui,
     p: &Painter,
     rect: Rect,
@@ -591,6 +591,10 @@ pub fn item(
             h.icon,
             HEAD_ICON,
             Tip {
+                tag2: None,
+                counts: Vec::new(),
+                bar2: None,
+                bar_rgb: None,
                 sprite: "recipes",
                 name: "Recipes".into(),
                 tag: String::new(),
@@ -787,6 +791,10 @@ fn left_column(
             star_rect,
             STAR_TIP,
             Tip {
+                tag2: None,
+                counts: Vec::new(),
+                bar2: None,
+                bar_rgb: None,
                 sprite: "star",
                 name: if on_list { "Starred" } else { "Star this item" }.into(),
                 tag: String::new(),

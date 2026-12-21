@@ -49,13 +49,22 @@ impl LookKey {
         out.push(LookKey::of(Kind::Skeleton));
         out.push(LookKey::of(Kind::Hare));
         out.push(LookKey::of(Kind::Deer));
-        for fleece in [Fleece::Cream, Fleece::Grey] {
+        for fleece in [Fleece::Cream, Fleece::Grey, Fleece::Maple] {
             out.push(LookKey {
                 kind: Kind::Fox,
                 fleece,
                 shorn: false,
             });
         }
+        // Three hens (white, brown, speckled grey) and one pig.
+        for fleece in [Fleece::Cream, Fleece::Brown, Fleece::Grey] {
+            out.push(LookKey {
+                kind: Kind::Chicken,
+                fleece,
+                shorn: false,
+            });
+        }
+        out.push(LookKey::of(Kind::Pig));
         out
     }
 
@@ -72,8 +81,26 @@ impl LookKey {
             Kind::Skeleton => sheep + 1,
             Kind::Hare => sheep + 2,
             Kind::Deer => sheep + 3,
-            // Two foxes: the red one (Cream) and the grey one (Grey).
-            Kind::Fox => sheep + 4 + (self.fleece == Fleece::Grey) as usize,
+            // Three foxes: the red one (Cream), the grey one (Grey) and the maple-wood russet one (Maple).
+            Kind::Fox => {
+                sheep
+                    + 4
+                    + match self.fleece {
+                        Fleece::Grey => 1,
+                        Fleece::Maple => 2,
+                        _ => 0,
+                    }
+            }
+            Kind::Chicken => {
+                sheep
+                    + 7
+                    + match self.fleece {
+                        Fleece::Brown => 1,
+                        Fleece::Grey => 2,
+                        _ => 0,
+                    }
+            }
+            Kind::Pig => sheep + 10,
         }
     }
 }
@@ -99,6 +126,7 @@ fn fleece_tones(f: Fleece) -> [[u8; 3]; 4] {
             [0x86, 0x64, 0x52],
             [0x6E, 0x58, 0x60],
         ],
+        Fleece::Maple => MAPLE_FOX_COAT,
         Fleece::Dusk => [
             [0x5A, 0x50, 0x7E],
             [0x6A, 0x5E, 0x8E],
@@ -157,7 +185,9 @@ pub fn rig(key: LookKey) -> Rig {
         Kind::Skeleton => super::humanoid::skeleton(),
         Kind::Hare => hare(),
         Kind::Deer => deer(),
-        Kind::Fox => fox(key.fleece == Fleece::Grey),
+        Kind::Fox => fox(key.fleece),
+        Kind::Chicken => chicken(key.fleece),
+        Kind::Pig => pig(),
     }
 }
 
@@ -367,6 +397,43 @@ const GREY_FOX_COAT: [[u8; 3]; 4] = [
 const GREY_FOX_RUST: [u8; 3] = [0xB8, 0x6A, 0x48];
 /// A fox's dark stockings and ear tips: a warm, blue-purple brown, never black.
 const FOX_SOCK: [u8; 3] = [0x4E, 0x3A, 0x48];
+/// The maple-wood fox: a deep russet coat like the red maple leaves, with a darker, plum-purple sock (never black).
+const MAPLE_FOX_COAT: [[u8; 3]; 4] = [
+    [0xA4, 0x40, 0x2A],
+    [0xBC, 0x56, 0x36],
+    [0x7C, 0x2E, 0x2C],
+    [0xF0, 0xE4, 0xCC],
+];
+const MAPLE_FOX_SOCK: [u8; 3] = [0x3A, 0x2A, 0x3C];
+/// Hens: white, brown and speckled grey, each with a lighter and darker speckle and a pale belly.
+const HEN_WHITE: [[u8; 3]; 4] = [
+    [0xF0, 0xE8, 0xDA],
+    [0xFA, 0xF4, 0xE8],
+    [0xD8, 0xCE, 0xC4],
+    [0xC4, 0xB8, 0xC0],
+];
+const HEN_BROWN: [[u8; 3]; 4] = [
+    [0xA8, 0x6A, 0x44],
+    [0xBC, 0x80, 0x56],
+    [0x88, 0x52, 0x42],
+    [0xD8, 0xB8, 0x90],
+];
+const HEN_GREY: [[u8; 3]; 4] = [
+    [0x9C, 0x98, 0xA8],
+    [0xB6, 0xB2, 0xC0],
+    [0x7C, 0x78, 0x90],
+    [0xD0, 0xC8, 0xD0],
+];
+const HEN_BEAK: [u8; 3] = [0xE4, 0xA8, 0x3E];
+const HEN_COMB: [u8; 3] = [0xCC, 0x40, 0x4C];
+const PIG_COAT: [[u8; 3]; 4] = [
+    [0xE8, 0xA8, 0xA4],
+    [0xF2, 0xB8, 0xB0],
+    [0xD2, 0x8E, 0x92],
+    [0xF4, 0xCC, 0xC4],
+];
+const PIG_SNOUT: [u8; 3] = [0xF2, 0xB4, 0xB8];
+const PIG_NOSTRIL: [u8; 3] = [0xA8, 0x68, 0x78];
 const ANTLER: [u8; 3] = [0xE0, 0xD2, 0xB4];
 const TAIL_WHITE: [u8; 3] = [0xF6, 0xF0, 0xE4];
 
@@ -534,13 +601,18 @@ fn hare() -> Rig {
 
 /// A fox on a 0.07 voxel: about 0.9 blocks nose to rump and 1.4 with the brush, 0.45 to the back: a lean russet body,
 /// dark stockings, a pointed face with cream cheeks, tall dark-tipped ears and a thick tail with a white tip.
-fn fox(grey: bool) -> Rig {
-    let t = if grey { &GREY_FOX_COAT } else { &FOX_COAT };
-    // The grey fox keeps rust on its legs and ear backs and a dark brush tip; the red one has dark stockings.
-    let (sock, tip) = if grey {
-        (GREY_FOX_RUST, FOX_SOCK)
-    } else {
-        (FOX_SOCK, TAIL_WHITE)
+fn fox(coat: Fleece) -> Rig {
+    let t = match coat {
+        Fleece::Grey => &GREY_FOX_COAT,
+        Fleece::Maple => &MAPLE_FOX_COAT,
+        _ => &FOX_COAT,
+    };
+    // The grey fox keeps rust on its legs and ear backs and a dark brush tip; the red one has dark stockings; the
+    // maple fox has plum stockings.
+    let (sock, tip) = match coat {
+        Fleece::Grey => (GREY_FOX_RUST, FOX_SOCK),
+        Fleece::Maple => (MAPLE_FOX_SOCK, TAIL_WHITE),
+        _ => (FOX_SOCK, TAIL_WHITE),
     };
     let mut body = Vec::new();
     rounded(&mut body, (-2, 2), (3, 7), (-4, 2), |x, y, z| {
@@ -654,6 +726,228 @@ fn fox(grey: bool) -> Rig {
         parts,
         pivots,
         scale: 0.07,
+    }
+}
+
+/// A hen on a 0.055 voxel: about 0.6 blocks to the top of her comb, a plump round body on two thin yellow legs, a
+/// small head with a red comb, wattle and an orange beak, a fan of tail feathers and a folded wing on each side.
+fn chicken(coat: Fleece) -> Rig {
+    let t = match coat {
+        Fleece::Brown => &HEN_BROWN,
+        Fleece::Grey => &HEN_GREY,
+        _ => &HEN_WHITE,
+    };
+    let mut body = Vec::new();
+    rounded(&mut body, (-2, 2), (4, 8), (-3, 3), |x, y, z| {
+        coat_at(t, x, y, z, 4, 0xC41C)
+    });
+    // The breast pushes out in front.
+    rounded(&mut body, (-1, 1), (4, 7), (4, 4), |x, y, z| {
+        coat_at(t, x, y, z, 4, 0xC41D)
+    });
+    let mut head = Vec::new();
+    rounded(&mut head, (-1, 1), (8, 11), (3, 5), |x, y, z| {
+        if x.abs() == 1 && y == 10 && z == 5 {
+            EYE
+        } else {
+            coat_at(t, x, y, z, 0, 0xC41E)
+        }
+    });
+    // Beak, comb and wattle.
+    push(&mut head, 0, 9, 6, HEN_BEAK);
+    push(&mut head, 0, 10, 6, HEN_BEAK);
+    for z in 3..=5i16 {
+        push(&mut head, 0, 12, z, HEN_COMB);
+    }
+    push(&mut head, 0, 8, 6, HEN_COMB);
+    push(&mut head, 0, 7, 6, HEN_COMB);
+    // Tail feathers: a short fan rising behind.
+    let mut tail_cells = Vec::new();
+    for x in -1..=1i16 {
+        for y in 7..=10i16 {
+            let rgb = if y >= 9 {
+                t[2]
+            } else {
+                coat_at(t, x, y, -5, 0, 0xC41F)
+            };
+            push(&mut tail_cells, x, y, -4, rgb);
+            if x == 0 || y == 8 {
+                push(&mut tail_cells, x, y, -5, rgb);
+            }
+        }
+    }
+    // Wings lie along the sides, darker at the tips.
+    let wing = |side: i16| {
+        let mut cells = Vec::new();
+        for y in 4..=7i16 {
+            for z in -2..=2i16 {
+                let rgb = if y == 4 || z == -2 {
+                    t[2]
+                } else {
+                    coat_at(t, side * 3, y, z, 0, 0xC420)
+                };
+                push(&mut cells, side * 3, y, z, rgb);
+            }
+        }
+        cells
+    };
+    // Thin yellow legs with a flat foot.
+    let leg = |x: i16| {
+        let mut cells = Vec::new();
+        for y in 1..=3i16 {
+            push(&mut cells, x, y, 0, HEN_BEAK);
+        }
+        for z in 0..=2i16 {
+            push(&mut cells, x, 0, z, HEN_BEAK);
+        }
+        cells
+    };
+    let parts = vec![
+        Part {
+            joint: HIPS,
+            cells: body,
+        },
+        Part {
+            joint: HEAD,
+            cells: head,
+        },
+        Part {
+            joint: ARM_L,
+            cells: wing(1),
+        },
+        Part {
+            joint: ARM_R,
+            cells: wing(-1),
+        },
+        Part {
+            joint: LEG_L,
+            cells: leg(1),
+        },
+        Part {
+            joint: LEG_R,
+            cells: leg(-1),
+        },
+        Part {
+            joint: TAIL,
+            cells: tail_cells,
+        },
+    ];
+    let mut pivots = [[0.0f32, 4.0, 0.0]; JOINTS];
+    pivots[HIPS] = [0.0, 4.0, 0.0];
+    pivots[TORSO] = [0.0, 6.0, 1.0];
+    pivots[HEAD] = [0.0, 8.0, 3.0];
+    pivots[ARM_L] = [3.0, 7.5, 0.0];
+    pivots[ARM_R] = [-3.0, 7.5, 0.0];
+    pivots[LEG_L] = [1.0, 3.5, 0.0];
+    pivots[LEG_R] = [-1.0, 3.5, 0.0];
+    pivots[TAIL] = [0.0, 7.0, -3.5];
+    Rig {
+        parts,
+        pivots,
+        scale: 0.055,
+    }
+}
+
+/// A pig on a 0.085 voxel: about 1.0 block nose to rump and 0.8 to the back, a round pink body on four short legs, a
+/// broad head with a flat snout and two nostrils, ears that flop forward and a small curl of tail.
+fn pig() -> Rig {
+    let t = &PIG_COAT;
+    let mut body = Vec::new();
+    rounded(&mut body, (-3, 3), (4, 9), (-6, 5), |x, y, z| {
+        coat_at(t, x, y, z, 4, 0x9167)
+    });
+    let mut head = Vec::new();
+    rounded(&mut head, (-2, 2), (4, 9), (6, 9), |x, y, z| {
+        if x.abs() == 2 && y == 8 && z == 8 {
+            EYE
+        } else {
+            coat_at(t, x, y, z, 99, 0x9168)
+        }
+    });
+    // The snout: a short, flat disc with two dark nostrils.
+    for x in -1..=1i16 {
+        for y in 4..=6i16 {
+            push(&mut head, x, y, 10, PIG_SNOUT);
+            push(
+                &mut head,
+                x,
+                y,
+                11,
+                if y == 5 && x != 0 {
+                    PIG_NOSTRIL
+                } else {
+                    PIG_SNOUT
+                },
+            );
+        }
+    }
+    // Ears flop forward and out over the face.
+    let (mut ear_l, mut ear_r) = (Vec::new(), Vec::new());
+    for x in [-2i16, 2] {
+        let ear = if x > 0 { &mut ear_l } else { &mut ear_r };
+        let out = if x > 0 { 3 } else { -3 };
+        for z in 6..=7i16 {
+            push(ear, x, 10, z, t[2]);
+            push(ear, out, 9, z, EAR_IN);
+        }
+        push(ear, x, 10, 8, t[2]);
+    }
+    // A little curl of tail.
+    let mut tail_cells = Vec::new();
+    push(&mut tail_cells, 0, 8, -7, t[2]);
+    push(&mut tail_cells, 0, 9, -8, t[2]);
+    push(&mut tail_cells, 1, 10, -8, t[2]);
+    let mut legs4 = legs(3, 3, -5, t, 0x9169);
+    // The legs stand under the sides of the broad body.
+    for leg in legs4.iter_mut() {
+        for c in leg.iter_mut() {
+            c.p[0] += if c.p[0] > 0 { 1 } else { -1 };
+            c.p[1] += 1;
+        }
+    }
+    let [fl, fr, bl, br] = legs4;
+    let mut parts = vec![
+        Part {
+            joint: HIPS,
+            cells: body,
+        },
+        Part {
+            joint: HEAD,
+            cells: head,
+        },
+        Part {
+            joint: ARM_L,
+            cells: fl,
+        },
+        Part {
+            joint: ARM_R,
+            cells: fr,
+        },
+        Part {
+            joint: LEG_L,
+            cells: bl,
+        },
+        Part {
+            joint: LEG_R,
+            cells: br,
+        },
+    ];
+    extras(&mut parts, tail_cells, ear_l, ear_r);
+    let mut pivots = [[0.0f32, 4.0, 0.0]; JOINTS];
+    pivots[HIPS] = [0.0, 4.0, 0.0];
+    pivots[TORSO] = [0.0, 7.0, 3.0];
+    pivots[HEAD] = [0.0, 7.0, 6.0];
+    pivots[ARM_L] = [2.5, 4.5, 3.5];
+    pivots[ARM_R] = [-2.5, 4.5, 3.5];
+    pivots[LEG_L] = [2.5, 4.5, -4.5];
+    pivots[LEG_R] = [-2.5, 4.5, -4.5];
+    pivots[TAIL] = [0.0, 8.0, -6.5];
+    pivots[EAR_L] = [2.0, 9.5, 6.5];
+    pivots[EAR_R] = [-2.0, 9.5, 6.5];
+    Rig {
+        parts,
+        pivots,
+        scale: 0.085,
     }
 }
 
@@ -843,6 +1137,7 @@ fn ears_and_tail(p: &mut Pose, kind: Kind, g: &Gait, stride: f32, look: f32) {
         Kind::Hare => 1.0,
         Kind::Deer => 0.9,
         Kind::Fox => 0.9,
+        Kind::Pig => 1.1,
         _ => 0.6,
     };
     let rate = if kind == Kind::Sheep { 0.12 } else { 0.18 };
@@ -866,6 +1161,8 @@ fn ears_and_tail(p: &mut Pose, kind: Kind, g: &Gait, stride: f32, look: f32) {
         Kind::Sheep => (0.2, 0.0, 0.45),
         Kind::Hare => (0.15, -0.1, 0.0),
         Kind::Deer => (0.2, 0.0, 0.25),
+        Kind::Pig => (0.35, 0.1, 0.3),
+        Kind::Chicken => (0.15, 0.0, 0.5),
         _ => (0.4, 0.15, 0.0),
     };
     let swish = (t * 1.1 + sd * 6.0).sin() * sway * (1.0 - 0.6 * stride);
@@ -877,6 +1174,7 @@ fn ears_and_tail(p: &mut Pose, kind: Kind, g: &Gait, stride: f32, look: f32) {
             Kind::Deer => -0.9,
             Kind::Hare => -0.5,
             Kind::Fox => -0.3,
+            Kind::Chicken => 0.2,
             _ => -0.35,
         }
     } else {
@@ -908,11 +1206,7 @@ fn flinch(p: &mut Pose, g: &Gait, kind: Kind) {
     }
     // Quick in, slow out.
     let k = g.hurt * g.hurt;
-    let big = if matches!(kind, Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox) {
-        0.7
-    } else {
-        1.0
-    };
+    let big = if !kind.hostile() { 0.7 } else { 1.0 };
     p.lean -= 0.28 * k * big;
     p.joints[HEAD].swing += 0.55 * k;
     p.squash *= 1.0 - 0.07 * k;
@@ -929,7 +1223,7 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
         ..Pose::default()
     };
     match kind {
-        Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox => {
+        Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox | Kind::Chicken | Kind::Pig => {
             // Diagonal pairs move together: front left with back right.
             let stride = (g.speed / g.walk.max(0.1)).clamp(0.0, 1.8);
             let amp = match kind {
@@ -994,6 +1288,23 @@ pub fn pose(kind: Kind, facing: f32, g: &Gait) -> Pose {
                     g.phase.sin().abs() * 0.1 * stride.min(1.0) * if g.fleeing { 1.6 } else { 1.0 };
                 p.lean = -0.18 * g.phase.sin().abs() * stride.min(1.0);
             }
+            // A hen pecks (head down, quick bobs) and her wings stay folded, then beat when she flees or falls.
+            if kind == Kind::Chicken {
+                j[HEAD].swing =
+                    -0.9 * g.graze + (g.time * 14.0).sin().max(0.0) * 0.35 * g.graze + alarm;
+                j[LEG_L].swing = s * 1.3;
+                j[LEG_R].swing = -s * 1.3;
+                j[ARM_L].swing = 0.0;
+                j[ARM_R].swing = 0.0;
+                let beat = if g.fleeing || g.airborne {
+                    0.7 + 0.5 * (g.time * 38.0).sin()
+                } else {
+                    0.05
+                };
+                j[ARM_L].spread = beat;
+                j[ARM_R].spread = beat;
+                p.joints = j;
+            }
             ears_and_tail(&mut p, kind, g, stride.min(1.0), lookout + up);
             // Death: the body tips onto its side.
             p.bank = fall(g.dying) * std::f32::consts::FRAC_PI_2;
@@ -1037,6 +1348,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn hens_and_pigs_have_the_joints_they_move_and_no_black() {
+        for key in LookKey::all()
+            .into_iter()
+            .filter(|k| matches!(k.kind, Kind::Chicken | Kind::Pig))
+        {
+            let r = rig(key);
+            let joints: Vec<usize> = r.parts.iter().map(|p| p.joint).collect();
+            for j in [HIPS, HEAD, ARM_L, ARM_R, LEG_L, LEG_R, TAIL] {
+                assert!(joints.contains(&j), "{key:?} lacks joint {j}");
+            }
+            let h = r.height();
+            let (lo, hi) = if key.kind == Kind::Chicken {
+                (0.4, 0.9)
+            } else {
+                (0.7, 1.2)
+            };
+            assert!((lo..=hi).contains(&h), "{key:?} height {h}");
+            for c in r.parts.iter().flat_map(|p| &p.cells) {
+                assert!(c.rgb.iter().map(|&v| v as u32).sum::<u32>() > 90, "{key:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_fleeing_hen_beats_her_wings() {
+        let g = Gait {
+            walk: 1.0,
+            speed: 2.0,
+            fleeing: true,
+            ..Gait::default()
+        };
+        assert!(pose(Kind::Chicken, 0.0, &g).joints[ARM_L].spread.abs() > 0.1);
+        assert!(
+            pose(Kind::Chicken, 0.0, &Gait::default()).joints[ARM_L]
+                .spread
+                .abs()
+                < 0.1
+        );
     }
 
     #[test]

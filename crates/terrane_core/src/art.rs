@@ -81,6 +81,63 @@ pub enum Pattern {
     /// A furnace top (base: unused, accent: the iron plate, second accent: the fire): a plate with a flue slot showing
     /// the glow.
     FurnaceTop = 28,
+    /// A bale's side: packed straw strands (base, light flecks in the second accent) bound by two twines two texels
+    /// wide (accent), running up the face at a quarter and three quarters across.
+    Bale = 29,
+    /// A bale's cut end: short straw ends packed tight (base and second accent, darker gaps toward the blue shade), a
+    /// rim of folded straw, and the two twines (accent) crossing it each way.
+    BaleEnd = 30,
+    /// A smoker's side (base: the stone panels, accent: the wood frame): corner posts and rails round two stone
+    /// panels. Its front (`SmokerFront`) is picked by `Art::front`.
+    SmokerSide = 31,
+    /// A smoker's front (base: stone, accent: the wood frame, second accent: the fire): a lit window above a firebox.
+    SmokerFront = 32,
+    /// A smoker's top (base: stone, accent: the wood corners): a stone rim round a dark hopper.
+    SmokerTop = 33,
+    /// A blast furnace's side (base: the dark body, accent: the light stone base band and brackets): iron brackets at
+    /// the top corners and a pale band along the foot. Its front (`BlastFront`) is picked by `Art::front`.
+    BlastSide = 34,
+    /// A blast furnace's front (second accent: the glow): a plate with a grille of three bars that glow when lit.
+    BlastFront = 35,
+    /// Dressed smooth stone (base): a one-texel outline in the accent, a lit inner bevel in the second accent on the
+    /// upper and left edges, a calm face with a faint diagonal sheen. Polished and smooth stones.
+    Polished = 36,
+    /// Square tiles eight texels across (base), grout in the accent, a lit top and left bevel in the second accent;
+    /// each tile a slightly different shade. Deepslate and sandstone tiles.
+    Tile = 37,
+    /// Basalt: on the sides, vertical columns three texels wide with dark grooves (accent) and pale flecks (second
+    /// accent); on the top, cells like the cut ends of columns.
+    Columns = 38,
+    /// Deepslate sides: wavy horizontal strata in four shades, dark seams (accent), light chips (second accent). The
+    /// top and bottom use the rock pattern in the same colours.
+    Strata = 39,
+    /// Bricks of packed pebbles: the brick layout of `Brick`, each brick made of small stones (base and second
+    /// accent) set in mortar (accent). Gravel bricks.
+    PebbleBrick = 40,
+    /// Sand: low diagonal ripples in three shades, fine grain, light grains (accent), dark grains (second accent)
+    /// and the odd shell-bit.
+    Dune = 41,
+    /// Tuff: soft blotches in five shades with a greener dark patch (accent), pale wandering streaks (second accent)
+    /// and small pits.
+    Tuff = 42,
+    /// Large bevelled bricks, sixteen texels by eight in running bond: mortar in the accent, each brick lit along its
+    /// top and left (second accent) and shaded along its bottom and right. Stone, tuff and deepslate bricks.
+    BevelBrick = 43,
+    /// `BevelBrick` overgrown: moss (second accent) creeps over the tops of the bricks and into the mortar.
+    MossyBrick = 44,
+    /// Small tiles four texels across: grout in the accent, a lit top edge (second accent). Deepslate tiles.
+    TileSmall = 45,
+    /// Slate: thin plates a couple of texels thick, tilted a little, each its own shade, with a lit edge (second
+    /// accent) over a dark seam (accent), short cracks and flakes.
+    Slate = 46,
+    /// Dark rough rock: blotches at four scales, mineral flecks (second accent), cracks and pits (accent).
+    Crag = 47,
+    /// Polished stone over tuff's mottling: the `Polished` frame round a softly mottled face.
+    PolishedTuff = 48,
+    /// A sandy top: dune ripples and grain inside a carved rim (accent) with a lit inner bevel (second accent).
+    SandTop = 49,
+    /// Granite: reddish mottling with clusters of pale feldspar (second accent) and small dark mica flecks (accent).
+    Granite = 50,
 }
 
 /// How a block looks: its colours, a pattern per face group, and three tuning bytes.
@@ -98,6 +155,9 @@ pub struct Art {
     pub glow: u8,
     /// Shifts the pattern's hash, so two blocks that share a pattern do not repeat each other.
     pub seed: u8,
+    /// A side face that wears the furnace mouth instead of `side`: 0 for none, else the face index (0 +x ... 5 -z,
+    /// the shader's order) plus one. Only the furnace uses it (`furnace_face`). Packed in bits 26-28 of word 3.
+    pub front: u8,
 }
 
 impl Art {
@@ -125,6 +185,7 @@ impl Art {
             contrast: 128,
             glow: 0,
             seed: 0,
+            front: 0,
         }
     }
 
@@ -147,6 +208,11 @@ impl Art {
         self.seed = s;
         self
     }
+    /// The side face `face` (0 +x ... 5 -z) wears the furnace mouth (`pattern` `Furnace`), the others `side`.
+    pub const fn front(mut self, face: u8) -> Self {
+        self.front = face + 1;
+        self
+    }
 
     /// The four words the shader reads (see the module comment for the layout).
     pub const fn pack(&self) -> [u32; 4] {
@@ -157,7 +223,10 @@ impl Art {
             rgb(self.base) | (self.top as u32) << 24,
             rgb(self.accent) | (self.side as u32) << 24,
             rgb(self.accent2) | (self.bottom as u32) << 24,
-            self.contrast as u32 | (self.glow as u32) << 8 | (self.seed as u32) << 16,
+            self.contrast as u32
+                | (self.glow as u32) << 8
+                | (self.seed as u32) << 16
+                | ((self.front & 7) as u32) << 26,
         ]
     }
 }

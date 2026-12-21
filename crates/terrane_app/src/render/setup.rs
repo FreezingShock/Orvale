@@ -515,10 +515,16 @@ impl Gpu {
             orvale_core::sprites::world_sway(),
             orvale_core::sprites::world_seasonal(),
         );
+        let heavy = orvale_core::sprites::world_heavy();
         let traits: Vec<terrane_props::PropTraits> = sway
             .iter()
             .zip(&seasonal)
-            .map(|(&sway, &seasonal)| terrane_props::PropTraits { sway, seasonal })
+            .zip(&heavy)
+            .map(|((&sway, &seasonal), &heavy)| terrane_props::PropTraits {
+                sway,
+                seasonal,
+                heavy,
+            })
             .collect();
         props.set_traits(&traits);
         sea_props.set_traits(&traits);
@@ -590,6 +596,7 @@ impl Gpu {
             shadow_pipeline,
             pool: pool::Pool::configured(fringe_layout.clone(), crate::block_art::blend_enabled()),
             culler,
+            cpu_draw: false,
             cull_mode,
             calls: 0,
             timer,
@@ -606,6 +613,7 @@ impl Gpu {
             ring,
             shadow_key: None,
             shadow_dirty: true,
+            shadow_near_only: false,
             shadow_light: None,
             rings: [[0.0; 4]; super::RING_SLOTS * 2],
             outline,

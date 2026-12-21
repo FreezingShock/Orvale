@@ -6,6 +6,7 @@
 //! Systems that are not built yet show their designed content as locked slots with what opens them. The Map tile
 //! has no page: it opens the world map. Design: `docs/game/HEARTHBOOK.md`.
 pub mod accent;
+pub mod bags;
 pub mod bestiary;
 pub mod collections;
 pub mod hearth;
@@ -106,7 +107,7 @@ impl Tile {
             Tile::Crafting => "Workbench",
             Tile::Storage => "Storage",
             Tile::Pets => "Companions",
-            Tile::Talismans => "Talismans",
+            Tile::Talismans => "Your Bags",
             Tile::Bestiary => "Bestiary",
         }
     }
@@ -124,7 +125,7 @@ impl Tile {
             Tile::Crafting => "Make gear and reforge it at the bench.",
             Tile::Storage => "Your pack, the barn and the family satchels.",
             Tile::Pets => "Critters who follow you. The one at your side lends you its stats.",
-            Tile::Talismans => "Charms you carry. The best of each family adds to your stats.",
+            Tile::Talismans => "Your talismans, and the sacks that hold your materials in bulk.",
             Tile::Bestiary => {
                 "Every creature you have fought. Kills raise its tier and its rewards."
             }
@@ -196,6 +197,14 @@ pub struct Slot {
     pub stack: Option<crate::gameplay::inventory::Stack>,
     /// Clicking opens this Bestiary page (a family, a creature, the milestones or a reward page).
     pub bestiary: Option<bestiary::Link>,
+    /// A second tag pill beside the tag (a creature's family).
+    pub tag2: Option<String>,
+    /// Icon rows under the lines: glyph code, name and value (a creature's kills and deaths).
+    pub counts: Vec<(&'static str, String, String)>,
+    /// A second tooltip bar: label, amount, end (a creature's overall progress).
+    pub progress2: Option<(String, u64, u64)>,
+    /// Clicking goes to a Your Bags page, or takes a stack out of a sack (`bags::Link`).
+    pub bag: Option<bags::Link>,
 }
 
 impl Slot {
@@ -226,7 +235,19 @@ impl Slot {
             rewards: Vec::new(),
             stack: None,
             bestiary: None,
+            tag2: None,
+            counts: Vec::new(),
+            progress2: None,
+            bag: None,
         }
+    }
+    fn tag2(mut self, t: impl Into<String>) -> Slot {
+        self.tag2 = Some(t.into());
+        self
+    }
+    fn count(mut self, glyph: &'static str, name: &str, v: impl Into<String>) -> Slot {
+        self.counts.push((glyph, name.into(), v.into()));
+        self
     }
     fn item(mut self, stack: crate::gameplay::inventory::Stack) -> Slot {
         self.stack = Some(stack);
@@ -283,6 +304,25 @@ pub enum SlotReward {
         name: String,
         amount: u32,
     },
+    /// A stat boost that stacks on the tier before: the running total going `from` -> `to` (drawn with the right arrow).
+    StatStep {
+        stat: crate::stats::Stat,
+        name: String,
+        from: u32,
+        to: u32,
+    },
+    /// A stat boost whose "+" wears the value's colour (the Bestiary's rows).
+    StatGain {
+        stat: crate::stats::Stat,
+        name: String,
+        amount: u32,
+    },
+    /// Hearth XP as a stat row: its glyph, "Hearth XP", a dotted leader and the amount on the right.
+    HearthXpRow(u32),
+    /// Hearth XP that stacks on the tier before: `from` then `to`, with the gain arrow.
+    HearthXpStep { from: u32, to: u32 },
+    /// A section heading drawn as a divider with the text in the middle, in green.
+    HeadCentre(String),
     /// A recipe it unlocks, by name.
     Recipe(String),
     /// Hearth XP (aqua, with a dark gray "+").
@@ -343,10 +383,12 @@ pub use hearth::{hearth_level, HearthLevel};
 pub use crate::gameplay::collection::{collection_tier, COLLECTION_TIERS};
 
 fn roman(n: u32) -> &'static str {
-    ["0", "I", "II", "III", "IV", "V", "VI", "VII"]
-        .get(n as usize)
-        .copied()
-        .unwrap_or("+")
+    [
+        "0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI",
+    ]
+    .get(n as usize)
+    .copied()
+    .unwrap_or("+")
 }
 
 /// Level, fill to the next level, and an "xp / next" label for a total XP.
@@ -471,11 +513,7 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             None => "Nobody at your side".into(),
         },
         Tile::Bestiary => bestiary::badge(p),
-        Tile::Talismans => format!(
-            "{} / {} in the bag",
-            p.talismans.len(),
-            p.talismans.capacity()
-        ),
+        Tile::Talismans => format!("{} / {} charms", p.talismans.len(), p.talismans.capacity()),
     }
 }
 
@@ -567,6 +605,10 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
                 format!("{} / {}", p.talismans.len(), p.talismans.capacity()),
             ),
             v("Counted", crate::gameplay::talisman::tally(p).0.to_string()),
+            v(
+                "Sack items",
+                crate::gameplay::sack::short(p.sacks.grand_total().min(u32::MAX as u64) as u32),
+            ),
         ],
     }
 }
@@ -724,7 +766,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             let left = cal.season_days - day;
             let (clock, ampm) = crate::seasons::clock(t.hour());
             let mut s: Vec<Slot> = [
-                ("orvale:sapling", "Bloom regrows faster.", "Blossom Fair"),
+                ("oak_sapling", "Bloom regrows faster.", "Blossom Fair"),
                 ("comb", "Long days, calm seas.", "Tide Regatta"),
                 ("log", "The village season.", "Harvest Festival"),
                 ("pearl", "Frost on the ridges.", "Lantern Night"),
@@ -994,7 +1036,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
 fn item_sprite(key: &str) -> &'static str {
     match key {
         "plank" => "log",
-        "orvale:stick" => "orvale:sapling",
+        "orvale:stick" => "oak_sapling",
         "glass" => "dust",
         "brick" => "clay",
         "lantern" => "charm",

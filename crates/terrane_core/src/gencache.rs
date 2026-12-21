@@ -63,6 +63,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("lib.rs", include_str!("lib.rs")),
     ("block.rs", include_str!("block.rs")),
     ("chunk.rs", include_str!("chunk.rs")),
+    ("zone.rs", include_str!("zone.rs")),
     ("content.rs", include_str!("content.rs")),
     ("fine.rs", include_str!("fine.rs")),
     ("gen.rs", include_str!("gen.rs")),
@@ -77,6 +78,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("tree.rs", include_str!("tree.rs")),
     ("cactus.rs", include_str!("cactus.rs")),
     ("reeds.rs", include_str!("reeds.rs")),
+    ("shrubs.rs", include_str!("shrubs.rs")),
     ("region.rs", include_str!("region.rs")),
     ("seabed.rs", include_str!("seabed.rs")),
     ("salt.rs", include_str!("salt.rs")),
@@ -130,7 +132,7 @@ const BLOCKS: [Block; 42] = [
 ];
 
 /// Biomes in declaration order, so `biome as u8` indexes this table.
-const BIOMES: [Biome; 11] = [
+const BIOMES: [Biome; 14] = [
     Biome::Ocean,
     Biome::Beach,
     Biome::Meadow,
@@ -142,6 +144,9 @@ const BIOMES: [Biome; 11] = [
     Biome::Highland,
     Biome::Marsh,
     Biome::Steppe,
+    Biome::MapleSpruce,
+    Biome::Cherry,
+    Biome::OldGrowth,
 ];
 
 /// Toggles that change generated columns (`generator_version`).
@@ -805,12 +810,15 @@ mod tests {
                 Biome::Highland => 8,
                 Biome::Marsh => 9,
                 Biome::Steppe => 10,
+                Biome::MapleSpruce => 11,
+                Biome::Cherry => 12,
+                Biome::OldGrowth => 13,
             }
         }
         for (i, b) in BIOMES.iter().enumerate() {
             assert_eq!(index(*b), i, "BIOMES[{i}] is out of order");
         }
-        assert_eq!(BIOMES.len(), 11);
+        assert_eq!(BIOMES.len(), 14);
     }
 
     #[test]

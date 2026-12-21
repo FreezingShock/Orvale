@@ -7,6 +7,11 @@
 //!
 //! Chord lines take one symbol a bar (`-` holds the last). Melody lines are `note:beats`, `r:beats`, `|` bar lines
 //! and `$A` to play motif A.
+//!
+//! Adding a track: write a `pub const` below, add it to `ALL`, and run `cargo test -p orvale_core music`. The tests
+//! check the chords and melodies read, the length (2 to 4 1/3 minutes), the loudness, and that every biome keeps
+//! day and night music. Hear it with `cargo run --release -p orvale_core --example music_render -- target/music
+//! <title>`. Where a track plays is its `Fits`; the builders (`Fits::WORLD.day().biomes(..)`) read best.
 
 use super::score::*;
 use terrane_core::terrain::Biome::{self, *};
@@ -36,6 +41,7 @@ const fn fits(
         biomes,
         seasons: &[],
         rain: false,
+        realms: &[],
     }
 }
 
@@ -94,7 +100,7 @@ pub const LONG_GRASS: Track = Track {
         true,
         false,
         When::Day,
-        &[Meadow, Steppe, Highland, Beach],
+        &[Meadow, Steppe, Highland, Beach, Cherry],
     ),
     bpm: 70.0,
     beats: 4,
@@ -131,7 +137,7 @@ pub const LONG_GRASS: Track = Track {
 /// Under the trees by day. E minor in three: a turning, leaf-shadow line that opens into G.
 pub const UNDER_BOUGH: Track = Track {
     title: "Under Bough",
-    fits: fits(false, true, false, When::Day, &[Forest, PineForest, Marsh]),
+    fits: fits(false, true, false, When::Day, &[Forest, PineForest, Marsh, MapleSpruce, OldGrowth]),
     bpm: 60.0,
     beats: 3,
     arp: 0.5,
@@ -434,6 +440,260 @@ pub const FIRST_LIGHT: Track = Track {
     ],
 };
 
+/// Cherry groves by day, and anywhere in spring. F major: petals turning on the air, the bell answering the piano.
+pub const PETALFALL: Track = Track {
+    title: "Petalfall",
+    fits: Fits::WORLD.day().biomes(&[Cherry, Meadow]).seasons(&[0]),
+    bpm: 66.0,
+    beats: 4,
+    arp: 0.5,
+    seed: 0xFE7A,
+    motifs: &[
+        (
+            "A",
+            "C5:1 F5:1 G5:2 | A5:2 G5:1 F5:1 | E5:1 F5:1 C5:2 | D5:4",
+        ),
+        (
+            "B",
+            "Bb4:1 C5:1 D5:2 | F5:3 r:1 | E5:1.5 D5:0.5 C5:1 A4:1 | C5:4",
+        ),
+    ],
+    sections: &[
+        sec("Fmaj7 Bbmaj7 Fmaj7 Bbmaj7", "", PAD | BELLS, 1, 0.4),
+        sec("Fmaj7 Am7 Bbmaj9 Csus4", "$A", PAD | ROLL, 1, 0.6),
+        sec(
+            "Fmaj7 Am7 Bbmaj9 Csus4",
+            "$A",
+            PAD | ARP | BASS | ECHO,
+            1,
+            0.68,
+        ),
+        sec("Dm9 Bbmaj7 Gm7 C", "$B", PAD | ROLL | BASS, 2, 0.66),
+        sec("Bbmaj7 Fmaj7 Gm9 Csus4", "", PAD | BELLS | PULSE, 1, 0.5),
+        sec(
+            "Fmaj7 Am7 Bbmaj9 Csus4",
+            "$A",
+            PAD | ARP | MEL_BELL,
+            1,
+            0.58,
+        ),
+        sec("Dm9 Bbmaj7 Gm7 C", "$B", PAD | ROLL | BASS, 1, 0.62),
+        sec("Bbmaj7 Fmaj7 Bbmaj7 Fadd9", "", PAD, 1, 0.38),
+    ],
+};
+
+/// Deep woods: the old growth, the maple-spruce and the pines, any hour. D Dorian in three over a low drone.
+pub const MOSS_HOLLOW: Track = Track {
+    title: "Moss Hollow",
+    fits: Fits::WORLD.biomes(&[OldGrowth, MapleSpruce, PineForest]),
+    bpm: 58.0,
+    beats: 3,
+    arp: 0.5,
+    seed: 0x3055,
+    motifs: &[
+        (
+            "A",
+            "A4:2 C5:1 | D5:3 | E5:1 F5:1 E5:1 | D5:2 A4:1 | C5:2 B4:1 | G4:2 A4:1 | A4:3 | r:3",
+        ),
+        (
+            "B",
+            "F5:2 E5:1 | D5:2 C5:1 | A4:3 | r:1 G4:1 A4:1 | C5:2 D5:1 | E5:2 D5:1 | D5:3 | r:3",
+        ),
+    ],
+    sections: &[
+        sec("Dm9 - G6 - Dm9 - G6 -", "", PAD | DRONE, 1, 0.38),
+        sec(
+            "Dm9 - G6 - Dm9 - Cmaj7 Am7",
+            "$A",
+            PAD | ROLL | DRONE,
+            1,
+            0.58,
+        ),
+        sec(
+            "Dm9 - G6 - Dm9 - Cmaj7 Am7",
+            "$A",
+            PAD | ARP | BASS | ECHO,
+            1,
+            0.66,
+        ),
+        sec(
+            "Fmaj7 C/E Dm9 G6 Bbmaj7 Fmaj7 Gm7 Asus4",
+            "$B",
+            PAD | ROLL | BASS,
+            1,
+            0.64,
+        ),
+        sec("Dm9 G6 Dm9 G6", "", PAD | BELLS | DRONE, 2, 0.45),
+        sec(
+            "Fmaj7 C/E Dm9 G6 Bbmaj7 Fmaj7 Gm7 Asus4",
+            "$B",
+            PAD | ARP | BASS,
+            1,
+            0.62,
+        ),
+        sec(
+            "Dm9 - G6 - Dm9 - Cmaj7 Am7",
+            "$A",
+            PAD | ROLL | MEL_BELL,
+            1,
+            0.52,
+        ),
+        sec("Dm9 - G6 - Dm9 - - -", "", PAD | DRONE, 1, 0.35),
+    ],
+};
+
+/// Night anywhere, the stillest track. E flat major, slowest of all: the bell names the stars one by one.
+pub const STARFOLD: Track = Track {
+    title: "Starfold",
+    fits: Fits::WORLD.night(),
+    bpm: 52.0,
+    beats: 4,
+    arp: 1.0,
+    seed: 0x57A6,
+    motifs: &[
+        (
+            "A",
+            "G5:2 Bb5:1 G5:1 | F5:3 r:1 | Eb5:1 F5:1 G5:1.5 Bb4:0.5 | C5:4",
+        ),
+        (
+            "B",
+            "Ab4:1.5 Bb4:0.5 C5:2 | Eb5:2 D5:1 Bb4:1 | C5:3 G4:1 | Bb4:4",
+        ),
+    ],
+    sections: &[
+        sec("Ebmaj7 Abmaj7 Ebmaj7 Abmaj7", "", PAD | DRONE, 1, 0.32),
+        sec(
+            "Ebmaj7 Cm9 Abmaj9 Bbsus4",
+            "$A",
+            PAD | PULSE | MEL_BELL,
+            1,
+            0.5,
+        ),
+        sec("Ebmaj7 Cm9 Abmaj9 Bbsus4", "$A", PAD | ROLL | BASS, 1, 0.56),
+        sec("Abmaj7 Eb/G Fm9 Bbsus4", "$B", PAD | ROLL | BASS, 1, 0.56),
+        sec("Cm9 Abmaj7 Cm9 Abmaj7", "", PAD | BELLS, 2, 0.42),
+        sec(
+            "Ebmaj7 Cm9 Abmaj9 Bbsus4",
+            "$A",
+            PAD | ARP | MEL_BELL | ECHO,
+            1,
+            0.48,
+        ),
+        sec("Abmaj7 Eb/G Fm9 Bbsus4", "$B", PAD | ROLL, 1, 0.52),
+        sec("Abmaj7 Ebmaj7 Abmaj7 -", "", PAD | BELLS, 1, 0.28),
+    ],
+};
+
+// Ondra's Garden (dimension `GARDEN`): a cozy farming island in a long golden hour. These play only there, and
+// only these play there.
+
+/// The Garden by day. C major with added tones over a soft working pulse: hoeing, planting, looking up at the light.
+pub const ONDRAS_ROWS: Track = Track {
+    title: "Ondra's Rows",
+    fits: Fits::WORLD.day().realms(&[super::GARDEN]),
+    bpm: 68.0,
+    beats: 4,
+    arp: 0.5,
+    seed: 0x0D2A,
+    motifs: &[
+        (
+            "A",
+            "E5:1 G5:1 A5:2 | G5:1.5 E5:0.5 D5:2 | C5:1 D5:1 E5:1 G5:1 | E5:4",
+        ),
+        (
+            "B",
+            "F5:2 E5:1 D5:1 | C5:3 r:1 | A4:1 C5:1 D5:1.5 E5:0.5 | D5:4",
+        ),
+    ],
+    sections: &[
+        sec("Cadd9 Fmaj7 Cadd9 Fmaj7", "", PAD | BASS, 1, 0.42),
+        sec("Cadd9 Fmaj7 Am7 Gsus4", "$A", PAD | ROLL, 1, 0.6),
+        sec(
+            "Cadd9 Fmaj7 Am7 Gsus4",
+            "$A",
+            PAD | ARP | BASS | PULSE,
+            1,
+            0.66,
+        ),
+        sec("Fmaj9 Em7 Dm9 Gsus4", "$B", PAD | ROLL | BASS, 2, 0.64),
+        sec("Am7 Fmaj7 Cadd9 Gsus4", "", PAD | BELLS | PULSE, 1, 0.5),
+        sec(
+            "Cadd9 Fmaj7 Am7 Gsus4",
+            "$A",
+            PAD | ARP | BASS | ECHO,
+            1,
+            0.64,
+        ),
+        sec("Fmaj9 Em7 Dm9 Gsus4", "$B", PAD | ROLL, 1, 0.58),
+        sec("Fmaj7 Cadd9 Fmaj7 Cadd9", "", PAD, 1, 0.38),
+    ],
+};
+
+/// The Garden at any hour: the golden light itself. B flat major in a slow rocking six, warm as late sun on hay.
+pub const HONEY_HOUR: Track = Track {
+    title: "Honey Hour",
+    fits: Fits::WORLD.realms(&[super::GARDEN]),
+    bpm: 108.0,
+    beats: 6,
+    arp: 1.0,
+    seed: 0x4011,
+    motifs: &[
+        ("A", "D5:3 F5:2 Eb5:1 | D5:4 r:2 | C5:2 Bb4:1 G4:2 Bb4:1 | C5:6 | D5:2 Eb5:1 F5:3 | G5:2 F5:1 D5:3 | Eb5:2 D5:1 C5:3 | Bb4:6"),
+        ("B", "G5:3 F5:2 D5:1 | Eb5:6 | D5:2 C5:1 Bb4:3 | C5:6"),
+    ],
+    sections: &[
+        sec("Bbmaj7 Ebmaj7 Bbmaj7 Ebmaj7", "", PAD | ARP, 1, 0.42),
+        sec("Bbmaj7 - Gm7 - Ebmaj7 Bbmaj7 Cm9 Fsus4", "$A", PAD | ARP | BASS, 1, 0.6),
+        sec("Ebmaj7 Cm9 Gm7 Fsus4", "$B", PAD | ROLL | BASS, 2, 0.62),
+        sec("Gm7 Ebmaj7 Bbmaj7 Fsus4", "", PAD | BELLS | PULSE, 1, 0.48),
+        sec("Bbmaj7 - Gm7 - Ebmaj7 Bbmaj7 Cm9 Fsus4", "$A", PAD | ARP | BASS | ECHO, 1, 0.6),
+        sec("Ebmaj7 Cm9 Gm7 Fsus4", "$B", PAD | ROLL, 1, 0.55),
+        sec("Ebmaj7 Bbmaj7 Ebmaj7 Bbmaj7", "", PAD, 1, 0.32),
+    ],
+};
+
+/// The Garden by night. G with a raised fourth, the bell over a slow pulse: lanterns along the furrows.
+pub const FURROW_LANTERNS: Track = Track {
+    title: "Furrow Lanterns",
+    fits: Fits::WORLD.night().realms(&[super::GARDEN]),
+    bpm: 54.0,
+    beats: 4,
+    arp: 1.0,
+    seed: 0xF0A2,
+    motifs: &[
+        (
+            "A",
+            "B4:2 D5:1 E5:1 | D5:3 r:1 | G5:1.5 F#5:0.5 E5:1 D5:1 | B4:4",
+        ),
+        (
+            "B",
+            "C5:2 E5:1 G5:1 | F#5:3 r:1 | E5:1 D5:1 B4:1 A4:1 | G4:4",
+        ),
+    ],
+    sections: &[
+        sec("Gmaj7 Cmaj7#11 Gmaj7 Cmaj7#11", "", PAD | DRONE, 1, 0.32),
+        sec(
+            "Gmaj7 Em9 Cmaj7#11 Dsus4",
+            "$A",
+            PAD | PULSE | MEL_BELL,
+            1,
+            0.5,
+        ),
+        sec("Gmaj7 Em9 Cmaj7#11 Dsus4", "$A", PAD | ROLL | BASS, 1, 0.55),
+        sec("Cmaj7 Bm7 Am7 Dsus4", "$B", PAD | ROLL | BASS, 1, 0.55),
+        sec("Em9 Cmaj7 Em9 Cmaj7", "", PAD | BELLS, 2, 0.42),
+        sec(
+            "Gmaj7 Em9 Cmaj7#11 Dsus4",
+            "$A",
+            PAD | ARP | MEL_BELL | ECHO,
+            1,
+            0.48,
+        ),
+        sec("Cmaj7 Bm7 Am7 Dsus4", "$B", PAD | ROLL, 1, 0.5),
+        sec("Cmaj7#11 Gmaj7 Cmaj7#11 -", "", PAD | BELLS, 1, 0.28),
+    ],
+};
+
 /// Every track. The director picks from these by `score::Fits`.
 pub const ALL: &[Track] = &[
     HEARTHLIGHT,
@@ -448,4 +708,10 @@ pub const ALL: &[Track] = &[
     REED_AND_MIST,
     CAIRN_WIND,
     FIRST_LIGHT,
+    PETALFALL,
+    MOSS_HOLLOW,
+    STARFOLD,
+    ONDRAS_ROWS,
+    HONEY_HOUR,
+    FURROW_LANTERNS,
 ];

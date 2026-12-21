@@ -46,7 +46,7 @@ pub const LEGACY_BLOCKS_V1: [&str; 66] = [
     "thatch",
     "tile",
     "rose",
-    "wheat",
+    "wheat_crop",
     "worn_grass",
     "clay",
     "gravel",

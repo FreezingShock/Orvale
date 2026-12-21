@@ -1,0 +1,383 @@
+# Dimension stress: many round trips through Ondra's Garden and its proximity return portal, plus the edge cases:
+# a gateway left standing (never walked through), walking off from the return portal before it opens, and walking
+# back to it. Every trip checks which world the player is in, and that ground is drawn after it.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_DIM_LOG=1 TERRANE_INPUT=<this file>
+#      TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Each way home starts 14 blocks in front of the portal (stand_return), wherever the arrival spot is. Walking, not flying: the timings assume walking speed (about 4.3 blocks a second).
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+say /gamemode creative
+say /time noon
+wait_settled 30000
+expect dimension none
+# Edge 1: conjure the Garden's gateway and never walk in. It closes on its own; the staged Garden is dropped.
+conjure 3
+wait_ms 13000
+expect dimension none
+# Edge 2: conjure twice in a row: the second replaces the first's staged world.
+conjure 3
+wait 5
+conjure 3
+wait_ms 2500
+# Trip 1: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Trip 1: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 2: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Trip 2: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 3: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Edge 3: walk to the return portal, then back off before going through: it closes, and the player stays.
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1300
+key up KeyW
+wait_ms 1500
+key down KeyS
+wait_ms 2500
+key up KeyS
+wait_ms 1500
+expect dimension 1
+# Trip 3: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 4: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Trip 4: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 5: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Edge 4: step off the island into the void: the rescue puts the player back at the arrival spot, unhurt.
+stand 245 70 0.5 0 0
+wait_ms 6000
+expect dimension 1
+# Unhurt: health stays at its full value (well above any fall damage's leftover); creative max is above 100.
+expect health 100 100000
+wait_settled 30000
+# Trip 5: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 6: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Trip 6: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 7: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Trip 7: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 8: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Trip 8: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 9: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Trip 9: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Trip 10: in
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+# Trip 10: home through the return portal
+stand_return
+wait_ms 300
+key down KeyW
+wait_ms 1500
+key up KeyW
+wait_ms 2000
+key down KeyW
+wait_ms 2500
+key up KeyW
+wait 3
+expect dimension none
+wait_near 8000
+# wait_near passes as soon as the staged world has sent the near ground; the pool still uploads it over a few
+# frames, so the chunk count is read once streaming has settled.
+wait_settled 30000
+expect chunks 30
+conjure 3
+wait_ms 2500
+# Last: walk through the gateway still standing, then settle and time it.
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_settled 30000
+shot stress_end_garden
+# Home by the wheel (Nate, 18 Dec): from inside the Garden, conjure Home (gray) and walk through.
+wait_ms 1000
+conjure 0
+wait_ms 2500
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension none
+wait_settled 30000
+expect chunks 30
+shot stress_home_by_wheel
+# And the wheel's other Holds stay shut inside the Garden.
+conjure 3
+wait_ms 2500
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1
+wait_ms 500
+conjure 3
+wait_ms 2500
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 3
+expect dimension 1

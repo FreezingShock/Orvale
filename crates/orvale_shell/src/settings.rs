@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// The actions that have a rebindable bind, in the order of `Settings::keys`. The file names them `key_<action>`.
 /// The game's `keys` module holds the matching `Action` enum; keep the two lists in the same order.
 /// `debug` is the F3 info key (its name predates the rest and is kept so old files still work).
-pub const KEY_ACTIONS: [&str; 38] = [
+pub const KEY_ACTIONS: [&str; 39] = [
     "forward",
     "left",
     "back",
@@ -47,12 +47,13 @@ pub const KEY_ACTIONS: [&str; 38] = [
     "pick_block",
     "hide_ui",
     "sword_ability",
+    "gateway",
 ];
 
 /// The bind each action starts with, as text: a winit key name ("KeyW", "Space"), a modifier chord
 /// ("Ctrl+KeyS"), a mouse button ("MouseLeft"), or "none" for an action with no bind. Read by the game's `keys`
 /// module.
-pub const DEFAULT_KEYS: [&str; 38] = [
+pub const DEFAULT_KEYS: [&str; 39] = [
     "KeyW",
     "KeyA",
     "KeyS",
@@ -91,6 +92,7 @@ pub const DEFAULT_KEYS: [&str; 38] = [
     "MouseMiddle",
     "F1",
     "KeyX",
+    "KeyH",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +126,10 @@ pub struct Settings {
     pub bob_amount: f32,
     /// A faint trail behind a sword's blade through the hit of a stroke. Off draws the blade alone.
     pub slash_trail: bool,
+    /// A rarity-coloured outline round an enchanted item held in the hand.
+    pub enchant_outline: bool,
+    /// A rarity-coloured glint with a sweeping band over an enchanted item held in the hand.
+    pub enchant_glint: bool,
     /// Letting go of the walk keys on the ground stops the body at once. Off keeps the old soft, gliding stop.
     pub crisp_stop: bool,
     /// Firmer control in the air and in water, and a shorter slow after a hard landing, a wider view while sprinting, and a
@@ -216,6 +222,8 @@ pub struct Settings {
     /// Frame rate cap: 0 off (vsync or the monitor decides), 1 is 30 frames a second, 2 is 60. Lower caps use less
     /// power on a laptop. Ignored while `battery_saver` is on, which sets its own cap.
     pub frame_cap: u8,
+    /// Frame cap while the window is not focused or is minimized: 0 same as `frame_cap`, 1 is 30, 2 is 15, 3 is 5, 4 is 1. Minimized with a cap set draws nothing.
+    pub bg_frame_cap: u8,
     /// Battery saver: caps frames at 30 a second, turns cloud shadows off and leaves to Fast, and keeps the saved
     /// values, so turning it off restores them. Read through `effective_*`, never directly, when drawing.
     pub battery_saver: bool,
@@ -243,6 +251,8 @@ impl Default for Settings {
             fov_effects: true,
             bob_amount: 1.0,
             slash_trail: true,
+            enchant_outline: true,
+            enchant_glint: true,
             crisp_stop: true,
             snappy_feel: true,
             screen_flash: true,
@@ -282,6 +292,7 @@ impl Default for Settings {
             info_side: true,
             shift_bar: 0,
             frame_cap: 0,
+            bg_frame_cap: 4,
             battery_saver: false,
             auto_battery_saver: false,
             roman_numerals: true,
@@ -373,6 +384,10 @@ impl Settings {
                 "crisp_stop" => s.crisp_stop = parse_bool(value).unwrap_or(s.crisp_stop),
                 "snappy_feel" => s.snappy_feel = parse_bool(value).unwrap_or(s.snappy_feel),
                 "slash_trail" => s.slash_trail = parse_bool(value).unwrap_or(s.slash_trail),
+                "enchant_outline" => {
+                    s.enchant_outline = parse_bool(value).unwrap_or(s.enchant_outline)
+                }
+                "enchant_glint" => s.enchant_glint = parse_bool(value).unwrap_or(s.enchant_glint),
                 "screen_flash" => s.screen_flash = parse_bool(value).unwrap_or(s.screen_flash),
                 "combat_feel" => s.combat_feel = parse_bool(value).unwrap_or(s.combat_feel),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
@@ -396,6 +411,7 @@ impl Settings {
                 "minimap_size" => s.minimap_size = value.parse().unwrap_or(s.minimap_size),
                 "minimap_span" => s.minimap_span = value.parse().unwrap_or(s.minimap_span),
                 "frame_cap" => s.frame_cap = value.parse().unwrap_or(s.frame_cap),
+                "bg_frame_cap" => s.bg_frame_cap = value.parse().unwrap_or(s.bg_frame_cap),
                 "battery_saver" => s.battery_saver = parse_bool(value).unwrap_or(s.battery_saver),
                 "auto_battery_saver" => {
                     s.auto_battery_saver = parse_bool(value).unwrap_or(s.auto_battery_saver)
@@ -432,6 +448,8 @@ impl Settings {
              fov_effects = {}\n\
              bob_amount = {}\n\
              slash_trail = {}\n\
+             enchant_outline = {}\n\
+             enchant_glint = {}\n\
              crisp_stop = {}\n\
              snappy_feel = {}\n\
              screen_flash = {}\n\
@@ -470,6 +488,7 @@ impl Settings {
              info_side = {}\n\
              shift_bar = {}\n\
              frame_cap = {}\n\
+             bg_frame_cap = {}\n\
              battery_saver = {}\n\
              auto_battery_saver = {}\n\
              roman_numerals = {}\n",
@@ -487,6 +506,8 @@ impl Settings {
             self.fov_effects,
             self.bob_amount,
             self.slash_trail,
+            self.enchant_outline,
+            self.enchant_glint,
             self.crisp_stop,
             self.snappy_feel,
             self.screen_flash,
@@ -525,6 +546,7 @@ impl Settings {
             self.info_side,
             self.shift_bar,
             self.frame_cap,
+            self.bg_frame_cap,
             self.battery_saver,
             self.auto_battery_saver,
             self.roman_numerals,
@@ -542,15 +564,39 @@ impl Settings {
     }
 
     /// The frame cap in frames a second, or `None` for no cap. An active saver forces 30.
-    pub fn effective_frame_cap(&self, saver: bool) -> Option<u32> {
-        if saver {
-            return Some(30);
+    ///
+    /// `hz` is the monitor's refresh rate (for "Match monitor"); `background` is true while the window is unfocused
+    /// or minimized, when the lower background cap applies if it is set.
+    pub fn effective_frame_cap(&self, saver: bool, hz: f32, background: bool) -> Option<u32> {
+        let fg = if saver {
+            Some(30)
+        } else {
+            match self.frame_cap {
+                1 => Some(30),
+                2 => Some(60),
+                3 => Some(75),
+                4 => Some(90),
+                5 => Some(120),
+                6 => Some(144),
+                7 => Some(165),
+                8 => Some(240),
+                9 => Some(hz.round().max(1.0) as u32),
+                _ => None,
+            }
+        };
+        if background {
+            let bg = match self.bg_frame_cap {
+                1 => Some(30),
+                2 => Some(15),
+                3 => Some(5),
+                4 => Some(1),
+                _ => None,
+            };
+            if let Some(b) = bg {
+                return Some(fg.map_or(b, |f| f.min(b)));
+            }
         }
-        match self.frame_cap {
-            1 => Some(30),
-            2 => Some(60),
-            _ => None,
-        }
+        fg
     }
 
     /// Cloud quality with the saver active (`saver`): off while it is on.
@@ -573,7 +619,8 @@ impl Settings {
 
     /// The same settings with every value pulled into its range.
     pub fn clamped(mut self) -> Settings {
-        self.frame_cap = self.frame_cap.min(2);
+        self.frame_cap = self.frame_cap.min(9);
+        self.bg_frame_cap = self.bg_frame_cap.min(4);
         self.fov_deg = finite_or(self.fov_deg, 60.0).clamp(40.0, 90.0);
         self.view_distance = self.view_distance.clamp(2, 12) & !1; // even: 2, 4, ... 12
         self.detail_levels = self.detail_levels.clamp(3, 6);
@@ -880,7 +927,7 @@ mod tests {
             leaf_quality: 3,
             ..Settings::default()
         };
-        assert_eq!(plain.effective_frame_cap(false), None);
+        assert_eq!(plain.effective_frame_cap(false, 60.0, false), None);
         assert_eq!(
             (
                 plain.effective_cloud_quality(false),
@@ -895,7 +942,7 @@ mod tests {
             ..plain.clone()
         };
         assert!(saver.saver_on(false));
-        assert_eq!(saver.effective_frame_cap(true), Some(30));
+        assert_eq!(saver.effective_frame_cap(true, 60.0, false), Some(30));
         assert_eq!(saver.effective_cloud_quality(true), 0);
         assert_eq!(saver.effective_leaf_quality(true), 1);
         // The stored values are untouched, so turning the saver off restores them.
@@ -940,7 +987,7 @@ mod tests {
             (back.frame_cap, back.battery_saver, back.auto_battery_saver),
             (2, true, false)
         );
-        assert_eq!(Settings::from_text("frame_cap = 9").clamped().frame_cap, 2);
+        assert_eq!(Settings::from_text("frame_cap = 9").clamped().frame_cap, 9);
     }
 
     #[test]
@@ -961,6 +1008,19 @@ mod tests {
             ..Settings::default()
         };
         assert!(!Settings::from_text(&off.to_text()).crisp_stop);
+    }
+
+    #[test]
+    fn enchant_look_is_on_by_default_and_round_trips() {
+        let d = Settings::default();
+        assert!(d.enchant_outline && d.enchant_glint);
+        let off = Settings {
+            enchant_outline: false,
+            enchant_glint: true,
+            ..Settings::default()
+        };
+        let back = Settings::from_text(&off.to_text());
+        assert!(!back.enchant_outline && back.enchant_glint);
     }
 
     #[test]

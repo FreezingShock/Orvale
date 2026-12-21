@@ -149,9 +149,10 @@ impl BlockInfo {
         };
         // Open: a slight widen with a small overshoot, and a drop from above. Close: rise and narrow a touch.
         let w = w * (0.86 + 0.14 * out_back(pose.open)) * (1.0 - 0.04 * close);
-        let y = screen.top() + TOP + BELOW_BIOME * out_cubic(biome)
-            - DROP * (1.0 - open)
-            - RISE * close;
+        let y =
+            screen.top() + TOP + orvale_core::thinway::bar_extra() + BELOW_BIOME * out_cubic(biome)
+                - DROP * (1.0 - open)
+                - RISE * close;
         let r = Rect::from_min_size(Pos2::new(screen.center().x - w * 0.5, y), Vec2::new(w, H));
 
         // The plate: dark bevelled face, soft stroke, fine inner rule, and an ember hairline along the bottom.

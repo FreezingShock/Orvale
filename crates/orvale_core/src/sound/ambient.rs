@@ -580,7 +580,8 @@ impl Ambience {
             Biome::Highland | Biome::Snow => 1.0,
             Biome::Desert | Biome::Steppe | Biome::Beach | Biome::Ocean => 0.8,
             Biome::Meadow | Biome::Marsh | Biome::Autumn => 0.6,
-            Biome::Forest | Biome::PineForest => 0.4,
+            Biome::Forest | Biome::PineForest | Biome::MapleSpruce | Biome::OldGrowth => 0.4,
+            Biome::Cherry => 0.6,
         };
         let open = s.open.clamp(0.0, 1.0);
         let w = s.weather;
@@ -643,7 +644,9 @@ impl Ambience {
         let winter = s.season == 3;
         let open = s.open.clamp(0.0, 1.0);
         let birdy = match s.biome {
-            Biome::Forest | Biome::Autumn | Biome::Meadow => 1.0,
+            Biome::Forest | Biome::Autumn | Biome::Meadow | Biome::Cherry => 1.0,
+            Biome::MapleSpruce => 0.8,
+            Biome::OldGrowth => 0.6,
             Biome::PineForest | Biome::Marsh => 0.7,
             Biome::Steppe | Biome::Beach => 0.3,
             Biome::Highland => 0.15,

@@ -507,14 +507,23 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let deep = max(in.world.y - bed.y, 0.0);
         // Caustics: the net of light the waves focus onto the bed, where the sun reaches it (its own shadow).
         if (bed.w < SKY_DEPTH && sun_light > 0.0) {
-            let k = water_caustic(water_entry(bed.xyz, in.world.y), t) * CAUSTIC * exp(-CAUSTIC_FADE * deep)
+            // In very shallow water (under a block and a half over the bed) the net fades out: over a grass bank it
+            // read as a bright green-yellow web in one odd cell beside a fall (Nate, 14 Dec). Toggle
+            // TERRANE_WATER_SHALLOW_NET=off keeps it (SHALLOW_NET 0).
+            let shallow = mix(1.0, smoothstep(0.4, 1.5, deep), SHALLOW_NET);
+            let k = water_caustic(water_entry(bed.xyz, in.world.y), t) * CAUSTIC * exp(-CAUSTIC_FADE * deep) * shallow
                 * (1.0 - smoothstep(32.0, 90.0, surf_d)) * sun_light;
             if (k > 0.0) {
                 bed_col += (bed_col * 1.1 + light_color() * 0.10) * k * shadow(bed.xyz, vec3<f32>(0.0, 1.0, 0.0));
             }
         }
         // The light from the bed travels down and back up: the water takes red first, then green.
-        var trans = exp(-WATER_ABSORB * (thick + deep));
+        // Very shallow clear water never shows less than SHALLOW_TINT blocks of water body, so a thin sheet over a
+        // pale bank reads as water, not a grey-white pane (Nate's pick, 14 Dec). TERRANE_WATER_SHALLOW_TINT=off: 0.
+        // A sloped top (a ramp down to a fall) sits over a steep bank: what shows through is the pale bank wall, which
+        // read as a grey pane on the GPU (PC, 14 Dec). Ramps take a thicker floor of body colour, flat water the plain one.
+        let ramp_k = smoothstep(0.03, 0.12, 1.0 - abs(geo_n.y));
+        var trans = exp(-WATER_ABSORB * max(thick + deep, SHALLOW_TINT * mix(1.0, 1.5, ramp_k)));
         var deep_b = deep;
         if (placed) {
             // Poured water is a body of its own, however thin its sheet: it never shows less than about three blocks and a
@@ -614,7 +623,11 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let tex_fade = 1.0 - smoothstep(0.45, 0.9, length(fwidth(in.world)) * 16.0);
     var cascade = 0.0;
     // Poured water's top is sloped by its own level, and its streaks follow the flow field instead (no cascade there).
-    if (tilt > 0.08 && in.face != 3.0 && !(placed && in.face == 2.0)) {
+    // With falls v2 a sloped top (the lip bent down into a fall) keeps the flowing surface and its current streaks:
+    // the cascade's pale tint and dashes made a flat white band cut off from the river (Nate, 14 Dec). The sheet
+    // takes over at the fall's face.
+    let v2_top = wat.t.w > 1.5 && in.face == 2.0;
+    if (tilt > 0.08 && in.face != 3.0 && !(placed && in.face == 2.0) && !v2_top) {
         // Eighth-block lanes on the grid; down each lane the height (on the texel grid) runs the streaks, so they
         // fall with the water on any slope without needing its direction.
         let tex = floor(face_in * 16.0) / 16.0;
@@ -705,7 +718,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
             roll = sin(hash3(vec3<f32>(cq, 57.0)) * 6.283 + t * (2.0 + 2.0 * hash3(vec3<f32>(cq, 59.0))));
         }
         // Stronger bulges on the lip seen from below, so it reads as moving water rather than a flat pane.
-        let body = vec3<f32>(0.34, 0.64, 0.80) * max(lit, 0.5) * (1.0 + select(0.16, 0.3, under_top) * floor(roll * 3.0) / 3.0);
+        // The river's own teal (between its shallow and deep colours), so the current carries over the lip into the
+        // sheet with no change of colour (Nate, 14 Dec); the old sky blue read as a separate glass box.
+        let body = mix(WATER_SHALLOW, WATER_DEEP, 0.35) * max(lit, 0.5) * (1.0 + select(0.16, 0.3, under_top) * floor(roll * 3.0) / 3.0);
         // The sheet keeps only a little of the surface colour under it: seen low, an upright face catches the bright
         // sky reflection, which turned the upper sheet into a flat white panel (PC check, 13 Dec).
         c = mix(min(c, body * 1.5), body, 0.75);
@@ -713,8 +728,11 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         c = mix(c, WATER_FOAM * lit * mix(1.0, sh, 0.5), side_churn);
         alpha = max(alpha, 0.9);
     }
-    // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
-    c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));
+    // Warm block light (atmosphere.wgsl `block_light`, the same pools as the solid blocks): it lifts the water's own
+    // colour and lays a faint warm sheen on the surface. `lamp` is the level in four steps; 0.93 maps them back to
+    // about levels 0, 5, 9 and 14.
+    let bl = block_light(in.lamp * 0.93, in.world);
+    c = c * (vec3<f32>(1.0) + 0.6 * bl) + bl * 0.12;
     alpha = max(alpha, foam);
     return vec4<f32>(fog_mix(c, in.world), alpha);
 }
@@ -727,6 +745,10 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
 const SHAFT_STEPS = 10u;
 const SHAFT_REACH = 40.0;
 const SEA_F = 47.0;
+// Fade of the caustic net in very shallow water: 1 on, 0 off (water.rs swaps it for TERRANE_WATER_SHALLOW_NET=off).
+const SHALLOW_NET: f32 = 1.0;
+// Least water body (blocks of light path) a top shows over its bed; water.rs swaps it to 0 for TERRANE_WATER_SHALLOW_TINT=off.
+const SHALLOW_TINT: f32 = 8.0;
 
 @vertex
 fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {

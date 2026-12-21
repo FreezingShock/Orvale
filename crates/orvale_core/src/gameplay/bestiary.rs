@@ -4,7 +4,7 @@
 //! A tier is reached by kills alone and gives bonuses against that creature only: Magic Find, Strength and extra Combat
 //! XP. Every [`TIERS_PER_MILESTONE`] tiers across all creatures is a Bestiary milestone, which gives Health and Hearth
 //! XP. Magic Find works only on a creature whose tier is I or higher: a kill rolls once per dropped item for a second
-//! copy at `base x (1 + Magic Find / 100)` ([`second_chance`]).
+//! sets of a drop, Fortune-style ([`extra_sets`]).
 //!
 //! Pure data and rules, no drawing. The Hearthbook pages are in `hub::bestiary`.
 
@@ -79,7 +79,7 @@ pub struct Entry {
 }
 
 /// Every creature, family by family, in page order. A new creature is one row here.
-pub const ENTRIES: [Entry; 6] = [
+pub const ENTRIES: [Entry; 8] = [
     Entry {
         kind: Kind::Zombie,
         family: Family::Undead,
@@ -121,6 +121,20 @@ pub const ENTRIES: [Entry; 6] = [
         sprite: "mob_fox",
         blurb: "Wary of you, and a hunter of hares.",
         colour: Chat::Red,
+    },
+    Entry {
+        kind: Kind::Chicken,
+        family: Family::Wild,
+        sprite: "mob_chicken",
+        blurb: "Scratches about and flutters off in a huff.",
+        colour: Chat::Aqua,
+    },
+    Entry {
+        kind: Kind::Pig,
+        family: Family::Wild,
+        sprite: "mob_pig",
+        blurb: "Stout, curious and slow to be afraid.",
+        colour: Chat::LightPurple,
     },
 ];
 
@@ -300,18 +314,11 @@ impl Bestiary {
     }
 }
 
-/// The second-copy chance for a common drop before Magic Find (Nate's base, tweakable).
-pub const BASE_SECOND: f32 = 0.10;
-
-/// The base second-copy chance for a drop that comes with `drop_chance` (0 to 1): 10%, or the drop's own chance when
-/// it is rarer, so a rare item seldom doubles.
-pub fn second_base(drop_chance: f32) -> f32 {
-    drop_chance.clamp(0.0, 1.0).min(BASE_SECOND)
-}
-
-/// Nate's formula: `base x (1 + Magic Find / 100)`, capped at 1.
-pub fn second_chance(base: f32, magic_find: f32) -> f32 {
-    (base * (1.0 + magic_find.max(0.0) / 100.0)).clamp(0.0, 1.0)
+/// Fortune-style extras (Nate, 14 Dec): `magic_find / 100` extra sets of a drop, as the guaranteed whole sets and the
+/// chance of one more. 150 gives (1, 0.5). It applies to every drop, with no cap.
+pub fn extra_sets(magic_find: f32) -> (u32, f32) {
+    let x = magic_find.max(0.0) / 100.0;
+    (x.floor() as u32, x - x.floor())
 }
 
 /// The Magic Find a kill of `kind` counts: the player's own Magic Find plus the creature's Bestiary Magic Find, or
@@ -411,12 +418,8 @@ mod tests {
         b.set(Kind::Deer, 30, 0);
         assert_eq!(kill_magic_find(&b, Kind::Deer, 50.0), Some(53.0));
         assert_eq!(kill_magic_find(&b, Kind::Deer, -5.0), Some(3.0));
-        assert!((second_chance(0.1, 0.0) - 0.1).abs() < 1e-6);
-        assert!((second_chance(0.1, 100.0) - 0.2).abs() < 1e-6);
-        assert!((second_chance(0.1, 250.0) - 0.35).abs() < 1e-6);
-        assert_eq!(second_chance(0.5, 900.0), 1.0);
-        assert!((second_base(1.0) - BASE_SECOND).abs() < 1e-6);
-        assert!((second_base(0.02) - 0.02).abs() < 1e-6);
+        assert_eq!(extra_sets(150.0), (1, 0.5));
+        assert_eq!(extra_sets(-5.0), (0, 0.0));
     }
 
     #[test]

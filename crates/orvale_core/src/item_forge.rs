@@ -347,16 +347,16 @@ pub fn sword(tier: u8) -> Vec<Piece> {
     extrude(SWORD[(t - 1) as usize], swatch(t))
 }
 
-/// An axe of a tier, its blade to the left so that on an icon's diagonal it points up. Wood, stone and iron have their own heads; the alloys use the iron head in their metal.
+/// An axe of a tier, its blade to the left so that on an icon's diagonal it points up. Every tier has its own head.
 pub fn axe(tier: u8) -> Vec<Piece> {
     let t = tier.clamp(1, 8);
-    extrude(AXE[(t.min(3) - 1) as usize], swatch(t))
+    extrude(AXE[(t - 1) as usize], swatch(t))
 }
 
 /// A shovel of a tier, as `axe`.
 pub fn shovel(tier: u8) -> Vec<Piece> {
     let t = tier.clamp(1, 8);
-    extrude(SHOVEL[(t.min(3) - 1) as usize], swatch(t))
+    extrude(SHOVEL[(t - 1) as usize], swatch(t))
 }
 
 /// A hoe of a tier, 1 to 8: a flat blade swept out from the top of the handle, hooked at the cutting end, so the head points the same way on an icon as the axe. Each tier has its own blade shape echoing its pickaxe and sword: plain wood, stone and iron, then a rounded ember blade (Sunbrass), a forked blade with cyan tips (Azure), a narrow lime-veined blade (Glow Steel), a scalloped ice blade (Rime) and a leafed blade (Verdant).
@@ -1177,7 +1177,7 @@ const SWORD: [&[&str; 16]; 8] = [
 ];
 
 /// Axe patterns by tier, upright, row 0 at the top.
-const AXE: [&[&str; 16]; 3] = [
+const AXE: [&[&str; 16]; 8] = [
     &[
         "..SS...HH.......",
         ".SMMM..HH.......",
@@ -1232,10 +1232,100 @@ const AXE: [&[&str; 16]; 3] = [
         ".......HH.......",
         "......AAAA......",
     ],
+    &[
+        "..SSS...HH......",
+        "SMMMMM.HH.......",
+        "SMMGMMMHH.......",
+        "SMMGMMMHHAW.....",
+        "SMMGMMWHHW......",
+        "SMMGMMWHHW......",
+        "SMMGMMMHHAW.....",
+        "SMMGMMMHH.......",
+        "SMMMMM.HH.......",
+        "..SSS...HH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "SS.....HH.......",
+        "SMS.SSSHH.......",
+        "SMMMMMMHH.......",
+        "SMMGMMAHHAA.....",
+        "SMMMMMWHHW......",
+        "SMMMMMWHHW......",
+        "SMMGMMAHHAA.....",
+        "SMMMMMMHH.......",
+        "SMS.SSSHH.......",
+        "SS.....HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "......SSHH......",
+        ".....SGMSHH.....",
+        "....SGMMMHH.....",
+        "...SMGMMMHH.....",
+        "..SMMGMMWHHW....",
+        "..SMMGMMWHHW....",
+        "...SMGMMMHH.....",
+        "....SGMMMHH.....",
+        ".....SGMSHH.....",
+        "......SSHH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "....S.SHH.......",
+        "...SMSMHH.......",
+        "..SMMGMHH.......",
+        ".SMMGMWHHW......",
+        "SMMMGMWHHW......",
+        "SMMMGMWHHW......",
+        ".SMMGMWHHW......",
+        "..SMMGMHH.......",
+        "...SMSMHH.......",
+        "....S.SHH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+    &[
+        "...SS...HH......",
+        "..SMMSS.HH......",
+        ".SMMGMMSHH......",
+        "SMMGGMMMHHAA....",
+        "SMGGMMMEHEWA....",
+        "SMGGMMMEHEWA....",
+        "SMMGGMMMHHAA....",
+        ".SMMGMMSHH......",
+        "..SMMSS.HH......",
+        "...SS...HH......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......EEEE......",
+    ],
 ];
 
 /// Shovel patterns by tier, upright, row 0 at the top.
-const SHOVEL: [&[&str; 16]; 3] = [
+const SHOVEL: [&[&str; 16]; 8] = [
     &[
         ".......SS.......",
         "......SMMS......",
@@ -1282,6 +1372,96 @@ const SHOVEL: [&[&str; 16]; 3] = [
         ".....MMMMMM.....",
         "......MMMM......",
         "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        ".......SS.......",
+        "......SMMS......",
+        ".....SMGGMS.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        ".....MMMMMM.....",
+        "......MMMM......",
+        "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        "......S..S......",
+        ".....SMSSMS.....",
+        ".....SMMMMS.....",
+        ".....MMAAMM.....",
+        ".....MMGGMM.....",
+        ".....MMMMMM.....",
+        ".....SMMMMS.....",
+        "......SMMS......",
+        "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        ".......SS.......",
+        "......SGGS......",
+        ".....SMGGMS.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        ".....MMGGMM.....",
+        "......MGGM......",
+        "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        "......S..S......",
+        ".....SS..SS.....",
+        ".....SMMMMS.....",
+        ".....MMMMMM.....",
+        ".....MMMMMM.....",
+        ".....SMMMMS.....",
+        "......SMMS......",
+        ".......MM.......",
+        "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+    &[
+        ".......SS.......",
+        "......SMMS......",
+        ".....SMMMMS.....",
+        ".....MMEEMM.....",
+        ".....MGEEGM.....",
+        ".....MMEEMM.....",
+        ".....MMGGMM.....",
+        "......MGGM......",
+        "......EEEE......",
         ".......HH.......",
         ".......HH.......",
         ".......HH.......",
@@ -1486,6 +1666,58 @@ pub fn ingot(sw: &Swatch) -> Vec<Piece> {
     finish(v)
 }
 
+/// The Hearth Mark, the village coin: a thick gold disc with a raised rim and a small cairn (three stacked stones)
+/// struck in the middle.
+pub fn coin() -> Vec<Piece> {
+    let sw = &GOLD;
+    let mut v = Vec::new();
+    let r = 5.6f32;
+    for x in 0..12 {
+        for z in 0..12 {
+            let (dx, dz) = (x as f32 - 5.5, z as f32 - 5.5);
+            let d = (dx * dx + dz * dz).sqrt();
+            if d > r {
+                continue;
+            }
+            let rim = d > r - 1.2;
+            v.push(Vox {
+                at: [x, 0, z],
+                rgb: if dx + dz > 2.0 { sw.deep } else { sw.base },
+                glow: false,
+            });
+            let top = if rim { sw.light } else { sw.base };
+            v.push(Vox {
+                at: [x, 1, z],
+                rgb: if rim && dx + dz < -3.0 { sw.shine } else { top },
+                glow: false,
+            });
+            if rim {
+                v.push(Vox {
+                    at: [x, 2, z],
+                    rgb: if dx + dz < 0.0 { sw.shine } else { sw.light },
+                    glow: false,
+                });
+            }
+        }
+    }
+    // The cairn: a wide stone, a middle one, a small top one, raised on the face.
+    for (row, (x0, x1)) in [(3, (4, 7)), (5, (4, 6)), (7, (5, 6))] {
+        for x in x0..=x1 {
+            v.push(Vox {
+                at: [x, 2, row],
+                rgb: sw.shine,
+                glow: false,
+            });
+            v.push(Vox {
+                at: [x, 2, row + 1],
+                rgb: sw.light,
+                glow: false,
+            });
+        }
+    }
+    finish(v)
+}
+
 /// Bars: three small bars, two side by side and one across them.
 pub fn bars(sw: &Swatch) -> Vec<Piece> {
     let mut v = Vec::new();
@@ -1616,9 +1848,263 @@ pub fn crystal(c: [Rgb; 4], glow: Rgb) -> Vec<Piece> {
 
 /// A pouch of seed: a tied burlap sack with golden grains heaped at its open mouth and a few spilled in front.
 pub fn seed_pouch() -> Vec<Piece> {
-    const CLOTH: [Rgb; 3] = [[0x7A, 0x58, 0x2E], [0xA8, 0x82, 0x4C], [0xCC, 0xA6, 0x66]];
-    const CORD: Rgb = [0x5A, 0x3C, 0x24];
-    const GRAIN: [Rgb; 3] = [[0xC8, 0x96, 0x2E], [0xF2, 0xC2, 0x4A], [0xFF, 0xE8, 0x9A]];
+    seed_pouch_in(
+        [[0x7A, 0x58, 0x2E], [0xA8, 0x82, 0x4C], [0xCC, 0xA6, 0x66]],
+        [0x5A, 0x3C, 0x24],
+        [[0xC8, 0x96, 0x2E], [0xF2, 0xC2, 0x4A], [0xFF, 0xE8, 0x9A]],
+        true,
+    )
+}
+
+/// Barley seeds: the same pouch in a cooler, greyer linen tied with a dusk-blue cord (the barley bale's twine), with
+/// paler, longer husked grains heaped at the mouth, so the two seeds tell apart at a glance in the bag.
+pub fn barley_seed_pouch() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x6A, 0x62, 0x5A], [0x94, 0x8A, 0x78], [0xBC, 0xB2, 0x98]],
+        [0x4A, 0x50, 0x7A],
+        [[0xB8, 0x9A, 0x4E], [0xDE, 0xC4, 0x7A], [0xF4, 0xE6, 0xB4]],
+        true,
+    )
+}
+
+/// Rice seeds: a pale linen pouch tied with a green cord (the paddy), with short cream grains heaped at the mouth.
+pub fn rice_seed_pouch() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x7C, 0x78, 0x62], [0xA8, 0xA2, 0x84], [0xCC, 0xC6, 0xA6]],
+        [0x4E, 0x8A, 0x4A],
+        [[0xD4, 0xCC, 0xA4], [0xF0, 0xEA, 0xC8], [0xFF, 0xFC, 0xEA]],
+        true,
+    )
+}
+
+/// A sheaf of rice: olive-straw stalks bound at the waist with a green cord, and above the knot the panicles bow over
+/// and down, each a hanging string of golden grains with a pale highlight. Rice's look (slender, bowed, dense) against
+/// barley's bearded heads and wheat's upright crown.
+pub fn rice_sheaf() -> Vec<Piece> {
+    const STALK: [Rgb; 3] = [[0x8E, 0x8A, 0x40], [0xB0, 0xAA, 0x52], [0xCE, 0xC8, 0x78]];
+    const GRAIN: [Rgb; 3] = [[0xC4, 0x92, 0x34], [0xE8, 0xBE, 0x4C], [0xFA, 0xDC, 0x88]];
+    const CORD: [Rgb; 2] = [[0x3A, 0x6E, 0x3A], [0x5C, 0x9A, 0x4E]];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    let stalks: [(i32, i32); 9] = [
+        (0, 0),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, 1),
+        (1, -1),
+        (-1, -1),
+    ];
+    for (i, &(sx, sz)) in stalks.iter().enumerate() {
+        let top = 3 + i32::from(i % 3 == 0);
+        for y in -6..=top {
+            let lean = if y > 0 { (y + 1) / 3 } else { 0 };
+            let (x, z) = (sx + sx.signum() * lean, sz + sz.signum() * lean);
+            let shade = if (sx + sz + y).rem_euclid(3) == 0 {
+                2
+            } else {
+                usize::from(sx + sz > 0)
+            };
+            put(x, y, z, STALK[shade]);
+        }
+        // The panicle: from the tip it arcs out then hangs down, five grains long.
+        let (dx, dz) = if (sx, sz) == (0, 0) { (0, 1) } else { (sx, sz) };
+        let lean = (top + 1) / 3;
+        let (tx, tz) = (sx + sx.signum() * lean, sz + sz.signum() * lean);
+        for k in 0..5i32 {
+            let out = [0, 1, 1, 2, 2][k as usize];
+            let drop = [0, 0, -1, -2, -3][k as usize];
+            let c = if k % 2 == 1 {
+                GRAIN[2]
+            } else if k == 4 {
+                GRAIN[0]
+            } else {
+                GRAIN[1]
+            };
+            put(
+                tx + dx.signum() * out,
+                top + 1 + drop,
+                tz + dz.signum() * out,
+                c,
+            );
+        }
+    }
+    // The cord round the waist, two cells wide.
+    for (a, b) in [
+        (-2, 0),
+        (2, 0),
+        (0, -2),
+        (0, 2),
+        (-2, -1),
+        (2, 1),
+        (-1, -2),
+        (1, 2),
+    ] {
+        put(a, -1, b, CORD[0]);
+        put(a, 0, b, CORD[1]);
+    }
+    finish(v)
+}
+
+/// Corn seeds: a warm tan pouch tied with a gold cord, with plump yellow kernels heaped at the mouth.
+pub fn corn_seed_pouch() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x80, 0x62, 0x3A], [0xB0, 0x8A, 0x52], [0xD2, 0xB0, 0x72]],
+        [0xB8, 0x8A, 0x2A],
+        [[0xD8, 0xA2, 0x20], [0xF8, 0xCE, 0x3A], [0xFF, 0xEC, 0x8E]],
+        true,
+    )
+}
+
+/// An ear of corn: a plump cob of yellow kernels in tidy rows, a husk of green leaves folded back from the tip at the
+/// base, a tuft of dry silk at the top and a short stalk at the foot.
+pub fn corn_cob() -> Vec<Piece> {
+    const KERNEL: [Rgb; 3] = [[0xD8, 0xA2, 0x20], [0xF8, 0xCE, 0x3A], [0xFF, 0xEC, 0x8E]];
+    const HUSK: [Rgb; 3] = [[0x3E, 0x78, 0x3A], [0x62, 0x9E, 0x4C], [0x98, 0xC8, 0x6C]];
+    const SILK: Rgb = [0xC8, 0xAE, 0x78];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // The cob: a rounded cylinder, kernel rows shown by alternating light and base round it.
+    for y in -4..=5i32 {
+        let r2 = if y > 3 { 4 } else { 9 };
+        for x in -3..=3i32 {
+            for z in -3..=3i32 {
+                if x * x + z * z > r2 {
+                    continue;
+                }
+                let edge = x * x + z * z >= r2 - 3;
+                let row = (x + z + y).rem_euclid(2) == 0;
+                let shade = if !edge {
+                    1
+                } else if x + z > 0 {
+                    0
+                } else if row {
+                    2
+                } else {
+                    1
+                };
+                // The husk wraps the lower third and peels away in leaves.
+                let husked = y < -1 && edge;
+                put(x, y, z, if husked { HUSK[shade] } else { KERNEL[shade] });
+            }
+        }
+    }
+    // Husk leaves folded back at the foot, and the stalk.
+    for k in 0..4i32 {
+        let (dx, dz) = [(1, 0), (-1, 0), (0, 1), (0, -1)][k as usize];
+        for t in 0..4i32 {
+            put(
+                dx * (3 + t / 2),
+                -2 - t,
+                dz * (3 + t / 2),
+                HUSK[(t % 3) as usize],
+            );
+        }
+    }
+    for y in -7..=-5i32 {
+        for (x, z) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            put(x - 1, y, z - 1, HUSK[0]);
+        }
+    }
+    // The silk at the tip.
+    for (x, z) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+        put(x, 6, z, SILK);
+    }
+    put(0, 7, 0, SILK);
+    finish(v)
+}
+
+/// Wheat flour: the same burlap sack, filled and tied with red twine, with a pale cream heap at the mouth.
+pub fn wheat_flour_sack() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x8A, 0x70, 0x4A], [0xB8, 0x9C, 0x6C], [0xD8, 0xC0, 0x8C]],
+        [0x8A, 0x2E, 0x2E],
+        [[0xD8, 0xC8, 0xA0], [0xF4, 0xE8, 0xC8], [0xFF, 0xFA, 0xEA]],
+        false,
+    )
+}
+
+/// Barley flour: a greyer sack tied with the dusk-blue cord, with a darker, greyer heap, so the two flours tell apart.
+pub fn barley_flour_sack() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x5E, 0x5C, 0x58], [0x86, 0x82, 0x78], [0xAC, 0xA8, 0x98]],
+        [0x4A, 0x50, 0x7A],
+        [[0xA8, 0x9C, 0x84], [0xCC, 0xC2, 0xAA], [0xE6, 0xDE, 0xCA]],
+        false,
+    )
+}
+
+/// Wheat bread: a golden domed loaf with a pale crumb at the base, shaded light on top and deep below, with three
+/// diagonal scoring cuts across the crown.
+pub fn wheat_bread() -> Vec<Piece> {
+    loaf(
+        [[0x9C, 0x5A, 0x24], [0xD0, 0x86, 0x3A], [0xEE, 0xB0, 0x5C]],
+        [0xF6, 0xDC, 0xA4],
+    )
+}
+
+/// Barley bread: the same loaf in a darker, greyer-brown crust with a tan crumb.
+pub fn barley_bread() -> Vec<Piece> {
+    loaf(
+        [[0x5E, 0x42, 0x2C], [0x8A, 0x66, 0x42], [0xB0, 0x8A, 0x5C]],
+        [0xC8, 0xAE, 0x82],
+    )
+}
+
+/// A loaf lying lengthwise: a rounded dome (crust deep, base, light) over a flat crumb-coloured cut at the front.
+fn loaf(crust: [Rgb; 3], crumb: Rgb) -> Vec<Piece> {
+    let mut v = Vec::new();
+    for x in -6..=6i32 {
+        for y in -3..=3i32 {
+            for z in -4..=4i32 {
+                let d =
+                    (x as f32 / 6.4).powi(2) + (y as f32 / 3.6).powi(2) + (z as f32 / 4.4).powi(2);
+                if d > 1.0 || (y < -2) {
+                    continue;
+                }
+                let edge = d > 0.72;
+                let mut rgb = if y >= 2 || (x < -2 && y >= 1) {
+                    crust[2]
+                } else if y <= -1 || x > 3 {
+                    crust[0]
+                } else {
+                    crust[1]
+                };
+                // Scoring: three diagonal cuts across the top, in the deep crust colour.
+                if y >= 2 && (x + z).rem_euclid(4) == 0 && z.abs() <= 2 {
+                    rgb = crust[0];
+                }
+                // The cut end shows the crumb, ringed by crust.
+                if z == 4 && !edge {
+                    rgb = crumb;
+                }
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// The seed pouch in its colours: cloth deep, base and light; the cord; the grain deep, base and light.
+fn seed_pouch_in(cloth: [Rgb; 3], cord: Rgb, grain: [Rgb; 3], spill: bool) -> Vec<Piece> {
     let mut v = Vec::new();
     let mut put = |x: i32, y: i32, z: i32, rgb: Rgb, glow: bool| {
         v.push(Vox {
@@ -1644,7 +2130,7 @@ pub fn seed_pouch() -> Vec<Piece> {
                 } else {
                     1
                 };
-                put(x, y, z, CLOTH[shade], false);
+                put(x, y, z, cloth[shade], false);
             }
         }
     }
@@ -1652,7 +2138,7 @@ pub fn seed_pouch() -> Vec<Piece> {
     for x in -2..=2i32 {
         for z in -2..=2i32 {
             if x.abs() + z.abs() <= 3 {
-                put(x, 3, z, CORD, false);
+                put(x, 3, z, cord, false);
             }
         }
     }
@@ -1660,9 +2146,9 @@ pub fn seed_pouch() -> Vec<Piece> {
         for z in -3..=3i32 {
             let r = x * x + z * z;
             if (6..=11).contains(&r) {
-                put(x, 4, z, CLOTH[2], false);
+                put(x, 4, z, cloth[2], false);
                 if r >= 8 {
-                    put(x, 5, z, CLOTH[1], false);
+                    put(x, 5, z, cloth[1], false);
                 }
             }
         }
@@ -1672,18 +2158,164 @@ pub fn seed_pouch() -> Vec<Piece> {
         for z in -2..=2i32 {
             if x * x + z * z <= 5 {
                 let h = hash(x, 0, z, 41);
-                put(x, 4, z, GRAIN[(h * 3.0) as usize % 3], false);
+                put(x, 4, z, grain[(h * 3.0) as usize % 3], false);
                 if x * x + z * z <= 2 {
-                    put(x, 5, z, GRAIN[1 + (h * 2.0) as usize % 2], true);
+                    put(x, 5, z, grain[1 + (h * 2.0) as usize % 2], true);
                 }
             }
         }
     }
-    put(0, 6, 0, GRAIN[2], true);
-    for &(x, z) in &[(-1, 5), (1, 6), (3, 5), (-3, 6)] {
-        put(x, -5, z, GRAIN[1], false);
-        put(x, -4, z, GRAIN[2], false);
+    put(0, 6, 0, grain[2], true);
+    for &(x, z) in if spill {
+        &[(-1, 5), (1, 6), (3, 5), (-3, 6)][..]
+    } else {
+        &[][..]
+    } {
+        put(x, -5, z, grain[1], false);
+        put(x, -4, z, grain[2], false);
     }
+    finish(v)
+}
+
+/// A sheaf of wheat: a handful of golden stalks gathered and bound with a red twine at the waist, cut flat at the
+/// bottom and fanning out above the knot into a crown of heavy ears. Tall and upright, so it reads as a bundle and not
+/// as the single plant the crop block draws.
+pub fn wheat_sheaf() -> Vec<Piece> {
+    const STALK: [Rgb; 3] = [[0xB0, 0x86, 0x34], [0xD8, 0xAE, 0x4E], [0xF0, 0xD0, 0x7A]];
+    const EAR: [Rgb; 3] = [[0xC8, 0x92, 0x2C], [0xEE, 0xBC, 0x44], [0xFF, 0xE4, 0x8C]];
+    const TWINE: [Rgb; 2] = [[0x8A, 0x2E, 0x2E], [0xB8, 0x4A, 0x44]];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // Nine stalks: one in the middle, eight round it. Each leans outward as it rises above the knot.
+    let stalks: [(i32, i32); 9] = [
+        (0, 0),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, 1),
+        (1, -1),
+        (-1, -1),
+    ];
+    for (i, &(sx, sz)) in stalks.iter().enumerate() {
+        for y in -6..=6i32 {
+            // Below the knot the bundle is a straight cylinder; above it each stalk leans away from the middle.
+            let lean = if y > 0 { (y + 1) / 3 } else { 0 };
+            let x = sx + sx.signum() * lean;
+            let z = sz + sz.signum() * lean;
+            let shade = if (sx + sz + y).rem_euclid(3) == 0 {
+                2
+            } else if sx + sz > 0 {
+                1
+            } else {
+                0
+            };
+            put(x, y, z, STALK[shade.min(2)]);
+        }
+        // The ear: four heavy cells at the stalk's tip, a touch longer on every other stalk.
+        let lean = (7) / 3;
+        let x = sx + sx.signum() * lean;
+        let z = sz + sz.signum() * lean;
+        let tall = 7 + i32::from(i % 2 == 0);
+        for y in 7..=tall + 2 {
+            put(x, y, z, EAR[if y % 2 == 0 { 1 } else { 0 }]);
+        }
+        put(x, tall + 3, z, EAR[2]);
+    }
+    // The twine: a band two cells tall wrapped round the waist, with a knot sticking out at the front.
+    for y in -1..=0i32 {
+        for x in -2..=2i32 {
+            for z in -2..=2i32 {
+                if x.abs().max(z.abs()) == 2 && x.abs() + z.abs() <= 3 {
+                    put(x, y, z, TWINE[(y + 1) as usize]);
+                }
+            }
+        }
+    }
+    put(0, 0, 3, TWINE[1]);
+    put(1, -1, 3, TWINE[0]);
+    put(-1, -1, 3, TWINE[0]);
+    finish(v)
+}
+
+/// A sheaf of barley: pale stalks bound at the waist with a dusk-blue twine, and above the knot the heads nod outward
+/// and down, each a chequer of amber kernels with long pale awns sweeping up from it. Barley's look (nodding, bearded)
+/// against the wheat sheaf's upright golden crown.
+pub fn barley_sheaf() -> Vec<Piece> {
+    const STALK: [Rgb; 3] = [[0xA8, 0x9A, 0x56], [0xD0, 0xBC, 0x72], [0xEA, 0xDA, 0x9A]];
+    const KERNEL: [Rgb; 2] = [[0xC2, 0x7A, 0x34], [0xE8, 0xA6, 0x48]];
+    const AWN: Rgb = [0xF6, 0xE6, 0xB0];
+    const TWINE: [Rgb; 2] = [[0x3E, 0x44, 0x6E], [0x5C, 0x66, 0x9A]];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // Eight stalks round one middle one, straight below the knot, leaning out above it.
+    let stalks: [(i32, i32); 9] = [
+        (0, 0),
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, 1),
+        (1, -1),
+        (-1, -1),
+    ];
+    for (i, &(sx, sz)) in stalks.iter().enumerate() {
+        let top = 4 + i32::from(i % 3 == 0);
+        for y in -6..=top {
+            let lean = if y > 0 { (y + 1) / 3 } else { 0 };
+            let x = sx + sx.signum() * lean;
+            let z = sz + sz.signum() * lean;
+            let shade = if (sx + sz + y).rem_euclid(3) == 0 {
+                2
+            } else if sx + sz > 0 {
+                1
+            } else {
+                0
+            };
+            put(x, y, z, STALK[shade.min(2)]);
+        }
+        // The head nods outward over the stalk's tip (the middle stalk's nods forward), hanging four kernels down
+        // and out, with an awn from every other kernel sweeping up and out.
+        let (dx, dz) = if (sx, sz) == (0, 0) { (0, 1) } else { (sx, sz) };
+        let lean = (top + 1) / 3;
+        let (tx, tz) = (sx + sx.signum() * lean, sz + sz.signum() * lean);
+        for k in 0..4i32 {
+            let out = 1 + k / 2;
+            let (x, y, z) = (tx + dx * out, top - k, tz + dz * out);
+            put(x, y, z, KERNEL[(k % 2) as usize]);
+            if k % 2 == 1 {
+                put(x + dx, y + 1, z + dz, AWN);
+                put(x + dx * 2, y + 2, z + dz * 2, AWN);
+            }
+        }
+        put(tx + dx, top + 1, tz + dz, STALK[2]);
+    }
+    for y in -1..=0i32 {
+        for x in -2..=2i32 {
+            for z in -2..=2i32 {
+                if x.abs().max(z.abs()) == 2 && x.abs() + z.abs() <= 3 {
+                    put(x, y, z, TWINE[(y + 1) as usize]);
+                }
+            }
+        }
+    }
+    put(0, 0, 3, TWINE[1]);
+    put(1, -1, 3, TWINE[0]);
+    put(-1, -1, 3, TWINE[0]);
     finish(v)
 }
 
@@ -2020,6 +2652,34 @@ const SHEARS: &[&str] = &[
     "......KKK.......",
 ];
 
+/// Flint and steel (17 Dec 2026): a C-shaped iron striker and a blue-grey flint above its open side, with a spark
+/// caught between them (the spark glows).
+pub fn flint_and_steel() -> Vec<Piece> {
+    let sw = Swatch {
+        trim: [0x4A, 0x4E, 0x68],
+        trim_light: [0x8E, 0x94, 0xB0],
+        glow: Some([0xFF, 0xB4, 0x4A]),
+        ..*swatch(3)
+    };
+    extrude(FLINT_AND_STEEL, &sw)
+}
+
+const FLINT_AND_STEEL: &[&str] = &[
+    "..........AAA...",
+    ".........AAAAA..",
+    "........AAAAAA..",
+    "........AAAAA...",
+    ".........AAA....",
+    ".......G........",
+    "......G.G.......",
+    ".MMMMMMM........",
+    "MKKKKKKKM.......",
+    "MK..............",
+    "MK..............",
+    "MKKKKKKKM.......",
+    ".MMMMMMM........",
+];
+
 pub fn stick() -> Vec<Piece> {
     let sw = Swatch {
         handle: [0xA8, 0x7B, 0x4B],
@@ -2301,4 +2961,370 @@ pub fn flask(liquid: [Rgb; 4]) -> Vec<Piece> {
         }
     }
     finish(v)
+}
+
+/// The colours of a knife blade by its item key (`cooking::KNIVES`), and the glow its icon spills. Iron is the tier-3
+/// metal; gold and diamond have swatches of their own.
+pub fn knife_swatch(key: &str) -> (Swatch, Rgb) {
+    let iron = *swatch(3);
+    match key {
+        "orvale:gold_knife" => (
+            Swatch {
+                deep: [0xA0, 0x70, 0x30],
+                base: [0xE0, 0xB0, 0x44],
+                light: [0xF2, 0xD0, 0x70],
+                shine: [0xFF, 0xEC, 0xA8],
+                dark: [0x7A, 0x58, 0x58],
+                ..iron
+            },
+            [0xF0, 0xC4, 0x46],
+        ),
+        "orvale:diamond_knife" => (
+            Swatch {
+                deep: [0x30, 0x8C, 0xA8],
+                base: [0x60, 0xD6, 0xD6],
+                light: [0x9A, 0xEE, 0xEC],
+                shine: [0xE0, 0xFF, 0xFA],
+                dark: [0x38, 0x6C, 0xA0],
+                ..iron
+            },
+            [0x60, 0xE0, 0xE0],
+        ),
+        _ => (iron, [0xC6, 0xCD, 0xD9]),
+    }
+}
+
+/// A kitchen knife: a broad blade with a straight dark spine and a curved belly, a small bolster, and a wooden handle
+/// angled to the lower left like the other tools.
+pub fn knife(sw: &Swatch) -> Vec<Piece> {
+    extrude(KNIFE, sw)
+}
+
+const KNIFE: &[&str] = &[
+    "..............KK",
+    ".............KMS",
+    "............KMMS",
+    "...........KMMMS",
+    "..........KMMMMS",
+    ".........KMMMMMS",
+    "........KMMMMMS.",
+    ".......KMMMMMS..",
+    "......KMMMMMS...",
+    ".....KMMMMS.....",
+    "....KAMMMS......",
+    "...HAAKK........",
+    "..HH............",
+    ".HH.............",
+];
+
+/// A carrot: a tapering orange root lying on a slant, banded with darker rings, its shoulder lit, and a short tuft of
+/// broad green leaves springing from the top, so it reads as the root the carrot crop shows at its foot.
+pub fn carrot() -> Vec<Piece> {
+    carrot_in(
+        [
+            [0xC2, 0x56, 0x24],
+            [0xE8, 0x7E, 0x2C],
+            [0xFA, 0xA6, 0x48],
+            [0xFF, 0xCE, 0x84],
+        ],
+        [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]],
+    )
+}
+
+/// A golden carrot: the carrot's own shape in gold, its rings a deep bullion gold and its shoulder a bright shine, the tuft
+/// left green so it still reads as a carrot.
+pub fn golden_carrot() -> Vec<Piece> {
+    carrot_in(
+        [
+            [0xC8, 0x94, 0x0C],
+            [0xF4, 0xC4, 0x18],
+            [0xFF, 0xE0, 0x40],
+            [0xFF, 0xFA, 0xC4],
+        ],
+        [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]],
+    )
+}
+
+/// The carrot's shape in `root` colours (deep, base, lit, shine) with a tuft in `leaf` colours.
+fn carrot_in(root: [Rgb; 4], leaf: [Rgb; 3]) -> Vec<Piece> {
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // The root runs from its tip (k = 0) to the shoulder (k = 11), leaning: one cell across for every two up.
+    for k in 0..12i32 {
+        let (cx, cy) = (-k / 2 + 3, k - 7);
+        let r: i32 = match k {
+            0..=2 => 0,
+            3..=7 => 1,
+            _ => 2,
+        };
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if r == 2 && dx.abs() == 2 && dz.abs() == 2 {
+                    continue;
+                }
+                let ring = k % 3 == 1 && (dx.abs() == r || dz.abs() == r) && r > 0;
+                let c = if k == 11 && dx == 1 && dz == -1 {
+                    root[3]
+                } else if ring || dz == r && r > 0 {
+                    root[0]
+                } else if dx < 0 || k == 11 {
+                    root[2]
+                } else {
+                    root[1]
+                };
+                put(cx + dx, cy, dz, c);
+            }
+        }
+    }
+    // The tuft: five blades from the shoulder's top, fanning up and out, two cells wide near their tips.
+    let top = (-11 / 2 + 3, 11 - 7 + 1);
+    let blades: [(i32, i32, i32); 5] = [(0, 0, 6), (-1, 0, 5), (1, 0, 5), (0, 1, 4), (0, -1, 4)];
+    for (i, &(dx, dz, len)) in blades.iter().enumerate() {
+        for k in 0..len {
+            let out = k / 2;
+            let (x, y, z) = (top.0 + dx * out, top.1 + k, dz * out);
+            let c = leaf[(k as usize + i) % 3];
+            put(x, y, z, c);
+            if k >= len / 2 {
+                put(x + dz, y, z + dx, leaf[(k as usize + i + 1) % 3]);
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A baked potato: the potato's lump in a dark, blistered brown skin, lit toward amber on top.
+pub fn baked_potato() -> Vec<Piece> {
+    lump(
+        41,
+        [
+            [0x6A, 0x42, 0x32],
+            [0x9A, 0x66, 0x38],
+            [0xC4, 0x8E, 0x4C],
+            [0xE6, 0xBE, 0x78],
+        ],
+        Some(([0x52, 0x36, 0x3A], false, 0.1)),
+    )
+}
+
+/// A slice of carrot cake: a wedge of two orange sponge layers round a cream filling, cream cheese on top with one small
+/// carrot, lying on its side so the layers show.
+pub fn carrot_cake_slice() -> Vec<Piece> {
+    const SPONGE: [Rgb; 3] = [[0xB4, 0x62, 0x34], [0xDC, 0x8A, 0x42], [0xEC, 0xA2, 0x58]];
+    const CREAM: Rgb = [0xF6, 0xE9, 0xD2];
+    let mut v = Vec::new();
+    // A wedge: it is 5 deep at the back (z = -4) and narrows to the point at the front (z = 4); layers by height.
+    for z in -4..=4i32 {
+        let half = (4 - z) / 2;
+        for x in -half..=half {
+            for y in -3..=3i32 {
+                let rgb = match y {
+                    -3 => SPONGE[0],
+                    -2 | 1 => SPONGE[1],
+                    -1 => CREAM,
+                    0 => SPONGE[2],
+                    2 => CREAM,
+                    _ => [0xFF, 0xF6, 0xE6],
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    // The carrot: a small orange root with a green tip on the top, toward the wide end.
+    for (at, rgb) in [
+        ([0, 4, -2], [0xF2, 0x8C, 0x2E]),
+        ([0, 4, -1], [0xD2, 0x6C, 0x28]),
+        ([0, 5, -2], [0x6E, 0xB2, 0x4A]),
+    ] {
+        v.push(Vox {
+            at,
+            rgb,
+            glow: false,
+        });
+    }
+    finish(v)
+}
+
+/// A slice of cherry pie: a wedge with a crust floor and rim round dark cherry filling, a strip of lattice and a cherry on top.
+pub fn cherry_pie_slice() -> Vec<Piece> {
+    const CRUST: [Rgb; 3] = [[0xA8, 0x6A, 0x3C], [0xD2, 0x98, 0x58], [0xEA, 0xBA, 0x76]];
+    const FILLING: [Rgb; 2] = [[0x6C, 0x1E, 0x42], [0x8E, 0x26, 0x46]];
+    let mut v = Vec::new();
+    for z in -4..=4i32 {
+        let half = (4 - z) / 2;
+        for x in -half..=half {
+            for y in -2..=1i32 {
+                let rim = x.abs() == half && half > 0 || z == -4;
+                let rgb = if y == -2 {
+                    CRUST[0]
+                } else if rim {
+                    CRUST[1]
+                } else if y == 1 {
+                    if (x + z).rem_euclid(3) == 0 {
+                        CRUST[2]
+                    } else {
+                        FILLING[1]
+                    }
+                } else {
+                    FILLING[(y + 1) as usize % 2]
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    for (at, rgb) in [
+        ([0, 2, -2], [0xC8, 0x32, 0x4C]),
+        ([0, 2, -1], [0xC8, 0x32, 0x4C]),
+        ([0, 3, -2], [0xF0, 0x7A, 0x84]),
+    ] {
+        v.push(Vox {
+            at,
+            rgb,
+            glow: false,
+        });
+    }
+    finish(v)
+}
+
+/// A wheat pretzel: a ring of golden-brown dough with its two ends crossed over the bottom and pressed to the sides,
+/// flecked with coarse salt.
+pub fn wheat_pretzel() -> Vec<Piece> {
+    const DOUGH: [Rgb; 3] = [[0x7E, 0x44, 0x22], [0xA8, 0x62, 0x2A], [0xCC, 0x86, 0x3E]];
+    const SALT: Rgb = [0xF6, 0xF0, 0xE6];
+    let mut v = Vec::new();
+    for x in -8..=8i32 {
+        for y in -6..=6i32 {
+            let d = (x as f32 / 7.5).powi(2) + (y as f32 / 5.5).powi(2);
+            let ring = (0.5..=1.0).contains(&d);
+            // The two ends cross low and run up to the sides of the ring.
+            let (u, w) = (x as f32, y as f32);
+            let arm_a = (w - (-0.8 * u - 1.0)).abs() < 1.1 && u.abs() <= 5.0 && w <= 2.0;
+            let arm_b = (w - (0.8 * u - 1.0)).abs() < 1.1 && u.abs() <= 5.0 && w <= 2.0;
+            if !(ring || arm_a || arm_b) {
+                continue;
+            }
+            for z in -1..=0i32 {
+                let tone = if z < 0 {
+                    0
+                } else if (x + y).rem_euclid(3) == 0 {
+                    1
+                } else {
+                    2
+                };
+                let mut rgb = DOUGH[tone];
+                if z == 0 && (x * 3 + y * 7).rem_euclid(11) == 0 {
+                    rgb = SALT;
+                }
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A honey biscuit: two round biscuits, one set on the other and turned, each with a fluted baked edge, a golden-brown
+/// crown flecked with crumbs, a lattice of honey drizzle and a glossy pool of honey in the middle running down one side.
+pub fn honey_biscuit() -> Vec<Piece> {
+    const EDGE: Rgb = [0x94, 0x56, 0x2C];
+    const SIDE: Rgb = [0xB8, 0x78, 0x3C];
+    const CROWN: [Rgb; 2] = [[0xD8, 0xA0, 0x54], [0xCC, 0x94, 0x48]];
+    const CRUMB: Rgb = [0xE8, 0xBC, 0x74];
+    const HONEY: Rgb = [0xF2, 0xB4, 0x1C];
+    const HONEY_DEEP: Rgb = [0xCC, 0x84, 0x10];
+    const SHINE: Rgb = [0xFF, 0xE6, 0x7A];
+    let mut v = Vec::new();
+    // (centre x, centre z, bottom y, radius, turn): the lower biscuit, then the upper one set back and turned.
+    for (cx, cz, y0, r, turn) in [(0i32, 1i32, -3i32, 6.2f32, 0.0f32), (-1, -1, -1, 5.2, 0.4)] {
+        for x in -8..=8i32 {
+            for z in -8..=8i32 {
+                let (dx, dz) = ((x - cx) as f32, (z - cz) as f32);
+                let ang = dz.atan2(dx) + turn;
+                // The edge is fluted: the radius swells and dips eight times round.
+                let reach = r + 0.55 * (ang * 8.0).sin();
+                let d = (dx * dx + dz * dz).sqrt();
+                if d > reach {
+                    continue;
+                }
+                for y in y0..=y0 + 1 {
+                    let top = y == y0 + 1;
+                    let mut rgb = if !top {
+                        if d > reach - 1.0 {
+                            EDGE
+                        } else {
+                            SIDE
+                        }
+                    } else if d > reach - 1.2 {
+                        SIDE
+                    } else {
+                        CROWN[usize::from((x + z).rem_euclid(2) == 0)]
+                    };
+                    if top && d < reach - 1.2 {
+                        // A lattice of drizzle running across the crown, a pool of honey in the middle.
+                        if d < 2.2 {
+                            rgb = if (x + z).rem_euclid(3) == 0 {
+                                SHINE
+                            } else {
+                                HONEY
+                            };
+                        } else if (x * 2 + z).rem_euclid(6) == 0 || (x * 2 - z).rem_euclid(6) == 0 {
+                            rgb = HONEY;
+                        } else if (x * 5 + z * 3).rem_euclid(13) == 0 {
+                            rgb = CRUMB;
+                        }
+                    }
+                    v.push(Vox {
+                        at: [x, y, z],
+                        rgb,
+                        glow: false,
+                    });
+                }
+            }
+        }
+    }
+    // A run of honey down the side of the lower biscuit, and a bead where it stops.
+    for (at, rgb) in [
+        ([4, -2, 3], HONEY),
+        ([5, -2, 3], HONEY_DEEP),
+        ([5, -3, 3], HONEY),
+        ([5, -4, 3], SHINE),
+    ] {
+        v.push(Vox {
+            at,
+            rgb,
+            glow: false,
+        });
+    }
+    finish(v)
+}
+
+/// A potato: a plump, lumpy oval of sandy tan, lit on top, with a scatter of dark eyes.
+pub fn potato() -> Vec<Piece> {
+    lump(
+        23,
+        [
+            [0xA6, 0x7C, 0x4A],
+            [0xD2, 0xA8, 0x66],
+            [0xEC, 0xCA, 0x88],
+            [0xF6, 0xDE, 0xA6],
+        ],
+        Some(([0x8A, 0x62, 0x40], false, 0.06)),
+    )
 }

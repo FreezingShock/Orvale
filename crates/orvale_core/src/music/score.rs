@@ -87,6 +87,9 @@ pub struct Fits {
     pub seasons: &'static [u32],
     /// It fits any biome while it rains.
     pub rain: bool,
+    /// The dimensions it plays in (`Moment::realm`). Empty: the main world only. A track for another dimension
+    /// ignores biomes there: the dimension is its place.
+    pub realms: &'static [u32],
 }
 
 impl Fits {
@@ -99,7 +102,48 @@ impl Fits {
         biomes: &[],
         seasons: &[],
         rain: false,
+        realms: &[],
     };
+
+    /// Plays in these dimensions instead of the main world.
+    pub const fn realms(mut self, realms: &'static [u32]) -> Fits {
+        self.realms = realms;
+        self
+    }
+
+    /// From dawn to dusk only.
+    pub const fn day(self) -> Fits {
+        self.at(When::Day)
+    }
+
+    /// From dusk to dawn only.
+    pub const fn night(self) -> Fits {
+        self.at(When::Night)
+    }
+
+    /// At this part of the day only.
+    pub const fn at(mut self, when: When) -> Fits {
+        self.when = when;
+        self
+    }
+
+    /// Belongs to these biomes (and is preferred there).
+    pub const fn biomes(mut self, biomes: &'static [Biome]) -> Fits {
+        self.biomes = biomes;
+        self
+    }
+
+    /// Also fits anywhere in these seasons (0 spring .. 3 winter).
+    pub const fn seasons(mut self, seasons: &'static [u32]) -> Fits {
+        self.seasons = seasons;
+        self
+    }
+
+    /// Also on the title screen.
+    pub const fn title(mut self) -> Fits {
+        self.title = true;
+        self
+    }
 }
 
 /// One section of a track.

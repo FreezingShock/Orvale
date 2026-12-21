@@ -45,6 +45,17 @@ impl Held {
 
 /// What a held bag stack breaks with. Only a break tool (a pickaxe, axe or shovel) counts. An empty hand, a
 /// material, or any other gear is bare hands.
+/// The Sweep of a chop: the player's total (1 at the start, plus talismans and the like) and, with an axe in the
+/// hand, that axe's tier line. A held break tool is not worn, so its line is added here and never counted twice.
+pub fn sweep(totals: &crate::stats::Totals, held: Held) -> f32 {
+    let axe = if held.class == Tool::Axe && held.tier > 0 {
+        crate::stats::sweep_of_tier(held.tier)
+    } else {
+        0.0
+    };
+    totals.get(crate::stats::Stat::ChopPower) + axe
+}
+
 pub fn held(stack: Option<&Stack>) -> Held {
     let Some(Stack::Gear(gear)) = stack else {
         return Held::HAND;

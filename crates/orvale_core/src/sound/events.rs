@@ -75,6 +75,14 @@ pub enum Event {
     Fletch,
     /// A LUCKY FIND toast: a bright sparkle and a quick rising run that lands on a ringing note.
     LuckyFind,
+    /// The Hemwheel opens.
+    WheelOpen,
+    /// A Thinway: the hands rise (hum), the ring joins (rise), it tears open (snap), it shuts, it is stepped through.
+    ThinwayHum,
+    ThinwayRise,
+    ThinwaySnap,
+    ThinwayClose,
+    ThinwayEnter,
 }
 
 /// The sound of crafting `recipe`: fletching for arrows, the slot click for everything else.
@@ -137,6 +145,12 @@ pub fn sound_for(event: Event) -> Sound {
         Event::BookBind => Ui::BookBind,
         Event::Fletch => Ui::Fletch,
         Event::LuckyFind => Ui::LuckyFind,
+        Event::WheelOpen => Ui::WheelOpen,
+        Event::ThinwayHum => Ui::ThinwayHum,
+        Event::ThinwayRise => Ui::ThinwayRise,
+        Event::ThinwaySnap => Ui::ThinwaySnap,
+        Event::ThinwayClose => Ui::ThinwayClose,
+        Event::ThinwayEnter => Ui::ThinwayEnter,
     })
 }
 

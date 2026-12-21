@@ -31,7 +31,7 @@ function Wait-Run($p) {
 
 # Presets, one launch. Each name is a match arm in capture.rs (docs/REFERENCE.md lists them).
 $presets = @(
-    'mob_fox', 'mob_levels', 'mob_hostiles', 'mob_wild',
+    'mob_fox', 'mob_farm', 'mob_levels', 'mob_hostiles', 'mob_wild',
     'dwarf_armour_leather_front', 'dwarf_armour_leather_side',
     'hand_hold_iron_spear', 'hand_hold_hunters_spear', 'hand_hold_leather_chestplate',
     'hand_hold_bone_block', 'hand_hold_bone_meal', 'hand_hold_bluebell', 'hand_hold_blue_dye',

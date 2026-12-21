@@ -51,6 +51,33 @@ pub fn accepts(ingredient: &str, held: &str) -> bool {
     ingredient == held || (ingredient == ANY_LOG && LOG_KINDS.contains(&held))
 }
 
+/// Whether `key` is an ingredient anywhere: a crafting recipe, a single smelt or an alloy. Derived from the tables
+/// once, so a new recipe makes its ingredients read MATERIAL in the tooltip with nothing else to edit. `ANY_LOG`
+/// stands for every log kind.
+pub fn is_ingredient(key: &str) -> bool {
+    use super::smelting::{ALLOYS, SMELTS, TOP_ALLOYS};
+    static SET: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    SET.get_or_init(|| {
+        let mut set = std::collections::HashSet::new();
+        for r in list() {
+            for &(k, _) in r.ingredients {
+                if k == ANY_LOG {
+                    set.extend(LOG_KINDS.iter().copied());
+                } else {
+                    set.insert(k);
+                }
+            }
+        }
+        set.extend(SMELTS.iter().map(|s| s.input));
+        for a in ALLOYS.iter().chain(TOP_ALLOYS.iter()) {
+            set.extend(a.inputs.iter().map(|&(k, _)| k));
+        }
+        set
+    })
+    .contains(key)
+}
+
 /// Every recipe: the gear recipes first, in item order, then the hand-written item recipes, then the families built
 /// from the block tables (`recipe_sets`: slabs, stairs, doors, sticks and chests for every wood and stone). Built once.
 /// The Pack's book, the Workbench, the Hearthbook's Recipe Book and its recipe viewer all read this list.
@@ -483,6 +510,11 @@ const BLOCK_NAMES: &[(&str, &str)] = &[
     ("grass_tuft", "Grass"),
     ("flower_yellow", "Buttercup"),
     ("flower_blue", "Cornflower"),
+    // The slab reads plural like the block and its stairs do ("Tiles Slab", "Tiles Stair"); the id stays `tile_slab`.
+    ("tile", "Tiles"),
+    ("tile_slab", "Tiles Slab"),
+    ("tile_stair", "Tiles Stair"),
+    ("tile_slab_top", "Tiles Slab"),
 ];
 
 /// A block's display name: its entry in `BLOCK_NAMES`, else its key with each word in Title Case.
@@ -490,6 +522,9 @@ fn block_name(key: &str) -> String {
     // A stair's facing, a slab's half, a chest's lid: one name for the family (`variants`).
     let family = crate::variants::family_key(key);
     let key = family.as_str();
+    if let Some(n) = crate::leaf_types::name_of(key) {
+        return n.to_string();
+    }
     if let Some((_, name)) = BLOCK_NAMES.iter().find(|(k, _)| *k == key) {
         return name.to_string();
     }
@@ -731,17 +766,23 @@ mod tests {
         assert_eq!(kind_name("chiselled_stone"), "Chiselled Stone");
         assert_eq!(kind_name("grass_tuft"), "Grass");
         assert_eq!(kind_name("air"), "air");
+        // The tile family reads plural: the block, its slab and its stairs.
+        assert_eq!(kind_name("tile"), "Tiles");
+        assert_eq!(kind_name("tile_slab"), "Tiles Slab");
+        assert_eq!(kind_name("tile_stair_south"), "Tiles Stair");
     }
 
     /// Every name a player can see for an item, material, recipe output or block is Title Case: each word starts with
     /// a capital (so "Oak Log", not "oak log").
     #[test]
     fn every_item_name_is_title_case() {
+        // Small joining words stay lower case inside a name ("Flint and Steel"), as titles write them.
         fn title_case(name: &str) -> bool {
             !name.is_empty()
-                && name
-                    .split(' ')
-                    .all(|w| w.chars().next().is_some_and(|f| f.is_uppercase()))
+                && name.split(' ').enumerate().all(|(i, w)| {
+                    (i > 0 && matches!(w, "and" | "of"))
+                        || w.chars().next().is_some_and(|f| f.is_uppercase())
+                })
         }
         let mut names: Vec<String> = data::MATERIALS.iter().map(|m| m.name.to_string()).collect();
         names.extend(data::ITEMS.iter().map(|i| i.name.to_string()));

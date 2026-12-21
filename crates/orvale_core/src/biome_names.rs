@@ -16,6 +16,9 @@ pub fn name(biome: Biome) -> &'static str {
         Biome::Highland => "Highland",
         Biome::Marsh => "Marsh",
         Biome::Steppe => "Steppe",
+        Biome::MapleSpruce => "Maple Spruce Forest",
+        Biome::Cherry => "Cherry Blossom Forest",
+        Biome::OldGrowth => "Old Growth Spruce Forest",
     }
 }
 
@@ -59,5 +62,8 @@ pub fn color(biome: Biome) -> crate::theme::Rgb {
         Biome::Highland => [0x9E, 0x92, 0xD4],
         Biome::Marsh => [0x8A, 0xA0, 0x6E],
         Biome::Steppe => [0xC4, 0xA0, 0x72],
+        Biome::MapleSpruce => [0xE0, 0x5A, 0x52],
+        Biome::Cherry => [0xF2, 0xA8, 0xC8],
+        Biome::OldGrowth => [0x3C, 0x86, 0x6A],
     }
 }

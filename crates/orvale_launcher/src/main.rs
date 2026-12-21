@@ -7,6 +7,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod crash;
+mod eta;
 mod graphics;
 mod panorama;
 mod process;
@@ -51,7 +52,7 @@ const GRIP_CORNER: f32 = 14.0;
 /// past what the column has room for are counted in the card's heading as "N more".
 const WORLDS_ROOM_TIGHT: f32 = 408.0;
 const WORLDS_ROOM_FULL: f32 = 448.0;
-const WORLD_ROW: f32 = 42.0;
+const WORLD_ROW: f32 = 62.0;
 const WORLDS_MAX: usize = 8;
 const WORLDS_REFRESH: Duration = Duration::from_secs(10);
 /// How long an update's restart may take before the old window gives up. A rebuild can take several minutes.
@@ -224,6 +225,8 @@ struct Running {
     progress: f32,
     lines: Vec<String>,
     started: Instant,
+    /// Whether the restart step is listed; only when the launcher's own code changed.
+    restart: bool,
 }
 
 /// A restart after an update. The old window stays open, showing "Updating", until the new launcher says it is up.
@@ -397,6 +400,8 @@ struct Launcher {
     /// Whether the finished update changed the launcher itself. Only then does the window restart; a game-only
     /// update applies in place, because the launcher reads the version and history at run time.
     restart_needed: bool,
+    /// Play was clicked while the update ran: start the game the moment the update lands.
+    play_queued: bool,
     /// Failure text from the last update, shown under the status line.
     update_error: Option<String>,
     /// The crash card, shown when the game stopped with an error (see `crash.rs`).
@@ -424,7 +429,9 @@ struct Launcher {
     /// The app icon, drawn as the brand mark in the top strip.
     brand: egui::TextureHandle,
     /// The saved worlds, newest first, read from the saves folder and refreshed every `WORLDS_REFRESH`.
-    worlds: Vec<worlds::World>,
+    worlds: worlds::Saves,
+    /// The saves card shows characters instead of worlds.
+    show_characters: bool,
     worlds_at: Instant,
     /// The single-instance lock (see `single.rs`). Dropped just before an update restarts the launcher, so the new
     /// one can take it at once.
@@ -474,6 +481,7 @@ impl Launcher {
             running: None,
             confirmed_at: None,
             restart_needed: false,
+            play_queued: false,
             // A crash the game recorded on its last run, shown once (see `orvale_shell::start_error`).
             update_error: None,
             crash: crash::Crash::leftover(),
@@ -498,6 +506,8 @@ impl Launcher {
                 egui::TextureOptions::LINEAR,
             ),
             worlds: worlds::load(),
+            // Capture hook: ORVALE_LAUNCHER_TAB=characters opens the saves card on its characters tab.
+            show_characters: std::env::var("ORVALE_LAUNCHER_TAB").is_ok_and(|v| v == "characters"),
             worlds_at: Instant::now(),
             lock,
             handover: None,
@@ -525,7 +535,12 @@ impl Launcher {
                 progress: pct / 100.0,
                 lines: Vec::new(),
                 started: Instant::now() - Duration::from_secs_f32(secs),
+                restart: step as usize >= 3,
             });
+        }
+        // Capture hook: ORVALE_LAUNCHER_OPEN=updates opens the Update log at start.
+        if std::env::var("ORVALE_LAUNCHER_OPEN").as_deref() == Ok("updates") {
+            launcher.sheet = Some(Sheet::Updates);
         }
         launcher
     }
@@ -624,13 +639,15 @@ impl Launcher {
             progress: 0.0,
             lines: Vec::new(),
             started: Instant::now(),
+            restart: false,
         });
         process::update(root, self.tx.clone());
     }
 
     /// Apply background events. Called once per frame.
-    fn drain_events(&mut self) {
+    fn drain_events(&mut self) -> bool {
         self.check_game_exit();
+        let mut launch_now = false;
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Checked(status) => {
@@ -669,20 +686,35 @@ impl Launcher {
                         }
                     }
                 }
+                Event::NeedsRestart => {
+                    if let Some(run) = self.running.as_mut() {
+                        run.restart = true;
+                    }
+                }
                 Event::Updated(launcher_changed) => {
                     self.running = None;
+                    // Refresh the update log and notes from the new checkout at once; no launcher restart needed.
+                    self.start_check();
                     self.restart_needed = launcher_changed;
                     self.update = Status::UpToDate;
                     self.confirmed_at = Some(Instant::now());
+                    // Play was clicked mid-update: the build is finished and swapped in, so launch now. A launcher
+                    // restart would drop the click, so only launch when no restart is needed.
+                    if self.play_queued && !launcher_changed {
+                        launch_now = true;
+                    }
+                    self.play_queued = false;
                 }
                 Event::Failed(message) => {
                     self.running = None;
+                    self.play_queued = false;
                     self.update_error = Some(message);
                     // Still behind, so Play stays locked; ask origin again.
                     self.start_check();
                 }
             }
         }
+        launch_now
     }
 
     /// After the confirmation animation: start the restart script. This window keeps the lock and stays open, showing
@@ -710,6 +742,7 @@ impl Launcher {
                         "Orvale is rebuilding. This window closes when the new one opens.".into(),
                     ],
                     started: Instant::now(),
+                    restart: true,
                 });
                 self.handover = Some(Handover {
                     since: Instant::now(),
@@ -926,9 +959,10 @@ impl Launcher {
         self.help_button(ui);
     }
 
-    /// The "Your worlds" card: the saved worlds, newest first, each with its seed, when it was last played and its
-    /// clock, and a Continue button for the most recent one. As many worlds show as the column has room for. With no
-    /// saves it says so instead. Continue is locked while an update is behind, the same as Play.
+    /// The saves card: a tab for the saved worlds (glyph, name, size, playtime, last played, Hearth Level) and one for
+    /// the characters (race glyph in its skill's colour, name, Hearth Level and the seven skill levels), and a
+    /// Continue button for the most recent world. As many rows show as the column has room for. With no saves it
+    /// says so instead. Continue is locked while an update is behind, the same as Play.
     fn worlds_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tight: bool, room: f32) {
         let margin = if tight { 12 } else { 16 };
         let fixed = if tight {
@@ -937,28 +971,61 @@ impl Launcher {
             WORLDS_ROOM_FULL
         };
         let rows = (((room - fixed) / WORLD_ROW).floor().max(1.0) as usize).min(WORLDS_MAX);
-        let shown = self.worlds.len().min(rows);
         let can_play = self.running.is_none() && !self.update.locks_play();
         let mut continue_seed = None;
+        let mut tab = self.show_characters;
         let ((), _card) = ui::plate_card(ui, margin as f32, theme::STROKE, |ui| {
+            // Nothing in the saves card is selectable text.
+            ui.style_mut().interaction.selectable_labels = false;
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("YOUR WORLDS")
-                        .size(14.0)
-                        .color(color(theme::FAINT)),
-                );
-                if self.worlds.len() > shown {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("{} more", self.worlds.len() - shown))
-                                .size(14.0)
-                                .color(color(theme::FAINT)),
+                for (label, characters, n) in [
+                    ("WORLDS", false, self.worlds.worlds.len()),
+                    ("CHARACTERS", true, self.worlds.characters.len()),
+                ] {
+                    let on = tab == characters;
+                    // A real button: a pointer cursor, a lighter label under the pointer, and no text selection.
+                    let id = ui.make_persistent_id(("saves_tab", characters));
+                    let galley = ui.painter().layout_no_wrap(
+                        format!("{label} {n}"),
+                        egui::FontId::proportional(14.0),
+                        Color32::WHITE,
+                    );
+                    let (rect, _) =
+                        ui.allocate_exact_size(galley.size() + Vec2::new(4.0, 6.0), Sense::click());
+                    let r = ui.interact(rect, id, Sense::click());
+                    let hot = r.hovered();
+                    if hot {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let tint = if on {
+                        theme::EMBER
+                    } else if hot {
+                        theme::CREAM
+                    } else {
+                        theme::FAINT
+                    };
+                    ui.painter().text(
+                        rect.left_center(),
+                        egui::Align2::LEFT_CENTER,
+                        format!("{label} {n}"),
+                        egui::FontId::proportional(14.0),
+                        color(tint),
+                    );
+                    if on || hot {
+                        ui.painter().hline(
+                            rect.x_range(),
+                            rect.bottom(),
+                            Stroke::new(2.0, color(if on { theme::EMBER } else { theme::STROKE })),
                         );
-                    });
+                    }
+                    if r.clicked() {
+                        tab = characters;
+                    }
+                    ui.add_space(8.0);
                 }
             });
-            ui.add_space(6.0);
-            let Some(newest) = self.worlds.first().map(|w| w.seed) else {
+            ui.add_space(8.0);
+            let Some(newest) = self.worlds.worlds.first().map(|w| w.seed) else {
                 ui.label(
                     RichText::new("No worlds yet. Press Play to make the first one.")
                         .size(15.0)
@@ -966,10 +1033,30 @@ impl Launcher {
                 );
                 return;
             };
-            for world in self.worlds.iter().take(shown) {
-                world_row(ui, world);
-            }
-            ui.add_space(10.0);
+            // The rows scroll inside the room the column has, so every world and character can be reached.
+            egui::ScrollArea::vertical()
+                .id_salt("saves_scroll")
+                .max_height(rows as f32 * WORLD_ROW)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if tab {
+                        if self.worlds.characters.is_empty() {
+                            ui.label(
+                                RichText::new("No characters yet. Pick a race in the game.")
+                                    .size(15.0)
+                                    .color(color(theme::MUTED)),
+                            );
+                        }
+                        for c in &self.worlds.characters {
+                            character_row(ui, c);
+                        }
+                    } else {
+                        for world in &self.worlds.worlds {
+                            world_row(ui, world);
+                        }
+                    }
+                });
+            ui.add_space(6.0);
             // The one primary action on the screen. It is off while an update is behind.
             let response = ui::bevel_button(
                 ui,
@@ -983,6 +1070,7 @@ impl Launcher {
                 continue_seed = Some(newest);
             }
         });
+        self.show_characters = tab;
         if let Some(seed) = continue_seed {
             self.play(ctx, Some(seed));
         }
@@ -1174,7 +1262,16 @@ impl Launcher {
                         at.elapsed().as_secs_f32(),
                     );
                 } else if let Some(run) = &self.running {
-                    ui::progress_button(ui, "play_button", slot, run.progress, run.label);
+                    let stage = if self.play_queued && !run.restart {
+                        "Starting when ready"
+                    } else {
+                        run.label
+                    };
+                    if ui::progress_button(ui, "play_button", slot, run.progress, stage).clicked()
+                        && !run.restart
+                    {
+                        self.play_queued = !self.play_queued;
+                    }
                 } else if matches!(self.update, Status::Behind(_) | Status::NeedsBuild) {
                     let clicked = ui::bevel_button(
                         ui,
@@ -1212,7 +1309,16 @@ impl Launcher {
         let mut lines: Vec<(egui::WidgetText, bool)> = Vec::new();
         if self.confirmed_at.is_some() {
             lines.push((
-                label(if self.restart_needed { "Updated. Reopening..." } else { "Updated." }, 20.0, theme::CREAM).into(),
+                label(
+                    if self.restart_needed {
+                        "Updated. Reopening..."
+                    } else {
+                        "Updated."
+                    },
+                    20.0,
+                    theme::CREAM,
+                )
+                .into(),
                 false,
             ));
         } else if let Some(run) = &self.running {
@@ -1237,7 +1343,13 @@ impl Launcher {
         }
         if let Some(run) = &self.running {
             if self.confirmed_at.is_none() {
-                update_steps(ui, rect, run, self.update_error.is_some());
+                update_steps(
+                    ui,
+                    rect,
+                    run,
+                    self.update_error.is_some(),
+                    self.root.as_deref(),
+                );
                 return;
             }
         }
@@ -1361,9 +1473,11 @@ fn pager_arrow(ui: &mut egui::Ui, id: Id, left: bool) -> egui::Response {
 
 impl eframe::App for Launcher {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.drain_events();
-        self.graphics.poll();
         let ctx = ui.ctx().clone();
+        if self.drain_events() {
+            self.play(&ctx, None);
+        }
+        self.graphics.poll();
         self.finish_confirmation();
         self.check_handover(&ctx);
         let now = ctx.input(|i| i.time);
@@ -1639,25 +1753,117 @@ fn key_row(ui: &mut egui::Ui, key: &str, action: &str) {
     });
 }
 
-/// One saved world in the "Your worlds" card: its seed and when it was last played, then its clock.
+/// A 40 point tile with a glyph in it: chamfer-less dark plate, one-colour glyph with the game's hard shade.
+fn glyph_tile(ui: &mut egui::Ui, code: &str, c: theme::Rgb) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, 3.0, ui::with_alpha(theme::SHADE, 0.85));
+    paint_glyph(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), Vec2::splat(28.0)),
+        code,
+        color(c),
+    );
+}
+
+/// A thin fill bar, `fill` 0 to 1, in `c`.
+fn thin_bar(ui: &mut egui::Ui, width: f32, fill: f32, c: theme::Rgb) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 4.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, 0.0, ui::with_alpha(theme::SHADE, 0.9));
+    let mut f = rect;
+    f.set_width(width * fill.clamp(0.0, 1.0));
+    ui.painter().rect_filled(f, 0.0, color(c));
+}
+
+/// One saved world: its glyph in ember, name (star if favourite), size, seed, playtime, when it was last played and
+/// its Hearth Level with the fill toward the next.
 fn world_row(ui: &mut egui::Ui, world: &worlds::World) {
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(format!("Seed {}", world.seed))
-                .family(FontFamily::Name("text-bold".into()))
-                .size(15.0)
-                .color(color(theme::CREAM)),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        glyph_tile(ui, world.glyph, world.hue);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                let star = if world.favorite { "* " } else { "" };
+                ui.label(
+                    RichText::new(format!("{star}{}", world.name))
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(15.0)
+                        .color(color(theme::CREAM)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(worlds::ago_unix(world.played))
+                            .size(13.0)
+                            .color(color(theme::FAINT)),
+                    );
+                });
+            });
+            let size = if world.size.is_empty() {
+                String::new()
+            } else {
+                format!("{}  ·  ", world.size)
+            };
             ui.label(
-                RichText::new(worlds::ago(world.played))
-                    .size(13.0)
-                    .color(color(theme::FAINT)),
+                RichText::new(format!(
+                    "{size}Seed {}  ·  {} played",
+                    world.seed,
+                    worlds::playtime(world.playtime)
+                ))
+                .size(13.0)
+                .color(color(theme::MUTED)),
             );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("Hearth Lv {}", world.peek.hearth))
+                        .size(12.0)
+                        .color(color(theme::EMBER_SOFT)),
+                );
+                thin_bar(ui, 90.0, world.peek.fill, theme::EMBER);
+            });
         });
     });
-    let clock = world.when.as_deref().unwrap_or("No clock saved yet");
-    ui.label(RichText::new(clock).size(14.0).color(color(theme::MUTED)));
+    ui.add_space(4.0);
+}
+
+/// One character: its race glyph in the race's skill colour, name, race, Hearth Level, and the seven skill levels
+/// each under its own glyph and colour.
+fn character_row(ui: &mut egui::Ui, c: &worlds::Character) {
+    let (code, accent) = worlds::race_mark(c);
+    ui.horizontal(|ui| {
+        glyph_tile(ui, code, accent);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(&c.name)
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(15.0)
+                        .color(color(theme::CREAM)),
+                );
+                ui.label(RichText::new(c.race).size(13.0).color(color(accent)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("Hearth Lv {}", c.peek.hearth))
+                            .size(13.0)
+                            .color(color(theme::EMBER_SOFT)),
+                    );
+                });
+            });
+            thin_bar(ui, ui.available_width().min(220.0), c.peek.fill, accent);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for (i, (_, glyph, tint)) in worlds::SKILLS.iter().enumerate() {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                    paint_glyph(ui.painter(), rect, glyph, color(*tint));
+                    ui.label(
+                        RichText::new(c.peek.skills[i].to_string())
+                            .size(12.0)
+                            .color(color(theme::MUTED)),
+                    );
+                    ui.add_space(5.0);
+                }
+            });
+        });
+    });
     ui.add_space(4.0);
 }
 
@@ -1730,14 +1936,25 @@ fn status_job(status: &Status) -> egui::text::LayoutJob {
 /// The update's steps in plain words on a stone card above the button: a tick on each step done, a glowing dot on
 /// the current one with how long it has left, and a hollow ring on the rest. It always shows every step, so the end
 /// is easy to see coming.
-fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
+fn update_steps(
+    ui: &mut egui::Ui,
+    area: Rect,
+    run: &Running,
+    _failed: bool,
+    root: Option<&std::path::Path>,
+) {
     const ROW: f32 = 26.0;
     const W: f32 = 330.0;
     let current = process::STEPS
         .iter()
         .position(|s| *s == run.label)
         .unwrap_or(0);
-    let h = 22.0 + ROW * process::STEPS.len() as f32;
+    let count = if run.restart {
+        process::STEPS.len()
+    } else {
+        process::STEPS.len() - 1
+    };
+    let h = 22.0 + ROW * count as f32;
     let card = Rect::from_min_size(
         Pos2::new(area.right() - W, area.bottom() - h),
         Vec2::new(W, h),
@@ -1747,7 +1964,7 @@ fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
     let font = egui::FontId::new(16.0, FontFamily::Proportional);
     let small = egui::FontId::new(13.0, FontFamily::Proportional);
     let t = ui.input(|i| i.time) as f32;
-    for (i, step) in process::STEPS.iter().enumerate() {
+    for (i, step) in process::STEPS.iter().take(count).enumerate() {
         let y = card.top() + 11.0 + ROW * (i as f32 + 0.5);
         let mark = Pos2::new(card.left() + 24.0, y);
         let (tone, done) = (
@@ -1777,7 +1994,7 @@ fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
         } else {
             painter.circle_stroke(mark, 6.0, Stroke::new(1.5, color(theme::RULE)));
         }
-        if i + 1 < process::STEPS.len() {
+        if i + 1 < count {
             painter.line_segment(
                 [mark + Vec2::new(0.0, 9.0), mark + Vec2::new(0.0, ROW - 9.0)],
                 Stroke::new(
@@ -1794,7 +2011,7 @@ fn update_steps(ui: &mut egui::Ui, area: Rect, run: &Running, _failed: bool) {
             color(tone),
         );
         if i == current {
-            if let Some(eta) = eta_text(run) {
+            if let Some(eta) = root.and_then(|r| eta_text(ui, run, r)) {
                 painter.text(
                     Pos2::new(card.right() - 16.0, y),
                     egui::Align2::RIGHT_CENTER,
@@ -1821,20 +2038,52 @@ fn plain_error(error: &str) -> String {
     }
 }
 
-/// How long the update has left, in words, from how fast the bar has moved so far. None until there is enough to
-/// go on (a few seconds and a few percent), so an early guess never shows.
-fn eta_text(run: &Running) -> Option<String> {
-    let spent = run.started.elapsed().as_secs_f32();
-    let p = run.progress.clamp(0.0, 1.0);
-    if spent < 5.0 || !(0.08..0.995).contains(&p) {
-        return None;
+/// The countdown as `m:ss`, from past update timings and how this build is going (see `eta`). Smoothed in egui's
+/// memory so it falls one second per second and never jumps up.
+fn eta_text(ui: &egui::Ui, run: &Running, root: &std::path::Path) -> Option<String> {
+    #[derive(Clone)]
+    struct State {
+        label: &'static str,
+        phase_at: Instant,
+        last: Instant,
+        smooth: eta::Smoother,
+        history: Arc<eta::History>,
     }
-    let left = (spent * (1.0 - p) / p).round() as u32;
-    Some(match left {
-        0..=9 => "almost done".into(),
-        10..=59 => format!("~{} s left", left.div_ceil(5) * 5),
-        _ => format!("~{} min {} s left", left / 60, left % 60 / 10 * 10),
-    })
+    #[allow(deprecated)]
+    let id = Id::new("update_eta");
+    let now = Instant::now();
+    let mut st = ui.ctx().data_mut(|d| {
+        d.get_temp::<State>(id).unwrap_or_else(|| State {
+            label: run.label,
+            phase_at: run.started,
+            last: now,
+            smooth: eta::Smoother::default(),
+            history: Arc::new(eta::History::load(root)),
+        })
+    });
+    if st.label != run.label {
+        st.label = run.label;
+        st.phase_at = now;
+    }
+    let building = run.label == process::STEPS[2];
+    let phase = if building {
+        eta::Phase::Build
+    } else {
+        eta::Phase::Download
+    };
+    let est = eta::estimate(
+        &st.history,
+        phase,
+        st.phase_at.elapsed().as_secs_f32(),
+        eta::crates_from_progress(run.progress),
+    );
+    let shown = st
+        .smooth
+        .step(now.duration_since(st.last).as_secs_f32(), est);
+    st.last = now;
+    ui.ctx().data_mut(|d| d.insert_temp(id, st));
+    ui.ctx().request_repaint_after(Duration::from_millis(250));
+    Some(eta::clock(shown))
 }
 
 /// Where the game program is: in the folder the settings name, or beside the launcher when that is empty.
@@ -1919,6 +2168,20 @@ fn modal_panel(
     title: &str,
     body: impl FnOnce(&mut egui::Ui, f32),
 ) -> bool {
+    modal_panel_with(ctx, id, screen, t, title, 22, body)
+}
+
+/// `modal_panel` with its own bottom margin: a body that scrolls to the panel's edge (the Update log) asks for a
+/// thin one, and gets the freed height in the `h` it is handed.
+fn modal_panel_with(
+    ctx: &egui::Context,
+    id: Id,
+    screen: Rect,
+    t: f32,
+    title: &str,
+    bottom: i8,
+    body: impl FnOnce(&mut egui::Ui, f32),
+) -> bool {
     let mut close = false;
     let width = modal_width(screen);
     let height = (screen.height() - 48.0).min(MODAL_MAX_HEIGHT);
@@ -1945,7 +2208,7 @@ fn modal_panel(
                     left: 26,
                     right: 26,
                     top: 22,
-                    bottom: 22,
+                    bottom,
                 })
                 .show(ui, |ui| {
                     ui.set_width(width - 52.0);
@@ -1999,7 +2262,7 @@ fn modal_panel(
                         close = true;
                     }
                     ui.add_space(14.0);
-                    body(ui, height - 90.0);
+                    body(ui, height - 68.0 - f32::from(bottom));
                 });
             let r = framed.response.rect;
             ui.painter().set(slot, egui::Shape::Vec(ui::game_panel(r)));
@@ -2190,12 +2453,13 @@ impl Launcher {
             let feed = &self.feed;
             let notes = &self.notes;
             let shown = &mut self.feed_shown;
-            if modal_panel(
+            if modal_panel_with(
                 ctx,
                 Id::unique("updates_modal"),
                 screen,
                 t_updates,
                 "Update log",
+                6,
                 |ui, h| {
                     updates_body(ui, feed, notes, shown, h);
                 },
@@ -2421,6 +2685,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], notes: &Notes, shown: &mut u
     let total = feed.len();
     let visible = (*shown).min(total);
     let groups = updates::groups(&feed[..visible]);
+    let top = ui.cursor().top();
     let latest = match updates::latest(&groups) {
         Some(_) => "Kept on this PC. Works offline.".to_string(),
         None => "No update history yet.".to_string(),
@@ -2429,7 +2694,9 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], notes: &Notes, shown: &mut u
     ui.add_space(10.0);
     ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
     let out = egui::ScrollArea::vertical()
-        .max_height(height - 24.0)
+        // Fill whatever the panel has left under the caption, so the list reaches the bottom edge and grows
+        // with the window.
+        .max_height((height - (ui.cursor().top() - top)).max(80.0))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // Keep the text clear of the scrollbar.
@@ -2472,47 +2739,42 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], notes: &Notes, shown: &mut u
     }
 }
 
+/// Height of a release row's header. Everything in it (arrow, glyph, text) is centred on this.
+const HEAD_H: f32 = 68.0;
+
 /// One milestone: a header that folds its patches away, then each patch tag with the changes it carries. The newest
 /// milestone opens by default; the rest start folded so the log is short to scan.
 fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, open: bool) {
     let accent = color(group.theme.accent);
-    let id = ui.make_persistent_id(("milestone", group.minor));
+    let id = ui.make_persistent_id(("milestone", group.milestone.clone()));
     ui::plate_card(ui, 12.0, group.theme.accent, |ui| {
         let mut state =
             egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
-        let lx = ui.max_rect().left();
-        let header = ui.horizontal_top(|ui| {
-            // Our own toggle: an accent triangle that turns from pointing right to pointing down as the patches open.
-            let toggle = state.show_toggle_button(ui, move |ui, openness, resp| {
-                let c = resp.rect.center();
-                let turn = openness * std::f32::consts::FRAC_PI_2;
-                let (sin, cos) = turn.sin_cos();
-                let pts = [(-2.5, -4.5), (4.5, 0.0), (-2.5, 4.5)]
-                    .map(|(x, y): (f32, f32)| c + Vec2::new(x * cos - y * sin, x * sin + y * cos));
-                ui.painter().add(egui::Shape::convex_polygon(
-                    pts.to_vec(),
-                    accent,
-                    Stroke::NONE,
-                ));
-            });
-            milestone_header(ui, group, accent);
-            toggle
-        });
-        // The patches hang from the triangle on one tree line, so the body is laid out here rather than by egui's
+        let (head, resp) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), HEAD_H), Sense::click());
+        if resp.clicked() {
+            state.toggle(ui);
+        }
+        let t = state.openness(ui.ctx());
+        milestone_header(ui, head, group, accent, t, resp.hovered());
+        // The patches hang from the arrow on one tree line, so the body is laid out here rather than by egui's
         // indent (which would draw its own line in a different place).
-        let toggle = header.inner.rect;
-        let cx = toggle.center().x;
-        let open = state.is_open();
+        let cx = head.left() + ARROW_X;
+        let lx = ui.max_rect().left();
+        let open_now = state.is_open();
         state.show_body_unindented(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.add_space(cx - lx + 12.0);
                 ui.vertical(|ui| milestone_patches(ui, group, notes, accent));
             });
         });
-        if open {
+        if open_now {
             let bottom = ui.min_rect().bottom() - 6.0;
             ui.painter().line_segment(
-                [Pos2::new(cx, toggle.bottom() + 2.0), Pos2::new(cx, bottom)],
+                [
+                    Pos2::new(cx, head.center().y - TITLE_DY + 10.0),
+                    Pos2::new(cx, bottom),
+                ],
                 Stroke::new(1.5, ui::with_alpha(theme::STROKE, 0.8)),
             );
         }
@@ -2520,50 +2782,120 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, ope
     });
 }
 
-fn milestone_header(ui: &mut egui::Ui, group: &updates::Group, accent: Color32) {
-    ui.horizontal_top(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
-        motif(ui.painter(), rect, group.theme.icon, accent);
-        ui.add_space(10.0);
-        ui.vertical(|ui| {
-            let name = match &group.milestone {
-                Some(v) => format!("v{v}"),
-                None => "Unreleased".to_string(),
-            };
-            // The version and the release name share one line: "v0.6.0 | Ember".
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(name)
-                        .family(FontFamily::Name("text-bold".into()))
-                        .size(20.0)
-                        .color(accent),
+/// Distance of the arrow's centre from the header's left edge.
+const ARROW_X: f32 = 8.0;
+/// How far above the header's middle the title line sits (the arrow rests there once the row is open).
+const TITLE_DY: f32 = 11.0;
+/// Side of the glyph box: 14 pixels at 3 points each.
+const GLYPH_PX: f32 = 42.0;
+
+/// Paint the header into `head`: the arrow, the material glyph and three lines of text, all centred on the row.
+/// `t` is how open the row is (0 to 1): the arrow turns from right to down and slides from the row's middle up to the
+/// title line.
+fn milestone_header(
+    ui: &mut egui::Ui,
+    head: Rect,
+    group: &updates::Group,
+    accent: Color32,
+    t: f32,
+    hovered: bool,
+) {
+    let p = ui.painter();
+    let mid = head.center().y;
+    let ease = t * t * (3.0 - 2.0 * t);
+    // Arrow.
+    let c = Pos2::new(head.left() + ARROW_X, mid - TITLE_DY * ease);
+    let (sin, cos) = (ease * std::f32::consts::FRAC_PI_2).sin_cos();
+    let pts = [(-2.5, -4.5), (4.5, 0.0), (-2.5, 4.5)]
+        .map(|(x, y): (f32, f32)| c + Vec2::new(x * cos - y * sin, x * sin + y * cos));
+    let tint = if hovered { color(theme::EMBER) } else { accent };
+    p.add(egui::Shape::convex_polygon(
+        pts.to_vec(),
+        tint,
+        Stroke::NONE,
+    ));
+    // Glyph, centred on the row.
+    let gx = head.left() + 30.0;
+    let grect = Rect::from_min_size(Pos2::new(gx, mid - GLYPH_PX / 2.0), Vec2::splat(GLYPH_PX));
+    paint_glyph(p, grect, group.theme.glyph, accent);
+    // Text, a block centred on the row.
+    let tx = grect.right() + 14.0;
+    let bold = FontFamily::Name("text-bold".into());
+    let name = match &group.milestone {
+        Some(v) => format!("v{v}"),
+        None => "Unreleased".to_string(),
+    };
+    let w = p
+        .text(
+            Pos2::new(tx, mid - TITLE_DY),
+            egui::Align2::LEFT_CENTER,
+            name,
+            egui::FontId::new(20.0, bold.clone()),
+            accent,
+        )
+        .width();
+    let bar = tx + w + 8.0;
+    let w2 = p
+        .text(
+            Pos2::new(bar, mid - TITLE_DY),
+            egui::Align2::LEFT_CENTER,
+            "|",
+            egui::FontId::proportional(18.0),
+            color(theme::FAINT),
+        )
+        .width();
+    p.text(
+        Pos2::new(bar + w2 + 8.0, mid - TITLE_DY),
+        egui::Align2::LEFT_CENTER,
+        group.theme.name,
+        egui::FontId::new(18.0, bold),
+        accent,
+    );
+    let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
+    p.text(
+        Pos2::new(tx, mid + TITLE_DY),
+        egui::Align2::LEFT_CENTER,
+        format!(
+            "{}  ·  {} {}",
+            orvale_shell::updates::pretty_date(&group.date),
+            changes,
+            if changes == 1 { "change" } else { "changes" }
+        ),
+        egui::FontId::proportional(13.0),
+        color(theme::FAINT),
+    );
+}
+
+/// Paint an Orvale glyph (`orvale_shell::glyph_set`) into `rect` in one colour with the hard blue-purple drop
+/// shadow the game uses. Each row is drawn as runs, so no seams show between pixels.
+fn paint_glyph(painter: &egui::Painter, rect: Rect, code: &str, c: Color32) {
+    let cell = rect.width() / 14.0;
+    let glyph = orvale_shell::glyph_set::glyph(code);
+    for (pass, tint) in [(1.0_f32, color(theme::SHADE)), (0.0, c)] {
+        let off = Vec2::splat(pass * cell * 2.0 * 0.5);
+        for (y, row) in glyph.iter().enumerate() {
+            let b = row.as_bytes();
+            let mut x = 0;
+            while x < 14 {
+                if b[x] != b'X' {
+                    x += 1;
+                    continue;
+                }
+                let start = x;
+                while x < 14 && b[x] == b'X' {
+                    x += 1;
+                }
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        rect.min + off + Vec2::new(start as f32 * cell, y as f32 * cell),
+                        rect.min + off + Vec2::new(x as f32 * cell, (y + 1) as f32 * cell),
+                    ),
+                    0.0,
+                    tint,
                 );
-                ui.label(RichText::new("|").size(18.0).color(color(theme::FAINT)));
-                ui.label(
-                    RichText::new(group.theme.name)
-                        .family(FontFamily::Name("text-bold".into()))
-                        .size(18.0)
-                        .color(accent),
-                );
-            });
-            ui.label(
-                RichText::new(&group.headline)
-                    .size(15.0)
-                    .color(color(theme::CREAM)),
-            );
-            let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
-            ui.label(
-                RichText::new(format!(
-                    "{}  ·  {} {}",
-                    group.date,
-                    changes,
-                    if changes == 1 { "change" } else { "changes" }
-                ))
-                .size(13.0)
-                .color(color(theme::FAINT)),
-            );
-        });
-    });
+            }
+        }
+    }
 }
 
 fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, accent: Color32) {
@@ -2611,48 +2943,5 @@ fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, a
             ui.add_space(4.0);
         }
         ui.add_space(6.0);
-    }
-}
-
-/// Paint a milestone's motif into `rect`, from the shared shapes in `orvale_shell::updates::icon_prims`.
-fn motif(painter: &egui::Painter, rect: Rect, icon: updates::Icon, c: Color32) {
-    let at = |[x, y]: [f32; 2]| {
-        Pos2::new(
-            rect.left() + x * rect.width(),
-            rect.top() + y * rect.height(),
-        )
-    };
-    for prim in updates::icon_prims(icon) {
-        match prim {
-            updates::Prim::Poly(points) => {
-                // The motifs are star-shaped around their middle, so a fan of triangles from the middle fills
-                // them, including the concave points that a single convex fill would clip.
-                let pts: Vec<Pos2> = points.iter().map(|&p| at(p)).collect();
-                let mid = Pos2::new(
-                    pts.iter().map(|p| p.x).sum::<f32>() / pts.len() as f32,
-                    pts.iter().map(|p| p.y).sum::<f32>() / pts.len() as f32,
-                );
-                for pair in pts.windows(2) {
-                    painter.add(egui::Shape::convex_polygon(
-                        vec![mid, pair[0], pair[1]],
-                        c,
-                        Stroke::NONE,
-                    ));
-                }
-                if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
-                    painter.add(egui::Shape::convex_polygon(
-                        vec![mid, last, first],
-                        c,
-                        Stroke::NONE,
-                    ));
-                }
-            }
-            updates::Prim::Line([x0, y0, x1, y1]) => {
-                painter.line_segment([at([x0, y0]), at([x1, y1])], Stroke::new(2.0, c));
-            }
-            updates::Prim::Dot([x, y, r]) => {
-                painter.circle_filled(at([x, y]), r * rect.width(), c);
-            }
-        }
     }
 }

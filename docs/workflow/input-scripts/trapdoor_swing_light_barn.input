@@ -1,0 +1,59 @@
+# Nate's case for the turning-trapdoor light fix (#1771): the Garden great barn's south porch at night, a shutter
+# trapdoor on the wall beside a window with a hanging lantern 2 cells off (the same view as his screenshots).
+# Entry steps and waits as quest_crops.input (the title click needs the long waits). Run like garden_talk.input: XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true>
+# The entry is the one that worked on the PC (21 Dec): creative first, conjure, hold W 30 s, and /time night only AFTER
+# arriving. ORVALE_CONFIG_DIR=<folder with settings.txt: cheats = true> works in place of XDG_CONFIG_HOME.
+#      TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The pose was found with `DIM=garden VIEW=3 tools/snap.sh` (eye 5.5 132.6 3 at 5.5 133.6 -6 shows the window, both
+# shutter pairs and the lantern). The shutters are oak_trapdoor_11 at x 5 and 7, y 134-135, z -6 (barns.rs).
+# Compare the mid shots (60, 120, 200 ms after the click) with the rest shots: crop the shutter, same luma either side.
+# Pose uncertainty: if `log aimed` says none, the click missed; nudge the pitch. Needs a real GPU for the final look.
+wait_ms 8000
+click left 640 466
+wait_ms 20000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+say /gamemode creative
+wait_settled 90000
+conjure 3
+wait_ms 8000
+key down KeyW
+wait_ms 30000
+key up KeyW
+wait 2
+expect dimension 1
+wait_settled 90000
+wait 120
+say /time night
+wait_ms 2000
+wait 120
+# 1. The porch, looking at the shutters and the lantern. Rest shot first.
+stand 5.5 131 -1.5 -1.5708 0.15
+wait_ms 4000
+log aimed
+shot barn_trap_1_rest_before
+# 2. Click the shutter shut, shoot while it turns.
+click right
+wait_ms 60
+shot barn_trap_2_mid_60
+wait_ms 60
+shot barn_trap_2b_mid_120
+wait_ms 80
+shot barn_trap_2c_mid_200
+wait_ms 2500
+shot barn_trap_3_rest_after
+# 3. And back.
+click right
+wait_ms 60
+shot barn_trap_4_mid_60
+wait_ms 60
+shot barn_trap_4b_mid_120
+wait_ms 80
+shot barn_trap_4c_mid_200
+wait_ms 2500
+shot barn_trap_5_rest_final
+log done

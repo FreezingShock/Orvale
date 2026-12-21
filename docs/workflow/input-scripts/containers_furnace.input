@@ -60,7 +60,7 @@ wait_ms 2500
 click right
 wait_ms 1800
 shot furnace_4_output
-mouse move 805 237
+mouse move 805 293
 wait 3
 click left
 wait_ms 800

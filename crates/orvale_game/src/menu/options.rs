@@ -243,8 +243,26 @@ const DEFS: &[Def] = &[
         words: "fps limit 30 60",
         tip: "Stops the game drawing faster than this. Saves power on a laptop.",
         draw: |ui, s| {
-            if let Some(i) = choice(ui, "Frame cap", &["Off", "30 FPS", "60 FPS"], s.frame_cap.min(2) as usize) {
+            // Stored order keeps the old values (0 off, 1 = 30, 2 = 60); the new caps follow.
+            if let Some(i) = choice(
+                ui,
+                "Frame cap",
+                &["Unlimited", "30", "60", "75", "90", "120", "144", "165", "240", "Match monitor"],
+                s.frame_cap.min(9) as usize,
+            ) {
                 s.frame_cap = i as u8;
+            }
+        },
+    },
+    Def {
+        tab: Tab::Performance,
+        group: "Frame rate",
+        label: "Unfocused cap",
+        words: "background minimized unfocused fps limit idle",
+        tip: "Frame cap while the window is in the background (1 is the lightest). Minimized draws nothing. Furnaces, time and weather catch up when you return.",
+        draw: |ui, s| {
+            if let Some(i) = choice(ui, "Unfocused cap", &["Same", "30", "15", "5", "1"], s.bg_frame_cap.min(4) as usize) {
+                s.bg_frame_cap = i as u8;
             }
         },
     },
@@ -501,6 +519,26 @@ const DEFS: &[Def] = &[
         tip: "A faint trail follows the blade through each hit.",
         draw: |ui, s| {
             widgets::toggle(ui, "Sword slash trail", &mut s.slash_trail, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Enchant outline",
+        words: "enchanted item held hand rarity outline glow rim",
+        tip: "A rarity-coloured outline round an enchanted item in your hand. With the glint also on you get both; turn one off to keep only the other.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Enchant outline", &mut s.enchant_outline, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Enchant glint",
+        words: "enchanted item held hand rarity glint shine shimmer sparkle",
+        tip: "A rarity-coloured shimmer with a band sweeping over an enchanted item in your hand.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Enchant glint", &mut s.enchant_glint, None);
         },
     },
     Def {

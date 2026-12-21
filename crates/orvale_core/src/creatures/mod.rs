@@ -29,6 +29,7 @@ pub mod fx;
 mod hostile;
 pub mod humanoid;
 pub mod level;
+pub mod livestock;
 pub mod look;
 mod sheep;
 pub mod spawn;
@@ -45,25 +46,60 @@ const ALARM_RANGE: f32 = 9.0;
 const ALARM_T: f32 = 2.4;
 
 /// Herds appear when their spot is this close to the player, in blocks (level distance).
-pub const SPAWN_RANGE: f32 = 56.0;
+pub const SPAWN_RANGE: f32 = 88.0;
+/// The old range, used when `TERRANE_MOB_RANGE=0`.
+const SPAWN_RANGE_OLD: f32 = 56.0;
 /// Creatures further than this from the player leave the world.
-pub const DESPAWN_RANGE: f32 = 80.0;
+pub const DESPAWN_RANGE: f32 = 120.0;
+const DESPAWN_RANGE_OLD: f32 = 80.0;
 /// Creatures further than this think every third tick.
 pub const FAR: f32 = 32.0;
 /// Most sheep alive at once.
-pub const SHEEP_CAP: usize = 12;
+pub const SHEEP_CAP: usize = 16;
 /// Most hares and most deer alive at once.
-pub const HARE_CAP: usize = 8;
-pub const DEER_CAP: usize = 8;
+pub const HARE_CAP: usize = 10;
+pub const DEER_CAP: usize = 10;
 /// Most foxes alive at once.
 pub const FOX_CAP: usize = 6;
+/// Most chickens and most pigs alive at once.
+pub const CHICKEN_CAP: usize = 10;
+pub const PIG_CAP: usize = 8;
 /// A fox stalks a hare this close, and pounces from this close, in blocks.
 pub const STALK_RANGE: f32 = 9.0;
 pub const POUNCE_RANGE: f32 = 1.7;
 /// Seconds before a fox hunts again.
 pub const POUNCE_REST: f32 = 14.0;
 /// Most creatures alive at once, of every kind.
-pub const HARD_CAP: usize = 48;
+pub const HARD_CAP: usize = 64;
+const HARD_CAP_OLD: usize = 48;
+
+/// Wide spawn and despawn ranges (herds seen from far away, far figures are drawn coarse). `TERRANE_MOB_RANGE=0`
+/// brings back the old narrow ranges and caps, for A/B benches.
+fn wide() -> bool {
+    static W: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *W.get_or_init(|| std::env::var("TERRANE_MOB_RANGE").map_or(true, |v| v != "0"))
+}
+fn spawn_range() -> f32 {
+    if wide() {
+        SPAWN_RANGE
+    } else {
+        SPAWN_RANGE_OLD
+    }
+}
+fn despawn_range() -> f32 {
+    if wide() {
+        DESPAWN_RANGE
+    } else {
+        DESPAWN_RANGE_OLD
+    }
+}
+fn hard_cap() -> usize {
+    if wide() {
+        HARD_CAP
+    } else {
+        HARD_CAP_OLD
+    }
+}
 /// Seconds before a herd that lost members to the player is whole again.
 pub const REST_TIME: f32 = 300.0;
 /// Seconds between looks for herd slots coming into range.
@@ -124,6 +160,8 @@ pub enum Kind {
     Hare,
     Deer,
     Fox,
+    Chicken,
+    Pig,
 }
 
 /// A kind's fixed numbers.
@@ -154,7 +192,7 @@ const SHEEP: Def = Def {
     height: 1.25,
     walk: 1.1,
     run: 3.4,
-    xp: 2,
+    xp: 12,
     skittish: 0.0,
     hit_half: 0.55,
     hit_height: 1.5,
@@ -167,7 +205,7 @@ const ZOMBIE: Def = Def {
     height: 1.9,
     walk: 0.9,
     run: 2.6,
-    xp: 8,
+    xp: 48,
     skittish: 0.0,
     hit_half: 0.5,
     hit_height: 2.15,
@@ -180,7 +218,7 @@ const SKELETON: Def = Def {
     height: 1.95,
     walk: 1.0,
     run: 1.7,
-    xp: 10,
+    xp: 60,
     skittish: 0.0,
     hit_half: 0.5,
     hit_height: 2.15,
@@ -194,7 +232,7 @@ const HARE: Def = Def {
     height: 0.4,
     walk: 1.3,
     run: 5.6,
-    xp: 1,
+    xp: 6,
     skittish: 7.0,
     hit_half: 0.42,
     hit_height: 0.75,
@@ -208,7 +246,7 @@ const DEER: Def = Def {
     height: 1.55,
     walk: 1.3,
     run: 5.0,
-    xp: 4,
+    xp: 24,
     skittish: 13.0,
     hit_half: 0.62,
     hit_height: 2.2,
@@ -222,20 +260,50 @@ const FOX: Def = Def {
     height: 0.6,
     walk: 1.4,
     run: 6.6,
-    xp: 2,
+    xp: 12,
     skittish: 15.0,
     hit_half: 0.5,
     hit_height: 0.95,
 };
 
+/// A chicken: tiny, fragile and flighty, but it does not run far.
+const CHICKEN: Def = Def {
+    name: "Chicken",
+    health: 6.0,
+    half: 0.15,
+    height: 0.5,
+    walk: 1.0,
+    run: 4.0,
+    xp: 6,
+    skittish: 6.0,
+    hit_half: 0.42,
+    hit_height: 0.8,
+};
+
+/// A pig: stout and slow, and not much afraid of a player.
+const PIG: Def = Def {
+    name: "Pig",
+    health: 20.0,
+    half: 0.38,
+    height: 0.85,
+    walk: 0.9,
+    run: 3.4,
+    xp: 12,
+    skittish: 5.0,
+    hit_half: 0.58,
+    hit_height: 1.15,
+};
+
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Sheep,
         Kind::Zombie,
         Kind::Skeleton,
         Kind::Hare,
         Kind::Deer,
         Kind::Fox,
+        Kind::Chicken,
+        Kind::Pig,
     ];
 
     pub fn def(self) -> &'static Def {
@@ -246,6 +314,8 @@ impl Kind {
             Kind::Hare => &HARE,
             Kind::Deer => &DEER,
             Kind::Fox => &FOX,
+            Kind::Chicken => &CHICKEN,
+            Kind::Pig => &PIG,
         }
     }
 
@@ -273,6 +343,8 @@ pub enum Fleece {
     Grey,
     Brown,
     Dusk,
+    /// A fox's coat in the maple woods: deep russet with plum stockings. Foxes only, so it is not in `ALL`.
+    Maple,
 }
 
 impl Fleece {
@@ -317,6 +389,12 @@ pub struct Creature {
     pub(crate) mind: Mind,
     /// The herd it belongs to (its slot's cell), if any. Summoned creatures have none.
     pub herd: Option<(i32, i32)>,
+    /// A penned animal's home: the middle of its pen (x, z). It keeps to it like a herd to its middle, however far
+    /// the herd's other members stray.
+    home: Option<[f32; 2]>,
+    /// Seconds it stays full after a feed, and seconds until it lays what it gives.
+    full: f32,
+    lay_in: f32,
     rng: u64,
     drive: Drive,
     phase: f32,
@@ -356,6 +434,9 @@ impl Creature {
             shorn: false,
             mind: Mind::Idle { t: 1.0 },
             herd: None,
+            home: None,
+            full: 0.0,
+            lay_in: f32::INFINITY,
             rng: spawn::mix(seed ^ u64::from(id).wrapping_mul(0x9E37_79B9)),
             drive: Drive::default(),
             phase: 0.0,
@@ -382,12 +463,12 @@ impl Creature {
         c
     }
 
-    /// What its level multiplies (all ones for a passive creature).
+    /// What its level multiplies: hostiles and passive creatures each have their own table.
     pub fn scale(&self) -> level::Scale {
         if self.kind.hostile() {
             level::Scale::of(self.level)
         } else {
-            level::Scale::ONE
+            level::Scale::passive(self.level)
         }
     }
 
@@ -396,13 +477,9 @@ impl Creature {
         self.kind.def().health * self.scale().health
     }
 
-    /// Sets its level (held to 1..=100; passive creatures stay Lv. 1) and fills its health to the new full.
+    /// Sets its level (held to 1..=100, for every kind) and fills its health to the new full.
     pub fn set_level(&mut self, lv: u8) {
-        self.level = if self.kind.hostile() {
-            level::clamp(i32::from(lv))
-        } else {
-            level::MIN
-        };
+        self.level = level::clamp(i32::from(lv));
         self.health = self.max_health();
     }
 
@@ -442,9 +519,11 @@ impl Creature {
         if self.kind.hostile() {
             return LookKey::of(self.kind);
         }
-        // A fox is red (Cream) or grey (Grey); any other fleece means red.
+        // A fox is red (Cream), grey (Grey) or maple russet (Maple); any other fleece means red.
         let fleece = match self.kind {
-            Kind::Fox if self.fleece != Fleece::Grey => Fleece::Cream,
+            Kind::Fox if !matches!(self.fleece, Fleece::Grey | Fleece::Maple) => Fleece::Cream,
+            // A hen is white (Cream), brown (Brown) or speckled grey (Grey).
+            Kind::Chicken if !matches!(self.fleece, Fleece::Grey | Fleece::Brown) => Fleece::Cream,
             _ => self.fleece,
         };
         LookKey {
@@ -461,6 +540,29 @@ impl Creature {
 }
 
 /// What the creatures read from the world, beyond the body's cells.
+/// Whether a walking creature or villager treats cell `id` as solid, given the block `below` it. Full cubes are solid
+/// (`player::is_solid`). So are stairs and slabs: a body steps up onto them like a block (one step at a time up a
+/// staircase), so paths can climb to a bed or a job block upstairs. A fence or wall stands a block and a half, so its
+/// cell and the one over it are both solid, and nothing walks along its top. A door is a wall, except to a walker that
+/// `opens_doors` (a villager, which swings it open on its way). Beds, carpets and plants stay open.
+pub fn blocks_mobs(
+    id: terrane_core::block::BlockId,
+    below: terrane_core::block::BlockId,
+    opens_doors: bool,
+) -> bool {
+    use terrane_core::block::is_slab;
+    if crate::doors::is_door(id) || crate::fence_gates::is_gate(id) {
+        return !opens_doors;
+    }
+    terrane_core::player::is_solid(id)
+        || is_slab(id)
+        || crate::stairs::stair_of(id).is_some()
+        || crate::carpentry::is_fence(id)
+        || crate::carpentry::is_fence(below)
+        // The cell over a gate is shut to creatures that cannot open it; a villager walking through an open gate needs it.
+        || (!opens_doors && crate::fence_gates::is_gate(below))
+}
+
 pub trait World: Ground {
     /// The top of the highest solid block in column (x, z) at or below `from` (the y of the floor a body would stand
     /// on is this plus one), or None while the column's chunk has not arrived.
@@ -477,6 +579,16 @@ pub trait World: Ground {
     /// column's top.
     fn open_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
         self.top(x, z, 255).is_none_or(|t| t < y)
+    }
+    /// The door in cell (x, y, z), if one stands there: which way its slab lies. Bodies pass door cells (they are not
+    /// solid), so this is only for figures that open doors on their way. The default knows of none.
+    fn door(&mut self, _x: i32, _y: i32, _z: i32) -> Option<terrane_core::door::Door> {
+        None
+    }
+    /// The fence gate in cell (x, y, z), if one stands there: its state index (`fence_gates`, 0 to 3 shut) and whether
+    /// it runs along z. For figures that open gates on their way. The default knows of none.
+    fn gate(&mut self, _x: i32, _y: i32, _z: i32) -> Option<(usize, bool)> {
+        None
     }
     /// Whether a body standing with its feet in cell (x, y, z) is in darkness (a cave, a deep shelter), where
     /// hostiles spawn at any hour. The default knows of none.
@@ -542,6 +654,8 @@ pub enum Event {
     },
     /// Shorn wool grew back while grazing.
     Regrown { at: [f32; 3] },
+    /// A fed farm animal gave `key` (an egg, fertilizer) at `at`.
+    Laid { key: &'static str, at: [f32; 3] },
     /// A hostile's blow or arrow met the player: the amount before Ward and Defense, where it came from, and the
     /// knockback in blocks per second.
     PlayerHit {
@@ -623,7 +737,7 @@ pub struct Shown {
     pub health: f32,
     pub max: f32,
     pub height: f32,
-    /// A hostile's level, for its nameplate (None for passive creatures).
+    /// Its level, for its nameplate (every kind has one now).
     pub level: Option<u8>,
     /// A skeleton's bow: how far its string is drawn on the player's scale (0 slack to 1 the bow's last stage) and
     /// whether an arrow is on it. The app draws the string and arrow from `humanoid::skeleton_string`.
@@ -633,6 +747,19 @@ pub struct Shown {
 /// Seconds a skeleton takes from slack to loosing (its bow's stage plus a short hold).
 pub fn hostile_draw_time() -> f32 {
     hostile::DRAW
+}
+
+/// Herd cells at or above this x are farm pens (a real cell is far below it).
+const PEN_CELL: i32 = 1 << 24;
+
+/// A farm pen: where its middle is (x, z), the y of its floor, how far its animals keep to the middle, and who lives
+/// in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PenSpec {
+    pub at: [f32; 2],
+    pub top: i32,
+    pub radius: f32,
+    pub animals: Vec<(Kind, u8)>,
 }
 
 /// A herd in the world: its slot and the ids of its members still alive.
@@ -661,6 +788,8 @@ pub struct Creatures {
     pub aimed: Option<u32>,
     rng: u64,
     arrows: Vec<arrow::Arrow>,
+    /// Farm pens the world has (set by the app for a place that has them), each kept stocked while the player is near.
+    pens: Vec<PenSpec>,
 }
 
 impl Creatures {
@@ -680,6 +809,7 @@ impl Creatures {
             aimed: None,
             rng: spawn::mix(seed ^ 0xC0FF_EE11),
             arrows: Vec::new(),
+            pens: Vec::new(),
         }
     }
 
@@ -785,6 +915,23 @@ impl Creatures {
             c.stagger = (c.stagger - dt).max(0.0);
             c.since_hit += dt;
             c.since_shot += dt;
+            c.full = (c.full - dt).max(0.0);
+            if c.lay_in.is_finite() {
+                c.lay_in -= dt;
+                if c.lay_in <= 0.0 && c.alive() {
+                    c.lay_in = f32::INFINITY;
+                    if let Some(livestock::Livestock {
+                        produce: livestock::Produce::Item { key, .. },
+                        ..
+                    }) = livestock::of(c.kind)
+                    {
+                        events.push(Event::Laid {
+                            key,
+                            at: c.body.centre(),
+                        });
+                    }
+                }
+            }
             if let Some(d) = c.dying.as_mut() {
                 *d += dt;
             }
@@ -830,6 +977,7 @@ impl Creatures {
             self.spawn_in = SPAWN_EVERY;
             if s.spawning {
                 self.spawn_herds(w, s);
+                self.spawn_pens(w, s);
                 self.spawn_hostiles(w, s);
             }
         }
@@ -880,11 +1028,12 @@ impl Creatures {
                 let think = dist < FAR || (ticks + u64::from(c.id)) % 3 == 0;
                 if think {
                     let step = if dist < FAR { TICK } else { TICK * 3.0 };
-                    let herd = c
-                        .herd
-                        .and_then(|h| centres.iter().find(|e| e.0 == h).map(|e| e.1));
+                    let herd = c.home.or_else(|| {
+                        c.herd
+                            .and_then(|h| centres.iter().find(|e| e.0 == h).map(|e| e.1))
+                    });
                     c.drive = match c.kind {
-                        Kind::Sheep | Kind::Hare | Kind::Deer => {
+                        Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Chicken | Kind::Pig => {
                             sheep::think(c, w, s, herd, step, events)
                         }
                         Kind::Fox => {
@@ -1110,7 +1259,7 @@ impl Creatures {
     fn despawn(&mut self, s: &Senses) {
         let before = self.list.len();
         self.list
-            .retain(|c| c.level_dist(s.player) <= DESPAWN_RANGE || c.dying.is_some());
+            .retain(|c| c.level_dist(s.player) <= despawn_range() || c.dying.is_some());
         if self.list.len() != before || !self.herds.is_empty() {
             let alive: Vec<u32> = self.list.iter().map(|c| c.id).collect();
             for h in &mut self.herds {
@@ -1123,14 +1272,120 @@ impl Creatures {
         self.unfit.retain(|u| u.1 > clock);
     }
 
+    /// Sets the farm pens of the place the player is in (an empty list for a place with none). A change clears the
+    /// penned animals so the new set stocks fresh.
+    pub fn set_pens(&mut self, pens: &[PenSpec]) {
+        if self.pens == pens {
+            return;
+        }
+        self.list.retain(|c| c.home.is_none());
+        self.herds.retain(|h| h.slot.cell.0 < PEN_CELL);
+        self.pens = pens.to_vec();
+    }
+
+    /// Whether any pens are set.
+    pub fn has_pens(&self) -> bool {
+        !self.pens.is_empty()
+    }
+
+    /// Stocks each pen near the player that has no animals alive in it. Each pen's herd is keyed by a cell no real
+    /// herd cell can be (`PEN_CELL` plus its number).
+    fn spawn_pens(&mut self, w: &mut impl World, s: &Senses) {
+        for (n, pen) in self.pens.clone().iter().enumerate() {
+            let cell = (PEN_CELL + n as i32, 0);
+            if self.herds.iter().any(|h| h.slot.cell == cell) {
+                continue;
+            }
+            let d = (pen.at[0] - s.player[0]).hypot(pen.at[1] - s.player[2]);
+            if d > spawn_range() || self.list.len() >= hard_cap() {
+                continue;
+            }
+            let mut members = Vec::new();
+            let mut waiting = false;
+            let mut i = 0u32;
+            for &(kind, count) in &pen.animals {
+                for _ in 0..count {
+                    // A spiral of spots about the middle, so the animals start apart.
+                    let a = i as f32 * 2.4 + n as f32;
+                    let r = (0.6 + 0.55 * (i as f32).sqrt()).min(pen.radius - 0.6);
+                    i += 1;
+                    let (fx, fz) = (pen.at[0] + a.cos() * r, pen.at[1] + a.sin() * r);
+                    let Some(t) = w.top(fx.floor() as i32, fz.floor() as i32, pen.top + 3) else {
+                        waiting = true;
+                        continue;
+                    };
+                    let id = self.next_id;
+                    self.next_id += 1;
+                    let mut c = Creature::new(
+                        id,
+                        kind,
+                        [fx, t as f32 + 1.0, fz],
+                        spawn::fleece(
+                            &spawn::Slot {
+                                cell,
+                                at: [0, 0],
+                                size: 1,
+                                salt: spawn::mix(self.seed ^ n as u64),
+                            },
+                            i as u8,
+                        ),
+                        self.seed ^ n as u64,
+                    );
+                    c.herd = Some(cell);
+                    c.home = Some(pen.at);
+                    c.body.on_ground = true;
+                    if c.body.overlaps(w) {
+                        continue;
+                    }
+                    members.push(id);
+                    self.list.push(c);
+                }
+            }
+            if waiting {
+                // Its ground is not loaded yet: drop what stood and look again next time.
+                self.list.retain(|c| !members.contains(&c.id));
+                continue;
+            }
+            if !members.is_empty() {
+                self.herds.push(Herd {
+                    slot: spawn::Slot {
+                        cell,
+                        at: [pen.at[0] as i32, pen.at[1] as i32],
+                        size: members.len() as u8,
+                        salt: 0,
+                    },
+                    members,
+                });
+            }
+        }
+    }
+
+    /// Feeds creature `id` the material `key`. Returns what it gives, or None if it is not a farm animal, does not
+    /// eat `key`, is still full, or is not alive. A sheep's fleece grows back at once (`Fed::Fleece`); a hen will
+    /// lay (`Event::Laid`).
+    pub fn feed(&mut self, id: u32, key: &str) -> Option<livestock::Produce> {
+        let c = self.list.iter_mut().find(|c| c.id == id && c.alive())?;
+        let row = livestock::of(c.kind)?;
+        if row.feed != key || c.full > 0.0 {
+            return None;
+        }
+        c.full = row.full_for;
+        match row.produce {
+            livestock::Produce::Fleece => c.shorn = false,
+            livestock::Produce::Item { after, .. } => c.lay_in = after,
+            livestock::Produce::Nothing => {}
+        }
+        Some(row.produce)
+    }
+
     /// Looks for herd slots within `SPAWN_RANGE` that have no herd yet, and puts their sheep down.
     fn spawn_herds(&mut self, w: &mut impl World, s: &Senses) {
-        let r = (SPAWN_RANGE / spawn::CELL as f32).ceil() as i32;
+        let r = (spawn_range() / spawn::CELL as f32).ceil() as i32;
         let (pcx, pcz) = spawn::cell_of(s.player[0], s.player[2]);
         for cx in pcx - r..=pcx + r {
             for cz in pcz - r..=pcz + r {
                 let cell = (cx, cz);
-                if self.list.len() >= HARD_CAP {
+                if self.list.len() >= hard_cap() {
                     return;
                 }
                 if self.herds.iter().any(|h| h.slot.cell == cell)
@@ -1144,7 +1399,7 @@ impl Creatures {
                 };
                 let (x, z) = (slot.at[0] as f32 + 0.5, slot.at[1] as f32 + 0.5);
                 let d = ((x - s.player[0]).powi(2) + (z - s.player[2]).powi(2)).sqrt();
-                if d > SPAWN_RANGE {
+                if d > spawn_range() {
                     continue;
                 }
                 match self.place_herd(w, &slot) {
@@ -1178,6 +1433,8 @@ impl Creatures {
             Kind::Hare => slot.size.min(2),
             Kind::Deer => slot.size.min(3),
             Kind::Fox => slot.size.min(2),
+            Kind::Chicken => slot.size.min(4),
+            Kind::Pig => slot.size.min(3),
             _ => slot.size,
         };
         let lost = self
@@ -1237,7 +1494,7 @@ impl Creatures {
         for (kind, cap) in [(Kind::Zombie, ZOMBIE_CAP), (Kind::Skeleton, SKELETON_CAP)] {
             // The cap counts every one alive, not only those within `HOSTILE_COUNT_RANGE`: the ones that wander
             // out to the despawn range would otherwise make room for more, and the crowd would grow all night.
-            if self.list.len() >= HARD_CAP || self.count(kind) >= cap {
+            if self.list.len() >= hard_cap() || self.count(kind) >= cap {
                 continue;
             }
             let a = self.roll() * std::f32::consts::TAU;
@@ -1287,7 +1544,7 @@ impl Creatures {
 
     /// Puts a creature down at `feet` (a command, a capture). Returns its id, or None at the cap.
     pub fn summon(&mut self, kind: Kind, feet: [f32; 3], fleece: Fleece) -> Option<u32> {
-        if self.list.len() >= HARD_CAP {
+        if self.list.len() >= hard_cap() {
             return None;
         }
         let id = self.next_id;
@@ -1574,6 +1831,27 @@ impl Creatures {
         hits.into_iter().map(|h| h.0).collect()
     }
 
+    /// Stops creature `id` thinking, walking and striking for `secs`: its swing or draw is lost.
+    pub fn stun(&mut self, id: u32, secs: f32) {
+        if let Some(c) = self.list.iter_mut().find(|c| c.id == id && c.alive()) {
+            c.stagger = c.stagger.max(secs);
+            c.mind = Mind::Idle { t: 0.0 };
+            c.draw = 0.0;
+            c.reload = c.reload.max(secs);
+        }
+    }
+
+    /// The living creature of `kind` nearest `at`, within `radius`.
+    pub fn nearest(&self, kind: Kind, at: [f32; 3], radius: f32) -> Option<u32> {
+        self.list
+            .iter()
+            .filter(|c| c.kind == kind && c.alive())
+            .map(|c| (c.id, c.level_dist(at)))
+            .filter(|c| c.1 <= radius)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|c| c.0)
+    }
+
     /// A hit of `amount` on creature `id` from a point `from` (the attacker's feet), pushing it `knock` blocks a
     /// second. Ignored (None) inside the creature's hit cooldown or when it is already dying.
     pub fn hit(
@@ -1596,7 +1874,7 @@ impl Creatures {
         c.stagger = match c.kind {
             Kind::Zombie => STAGGER_ZOMBIE,
             Kind::Skeleton => STAGGER_SKELETON,
-            Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox => 0.0,
+            Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox | Kind::Chicken | Kind::Pig => 0.0,
         };
         if knock > 0.0 {
             let dir = [c.body.feet[0] - from[0], c.body.feet[2] - from[2]];
@@ -1625,6 +1903,8 @@ impl Creatures {
             Kind::Hare => [0xA8, 0x84, 0x60],
             Kind::Deer => [0x9C, 0x70, 0x52],
             Kind::Fox => [0xD0, 0x74, 0x3A],
+            Kind::Chicken => [0xF0, 0xE8, 0xDA],
+            Kind::Pig => [0xE8, 0xA8, 0xA4],
         };
         let killed = c.health <= 0.0;
         let mut wool = 0;
@@ -1639,6 +1919,11 @@ impl Creatures {
             }
             let kill = drops::Kill { kind, level: lv };
             loot = drops::roll(&kill, || c.roll());
+            // Passive drops grow with level (a Lv. 1 kill draws nothing extra, so the old rolls are unchanged).
+            if scale.drops != 1.0 {
+                wool = drops::fortune_count(wool, scale.drops, || c.roll());
+                loot = drops::fortune(&loot, scale.drops, || c.roll());
+            }
             if let Some(cell) = c.herd {
                 match self.rest.iter_mut().find(|r| r.0 == cell) {
                     Some(r) => {
@@ -1778,7 +2063,7 @@ impl Creatures {
                     health: c.health.max(0.0),
                     max: c.max_health(),
                     height: d.height,
-                    level: c.kind.hostile().then_some(c.level),
+                    level: Some(c.level),
                 }
             })
             .collect()
@@ -1797,6 +2082,8 @@ pub fn cap_of(kind: Kind) -> usize {
         Kind::Hare => HARE_CAP,
         Kind::Deer => DEER_CAP,
         Kind::Fox => FOX_CAP,
+        Kind::Chicken => CHICKEN_CAP,
+        Kind::Pig => PIG_CAP,
         _ => SHEEP_CAP,
     }
 }
@@ -1812,6 +2099,12 @@ pub fn species(slot: &spawn::Slot, biome: Biome) -> Kind {
         Biome::Autumn => (30, 15),
         Biome::Steppe => (5, 40),
         Biome::Meadow => (0, 30),
+        // Cool mixed wood: deer and hares, foxes below, a rare sheep. No farm flock in the maples.
+        Biome::MapleSpruce => (45, 25),
+        // Blossom uplands: hares and the odd deer, then flocks.
+        Biome::Cherry => (10, 30),
+        // Deep old woods: mostly deer.
+        Biome::OldGrowth => (55, 5),
         _ => (0, 0),
     };
     if roll < deer {
@@ -1822,7 +2115,29 @@ pub fn species(slot: &spawn::Slot, biome: Biome) -> Kind {
         // Foxes take over some of the flock slots in wooded country; deer and hare slots stay as they were.
         Kind::Fox
     } else {
-        Kind::Sheep
+        // Farm animals take some of the remaining flock slots in the gentler country.
+        let (pig, hen) = farm_share(biome);
+        let farm = (spawn::mix(slot.salt ^ 0xFA23_0A11) % 100) as u32;
+        if farm < pig {
+            Kind::Pig
+        } else if farm < pig + hen {
+            Kind::Chicken
+        } else {
+            Kind::Sheep
+        }
+    }
+}
+
+/// Percent of a biome's remaining sheep slots that hold pigs, and that hold chickens.
+fn farm_share(biome: Biome) -> (u32, u32) {
+    match biome {
+        Biome::Meadow => (20, 25),
+        Biome::Forest => (20, 10),
+        Biome::Autumn => (15, 10),
+        Biome::MapleSpruce => (10, 5),
+        Biome::PineForest => (5, 0),
+        Biome::Steppe => (5, 15),
+        _ => (0, 0),
     }
 }
 
@@ -1834,12 +2149,19 @@ fn fox_share(biome: Biome) -> u32 {
         Biome::Autumn => 40,
         Biome::Highland => 20,
         Biome::Steppe => 10,
+        Biome::MapleSpruce => 60,
+        Biome::Cherry => 15,
+        Biome::OldGrowth => 30,
         _ => 0,
     }
 }
 
-/// A fox herd's coat: grey in the high and dry country, mostly red in the woods; the whole herd matches.
+/// A fox herd's coat: the maple woods get russet foxes; grey in the high and dry country, mostly red in the woods.
+/// The whole herd matches.
 fn fox_coat(slot: &spawn::Slot, biome: Biome) -> Fleece {
+    if biome == Biome::MapleSpruce {
+        return Fleece::Maple;
+    }
     let grey = match biome {
         Biome::Highland | Biome::Steppe => 70,
         _ => 25,
@@ -1865,6 +2187,9 @@ pub fn grassy(b: Biome) -> bool {
             | Biome::Steppe
             | Biome::Highland
             | Biome::PineForest
+            | Biome::MapleSpruce
+            | Biome::Cherry
+            | Biome::OldGrowth
     )
 }
 
@@ -1878,3 +2203,34 @@ pub(crate) fn turn_toward(yaw: &mut f32, want: f32, step: f32) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod mob_solid_tests {
+    use super::blocks_mobs;
+    use crate::blocks::REGISTRY;
+    use terrane_core::block::AIR;
+
+    #[test]
+    fn stairs_slabs_and_fences_are_solid_to_walkers_doors_are_not() {
+        let id = |n: &str| REGISTRY.id_of(n).unwrap_or_else(|| panic!("{n}"));
+        assert!(blocks_mobs(id("cobble"), AIR, false));
+        assert!(blocks_mobs(id("cobble_slab"), AIR, false));
+        let stair = crate::stairs::stair_id(
+            0,
+            crate::stairs::place_from_aim([0, 1, 0], 0.0, [1.0, 0.0, 0.0]),
+        );
+        assert!(blocks_mobs(stair, AIR, false));
+        let fence = crate::carpentry::fence_id(0);
+        assert!(blocks_mobs(fence, AIR, false));
+        assert!(blocks_mobs(AIR, fence, true), "the cell over a fence");
+        assert!(
+            blocks_mobs(crate::doors::door_id(0, 0), AIR, false),
+            "a zombie meets a shut door"
+        );
+        assert!(
+            !blocks_mobs(crate::doors::door_id(0, 0), AIR, true),
+            "a villager opens it"
+        );
+        assert!(!blocks_mobs(AIR, AIR, false));
+    }
+}

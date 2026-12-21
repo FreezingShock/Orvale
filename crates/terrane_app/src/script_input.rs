@@ -23,6 +23,9 @@
 //!   chat type <text>              types text into the open box (spaces kept)
 //!   chat send                     sends the open box's line, as Enter
 //!   say <line>                    opens the box, types the line and sends it (`say /tp 0 80 0` runs a command)
+//!   stand_return                  in a dimension: stand in front of its return portal, facing it
+//!   conjure <slot>                conjure the gateway of this wheel slot, as a pick on the wheel does
+//!   expect dimension <id|none>    the dimension the player is in (none = the main world)
 //!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
 //!   expect count <item> <n>       the bag holds exactly n of <item>
@@ -36,6 +39,10 @@
 //!   expect mana <min> <max>       the player's mana left is within min and max
 //!   collect <item> <n>            count n of <item> in the Collections, as a break would (a tier claimed shows its card)
 //!   expect card open|closed       the collection unlock card is on screen and armed for a click or the book key
+//!   quest track <key>             pin the quest or crop errand (kindling, garden_wheat...) to the sidebar tracker, or unpin it
+//!   quest open <key>              turn the open book to the Quests page with that quest's window open
+//!   quest take <name>             take the errand of the crowd figure called <name> (hallie, wenna...), no talk box
+//!   expect pinned <key|none>      the quest is pinned (`none`: nothing is)
 //!   quit                          end the run here
 //!
 //! Key names are winit's KeyCode names: KeyA to KeyZ, Digit0 to Digit9, Escape, Tab, Space, Enter, Backspace,
@@ -67,10 +74,26 @@ pub enum Check {
         item: String,
         n: u32,
     },
+    /// The bag and the sacks together hold at least n of the item (`expect have_min`): a picked-up flower goes to its
+    /// sack first, so a pickup is seen here and not in `count`.
+    HaveMin {
+        item: String,
+        n: u32,
+    },
+    /// The barrels of the world hold at least n of the item in all (`expect barrel_min`): a Grower's harvest.
+    BarrelMin {
+        item: String,
+        n: u32,
+    },
     /// At least `min` kills of the creature named `creature` are on record (`expect kills zombie 3`).
     Kills {
         creature: String,
         min: u32,
+    },
+    /// The first bag (`charms`) or the Companions pen (`companions`) holds exactly n pieces, whichever page is open.
+    Bag {
+        companions: bool,
+        n: usize,
     },
     /// The pouch (the bag without slots in the book) holds exactly n pieces.
     Pouch {
@@ -79,6 +102,10 @@ pub enum Check {
     /// The piece picked in the book's second pen (the one at the player's side) is the item key (`none` for nobody).
     Side {
         item: String,
+    },
+    /// The quest or errand `key` is pinned to the sidebar tracker (`expect pinned <key>`; `none`: nothing is pinned).
+    Pinned {
+        key: String,
     },
     /// The bag slot `n` holds the item key (`none` for empty). Bag slots run 0 to 35; 0 to 8 are the hotbar's.
     SlotBag {
@@ -157,11 +184,18 @@ pub enum Check {
     SwitchIdle,
     /// At least `0` chunks are in the pool (`expect chunks 500`): the world has loaded.
     Chunks(usize),
+    /// The breath left, in seconds, is within `min` and `max` (inclusive).
+    Breath {
+        min: f32,
+        max: f32,
+    },
     /// The player's health is within `min` and `max` (inclusive).
     Health {
         min: f32,
         max: f32,
     },
+    /// The dimension the player is in (`expect dimension <id|none>`), `None` for the main world.
+    Dimension(Option<u32>),
     /// The player's mana left is within `min` and `max` (inclusive).
     Mana {
         min: f32,
@@ -195,6 +229,10 @@ pub enum Act {
     },
     Scroll(f32),
     Look(f64, f64),
+    /// Stands in front of the dimension's return portal, facing it (`stand_return`).
+    StandReturn,
+    /// Conjures the gateway of this wheel slot, as picking it on the wheel does (`conjure <slot>`).
+    Conjure(usize),
     /// Turns on flight for the rest of the run: no gravity and no falling, so a `stand` view holds still.
     Hold,
     /// Keeps the player's own figure out of the frame for the rest of the run (overhead views).
@@ -204,6 +242,11 @@ pub enum Act {
         at: [f32; 3],
         yaw: f32,
         pitch: f32,
+    },
+    /// Stands `dist` blocks from the nearest crowd figure whose role is `role` ("any" for every one), facing it.
+    FaceCrowd {
+        dist: f32,
+        role: String,
     },
     Give {
         item: String,
@@ -215,6 +258,13 @@ pub enum Act {
     Wield(String),
     /// Puts one of the item in the book's second pen and brings it to the player's side.
     Side(String),
+    /// Pins the quest or errand to the sidebar tracker if it is not pinned, unpins it if it is (`quest track <key>`),
+    /// as the Quests page's Track button does.
+    QuestTrack(String),
+    /// Turns the open book to the Quests page with this quest's window open (`quest open <key>`).
+    QuestOpen(String),
+    /// Takes the errand a named crowd figure gives, by first name, as choosing "Any work for me?" does (`quest take <name>`).
+    QuestTake(String),
     /// Counts `n` of the item in the Collections, as breaking its block would.
     Collect {
         item: String,
@@ -251,6 +301,14 @@ pub enum Op {
     Landed(u64),
     /// Holds the script until the world has streamed in and every reveal has finished, or until the timeout (ms).
     Settled(u64),
+    /// Holds the script until the breath left is within `min..=max` and the health is at most `health`, or the
+    /// timeout (ms). Game time runs slower than the clock on a software GPU, so a fixed wait cannot time these.
+    Vitals {
+        min: f32,
+        max: f32,
+        health: f32,
+        ms: u64,
+    },
     /// Holds the script until the ground within 64 blocks has streamed in (after the world started on it), or the timeout (ms).
     Near(u64),
     /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
@@ -260,6 +318,12 @@ pub enum Op {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Wait {
     Idle,
+    Vitals {
+        min: f32,
+        max: f32,
+        health: f32,
+        deadline: Instant,
+    },
     Frames(u32),
     Until(Instant),
     /// A shot was asked for and has not been saved yet.
@@ -342,6 +406,7 @@ impl Runner {
             | Wait::Landed { .. }
             | Wait::AimOff { .. }
             | Wait::Settled { .. }
+            | Wait::Vitals { .. }
             | Wait::Near { .. } => return due,
             Wait::Idle => {}
         }
@@ -370,6 +435,20 @@ impl Runner {
                         since: now,
                         started: false,
                     }
+                }
+                Op::Vitals {
+                    min,
+                    max,
+                    health,
+                    ms,
+                } => {
+                    self.wait = Wait::Vitals {
+                        min,
+                        max,
+                        health,
+                        deadline: now + Duration::from_millis(ms),
+                    };
+                    return due;
                 }
                 Op::Settled(ms) => {
                     self.wait = Wait::Settled {
@@ -467,6 +546,30 @@ impl Runner {
                     since,
                     started,
                 };
+            }
+        }
+    }
+
+    /// Called once per frame with the breath left and the health. A `wait_vitals` ends when both are in range; it
+    /// fails at its timeout.
+    pub fn vitals_frame(&mut self, breath: f32, hp: f32, now: Instant) {
+        if let Wait::Vitals {
+            min,
+            max,
+            health,
+            deadline,
+        } = self.wait
+        {
+            let ok = (min..=max).contains(&breath) && hp <= health;
+            if ok || now >= deadline {
+                self.wait = Wait::Idle;
+                if !ok {
+                    self.failed += 1;
+                }
+                let word = if ok { "PASS" } else { "FAIL" };
+                self.report.push(format!(
+                    "{word} wait_vitals: breath {breath:.1}, health {hp:.1}"
+                ));
             }
         }
     }
@@ -631,6 +734,16 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["wait_ms", ms] => ops.push(Op::Millis(num(ms)?)),
         ["wait_landed", ms] => ops.push(Op::Landed(num(ms)?)),
         ["wait_near", ms] => ops.push(Op::Near(num(ms)?)),
+        ["wait_vitals", min, max, health, ms] => ops.push(Op::Vitals {
+            min: num(min)?,
+            max: num(max)?,
+            health: num(health)?,
+            ms: num(ms)?,
+        }),
+        ["expect", "breath", min, max] => ops.push(Op::Act(Act::Expect(Check::Breath {
+            min: num(min)?,
+            max: num(max)?,
+        }))),
         ["wait_settled", ms] => ops.push(Op::Settled(num(ms)?)),
         ["wait_aim_off", name, ms] => ops.push(Op::AimOff(name.to_string(), num(ms)?)),
         ["key", state, name] => {
@@ -704,6 +817,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             yaw: num(yaw)?,
             pitch: num(pitch)?,
         })),
+        ["face_crowd", dist, role] => ops.push(Op::Act(Act::FaceCrowd {
+            dist: num(dist)?,
+            role: role.to_string(),
+        })),
         ["hold"] => ops.push(Op::Act(Act::Hold)),
         ["nobody"] => ops.push(Op::Act(Act::NoBody)),
         ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
@@ -729,10 +846,24 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             item: item.to_string(),
             n: num(n)?,
         }))),
+        ["expect", "have_min", item, n] => ops.push(Op::Act(Act::Expect(Check::HaveMin {
+            item: item.to_string(),
+            n: num(n)?,
+        }))),
+        ["expect", "barrel_min", item, n] => ops.push(Op::Act(Act::Expect(Check::BarrelMin {
+            item: item.to_string(),
+            n: num(n)?,
+        }))),
         ["expect", "kills", creature, min] => ops.push(Op::Act(Act::Expect(Check::Kills {
             creature: creature.to_string(),
             min: num(min)?,
         }))),
+        ["expect", "bag", which @ ("charms" | "companions"), n] => {
+            ops.push(Op::Act(Act::Expect(Check::Bag {
+                companions: *which == "companions",
+                n: num(n)?,
+            })))
+        }
         ["expect", "pouch", n] => ops.push(Op::Act(Act::Expect(Check::Pouch { n: num(n)? }))),
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
@@ -765,6 +896,12 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             min: num(min)?,
             max: num(max)?,
         }))),
+        ["stand_return"] => ops.push(Op::Act(Act::StandReturn)),
+        ["conjure", slot] => ops.push(Op::Act(Act::Conjure(num(slot)?))),
+        ["expect", "dimension", "none"] => ops.push(Op::Act(Act::Expect(Check::Dimension(None)))),
+        ["expect", "dimension", id] => {
+            ops.push(Op::Act(Act::Expect(Check::Dimension(Some(num(id)?)))))
+        }
         ["expect", "mana", min, max] => ops.push(Op::Act(Act::Expect(Check::Mana {
             min: num(min)?,
             max: num(max)?,
@@ -863,6 +1000,12 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             item: item.to_string(),
             n: num(n)?,
         })),
+        ["quest", "track", key] => ops.push(Op::Act(Act::QuestTrack(key.to_string()))),
+        ["quest", "open", key] => ops.push(Op::Act(Act::QuestOpen(key.to_string()))),
+        ["quest", "take", name] => ops.push(Op::Act(Act::QuestTake(name.to_string()))),
+        ["expect", "pinned", key] => {
+            ops.push(Op::Act(Act::Expect(Check::Pinned { key: none_or(key) })))
+        }
         ["quit"] => ops.push(Op::Act(Act::Quit)),
         _ => return Err("unknown line".into()),
     }

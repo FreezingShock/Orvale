@@ -1,6 +1,6 @@
 //! Level of detail as nested rings around the camera. Level 0 is full detail; each level out
 //! doubles the cell size and the distance covered, for about the same number of chunks.
-use crate::{ChunkPos, CS, WORLD_CHUNKS_Y};
+use crate::{ChunkPos, BUILD_MIN_Y, BUILD_TOP_Y, CS};
 use std::collections::HashSet;
 /// The smallest ring radius, in chunks, that `keep` can crossfade correctly. Below it, a band can overlap
 /// the next one, so some fragments are drawn twice and others not at all. Checked by `keep_draws_each_fragment_once`:
@@ -97,8 +97,9 @@ fn rings(centers: &[[i32; 3]], radius: i32, levels: u8) -> Vec<ChunkPos> {
             (c[1] - ry, c[1] + ry + 1),
             (c[2] - radius, c[2] + radius + 1),
         ];
-        let top = (WORLD_CHUNKS_Y * CS as i32 - 1) / size;
-        for y in range[1].0.max(0)..=range[1].1.min(top) {
+        let top = (BUILD_TOP_Y - 1).div_euclid(size);
+        let floor = BUILD_MIN_Y.div_euclid(size);
+        for y in range[1].0.max(floor)..=range[1].1.min(top) {
             for z in range[2].0..=range[2].1 {
                 for x in range[0].0..=range[0].1 {
                     if let Some(f) = finer {
@@ -288,14 +289,36 @@ pub fn coarse_push(lod: u32, dist: f32) -> f32 {
 #[derive(Default)]
 pub struct Hold {
     centers: Vec<[i32; 3]>,
+    /// The camera of the last `select`, to tell a jump from a step.
+    last: Option<(i32, i32, i32)>,
 }
 
+/// A camera that moves this many blocks along any axis between two selections has jumped (a teleport, or the character
+/// select handing over to the world): every ring is centred on it afresh. Held centres only make sense for a camera
+/// that moves in steps. After a jump the coarse rings (whose bands are hundreds of blocks wide) would keep the centres
+/// of the old place, so their boxes no longer nested in the finer rings, and a coarse chunk covering the player's feet
+/// was drawn at its coarse size ("brown wedges", 18 Dec 2026).
+pub const JUMP_BLOCKS: i32 = 3 * CS as i32;
+
 impl Hold {
+    /// Forgets the held centres, so the next `select` centres every ring on its camera exactly as `select` would
+    /// for a fresh `Hold`. For when the point the rings follow jumps back to the camera (a flight lead ends).
+    pub fn recenter(&mut self) {
+        self.centers.clear();
+        self.last = None;
+    }
+
     /// Chunks to show for `cam`, keeping the previous centres while the camera stays inside the band.
     pub fn select(&mut self, cam: (i32, i32, i32), radius: i32, levels: u8) -> Vec<ChunkPos> {
         let radius = radius.max(MIN_RADIUS);
         let fresh = snapped(cam, levels);
-        if self.centers.len() != fresh.len() {
+        let jumped = self.last.is_some_and(|l| {
+            (l.0 - cam.0).abs() >= JUMP_BLOCKS
+                || (l.1 - cam.1).abs() >= JUMP_BLOCKS
+                || (l.2 - cam.2).abs() >= JUMP_BLOCKS
+        });
+        self.last = Some(cam);
+        if self.centers.len() != fresh.len() || jumped {
             self.centers = fresh;
         } else {
             let c = [cam.0, cam.1, cam.2];
@@ -440,14 +463,14 @@ pub fn teleport_order(
 /// A face is open (walled) unless the chunk beyond it is drawn at the same level, because only
 /// level boundaries can show a crack. Two drawn chunks at the same level have identical data
 /// across their shared face, so their faces stay closed and no wall is built inside the terrain.
-/// The world floor (y below 0) is always solid, so the bottom face is never opened there.
+/// The bottom of the build range (y below -512) is always solid, so the bottom face is never opened there.
 pub fn open_faces(selected: &HashSet<ChunkPos>, pos: ChunkPos) -> [bool; 6] {
     let mut open = [true; 6];
     for (f, o) in open.iter_mut().enumerate() {
         let (axis, step) = (f / 2, if f % 2 == 0 { -1 } else { 1 });
         let mut n = [pos.x, pos.y, pos.z];
         n[axis] += step;
-        if axis == 1 && step < 0 && n[1] < 0 {
+        if axis == 1 && step < 0 && n[1] * (CS as i32 * pos.cell()) < crate::BUILD_MIN_Y {
             *o = false;
             continue;
         }
@@ -592,9 +615,17 @@ mod tests {
         let cam = (16, 16, 16);
         let list = vec![behind_chunk, ahead_chunk];
         let still = urgency_order(cam, list.clone(), |_| true);
-        assert_eq!(still, vec![behind_chunk, ahead_chunk], "still: nearest first");
+        assert_eq!(
+            still,
+            vec![behind_chunk, ahead_chunk],
+            "still: nearest first"
+        );
         let flying = urgency_order_ahead(cam, list.clone(), |_| true, [1.0, 0.0, 0.0]);
-        assert_eq!(flying, vec![ahead_chunk, behind_chunk], "flying +x: the chunk ahead first");
+        assert_eq!(
+            flying,
+            vec![ahead_chunk, behind_chunk],
+            "flying +x: the chunk ahead first"
+        );
         assert_eq!(urgency_order_ahead(cam, list, |_| true, [0.0; 3]), still);
         // Bare ground still goes before covered ground, whatever the direction.
         let covered_ahead = urgency_order_ahead(
@@ -725,6 +756,20 @@ mod tests {
     fn hold_matches_select_on_its_first_frame() {
         let cam = (1234, 70, -987);
         assert_eq!(Hold::default().select(cam, 6, 4), select(cam, 6, 4));
+    }
+
+    #[test]
+    fn a_jump_centres_every_ring_afresh() {
+        // The character select looks from far below the world, then the game starts at the spawn: the coarse rings' bands
+        // are hundreds of blocks tall, so without the jump rule they keep the old height and stop nesting in the finer
+        // rings. A coarse chunk then covered the spawn at its coarse size.
+        let mut hold = Hold::default();
+        hold.select((0, -408, 0), 10, 6);
+        let after = (9, 78, 85);
+        assert_eq!(hold.select(after, 10, 6), select(after, 10, 6));
+        // Same for a teleport inside the world.
+        let far = (3000, 130, 3000);
+        assert_eq!(hold.select(far, 10, 6), select(far, 10, 6));
     }
 
     #[test]

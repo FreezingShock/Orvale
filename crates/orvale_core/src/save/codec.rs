@@ -18,6 +18,7 @@
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
 //! - `talisman <item> <prefix|->` (one per talisman in the Talismans bag), `talisman_room <n>` (its capacity)
+//! - `sack <key> <count>` (one per material stored in the Sack of Sacks; the sack is the material's own, `gameplay/sack.rs`)
 //! - Gear lines (`bag`, `equip`, `drop`) may end in one more word, the enchants: `orvale:keenedge*5,orvale:siphon*2`
 //! - `enchanting <xp>`: the Enchanting skill's XP, a whole number
 //! - `player_xp <xp>`: the player's XP total (`gameplay/xp.rs`)
@@ -25,6 +26,9 @@
 //! - `companion <item> <prefix|->` (one per companion in the pen), `companion_room <n>`, `companion_xp <item> <xp>`,
 //!   `companion_active <item>` (after the companions, so the one at your side is already in the pen)
 //! - `bestiary <creature> <kills> <deaths>`: the Bestiary's counts, one line per creature met (`gameplay/bestiary.rs`)
+//! - `qtrack <quest key>`: a quest pinned to the sidebar (`hub/quests.rs`), one line each (older builds skip it)
+//! - `meal <food key> <seconds left>`: a food still running (`food.rs`), one line each (older builds skip it)
+//! - `race <kind>` and `character <name>`: the character's body and its name (older builds skip both)
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: what the crafting cell really holds (v6; before, a cell was a copy of a
 //!   kind and the line is dropped on upgrade)
@@ -258,12 +262,33 @@ pub fn encode_body(s: &Snapshot) -> String {
     for gear in bag.items() {
         let _ = writeln!(o, "talisman {} {}", gear.item, gear_tail(gear));
     }
+    // The sacks' contents. Older builds skip the unknown first word, so no version bump.
+    for (key, count) in s.profile.sacks.items() {
+        let _ = writeln!(o, "sack {key} {count}");
+    }
     // The Enchanting skill. Older builds skip the unknown first word, so no version bump.
     if s.profile.enchanting.xp != 0 {
         let _ = writeln!(o, "enchanting {}", s.profile.enchanting.xp);
     }
     if s.profile.xp.total != 0 {
         let _ = writeln!(o, "player_xp {}", s.profile.xp.total);
+    }
+    // A read-only peek for the launcher, which cannot compute levels: the seven skill levels (HubSkill::ALL order),
+    // then the Hearth Level and its fill in thousandths. Never read back. Older builds skip the unknown first word.
+    {
+        use crate::hub::{hearth_level, skills};
+        let levels: Vec<String> = skills::HubSkill::ALL
+            .iter()
+            .map(|&k| skills::level(&s.profile, k).to_string())
+            .collect();
+        let h = hearth_level(&s.profile);
+        let _ = writeln!(
+            o,
+            "peek {} {} {}",
+            levels.join(","),
+            h.level,
+            (h.fill().clamp(0.0, 1.0) * 1000.0) as u32
+        );
     }
     // Hearth Level's first-time finds (the level itself is derived). Older builds skip the unknown first word.
     for (kind, key) in s.profile.hearth.finds() {
@@ -289,6 +314,12 @@ pub fn encode_body(s: &Snapshot) -> String {
     if pen.show != crate::gameplay::companion::Show::default() {
         let _ = writeln!(o, "companion_show {}", pen.show.words().join(" "));
     }
+    if let Some(race) = s.profile.race {
+        let _ = writeln!(o, "race {}", race.name().to_ascii_lowercase());
+    }
+    if !s.profile.name.is_empty() {
+        let _ = writeln!(o, "character {}", s.profile.name.replace('\n', " "));
+    }
     // The Bestiary. Older builds skip the unknown first word, so no version bump.
     for (kind, kills, deaths) in s.profile.bestiary.entries() {
         let _ = writeln!(
@@ -296,6 +327,14 @@ pub fn encode_body(s: &Snapshot) -> String {
             "bestiary {} {kills} {deaths}",
             kind.name().to_ascii_lowercase()
         );
+    }
+    // Foods still running. Older builds skip the unknown first word, so no version bump.
+    for a in s.profile.meals.active() {
+        let _ = writeln!(o, "meal {} {:.1}", a.key, a.left);
+    }
+    // Pinned quests. Older builds skip the unknown first word, so no version bump.
+    for k in &s.profile.quest_tracks {
+        let _ = writeln!(o, "qtrack {k}");
     }
     for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
         if *milli != 0 {
@@ -717,6 +756,16 @@ impl Reader {
             ["player_xp", xp] => self.set(xp.parse().ok(), |r, xp: u64| {
                 r.profile.xp.total = xp;
             }),
+            ["sack", key, n] => match n.parse::<u32>() {
+                Ok(n) => {
+                    // A material no sack takes in this build is dropped, as an unknown item is.
+                    if !self.profile.sacks.restore(&collect_key(key), n) {
+                        self.dropped.insert((*key).to_owned());
+                    }
+                    true
+                }
+                Err(_) => false,
+            },
             ["talisman_room", n] => self.set(n.parse().ok(), |r, n: usize| {
                 r.profile.talismans.set_capacity(n)
             }),
@@ -749,6 +798,16 @@ impl Reader {
             ["companion_xp", item, xp] => self.set(xp.parse().ok(), |r, xp: u64| {
                 r.profile.companions.set_xp(item, xp)
             }),
+            ["race", name] => {
+                self.profile.race = crate::character::Kind::ALL
+                    .into_iter()
+                    .find(|k| k.name().eq_ignore_ascii_case(name));
+                true
+            }
+            ["character", words @ ..] => {
+                self.profile.name = words.join(" ");
+                true
+            }
             ["bestiary", creature, kills, deaths] => {
                 match (
                     crate::creatures::Kind::from_name(creature),
@@ -764,6 +823,20 @@ impl Reader {
                     _ => false,
                 }
             }
+            ["qtrack", key] => {
+                // A quest this build does not have is dropped.
+                if crate::hub::quests::known_key(key) {
+                    crate::hub::quests::track(&mut self.profile, key);
+                }
+                true
+            }
+            ["meal", key, left] => match left.parse::<f32>() {
+                Ok(left) => {
+                    self.profile.meals.restore(key, left);
+                    true
+                }
+                Err(_) => false,
+            },
             ["companion_active", item] => {
                 self.profile.companions.set_active(item);
                 true
@@ -816,7 +889,8 @@ impl Reader {
                             Some(def) => self.drops.push(GroundDrop {
                                 stack: Stack::Material {
                                     key: def.key,
-                                    count: count.min(STACK_LIMIT),
+                                    count: count
+                                        .min(crate::gameplay::inventory::stack_limit(def.key)),
                                 },
                                 at,
                             }),
@@ -873,7 +947,7 @@ impl Reader {
             Some(name) => {
                 let stack = Stack::Material {
                     key: name,
-                    count: count.min(STACK_LIMIT),
+                    count: count.min(crate::gameplay::inventory::stack_limit(name)),
                 };
                 self.profile.inventory.set_slot(slot, Some(stack));
             }
@@ -1087,6 +1161,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_race_and_name_survive_a_save() {
+        let mut s = sample();
+        s.profile.race = Some(crate::character::Kind::Tidewalker);
+        s.profile.name = "Mara of the Reeds".to_string();
+        let read = decode(&encode(&s, 0)).expect("a fresh save reads back");
+        assert_eq!(read.snapshot.profile.race, s.profile.race);
+        assert_eq!(read.snapshot.profile.name, "Mara of the Reeds");
+    }
+
+    #[test]
+    fn active_foods_survive_a_save() {
+        let mut s = sample();
+        s.profile.meals.eat("orvale:cooked_cod").unwrap();
+        s.profile.meals.eat("orvale:cherry").unwrap();
+        s.profile.meals.tick(100.0);
+        let read = decode(&encode(&s, 0)).expect("decodes");
+        let m = &read.snapshot.profile.meals;
+        assert_eq!(m.active().len(), 2);
+        assert_eq!(m.active()[0].key, "orvale:cooked_cod");
+        assert!((m.active()[0].left - 1100.0).abs() < 0.2);
+        assert!((m.active()[1].left - 200.0).abs() < 0.2);
+    }
+
+    #[test]
     fn the_bestiary_survives_a_save() {
         use crate::creatures::Kind;
         let mut s = sample();
@@ -1269,6 +1367,30 @@ pub(crate) mod tests {
         let back = decode(&frame_at(5, body)).expect("reads");
         assert_eq!(back.snapshot.grid, [None; 4]);
         assert_eq!(back.snapshot.profile.inventory.count("orvale:oak_log"), 12);
+    }
+
+    #[test]
+    fn the_sacks_round_trip_and_an_unknown_material_is_named() {
+        let mut s = sample();
+        s.profile.sacks.restore("cobble", 128);
+        s.profile.sacks.restore("poppy", 7);
+        let back = decode(&encode(&s, 1)).expect("reads back");
+        assert_eq!(back.snapshot.profile.sacks, s.profile.sacks);
+        assert!(back.notes.is_empty());
+        let text = String::from_utf8(encode(&s, 1)).unwrap_or_default();
+        assert!(text.contains("sack cobble 128"));
+    }
+
+    #[test]
+    fn pinned_quests_round_trip() {
+        let mut s = sample();
+        crate::hub::quests::track(&mut s.profile, "kindling");
+        crate::hub::quests::track(&mut s.profile, "garden_far_plots");
+        let back = decode(&encode(&s, 1)).expect("reads back");
+        assert_eq!(
+            back.snapshot.profile.quest_tracks,
+            ["kindling", "garden_far_plots"]
+        );
     }
 
     #[test]

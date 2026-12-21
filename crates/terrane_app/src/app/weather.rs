@@ -28,9 +28,27 @@ const WIND_SECS: f32 = 8.0;
 /// Real seconds for open ground to soak through in full rain, and to dry under a clear sky.
 const SOAK_SECS: f32 = 45.0;
 const DRY_SECS: f32 = 200.0;
+/// Toggles for snow on the ground. `TERRANE_SNOW_LAYERS=off`: weather lays no snow layer blocks and the shader's flat
+/// settled cover is used alone, as before. `TERRANE_SNOW_SHADER=on` keeps that flat cover on top of the layers too.
+pub(crate) fn snow_layers_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| std::env::var("TERRANE_SNOW_LAYERS").as_deref() != Ok("off"))
+}
+pub(crate) fn snow_shader_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| {
+        !snow_layers_on() || std::env::var("TERRANE_SNOW_SHADER").as_deref() == Ok("on")
+    })
+}
+/// Seconds between snow bursts (`Weather::snow_bursts`), and how many a capture lays at once.
+const SNOW_BURST_SECS: f32 = 2.4;
+const SNOW_CAPTURE_BURSTS: u32 = 600;
+
 /// Real seconds for snow to settle fully, and to melt once it is no longer winter-cold.
 const SETTLE_SECS: f32 = 120.0;
 const MELT_SECS: f32 = 240.0;
+/// Seconds for settled snow to clear where it never snows.
+const NEVER_SNOW_MELT_SECS: f32 = 20.0;
 /// How long a rainbow stays, in real seconds, and how long it takes to fade in and out.
 const RAINBOW_SECS: f32 = 150.0;
 const RAINBOW_FADE: f32 = 20.0;
@@ -133,6 +151,9 @@ pub(crate) struct Weather {
     pub(crate) frozen: bool,
     /// The biome under the eye, set by the sky's biome watch.
     biome: Biome,
+    /// In a place with weather of its own (a dimension): its own seed, only gentle showers, never snow, storm or
+    /// weather carried over from home.
+    realm: bool,
     // Eased state.
     rain: f32,
     snow: f32,
@@ -168,6 +189,13 @@ pub(crate) struct Weather {
     gust_clock: f32,
     rng: u64,
     primed: bool,
+    /// Whether the season is cold enough for snow to lie (the model's `cold` past one half), as of the last step.
+    cold: bool,
+    /// Seconds to the next snow burst, and a count that makes each burst's dice differ.
+    snow_wait: f32,
+    snow_nonce: u64,
+    /// A capture's snow has been laid.
+    snow_laid: bool,
 }
 
 impl Weather {
@@ -178,6 +206,7 @@ impl Weather {
             forced: None,
             frozen: false,
             biome: Biome::Meadow,
+            realm: false,
             rain: 0.0,
             snow: 0.0,
             overcast: 0.0,
@@ -205,7 +234,36 @@ impl Weather {
             gust_clock: 0.0,
             rng: 0x9e37_79b9_7f4a_7c15,
             primed: false,
+            cold: false,
+            snow_wait: 0.0,
+            snow_nonce: 0,
+            snow_laid: false,
         }
+    }
+
+    /// What each biome lets fall, for the world thread's snow bursts.
+    pub(crate) fn local_fn(&self) -> fn(Biome) -> Local {
+        self.local
+    }
+
+    /// Enters or leaves a place with its own weather. The eased values snap to the new place's sky at once (the
+    /// swap hides it), so nothing carries over. `TERRANE_REALM_WEATHER=off` keeps a realm's sky clear.
+    pub(crate) fn set_realm(&mut self, on: bool) {
+        if self.realm != on {
+            self.realm = on;
+            self.primed = false;
+            self.forced = None;
+            self.rained = 0.0;
+            self.rainbow = 0.0;
+            self.rainbow_left = 0.0;
+            self.flash = 0.0;
+            self.thunder.clear();
+        }
+    }
+
+    /// Whether the realm's showers are falling hard enough to water crops.
+    pub(crate) fn realm_showers(&self) -> bool {
+        self.realm && self.rain > 0.25
     }
 
     pub(crate) fn set_biome(&mut self, b: Biome) {
@@ -221,6 +279,9 @@ impl Weather {
 
     /// The model's weather at `t`, with any forced kind put over it.
     fn target(&self, cal: &Calendar, seed: u64, t: WorldTime) -> (weather::Sample, Local) {
+        if self.realm && self.forced.is_none() {
+            return realm_target(&self.climate, cal, seed, t);
+        }
         let mut s = weather::sample(&self.climate, cal, seed, t);
         let mut place = (self.local)(self.biome);
         if let Some((f, _)) = self.forced {
@@ -265,6 +326,7 @@ impl Weather {
             }
         }
         let (s, place) = self.target(cal, seed, t);
+        self.cold = s.cold > 0.5;
         let (rain_t, snow_t) = weather::form(&s, place);
         let snap = self.frozen || !self.primed;
         self.primed = true;
@@ -307,6 +369,11 @@ impl Weather {
             }
             if self.snow > 0.05 {
                 self.snow_cover = (self.snow_cover + dt * self.snow / SETTLE_SECS * 1.5).min(1.0);
+            } else if place.never_snow {
+                // Where it never snows (desert, steppe) settled snow is a leftover from elsewhere, and cold does not
+                // keep it: it clears fast, whatever the season. (14 Dec: in a winter desert the cover held at full
+                // and painted every top face flat white.)
+                self.snow_cover = (self.snow_cover - dt / NEVER_SNOW_MELT_SECS).max(0.0);
             } else if s.cold < 0.45 && !place.always_snow {
                 self.snow_cover = (self.snow_cover - dt / MELT_SECS).max(0.0);
             }
@@ -316,6 +383,12 @@ impl Weather {
             _ if !fog_banks_on() => 0.0,
             Some(f) => f,
             None => s.fog,
+        };
+        // A realm's showers leave a soft mist over the wet ground, thin enough to stay cosy.
+        let fog_t = if self.realm && fog_banks_on() && self.held_fog.is_none() {
+            fog_t.max(0.4 * self.wet)
+        } else {
+            fog_t
         };
         ease(&mut self.fog, fog_t, FOG_SECS);
         // Puddles fill while it rains hard on soaked ground, and outlast the wet look: they take ~12 minutes to go.
@@ -431,6 +504,36 @@ impl Weather {
     pub(crate) fn snow(&self) -> f32 {
         self.snow
     }
+
+    /// The snow bursts due this frame, as `(how hard it snows, whether it is cold enough to lie, burst count)`, or
+    /// `None` when nothing is due. A burst is a few random tries in one chunk near the player (`Cmd::Snowfall`): it
+    /// lays layers while it snows and thaws them in a warm spell. A capture lays its whole fall at once, once.
+    pub(crate) fn snow_bursts(&mut self, dt: f32) -> Option<(f32, bool, u32)> {
+        if !weather_on() || !snow_layers_on() {
+            return None;
+        }
+        if self.frozen {
+            if self.snow < 0.3 || self.snow_laid {
+                return None;
+            }
+            self.snow_laid = true;
+            return Some((self.snow, self.cold, SNOW_CAPTURE_BURSTS));
+        }
+        self.snow_wait -= dt;
+        if self.snow_wait > 0.0 {
+            return None;
+        }
+        // Heavier snow comes more often.
+        self.snow_wait = SNOW_BURST_SECS / (0.4 + self.snow.min(1.0));
+        let laying = self.snow > 0.05;
+        (laying || !self.cold).then_some((self.snow, self.cold, 1))
+    }
+
+    /// A number that differs for each burst, to seed its dice.
+    pub(crate) fn snow_seed(&mut self) -> u64 {
+        self.snow_nonce = self.snow_nonce.wrapping_add(1);
+        self.snow_nonce.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ self.rng
+    }
     pub(crate) fn overcast(&self) -> f32 {
         self.overcast
     }
@@ -456,7 +559,17 @@ impl Weather {
         }
         [
             [self.rain, self.snow, self.overcast, self.wet],
-            [self.rainbow, self.snow_cover, self.flash, self.storm],
+            // The flat settled cover is the old look; the snow layer blocks replace it (`snow_shader_on`).
+            [
+                self.rainbow,
+                if snow_shader_on() {
+                    self.snow_cover
+                } else {
+                    0.0
+                },
+                self.flash,
+                self.storm,
+            ],
             // `wx2`: the last bolt's azimuth and shape seed (0 none), fog bank thickness, puddle level.
             [
                 self.bolt_az,
@@ -661,6 +774,40 @@ impl super::App {
     }
 }
 
+/// Whether a realm has weather of its own (`TERRANE_REALM_WEATHER=off`: clear skies there).
+fn realm_weather_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| std::env::var("TERRANE_REALM_WEATHER").as_deref() != Ok("off"))
+}
+
+/// A realm's weather: the same model on a seed of its own, so it never matches home, softened to gentle showers.
+/// No snow, no storm, no lightning, calmer wind; mornings still mist.
+fn realm_target(
+    climate: &Climate,
+    cal: &Calendar,
+    seed: u64,
+    t: WorldTime,
+) -> (weather::Sample, Local) {
+    let mut s = weather::sample(climate, cal, seed ^ 0x6172_6465_6e5f_7778, t);
+    if !realm_weather_on() {
+        s.precip = 0.0;
+        s.overcast = 0.0;
+    }
+    s.cold = 0.0;
+    s.storm = 0.0;
+    s.precip = (s.precip * 0.6).min(0.55);
+    s.overcast = s.overcast.min(0.7);
+    s.wind *= 0.5;
+    (
+        s,
+        Local {
+            wet: 1.0,
+            never_snow: true,
+            always_snow: false,
+        },
+    )
+}
+
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -716,6 +863,23 @@ mod tests {
         }
         assert!(w.snow > 0.5 && w.rain < 0.05);
         assert!(w.snow_cover > 0.5);
+    }
+
+    #[test]
+    fn snow_clears_where_it_never_snows_even_in_winter() {
+        let mut w = Weather::new(Climate::default(), |_| Local {
+            wet: 0.12,
+            never_snow: true,
+            always_snow: false,
+        });
+        let cal = cal();
+        let t = WorldTime::at(&cal, 3, 3, 12.0);
+        w.step(0.016, &cal, 1, t, 0.5, true);
+        w.snow_cover = 1.0;
+        for _ in 0..(60 * 30) {
+            w.step(1.0 / 60.0, &cal, 1, t, 0.5, true);
+        }
+        assert!(w.snow_cover < 0.01, "cover {}", w.snow_cover);
     }
 
     #[test]

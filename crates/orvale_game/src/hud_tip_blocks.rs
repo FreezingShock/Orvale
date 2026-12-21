@@ -256,6 +256,9 @@ fn bar_of(label: &str, have: u64, need: u64, rgb: [u8; 3]) -> terrane_app::hud::
         rgb,
         percent: false,
         footer: None,
+        second: None,
+        second_rgb: None,
+        heading: None,
     }
 }
 

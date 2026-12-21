@@ -5,6 +5,7 @@ exact. Entry points are the `main` functions and `lib.rs` module lists, so the r
 plan is my best match by name, not checked against the plans: find the plan's "Owned files" section before you edit, because a
 plan can name files that have moved since it was written. The `orvale/` paths in older plans mean `crates/orvale_core/`.
 
+Newer files are not all here: `sh tools/module_map.sh <word>` lists every Rust file with its header line, straight from the code.
 Read this file after `docs/INDEX.md` has sent you here. Read the subsystem file in `docs/kb/` for how the code works.
 
 ## Crates and entry points
@@ -85,7 +86,7 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Area | Key files | Owning plan (by name) |
 | --- | --- | --- |
 | Launcher | `crates/orvale_launcher/src/` `main.rs`, `ui.rs`, `process.rs`, `single.rs`, `worlds.rs` | `launcher-devtools.md` |
-| CI and workflows | `.github/workflows/ci.yml` (jobs `core-tests`, `app-windows`, `app-macos`, `changes`), `update-open-prs.yml` | none (`docs/WORKFLOW.md` §9) |
+| CI and workflows | `.github/workflows/ci.yml` (jobs `core-tests`, `app-windows`, `app-macos`, `changes`), `tag-main.yml`, `benches.yml` | none (`docs/WORKFLOW.md` §9) |
 | Scripts | `scripts/run.bat`, `scripts/update_and_run.bat`, `scripts/update_and_run.sh`; `Orvale.vbs`, `Orvale.command` at root | none |
 
 ## Added 10 Dec 2026: where the newest systems live
@@ -148,7 +149,9 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_shell/src/patch_notes.rs` | Patch notes in player language, built from merged pull requests. The update feed (`history`) carries each merge |
 | `crates/orvale_core/src/save/home.rs` | A world's home point: the place `/home` goes to, set with `/sethome`. One small text file in the world's |
 | `crates/orvale_core/src/save/waypoints.rs` | A world's waypoints on disk: `saves/seed_<n>/waypoints.txt`, beside the player save and `home.txt`. The format and the |
-| `crates/orvale_core/src/ambient_life.rs` | Ambient life: fireflies, falling leaves, sun motes, butterflies and birds as particles. `Life::update(&Scene, ground)` each frame; `pool()` is drawn with the other particles. Glue: `app/character.rs` `ambient_life`. Toggle `TERRANE_AMBIENT`. |
+| `crates/orvale_core/src/crop_fx.rs` | Crop break feel: `burst` (leaf and seed bits, 14 particles at most), `ripe_glint` and `sample` (the ripe tell, worker `Cmd::Ripe`), `Gains` (the stacked "+N Item" counter, drawn by `hud/gain_feed.rs`). Hand freeze: `app/hand.rs` `hit_stop`. Toggle `TERRANE_CROP_FX`. |
+| `crates/orvale_core/src/leaf_fall.rs` | Leaves that drop from dense canopy blocks: `sample` (worker, `Cmd::Fall`) and `flake` (the particle, drifting on the wind). Toggle `TERRANE_LEAF_FALL`. |
+| `crates/orvale_core/src/ambient_life.rs` | Ambient life: fireflies, sun motes and butterflies as particles (birds and sky leaves removed 15 Dec). `Life::update(&Scene, ground)` each frame; `pool()` is drawn with the other particles. Glue: `app/character.rs` `ambient_life`. Toggle `TERRANE_AMBIENT`. |
 | `crates/orvale_core/src/sound/events.rs` | The event table: which game event makes which sound. This is the one place to add a sound for an event. The app |
 | `crates/orvale_shell/src/updates.rs` | The Updates screens, shared by the launcher and the game. Both draw from here, so they show the same groups in the |
 | `crates/orvale_core/src/waypoint.rs` | Waypoints: named places in a world, each with an icon, a tint, a position and where it shows (the map, the world, or |
