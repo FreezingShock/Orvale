@@ -3129,6 +3129,15 @@ impl App {
         if self.creatures.seed != self.seed {
             self.creatures = Creatures::new(self.seed);
         }
+        // The Garden's barns have their paddocks stocked; any other place has none.
+        if self.travel_dimension() == Some(GARDEN_DIM) {
+            if !self.creatures.has_pens() {
+                self.creatures
+                    .set_pens(&orvale_core::garden_layout::livestock::pens());
+            }
+        } else if self.creatures.has_pens() {
+            self.creatures.set_pens(&[]);
+        }
         let shot = self
             .capture
             .as_ref()
@@ -3140,19 +3149,23 @@ impl App {
                 || name.starts_with("hand_hold_oak_bow__bow_s")
             {
                 self.stage_creatures(name);
-            } else if !self.creatures.is_empty() {
+            } else if !name.starts_with("pens") && !self.creatures.is_empty() {
+                // A "pens" view lets the paddocks stock and the animals move (tools/snap.sh, the Garden's pens).
                 self.creatures.clear();
             }
             if name.starts_with("fish_") {
                 self.stage_fishing(name);
             }
         }
-        // The world stands still while the menus are open, on the title, and in a capture.
-        let frozen = self.game.menu_open() || self.capture.is_some() || self.title_showing();
+        // The world stands still while the menus are open, on the title, and in a capture (a "pens" view runs on).
+        let pens_shot = shot.as_deref().is_some_and(|n| n.starts_with("pens"));
+        let frozen = self.game.menu_open()
+            || (self.capture.is_some() && !pens_shot)
+            || self.title_showing();
         let senses = Senses {
             player: self.player.body.feet,
             lure: self.held_material() == Some("orvale:wheat"),
-            spawning: self.capture.is_none()
+            spawning: (self.capture.is_none() || pens_shot)
                 && !self.title_showing()
                 && self.mode.mode().can_interact(),
             player_vel: self.player.body.vel,
@@ -3195,6 +3208,7 @@ impl App {
                     self.character.break_burst(Vec3::from(at), rgb);
                 }
                 Event::Regrown { at } => self.character.sprout(Vec3::from(at), 6),
+                Event::Laid { key, at } => self.drop_item(at, key, 1),
                 Event::PlayerHit {
                     kind,
                     amount,
@@ -4314,13 +4328,55 @@ impl App {
         }
     }
 
+    /// Feeds creature `id` the held material `key`. True when it ate.
+    fn feed_creature(&mut self, id: u32, key: &'static str) -> bool {
+        use orvale_core::creatures::livestock::Produce;
+        let Some(produce) = self.creatures.feed(id, key) else {
+            return false;
+        };
+        let at = self.creatures.get(id).map(|c| c.body.centre());
+        if self.mode.mode().stocks_blocks() {
+            let slot = self.profile.hotbar.selected();
+            let _ = self.profile.inventory.take_one(slot);
+        }
+        self.character.hand.strike();
+        self.player.act_strike = true;
+        if let Some(at) = at {
+            if produce == Produce::Fleece {
+                self.character.sprout(Vec3::from(at), 6);
+            }
+            use orvale_core::creatures::Kind;
+            use orvale_core::sound::Creature as C;
+            // The animal answers with its own call.
+            let call = match self.creatures.get(id).map(|c| c.kind) {
+                Some(Kind::Sheep) => Some(C::SheepCall),
+                Some(Kind::Chicken) => Some(C::ChickenCall),
+                Some(Kind::Pig) => Some(C::PigCall),
+                _ => None,
+            };
+            if let Some(call) = call {
+                self.creature_sound(call, at);
+            }
+        }
+        true
+    }
+
     /// A right-click on the creature under the crosshair. Shears on a sheep with its fleece shear it. Returns true
     /// when the click was used.
     pub(super) fn creature_use(&mut self) -> bool {
         let Some(id) = self.creatures.aimed else {
             return false;
         };
-        if self.held_material() != Some("orvale:shears") || !self.mode.mode().can_interact() {
+        if !self.mode.mode().can_interact() {
+            return false;
+        }
+        // Food a farm animal eats feeds it (one item used up outside Creative); a sheep's fleece grows back, a hen lays.
+        if let Some(key) = self.held_material() {
+            if key != "orvale:shears" {
+                return self.feed_creature(id, key);
+            }
+        }
+        if self.held_material() != Some("orvale:shears") {
             return false;
         }
         let Some(n) = self.creatures.shear(id) else {

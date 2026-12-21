@@ -24,6 +24,8 @@ pub(super) enum Kind {
     Fletcher,
     /// The Growers' house, lean-to and kitchen garden (`grower_homestead`).
     GrowerHome,
+    /// A fenced animal paddock beside a farm barn (`livestock.rs`).
+    Paddock,
 }
 
 pub(super) struct Building {
@@ -77,6 +79,8 @@ pub(super) const BUILDINGS: &[Building] = &[
     site_f(Kind::Cookhouse, -66, 188, 11.5, Facing::North),
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
+    // The animal paddock, south of the west barn at the same floor level (the barn's audit box reaches it).
+    site(Kind::Paddock, -60, 92, super::livestock::R),
     site_f(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R, Facing::West),
 ];
 
@@ -105,6 +109,10 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
             if b.kind == Kind::GrowerHome {
                 return Some(Cell::Block(grower_homestead::ground(dx, dz)));
             }
+            if b.kind == Kind::Paddock {
+                let (lx, lz) = b.face.to_local(dx, dz);
+                return Some(super::livestock::ground(lx, lz));
+            }
             if matches!(b.kind, Kind::Windmill | Kind::Shed | Kind::Well) {
                 let (lx, lz) = b.face.to_local(dx, dz);
                 return Some(Cell::Block(farmsteads::ground(b.kind, lx, lz)));
@@ -126,7 +134,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
                 Kind::Study => false,
                 Kind::Cookhouse => false,
-                Kind::GrowerHome | Kind::Fletcher => false,
+                Kind::GrowerHome | Kind::Fletcher | Kind::Paddock => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -227,6 +235,7 @@ fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Weaver => weaver::cell(dx, dy, dz),
             Kind::GrowerHome => grower_homestead::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
             Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
+            Kind::Paddock => super::livestock::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
         };
         if found.is_some() {
             // An eave or beam that reaches over a path is cut so the path keeps its headroom.

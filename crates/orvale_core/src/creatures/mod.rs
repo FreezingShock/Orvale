@@ -29,6 +29,7 @@ pub mod fx;
 mod hostile;
 pub mod humanoid;
 pub mod level;
+pub mod livestock;
 pub mod look;
 mod sheep;
 pub mod spawn;
@@ -388,6 +389,12 @@ pub struct Creature {
     pub(crate) mind: Mind,
     /// The herd it belongs to (its slot's cell), if any. Summoned creatures have none.
     pub herd: Option<(i32, i32)>,
+    /// A penned animal's home: the middle of its pen (x, z). It keeps to it like a herd to its middle, however far
+    /// the herd's other members stray.
+    home: Option<[f32; 2]>,
+    /// Seconds it stays full after a feed, and seconds until it lays what it gives.
+    full: f32,
+    lay_in: f32,
     rng: u64,
     drive: Drive,
     phase: f32,
@@ -427,6 +434,9 @@ impl Creature {
             shorn: false,
             mind: Mind::Idle { t: 1.0 },
             herd: None,
+            home: None,
+            full: 0.0,
+            lay_in: f32::INFINITY,
             rng: spawn::mix(seed ^ u64::from(id).wrapping_mul(0x9E37_79B9)),
             drive: Drive::default(),
             phase: 0.0,
@@ -644,6 +654,8 @@ pub enum Event {
     },
     /// Shorn wool grew back while grazing.
     Regrown { at: [f32; 3] },
+    /// A fed farm animal gave `key` (an egg) at `at`.
+    Laid { key: &'static str, at: [f32; 3] },
     /// A hostile's blow or arrow met the player: the amount before Ward and Defense, where it came from, and the
     /// knockback in blocks per second.
     PlayerHit {
@@ -737,6 +749,19 @@ pub fn hostile_draw_time() -> f32 {
     hostile::DRAW
 }
 
+/// Herd cells at or above this x are farm pens (a real cell is far below it).
+const PEN_CELL: i32 = 1 << 24;
+
+/// A farm pen: where its middle is (x, z), the y of its floor, how far its animals keep to the middle, and who lives
+/// in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PenSpec {
+    pub at: [f32; 2],
+    pub top: i32,
+    pub radius: f32,
+    pub animals: Vec<(Kind, u8)>,
+}
+
 /// A herd in the world: its slot and the ids of its members still alive.
 #[derive(Clone, Debug)]
 struct Herd {
@@ -763,6 +788,8 @@ pub struct Creatures {
     pub aimed: Option<u32>,
     rng: u64,
     arrows: Vec<arrow::Arrow>,
+    /// Farm pens the world has (set by the app for a place that has them), each kept stocked while the player is near.
+    pens: Vec<PenSpec>,
 }
 
 impl Creatures {
@@ -782,6 +809,7 @@ impl Creatures {
             aimed: None,
             rng: spawn::mix(seed ^ 0xC0FF_EE11),
             arrows: Vec::new(),
+            pens: Vec::new(),
         }
     }
 
@@ -887,6 +915,23 @@ impl Creatures {
             c.stagger = (c.stagger - dt).max(0.0);
             c.since_hit += dt;
             c.since_shot += dt;
+            c.full = (c.full - dt).max(0.0);
+            if c.lay_in.is_finite() {
+                c.lay_in -= dt;
+                if c.lay_in <= 0.0 && c.alive() {
+                    c.lay_in = f32::INFINITY;
+                    if let Some(livestock::Livestock {
+                        produce: livestock::Produce::Item { key, .. },
+                        ..
+                    }) = livestock::of(c.kind)
+                    {
+                        events.push(Event::Laid {
+                            key,
+                            at: c.body.centre(),
+                        });
+                    }
+                }
+            }
             if let Some(d) = c.dying.as_mut() {
                 *d += dt;
             }
@@ -932,6 +977,7 @@ impl Creatures {
             self.spawn_in = SPAWN_EVERY;
             if s.spawning {
                 self.spawn_herds(w, s);
+                self.spawn_pens(w, s);
                 self.spawn_hostiles(w, s);
             }
         }
@@ -982,9 +1028,10 @@ impl Creatures {
                 let think = dist < FAR || (ticks + u64::from(c.id)) % 3 == 0;
                 if think {
                     let step = if dist < FAR { TICK } else { TICK * 3.0 };
-                    let herd = c
-                        .herd
-                        .and_then(|h| centres.iter().find(|e| e.0 == h).map(|e| e.1));
+                    let herd = c.home.or_else(|| {
+                        c.herd
+                            .and_then(|h| centres.iter().find(|e| e.0 == h).map(|e| e.1))
+                    });
                     c.drive = match c.kind {
                         Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Chicken | Kind::Pig => {
                             sheep::think(c, w, s, herd, step, events)
@@ -1223,6 +1270,112 @@ impl Creatures {
         let clock = self.clock;
         self.rest.retain(|r| r.1 > clock);
         self.unfit.retain(|u| u.1 > clock);
+    }
+
+    /// Sets the farm pens of the place the player is in (an empty list for a place with none). A change clears the
+    /// penned animals so the new set stocks fresh.
+    pub fn set_pens(&mut self, pens: &[PenSpec]) {
+        if self.pens == pens {
+            return;
+        }
+        self.list.retain(|c| c.home.is_none());
+        self.herds.retain(|h| h.slot.cell.0 < PEN_CELL);
+        self.pens = pens.to_vec();
+    }
+
+    /// Whether any pens are set.
+    pub fn has_pens(&self) -> bool {
+        !self.pens.is_empty()
+    }
+
+    /// Stocks each pen near the player that has no animals alive in it. Each pen's herd is keyed by a cell no real
+    /// herd cell can be (`PEN_CELL` plus its number).
+    fn spawn_pens(&mut self, w: &mut impl World, s: &Senses) {
+        for (n, pen) in self.pens.clone().iter().enumerate() {
+            let cell = (PEN_CELL + n as i32, 0);
+            if self.herds.iter().any(|h| h.slot.cell == cell) {
+                continue;
+            }
+            let d = (pen.at[0] - s.player[0]).hypot(pen.at[1] - s.player[2]);
+            if d > spawn_range() || self.list.len() >= hard_cap() {
+                continue;
+            }
+            let mut members = Vec::new();
+            let mut waiting = false;
+            let mut i = 0u32;
+            for &(kind, count) in &pen.animals {
+                for _ in 0..count {
+                    // A spiral of spots about the middle, so the animals start apart.
+                    let a = i as f32 * 2.4 + n as f32;
+                    let r = (0.6 + 0.55 * (i as f32).sqrt()).min(pen.radius - 0.6);
+                    i += 1;
+                    let (fx, fz) = (pen.at[0] + a.cos() * r, pen.at[1] + a.sin() * r);
+                    let Some(t) = w.top(fx.floor() as i32, fz.floor() as i32, pen.top + 3) else {
+                        waiting = true;
+                        continue;
+                    };
+                    let id = self.next_id;
+                    self.next_id += 1;
+                    let mut c = Creature::new(
+                        id,
+                        kind,
+                        [fx, t as f32 + 1.0, fz],
+                        spawn::fleece(
+                            &spawn::Slot {
+                                cell,
+                                at: [0, 0],
+                                size: 1,
+                                salt: spawn::mix(self.seed ^ n as u64),
+                            },
+                            i as u8,
+                        ),
+                        self.seed ^ n as u64,
+                    );
+                    c.herd = Some(cell);
+                    c.home = Some(pen.at);
+                    c.body.on_ground = true;
+                    if c.body.overlaps(w) {
+                        continue;
+                    }
+                    members.push(id);
+                    self.list.push(c);
+                }
+            }
+            if waiting {
+                // Its ground is not loaded yet: drop what stood and look again next time.
+                self.list.retain(|c| !members.contains(&c.id));
+                continue;
+            }
+            if !members.is_empty() {
+                self.herds.push(Herd {
+                    slot: spawn::Slot {
+                        cell,
+                        at: [pen.at[0] as i32, pen.at[1] as i32],
+                        size: members.len() as u8,
+                        salt: 0,
+                    },
+                    members,
+                });
+            }
+        }
+    }
+
+    /// Feeds creature `id` the material `key`. Returns what it gives, or None if it is not a farm animal, does not
+    /// eat `key`, is still full, or is not alive. A sheep's fleece grows back at once (`Fed::Fleece`); a hen will
+    /// lay (`Event::Laid`).
+    pub fn feed(&mut self, id: u32, key: &str) -> Option<livestock::Produce> {
+        let c = self.list.iter_mut().find(|c| c.id == id && c.alive())?;
+        let row = livestock::of(c.kind)?;
+        if row.feed != key || c.full > 0.0 {
+            return None;
+        }
+        c.full = row.full_for;
+        match row.produce {
+            livestock::Produce::Fleece => c.shorn = false,
+            livestock::Produce::Item { after, .. } => c.lay_in = after,
+            livestock::Produce::Nothing => {}
+        }
+        Some(row.produce)
     }
 
     /// Looks for herd slots within `SPAWN_RANGE` that have no herd yet, and puts their sheep down.

@@ -40,6 +40,7 @@ mod fields;
 pub mod fletcher;
 pub mod grower_homestead;
 mod kit;
+pub mod livestock;
 mod mountains;
 pub mod old_oak;
 mod palette;
@@ -1129,6 +1130,8 @@ mod tests {
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
+                // The gate itself stands at 4; the cell before it must be open.
+                Kind::Paddock => (0, 5),
             };
             // A turned building has its door on the side it faces.
             let (wx, wz) = b.face.to_world(door.0, door.1);
