@@ -16,6 +16,7 @@ pub mod chunk;
 pub mod color;
 pub mod command;
 pub mod content;
+pub mod continent;
 pub mod coord;
 pub mod dimension;
 pub mod door;

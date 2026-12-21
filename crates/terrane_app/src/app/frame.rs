@@ -893,7 +893,12 @@ impl App {
                         self.hud.spawn_orbs(centre, cell[1] as f32, &values, now);
                     }
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
-                    if self.capture.is_none() {
+                    let crop_again = orvale_core::crop_fx::is_crop(block)
+                        && self.hud.cut_sound_at.is_some_and(|at| now - at < 0.04);
+                    if self.capture.is_none() && !crop_again {
+                        if orvale_core::crop_fx::is_crop(block) {
+                            self.hud.cut_sound_at = Some(now);
+                        }
                         let cut = self
                             .crop_fx_on
                             .then(|| orvale_core::sound::crop_cut(block))
@@ -1982,6 +1987,7 @@ impl App {
                             dir,
                             expect: None,
                             sweep: 1.0,
+                            reap: 0.0,
                         });
                     }
                     "edit_place_grass" if mode.can_place() => {
@@ -2150,6 +2156,11 @@ impl App {
             self.profile.hotbar.selected_stack(&self.profile.inventory),
         );
         orvale_core::breaking::sweep(&orvale_core::stats::totals(&self.profile), held)
+    }
+
+    /// The Reap of a break now: the stat total (a held hoe's lines are part of it).
+    pub(super) fn reap_now(&self) -> f32 {
+        orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Reap)
     }
 
     /// A hit on a tree rattles its leaves and sheds a few (`wind.rs`). A hit on a leaf rattles round that leaf; a hit
@@ -4553,6 +4564,45 @@ impl App {
             if let Some(call) = call {
                 self.creature_sound(call, at);
             }
+        }
+        true
+    }
+
+    /// A right-click with a spawn egg in hand, on a block: puts that creature on top of the block. The creature's
+    /// level comes from the distance to the spawn, as for any other. Creative only, so the egg is not used up.
+    /// Returns true when the click was used.
+    pub(super) fn egg_use(&mut self) -> bool {
+        use orvale_core::creatures::{egg, Fleece};
+        let Some(kind) = self.held_material().and_then(egg::kind_of) else {
+            return false;
+        };
+        if !self.mode.mode().can_interact() {
+            return false;
+        }
+        let Some(cell) = self.aimed.map(|a| a.block) else {
+            return false;
+        };
+        if !creatures_enabled() {
+            return true;
+        }
+        if self.creatures.seed != self.seed {
+            self.creatures = orvale_core::creatures::Creatures::new(self.seed);
+        }
+        let spot = Vec3::new(
+            cell[0] as f32 + 0.5,
+            cell[1] as f32 + 1.0,
+            cell[2] as f32 + 0.5,
+        );
+        let n =
+            (cell[0].wrapping_mul(31) ^ cell[2].wrapping_mul(17) ^ cell[1]).unsigned_abs() as usize;
+        let fleece = Fleece::ALL[n % Fleece::ALL.len()];
+        if self
+            .creatures
+            .summon(kind, spot.to_array(), fleece)
+            .is_some()
+        {
+            self.character.hand.strike();
+            self.player.act_strike = true;
         }
         true
     }

@@ -124,6 +124,7 @@ pub mod sprites;
 pub mod stairs;
 pub use orvale_shell::start_error;
 pub mod race;
+pub mod reaping;
 pub mod stats;
 pub mod sword_ability;
 pub mod talisman_forge;

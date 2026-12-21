@@ -2764,6 +2764,65 @@ pub fn honeycomb() -> Vec<Piece> {
     finish(v)
 }
 
+/// A spawn egg: an upright ellipsoid (narrower at the top) in `shell`, shaded light up-left and deep down-right, with a
+/// zigzag band and a few speckles in `accent`.
+pub fn spawn_egg(shell: Rgb, accent: Rgb) -> Vec<Piece> {
+    // Shade toward blue-purple, never black.
+    let tone = |c: Rgb, k: f32| -> Rgb {
+        const SHADE: [f32; 3] = [0x48 as f32, 0x3C as f32, 0x7A as f32];
+        let mut o = [0u8; 3];
+        for i in 0..3 {
+            o[i] = if k >= 1.0 {
+                (c[i] as f32 * k).min(255.0) as u8
+            } else {
+                let t = (1.0 - k) * 0.9;
+                (c[i] as f32 * (1.0 - t) + SHADE[i] * t) as u8
+            };
+        }
+        o
+    };
+    let mut v = Vec::new();
+    for x in -5..=5i32 {
+        for y in -7..=7i32 {
+            for z in -5..=5i32 {
+                // Fuller at the bottom, narrower at the top.
+                let r = 4.6 - 0.28 * (y as f32 / 7.0) * 2.6;
+                let d = (x as f32 / r).powi(2) + (y as f32 / 7.0).powi(2) + (z as f32 / r).powi(2);
+                if d > 1.0 {
+                    continue;
+                }
+                let shell_edge = d > 0.62;
+                // Light from up-left-front.
+                let lit = -(x as f32) * 0.5 + y as f32 * 0.5 + z as f32 * 0.35;
+                let k = if lit > 3.0 {
+                    1.14
+                } else if lit > -0.5 {
+                    1.0
+                } else if lit > -3.5 {
+                    0.82
+                } else {
+                    0.66
+                };
+                let band = (y - 1 + if (x + z).rem_euclid(4) < 2 { 0 } else { 1 }).abs() <= 0;
+                let speck = y.abs() >= 3 && hash(x, y, z, 77) > 0.84;
+                let rgb = if band || speck {
+                    tone(accent, k)
+                } else {
+                    tone(shell, k)
+                };
+                if shell_edge {
+                    v.push(Vox {
+                        at: [x, y, z],
+                        rgb,
+                        glow: false,
+                    });
+                }
+            }
+        }
+    }
+    finish(v)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

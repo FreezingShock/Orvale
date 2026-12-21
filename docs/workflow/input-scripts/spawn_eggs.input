@@ -1,0 +1,95 @@
+# Spawn eggs: the Creatures tab of the creative menu, then each egg right-clicked on the ground puts its creature there.
+# Run: XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 9000
+mouse move 640 360
+wait 3
+mouse down left
+mouse up left
+wait 10
+say /gamemode creative
+wait 10
+say /time noon
+wait 10
+say /tp 10 66 90
+wait_near 40000
+wait_ms 6000
+key tap KeyE
+wait 8
+shot eggs_0_menu
+mouse move 569 142
+wait 4
+mouse move 569 142
+wait 3
+mouse down left
+mouse up left
+wait 12
+mouse move 569 142
+wait 4
+mouse move 569 142
+wait 3
+mouse down left
+mouse up left
+wait 12
+mouse move 569 142
+wait 4
+mouse move 569 142
+wait 3
+mouse down left
+mouse up left
+wait 12
+mouse move 640 300
+wait 6
+shot eggs_1_tab
+mouse move 475 197
+wait 6
+shot eggs_2_tip
+key tap Escape
+wait 8
+# Each egg right-clicked on the ground ahead, turning a little between clicks (feet at the meadow south of the plaza).
+say /tp 10 66 90
+wait_ms 3000
+hold
+stand 10 62 70 1.5708 -0.5
+wield orvale:sheep_spawn_egg
+wait 5
+click right
+wait 12
+shot egg_sheep
+stand 10 62 70 1.5708 -0.5
+wield orvale:zombie_spawn_egg
+wait 5
+click right
+wait 12
+shot egg_zombie
+stand 10 62 70 1.5708 -0.5
+wield orvale:skeleton_spawn_egg
+wait 5
+click right
+wait 12
+shot egg_skeleton
+stand 10 62 70 1.5708 -0.5
+wield orvale:hare_spawn_egg
+wait 5
+click right
+wait 12
+shot egg_hare
+stand 10 62 70 1.5708 -0.5
+wield orvale:deer_spawn_egg
+wait 5
+click right
+wait 12
+shot egg_deer
+stand 10 62 70 1.5708 -0.5
+wield orvale:fox_spawn_egg
+wait 5
+click right
+wait 12
+shot egg_fox
+quit
