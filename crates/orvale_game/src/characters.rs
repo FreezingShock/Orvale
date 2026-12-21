@@ -1110,7 +1110,10 @@ impl Select {
                 self.back = true;
             }
             Some("New") => {
-                self.name.clear();
+                // `TERRANE_CHARACTER_NAME=<name>` fills the name field, for scripted runs (typing does not reach it).
+                self.name = std::env::var("TERRANE_CHARACTER_NAME")
+                    .map(|n| n.chars().take(NAME_MAX).collect())
+                    .unwrap_or_default();
                 self.stage.go_create();
             }
             Some("Play") => self.play(acts, profile),
