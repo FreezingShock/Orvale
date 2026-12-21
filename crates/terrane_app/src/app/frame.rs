@@ -1183,7 +1183,11 @@ impl App {
         gpu.pool
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
         gpu.pool.instant = self.capture.is_some();
-        gpu.advance_pool(dt, self.spawn_settle);
+        // The reveal clock waits (up to 8 s) while the spawn loads. A staged scene (the character hall) is not the
+        // spawn: held, its chunks kept their arrival glow and the whole hall showed gold until the world behind it had
+        // loaded. The clock runs while a scene is up, so the hall's rim glow fades in 0.45 s, under the black cover.
+        let hold_clock = self.spawn_settle && self.game.scene().is_none();
+        gpu.advance_pool(dt, hold_clock);
         if self.game.scene().is_some() {
             self.scene_seen = true;
         } else if self.scene_seen && !gpu.cpu_draw {
