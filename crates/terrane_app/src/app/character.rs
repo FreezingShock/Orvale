@@ -1105,6 +1105,25 @@ impl App {
         }
     }
 
+    /// Builds the villagers' crowd (every villager model, tens of ms) in a title frame of its own, once, instead of in
+    /// the first frame that has a villager to draw. `TERRANE_CROWD_WARM=0` turns it off, for a before and after.
+    pub(super) fn warm_crowds(&mut self) {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("TERRANE_CROWD_WARM").as_deref() != Ok("0")) {
+            return;
+        }
+        if self.villager_crowd.is_some() || !self.title_showing() {
+            return;
+        }
+        self.title_frames += 1;
+        // Wait a few frames so the title has drawn first.
+        if self.title_frames >= 5 {
+            let t = std::time::Instant::now();
+            self.villager_crowd = Some(super::frame::build_villager_crowd());
+            eprintln!("DBG warmed villager crowd: {:.1} ms", t.elapsed().as_secs_f32() * 1e3);
+        }
+    }
+
     /// Build this frame's figure, shadow, particles and HUD triangles, and hand them to the GPU.
     pub(super) fn build_character_frame(&mut self) {
         crate::char_prof::begin();

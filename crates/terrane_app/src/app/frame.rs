@@ -4794,13 +4794,12 @@ impl App {
             .filter(|m| m.1.pulse)
             .map(|m| (m.0, m.1.rgb))
             .collect();
-        let crowd = self.villager_crowd.get_or_insert_with(|| {
-            let rigs: Vec<_> = keys
-                .iter()
-                .map(|&k| orvale_core::villagers::look::rig(k))
-                .collect();
-            crate::crowd::Crowd::new(&rigs, &[])
-        });
+        let t_crowd = std::time::Instant::now();
+        let was_none = self.villager_crowd.is_none();
+        let crowd = self.villager_crowd.get_or_insert_with(build_villager_crowd);
+        if was_none {
+            eprintln!("DBG villager crowd built in draw: {:.1} ms", t_crowd.elapsed().as_secs_f32() * 1e3);
+        }
         let shown = staged.unwrap_or_else(|| self.villagers.shown());
         let figures: Vec<crate::crowd::Figure> = shown
             .into_iter()
@@ -5548,4 +5547,13 @@ fn play_marks(
             note(&crate::startup::line());
         }
     }
+}
+
+/// The villagers' crowd: every villager look's model. Built on first use, or ahead by `App::warm_select`.
+pub(super) fn build_villager_crowd() -> crate::crowd::Crowd {
+    let rigs: Vec<_> = orvale_core::villagers::look::VillagerKey::all()
+        .iter()
+        .map(|&k| orvale_core::villagers::look::rig(k))
+        .collect();
+    crate::crowd::Crowd::new(&rigs, &[])
 }

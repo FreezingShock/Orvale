@@ -188,6 +188,8 @@ struct App {
     /// A scene (the character select) has been up since launch. After it ends the chunks are drawn on the CPU path
     /// only if `TERRANE_CPU_AFTER_SELECT=1` (diagnostic).
     scene_seen: bool,
+    /// Frames the title has been up (see `warm_crowds`).
+    title_frames: u32,
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -562,6 +564,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sent_preload: None,
         pool_dump_at: 0.0,
         scene_seen: false,
+        title_frames: 0,
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
