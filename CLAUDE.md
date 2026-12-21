@@ -1,6 +1,6 @@
 # Orvale on Terrane: the guide for every thread
 
-This is the one page every thread starts from. It gets better with every PR (section "Every PR teaches the guide").
+Every thread starts here; every PR improves it.
 **Orvale** is the game, **Terrane** the engine under it. Repository `FreezingShock/Orvale` (public).
 
 ## Start: read this page, then only your row
@@ -20,10 +20,15 @@ This is the one page every thread starts from. It gets better with every PR (sec
 | Launcher, updater, releases | `launcher.md` | launcher |
 | CI, PRs, docs, tools | `prs-and-ci.md` | repo |
 
-Each file holds that area's way of working and its traps. Open a second one only when the job crosses into it.
-Need the code map or the design doc too: `grep -n '^| <area>' docs/AREAS.md`, then `docs/kb/MODULE_MAP.md`; grep before
-you read. Past choices: `tools/memory_index.sh decisions|sessions <keyword>`, open two or three. Placing any structure:
-`docs/world/BUILDING.md` first.
+Open a second one only when the job crosses into it.
+More files: `grep -n '^| <area>' docs/AREAS.md`; code map `docs/kb/MODULE_MAP.md`. Past choices:
+`tools/memory_index.sh decisions|sessions <keyword>`, open two or three. Before these jobs, also read:
+
+- Building or searching: `docs/workflow/read-cheaply.md`. Grep before you read.
+- UI, art or an engine helper: `docs/kb/PATTERNS.md`.
+- Terrain, placement, paths or detail: `docs/world/PLACEMENT.md`, `DETAIL.md`, `TERRAIN.md`. Add any new rule Nathan
+  gives, or a lesson you learn, to them.
+- Placing any structure: `docs/world/BUILDING.md`.
 
 ## Map
 
@@ -39,7 +44,7 @@ Never add a file to `KNOWN_BREAKS`.
 
 ## Look and reuse
 
-Use what exists before you write a painter or helper: `docs/kb/PATTERNS.md`. Colors, type and logo:
+Reuse before you write (`docs/kb/PATTERNS.md`). Colors, type and logo:
 `docs/game/ORVALE_LOOK.md` and `brand/`. Change a shared style there, not inside one feature.
 
 ## Test and render
@@ -83,7 +88,7 @@ Write the **Lessons** section of your log as you work, not at the end from memor
 
 ## Fixed points (Nathan changes these, nobody else)
 
-- Owner: Nathan. Lead with the answer. Be direct about what is weak. Make technical decisions and list them.
+- Owner: Nathan. Lead with the answer, say what is weak, decide technical points and list them.
 - One language: Rust, no C++ interop. wgpu pinned to 30, egui 0.38. Check crate versions before naming them.
 - Block faces are pixel art made in code (`docs/game/BLOCK_ART.md`). No image textures. Flat palette, grid-snapped
   shadows, fog into sky color, blue-purple shade (never black).
