@@ -32,6 +32,8 @@ use crate::crops::{self, Crop};
 mod audit;
 #[cfg(test)]
 mod audit_buildings;
+#[cfg(test)]
+mod audit_rotate;
 mod barns;
 mod buildings;
 mod connectors;
@@ -52,6 +54,7 @@ mod roof;
 pub mod sites;
 mod rotate;
 pub use rotate::{world_col, world_step};
+pub mod market;
 pub mod study;
 mod trees;
 pub mod underside;
@@ -1152,6 +1155,7 @@ mod tests {
                 Kind::Fletcher => (0, 3),
                 // The gate itself stands at 4; the cell before it must be open.
                 Kind::Paddock => (0, 5),
+                Kind::Market => (0, 3),
                 Kind::Festival => (0, 3),
             };
             // A turned building has its door on the side it faces.
