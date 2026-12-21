@@ -1,26 +1,13 @@
-# Pitfalls: menus, egui and scripted input
+# Scripted input
 
-Read when you touch egui widgets, Hearthbook or HUD layout, or write a `TERRANE_INPUT` script
-(`docs/workflow/scripted-input.md`). The always-read rules are in `PITFALLS.md`; menu looks are in
-`docs/pitfalls/look-and-rendering.md`. Moved here from `PITFALLS.md` on 11 Dec 2026 (audit phase 5a).
+Read when you write or fix a `TERRANE_INPUT` script. Rules for every change are in `CLAUDE.md`.
 
-## egui
+## How to work here
 
-- **An Area flag also changes its children.** #635 set `interactable(false)` on the Pack's egui Area to stop a gap click,
-  and the bag rows under it ignored clicks. Change an Area's flags only with a script that clicks every row under it
-  (`docs/workflow/input-scripts/inventory_rows.input`).
-- **A plain button can lose its click.** egui paired the press and release on different widgets, so `clicked()` stayed
-  false over the creative tabs (9 Dec). For a row whose clicks must not drop, arm on `primary_pressed` and decide on
-  `primary_released` (`menu/creative.rs` `tab_click`).
-- **A focus request must repeat.** Focus asked for only on the frame a window opened was gone the next frame (creative
-  search, 9 Dec). Request focus each frame the window has none.
-- **Enter drops focus on a single-line field.** The Options search lost focus on Enter with no hits (#872). Request focus
-  again after Enter when there is nothing to act on.
-- **A fixed grid that overflows drops items silently.** The attribute subpage broke out of its slot loop past the panel
-  bottom, so the ninth stat vanished. Size the grid from the item count and check the capture shows every item.
-- **Marcellus draws 1 as I and 0 as O.** "Made 1" read "Made I" on the recipe viewer. Draw numerals in Spectral.
+- A key or click change gets a script in `docs/workflow/input-scripts/`. Syntax: `docs/workflow/scripted-input.md`.
+- Copy a working script's pose and setup, wait in frames, and end with `expect` lines.
 
-## Scripted input
+## Pitfalls
 
 - **A script with no checks passes silently.** The GPU check read only the exit code; three creative scripts had stale
   coordinates. End every script with `expect` lines; the GPU check now fails a report with no PASS or FAIL line.
@@ -38,25 +25,17 @@ Read when you touch egui widgets, Hearthbook or HUD layout, or write a `TERRANE_
   and check the log for the biome before trusting a shot.
 - **Hover-only states can be reached.** The Hearthbook attribute card shows only on hover; `profile_skill_tip.input`
   reaches it. Look in `docs/workflow/input-scripts/` before saying a state cannot be seen.
-
 - **A scripted run kept the placed block from the last run.** The anvil placed in one input run was still in the world in the next (saves/ lives in the run's folder), so a script that expected to place it opened its menu on the first click (12 Dec). Instead: Delete the saves/ folder next to the run before a placement script, and put an expect aimed after the placement.
-
 - **Creature time is capped per frame in headless runs.** At lavapipe's 1 to 2 fps, creatures get at most 0.25 s (6 ticks) a frame and a held W key moves the player under a block, so wait_ms and walking under-run (#1065, #1070). Instead: In creature scripts, wait in frames (wait 20 is about 5 s of creature time) and /tp instead of walking.
-
 - **Input scripts click hard-coded pixels, and UI work moves them.** On 12 Dec 8 scripts failed on the PC checks with no game bug: the Hearthbook hub gained and lost tiles (Workbench 640,255 to 677,258; Talismans 565 to 603), the Pack's tab row gained a tab (Recipe Book button 866 to 755), the Recipe Book list reordered (Crafting Table before Plank, Iron Ingot to row 2), and a lab script lacked its '# env: TERRANE_*_LAB=1' line so the lab never existed (feet fell to y 144). Instead: A PR that moves a tile, tab or list slot reruns the scripts that click it (grep the old coordinates in docs/workflow/input-scripts). Give every lab script its '# env:' header. Keep a spawn-relative spot (sea column, map click) out of scripts, or rerun waterfind after a spawn change.
-
-- **Merge main before touching footer_slots.** Bags and collections threads both edited book.rs footer code and the second PR conflicted on FootSlot variants. Instead: Merge fresh origin/main right before pushing any Hearthbook footer change and keep every FootSlot variant.
-
-- **Check a 7x7 glyph at tile size.** The first page-swap glyph looked fine in the editor but overflowed or read thin at tile size; Nate called it weak. Instead: Render the glyph in a capture at real size, with the heads 5 tall, before committing.
-
 - **Time an animation script in frames, on the fixed clock.** Shots of a 0.5 s flight missed it on a software GPU: at 1 fps a thrown item was picked up before the next check (#1830). Instead: Run with TERRANE_FIXED_CLOCK=1, wait in frames, and read times through clock_at, not started.elapsed().
-
-- **A plain bind is dead while Ctrl is held.** Ctrl+Q read Ctrl inside the Drop action, but a bind with no modifier never fires with Ctrl down, so it did nothing (#1836). Instead: Give a modifier variant its own Map method (see drop_press) and test it through the Map.
-
-- **Scripted gateway walk-ins can miss on a slow renderer.** thinway_garden.input conjured before the player landed, and at about 1 fps walking stepped over the 1-block gate (seen on lavapipe, 21 Dec). Instead: Wait in frames before conjure and `stand` inside the gate instead of walking.
-
+- **Fixed coordinates in a script break when the terrain changes.** New trees put a maple, and seed 7 a pond, where the portal scripts stood, so the walk-in missed (21 Dec). Instead: start at the spawn point, `conjure 3`, wait in frames, then walk in with KeyW (the crossing test is swept, so 1 fps cannot step over the gate); see `portal_home.input`.
 - **Timed shots drift.** On the PC GPU each script shot stalls the game about 210 ms, so later timed shots of a popup miss its closing (21 Dec). Instead: One shot per popup, or raise a fresh popup for each closing shot.
-
 - **A covered toast waits.** Toasts raised under a menu, the Pack or an unlock card used to expire unseen; a sample player's Hearth Level card can still hide them in scripts. Instead: The stack's wait() holds them; in scripts, wait about 20 s after start before raising popups.
-
 - **Captures freeze the animation clock.** A preset put a card up and expected it to fold away; with the clock frozen the 0.2 s never passed, so the shot showed the old overlap (#1849). Instead: Pose the end state in the preset (queue it, or back-date its start), and test transitions in a core test.
+- **`click` can hover a title button without pressing it on a slow renderer.** At 1 fps the press is held over 0.8 s and egui drops it, so a script films the title for minutes. Instead: `mouse move`, `wait 2`, then `mouse down left` and `mouse up left` with no wait between (seen on lavapipe, 21 Dec).
+- **A steep scripted camera sees only sky.** A PC script used a guessed pitch and every shot was empty. Instead: Copy the pose from a script that already frames a block, and check the first shot before reading the rest.
+- **Scripted flights need frame waits on lavapipe.** The HUD drag spring caps dt at 1/30 s, and lavapipe draws 1-2 fps, so wait_ms 2500 left a talisman ghost mid-flight and its target slot looked empty (talisman_pouch.input, 11 Dec). Instead: Wait in frames (wait 45) before checking or shooting a landed drag; hold ShiftLeft a few frames past mouse up for a shift-click.
+- **Headless frame waits drift on slow boxes.** Headless runs cost about 0.8 s a frame on this box, so a wait of N frames is not a fixed time. Keybinds and creative checks failed some steps at different points in two runs (9 Dec). Instead: After opening a menu, use wait_ms (wall clock), not wait N. Compare a failing run against clean main before blaming the branch.
+- **Headless keybinds check hangs.** docs/workflow/input-scripts/keybinds_rebind_check.input stops after forward_unbound on origin/main too (9 Dec), with no report, until the timeout. Not caused by a feature branch. Instead: Do not read a hang as a PR failure. Check the same script on main first, then tell the owner of the script. The script has no quit line, so add quit to a temp copy when you need a report.
+- **Scripted scroll must reach egui.** Act::Scroll only called on_scroll, which returns early while a menu is open, so wheel scrolling in menus could not be scripted or seen in captures. Instead: Use the script's scroll step (now injects egui::Event::MouseWheel via Ui::inject_wheel) and capture after it.

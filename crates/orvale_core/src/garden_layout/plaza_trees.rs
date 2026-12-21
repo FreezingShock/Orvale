@@ -1,5 +1,5 @@
-//! Four cherry trees, one in each walled planter of the entry plaza (Nate, 21 Dec): a weeping tree, a round blossom
-//! tree, a tall slender one and a twin-limbed layered one. Each is a pure function of its offset from the planter
+//! Four cherry trees, one in each walled planter of the entry plaza (Nate, 21 Dec): a small weeping tree and a small round
+//! blossom tree on the north side (they frame the view from the spawn), a tall slender one and a twin-limbed layered one. Each is a pure function of its offset from the planter
 //! centre (`palette::PLANTERS`), standing on the planter's turf bed at the pad's floor height.
 use super::*;
 
@@ -17,29 +17,29 @@ fn tree(kind: u8, dx: i32, dy: i32, dz: i32, gap: u64) -> Option<Cell> {
     match kind {
         // Weeping: a single trunk, a flat crown, and curtains of blossom hanging from its rim.
         0 => {
-            if d2 == 0 && (1..=5).contains(&dy) {
+            if d2 == 0 && (1..=3).contains(&dy) {
                 return log;
             }
             match dy {
-                5 | 6 => leaf(d2 <= if dy == 5 { 9 } else { 4 }),
-                3 | 4 => leaf((5..=9).contains(&d2) && gap % 3 != 0),
+                3 | 4 => leaf(d2 <= if dy == 3 { 4 } else { 2 }),
+                2 => leaf((3..=5).contains(&d2) && gap % 3 != 0),
                 _ => None,
             }
         }
         // Round: a short trunk under a full ball of blossom.
         1 => {
-            if d2 == 0 && (1..=4).contains(&dy) {
+            if d2 == 0 && (1..=2).contains(&dy) {
                 return log;
             }
-            leaf(d2 + (dy - 5) * (dy - 5) <= 7 && (3..=7).contains(&dy))
+            leaf(d2 + (dy - 3) * (dy - 3) <= 4 && (2..=5).contains(&dy))
         }
         // Tall: a long trunk, a narrow upright crown.
         2 => {
-            if d2 == 0 && (1..=8).contains(&dy) {
+            if d2 == 0 && (1..=5).contains(&dy) {
                 return log;
             }
-            let (a, b) = (d2 * 100 / 33, (dy - 7) * (dy - 7) * 100 / 115);
-            leaf(a + b <= 100 && (4..=10).contains(&dy))
+            let (a, b) = (d2 * 100 / 24, (dy - 5) * (dy - 5) * 100 / 70);
+            leaf(a + b <= 100 && (3..=7).contains(&dy))
         }
         // Twin: the trunk forks into two limbs, each carrying a pad of blossom, with a cap between.
         _ => {

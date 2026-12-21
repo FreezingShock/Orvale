@@ -1,11 +1,12 @@
 //! The meadow ring round the village (21 Dec 2026): the flat ground between the last houses and the forest, 41 to 54
-//! blocks out, was bare. Four meadow parcels, one in each quarter between the roads: flower drifts inside, a low
-//! boundary (a hedge in the north-west and south-east, a dry-stone wall in the other two) with openings, hay bales, and
-//! a thinner scatter of long grass past the boundary. Lone trees (`tree_spots`) stand among them.
+//! blocks out, was bare. Four meadow parcels, one in each quarter between the roads: low turf mounds, worn paths, a low
+//! boundary (a hedge in the north-west and south-east, a dry-stone wall in the other two) with openings, and hay bales.
+//! Grass and flowers come from `placement` (the village meadow), lone trees from `tree_spots`.
 //!
-//! The plants, hedges and walls are state blocks, so they show at full detail only; the hay bales are plain blocks.
-//! Every piece keeps off the roads that leave the village, whatever bearing a world trail arrives on.
+//! The hedges, walls and mound flowers are state blocks, so they show at full detail only; mounds and hay bales are
+//! plain blocks. Walls, hedges and mounds keep off the roads that leave the village.
 use super::*;
+use terrane_core::terrain::grass_for;
 
 const INNER: f32 = 41.0;
 /// The boundary's mean radius; it wanders by up to `WANDER`.
@@ -59,23 +60,57 @@ fn boundary(x: i32, z: i32, seed: u64) -> bool {
 /// Hay bales: a small stack in each quarter, inside the boundary.
 const BALES: [(i32, i32); 4] = [(-31, -30), (33, -27), (-28, 33), (31, 31)];
 
+/// Whether a low mound of turf swells out of the meadow at (`x`, `z`): soft blobs, one block high, off the roads, the
+/// paths and the boundary.
+fn mound(x: i32, z: i32, seed: u64) -> bool {
+    let r = ((x * x + z * z) as f32).sqrt();
+    (INNER + 1.0..=OUTER).contains(&r)
+        && !on_a_road(x, z, seed, ROAD_CLEAR)
+        && !path(x, z, seed)
+        && (r - edge_at(x, z, seed)).abs() > 2.0
+        && fbm(
+            seed ^ salt::VILLAGE_CAIRN,
+            x as f32 * 0.13,
+            z as f32 * 0.13 + 57.0,
+            2,
+        ) > 0.62
+}
+
+/// The meadow's worn paths, as ground: each road out carries on as a winding track past the gate, and a footpath
+/// loops through the meadow inside the boundary.
+pub(super) fn path(x: i32, z: i32, seed: u64) -> bool {
+    let (fx, fz) = (x as f32, z as f32);
+    let r = (fx * fx + fz * fz).sqrt();
+    if !(INNER - 2.0..=OUTER + 2.0).contains(&r) || !flowers_grow(seed) {
+        return false;
+    }
+    let wob = |k: f32| (fbm(seed ^ salt::VILLAGE_WOBBLE, fx * 0.09 + k, fz * 0.09, 2) - 0.5) * 7.0;
+    let mut on = (r - 44.0 - wob(19.0)).abs() <= 0.8;
+    for_exits(seed, |a| {
+        let (c, s) = (a.cos(), a.sin());
+        on |= fx * c + fz * s > 0.0 && (fx * s - fz * c - wob(3.0)).abs() <= 1.2;
+    });
+    on
+}
+
 pub(super) fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if !(1..=2).contains(&dy) || !flowers_grow(seed) {
         return None;
     }
-    BALES
-        .iter()
-        .any(|&(bx, bz)| {
-            let (x, z) = (dx - bx, dz - bz);
-            let base = dy == 1 && (0..=1).contains(&x) && z == 0;
-            let top = dy == 2 && x == 0 && z == 0;
-            (base || top) && !on_a_road(dx, dz, seed, ROAD_CLEAR)
-        })
-        .then_some(B::Thatch)
+    let bale = BALES.iter().any(|&(bx, bz)| {
+        let (x, z) = (dx - bx, dz - bz);
+        let base = dy == 1 && (0..=1).contains(&x) && z == 0;
+        let top = dy == 2 && x == 0 && z == 0;
+        (base || top) && !on_a_road(dx, dz, seed, ROAD_CLEAR)
+    });
+    if bale {
+        return Some(B::Thatch);
+    }
+    (dy == 1 && mound(dx, dz, seed)).then(|| grass_for(terrane_core::terrain::spawn_biome(seed)))
 }
 
 pub(super) fn state(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
-    if dy != 1 {
+    if !(1..=2).contains(&dy) {
         return None;
     }
     let r = ((dx * dx + dz * dz) as f32).sqrt();
@@ -85,7 +120,7 @@ pub(super) fn state(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
     if block(dx, dy, dz, seed).is_some() {
         return None;
     }
-    if boundary(dx, dz, seed) {
+    if dy == 1 && boundary(dx, dz, seed) {
         // North-west and south-east are hedged, the other two quarters walled.
         return Some(if (dx < 0) == (dz < 0) {
             leaf_of(seed, dx, dz, 0.4) as BlockId
@@ -93,25 +128,10 @@ pub(super) fn state(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
             plaza::wall_block(rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz) < 0.4)
         });
     }
-    if !flowers_grow(seed) {
-        return None;
-    }
-    // Drifts: thick inside the boundary, thin past it.
-    let drift = fbm(
-        seed ^ salt::VILLAGE_CAIRN,
-        dx as f32 * 0.14,
-        dz as f32 * 0.14,
-        2,
-    );
-    let roll = rand(seed ^ salt::VILLAGE_ROCK, dx * 5 + 1, dz * 11 + 7);
-    let inside = r < edge_at(dx, dz, seed);
-    let planted = if inside {
-        drift > 0.45 && roll < 0.55
-    } else {
-        drift > 0.52 && roll < 0.3
-    };
-    if !planted {
-        return None;
-    }
-    plaza::planting(seed, dx, dz, false)
+    // The ground plants of the meadow come from `placement`; only the mounds' tops are planted here.
+    (dy == 2
+        && mound(dx, dz, seed)
+        && rand(seed ^ salt::VILLAGE_ROCK, dx * 5 + 1, dz * 11 + 7) < 0.6)
+        .then(|| plaza::planting(seed, dx, dz, false))
+        .flatten()
 }

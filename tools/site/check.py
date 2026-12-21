@@ -21,11 +21,11 @@ def main():
             if re.fullmatch(r"[\w./-]+\.\w{2,5}", ref):
                 named.add(ref)
     for sheet in (site / "css").glob("*.css"):
-        for ref in re.findall(r"url\([\"']?([^\"')]+)", sheet.read_text(encoding="utf-8")):
+        for ref in re.findall(r"url\([\"']?([^\"')]+)", re.sub(r'url\("data:[^"]*"\)', "", sheet.read_text(encoding="utf-8"))):
             if not ref.startswith("data:"):
                 named.add(str(Path("css") / ref))
-    # models.js is fetched on demand, so no page names it
-    named.add("js/models.js")
+    # fetched on demand, so no page names them
+    named |= {f"js/models/{n}.js" for n in range(40)} | {"assets/items/0.webp"}
     content = (site / "js/content.js").read_text(encoding="utf-8")
     named |= {f"img/{name}.webp" for name in re.findall(r"\bimg:'([\w-]+)'", content)}
     broken = sorted(n for n in named if not (site / n).is_file() or not (site / n).stat().st_size)

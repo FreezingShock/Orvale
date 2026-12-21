@@ -184,6 +184,47 @@ struct Chunk {
     sorted: Option<(wgpu::Buffer, [f32; 3])>,
 }
 
+/// The glass of a world that is not on screen yet (`water::Parked`).
+#[derive(Default)]
+pub(crate) struct Panes(BTreeMap<ChunkPos, Chunk>);
+
+impl Panes {
+    pub(crate) fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, verts: &[Vertex]) {
+        put(device, &mut self.0, pos, verts);
+    }
+
+    pub(crate) fn remove(&mut self, pos: ChunkPos) {
+        self.0.remove(&pos);
+    }
+}
+
+/// Replaces a chunk's glass in `chunks`. An empty list removes it.
+fn put(
+    device: &wgpu::Device,
+    chunks: &mut BTreeMap<ChunkPos, Chunk>,
+    pos: ChunkPos,
+    verts: &[Vertex],
+) {
+    if verts.is_empty() {
+        chunks.remove(&pos);
+        return;
+    }
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("glass"),
+        contents: bytemuck::cast_slice(verts),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    chunks.insert(
+        pos,
+        Chunk {
+            buffer,
+            verts: verts.len() as u32,
+            centres: quad_centres(verts),
+            sorted: None,
+        },
+    );
+}
+
 impl Pass {
     /// `layout` and `shader` are the water's: group 0 holds the globals and group 1 the sun's shadow, unused here.
     pub fn new(
@@ -232,24 +273,7 @@ impl Pass {
     }
 
     pub fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, verts: &[Vertex]) {
-        if verts.is_empty() {
-            self.chunks.remove(&pos);
-            return;
-        }
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("glass"),
-            contents: bytemuck::cast_slice(verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        self.chunks.insert(
-            pos,
-            Chunk {
-                buffer,
-                verts: verts.len() as u32,
-                centres: quad_centres(verts),
-                sorted: None,
-            },
-        );
+        put(device, &mut self.chunks, pos, verts);
     }
 
     pub fn remove(&mut self, pos: ChunkPos) {
@@ -258,6 +282,11 @@ impl Pass {
 
     pub fn clear(&mut self) {
         self.chunks.clear();
+    }
+
+    /// See `water::Parked`.
+    pub(crate) fn swap(&mut self, other: &mut Panes) {
+        std::mem::swap(&mut self.chunks, &mut other.0);
     }
 
     /// Sorts the glass quads of the chunks near the eye back to front (`TERRANE_GLASS_SORT=0` turns it off), so

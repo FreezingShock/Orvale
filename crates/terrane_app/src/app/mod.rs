@@ -272,6 +272,8 @@ struct App {
     falls_loud: f32,
     /// Splashes from the world thread waiting to play: where, and how hard (0 to 1).
     splashes: Vec<([f32; 3], f32)>,
+    /// The eye was under water last frame, so coming up short of breath is heard.
+    was_under: bool,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
     mode: orvale_core::mode::ModeLog,
     /// The block the aim meets, as the world thread last reported it.
@@ -630,6 +632,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         wind_aim: false,
         falls_loud: 0.0,
         splashes: Vec::new(),
+        was_under: false,
         mode: orvale_core::mode::ModeLog::default(),
         aimed: None,
         mining: orvale_core::mining::Mining::default(),

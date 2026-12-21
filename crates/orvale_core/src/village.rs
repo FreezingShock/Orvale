@@ -1807,6 +1807,13 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
             return Some(path_core(stone, dx, dz, seed));
         }
     }
+    if ring::path(dx, dz, seed) {
+        return Some(if rand(seed ^ salt::VILLAGE_ROCK, dx, dz) < 0.75 {
+            B::Path
+        } else {
+            B::Gravel
+        });
+    }
     let roll = rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz);
     // The apron: past the marble rim a band of worn cobble, thinning outward, so the marble does not stop against turf.
     // The roads cross it as their own cores (above).

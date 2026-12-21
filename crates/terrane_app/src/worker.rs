@@ -45,6 +45,26 @@ pub(crate) struct WorldStats {
     pub(crate) holes: u32,
 }
 
+/// The ids round a block with an edge outline (`edge_outline`), for `Aimed::around`. Zeros for any other block.
+fn aim_around(
+    world: &mut World,
+    cell: [i32; 3],
+    id: BlockId,
+) -> terrane_core::edge_outline::Around {
+    let mut around = [0; 27];
+    if terrane_core::edge_outline::shape(id).is_some() {
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    around[terrane_core::edge_outline::around_index([dx, dy, dz])] =
+                        world.get_block(cell[0] + dx, cell[1] + dy, cell[2] + dz);
+                }
+            }
+        }
+    }
+    around
+}
+
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Aimed {
@@ -52,6 +72,8 @@ pub(crate) struct Aimed {
     pub(crate) id: BlockId,
     /// The other half of the door or bed aimed at, so the outline can wrap the whole of it.
     pub(crate) other: Option<[i32; 3]>,
+    /// The blocks round one with an edge outline (`edge_outline`), so it draws no line across a join. Else zeros.
+    pub(crate) around: terrane_core::edge_outline::Around,
     /// A right-click on it swings it (a door) instead of placing a block against it.
     pub(crate) swings: bool,
     /// A right-click on it rests in it (a bed) instead of placing a block against it.
@@ -221,6 +243,17 @@ pub(crate) enum Cmd {
 /// let expanded vertex data pile up in the channel (see `send_batch`). Each mesh is a few hundred kilobytes.
 pub(crate) const MESH_BACKLOG: usize = 256;
 
+/// `MESH_BACKLOG`, or `TERRANE_MESH_BACKLOG` for timing loads.
+fn mesh_backlog() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("TERRANE_MESH_BACKLOG")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(MESH_BACKLOG)
+    })
+}
+
 pub(crate) enum Msg {
     /// A Grower villager (id) cut this ripe crop block at the cell: the app rolls its loot for the villager's hands.
     Reaped(u32, BlockId, [i32; 3]),
@@ -274,6 +307,8 @@ pub(crate) enum Msg {
     Swung(Vec<terrane_core::swing::Swing>),
     /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
     Flap(bool, [i32; 3]),
+    /// A pressure plate at this cell sank (true) or sprang back.
+    Plate(bool, [i32; 3]),
     /// A slice of a carrot cake was eaten off the cake at this cell (`UseKind::Door` on a cake): the app starts the meal.
     Ate(&'static str),
     /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
@@ -1551,15 +1586,28 @@ fn worker(
                     if who.is_empty() && plates.is_empty() {
                         continue;
                     }
+                    let mut touched = Vec::new();
                     let changed = plates.step(
                         plates_start.elapsed().as_secs_f32(),
                         &who,
                         &mut orvale_core::plates::Live {
                             world: &mut world,
-                            remesh: &mut |c| remesh(&mut sent, c),
+                            remesh: &mut |c| {
+                                touched.push(c);
+                                remesh(&mut sent, c)
+                            },
                         },
                     );
                     if changed {
+                        // The plates among the changed cells say whether they sank or rose, for their click.
+                        touched.sort_unstable();
+                        touched.dedup();
+                        for c in touched {
+                            let id = world.get_block(c[0], c[1], c[2]);
+                            if let Some((_, pressed)) = orvale_core::plates::plate_of(id) {
+                                let _ = tx.send(Msg::Plate(pressed, c));
+                            }
+                        }
                         dirty = true;
                         aim_moved = true;
                         // The doors a plate swung turn like a used one: their pictures, and the cells held back.
@@ -1712,6 +1760,7 @@ fn worker(
                     } else {
                         None
                     },
+                    around: aim_around(&mut world, cell, id),
                 })
             });
             if now != target {
@@ -1926,7 +1975,7 @@ fn worker(
         // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
         // Back-pressure: no new batch while the app is far behind (see `MESH_BACKLOG`). The in-flight batch still goes.
-        let behind = backlog.load(Ordering::Relaxed) > MESH_BACKLOG;
+        let behind = backlog.load(Ordering::Relaxed) > mesh_backlog();
         while !behind && batch.len() < mesher::batch_size(threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
