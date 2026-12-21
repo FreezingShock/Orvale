@@ -32,6 +32,7 @@ use crate::crops::{self, Crop};
 mod audit;
 mod barns;
 mod buildings;
+mod connectors;
 mod cookhouse;
 mod details;
 mod farmsteads;
@@ -348,6 +349,23 @@ fn ground_h(x: i32, z: i32) -> i32 {
 
 /// The column at (`x`, `z`), or `None` for open void.
 pub fn column(x: i32, z: i32) -> Option<Column> {
+    column_impl(x, z, true)
+}
+
+/// `column` without the door paths (the door paths are found by walking `column_bare`).
+fn column_bare(x: i32, z: i32) -> Option<Column> {
+    column_impl(x, z, false)
+}
+
+fn is_walkway_bare(x: i32, z: i32) -> bool {
+    column_bare(x, z).is_some_and(|c| match c.zone {
+        Zone::Avenue | Zone::Plaza => true,
+        Zone::Path => palette::is_path_surface(c.surface),
+        _ => false,
+    })
+}
+
+fn column_impl(x: i32, z: i32, with_doors: bool) -> Option<Column> {
     let er = edge_r(x, z);
     if er > R_ISLAND {
         return None;
@@ -380,6 +398,11 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     }
     if study::walk(x, z) {
         return Some(mk(Zone::Path, Cell::Block("cobble"), Cell::Air));
+    }
+    if with_doors {
+        if let Some((surface, above)) = connectors::at(x, z, top) {
+            return Some(mk(Zone::Path, surface, above));
+        }
     }
     let (ex, ez) = (x - ENTRY[0], z - ENTRY[1]);
     if d2(ex, ez) <= PAD_R * PAD_R {
