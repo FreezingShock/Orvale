@@ -1766,6 +1766,7 @@ mod tests {
                 + crate::cake::SPRITES.len() // the carrot cake's four states
                 + crate::garden_blocks::SPRITES.len() // the Garden's models
                 + crate::flower_pots::SPRITES.len() // the flower pots' shapes
+                + 5 // the torch
                 + crate::plates::COUNT // the pressure plates, up and pressed
                 + crate::villagers::stations::SPRITES.len() // the villager job blocks' facings
                 // The crop models (`crop_models`) replace the seven old wheat stage sprites.
@@ -1826,6 +1827,8 @@ mod tests {
                 && !s.name.starts_with("model_pear_")
                 // a lying chain runs through the middle of its cell
                 && !s.name.starts_with("model_chain_wall")
+                // a torch on a wall leans out from the wall, above the floor
+                && !s.name.starts_with("model_torch_wall")
                 // rails and the corner rails run beside the post, at rail height
                 && !(s.name.starts_with("model_fence_") && !s.name.ends_with("_post"))
                 // a pane is cut off at its top and bottom rows; `panes` tests those rows

@@ -1200,7 +1200,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + WILD_DEFS.len() // dry grass and the red shrub
     + crate::plates::COUNT // the pressure plates
     + crate::garden_blocks::COUNT // the Garden's models and rich soil
-    + crate::flower_pots::COUNT; // the flower pots: the empty pot and each potted plant, last of all
+    + crate::flower_pots::COUNT // the flower pots: the empty pot and each potted plant
+    + TORCH_DEFS.len(); // the torch, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1655,8 +1656,33 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         fp += 1;
     }
+    let mut t = 0;
+    while t < TORCH_DEFS.len() {
+        out[at] = TORCH_DEFS[t];
+        at += 1;
+        t += 1;
+    }
     out
 }
+
+/// The torch (13 Dec 2026), last of all: a floor state (the item) and four wall states, `torch::TORCH`. A model the body
+/// walks through; a plant by material, so it breaks by hand at once. The colour is what the far map and particles use.
+const fn torch(name: &'static str) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        light: 12,
+        ..BlockDef::cube(name, [244, 172, 86], 0.05, Material::Plant)
+    }
+}
+
+pub const TORCH_DEFS: [BlockDef; 5] = [
+    torch("torch"),
+    torch("torch_wall_e"),
+    torch("torch_wall_w"),
+    torch("torch_wall_s"),
+    torch("torch_wall_n"),
+];
 
 /// The flower pots (21 Dec 2026), last of all: the empty pot and one block for each potted plant (`flower_pots.rs`).
 /// Fine-voxel floor models that are not solid to the mesher (the pot collides with its own box); the empty pot is the item.
@@ -2614,7 +2640,8 @@ mod tests {
             + WILD_DEFS.len()
             + crate::plates::COUNT
             + crate::garden_blocks::COUNT
-            + crate::flower_pots::COUNT;
+            + crate::flower_pots::COUNT
+            + TORCH_DEFS.len();
         let end = DEFS.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
@@ -2657,8 +2684,8 @@ mod tests {
         );
         // The pressure plates are last of all (17 Dec, `plates.rs`), the dry grass and the red shrub just before them.
         // The flower pots (21 Dec) are last of all, after the Garden's blocks.
-        let pots = crate::flower_pots::COUNT;
-        assert_eq!(DEFS[DEFS.len() - 1].name, "potted_palm_sapling");
+        let pots = crate::flower_pots::COUNT + TORCH_DEFS.len();
+        assert_eq!(DEFS[DEFS.len() - TORCH_DEFS.len() - 1].name, "potted_palm_sapling");
         assert_eq!(DEFS[DEFS.len() - pots].name, "flower_pot");
         assert_eq!(DEFS[DEFS.len() - pots - 1].name, "rich_soil");
         assert_eq!(
@@ -2713,7 +2740,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + WILD_DEFS.len() + crate::plates::COUNT + crate::garden_blocks::COUNT + crate::flower_pots::COUNT + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + WILD_DEFS.len() + crate::plates::COUNT + crate::garden_blocks::COUNT + crate::flower_pots::COUNT + TORCH_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
