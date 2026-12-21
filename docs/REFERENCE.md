@@ -320,6 +320,9 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `propbench` | `terrane_props` | Prop layer cost. |
 | `placebench` | `orvale_core` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
 | `mobbench` | `orvale_core` | Creature update plus pose cost per frame: 12 sheep, 48 sheep, and a night fight (12 sheep, 6 zombies, 4 skeletons shooting at a player). 4-core cloud box, 12 Dec: 1.6 µs, about 6 to 9 µs, and 3.1 µs a frame on average. |
+| `soundbench` | `orvale_core` | Renders every sound clip once (what the start-up warm-up does): clips, MiB, ms on one thread, the five dearest sounds. 12 Dec, 4-core box: 808 clips, 28 MiB, 0.91 s. |
+| `spritebench`, `spritesheet` | `orvale_core` | Sprite library timing and a sheet of the templates. |
+
 | `spritebench`, `spritesheet` | `orvale_core` | Sprite library timing and a sheet of the templates. `spritesheet <dir> grass` draws every grass model variant as the world tints it. |
 | `grasscensus` | `orvale_core` | Ground-plant audit over seeds 7, 2026, 1: cover, kinds and model variants, vertices per plant and tint error per biome, library size and build time. `grasscensus find <family> [seed] [biome]` finds a dense patch for a capture preset; `GRASSCENSUS_BIOME=<Biome>` adds cost per kind. |
 | `digest` | `orvale_core` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
