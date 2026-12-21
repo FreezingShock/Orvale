@@ -558,8 +558,10 @@ impl terrane_app::game::Game for Builtin {
 
     fn top_middle(&self, now: f32, popups_bottom: f32, covered: bool) {
         self.popups_bottom.set(popups_bottom);
-        self.biome
-            .step(now, covered || popups_bottom > 0.0 || self.tier.showing(now));
+        self.biome.step(
+            now,
+            covered || popups_bottom > 0.0 || self.tier.showing(now),
+        );
     }
 
     fn biome_card_ui(&self, ctx: &Context, now: f32) {
