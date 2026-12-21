@@ -75,7 +75,7 @@ pack() {
       # "-" is the free ad hoc signature: Apple Silicon refuses to run a program with none.
       vpk "${args[@]}" --noPortable --mainExe orvale_launcher --icon "$ROOT/brand/icon/orvale.icns" \
         --plist "$out/Info.plist" --instWelcome "$HERE/welcome.html" --instConclusion "$HERE/conclusion.html" \
-        --signAppIdentity - --signEntitlements "$HERE/entitlements.plist"
+        --signAppIdentity - --signEntitlements "$HERE/orvale.entitlements"
       rm "$out/Info.plist"
       mv "$out/Orvale-osx-Setup.pkg" "$out/Orvale-Mac.pkg"
       ;;
