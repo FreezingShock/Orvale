@@ -41,13 +41,14 @@ fn stair(dir: char) -> &'static str {
     }
 }
 
-/// The same stair upside down, for the underside of a roof stair.
+/// The underside of a roof stair facing `dir`: the upside-down stair facing the OPPOSITE way (BUILDING.md section 3;
+/// the same facing makes a sawtooth ceiling).
 fn stair_under(dir: char) -> &'static str {
     match dir {
-        's' => "plank_stair_south_top",
-        'n' => "plank_stair_north_top",
-        'e' => "plank_stair_east_top",
-        _ => "plank_stair_west_top",
+        's' => "plank_stair_north_top",
+        'n' => "plank_stair_south_top",
+        'e' => "plank_stair_west_top",
+        _ => "plank_stair_east_top",
     }
 }
 
@@ -377,9 +378,9 @@ mod tests {
                     assert_eq!(
                         under,
                         Some(if dz > 0 {
-                            "plank_stair_south_top"
-                        } else {
                             "plank_stair_north_top"
+                        } else {
+                            "plank_stair_south_top"
                         })
                     );
                 }
