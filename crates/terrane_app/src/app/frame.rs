@@ -310,6 +310,10 @@ impl App {
         let farming = std::mem::take(&mut self.hud.pending_farming_xp);
         let farming = farming + self.profile.collections.take_pending_xp();
         self.farming_xp(farming);
+        let mining = std::mem::take(&mut self.hud.pending_mining_xp);
+        self.award_skill_xp(orvale_core::buttons::Skill::Mining, mining);
+        let foraging = std::mem::take(&mut self.hud.pending_foraging_xp);
+        self.award_skill_xp(orvale_core::buttons::Skill::Foraging, foraging);
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
         {
@@ -709,6 +713,16 @@ impl App {
                         + fortune.map_or(0, |f| {
                             orvale_core::gameplay::loot::fortune_extra(block, rolled, f)
                         });
+                    // Stone, ore and logs train their skill, felled ones included (each sends its own break).
+                    match orvale_core::gameplay::loot::break_xp_skill(block) {
+                        Some(orvale_core::buttons::Skill::Mining) => {
+                            self.hud.pending_mining_xp += orvale_core::gameplay::loot::BREAK_XP;
+                        }
+                        Some(orvale_core::buttons::Skill::Foraging) => {
+                            self.hud.pending_foraging_xp += orvale_core::gameplay::loot::BREAK_XP;
+                        }
+                        _ => {}
+                    }
                     // A ripe crop pays Farming XP. Only a ripe crop gets the skill's extra-drop chance and Farming Fortune
                     // (the hoe's own stat is part of Fortune): a young one, pulled early or replanted at once in the
                     // Garden, gives back just what it is worth, so replanting is never a way to multiply drops.

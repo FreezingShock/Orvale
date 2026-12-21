@@ -2,6 +2,7 @@
 
 Status: **Decided by Nate, 10 Dec 2026** (relayed by the coordinator in the project chat). This page is the order every
 thread follows. `docs/game/ROADMAP.md` is an older ranking proposal; where the two disagree, this page wins.
+Dated: Nate's later direction can be newer than this page. Ask the coordinator before you pick work from it.
 
 ## The order
 
