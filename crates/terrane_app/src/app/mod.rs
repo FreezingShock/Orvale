@@ -290,6 +290,7 @@ struct App {
     /// did, and their bars and numbers for the HUD pass (see the creatures section of `frame.rs`).
     creatures: orvale_core::creatures::Creatures,
     crowd: Option<crate::crowd::Crowd>,
+    crowd_job: crate::crowd::Job,
     crowd_drawn: crate::crowd::Drawn,
     crowd_overlay: (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>),
     /// The spawn village's people (`orvale_core::villagers`) and their models, meshed on first draw (`app/villagers.rs`).
@@ -297,6 +298,7 @@ struct App {
     /// Villager quest progress and friendship, kept in the world's save folder (`villagers/keeper.rs`).
     bond_keeper: orvale_core::villagers::keeper::BondKeeper,
     villager_crowd: Option<crate::crowd::Crowd>,
+    villager_crowd_job: crate::crowd::Job,
     villager_bubbles: Vec<crate::crowd::Bubble>,
     /// The body's fall since it last left the ground.
     fall: orvale_core::health::Fall,
@@ -630,11 +632,13 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         vitals: Default::default(),
         creatures: orvale_core::creatures::Creatures::new(0),
         crowd: None,
+        crowd_job: crate::crowd::start(frame::build_creature_crowd),
         crowd_drawn: Default::default(),
         crowd_overlay: Default::default(),
         villagers: orvale_core::villagers::sim::Villagers::new(0),
         bond_keeper: Default::default(),
         villager_crowd: None,
+        villager_crowd_job: crate::crowd::start(frame::build_villager_crowd),
         villager_bubbles: Vec::new(),
         fall: Default::default(),
         cactus_touch: false,

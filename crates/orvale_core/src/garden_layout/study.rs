@@ -13,6 +13,7 @@
 //! the way it faces, and `tests` below read those names back.
 use super::kit;
 use super::*;
+use crate::building_kit::{parts, Gable, Piece, Ridge};
 
 fn b(n: &'static str) -> Option<Cell> {
     Some(Cell::Block(n))
@@ -31,6 +32,19 @@ pub const BED_HEAD_DZ: i32 = 2;
 const WX: i32 = 5;
 const WZ: i32 = 4;
 
+/// The plank roof (BUILDING.md section 11): ridge along x, the eave row level with the wall top, a block of eave and
+/// of gable overhang, and its underside stairs.
+const ROOF: Gable = Gable {
+    footprint: [-WX, WX, -WZ, WZ],
+    ridge: Ridge::AlongX,
+    eave_dy: 4,
+    eave_over: 1,
+    end_over: 1,
+    roof: "plank",
+    drip: "plank",
+    ridge_block: "trunk_x",
+};
+
 /// A plank stair whose low front faces `dir` (the way a sitter faces): 's' south (+z), 'n', 'e' (+x), 'w'.
 fn stair(dir: char) -> &'static str {
     match dir {
@@ -38,17 +52,6 @@ fn stair(dir: char) -> &'static str {
         'n' => "plank_stair_north",
         'e' => "plank_stair_east",
         _ => "plank_stair_west",
-    }
-}
-
-/// The underside of a roof stair facing `dir`: the upside-down stair facing the OPPOSITE way (BUILDING.md section 3;
-/// the same facing makes a sawtooth ceiling).
-fn stair_under(dir: char) -> &'static str {
-    match dir {
-        's' => "plank_stair_north_top",
-        'n' => "plank_stair_south_top",
-        'e' => "plank_stair_west_top",
-        _ => "plank_stair_east_top",
     }
 }
 
@@ -101,21 +104,16 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
 fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let (ax, az) = (dx.abs(), dz.abs());
     // The chimney stack climbs from the hearth through the ridge and stands a block proud of it.
-    if dx == -4 && dz == 0 && (2..=11).contains(&dy) {
-        return b("stone_brick");
+    if dx == -4 && dz == 0 {
+        if let Some(p) = parts::chimney(dx, dy, dz, 2, 12, None) {
+            return Some(kit::cell(p));
+        }
     }
-    if dx == -4 && dz == 0 && dy == 12 {
-        return b("stone_brick_slab");
-    }
-    // Roof surface: a stair for every column, rising one a block toward the ridge at `dz` 0; two blocks of eave all round.
-    let roof = 9 - az;
-    let on_roof = ax <= WX + 1 && az <= WZ + 1;
-    if on_roof && dy == roof {
-        return if dz == 0 {
-            b("trunk_x")
-        } else {
-            b(stair(if dz > 0 { 's' } else { 'n' }))
-        };
+    // The roof surface.
+    let top = ROOF.roof_dy(dx, dz);
+    let roof = top.unwrap_or(9 - az);
+    if top == Some(dy) {
+        return ROOF.at(dx, dy, dz).map(kit::cell);
     }
     // The building proper.
     if ax <= WX && az <= WZ {
@@ -130,8 +128,10 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return b(if dy == 3 { "lantern" } else { "plank_fence" });
     }
     // Upside-down stairs under every roof stair, so the roof reads full from inside and out (Nate's rule).
-    if on_roof && dz != 0 && dy == roof - 1 && under_is_free(dx, dy, dz) {
-        return b(stair_under(if dz > 0 { 's' } else { 'n' }));
+    if under_is_free(dx, dy, dz) {
+        if let Some(p @ Piece::Stair { top: true, .. }) = ROOF.at(dx, dy, dz) {
+            return Some(kit::cell(p));
+        }
     }
     None
 }
@@ -257,7 +257,11 @@ fn yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             // The sundial by the east bench.
             (5, 7) => b("sundial"),
             // Potted plants on the corners of the front bed.
-            (-5 | 5, 5) => b(if dx < 0 { "potted_lavender" } else { "potted_marigold" }),
+            (-5 | 5, 5) => b(if dx < 0 {
+                "potted_lavender"
+            } else {
+                "potted_marigold"
+            }),
             // Flower beds along the front of the house, and a patch at each side.
             (-5..=-3 | 3..=5, 5) => {
                 b(["lavender", "marigold", "bluebell"][hash(dx, dz) as usize % 3])
