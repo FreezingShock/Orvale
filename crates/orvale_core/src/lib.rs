@@ -103,6 +103,7 @@ pub mod panes;
 pub use orvale_shell::patch_notes;
 pub mod perks;
 pub mod pickup_fx;
+pub mod placed;
 pub mod placement;
 pub mod profile_page;
 pub mod save;

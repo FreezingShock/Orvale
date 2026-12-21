@@ -342,6 +342,8 @@ struct App {
     sign_edit: Option<orvale_core::signs_text::SignEdit>,
     sign_saver: orvale_core::signs_text::SignSaver,
     banner_saver: orvale_core::banner_designs::DesignSaver,
+    /// Blocks the player put down here, which train no skill when broken (`orvale_core::placed`).
+    placed: orvale_core::placed::Placed,
     banner_draws: Vec<crate::sign_view::DecalDraw>,
     /// The signs to draw on this frame, and the box's lines (rebuilt every frame).
     sign_draws: Vec<crate::sign_view::SignDraw>,
@@ -668,6 +670,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sign_edit: None,
         sign_saver: Default::default(),
         banner_saver: Default::default(),
+        placed: Default::default(),
         banner_draws: Vec::new(),
         sign_draws: Vec::new(),
         sign_to_open: None,
@@ -1714,6 +1717,7 @@ impl App {
         self.sign_edit = None;
         self.sign_saver.open(false);
         self.banner_saver.open(false);
+        self.placed = Default::default();
         self.waypoints = orvale_core::save::waypoints::read(crate::seed::saves_dir(), seed);
         self.refresh_builtin_waypoints();
         // The door lab's banners come painted, so a capture shows the glyphs.
@@ -1752,6 +1756,7 @@ impl App {
             Err(e) => eprintln!("banners not loaded: {e}"),
         }
         self.add_village_banners(seed);
+        self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
         match orvale_core::signs_text::read(&folder) {
             Ok(found) => {
                 self.sign_texts = found;
@@ -1932,6 +1937,9 @@ impl App {
         let folder = self.world_folder();
         if let Err(e) = self.banner_saver.save(&folder, &self.hud.banner_designs) {
             eprintln!("banners not saved: {e}");
+        }
+        if let Err(e) = self.placed.save(&folder) {
+            eprintln!("placed blocks not saved: {e}");
         }
     }
 
@@ -2116,6 +2124,7 @@ impl App {
         self.hud.container_at = None;
         self.hud.banner_designs = orvale_core::banner_designs::read(&folder).unwrap_or_default();
         self.hud.banner_at = None;
+        self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
         self.sign_texts = orvale_core::signs_text::read(&folder).unwrap_or_default();
         self.sign_edit = None;
         self.waypoints = if self.travel_dimension().is_some() {
