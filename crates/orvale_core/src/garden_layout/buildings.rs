@@ -237,7 +237,8 @@ fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
         let top = column(x, z)?.top;
         let dy = y - top;
         // Two courses high with a lantern on a post every fifth cell, so the yard reads from a distance.
-        let post = (x * 3 + z * 5).rem_euclid(5) == 0;
+        // The step differs along x, z and both diagonals, so no run of wall gets a lantern on every block.
+        let post = (x + z * 2).rem_euclid(5) == 0;
         if !(1..=2).contains(&dy) && !(post && dy == 3) || top != ground_natural(b.x, b.z) {
             return None;
         }

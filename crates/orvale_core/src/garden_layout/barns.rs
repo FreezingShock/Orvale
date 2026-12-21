@@ -4,11 +4,49 @@
 use super::kit;
 use super::roof::with_undersides;
 use super::*;
+use crate::building_kit::{parts, Gable, Ridge};
 
 fn b(n: &'static str) -> Option<Cell> {
     Some(Cell::Block(n))
 }
 const AIR: Option<Cell> = Some(Cell::Air);
+
+/// The farm barn's thatch roof (BUILDING.md section 11).
+const BARN_ROOF: Gable = Gable {
+    footprint: [-5, 5, -3, 3],
+    ridge: Ridge::AlongX,
+    eave_dy: 5,
+    eave_over: 1,
+    end_over: 1,
+    roof: "thatch",
+    drip: "spruce_plank",
+    ridge_block: "trunk_x",
+};
+
+/// The great barn's main roof: a two-block drip overhang all round.
+const HALL_ROOF: Gable = Gable {
+    footprint: [-8, 8, -5, 5],
+    ridge: Ridge::AlongX,
+    eave_dy: 6,
+    eave_over: 2,
+    end_over: 2,
+    roof: "plank",
+    drip: "plank",
+    ridge_block: "trunk_x",
+};
+
+/// The cross gable over the great barn's porch. Its level drip row at |dx| 5 is added by hand (the kit's slope has no
+/// flat eave).
+const PORCH_ROOF: Gable = Gable {
+    footprint: [-4, 4, 3, 9],
+    ridge: Ridge::AlongZ,
+    eave_dy: 7,
+    eave_over: 0,
+    end_over: 1,
+    roof: "plank",
+    drip: "plank",
+    ridge_block: "trunk_z",
+};
 
 /// A thatch stair whose low front faces `dir`: 's' south (+z), 'n' north, 'e' east (+x), 'w' west.
 fn thatch_stair(dir: char) -> &'static str {
@@ -91,24 +129,12 @@ fn barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     let (ax, az) = (dx.abs(), dz.abs());
     // ---- Roof: stairs on both slopes, a thatch ridge with a slab cap, an eave overhang of one block all round.
-    if ax <= 6 && az <= 4 {
-        let roof_dy = 5 + (4 - az);
+    if let Some(roof_dy) = BARN_ROOF.roof_dy(dx, dz) {
         if dy == roof_dy {
-            return if dz == 0 {
-                b("trunk_x") // a ridge beam, with the thatch cap on top
-            } else if az == 4 {
-                // The drip edge is a dark spruce course under the thatch.
-                b(if dz > 0 {
-                    "spruce_plank_stair_south"
-                } else {
-                    "spruce_plank_stair_north"
-                })
-            } else {
-                b(thatch_stair(if dz > 0 { 's' } else { 'n' }))
-            };
+            return BARN_ROOF.at(dx, dy, dz).map(kit::cell);
         }
         if dz == 0 && dy == roof_dy + 1 {
-            return b("thatch_slab");
+            return b("thatch_slab"); // a cap on the ridge beam
         }
     }
     // ---- Hoist beam out of the east gable, with a rope and a hay bale on it.
@@ -251,7 +277,11 @@ fn barn_yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     // Pots by the doors.
     if dz == 5 && dy == 1 && dx.abs() == 5 {
-        return b(if dx > 0 { "potted_sunflower" } else { "potted_lavender" });
+        return b(if dx > 0 {
+            "potted_sunflower"
+        } else {
+            "potted_lavender"
+        });
     }
     // Hay stacks under the hoist, and a hay cart by the south-west corner.
     if dx >= 7 && dx <= 8 && dz >= -1 && dz <= 1 {
@@ -294,21 +324,18 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     let (ax, az) = (dx.abs(), dz.abs());
     // ---- The hearth's chimney: a stone stack from the hearth through the ridge, a block proud of the roof.
-    if dx == -7 && dz == 0 && (2..=15).contains(&dy) {
-        return b("stone_brick");
-    }
-    if dx == -7 && dz == 0 && dy == 16 {
-        return b("stone_brick_slab");
+    if dx == -7 && dz == 0 {
+        if let Some(p) = parts::chimney(dx, dy, dz, 2, 16, None) {
+            return Some(kit::cell(p));
+        }
     }
     // ---- Roof surface: the main gable (a two-block drip overhang all round) and the porch gable, whichever is higher.
-    let main = if az <= 7 { Some(7 + (6 - az)) } else { None }; // outer row level: a longer drip, not a lower one
-    let porch = if ax <= 5 && (2..=10).contains(&dz) {
-        Some(7 + (4 - ax.min(4)))
-    } else {
-        None
-    };
-    let in_main_x = (-10..=10).contains(&dx);
-    let surf = match (if in_main_x { main } else { None }, porch) {
+    let main = HALL_ROOF.roof_dy(dx, dz);
+    let porch_drip = ax == 5 && (2..=10).contains(&dz);
+    let porch = PORCH_ROOF
+        .roof_dy(dx, dz)
+        .or(porch_drip.then_some(PORCH_ROOF.eave_dy));
+    let surf = match (main, porch) {
         (Some(m), Some(p)) => Some(if p > m { (p, true) } else { (m, false) }),
         (Some(m), None) => Some((m, false)),
         (None, Some(p)) => Some((p, true)),
@@ -316,17 +343,11 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     };
     if let Some((h, by_porch)) = surf {
         if dy == h {
-            return if by_porch {
-                if dx == 0 {
-                    b("trunk_z") // porch ridge beam
-                } else {
-                    b(plank_stair(if dx > 0 { 'e' } else { 'w' }))
-                }
-            } else if dz == 0 {
-                b("trunk_x") // ridge beam
-            } else {
-                b(plank_stair(if dz > 0 { 's' } else { 'n' }))
-            };
+            if by_porch && porch_drip {
+                return b(plank_stair(if dx > 0 { 'e' } else { 'w' }));
+            }
+            let roof = if by_porch { PORCH_ROOF } else { HALL_ROOF };
+            return roof.at(dx, dy, dz).map(kit::cell);
         }
         if dz == 0 && dy == h + 1 && !by_porch && ax != 0 && ax <= 9 && ax > 1 {
             return b("plank_slab"); // ridge cap
@@ -603,7 +624,13 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if az == 6 && ax % 4 == 2 && ax >= 2 && !(dz > 0 && ax <= 4) {
         match dy {
             1 => return b("plank"), // window sill: a full block so the pot stands on it
-            2 => return b(if dx > 0 { "potted_poppy" } else { "potted_buttercup" }),
+            2 => {
+                return b(if dx > 0 {
+                    "potted_poppy"
+                } else {
+                    "potted_buttercup"
+                })
+            }
             _ => {}
         }
     }

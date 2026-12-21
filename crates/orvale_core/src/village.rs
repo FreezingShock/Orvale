@@ -63,6 +63,8 @@ impl SpawnContent for Spawn {
         concat!(
             include_str!("village.rs"),
             include_str!("village/detail.rs"),
+            include_str!("building_kit/gable.rs"),
+            include_str!("building_kit/parts.rs"),
             include_str!("village_layout.rs"),
             include_str!("village_farm.rs"),
             include_str!("buttons/layout.rs")
@@ -1491,6 +1493,22 @@ fn roof_stair_material(b: B) -> Option<usize> {
     crate::blocks::STAIR_BASES.iter().position(|&n| n == name)
 }
 
+/// The kit roof of a gabled house, in the house's own cells (`lx` 0..w, `lz` 0 the front wall): a block of eave and of
+/// gable overhang, the ridge along the width. `None` for a hip or a steep roof, which stay hand-built.
+fn gable_of(h: &House, seed: u64) -> Option<crate::building_kit::Gable> {
+    let name = roof_name(themed(seed, h.roof))?;
+    (h.gable && !h.steep).then_some(crate::building_kit::Gable {
+        footprint: [0, h.w - 1, 0, h.d - 1],
+        ridge: crate::building_kit::Ridge::AlongX,
+        eave_dy: h.wall + 1,
+        eave_over: 1,
+        end_over: 1,
+        roof: name,
+        drip: name,
+        ridge_block: name,
+    })
+}
+
 /// The stair that stands where `house` puts a roof block on a slope, if (`dx`, `dy`, `dz`) is such a cell. A roof is one
 /// block thick and rises one block for each block in from the eaves, so a bottom stair facing down the slope smooths each
 /// step into a half step. The ridge (where the two sides meet on one row) stays a whole block. `house` keeps the roof
@@ -1509,22 +1527,30 @@ fn roof_stair(h: &House, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId
     if house(h, dx, dy, dz) != Some(h.roof) {
         return None;
     }
+    if let Some(g) = gable_of(h, seed) {
+        let crate::building_kit::Piece::Stair {
+            facing, top: false, ..
+        } = g.at(lx, dy, lz)?
+        else {
+            return None;
+        };
+        let [x, z] = facing.step();
+        return Some(stair_id(
+            roof_stair_material(roof)?,
+            Stair {
+                facing: world_dir(h, x, z),
+                half: Half::Bottom,
+            },
+        ));
+    }
     // The way the roof rises from this cell, in the house's own turn: the sides that are closest give the slope.
-    let sides: [(i32, (i32, i32)); 4] = if h.gable {
-        [
-            (lz + 1, (0, 1)),
-            (h.d - lz, (0, -1)),
-            (i32::MAX, (1, 0)),
-            (i32::MAX, (-1, 0)),
-        ]
-    } else {
-        [
-            (lz + 1, (0, 1)),
-            (h.d - lz, (0, -1)),
-            (lx + 1, (1, 0)),
-            (h.w - lx, (-1, 0)),
-        ]
-    };
+    // Hip roofs (the kit has no hip).
+    let sides: [(i32, (i32, i32)); 4] = [
+        (lz + 1, (0, 1)),
+        (h.d - lz, (0, -1)),
+        (lx + 1, (1, 0)),
+        (h.w - lx, (-1, 0)),
+    ];
     let t = sides.iter().map(|s| s.0).min()?;
     if dy != h.wall + 1 + t {
         return None;

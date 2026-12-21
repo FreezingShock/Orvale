@@ -11,7 +11,9 @@
 //! when unsuffixed; `_w`, `_n`, `_e` turn them. A bed's facing is the step from its foot to its head.
 use super::kit;
 use super::Cell;
+use crate::building_kit::{parts, Gable, Piece, Ridge};
 use crate::crops::{self, Crop};
+use terrane_core::model::Dir;
 
 const AIR: Option<Cell> = Some(Cell::Air);
 
@@ -24,19 +26,18 @@ fn mix(a: i32, c: i32) -> i32 {
     (a.wrapping_mul(73_856_093) ^ c.wrapping_mul(19_349_663)).rem_euclid(100)
 }
 
-/// A thatch stair (or its upside-down twin) whose low side faces `dir`.
-fn thatch(dir: char, top: bool) -> &'static str {
-    match (dir, top) {
-        ('s', false) => "thatch_stair_south",
-        ('n', false) => "thatch_stair_north",
-        ('e', false) => "thatch_stair_east",
-        ('w', false) => "thatch_stair_west",
-        ('s', true) => "thatch_stair_south_top",
-        ('n', true) => "thatch_stair_north_top",
-        ('e', true) => "thatch_stair_east_top",
-        _ => "thatch_stair_west_top",
-    }
-}
+/// The thatch roof (BUILDING.md section 11): ridge along x, a dark spruce drip course, one block of eave and no gable
+/// overhang (the ridge beam ends stick out by hand).
+const ROOF: Gable = Gable {
+    footprint: [-4, 4, -3, 3],
+    ridge: Ridge::AlongX,
+    eave_dy: 3,
+    eave_over: 1,
+    end_over: 0,
+    roof: "thatch",
+    drip: "spruce_plank",
+    ridge_block: "trunk_x",
+};
 
 /// The yard and kitchen garden extents, as inclusive rectangles (dx0, dx1, dz0, dz1).
 const YARD: (i32, i32, i32, i32) = (6, 10, -3, 4);
@@ -83,48 +84,29 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     yard(dx, dy, dz)
 }
 
-/// The roof's height at distance `az` from the ridge line (z = 0): 7 at the ridge, 3 at the drip two blocks past the wall.
-fn roof_h(az: i32) -> i32 {
-    7 - az
-}
-
 fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let (ax, az) = (dx.abs(), dz.abs());
     if ax > 5 || az > 4 {
         return None;
     }
     // ---- Chimney: a stone stack from the hearth, through the roof, two blocks proud.
-    if dx == -3 && dz == -2 && (2..=8).contains(&dy) {
-        return b(if dy >= 8 {
-            "stone_brick_slab"
-        } else {
-            "stone_brick"
-        });
+    if dx == -3 && dz == -2 {
+        if let Some(p) = parts::chimney(dx, dy, dz, 2, 8, None) {
+            return Some(kit::cell(p));
+        }
     }
     // ---- Roof. A stair row on each side of the ridge, a beam on the ridge, overhang at the eaves.
     if ax <= 4 && az <= 4 {
-        let h = roof_h(az);
+        let h = ROOF.peak_dy() - az;
         if dy == h {
-            return if az == 0 {
-                b("trunk_x")
-            } else {
-                if az == 4 {
-                    // The drip edge is a dark spruce course under the thatch.
-                    b(if dz > 0 {
-                        "spruce_plank_stair_south"
-                    } else {
-                        "spruce_plank_stair_north"
-                    })
-                } else {
-                    b(thatch(if dz > 0 { 's' } else { 'n' }, false))
-                }
-            };
+            return ROOF.at(dx, dy, dz).map(kit::cell);
         }
-        // The underside of each stair, so the roof reads as a solid slope from inside (stair rows 1 and 2 only; the
-        // row at the wall has the wall under it and the drip row sits beside the wall).
-        if (1..=2).contains(&az) && dy == h - 1 {
-            // The opposite-facing twin (BUILDING.md section 3).
-            return b(thatch(if dz > 0 { 'n' } else { 's' }, true));
+        // The underside of each stair, so the roof reads as a solid slope from inside. Not under the drip edge: at
+        // dy 2 it would stand in the doorway.
+        if az <= 2 {
+            if let Some(p @ Piece::Stair { top: true, .. }) = ROOF.at(dx, dy, dz) {
+                return Some(kit::cell(p));
+            }
         }
         if az == 0 && dy == h - 1 {
             return b("plank"); // ceiling under the ridge
@@ -139,7 +121,7 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
     }
     // ---- Ridge beam ends and a rafter tail at each gable.
-    if ax == 5 && az == 0 && dy == roof_h(0) {
+    if ax == 5 && az == 0 && dy == ROOF.peak_dy() {
         return b("trunk_x");
     }
     if ax > 4 || az > 3 {
@@ -154,11 +136,11 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         // South door, a pair of leaves for height: the closed door of the village's spruce.
         if dz == 3 && dx == 0 && dy <= 2 {
-            return b("spruce_door_4");
+            return parts::door_name("spruce", parts::door_shape(Dir::South)).and_then(b);
         }
         // East back door to the yard.
         if dx == 4 && dz == 1 && dy <= 2 {
-            return b("spruce_door");
+            return parts::door_name("spruce", parts::door_shape(Dir::East)).and_then(b);
         }
         // Windows: glass either side of the south door, one in each side wall, one on the back wall each side.
         if dy == 2

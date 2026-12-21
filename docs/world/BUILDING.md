@@ -160,6 +160,7 @@ Roofs, windows, door frames, chimneys and dormers live once in `crates/orvale_co
 - **Parts** (`building_kit::parts`): `window` (panes, sloping stair sill, lintel), `door_frame` (door shape from the facing, posts, lintel), `chimney` (weathered stack, stone slab cap, hearth whose mouth faces the room), `dormer` (glass face, stair cap, air niche behind). All are tested in all four facings, and every name they can emit is checked against the block registry.
 - Odd widths (across the ridge) get a ridge block; even widths meet in a two-stair peak. Prefer odd.
 - Keep a hand-built roof only where the design needs one the kit cannot make, and say why in the session log.
+- **Who uses it (21 Dec):** every Garden house and both barns take their gable roof surface and chimney from the kit (the barns keep `with_undersides` for the underside), and the village's gabled houses take roof, undersides and chimney. Hand-built because the kit has no such shape: hip roofs (chapel, two village houses), the silo cone, the great barn's lean-to and the flat drip row beside its porch. Windows and most doors are still as built, since swapping them changes the look.
 
 ## 12. Rotatable blocks and windows (21 Dec, round 2)
 
