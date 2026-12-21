@@ -142,3 +142,10 @@ in a band with its glyph in a well, centred by its ink; `REWARDS` and `UNLOCKED`
 count each tier starts at and a thin fill towards the next one; the plate widens as it unfolds; one soft light sweep.
 The spark burst went from 26 to 12.
 
+### Runs of levels, and room for the chat (21 Dec, from the GPU check)
+
+A level that follows the card just shown joins it (`Unlock::absorb`, within `JOIN` seconds) and the chat gets one
+message (collection tiers too): "Level 19 to 25", stats from before the run to after it, a repeated line counted ("x7"). While a card is
+up the chat lines stay left of it, and they never reach the boxes at the top left. Headings fade with their rows.
+Preset: `tier_card_run`.
+
