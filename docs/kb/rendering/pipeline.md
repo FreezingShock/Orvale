@@ -4,7 +4,7 @@
 
 Draw the world that `terrane_core` makes. The window thread owns the GPU: it uploads finished chunk meshes, builds the
 per-frame uniforms (camera, sun, fog, light), records the passes, and presents. Graphics is wgpu 30 (pinned in the Cargo.toml files; the old wgpu 24 pin is gone)
-(`crates/terrane_app/Cargo.toml`, PITFALLS "Code"). Menus and HUD are egui drawn after the world (`terrane_ui`).
+(`crates/terrane_app/Cargo.toml`, `CLAUDE.md`, "Fixed points"). Menus and HUD are egui drawn after the world (`terrane_ui`).
 
 ## Key files and entry points
 

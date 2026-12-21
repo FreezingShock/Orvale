@@ -45,6 +45,26 @@ pub(crate) struct WorldStats {
     pub(crate) holes: u32,
 }
 
+/// The ids round a block with an edge outline (`edge_outline`), for `Aimed::around`. Zeros for any other block.
+fn aim_around(
+    world: &mut World,
+    cell: [i32; 3],
+    id: BlockId,
+) -> terrane_core::edge_outline::Around {
+    let mut around = [0; 27];
+    if terrane_core::edge_outline::shape(id).is_some() {
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    around[terrane_core::edge_outline::around_index([dx, dy, dz])] =
+                        world.get_block(cell[0] + dx, cell[1] + dy, cell[2] + dz);
+                }
+            }
+        }
+    }
+    around
+}
+
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Aimed {
@@ -52,6 +72,8 @@ pub(crate) struct Aimed {
     pub(crate) id: BlockId,
     /// The other half of the door or bed aimed at, so the outline can wrap the whole of it.
     pub(crate) other: Option<[i32; 3]>,
+    /// The blocks round one with an edge outline (`edge_outline`), so it draws no line across a join. Else zeros.
+    pub(crate) around: terrane_core::edge_outline::Around,
     /// A right-click on it swings it (a door) instead of placing a block against it.
     pub(crate) swings: bool,
     /// A right-click on it rests in it (a bed) instead of placing a block against it.
@@ -220,6 +242,17 @@ pub(crate) enum Cmd {
 /// this, the world starts no new batch: meshes are built only as fast as they are uploaded, so a slow frame does not
 /// let expanded vertex data pile up in the channel (see `send_batch`). Each mesh is a few hundred kilobytes.
 pub(crate) const MESH_BACKLOG: usize = 256;
+
+/// `MESH_BACKLOG`, or `TERRANE_MESH_BACKLOG` for timing loads.
+fn mesh_backlog() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("TERRANE_MESH_BACKLOG")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(MESH_BACKLOG)
+    })
+}
 
 pub(crate) enum Msg {
     /// A Grower villager (id) cut this ripe crop block at the cell: the app rolls its loot for the villager's hands.
@@ -1710,6 +1743,7 @@ fn worker(
                     } else {
                         None
                     },
+                    around: aim_around(&mut world, cell, id),
                 })
             });
             if now != target {
@@ -1921,7 +1955,7 @@ fn worker(
         // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
         // Back-pressure: no new batch while the app is far behind (see `MESH_BACKLOG`). The in-flight batch still goes.
-        let behind = backlog.load(Ordering::Relaxed) > MESH_BACKLOG;
+        let behind = backlog.load(Ordering::Relaxed) > mesh_backlog();
         while !behind && batch.len() < mesher::batch_size(threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);

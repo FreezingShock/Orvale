@@ -1,10 +1,15 @@
-# Pitfalls: PRs, branches, CI and docs
+# PRs, CI and docs
 
-Read when you open or fix a PR, handle auto-merge, change CI, or write docs. The always-read rules are in `PITFALLS.md`.
-Moved here from `PITFALLS.md` "Added by retrospective" on 11 Dec 2026 (audit phase 5a); repeats were merged into one line.
+Read when you change CI, docs or tools, or a PR will not merge. Rules for every change are in `CLAUDE.md`.
 
-## Opening a PR
+## How to work here
 
+- Steps: `docs/workflow/pr-steps.md`. Before a docs PR: `sh tools/check_drift.sh --strict`.
+- Never put `paths-ignore` on the whole CI workflow; skip jobs with `if:`.
+
+## Pitfalls
+
+- **Format only your own files, and check before every push.** A crate-wide `cargo fmt` reformatted other threads' files, and unformatted lines failed the lint job. Run `sh tools/fmt_new.sh`, then `rustfmt <file>` on what it names.
 - **Build the PR body in a file.** A body passed as printf inside a command substitution, followed by a jq argument,
   swallowed the jq text into the body (#631). Write the body to a file, build JSON with `python3 json.dumps`, and send it
   with `gh api --input`.
@@ -22,9 +27,6 @@ Moved here from `PITFALLS.md` "Added by retrospective" on 11 Dec 2026 (audit pha
   the top one made the two below redundant. That includes lesson and docs PRs while a feature PR waits on auto-merge.
 - **A local branch can drift from its remote.** A plain push was rejected as non-fast-forward after a checkout lost commits.
   Reset to `origin/<branch>`, check the remote head is an ancestor of `HEAD`, and never force-push.
-
-## Auto-merge and checks
-
 - **"behind", "blocked" or "dirty" is not stuck.** #662 showed behind while CI ran, then merged. Three PRs sat blocked for
   30 minutes with queued checks; `update-branch` answered 422, already current. Read the check runs on the head SHA first.
   A PR that goes dirty needs `origin/main` merged in (#572); keep both sides when both only added code.
@@ -35,9 +37,6 @@ Moved here from `PITFALLS.md` "Added by retrospective" on 11 Dec 2026 (audit pha
 - **The self-hosted runner needs bash on its PATH.** The first `nate-pc` runs failed on a missing pwsh, then a missing bash.
   The runner does not see PATH entries added after it started. Use `shell: powershell` and add Git's bin folder to
   `GITHUB_PATH` (#804).
-
-## Docs and the drift check
-
 - **Run `sh tools/check_drift.sh --strict` before a docs or workflow PR.** Removing `update-open-prs.yml` left three docs
   pointing at it (#796), and a new doc used the retired look name; both failed `core-tests`.
 - **The drift check does not scan `docs/game` or `docs/engine`.** It checks backticked paths in the start files,
@@ -46,26 +45,14 @@ Moved here from `PITFALLS.md` "Added by retrospective" on 11 Dec 2026 (audit pha
   added. Fetch and grep again right before you write a claim.
 - **Stale notes name duplicates that are gone.** `PATTERNS.md` said the launcher's `bevel_points` had its own corner list;
   it already called `chamfer_corners`. Grep before acting on a note, and fix the note in the same PR.
-
-## Tests and refactors
-
 - **Retype by compiler errors, not by regex.** A sed over every `u8` on a line changed crack stage, colours, `GRID` and
   `Pick.block`. Change one declaration and follow the errors.
 - **A test fixture can contradict its own name.** A spill test passed only because its fixture put the block on the other
   side. Write the expected value by hand from the fixture before you run it.
 - **Test-only uses look like dead code.** `OVERLAY_LAYERS` and `rehydrate` are read only by tests, so the normal build warns
   (#737). Mark them `#[cfg(test)]` rather than delete them.
-
 - **A test that counts must assert.** placement.rs counted sand tufts and never asserted the count; when an assert was added it failed, because the counter sat inside a branch no sand tuft takes. Instead: Every counter in a test ends in an assert; check the assert fails when you break the code on purpose.
-
 - **Squash-merged branch replays on rebase.** After #1046 squash-merged, rebasing the follow-up branch onto main replayed the merged commit and conflicted in files that were already on main. Instead: When your branch's PR has squash-merged, restart the branch from origin/main and cherry-pick only the new commits.
-
-## Moved from the core file (13 Dec 2026)
-
-- **Run the lint job's checks before every push.** CI's lint job runs `cargo fmt --all -- --check` and
-  `cargo clippy -p terrane_core --release --all-targets`. Eight PRs went red on rustfmt alone, and #726 on a clippy
-  `approx_constant`. Format only the crates you touched, then `git diff --stat`: main sometimes holds an unformatted file,
-  and `cargo fmt --all` drags it into your PR. Reformat main in its own PR.
 - **Push only to the branch your session names.** Five threads pushed to a branch named after their task; the proxy refuses
   branch deletes, so each stray branch stays until Nathan removes it. Name the local branch after the assigned one.
 - **A merged PR's branch is gone;** a push to it after the merge lands in no PR.
@@ -76,7 +63,6 @@ Moved here from `PITFALLS.md` "Added by retrospective" on 11 Dec 2026 (audit pha
 - **Never put `paths-ignore` on the whole CI workflow.** A skipped workflow reports no check, so auto-merge waits forever.
   Skip single jobs with `if:` (see `changes` in `ci.yml`).
 - **The boundary guard** also fails on a comment (#740 wrote a game word in `hud/hide.rs`).
-
 - **Temporary files in a tracked folder.** Removing a scratch example with rm -rf on crates/orvale_core/examples deleted three committed sound examples, and git add -A carried the deletion into a commit. Instead: Delete only the file you made, and read git status before committing.
-
 - **Split a function in a busy file, then merge main before CI does.** A function cut out of worker.rs took in another PR's new lines on merge and failed to compile (1835). Instead: Right before opening the PR, merge origin/main and rebuild terrane_app.
+- **A test can bake in the wrong answer.** A stair underside test expected the same facing the code produced, so the sawtooth ceiling passed. Instead: Write the expected value from the rule or a real reference, not from the code's output.

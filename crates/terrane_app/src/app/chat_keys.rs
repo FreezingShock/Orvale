@@ -921,7 +921,11 @@ impl App {
             let map_panels = crate::menu::liquid::end(ctx);
             {
                 let __t = std::time::Instant::now();
-                chat_link = crate::chat::show(ctx, chat, now, instant);
+                // Lines stay left of a level card while one is up.
+                let keep_left = game.tier_card_showing(now).then(|| {
+                    ctx.content_rect().center().x - crate::game::TIER_CARD_HALF_WIDTH - 12.0
+                });
+                chat_link = crate::chat::show(ctx, chat, now, instant, keep_left);
                 crate::gpu_ab::record_ui("p chat", __t.elapsed().as_secs_f32() * 1e3);
             }
             {

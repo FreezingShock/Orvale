@@ -587,6 +587,19 @@ pub fn register() {
             terrane_core::model::mark_box_outline(id);
         }
     }
+    // The irrigation channel's aimed outline follows its stone (`edge_outline`): the trough, the lips and the drains,
+    // the same dry or wet.
+    for (sprite, along_z) in [
+        ("garden_irrigation_channel", false),
+        ("garden_irrigation_channel_z", true),
+    ] {
+        let ids: Vec<_> = crate::irrigation::channel_ids(along_z);
+        let voxels = crate::garden_blocks::voxels(sprite).unwrap_or_default();
+        terrane_core::edge_outline::register(
+            &ids,
+            terrane_core::edge_outline::Shape::from_voxels(voxels.iter().map(|v| [v.x, v.y, v.z])),
+        );
+    }
     terrane_core::flames::register(crate::candles::flames());
     // Every block table entry with a `light` level is a light source at that level (lanterns, the burning furnace in
     // every facing, glow stone, and any later source such as candles): one place, so a new source needs only its

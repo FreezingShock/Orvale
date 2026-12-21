@@ -30,6 +30,26 @@ pub fn mark(event: &'static str) {
         done.push(event);
     }
     eprintln!("load {event} t={:.1}ms", crate::startup::elapsed_ms());
+    eprintln!("load {event} {}", totals());
+}
+
+/// Counts the messages one frame took from the world thread. Does nothing when the load log is off.
+pub fn took(messages: u32) {
+    if enabled() {
+        MESSAGES.fetch_add(u64::from(messages), Ordering::Relaxed);
+    }
+}
+
+/// Every stage since the launch, so a load can be read off the line under its mark: `send` is the world thread
+/// waiting for the mesh pool, `idle` is it waiting for the render side, and `upload`'s count is the frames drawn.
+fn totals() -> String {
+    let mut out = format!("totals: messages {};", MESSAGES.load(Ordering::Relaxed));
+    for (i, name) in NAMES.iter().enumerate() {
+        let ns = TOTAL_NANOS[i].load(Ordering::Relaxed);
+        let n = TOTAL_CALLS[i].load(Ordering::Relaxed);
+        out += &format!(" {name} {:.0} ms in {n};", ns as f64 / 1e6);
+    }
+    out
 }
 
 /// The stages timed by `add` while the load log is on.
@@ -53,6 +73,11 @@ const NAMES: [&str; 6] = ["prepare", "mesh", "send", "reselect", "idle", "upload
 static NANOS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 static CALLS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 static LAST_REPORT: Mutex<Option<Instant>> = Mutex::new(None);
+/// The same sums since the launch, printed with `near_done` and `all_done` (`totals`).
+static TOTAL_NANOS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static TOTAL_CALLS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+/// Messages the render side has taken from the world thread since the launch.
+static MESSAGES: AtomicU64 = AtomicU64::new(0);
 
 /// Adds one span to `stage`. Does nothing when the load log is off.
 pub fn add(stage: Stage, d: Duration) {
@@ -62,6 +87,8 @@ pub fn add(stage: Stage, d: Duration) {
     let i = stage as usize;
     NANOS[i].fetch_add(d.as_nanos() as u64, Ordering::Relaxed);
     CALLS[i].fetch_add(1, Ordering::Relaxed);
+    TOTAL_NANOS[i].fetch_add(d.as_nanos() as u64, Ordering::Relaxed);
+    TOTAL_CALLS[i].fetch_add(1, Ordering::Relaxed);
 }
 
 /// The time spent in each stage since the last line, every 2 s while the load log is on. Each stage is a sum over

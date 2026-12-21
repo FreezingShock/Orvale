@@ -498,8 +498,8 @@ impl Gpu {
         });
         let outline_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("outline"),
-            // Two quads (six vertices) per edge, twelve edges, for the halo and the line: 144 vertices of 12 bytes.
-            size: 144 * 12,
+            // Six vertices of 12 bytes per edge, for the halo and for the line.
+            size: (super::OUTLINE_VERTS * 12) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -619,6 +619,7 @@ impl Gpu {
             outline,
             outline_halo,
             outline_buf,
+            outline_edges: Vec::new(),
             outline_count: 0,
             outline_halo_count: 0,
             outline_block: None,

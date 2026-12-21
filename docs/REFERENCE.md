@@ -11,7 +11,7 @@ disagrees with the code, the code is right: fix this file in your PR.
 | --- | --- |
 | Default view distance (6 chunks) and detail levels (5) | `Settings::default` in `crates/orvale_shell/src/settings.rs`. Ranges: view 2 to 12, levels 3 to 6 |
 | Shadow map size (4096), reach (300 blocks), sun direction | `crates/terrane_app/src/render/shadow.rs` (`SHADOW_SIZE`, `SHADOW_REACH`, `SUN`) |
-| Shadow grid (4 blocks) | `SHADOW_GRID` in `crates/terrane_app/src/shader.wgsl` and `water.wgsl` (the shade is duplicated; see PITFALLS) |
+| Shadow grid (4 blocks) | `SHADOW_GRID` in `crates/terrane_app/src/shader.wgsl` and `water.wgsl` (the shade is duplicated; see docs/pitfalls/look-and-rendering.md) |
 | Sky, fog and atmosphere | `crates/terrane_app/src/atmosphere.wgsl` (`FOG_DENSITY` and the sky terms). Shared by `shader.wgsl`, `water.wgsl` and the actor shader |
 | Lantern reach | `LAMP_REACH` in `crates/terrane_app/src/shader.wgsl` |
 | Land shape | `base_height` in `crates/terrane_core/src/terrain.rs` |
@@ -104,6 +104,8 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_SKY_DIAG=<mask>` | `app/frame.rs`, `atmosphere.wgsl` | Diagnostic only, changes the picture: drops night sky parts (1 galaxy, 2 star layers, 4 constellations, 8 aurora) so a GPU bench can split their cost (`scripts/bench_night_sky.ps1 -Split`). |
 | `TERRANE_GPU_TIME` | `gpu_time.rs` | Unset or `0`: no timer (the plate's GPU row says how to turn it on). `f3`: the timer records only while F3 shows Compact or Full. `1`: it records all run, prints per-pass medians (shadow, cull, terrain, leaves, props, sky, main, water, particles, hand, screen, godrays, post, total) to stderr every 60 frames and appends `gpu_<pass>=..ms` to each `TERRANE_FRAME_LOG` line; prints slow frame phases. Readback is a ring of slots, never waited on. Splitting `main` needs TIMESTAMP_QUERY_INSIDE_PASSES. The egui HUD is not timed. All stderr output goes through a thread of its own (until 12 Dec that thread re-queued every line to itself, so nothing printed). |
 | `TERRANE_MESH_THREADS` | `terrane_app/src/mesher.rs` | Number of threads that mesh chunks. Replaces the default (logical cores minus 2, from 1 to 16). For measuring. |
+| `TERRANE_UPLOAD_MS` | `app/frame.rs` | Milliseconds a frame may spend taking chunks past the first 48 messages (default 4). For timing loads. |
+| `TERRANE_MESH_BACKLOG` | `worker.rs` | Messages the app may have waiting before the world thread stops starting batches (default 256). For timing loads. |
 | `TERRANE_BLOCK_ART` | `terrane_app/src/block_art.rs` | `0` or `off` draws every block in its palette colour with no pixel pattern, for before-and-after timings and captures. On by default. |
 | `TERRANE_STONE_LAB` | `terrane_app/src/worker.rs` | Any value builds the stone lab (`orvale_core::block_art::stone_lab_cells`: every stone, sand and sandstone block with its slab, stair and a four-block wall run, in rows of six on a platform at 1500, 180, 1500) into a world with no saves. Use with the `stone_lab` presets (`stone_lab_row0` to `row5`). |
 | `TERRANE_TERRAIN_LAB` | `terrane_app/src/worker.rs` | Any value builds the terrain lab (`orvale_core::block_art::terrain_lab_cells`: coarse dirt, forest floor, granite, andesite, slate as cubes, bottom slabs and top slabs on a stone platform at 1100, 180, 1100) into a world with no saves. Use with the `terrain_lab` presets. |
