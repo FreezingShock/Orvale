@@ -41,7 +41,7 @@
 //!   expect card open|closed       the collection unlock card is on screen and armed for a click or the book key
 //!   quest track <key>             pin the quest or crop errand (kindling, garden_wheat...) to the sidebar tracker, or unpin it
 //!   quest open <key>              turn the open book to the Quests page with that quest's window open
-//!   quest take <name>             take the errand of the Garden villager called <name> (hallie, wenna...), no talk box
+//!   quest take <name>             take the errand of the crowd figure called <name> (hallie, wenna...), no talk box
 //!   expect pinned <key|none>      the quest is pinned (`none`: nothing is)
 //!   quit                          end the run here
 //!
@@ -252,7 +252,7 @@ pub enum Act {
     QuestTrack(String),
     /// Turns the open book to the Quests page with this quest's window open (`quest open <key>`).
     QuestOpen(String),
-    /// Takes the errand a Garden villager gives, by first name, as choosing "Any work for me?" does (`quest take <name>`).
+    /// Takes the errand a named crowd figure gives, by first name, as choosing "Any work for me?" does (`quest take <name>`).
     QuestTake(String),
     /// Counts `n` of the item in the Collections, as breaking its block would.
     Collect {
