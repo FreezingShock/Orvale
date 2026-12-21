@@ -45,6 +45,26 @@ pub(crate) struct WorldStats {
     pub(crate) holes: u32,
 }
 
+/// The ids round a block with an edge outline (`edge_outline`), for `Aimed::around`. Zeros for any other block.
+fn aim_around(
+    world: &mut World,
+    cell: [i32; 3],
+    id: BlockId,
+) -> terrane_core::edge_outline::Around {
+    let mut around = [0; 27];
+    if terrane_core::edge_outline::shape(id).is_some() {
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    around[terrane_core::edge_outline::around_index([dx, dy, dz])] =
+                        world.get_block(cell[0] + dx, cell[1] + dy, cell[2] + dz);
+                }
+            }
+        }
+    }
+    around
+}
+
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Aimed {
@@ -52,6 +72,8 @@ pub(crate) struct Aimed {
     pub(crate) id: BlockId,
     /// The other half of the door or bed aimed at, so the outline can wrap the whole of it.
     pub(crate) other: Option<[i32; 3]>,
+    /// The blocks round one with an edge outline (`edge_outline`), so it draws no line across a join. Else zeros.
+    pub(crate) around: terrane_core::edge_outline::Around,
     /// A right-click on it swings it (a door) instead of placing a block against it.
     pub(crate) swings: bool,
     /// A right-click on it rests in it (a bed) instead of placing a block against it.
@@ -1721,6 +1743,7 @@ fn worker(
                     } else {
                         None
                     },
+                    around: aim_around(&mut world, cell, id),
                 })
             });
             if now != target {
