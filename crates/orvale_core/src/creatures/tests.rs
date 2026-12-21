@@ -1413,7 +1413,13 @@ fn feeding_regrows_fleece_and_makes_a_hen_lay() {
     );
     assert!(!c.get(sheep).unwrap().shorn);
     assert!(c.feed(sheep, "orvale:wheat").is_none(), "still full");
-    assert!(c.feed(pig, "orvale:wheat").is_some());
+    assert!(matches!(
+        c.feed(pig, "orvale:wheat"),
+        Some(livestock::Produce::Item {
+            key: "orvale:fertilizer",
+            ..
+        })
+    ));
     assert!(matches!(
         c.feed(hen, "orvale:wheat"),
         Some(livestock::Produce::Item {
@@ -1439,4 +1445,11 @@ fn feeding_regrows_fleece_and_makes_a_hen_lay() {
         })
         .count();
     assert_eq!(eggs, 1);
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        Event::Laid {
+            key: "orvale:fertilizer",
+            ..
+        }
+    )));
 }

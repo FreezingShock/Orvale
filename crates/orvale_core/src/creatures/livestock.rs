@@ -6,7 +6,7 @@ use super::Kind;
 /// What a fed animal gives.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Produce {
-    /// Nothing yet (a pig is kept for company and, later, for its meat).
+    /// Nothing (no kind uses it now; kept for animals kept only for company).
     Nothing,
     /// Its fleece grows back at once (the shears take it again).
     Fleece,
@@ -45,7 +45,11 @@ pub const LIVESTOCK: &[Livestock] = &[
     Livestock {
         kind: Kind::Pig,
         feed: "orvale:wheat",
-        produce: Produce::Nothing,
+        // A fed pig leaves fertilizer for the fields.
+        produce: Produce::Item {
+            key: "orvale:fertilizer",
+            after: 8.0,
+        },
         full_for: 90.0,
     },
 ];

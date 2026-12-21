@@ -654,7 +654,7 @@ pub enum Event {
     },
     /// Shorn wool grew back while grazing.
     Regrown { at: [f32; 3] },
-    /// A fed farm animal gave `key` (an egg) at `at`.
+    /// A fed farm animal gave `key` (an egg, fertilizer) at `at`.
     Laid { key: &'static str, at: [f32; 3] },
     /// A hostile's blow or arrow met the player: the amount before Ward and Defense, where it came from, and the
     /// knockback in blocks per second.

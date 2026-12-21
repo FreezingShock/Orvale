@@ -186,7 +186,7 @@ Two passive farm kinds, built like the sheep, hare, deer and fox (same herd slot
   an `Item` after a delay, or `Nothing`). Sheep, chickens and pigs are in it. A cow or a goat joins with a `Kind`, a row
   here, and a name in `garden_layout::livestock::PADDOCKS`; the feeding and laying code does not name kinds.
 - **Feeding:** right-click a farm animal with wheat (one wheat used outside Creative). A fed sheep's fleece grows back at
-  once; a hen lays an egg five seconds later (`Event::Laid`); a pig just takes it for now. An animal stays full 90 s.
+  once; a hen lays an egg five seconds later (`Event::Laid`); a pig leaves a Fertilizer 8 s later. An animal stays full 90 s.
 - **Pens:** `Creatures::set_pens` takes `PenSpec`s (middle, floor, radius, animals). Animals of a pen are stocked while
   the player is near, keep to the pen's middle (`Creature::home`), and come back after being killed once the player
   returns. The app sets the Garden's pens (`garden_layout::livestock::pens`) in the Garden and none elsewhere.
