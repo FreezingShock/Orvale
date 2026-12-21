@@ -360,6 +360,8 @@ struct App {
     /// Whether the launch timeline was written after the first frame, and after the window first settled.
     startup_logged: bool,
     startup_settled: bool,
+    /// The chunk count last seen after Play and for how many frames it has held (see `play_marks`).
+    play_chunks: (usize, u32),
     /// Whether a frame has been drawn to the window (set after the first `gpu.draw`, with or without frame stats).
     first_drawn: bool,
     /// The world map: its thread's link, the tile textures and the fullscreen map's state (see `map`).
@@ -673,6 +675,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         buttons: Default::default(),
         startup_logged: false,
         startup_settled: false,
+        play_chunks: (usize::MAX, 0),
         first_drawn: false,
         map: crate::map::MapView::new(map_link),
     };
@@ -1334,8 +1337,15 @@ impl App {
             };
             self.game.frame(ctx, io)
         });
-        crate::gpu_ab::record_ui("egui run", ui_t.elapsed().as_secs_f32() * 1e3);
+        let egui_ms = ui_t.elapsed().as_secs_f32() * 1e3;
+        crate::gpu_ab::record_ui("egui run", egui_ms);
+        // A menu frame that takes long names its parts in the chunk log: the egui run, then each act below.
+        if egui_ms > 20.0 {
+            crate::pool::log_mark(&format!("slow menu egui run: {egui_ms:.1} ms"));
+        }
         for act in acts {
+            let t_act = Instant::now();
+            let named = format!("{act:?}");
             match act {
                 Act::Resume => self.resume(),
                 Act::OpenBook => {
@@ -1368,6 +1378,11 @@ impl App {
                     self.sky.time.set_season_day(&self.sky.cal, season, day);
                 }
                 Act::Quit => self.want_quit = true,
+            }
+            let act_ms = t_act.elapsed().as_secs_f32() * 1e3;
+            if act_ms > 20.0 {
+                let name = named.split(['(', ' ']).next().unwrap_or("act");
+                crate::pool::log_mark(&format!("slow menu act {name}: {act_ms:.1} ms"));
             }
         }
         if self.settings != before {

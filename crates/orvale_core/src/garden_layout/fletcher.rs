@@ -6,6 +6,20 @@
 //! and sleeps in the bed at night. Every directional block below is audited by `fletcher_blocks_face_the_right_way`.
 use super::kit;
 use super::*;
+use crate::building_kit::{parts, Gable, Ridge};
+use terrane_core::model::Dir;
+
+/// The lodge's thatched gable: walls x -4..4, z -3..3, eaves one block out, the ridge along x at dy 9.
+const ROOF: Gable = Gable {
+    footprint: [-4, 4, -3, 3],
+    ridge: Ridge::AlongX,
+    eave_dy: 5,
+    eave_over: 1,
+    end_over: 1,
+    roof: "thatch",
+    drip: "spruce_plank",
+    ridge_block: "thatch",
+};
 
 fn b(n: &'static str) -> Option<Cell> {
     Some(Cell::Block(n))
@@ -61,61 +75,25 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let rd = roof_dy(dz);
     // The hearth on the west wall, its stack through the thatch ridge.
     if dx == -3 && dz == 0 {
-        match dy {
-            1 => return b("furnace_lit_e"),
-            2..=10 => return b("stone_brick"),
-            11 => return b("stone_brick_slab"),
-            _ => {}
+        if let Some(p) = parts::chimney(dx, dy, dz, 1, 11, Some(Dir::East)) {
+            return Some(kit::cell(p));
         }
     }
     // ---- The dormer over the door: a plank face with a glass pane in the south slope, a thatch cap, and a niche
     // cut through the roof's underside behind it so the window opens into the room.
     if dz == 3 && dx.abs() <= 1 && dy >= 6 {
-        return match dy {
-            6 if dx == 0 => b("glass"),
-            6 => b("spruce_plank"),
-            7 => b("thatch_stair_south"),
-            _ => None,
-        };
+        return parts::dormer(dx, dy - 6, 0, Dir::South, "spruce_plank", "thatch").map(kit::cell);
     }
     if dz == 2 && dx.abs() <= 1 && dy == roof_dy(2) - 1 {
-        return AIR;
+        return parts::dormer(dx, 0, -1, Dir::South, "spruce_plank", "thatch").map(kit::cell);
     }
-    // ---- Roof: stairs low at the eaves, a full thatch ridge, a block of overhang all round. Under every roof stair an
-    // upside-down stair of the same facing, so the roof reads as one thick thatched shell from inside and below.
-    if dy == rd {
-        return if dz == 0 {
-            b("thatch")
-        } else if dz > 0 {
-            // The drip edge (|dz| 4) is a dark spruce course under the thatch.
-            b(if dz == 4 {
-                "spruce_plank_stair_south"
-            } else {
-                "thatch_stair_south"
-            })
-        } else {
-            b(if dz == -4 {
-                "spruce_plank_stair_north"
-            } else {
-                "thatch_stair_north"
-            })
-        };
-    }
-    if dy == rd - 1 && dz != 0 {
-        // The opposite-facing twin (BUILDING.md section 3).
-        let under = match (dz > 0, dz.abs() == 4) {
-            (true, false) => "thatch_stair_north_top",
-            (true, true) => "spruce_plank_stair_north_top",
-            (false, false) => "thatch_stair_south_top",
-            (false, true) => "spruce_plank_stair_south_top",
-        };
-        // Over the wall plate at the eaves (dy 4) and in the porch lane the wall or the open air stays as it is.
-        let porch_lane = dz == 4 && dx.abs() <= 1;
-        if dy >= 6 && dx.abs() <= 4 || (dy == 4 && dz.abs() == 4 && !porch_lane) {
-            return b(under);
-        }
-        if dx.abs() == 5 && dy >= 4 {
-            return b(under); // the gable overhang's underside
+    // ---- Roof: the shared gable (stairs, drip edge, ridge and the upside-down twin under every stair). The wall's own
+    // cells (up to the top plate) and the open porch lane under the south eave stay as built below.
+    let wall_cell = dx.abs() <= 4 && dz.abs() <= 3 && dy <= 5;
+    let porch_lane = dz == 4 && dx.abs() <= 1;
+    if !(dz == 0 && dy == rd - 1 && dx.abs() <= 4) && !wall_cell && !(porch_lane && dy == 4) {
+        if let Some(p) = ROOF.at(dx, dy, dz) {
+            return Some(kit::cell(p));
         }
     }
     if dz == 0 && dy == rd - 1 && dx.abs() <= 4 {
