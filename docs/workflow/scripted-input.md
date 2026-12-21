@@ -139,6 +139,7 @@ before, and each checks what it can:
 | `sword_abilities.input` | Sword abilities: Wildstep dashes, Arclight Cleave casts, Frostfall is refused for low mana | Five checks: moved at least 4 blocks, then mana after each cast in its band (Survival, mana starts full). Shots abil_*. |
 | `talisman_pouch.input` | Talismans pouch: shift-click a talisman in from the hotbar, drag one in, shift-click one out | Eight checks on the pouch count and the hotbar cells. Shots of the flight, the carry over the pouch and the sorted landing. |
 | `breath_drown.input` | Breath: Creative does not drown; Survival under the sea runs out, takes damage, and refills on land | Breath and health at each step. Needs `cheats = true`. |
+| `garden_drops.input` | Garden drops: blocks that are no resource give nothing and stay, resources drop and grow back, a placed plank breaks as usual | 46 checks on the aimed block and the bag. Needs `cheats = true`. |
 | `quick_equip.input` | Right-click equip: talisman into the bag, swap within a family, refusal of a lower rank, a companion to your side | Eight checks on the bag counts and the hand. Shots of each toast. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots
