@@ -63,6 +63,10 @@ pub struct Select {
     age: f32,
     /// A fade in from black the first frames, and the screen's own entrance, 0 to 1.
     shown: f32,
+    /// How visible the buttons are, 0 to 1: they fade in with the screen and fade out while the camera travels or Play pushes in.
+    btn: f32,
+    /// Seconds the last tick advanced.
+    dt: f32,
     /// Where the characters folder lives (the saves folder). None in a capture: nothing is read or written.
     root: Option<std::path::PathBuf>,
     /// The character chosen to play, once Play was pressed.
@@ -121,6 +125,8 @@ impl Select {
             name: String::new(),
             play_at: None,
             shown: 0.0,
+            btn: 0.0,
+            dt: 0.0,
             age: 0.0,
             back: false,
             fixed: None,
@@ -166,6 +172,7 @@ impl Select {
             .map_or(0.0, |l| now.saturating_duration_since(l).as_secs_f32());
         self.last = Some(now);
         self.t += dt;
+        self.dt = dt;
         self.age += dt;
         self.shown = (self.shown + dt / 0.6).min(1.0);
         self.stage.step(dt);
@@ -1008,9 +1015,19 @@ impl Select {
         acts: &mut Vec<Act>,
         fade: f32,
     ) {
-        if self.shown < 1.0 || self.stage.travelling() || self.play_at.is_some() {
-            return;
+        // The buttons ease with the screen instead of popping: in with the entrance, out as the camera travels or
+        // Play pushes in. They take no clicks until they are nearly in, or once they are leaving.
+        let leaving = self.stage.travelling() || self.play_at.is_some();
+        let target = if leaving { 0.0 } else { fade };
+        self.btn += (target - self.btn) * (1.0 - (-self.dt * 16.0).exp());
+        if self.btn < 0.01 {
+            self.btn = if leaving { 0.0 } else { self.btn };
+            if leaving || target < 0.01 {
+                return;
+            }
         }
+        let live = !leaving && self.btn > 0.85;
+        let fade = self.btn;
         let w = 170.0;
         let gap = 18.0;
         let base_y = screen.max.y - 92.0 + (1.0 - fade) * 30.0;
@@ -1043,7 +1060,13 @@ impl Select {
             if edit.changed() {
                 self.name = name;
             }
-            let _ = &mut edit;
+            // Enter in the field creates (the arrows keep turning the races until the field is clicked).
+            if edit.lost_focus()
+                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                && !self.name.trim().is_empty()
+            {
+                act = Some("Create");
+            }
         }
         let labels: &[(&'static str, Tone)] = if creating {
             &[("Back", Tone::Stone), ("Create", Tone::Primary)]
@@ -1062,12 +1085,14 @@ impl Select {
             let slot = Rect::from_min_size(Pos2::new(x, base_y), Vec2::new(w, 56.0));
             let full =
                 *label == "New" && self.cards.len() >= orvale_core::character_stage::MAX_CARDS;
-            let enabled = (*label != "Create" || !self.name.trim().is_empty()) && !full;
+            let enabled =
+                (*label != "Create" || !self.name.trim().is_empty()) && !full && live;
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(slot)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
+            child.set_opacity(self.btn);
             let resp = widgets::button(&mut child, label, *tone, w, enabled, None);
             if resp.clicked() {
                 act = Some(label);
