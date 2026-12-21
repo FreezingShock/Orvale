@@ -111,6 +111,7 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
 - **Keep the level of detail out of bytes other data shares.** Water once packed the level with the block light: far
   water read lantern-lit and took the wrong crossfade level. Give each field its own bits and test the decode.
 
+- **Creatures missing in a snap.sh view.** The PC check of the Garden paddock showed no animals: captures clear and freeze creatures unless the view name starts with `pens`. Instead: Name the view `pens_<x>`; check `creatures_frame` before reporting a creature as missing.
 - **house_* capture presets miss the village.** On seed 7 the plaza is at (-95, 16), ground 57, but the presets assume the origin, so they frame empty land (21 Dec, seen in captures). Instead: Aim tools/snap.sh from village::plaza_centre.
 
 - **Count vertices before designing a repeated model.** Solid 3D flower heads looked good but cost twice the old vertices and had to be redrawn (#1801). Instead: Set the old model's mean vertex count as a test first; for plants use crossed cards (flower_models.rs).

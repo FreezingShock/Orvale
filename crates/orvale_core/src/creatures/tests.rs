@@ -34,8 +34,15 @@ impl Ground for Flat {
 }
 
 impl World for Flat {
-    fn top(&mut self, x: i32, z: i32, _from: i32) -> Option<i32> {
-        (x.abs() <= self.edge && z.abs() <= self.edge).then_some(self.floor)
+    fn top(&mut self, x: i32, z: i32, from: i32) -> Option<i32> {
+        let wall = self
+            .walls
+            .iter()
+            .filter(|w| w[0] == x && w[2] == z && w[1] <= from)
+            .map(|w| w[1])
+            .max();
+        (x.abs() <= self.edge && z.abs() <= self.edge)
+            .then_some(wall.map_or(self.floor, |y| y.max(self.floor)))
     }
     fn biome(&mut self, _x: i32, _z: i32) -> Biome {
         self.biome
@@ -1390,6 +1397,32 @@ fn a_pen_stocks_its_animals_and_they_keep_to_it() {
     assert!(c.iter().any(|x| x.home.is_some()));
     c.set_pens(&[]);
     assert!(!c.iter().any(|x| x.home.is_some()));
+}
+
+#[test]
+fn a_pen_stocks_everyone_on_its_floor_and_never_on_the_roof_or_hay() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    // A shade roof three up over the north half, and a hay bale by the middle.
+    for x in 396..=404 {
+        for z in 396..=399 {
+            w.walls.push([x, 63, z]);
+        }
+    }
+    w.walls.push([401, 61, 400]);
+    c.set_pens(&[paddock()]);
+    let s = Senses {
+        spawning: true,
+        ..senses([404.0, 61.0, 404.0])
+    };
+    // One update: they are stocked at once, before anyone walks.
+    c.update(&mut w, &s, 0.0);
+    let penned: Vec<_> = c.iter().filter(|x| x.home.is_some()).collect();
+    assert_eq!(penned.len(), 6, "someone was left out");
+    for a in penned {
+        let y = a.body.feet[1];
+        assert!((y - 61.0).abs() < 1e-3, "{:?} stands at {y}", a.kind);
+    }
 }
 
 #[test]
