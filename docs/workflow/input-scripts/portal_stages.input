@@ -15,7 +15,7 @@ key tap KeyR
 wait 2
 key tap KeyR
 wait 2
-stand -114 58 16 0 0
+# Conjured at the spawn point and walked into: fixed coordinates break when the terrain changes.
 wait_near 60000
 conjure 3
 wait 14
@@ -32,27 +32,33 @@ wait 25
 shot a6_idle
 wait 8
 shot a7_idle_later
-stand -113.2 58 16 0 0
+# A slow renderer moves about half a block a frame, so every frame of the walk is filmed.
+key down KeyW
 wait 1
-shot b1_near
-stand -112.6 58 16 0 0
+shot b01_walk
 wait 1
-shot b2_nearer
-stand -112.2 58 16 0 0
+shot b02_walk
 wait 1
-shot b3_face
-# The next frame is the crossing.
-stand -111.95 58 16 0 0
+shot b03_walk
 wait 1
-shot b4_cross
+shot b04_walk
 wait 1
-shot b5_cross
-wait 2
-shot b6_cross
-wait 3
-shot b7_cross
-wait 4
-shot b8_cross
+shot b05_walk
+wait 1
+shot b06_walk
+wait 1
+shot b07_walk
+wait 1
+shot b08_walk
+wait 1
+shot b09_walk
+wait 1
+shot b10_walk
+wait 1
+shot b11_walk
+wait 1
+shot b12_walk
+key up KeyW
 expect dimension 1
 wait_near 60000
 wait 10

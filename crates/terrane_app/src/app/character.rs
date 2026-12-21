@@ -4971,7 +4971,9 @@ impl App {
                 .chain(fixed)
                 .find_map(|(gate, slot)| Some((gate.crossed(was, middle)?, slot, gate.clone())))
         });
-        if let Some((crossing, slot, gate)) = entered {
+        // A capture pose can stand inside a gateway (the Garden's spawn is its return portal). Stepping through would
+        // swap worlds, and the shot would wait for ever on the world it left.
+        if let Some((crossing, slot, gate)) = entered.filter(|_| self.capture.is_none()) {
             sounds.push(Event::ThinwayEnter);
             self.gateway.veil = Some(gateway::Veil {
                 tint: gate.colours(),

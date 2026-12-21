@@ -23,7 +23,11 @@ permanent Garden portal; near and far looks; walk in and pop out the other side 
 ## Verified (how)
 - `terrane_core` and `orvale_core` thinway tests, new ones for holes in the swirl, stillness, and running through it
   at 2 to 25 blocks a second and 10 to 240 fps.
-- Both scripts on lavapipe, seed 7, frames looked at: in, out, first person, and the chase camera at home.
+- Both scripts on lavapipe, seed 7, frames looked at: in, out, first person, and the chase camera at home. Swaps 0.6 to
+  1.1 ms with 149 to 307 chunks already on the GPU and the ground ready; the rest uploaded 4 to 9 ms later (software
+  renderer at 1 fps, so only the order of events counts).
+- The scripts first stood at fixed coordinates; main's new trees put a maple there and the walk-in missed. They now
+  conjure at the spawn point and walk in with W.
 
 ## Not verified
 - No real GPU: look under bloom, frame times at the crossing, VRAM with two worlds held.

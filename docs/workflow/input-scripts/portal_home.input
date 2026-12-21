@@ -12,12 +12,13 @@ key tap KeyR
 wait 2
 key tap KeyR
 wait 2
-stand -114 58 16 0 0
 wait_near 60000
 conjure 3
 wait 55
-stand -111.95 58 16 0 0
-wait 20
+# Walked into from the spawn point: fixed coordinates break when the terrain changes.
+key down KeyW
+wait 14
+key up KeyW
 expect dimension 1
 wait_near 60000
 # The permanent portal (0.5, 198.5), from far to near.
