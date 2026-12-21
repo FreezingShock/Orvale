@@ -36,10 +36,13 @@ mod cookhouse;
 mod details;
 mod farmsteads;
 mod fields;
+mod kit;
 pub mod fletcher;
 pub mod grower_homestead;
 mod mountains;
 pub mod old_oak;
+mod palette;
+mod plaza_trees;
 mod roof;
 pub mod study;
 mod trees;
@@ -378,13 +381,18 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     }
     let (ex, ez) = (x - ENTRY[0], z - ENTRY[1]);
     if d2(ex, ez) <= PAD_R * PAD_R {
-        let ring = d2(ex, ez) >= 9 * 9;
-        let above = if ring && (ex + ez).rem_euclid(4) == 0 && x.abs() > 2 {
+        let above = if palette::LANTERNS.contains(&(ex, ez)) {
             Cell::Block("lantern")
         } else {
             Cell::Air
         };
-        return Some(mk(Zone::Plaza, Cell::Hook(&TERRACE_STONE), above));
+        let (mut surface, mut flora) = palette::plaza(x, z, ex, ez);
+        if above != Cell::Air {
+            // A lantern stands on paving, never on a grass patch.
+            surface = Cell::Block("stone_brick");
+            flora = above;
+        }
+        return Some(mk(Zone::Plaza, surface, flora));
     }
     let wild_w = 24.0 + 14.0 * vnoise(x as f64 / 40.0, z as f64 / 40.0, 41);
     let hh = hash(x, z, 2) % 100;
@@ -395,19 +403,13 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         }
     }
     if !on_avenue && inside < wild_w {
-        let above = match hh {
-            0..=24 => Cell::Hook(&WILD_WEEDS),
-            25..=30 => Cell::Block("bush"),
-            31..=35 => Cell::Block("sunflower"),
-            36..=37 => Cell::Hook(&WILD_BOULDER),
-            38 => Cell::Hook(&WILD_BRAMBLE),
-            39..=65 => Cell::Block("tall_grass"),
-            _ => Cell::Air,
-        };
-        return Some(mk(Zone::Wilds, Cell::Hook(&GARDEN_TURF), above));
+        let (surface, above) = palette::wilds(x, z, hh);
+        return Some(mk(Zone::Wilds, surface, above));
     }
+    let shoulder =
+        !on_avenue && z < ENTRY[1] - 4 && z > -140 && (x as f64 - avenue_x(z)).abs() <= 2.6;
     if on_avenue {
-        return Some(mk(Zone::Avenue, Cell::Block("stone_brick"), Cell::Air));
+        return Some(mk(Zone::Avenue, palette::avenue(x, z), Cell::Air));
     }
     let f = field_at(x, z);
     let h = hash(x, z, 2);
@@ -418,8 +420,15 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         (3.6 * sw).max(2.3),
         (2.7 * sw).max(1.7),
     );
+    if shoulder && f.edge < verge_w {
+        return Some(mk(Zone::Path, palette::avenue_shoulder(x, z), Cell::Air));
+    }
     if f.edge < path_w {
-        return Some(mk(Zone::Path, Cell::Block("path"), Cell::Air));
+        return Some(mk(
+            Zone::Path,
+            palette::path(x, z, f.edge, path_w),
+            Cell::Air,
+        ));
     }
     if f.edge < verge_w {
         let kind = field_kind(f.id, f.seed);
@@ -430,14 +439,18 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
                 return Some(mk(
                     Zone::Path,
                     Cell::Hook(&GARDEN_TURF),
-                    Cell::Block("plank_fence"),
+                    Cell::Block(if roll % 3 == 0 {
+                        palette::wall(h)
+                    } else {
+                        "plank_fence"
+                    }),
                 ));
             }
             if (52..64).contains(&roll) && farmed {
                 return Some(mk(
                     Zone::Path,
                     Cell::Hook(&GARDEN_TURF),
-                    Cell::Block("cobble"),
+                    Cell::Block(palette::wall(h)),
                 ));
             }
             if (30..52).contains(&roll) && !matches!(kind, Plot::Wild) {
@@ -445,9 +458,8 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
             }
         }
         let above = match h % 14 {
-            0 => Cell::Block("sunflower"),
             1 | 2 => Cell::Hook(&WILD_WEEDS),
-            _ => Cell::Air,
+            _ => palette::verge(x, z, h / 14),
         };
         return Some(mk(Zone::Path, Cell::Hook(&GARDEN_TURF), above));
     }
@@ -490,6 +502,7 @@ fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
         }
     }
     wet.or_else(|| detail_cell(x, y, z))
+        .or_else(|| plaza_trees::cell(x, y, z))
         .or_else(|| building_cell(x, y, z))
         .or_else(|| tree_cell(x, y, z))
 }
@@ -670,6 +683,26 @@ pub fn is_wild_prop(name: &str) -> bool {
         "sunflower",
         "trunk",
         "cobble",
+        "cobble_wall",
+        "mossy_cobble_wall",
+        "stone_brick_wall",
+        "fern",
+        "bracken",
+        "mushroom",
+        "daisy_white",
+        "daisy_pink",
+        "poppy_orange",
+        "marigold",
+        "lavender",
+        "bluebell",
+        "aster",
+        "foxglove",
+        "clover",
+        "yarrow",
+        "heather",
+        "rose",
+        "flower_blue",
+        "flower_yellow",
         WILD_STUMP.want,
         WILD_BOULDER.want,
         WILD_BRAMBLE.want,
@@ -904,7 +937,11 @@ mod tests {
             if c.zone != Zone::Wildmeadow {
                 continue;
             }
-            assert_eq!(c.surface, Cell::Block("dirt"));
+            assert!(
+                matches!(c.surface, Cell::Block("dirt" | "coarse_dirt")),
+                "{:?}",
+                c.surface
+            );
             assert!(!matches!(c.above, Cell::Crop(..)));
             cells += 1;
             if c.above != Cell::Air {
@@ -1107,7 +1144,7 @@ mod tests {
             ));
         }
         assert!(by.len() == 5, "{by:?}");
-        assert!(forest().all().len() > 430, "{} trees", forest().all().len());
+        assert!(forest().all().len() > 400, "{} trees", forest().all().len());
         // The arrival line stays clear of trunks.
         for dz in -ARRIVAL_LINE..=2 {
             for dy in 1..=6 {

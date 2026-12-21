@@ -293,10 +293,14 @@ impl InfoSide {
         // Presence of each row and section, eased.
         let mut present = Vec::with_capacity(slots.len());
         for s in &slots {
+            // A quest row giving way to others leaves quickly, so its tall old box does not crowd the plate for long.
+            let giving_way = s.section == 2
+                && s.spec.is_none()
+                && slots.iter().any(|o| o.section == 2 && o.spec.is_some());
             let t = ctx.animate_bool_with_time_and_easing(
                 Id::unique(("side-row", s.key)),
                 warm && s.spec.is_some(),
-                SLIDE,
+                if giving_way { SLIDE * 0.3 } else { SLIDE },
                 egui::emath::easing::cubic_out,
             );
             present.push(t);
@@ -884,7 +888,7 @@ fn draw_row(
                 let (count, flash) = quest_count(ctx, key, *have, *need, t);
                 let frac_now = *have as f32 / (*need).max(1) as f32;
                 let count_hue = if frac_now >= 0.8 { theme::GLOW } else { GREEN };
-                let cfont = look::number_font(20.0);
+                let cfont = look::number_font(16.0);
                 let cw = plate::measure(p, &count, cfont.clone());
                 plate::text(
                     p,
@@ -895,7 +899,7 @@ fn draw_row(
                     mix(count_hue, [255, 255, 255], flash * 0.7),
                     t,
                 );
-                let mut right = x1 - cw - 6.0;
+                let mut right = x1 - cw - 5.0;
                 if *live {
                     let pulse =
                         0.65 + 0.35 * ((ctx.input(|i| i.time) as f32 * 5.0).sin() * 0.5 + 0.5);
@@ -904,20 +908,20 @@ fn draw_row(
                         p,
                         "E062",
                         mix(PANEL_BG, GREEN, pulse),
-                        Pos2::new(right - 8.0, cy),
+                        Pos2::new(right - 7.0, cy),
                         t,
                     );
-                    right -= 17.0;
+                    right -= 15.0;
                 } else if *pinned {
-                    glyph(p, "E067", EMBER, Pos2::new(right - 8.0, cy), t);
-                    right -= 17.0;
+                    glyph(p, "E067", EMBER, Pos2::new(right - 7.0, cy), t);
+                    right -= 15.0;
                 }
                 plate::text(
                     p,
                     Pos2::new(at.x + 22.0, cy),
                     Align2::LEFT_CENTER,
-                    &trim(p, name, right - (at.x + 22.0), 15.0),
-                    look::body_font(15.0),
+                    &trim(p, name, right - (at.x + 22.0), 14.0),
+                    look::body_font(14.0),
                     hue,
                     t,
                 );

@@ -41,6 +41,19 @@ impl CropQuest {
         let (family, _) = crate::highlight::parse_spec(&word)?;
         Some((family, self.tint))
     }
+
+    /// The quest crop at every growth stage in a slightly dimmed tint, then the ripe ones in full: a Grower reaps and resows the
+    /// rows near the homestead, so the crop you need may stand young there and ripe only in far fields (PC, 20 Dec).
+    pub fn highlights(&self) -> Vec<(crate::highlight::Family, [u8; 3])> {
+        let Some((ripe, tint)) = self.highlight() else {
+            return Vec::new();
+        };
+        let crate::highlight::Family::Ripe(crop) = ripe else {
+            return vec![(ripe, tint)];
+        };
+        let dim = tint.map(|c| (u16::from(c) * 17 / 20) as u8);
+        vec![(crate::highlight::Family::Crop(crop), dim), (ripe, tint)]
+    }
 }
 
 /// What a Garden villager does when talked to.

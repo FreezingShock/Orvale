@@ -91,6 +91,7 @@ impl Swings {
                 &a.faces,
                 &|b: &Bx| origin + Vec3::Y * (b.min[1].floor()),
                 &|b: &Bx| a.swing.sides.get(row(b)).copied().unwrap_or(0),
+                &|b: &Bx| a.swing.light.get(row(b)).copied(),
             );
         }
     }

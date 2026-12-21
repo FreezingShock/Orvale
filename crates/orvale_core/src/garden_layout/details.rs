@@ -55,7 +55,7 @@ fn trail_ends() -> &'static std::collections::HashSet<(i32, i32)> {
         for x in -BORDER_HALF..=BORDER_HALF {
             for z in -BORDER_HALF..=BORDER_HALF {
                 let Some(c) = column(x, z) else { continue };
-                if c.zone == Zone::Path && matches!(c.surface, Cell::Block("path")) {
+                if c.zone == Zone::Path && palette::is_path_surface(c.surface) {
                     let wild = |dx: i32, dz: i32| {
                         column(x + dx, z + dz).is_some_and(|o| {
                             matches!(o.zone, Zone::Wilds | Zone::Foothill | Zone::Rock)

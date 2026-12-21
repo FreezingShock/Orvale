@@ -462,7 +462,7 @@ impl Villagers {
                 continue;
             }
             if let Some(super::garden::Role::Quest(q)) = self.posts.get(p).map(|p| p.role) {
-                out.extend(q.highlight());
+                out.extend(q.highlights());
             }
         }
         out
@@ -2363,7 +2363,11 @@ mod tests {
         // Hallie (post 0) holds the wheat quest, whether she stands there or is unloaded.
         vs.kept = vec![(0, true, 0, 0)];
         let hl = vs.quest_highlights();
-        assert_eq!(hl.len(), 1, "wheat quest taken");
+        assert_eq!(
+            hl.len(),
+            2,
+            "wheat quest taken: every stage dimmed, then the ripe ones"
+        );
         let list = crate::highlight::props(&hl);
         assert!(!list.is_empty());
         // A highlight is drawn only if `props` found the ripe wheat models by name.
