@@ -315,6 +315,7 @@ fn build_one(
                 g.extend(crate::glass::shaped_vertices(
                     pos,
                     &mesh.shaped_glass,
+                    light.as_deref(),
                     colors,
                 ));
             }

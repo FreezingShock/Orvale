@@ -2,7 +2,7 @@
 //! The mesher's glass quads come in through `vertices`, one list per chunk, in the same `Vertex` layout as the
 //! water surface. Shaders are in water.wgsl (`vs_glass`, `fs_glass`). Depth is tested but not written, and
 //! chunks are drawn back to front. Inside one chunk the panes are not sorted; they are small and rarely overlap.
-use crate::mesh::{corner_light, lit, Vertex};
+use crate::mesh::{corner_light, lit, shape_light, Vertex};
 use std::collections::BTreeMap;
 use terrane_core::{block::BlockId, ChunkPos, CS};
 use wgpu::util::DeviceExt;
@@ -12,6 +12,7 @@ use wgpu::util::DeviceExt;
 pub fn shaped_vertices(
     pos: ChunkPos,
     faces: &[terrane_core::mesh::ShapeFace],
+    light: Option<&[u8]>,
     color_of: fn(BlockId) -> [u8; 3],
 ) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
@@ -31,6 +32,10 @@ pub fn shaped_vertices(
             p[d] += f32::from(f.at) / 16.0;
             p[u] += (f32::from(f.rect[0]) + a * f32::from(f.rect[2] - f.rect[0])) / 16.0;
             p[v] += (f32::from(f.rect[1]) + b * f32::from(f.rect[3] - f.rect[1])) / 16.0;
+            let rgb = match light {
+                Some(l) => lit(rgb, shape_light(l, f, p[u], p[v])),
+                None => rgb,
+            };
             Vertex {
                 pos: [
                     origin[0] + p[0] * cell,
