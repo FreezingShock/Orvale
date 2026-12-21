@@ -904,7 +904,7 @@ impl App {
                 return false;
             }
             self.notify(
-                Kind::Announcement,
+                Kind::Warning,
                 "Closing without saving",
                 Some(&format!(
                     "The world could not be saved ({e}), and you chose to quit again. Edits since the last good save \
@@ -952,13 +952,13 @@ impl App {
         let detail = format!(
             "Saving this world failed ({why}). {next} Check that the saves folder is writable and has free space."
         );
-        self.notify(Kind::Announcement, "World not saved", Some(&detail));
+        self.notify(Kind::Warning, "World not saved", Some(&detail));
     }
 
     /// The world saves again after a failure. Clears the flag and says so once.
     pub(super) fn world_saved_again(&mut self) {
         if std::mem::take(&mut self.world_save_failing) {
-            self.notify(Kind::Announcement, "World saved again", None);
+            self.notify(Kind::Saved, "World saved again", None);
         }
     }
 
@@ -1791,7 +1791,7 @@ impl App {
                      Progress made here is not saved until you update Orvale."
                 );
                 self.notify(
-                    Kind::Announcement,
+                    Kind::Warning,
                     "This world was saved by a newer Orvale",
                     Some(&detail),
                 );
@@ -1807,7 +1807,7 @@ impl App {
                     None => detail.push_str(" A new player was started."),
                 }
                 self.notify(
-                    Kind::Announcement,
+                    Kind::Warning,
                     "Your player save could not be read",
                     Some(&detail),
                 );
@@ -1927,7 +1927,7 @@ impl App {
                      saves folder is writable and has free space."
                 );
                 self.notify(
-                    Kind::Announcement,
+                    Kind::Warning,
                     "Your progress could not be saved",
                     Some(&detail),
                 );

@@ -220,7 +220,7 @@ Perf and look A/B toggles:
 | `TERRANE_CARD_STYLE=classic` | `mesh.rs` | soft | Earlier leaf cards (Nate picked soft, 9 Dec). |
 | `TERRANE_LEAF_HIDE_FACE=1` | `mesh.rs` | off | Hides the leaf cube face under the cards near the eye (old look). |
 | `TERRANE_LEAF_RAMP=1` | `app/frame.rs` | off | Leaf texel grid dissolves across each distance band. |
-| `TERRANE_NUMBER_FONT=spectral` | `menu/look.rs` | Micro 5 | Old number face, for a before and after. |
+| `TERRANE_NUMBER_FONT=spectral` | `menu/look.rs` | Jersey 10 | Old number face, for a before and after. |
 | `TERRANE_AB_LATENCY=<n>`, `TERRANE_AB_MEMORY=usage`, `TERRANE_AB_NO_INDIRECT=1`, `TERRANE_AB_UI_TIMING=1` | `gpu_ab.rs` | 2, performance, indirect, off | wgpu 30 port suspects. The file says to remove them once the port is measured. |
 | `TERRANE_LOW_PRIORITY_WORKERS=1` | `thread_priority.rs` | off | World thread and parallel pool below normal priority (Windows, Linux), for the HUD-stall A/B of 13 Dec. |
 

@@ -711,7 +711,7 @@ fn content(
             );
             left_edge = pl.left();
         } else {
-            // Micro 5 has no percent sign, so it is drawn in the serif beside the number.
+            // The percent sign is set in the serif beside the number.
             let mut right = right;
             if b.percent {
                 let pc = plate::text(

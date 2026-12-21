@@ -497,7 +497,10 @@ impl App {
         } else {
             1
         };
-        self.award_skill_xp(orvale_core::buttons::Skill::Farming, xp.saturating_mul(mult));
+        self.award_skill_xp(
+            orvale_core::buttons::Skill::Farming,
+            xp.saturating_mul(mult),
+        );
     }
 
     /// Skill XP with the skill's Wisdom and XP Gain applied, and the level-up effects when it crosses a level.
@@ -4137,11 +4140,7 @@ impl App {
         let Some(arrow) = self.arrow_loaded() else {
             if self.character.bow.nag <= 0.0 {
                 self.character.bow.nag = 1.5;
-                self.notify(
-                    orvale_core::notice::Kind::Announcement,
-                    "No arrows to draw",
-                    None,
-                );
+                self.notify(orvale_core::notice::Kind::CantDo, "No arrows to draw", None);
             }
             return true;
         };
@@ -4616,7 +4615,18 @@ impl App {
             eye[2] + right[2] * 0.3,
         ];
         let _ = fwd;
-        self.character.fishing.line = Some(Line::cast(from, dir, seed, speed));
+        let mut line = Line::cast(from, dir, seed, speed);
+        use orvale_core::perks::{self, Perk};
+        if perks::has(&self.profile, Perk::KeenEye) {
+            line.window *= perks::KEEN_WINDOW;
+        }
+        let crouched = self.input.action_held(Action::Down)
+            || self.input.held(winit::keyboard::KeyCode::ControlLeft);
+        if crouched && perks::has(&self.profile, Perk::LiveBait) {
+            let inventory = &mut self.profile.inventory;
+            line.baited = fishing::bait_keys().any(|k| inventory.take_material(k, 1).is_ok());
+        }
+        self.character.fishing.line = Some(line);
         self.character.fishing.ring = 0.0;
         true
     }
@@ -4667,6 +4677,10 @@ impl App {
                     orvale_core::fishing_fx::splash(&mut self.character.particles, at, 0.8);
                     orvale_core::fishing_fx::ring(&mut self.character.particles, at, 1.0);
                     orvale_core::fishing_fx::bubbles(&mut self.character.particles, at);
+                    if orvale_core::perks::has(&self.profile, orvale_core::perks::Perk::KeenEye) {
+                        self.character.fishing.nag = 0.0;
+                        self.fishing_notice("Bite!");
+                    }
                     self.splashes.push((at, 0.7));
                     self.character.hand.strike();
                 }
@@ -4689,9 +4703,30 @@ impl App {
             }
         }
         let _ = t;
+        // Grapple Line: the flying bobber takes hold of a creature or a drop and comes straight back.
+        if line.phase == Phase::Flying
+            && !self.character.fishing.pinned
+            && orvale_core::perks::has(&self.profile, orvale_core::perks::Perk::GrappleLine)
+        {
+            use orvale_core::perks::GRAPPLE_REACH;
+            let feet = self.player.body.feet;
+            let now = crate::app::clock_at(self.started, self.sim_clock);
+            let caught = self.creatures.grapple(line.pos, GRAPPLE_REACH, feet)
+                || self
+                    .hud
+                    .yank_drops(Vec3::from(line.pos), GRAPPLE_REACH, Vec3::from(feet), now)
+                    > 0;
+            if caught {
+                line.reel();
+            }
+        }
         if let Phase::Done { catch } = line.phase {
             if catch {
                 self.land_fish(&mut line);
+                if orvale_core::perks::has(&self.profile, orvale_core::perks::Perk::QuickRecast) {
+                    self.character.fishing.line = Some(line.recast());
+                    return;
+                }
             }
             if !self.character.fishing.pinned {
                 return; // the line is dropped (it was taken out of the slot above)
@@ -4740,7 +4775,7 @@ impl App {
             return;
         }
         self.character.fishing.nag = 2.0;
-        self.notify(orvale_core::notice::Kind::Announcement, text, None);
+        self.notify(orvale_core::notice::Kind::Fishing, text, None);
     }
 
     /// The fish came in: pick it from the water's biome, drop it at the angler's feet, count it for its Collection,
@@ -4755,11 +4790,22 @@ impl App {
             .get(orvale_core::stats::Stat::TreasureChance)
             .max(0.0);
         let (a, b) = (line.roll(), line.roll());
-        let key = fishing::catch(biome, a, b, luck);
+        let roll = if line.baited {
+            fishing::catch_baited
+        } else {
+            fishing::catch
+        };
+        let key = roll(biome, a, b, luck);
         let feet = Vec3::from_array(self.player.body.feet);
         let (_, dir) = self.aim();
         let at = [feet.x + dir[0] * 0.8, feet.y + 0.5, feet.z + dir[2] * 0.8];
         self.drop_item(at, key, 1);
+        if orvale_core::perks::has(&self.profile, orvale_core::perks::Perk::SunkenTreasure) {
+            let (c, d) = (line.roll(), line.roll());
+            if let Some((extra, n)) = fishing::treasure(c, d) {
+                self.drop_item(at, extra, n);
+            }
+        }
         self.splashes.push((at, 0.4));
         let xp = fishing::catch_xp(key);
         if fishing::fish_of(key).is_some() {
@@ -4945,9 +4991,11 @@ impl App {
             }
             let text = orvale_core::thinway::arrival_toast(hold);
             let now = self.wave_clock();
-            self.notify_tone(
-                orvale_core::notice::Kind::Thinway,
-                terrane_core::toast::Tone::Tinted(hold.rim),
+            let kind = orvale_core::notice::Kind::Thinway;
+            self.notify_styled(
+                kind,
+                kind.glyph(),
+                orvale_core::notice::nearest(hold.rim),
                 &text,
                 None,
                 now,
@@ -4975,16 +5023,13 @@ impl App {
         let in_dim = self.travel_dimension().is_some();
         if !in_dim && hold.key == "ondras_garden" && self.garden_locked() {
             self.play_event(orvale_core::sound::Event::Fizzle);
-            let now = self.wave_clock();
-            self.notify_tone(
-                orvale_core::notice::Kind::Guide,
-                terrane_core::toast::Tone::Warn,
+            self.notify(
+                orvale_core::notice::Kind::CantDo,
                 &format!(
                     "The Garden opens at Farming {}.",
                     orvale_core::hub::first_hour::GARDEN_LEVEL
                 ),
                 None,
-                now,
             );
             return;
         }
@@ -5242,7 +5287,7 @@ impl App {
             if self.character.eating.nag <= 0.0 {
                 self.character.eating.nag = 2.0;
                 self.notify(
-                    NoticeKind::Announcement,
+                    NoticeKind::CantDo,
                     "Three foods at once",
                     Some("You can keep three different foods active. Eat one of those again to refresh it."),
                 );
@@ -5359,7 +5404,7 @@ impl App {
         }
         if self.profile.meals.can_eat(key).is_err() {
             self.notify(
-                NoticeKind::Announcement,
+                NoticeKind::CantDo,
                 "Three foods at once",
                 Some("You can keep three different foods active. Eat one of those again to refresh it."),
             );
@@ -5388,7 +5433,7 @@ impl App {
         if self.character.eating.nag <= 0.0 {
             self.character.eating.nag = 2.0;
             self.notify(
-                NoticeKind::Announcement,
+                NoticeKind::CantDo,
                 "Three foods at once",
                 Some("You can keep three different foods active. Eat one of those again to refresh it."),
             );
@@ -5437,8 +5482,17 @@ impl App {
             })
             .collect();
         let detail = format!("{name}: buffs for {}.", food::minutes_text(food.minutes));
-        self.toasts
-            .push_chips("ATE", name, NoticeKind::Equipped.tone(), true, chips, now);
+        let kind = NoticeKind::Food;
+        let body = format!("Buffs for {}.", food::minutes_text(food.minutes));
+        self.push_toast(
+            kind,
+            kind.glyph(),
+            kind.colour(),
+            name,
+            Some(&body),
+            chips,
+            now,
+        );
         self.chat
             .log
             .push(terrane_core::chat::Kind::System, &detail, now);

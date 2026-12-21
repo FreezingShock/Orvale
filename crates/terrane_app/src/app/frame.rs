@@ -2853,8 +2853,8 @@ impl App {
         }
         if self.vitals.dead && self.vitals.dead_for == 0.0 {
             self.notify(
-                orvale_core::notice::Kind::Announcement,
-                "You were knocked out.",
+                orvale_core::notice::Kind::Defeat,
+                "You were knocked out",
                 Some("Back at the plaza, with full health. Nothing was lost."),
             );
         }
@@ -3228,9 +3228,8 @@ impl App {
         }
         // The world stands still while the menus are open, on the title, and in a capture (a "pens" view runs on).
         let pens_shot = shot.as_deref().is_some_and(|n| n.starts_with("pens"));
-        let frozen = self.game.menu_open()
-            || (self.capture.is_some() && !pens_shot)
-            || self.title_showing();
+        let frozen =
+            self.game.menu_open() || (self.capture.is_some() && !pens_shot) || self.title_showing();
         let senses = Senses {
             player: self.player.body.feet,
             lure: self.held_material() == Some("orvale:wheat"),
@@ -5103,13 +5102,10 @@ impl App {
             .replace("{pack}", &key(crate::keys::Action::Pack))
             .replace("{book}", &key(crate::keys::Action::Hub))
             .replace("{wheel}", &key(crate::keys::Action::Gateway));
-        let now = self.wave_clock();
-        self.notify_tone(
+        self.notify(
             orvale_core::notice::Kind::Guide,
-            terrane_core::toast::Tone::Gain,
             &format!("{}/{}  {text}", i + 1, STEPS.len()),
             None,
-            now,
         );
     }
 

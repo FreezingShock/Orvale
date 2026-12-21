@@ -12,6 +12,11 @@ pub enum Perk {
     Parry,
     Shockwave,
     ReturnToSender,
+    KeenEye,
+    QuickRecast,
+    LiveBait,
+    GrappleLine,
+    SunkenTreasure,
 }
 
 /// Seconds after the guard goes up in which a blow is parried.
@@ -28,17 +33,26 @@ pub const SHOCK_STUN: f32 = 1.2;
 pub const SHOCK_REACH: f32 = 2.0;
 /// How much harder the shockwave throws than a plain slam.
 pub const SHOCK_KNOCK: f32 = 1.8;
+/// How much longer a bite lasts with Keen Eye.
+pub const KEEN_WINDOW: f32 = 1.8;
+/// Blocks round the flying bobber in which Grapple Line catches a creature or a dropped item.
+pub const GRAPPLE_REACH: f32 = 1.2;
 /// The share of a blow and its push a guard lets through, plain and with Steady Guard.
 pub const GUARD_SHARE: f32 = 0.5;
 pub const STEADY_SHARE: f32 = 0.25;
 
 impl Perk {
-    pub const ALL: [Perk; 5] = [
+    pub const ALL: [Perk; 10] = [
         Perk::SteadyGuard,
         Perk::CleavingFinisher,
         Perk::Parry,
         Perk::Shockwave,
         Perk::ReturnToSender,
+        Perk::KeenEye,
+        Perk::QuickRecast,
+        Perk::LiveBait,
+        Perk::GrappleLine,
+        Perk::SunkenTreasure,
     ];
 
     pub const fn skill(self) -> HubSkill {
@@ -48,17 +62,22 @@ impl Perk {
             | Perk::Parry
             | Perk::Shockwave
             | Perk::ReturnToSender => HubSkill::Combat,
+            Perk::KeenEye
+            | Perk::QuickRecast
+            | Perk::LiveBait
+            | Perk::GrappleLine
+            | Perk::SunkenTreasure => HubSkill::Fishing,
         }
     }
 
     /// The skill level that opens it.
     pub const fn level(self) -> u32 {
         match self {
-            Perk::SteadyGuard => 3,
-            Perk::CleavingFinisher => 6,
-            Perk::Parry => 9,
-            Perk::Shockwave => 12,
-            Perk::ReturnToSender => 15,
+            Perk::SteadyGuard | Perk::KeenEye => 3,
+            Perk::CleavingFinisher | Perk::QuickRecast => 6,
+            Perk::Parry | Perk::LiveBait => 9,
+            Perk::Shockwave | Perk::GrappleLine => 12,
+            Perk::ReturnToSender | Perk::SunkenTreasure => 15,
         }
     }
 
@@ -74,6 +93,13 @@ impl Perk {
             Perk::Parry => "Parry: guard just before a blow to take nothing and stun the attacker",
             Perk::Shockwave => "Shockwave: your air slam reaches farther, throws and stuns",
             Perk::ReturnToSender => "Return to Sender: a parried arrow flies back at the archer",
+            Perk::KeenEye => "Keen Eye: a bite is called out and lasts longer",
+            Perk::QuickRecast => "Quick Recast: landing a fish casts again to the same spot",
+            Perk::LiveBait => "Live Bait: cast crouched to spend a common fish on rarer ones",
+            Perk::GrappleLine => {
+                "Grapple Line: the flying bobber yanks creatures and dropped items to you"
+            }
+            Perk::SunkenTreasure => "Sunken Treasure: some catches bring up something extra",
         }
     }
 }

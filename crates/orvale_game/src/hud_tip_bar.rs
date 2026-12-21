@@ -1,7 +1,7 @@
 //! The tooltip progress bar (Nate, 10 Dec): a beveled trapezoid track with a label plate above it and a divider with
 //! a royal divider, in the tooltip's palette. It takes any `have` and `need`, so collections, skills or anything
 //! else with a goal can use it. On hover-open the fill eases in and the left number counts up; the numbers are set
-//! in Micro 5 (whole-pixel size) with a shadow so they read on both the fill and the empty track.
+//! in Jersey 10 (whole-pixel size) with a shadow so they read on both the fill and the empty track.
 
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Shape, Stroke};
 use orvale_core::theme;

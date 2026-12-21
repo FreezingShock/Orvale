@@ -1,6 +1,6 @@
 //! Drawing for live compare tooltips (`orvale_core::gameplay::tip_compare`): the "vs" line under the header and the
 //! delta on the right of each stat row, an arrow icon from Nate's glyph set (E062 up, E063 down) and the amount in
-//! the Micro 5 value font, green when the piece is better and red when it is worse (chat palette).
+//! the Jersey 10 value font, green when the piece is better and red when it is worse (chat palette).
 
 use egui::{pos2, Color32, Painter, Pos2};
 use orvale_core::chat_palette::Chat;
