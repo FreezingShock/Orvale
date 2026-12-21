@@ -1841,6 +1841,21 @@ impl Creatures {
         }
     }
 
+    /// Yanks the creature within `reach` of `at` toward `to`, stunning it for a moment. Answers whether one was caught.
+    pub fn grapple(&mut self, at: [f32; 3], reach: f32, to: [f32; 3]) -> bool {
+        let near = self.around(at, [1.0, 0.0], reach, std::f32::consts::PI);
+        let Some(&id) = near.first() else {
+            return false;
+        };
+        self.stun(id, 1.0);
+        if let Some(c) = self.list.iter_mut().find(|c| c.id == id) {
+            let dir = [to[0] - c.body.feet[0], to[2] - c.body.feet[2]];
+            let far = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
+            c.body.knock(dir, (far * 2.2).min(16.0), 6.0);
+        }
+        true
+    }
+
     /// The living creature of `kind` nearest `at`, within `radius`.
     pub fn nearest(&self, kind: Kind, at: [f32; 3], radius: f32) -> Option<u32> {
         self.list
