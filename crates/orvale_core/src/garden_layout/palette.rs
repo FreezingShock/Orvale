@@ -193,7 +193,7 @@ pub(super) fn path(x: i32, z: i32, edge: f64, path_w: f64) -> Cell {
 pub(super) fn is_path_surface(c: Cell) -> bool {
     matches!(
         c,
-        Cell::Block("path" | "coarse_dirt" | "gravel" | "gravel_bricks")
+        Cell::Block("path" | "coarse_dirt" | "gravel" | "gravel_bricks" | "cobble")
     )
 }
 

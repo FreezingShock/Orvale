@@ -212,11 +212,17 @@ fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
             return None;
         }
         let top = column(x, z)?.top;
-        if y != top + 1 || top != ground_natural(b.x, b.z) {
+        let dy = y - top;
+        // Two courses high with a lantern on a post every fifth cell, so the yard reads from a distance.
+        let post = (x * 3 + z * 5).rem_euclid(5) == 0;
+        if !(1..=2).contains(&dy) && !(post && dy == 3) || top != ground_natural(b.x, b.z) {
             return None;
         }
         if (-2..=2).any(|ax| (-2..=2).any(|az| is_walkway(x + ax, z + az))) {
             return None;
+        }
+        if dy == 3 {
+            return Some(Cell::Block("lantern"));
         }
         return Some(Cell::Block(if hash(x, z, 77) % 3 == 0 {
             "mossy_cobble_wall"

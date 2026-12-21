@@ -155,6 +155,10 @@ fn build_forest() -> Forest {
         }) {
             return;
         }
+        // Reserved feature sites stay clear (`sites`), with room for crowns.
+        if sites::site_at(x, z, 4).is_some() {
+            return;
+        }
         // A trunk, its roots and a low crown never stand on a path (Nate, 21 Dec: paths must stay walkable).
         if (-1..=1).any(|dx| (-1..=1).any(|dz| is_walkway(x + dx, z + dz))) {
             return;

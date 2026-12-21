@@ -50,19 +50,32 @@ fn runs() -> &'static Vec<Run> {
     })
 }
 
-/// The cells of every door path, with the cell's way (for the slab test): found once.
-fn cells() -> &'static std::collections::HashMap<(i32, i32), (i32, i32)> {
-    static C: std::sync::OnceLock<std::collections::HashMap<(i32, i32), (i32, i32)>> =
+/// One door-path cell: the way it runs, its place along the run (0 at the gate) and the run's length, and how far it is
+/// from the axis.
+#[derive(Clone, Copy)]
+struct Spot {
+    step: (i32, i32),
+    i: i32,
+    len: i32,
+    w: i32,
+}
+
+/// The cells of every door path: found once.
+fn cells() -> &'static std::collections::HashMap<(i32, i32), Spot> {
+    static C: std::sync::OnceLock<std::collections::HashMap<(i32, i32), Spot>> =
         std::sync::OnceLock::new();
     C.get_or_init(|| {
         let mut m = std::collections::HashMap::new();
         for r in runs() {
             let (sx, sz) = r.step;
             for i in 0..=r.len {
-                for w in -1..=1 {
+                // The last two cells flare out to five wide where the path joins the main one.
+                let half = if i >= r.len - 1 { 2 } else { 1 };
+                for w in -half..=half {
                     // across = the step turned a quarter.
                     let (x, z) = (r.x + sx * i - sz * w, r.z + sz * i + sx * w);
-                    m.insert((x, z), r.step);
+                    let spot = Spot { step: r.step, i, len: r.len, w };
+                    m.entry((x, z)).or_insert(spot);
                 }
             }
         }
@@ -70,12 +83,47 @@ fn cells() -> &'static std::collections::HashMap<(i32, i32), (i32, i32)> {
     })
 }
 
-/// The surface and the block above for a door-path cell, if (`x`, `z`) is one.
+/// The slab that goes with a path surface block.
+fn slab_for(surface: &str) -> &'static str {
+    match surface {
+        "cobble" => "cobble_slab",
+        "gravel" | "gravel_bricks" => "gravel_slab",
+        _ => "path_slab",
+    }
+}
+
+/// The surface and the block above for a door-path cell, if (`x`, `z`) is one. A hierarchy: a cobbled apron at the
+/// gate, then gravel-brick pavers, then the Garden's packed path, whose edge feathers into coarse dirt; the flared
+/// mouth takes the main path's own palette so the join has no seam.
 pub(super) fn at(x: i32, z: i32, top: i32) -> Option<(Cell, Cell)> {
-    let &(sx, sz) = cells().get(&(x, z))?;
+    let sp = *cells().get(&(x, z))?;
+    let (sx, sz) = sp.step;
+    let h = hash(x, z, 61);
+    let edge = sp.w.abs() == 1;
+    let name = if sp.i < 3 {
+        "cobble"
+    } else if sp.i < 3 + (sp.len / 3).max(2) {
+        if edge && h % 3 == 0 {
+            "gravel"
+        } else {
+            "gravel_bricks"
+        }
+    } else if sp.i >= sp.len - 1 || sp.w.abs() == 2 {
+        // The mouth blends into the main path's own mix.
+        match palette::path(x, z, 0.0, 1.7) {
+            Cell::Block(n) => n,
+            _ => "path",
+        }
+    } else if edge && h % 2 == 0 {
+        "coarse_dirt"
+    } else {
+        "path"
+    };
     // A cell is a half step when the next cell along the path (either way) is exactly one block higher.
     let higher = |dx: i32, dz: i32| ground_h(x + dx, z + dz) == top + 1;
     let slab = higher(sx, sz) || higher(-sx, -sz);
-    let surface = palette::path(x, z, 0.0, 1.7);
-    Some((surface, if slab { Cell::Block("path_slab") } else { Cell::Air }))
+    Some((
+        Cell::Block(name),
+        if slab { Cell::Block(slab_for(name)) } else { Cell::Air },
+    ))
 }
