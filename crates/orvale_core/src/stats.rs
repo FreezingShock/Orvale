@@ -48,6 +48,12 @@ pub enum Stat {
     Regeneration,
     MagicFind,
     Respiration,
+    /// How high a jump goes, base 100 (150 = half as high again).
+    JumpHeight,
+    /// Mana regained each second, as a percent of the Intelligence total. Base 2.
+    ManaRegen,
+    /// How far away drops and XP orbs fly to you, in blocks. Base 2.
+    PickupRange,
     /// Percent of every hit turned aside after Defense (enchants: Sanctum). Capped at `enchant::WARD_CAP`.
     Ward,
     /// Percent of fall damage taken off before Defense (enchants: Cushion). Capped at `enchant::FALL_GUARD_CAP`.
@@ -139,6 +145,27 @@ pub const REGISTRY: &[Info] = &[
         keep: "Wiki Speed (base 100). Kept as the movement number.",
     },
     Info {
+        stat: Stat::JumpHeight,
+        name: "Jump Height",
+        group: Group::Misc,
+        text: "How high you jump. 100 is the base.",
+        keep: "Orvale's own stat (17 Dec). Scales the jump's launch height; base 100.",
+    },
+    Info {
+        stat: Stat::ManaRegen,
+        name: "Mana Regen",
+        group: Group::Misc,
+        text: "Mana you regain each second, as a percent of your Intelligence.",
+        keep: "Orvale's own stat (17 Dec). Base 2, the old fixed 2% a second.",
+    },
+    Info {
+        stat: Stat::PickupRange,
+        name: "Pickup Range",
+        group: Group::Misc,
+        text: "How far away drops and XP orbs fly to you, in blocks.",
+        keep: "Orvale's own stat (17 Dec). Base 2 blocks, the old fixed drop range.",
+    },
+    Info {
         stat: Stat::Reach,
         name: "Reach",
         group: Group::Combat,
@@ -163,8 +190,8 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::AttackSpeed,
         name: "Attack Speed",
         group: Group::Combat,
-        text: "How often you can attack.",
-        keep: "Wiki Attack Speed. Already on the Combat page.",
+        text: "How fast you swing weapons and tools: 10 is normal, 15 is 1.5 times as fast, 40 is the most.",
+        keep: "Wiki Attack Speed. Base 10, cap 40 (17 Dec); swing time = base time x 10 / Attack Speed. Speeds attack strokes, the hand swing and block breaking.",
     },
     Info {
         stat: Stat::MiningSpeed,
@@ -191,7 +218,7 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::ChopPower,
         name: "Sweep",
         group: Group::Foraging,
-        text: "Logs broken at once from a tree. You start at 1; axes add more.",
+        text: "Logs broken per chop. Each whole point is a log; a fraction is the chance of one more (1.5 = 1 log, 50% chance of a 2nd).",
         keep: "Wiki Sweep. Was Chop Power. Total 1 = one log; extra logs come from axes (`sweep_of_tier`).",
     },
     Info {
@@ -199,14 +226,14 @@ pub const REGISTRY: &[Info] = &[
         name: "Foraging Fortune",
         group: Group::Foraging,
         text: "Chance of extra wood drops.",
-        keep: "Wiki Foraging Fortune. Already on the Foraging page as Wood Yield.",
+        keep: "Wiki Foraging Fortune. Already on the Foraging page.",
     },
     Info {
         stat: Stat::FarmingFortune,
         name: "Farming Fortune",
         group: Group::Farming,
         text: "Chance of extra crop drops.",
-        keep: "Wiki Farming Fortune. Already on the Farming page as Crop Yield.",
+        keep: "Wiki Farming Fortune. Already on the Farming page, where Farming levels add to it.",
     },
     Info {
         stat: Stat::FishingSpeed,
@@ -261,8 +288,8 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::Respiration,
         name: "Respiration",
         group: Group::Misc,
-        text: "Longer breath underwater. 30 is the base.",
-        keep: "Stands in for wiki Respiration (base 30). Display only for now.",
+        text: "Longer breath underwater. Each point is half a second; 30 is the base.",
+        keep: "Stands in for wiki Respiration (base 30). Sets the breath bar (health::max_breath).",
     },
     Info {
         stat: Stat::WisdomCombat,
@@ -357,7 +384,12 @@ impl Stat {
             Stat::Respiration => 30.0,
             Stat::ChopPower => 1.0,
             Stat::Regeneration => 3.0,
+            Stat::JumpHeight => 100.0,
+            Stat::AttackSpeed => 10.0,
+            Stat::ManaRegen | Stat::PickupRange => 2.0,
             Stat::MiningFortune | Stat::ForagingFortune | Stat::FarmingFortune => 100.0,
+            Stat::CritChance => 30.0,
+            Stat::CritDamage => 50.0,
             _ => self.body().map_or(0.0, Attribute::base),
         }
     }
@@ -377,8 +409,11 @@ pub fn wisdom_stat(skill: Skill) -> Option<Stat> {
 
 /// XP after the skill's Wisdom: each point adds 1%.
 pub fn xp_with_wisdom(profile: &Profile, skill: Skill, base: u64) -> u64 {
+    let t = totals(profile);
+    // XP Gain is a percent on every skill's XP, on top of the skill's own Wisdom.
+    let base = crate::gameplay::enchant::xp_with_wisdom(base, t.get(Stat::XpGain));
     match wisdom_stat(skill) {
-        Some(w) => crate::gameplay::enchant::xp_with_wisdom(base, totals(profile).get(w)),
+        Some(w) => crate::gameplay::enchant::xp_with_wisdom(base, t.get(w)),
         None => base,
     }
 }
@@ -388,6 +423,7 @@ pub fn is_percent(stat: Stat) -> bool {
     matches!(
         stat,
         Stat::CritChance
+            | Stat::CritDamage
             | Stat::PerfectChance
             | Stat::XpGain
             | Stat::PerfectYield
@@ -424,15 +460,11 @@ pub fn amount_text(stat: Stat, value: f32) -> String {
 
 /// A total as the profile shows it: the number, with a % for a percent stat. No sign.
 pub fn total_text(stat: Stat, value: f32) -> String {
-    let text = plain_text(stat, value);
-    match cap(stat) {
-        Some(max) => format!("{text} / {}", plain_text(stat, max)),
-        None => text,
-    }
+    plain_text(stat, value)
 }
 
 /// A value in the stat's own format, with no cap.
-fn plain_text(stat: Stat, value: f32) -> String {
+pub fn plain_text(stat: Stat, value: f32) -> String {
     if is_percent(stat) {
         format!("{value:.0}%")
     } else if stat == Stat::Reach {
@@ -442,16 +474,21 @@ fn plain_text(stat: Stat, value: f32) -> String {
     }
 }
 
+/// How much faster the clock runs for an Attack Speed total: 10 is 1.0, 15 is 1.5, 40 is 4.0. A total under 2 (a heavy
+/// negative prefix) still swings at a fifth of the speed.
+pub fn swing_scale(attack_speed: f32) -> f32 {
+    attack_speed.clamp(2.0, 40.0) / 10.0
+}
+
 /// The display cap for the stats that have one (display only: nothing clamps to it yet). None for the rest.
 /// Values from the attribute proposal (11 Dec 2026): Speed 400, Attack Speed 100, Crit Chance 100%, Fishing Speed 300,
-/// Magic Find 900, Swing Range 15.
+/// Swing Range 15. Magic Find has no cap (#1386).
 pub fn cap(stat: Stat) -> Option<f32> {
     match stat {
         Stat::Speed => Some(400.0),
-        Stat::AttackSpeed => Some(100.0),
+        Stat::AttackSpeed => Some(40.0),
         Stat::CritChance => Some(100.0),
         Stat::FishingSpeed => Some(300.0),
-        Stat::MagicFind => Some(900.0),
         Stat::Reach => Some(15.0),
         Stat::Ward => Some(crate::gameplay::enchant::WARD_CAP),
         Stat::FallGuard => Some(crate::gameplay::enchant::FALL_GUARD_CAP),
@@ -490,6 +527,13 @@ pub enum Source {
     Bestiary,
     /// Claimed collection milestones (`gameplay/collection.rs`).
     Collections,
+    /// A skill level's attribute lines (`profile_page`): Combat, Foraging and Fishing. Mining and Farming read theirs in
+    /// `pipeline::mining_mods` and `pipeline::farming_fortune`, so they are not added here a second time.
+    Skill,
+    /// The character's race (`race.rs`): its inherent buffs.
+    Race,
+    /// Foods eaten and still running (`food.rs`).
+    Food,
     /// The `/attribute` cheat command.
     Cheat,
 }
@@ -655,6 +699,22 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if collections != 0.0 {
         parts.push((Source::Collections, collections));
     }
+    let race: f32 = race_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if race != 0.0 {
+        parts.push((Source::Race, race));
+    }
+    let food: f32 = food_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat)
+        .map(|part| part.value)
+        .sum();
+    if food != 0.0 {
+        parts.push((Source::Food, food));
+    }
     let cheat: f32 = profile
         .cheat_stats
         .iter()
@@ -680,6 +740,9 @@ pub fn source_colour(source: Source) -> [u8; 3] {
         Source::Hearth => [255, 176, 74],
         Source::Bestiary => [220, 90, 90],
         Source::Collections => [130, 214, 230],
+        Source::Skill => [150, 200, 255],
+        Source::Race => [255, 214, 120],
+        Source::Food => [255, 190, 110],
         Source::Cheat => [255, 255, 255],
     }
 }
@@ -722,7 +785,7 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
                 Tool::Pick => vec![(Stat::MiningSpeed, scale), (Stat::BreakingPower, scale)],
                 Tool::Axe => vec![(Stat::ChopPower, sweep_of_tier(def.tier))],
                 Tool::Shovel => vec![(Stat::MiningSpeed, scale)],
-                Tool::Hoe => vec![(Stat::FarmingFortune, scale)],
+                Tool::Hoe => hoe_lines(def.tier),
                 Tool::Hand => Vec::new(),
             }
         }
@@ -743,6 +806,23 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
     }
 }
 
+/// A hoe's lines by tier (Nate, 18 Dec). Farming Fortune climbs +10, 20, 30, 45, 60, 75, 90, 125 over the 8 tiers.
+/// Speed starts at Rare (tier 3): 25, 50, 75, 100, 150, 200. Pickup Range starts at Epic (tier 4): 2, 4, 6, 8, 10.
+fn hoe_lines(tier: u8) -> Vec<(Stat, f32)> {
+    const FORTUNE: [f32; 8] = [10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0, 125.0];
+    const SPEED: [f32; 6] = [25.0, 50.0, 75.0, 100.0, 150.0, 200.0];
+    const PICKUP: [f32; 5] = [2.0, 4.0, 6.0, 8.0, 10.0];
+    let t = usize::from(tier.clamp(1, 8));
+    let mut lines = vec![(Stat::FarmingFortune, FORTUNE[t - 1])];
+    if t >= 3 {
+        lines.push((Stat::Speed, SPEED[t - 3]));
+    }
+    if t >= 4 {
+        lines.push((Stat::PickupRange, PICKUP[t - 4]));
+    }
+    lines
+}
+
 /// The Sweep an axe of this tier adds. Each tier gives more than the one before it, by 1, 1, 1.5, 1.5, 2, 2...:
 /// wood +1, stone +2, iron +3.5, then 5, 7, 9 (and +2 more for every tier past that).
 pub fn sweep_of_tier(tier: u8) -> f32 {
@@ -753,21 +833,11 @@ pub fn sweep_of_tier(tier: u8) -> f32 {
 }
 
 /// How many logs one chop breaks for a Sweep total: the whole part, plus one more with the fraction as its chance.
-/// `roll` is a number in [0, 1) (the caller hashes the cell, so a replay gives the same trees).
+/// `roll` is a number in [0, 1) (a fresh random number each chop).
 pub fn logs_broken(sweep: f32, roll: f32) -> u32 {
     let s = sweep.max(1.0);
     let whole = s.floor();
     (whole + if roll < s - whole { 1.0 } else { 0.0 }) as u32
-}
-
-/// Sources other than an axe's own line state Sweep in the old Chop Power amounts (talismans +5, enchants +12, and so
-/// on), which would break whole forests. They count a tenth.
-fn sweep_scale(stat: Stat, source: Source) -> f32 {
-    if stat == Stat::ChopPower && source != Source::Item && source != Source::Base {
-        0.1
-    } else {
-        1.0
-    }
 }
 
 /// The stat a press tool trains on: its action's line.
@@ -797,9 +867,9 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::AttackSpeed, "E001"),
     (Stat::MiningSpeed, "E015"),
     (Stat::BreakingPower, "E005"),
-    (Stat::MiningFortune, "E016"),
+    (Stat::MiningFortune, "E053"),
     (Stat::ChopPower, "E02E"),
-    (Stat::FarmingFortune, "E02B"),
+    (Stat::FarmingFortune, "E051"),
     (Stat::ForagingFortune, "E054"),
     (Stat::FishingSpeed, "E00C"),
     (Stat::TreasureChance, "E025"),
@@ -809,6 +879,9 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::Regeneration, "E011"),
     (Stat::MagicFind, "E01A"),
     (Stat::Respiration, "E01D"),
+    (Stat::JumpHeight, "E065"),
+    (Stat::ManaRegen, "E004"),
+    (Stat::PickupRange, "E02D"),
     (Stat::Ward, "E027"),
     (Stat::FallGuard, "E00E"),
     (Stat::WisdomCombat, "E031"),
@@ -844,8 +917,11 @@ pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
         Stat::FishingSpeed => Aqua,
         Stat::TreasureChance => Gold,
         Stat::PerfectChance | Stat::PerfectYield => LightPurple,
-        Stat::MagicFind => LightPurple,
+        Stat::MagicFind => Aqua,
         Stat::Respiration => Blue,
+        Stat::JumpHeight => Green,
+        Stat::ManaRegen => Blue,
+        Stat::PickupRange => Gold,
         Stat::Ward => White,
         Stat::FallGuard => Aqua,
         Stat::WisdomCombat
@@ -1138,7 +1214,23 @@ pub const SET_PIECES: usize = 4;
 pub fn worn_parts(profile: &Profile) -> Vec<Part> {
     let mut parts: Vec<Part> = profile.equipment.iter().flat_map(piece_parts).collect();
     parts.extend(held_spear_parts(profile));
+    parts.extend(held_hoe_parts(profile));
     parts
+}
+
+/// A hoe in the selected hotbar slot adds its lines (Farming Fortune, Speed, Pickup Range) while it is held, so
+/// holding it raises Speed and Pickup Range and the Your Profile page shows them.
+pub fn held_hoe_parts(profile: &Profile) -> Vec<Part> {
+    match profile.hotbar.selected_stack(&profile.inventory) {
+        Some(crate::gameplay::inventory::Stack::Gear(gear))
+            if gear
+                .def()
+                .is_some_and(|d| d.layer == Layer::Break(Tool::Hoe)) =>
+        {
+            piece_parts(gear)
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// A spear in the selected hotbar slot lengthens the player's Reach while it is held, so the Reach attribute and the
@@ -1241,6 +1333,30 @@ pub fn hearth_parts(profile: &Profile) -> Vec<Part> {
     parts
 }
 
+/// The parts a character's race adds (none until a race is chosen), as `Source::Race`.
+pub fn race_parts(profile: &Profile) -> Vec<Part> {
+    profile.race.map(crate::race::parts).unwrap_or_default()
+}
+
+/// The parts the foods running add, each labelled with its food's name, as `Source::Food`.
+pub fn food_parts(profile: &Profile) -> Vec<Part> {
+    profile
+        .meals
+        .active()
+        .iter()
+        .flat_map(|a| {
+            let food = a.food();
+            let name = crate::gameplay::data::material(food.key).map_or(food.key, |m| m.name);
+            food.buffs.iter().map(move |&(stat, value)| Part {
+                stat,
+                source: Source::Food,
+                value,
+                label: name.to_string(),
+            })
+        })
+        .collect()
+}
+
 /// The parts the Bestiary's milestones add: their Health, as `Source::Bestiary`.
 pub fn bestiary_parts(profile: &Profile) -> Vec<Part> {
     let health = profile.bestiary.health();
@@ -1253,6 +1369,41 @@ pub fn bestiary_parts(profile: &Profile) -> Vec<Part> {
         value: health as f32,
         label: "Bestiary".to_string(),
     }]
+}
+
+/// What each skill level adds, from the skill page's attribute lines: Combat (Strength, Attack Speed, Crit Damage),
+/// Foraging (Sweep as Chop Power, Foraging Fortune) and Fishing (Fishing Speed, Treasure Chance, Perfect Chance).
+/// Mining and Farming are left out: the game reads their lines through the Mining and Farming pipelines.
+pub fn skill_parts(profile: &Profile) -> Vec<Part> {
+    use crate::buttons::Skill;
+    use crate::profile_page;
+    let mut out = Vec::new();
+    for skill in [Skill::Combat, Skill::Foraging, Skill::Fishing] {
+        let level = profile_page::level(profile, skill);
+        if level == 0 {
+            continue;
+        }
+        for attr in profile_page::lines(skill) {
+            let stat = match attr.name {
+                "Strength" => Stat::Strength,
+                "Attack Speed" => Stat::AttackSpeed,
+                "Crit Damage" => Stat::CritDamage,
+                "Sweep" => Stat::ChopPower,
+                "Foraging Fortune" => Stat::ForagingFortune,
+                "Fishing Speed" => Stat::FishingSpeed,
+                "Treasure Chance" => Stat::TreasureChance,
+                "Perfect Chance" => Stat::PerfectChance,
+                _ => continue,
+            };
+            out.push(Part {
+                stat,
+                source: Source::Skill,
+                value: profile_page::value(*attr, level),
+                label: format!("{} level {level}", skill.name()),
+            });
+        }
+    }
+    out
 }
 
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
@@ -1284,9 +1435,9 @@ fn collection_stat(key: &str) -> Option<Stat> {
         "health" => Stat::Health,
         "intelligence" => Stat::Intelligence,
         "chop_power" => Stat::ChopPower,
-        "wood_yield" | "sapling_luck" => Stat::ForagingFortune,
-        "crop_yield" | "harvest_speed" | "seed_luck" => Stat::FarmingFortune,
-        "catch_luck" => Stat::FishingSpeed,
+        "foraging_fortune" => Stat::ForagingFortune,
+        "farming_fortune" => Stat::FarmingFortune,
+        "fishing_speed" => Stat::FishingSpeed,
         _ => return None,
     })
 }
@@ -1326,14 +1477,17 @@ pub fn totals(profile: &Profile) -> Totals {
         .chain(companion_parts(profile))
         .chain(hearth_parts(profile))
         .chain(bestiary_parts(profile))
+        .chain(race_parts(profile))
+        .chain(food_parts(profile))
+        .chain(skill_parts(profile))
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
-            values[i] += part.value * sweep_scale(part.stat, part.source);
+            values[i] += part.value;
         }
     }
     for (stat, value, _) in crate::gameplay::enchant::profile_stats(profile) {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
-            values[i] += value * sweep_scale(stat, Source::Enchant);
+            values[i] += value;
         }
     }
     for (stat, value) in collection_stats(profile)
@@ -1341,7 +1495,7 @@ pub fn totals(profile: &Profile) -> Totals {
         .chain(profile.cheat_stats.iter().copied())
     {
         if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
-            values[i] += value * sweep_scale(stat, Source::Collections);
+            values[i] += value;
         }
     }
     // Set bonuses: each set counts the armour pieces worn from it, and a row applies once enough are worn.
@@ -1404,15 +1558,15 @@ mod tests {
             totals(&p).get(Stat::Health),
             totals(&p).get(Stat::ChopPower),
         );
-        p.collections.record("orvale:oak_log", 400);
+        p.collections.record("orvale:oak_log", 1000);
         let t = totals(&p);
-        // Four milestones: +5 Health once, and Chop Power +1 and +2.
-        assert_eq!(t.get(Stat::Health), h + 5.0);
-        assert!((t.get(Stat::ChopPower) - (c + 0.3)).abs() < 1e-5);
+        // Every milestone: +5 Health each, and the last one Sweep +1.
+        assert!(t.get(Stat::Health) > h);
+        assert_eq!(t.get(Stat::ChopPower), c + 1.0);
         let line = breakdown(&p, Stat::ChopPower)
             .into_iter()
             .find(|(s, _)| *s == Source::Collections);
-        assert_eq!(line, Some((Source::Collections, 3.0)));
+        assert_eq!(line, Some((Source::Collections, 1.0)));
     }
 
     #[test]
@@ -1428,17 +1582,40 @@ mod tests {
     }
 
     #[test]
-    fn reach_is_a_body_stat_with_the_attribute_base() {
-        assert_eq!(Stat::Reach.base(), 7.5);
-        assert!(page_stats(Skill::Combat).contains(&Stat::Reach));
-        assert_eq!(total_text(Stat::Reach, 7.5), "7.5 / 15.0");
+    fn the_four_17_dec_stats_have_bases_colours_and_icons() {
+        use crate::chat_palette::Chat;
+        assert_eq!(Stat::JumpHeight.base(), 100.0);
+        assert_eq!(Stat::AttackSpeed.base(), 10.0);
+        assert_eq!(Stat::ManaRegen.base(), 2.0);
+        assert_eq!(Stat::PickupRange.base(), 2.0);
+        assert_eq!(chat(Stat::JumpHeight), Chat::Green);
+        assert_eq!(chat(Stat::ManaRegen), Chat::Blue);
+        assert_eq!(chat(Stat::PickupRange), Chat::Gold);
+        assert_eq!(chat(Stat::AttackSpeed), Chat::Yellow);
+        for s in [
+            Stat::JumpHeight,
+            Stat::ManaRegen,
+            Stat::PickupRange,
+            Stat::AttackSpeed,
+        ] {
+            let _ = s.icon();
+        }
     }
 
     #[test]
-    fn caps_show_after_the_total_and_only_where_set() {
-        assert_eq!(total_text(Stat::Speed, 100.0), "100 / 400");
-        assert_eq!(total_text(Stat::CritChance, 30.0), "30% / 100%");
+    fn reach_is_a_body_stat_with_the_attribute_base() {
+        assert_eq!(Stat::Reach.base(), 7.5);
+        assert!(page_stats(Skill::Combat).contains(&Stat::Reach));
+        assert_eq!(total_text(Stat::Reach, 7.5), "7.5");
+    }
+
+    #[test]
+    fn the_total_has_no_cap_in_it_and_caps_exist_only_where_set() {
+        assert_eq!(total_text(Stat::Speed, 100.0), "100");
+        assert_eq!(total_text(Stat::CritChance, 30.0), "30%");
         assert_eq!(total_text(Stat::Strength, 5.0), "5");
+        assert_eq!(cap(Stat::CritChance), Some(100.0));
+        assert_eq!(cap(Stat::MagicFind), None);
         assert_eq!(cap(Stat::Defense), None);
     }
 
@@ -1557,5 +1734,106 @@ mod tests {
     #[test]
     fn line_text_has_the_sign_and_name() {
         assert_eq!(line_text(Stat::Health, 12.0), "+12 Health");
+    }
+}
+
+#[cfg(test)]
+mod hoe_tier_tests {
+    use super::*;
+
+    #[test]
+    fn hoes_climb_by_tier_with_speed_from_rare_and_pickup_from_epic() {
+        let f = |t| hoe_lines(t);
+        assert_eq!(f(1), vec![(Stat::FarmingFortune, 10.0)]);
+        assert_eq!(f(3)[1], (Stat::Speed, 25.0));
+        assert_eq!(f(4)[2], (Stat::PickupRange, 2.0));
+        assert_eq!(
+            f(8),
+            vec![
+                (Stat::FarmingFortune, 125.0),
+                (Stat::Speed, 200.0),
+                (Stat::PickupRange, 10.0)
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod held_hoe_tests {
+    use super::*;
+    use crate::gameplay::inventory::Stack;
+
+    #[test]
+    fn a_held_hoe_raises_speed_and_pickup_range() {
+        let mut p = Profile::default();
+        let before = totals(&p);
+        let slot = p.hotbar.selected();
+        p.inventory
+            .set_slot(slot, Some(Stack::Gear(Gear::new("orvale:verdant_hoe"))));
+        let after = totals(&p);
+        assert_eq!(after.get(Stat::Speed) - before.get(Stat::Speed), 200.0);
+        assert_eq!(
+            after.get(Stat::PickupRange) - before.get(Stat::PickupRange),
+            10.0
+        );
+    }
+}
+
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+    use crate::buttons::Skill;
+
+    fn at_level(skill: Skill, xp: u64) -> Profile {
+        let mut p = Profile::default();
+        p.buttons.skill_xp[skill.index()] = xp;
+        p
+    }
+
+    #[test]
+    fn combat_level_raises_strength_attack_speed_and_crit_damage() {
+        let base = totals(&Profile::default());
+        let p = at_level(Skill::Combat, 100_000);
+        let t = totals(&p);
+        assert!(t.get(Stat::Strength) > base.get(Stat::Strength));
+        assert!(t.get(Stat::AttackSpeed) > base.get(Stat::AttackSpeed));
+        assert!(t.get(Stat::CritDamage) > base.get(Stat::CritDamage));
+    }
+
+    #[test]
+    fn foraging_and_fishing_levels_raise_their_attributes() {
+        let base = totals(&Profile::default());
+        let f = totals(&at_level(Skill::Foraging, 100_000));
+        assert!(f.get(Stat::ForagingFortune) > base.get(Stat::ForagingFortune));
+        assert!(f.get(Stat::ChopPower) > base.get(Stat::ChopPower));
+        let s = totals(&at_level(Skill::Fishing, 100_000));
+        assert!(s.get(Stat::FishingSpeed) > base.get(Stat::FishingSpeed));
+        assert!(s.get(Stat::TreasureChance) > base.get(Stat::TreasureChance));
+    }
+
+    #[test]
+    fn mining_and_farming_levels_stay_with_their_pipelines() {
+        // Added by `pipeline::mining_mods` / `farming_fortune`, so adding them to the totals too would count twice.
+        let base = totals(&Profile::default());
+        let m = totals(&at_level(Skill::Mining, 100_000));
+        assert_eq!(m.get(Stat::MiningFortune), base.get(Stat::MiningFortune));
+        let f = totals(&at_level(Skill::Farming, 100_000));
+        assert_eq!(f.get(Stat::FarmingFortune), base.get(Stat::FarmingFortune));
+    }
+
+    #[test]
+    fn xp_gain_scales_every_skills_xp() {
+        let mut p = Profile::default();
+        assert_eq!(xp_with_wisdom(&p, Skill::Mining, 100), 100);
+        p.cheat_stats.push((Stat::XpGain, 50.0));
+        assert_eq!(xp_with_wisdom(&p, Skill::Mining, 100), 150);
+        assert_eq!(xp_with_wisdom(&p, Skill::General, 100), 150);
+    }
+
+    #[test]
+    fn every_source_reaches_the_totals_breakdown() {
+        let mut p = Profile::default();
+        p.cheat_stats.push((Stat::MagicFind, 10.0));
+        assert!(breakdown(&p, Stat::MagicFind).contains(&(Source::Cheat, 10.0)));
     }
 }

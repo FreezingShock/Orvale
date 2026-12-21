@@ -19,6 +19,8 @@ pub const fn key(kind: Kind) -> &'static str {
         Kind::Hare => "orvale:hare_spawn_egg",
         Kind::Deer => "orvale:deer_spawn_egg",
         Kind::Fox => "orvale:fox_spawn_egg",
+        Kind::Chicken => "orvale:chicken_spawn_egg",
+        Kind::Pig => "orvale:pig_spawn_egg",
     }
 }
 
@@ -42,6 +44,8 @@ pub const fn colours(kind: Kind) -> Colours {
         Kind::Hare => ([0xC9, 0xA2, 0x7A], [0xF4, 0xEE, 0xE4]),
         Kind::Deer => ([0x9A, 0x6A, 0x3E], [0xE2, 0xC4, 0x92]),
         Kind::Fox => ([0xE0, 0x7B, 0x39], [0xF6, 0xEF, 0xE4]),
+        Kind::Chicken => ([0xF6, 0xF0, 0xE2], [0xD8, 0x52, 0x42]),
+        Kind::Pig => ([0xEE, 0xA6, 0xA0], [0xB8, 0x64, 0x72]),
     };
     Colours { shell, accent }
 }

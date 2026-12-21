@@ -3,7 +3,7 @@
 # followed by exactly 7 rows of 7 characters. The tool doubles each pixel to the font's 14x14 grid.
 
 @ E02F xp green | Experience: amount lines and skill bars
-XXX.XXX
+X.X.XXX
 X.X.X.X
 .X..XXX
 X.X.X..
@@ -20,14 +20,14 @@ XXXXXXX
 .XXXXX.
 ..XXX..
 
-@ E031 wisdom blue | Wisdom attribute
-XX...XX
-XXX.XXX
-XX.X.XX
-XXX.XXX
-XX.X.XX
+@ E031 wisdom darkaqua | Wisdom attribute
 .XXXXX.
-.......
+..XXX..
+..X.X..
+.XXXXX.
+XXXXXXX
+XXXXXXX
+.XXXXX.
 
 @ E032 helmet gray | Armour slot: helmet
 .XXXXX.
@@ -281,3 +281,48 @@ XXXXXXX
 XXXXXXX
 XXXXXXX
 X.X.X.X
+
+@ E0B0 deposit yellow | Your Bags: Deposit All (Pack items into the sacks)
+...X...
+...X...
+.XXXXX.
+..XXX..
+...X...
+X.....X
+XXXXXXX
+
+@ E0B1 withdraw gold | Your Bags: Withdraw (sack items into the Pack)
+...X...
+..XXX..
+.XXXXX.
+...X...
+...X...
+X.....X
+XXXXXXX
+
+@ E0B2 sack_of_sacks gray | Your Bags: the Sack of Sacks
+.X...X.
+..XXX..
+.XXXXX.
+XXXXXXX
+XX...XX
+XXXXXXX
+.XXXXX.
+
+@ E0B3 flower red | Your Bags: Flower Sack
+..XXX..
+.XX.XX.
+..XXX..
+.X.X.X.
+..XXX..
+...X...
+...X...
+
+@ E069 page_swap aqua | Hearthbook footer: flip between the two pages of a Collections category (a double-headed arrow)
+.......
+..X.X..
+.XX.XX.
+XXXXXXX
+.XX.XX.
+..X.X..
+.......

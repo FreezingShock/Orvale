@@ -1,0 +1,66 @@
+# Ondra's Garden spawn views at noon: walk in through the Thinway, then stand at a few angles and one high wide shot.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_DIM_LOG=1 TERRANE_INPUT=<this file>
+#      TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+say /gamemode creative
+say /time noon
+wait_settled 30000
+# Conjured straight ahead of the spawn view, like dimension_stress (a `stand` by a wall blocked the walk-in).
+conjure 3
+wait_ms 3000
+key down KeyW
+wait_ms 1200
+key up KeyW
+wait 2
+expect dimension 1
+wait_settled 30000
+expect chunks 50
+say /time noon
+wait_ms 500
+nobody
+hold
+# The arrival view first (portal behind), then fixed angles around the middle.
+shot g0_arrival
+# The island from above the spawn (south edge, z 198), looking north over it, then higher and wider.
+stand 0.5 184 215 -1.5708 -0.45
+wait_settled 30000
+wait_ms 1000
+shot g1_overview_spawn
+stand 0.5 284 290 -1.5708 -0.6
+wait_settled 30000
+wait_ms 1000
+shot g2_high_wide
+# Corners of the island, looking in toward the middle from above.
+stand -230 214 -230 0.7854 -0.5
+wait_settled 30000
+wait_ms 1000
+shot g3_northwest
+stand 230 214 -230 2.3562 -0.5
+wait_settled 30000
+wait_ms 1000
+shot g4_northeast
+# Ground-level views (flying at a low height so the varying ground never hides the camera).
+stand 0.5 146 150 -1.5708 -0.08
+wait_settled 30000
+wait_ms 1000
+shot g5_ground_from_spawn
+stand -120 148 0.5 0 -0.08
+wait_settled 30000
+wait_ms 1000
+shot g6_ground_west
+stand 120 148 -60 3.1416 -0.08
+wait_settled 30000
+wait_ms 1000
+shot g7_ground_east
+stand 0.5 229 -140 1.5708 -0.35
+wait_settled 30000
+wait_ms 1000
+shot g8_north_mountains

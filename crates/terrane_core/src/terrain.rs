@@ -11,6 +11,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// Entries kept in the shore height memo before it starts again. Each is about 24 bytes.
+/// Blocks over which the low-ground relief eases into its floor (`base_parts`).
+const SOFT_FLOOR: f32 = 3.0;
+/// Tallest shore rise or bluff on flat ground by the sea (`base_parts`), in blocks.
+const BLUFF_MAX: f32 = 5.0;
 const SHORE_MEMO_MAX: usize = 1 << 18;
 
 /// Islands are placed per cell of `ISLAND_CELL` blocks. A cell holds an island with chance `ISLAND_CHANCE`, its
@@ -384,7 +388,20 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     let low = (1.0 - mountains) * (1.0 - inland) * smoothstep(sea - 1.0, sea + 3.0, h);
     if low > 0.0 {
         let dip = (value(seed ^ salt::LOW_RELIEF, x * 0.012, z * 0.012) - 0.5) * 14.0 * low;
-        h = (h + dip).max(sea + 1.0);
+        // Never raise the ground: lifting every low column to sea + 1 left a flat shelf whose edge was a sheer wall
+        // under the water (17 Dec 2026, seed 738 at -300, 124). The dip may only lower it, down to sea + 1.
+        // A hard floor at sea + 1 pressed wide plains into one flat sheet at 48 (shores with no elevation change), so
+        // the floor is soft: a smooth maximum over `SOFT_FLOOR` blocks, still never below the floor itself.
+        let floor = h.min(sea + 1.0);
+        let d = h + dip - floor;
+        h = floor
+            + if d >= SOFT_FLOOR {
+                d
+            } else if d <= -SOFT_FLOOR {
+                0.0
+            } else {
+                (d + SOFT_FLOOR) * (d + SOFT_FLOOR) / (4.0 * SOFT_FLOOR)
+            };
     }
     let land = smoothstep(sea + 2.0, sea + 8.0, h);
     // The broad height: continents and mountains, without the hills. The wet flats and lakes are gated on it, not
@@ -404,6 +421,20 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     // Rare landforms, each only in its own country. Kept apart from the height and returned on their own: the plan
     // routes trails over the ground without them, and `shape` lowers them where a trail passes.
     let mut extra = 0.0;
+    // Shore relief (17 Dec 2026), added below with the other landforms so trails level it where they pass: near a coast the continent noise can sit flat for hundreds of blocks, so plains met
+    // the sea at one height. Raise-only rises and bluffs, up to `BLUFF_MAX` blocks, gated on the broad height (not
+    // on `h`, which a gate on its own result would fold into steps). Zero where the broad ground is at the sea, so
+    // the coastline stays put; full a few blocks of broad height inland, fading out in the hills.
+    let mut shore_rise = 0.0;
+    let broad_here = sea + (cont - 0.43) * 130.0;
+    let bluff_w = smoothstep(sea + 0.5, sea + 3.5, broad_here)
+        * (1.0 - smoothstep(sea + 14.0, sea + 30.0, broad_here))
+        * (1.0 - mountains);
+    if bluff_w > 0.0 {
+        let n = value(seed ^ salt::SHORE_BLUFF, x * 0.010, z * 0.010);
+        shore_rise = smoothstep(0.20, 0.95, n) * BLUFF_MAX * bluff_w;
+    }
+    extra += shore_rise;
     // Dry country is stepped: flat benches with short risers, which turn to stone where they are steep.
     // Mountains are left out: the benches stay on the highlands only.
     let bench_w = st.arid * (1.0 - smoothstep(0.2, 0.6, mountains));
@@ -947,10 +978,66 @@ const SPAWN_BIOMES: [Biome; 8] = [
     Biome::Steppe,
 ];
 
-/// The biome of the spawn village for `seed`. It is a function of the seed alone, so every chunk agrees.
+/// The biome of the spawn village for `seed`: the seed's pick when the world has that biome near the origin, else the
+/// biome of the nearest suitable ground (`plan::spawn_choice`). A pure function of the seed, cached per seed.
 pub fn spawn_biome(seed: u64) -> Biome {
+    crate::plan::spawn_choice(seed).biome
+}
+
+/// The seed's own pick for its spawn village, before the search for ground that has that biome (`plan::spawn_choice`).
+pub fn spawn_biome_pick(seed: u64) -> Biome {
     let pick = (rand(seed ^ salt::SPAWN_BIOME, 0, 0) * SPAWN_BIOMES.len() as f32) as usize;
     SPAWN_BIOMES[pick.min(SPAWN_BIOMES.len() - 1)]
+}
+
+/// Position of `b` in the table of spawn biomes (`SPAWN_BIOMES`), for a fixed order that does not depend on search order.
+pub fn spawn_biome_rank(b: Biome) -> usize {
+    SPAWN_BIOMES
+        .iter()
+        .position(|&x| x == b)
+        .unwrap_or(usize::MAX)
+}
+
+/// Whether `b` can be a spawn village's biome.
+pub fn is_spawn_biome(b: Biome) -> bool {
+    SPAWN_BIOMES.contains(&b)
+}
+
+/// The biome the climate gives dry, flat ground at (x, z) whose height is `above` blocks over the sea, using the same
+/// rules as `Terrain::column_full` minus water, slope and shore. The spawn search reads it to find ground that already
+/// has the seed's biome. `tests/spawn_biome.rs` checks it against the real columns, so the two cannot drift apart.
+pub fn climate_biome(seed: u64, x: f32, z: f32, above: i32) -> Biome {
+    let clim = landform::climate(seed, x, z);
+    let temp = clim.temp - above.max(0) as f32 / 400.0;
+    let moist = clim.moist;
+    if temp < 0.26 {
+        Biome::Snow
+    } else if above > 70 && moist < 0.45 {
+        Biome::Highland
+    } else if temp > 0.60 && moist < 0.42 {
+        Biome::Desert
+    } else if above < 12 && moist > 0.52 {
+        Biome::Meadow
+    } else if cherry_here(seed, x, z, temp, moist, above, 0) {
+        Biome::Cherry
+    } else if moist > 0.45 {
+        let warp = 0.03 * (fbm(seed ^ salt::MAPLE_BELT, x * 0.004, z * 0.004, 2) - 0.5) * 2.0;
+        if temp < 0.37 + warp {
+            if old_growth_field(seed, x, z) > OLD_GROWTH_AT {
+                Biome::OldGrowth
+            } else {
+                Biome::PineForest
+            }
+        } else if temp < 0.46 + warp || fbm(seed ^ salt::AUTUMN, x * 0.003, z * 0.003, 2) > 0.63 {
+            Biome::MapleSpruce
+        } else {
+            Biome::Forest
+        }
+    } else if temp > 0.48 {
+        Biome::Steppe
+    } else {
+        Biome::Meadow
+    }
 }
 
 /// The sea floor, its basins and the islands, applied to the raw land height `h`. Landmarks, trails and the shore
@@ -1688,7 +1775,7 @@ impl Terrain {
         // biome. Past the full zone a dither, from the seed and the column, gives the feather its edge.
         let zone = self.spawn_zone(xf, zf, SPAWN_FEATHER);
         let grass_zone = self.spawn_zone(xf, zf, SPAWN_GRASS_FEATHER);
-        let spawn_b = spawn_biome(seed);
+        let spawn_b = self.plan.spawn_biome;
         let biome = if above > 2
             && zone > 0.0
             && (zone >= 1.0 || rand(seed ^ salt::SPAWN_ZONE, x, z) < zone)

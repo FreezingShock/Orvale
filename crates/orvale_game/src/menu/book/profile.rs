@@ -299,7 +299,7 @@ fn slot_face(p: &Painter, rect: Rect, hot: f32, pressed: bool, gold: bool, accen
     face
 }
 
-/// The Misc tile: the same slot as a skill, with Speed's glyph in the centre. It opens the Misc subpage.
+/// The Misc tile: the same slot as a skill, with the star glyph in the centre. It opens the Misc subpage.
 fn misc_slot(ui: &mut Ui, p: &Painter, rect: Rect, profile: &Profile, nav: &mut Nav) {
     let (resp, hot, _on) = hover(ui, Id::unique("pf_misc"), rect, false);
     let face = slot_face(
@@ -313,11 +313,12 @@ fn misc_slot(ui: &mut Ui, p: &Painter, rect: Rect, profile: &Profile, nav: &mut 
     // The glyph is 14 pixels; it fills about 60 percent of the slot, in whole pixels so its edges stay crisp.
     let px = (rect.width() * 0.6 / 14.0).round().max(1.0);
     let side = 14.0 * px;
-    terrane_app::menu::sprite::draw_mono(
+    let _ = side;
+    terrane_app::menu::sprite::draw_mono_centred(
         p,
-        stats::Stat::Speed.icon(),
+        stats::Stat::PerfectYield.icon(),
         profile_page::misc_hue(),
-        face.center() - Vec2::splat(side / 2.0),
+        face.center(),
         px,
     );
     if resp.clicked() {
@@ -591,13 +592,12 @@ fn attribute_tip(ctx: &Context, at: Pos2, hue: Rgb, name: &str, rows: &[(stats::
         inner_w,
         plate::col(theme::RULE, 1.0),
     );
-    plate::text(
+    let _ = hue;
+    crate::hud_tip_bar::draw_cta(
         &p,
-        Pos2::new(rect.center().x, rect.top() + hint_rule + 17.0),
-        Align2::CENTER_CENTER,
-        "CLICK TO OPEN THIS SKILL'S PAGE",
-        display_font(10.5),
-        hue,
+        rect.center().x,
+        rect.top() + hint_rule + 17.0,
+        "Click to open this skill's page",
         1.0,
     );
 }
@@ -727,12 +727,11 @@ fn attrs_page(
         );
         // The stat's own 14 pixel icon, two points a pixel, centred in the slot.
         let px = 2.0;
-        let s = stat.icon().len() as f32 * px;
-        terrane_app::menu::sprite::draw_mono(
+        terrane_app::menu::sprite::draw_mono_centred(
             &slot_p,
             stat.icon(),
             stats::colour(*stat),
-            face.center() - Vec2::new(s / 2.0, s / 2.0),
+            face.center(),
             px,
         );
         if resp.hovered() {
@@ -783,7 +782,14 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
     } else {
         12.0 + 6.0 + (per_mob.len() as f32 + 1.0) * tooltip::ROW_H
     };
-    let h = PAD + 30.0 + 8.0 + desc_h + 10.0 + 4.0 + parts_h + mob_h + PAD;
+    // The attribute's maximum is its own row under the description, only for the stats that have one.
+    let cap_text = stats::cap(stat).map(|m| stats::plain_text(stat, m));
+    let extra = if cap_text.is_some() {
+        tooltip::ROW_H
+    } else {
+        0.0
+    };
+    let h = PAD + 30.0 + 8.0 + desc_h + 10.0 + 4.0 + parts_h + mob_h + extra + PAD;
     let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(at);
     let origin = tooltip::follow_pos(
         ctx,
@@ -829,6 +835,21 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
 
     // Where the total comes from: each source a stat row in its colour, or a note when nothing feeds it yet.
     let mut y = rect.top() + PAD + 38.0 + desc_h + 10.0;
+    if let Some(c) = cap_text.as_ref() {
+        let col = plate::col(tint, 1.0);
+        tooltip::stat_row(
+            &p,
+            left,
+            y - 4.0,
+            stat.icon(),
+            left + 26.0,
+            "Maximum",
+            plate::col(theme::MUTED, 1.0),
+            &[(c.clone(), col)],
+            right,
+        );
+        y += tooltip::ROW_H;
+    }
     tooltip::rule(&p, left, y, inner_w, plate::col(theme::RULE, 1.0));
     y += 4.0;
     if parts.is_empty() {
@@ -850,10 +871,13 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
             stats::Source::Talisman => "Talismans",
             stats::Source::Companion => "Companion",
             stats::Source::Bestiary => "Bestiary",
+            stats::Source::Race => "Race",
             stats::Source::Reforge => "Reforge",
             stats::Source::Enchant => "Enchants",
             stats::Source::Hearth => "Hearth Level",
             stats::Source::Collections => "Collections",
+            stats::Source::Skill => "Skill level",
+            stats::Source::Food => "Food",
             stats::Source::Cheat => "Cheat",
         };
         let c = plate::col(stats::source_colour(source), 1.0);
@@ -889,7 +913,17 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
         for (name, mf) in per_mob {
             let c = plate::col(tint, 1.0);
             let amount = vec![(stats::amount_text(stat, mf), c)];
-            tooltip::stat_row(&p, left, y, stat.icon(), left + 26.0, &name, c, &amount, right);
+            tooltip::stat_row(
+                &p,
+                left,
+                y,
+                stat.icon(),
+                left + 26.0,
+                &name,
+                c,
+                &amount,
+                right,
+            );
             y += tooltip::ROW_H;
         }
     }

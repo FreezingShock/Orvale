@@ -24,6 +24,8 @@ pub static PLANTS: GroundPlants = GroundPlants;
 /// The registry plant a placed sprite breaks as: the plant's own table entry (`blocks::DEFS`). Every sprite the rules
 /// place has one. A sprite with no entry is drawn but cannot be broken.
 pub fn plant_block(sprite: &str) -> Option<BlockId> {
+    // Every model of a plant (`grass_tall_3`) breaks as its family.
+    let sprite = crate::grass_models::family_of(sprite);
     let name = match sprite {
         "grass_tall" | "grass_tall_sparse" | "reeds" => "tall_grass",
         "grass_double" => "double_tall_grass",
@@ -32,9 +34,10 @@ pub fn plant_block(sprite: &str) -> Option<BlockId> {
         "bracken" => "bracken",
         "fern_double" => "tall_fern",
         "fern_maple_double" => "tall_maple_fern",
-        "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
-            "grass_tuft"
-        }
+        "grass_short" | "grass_short_sparse" | "grass_seed" | "leaf_pile" => "grass_tuft",
+        // Dry ground's tufts are their own block (17 Dec 2026), so a desert or beach tuft picks as Dry Grass.
+        "grass_dry" => "dry_grass",
+        "red_shrub" => "red_shrub",
         // Fallen blossom and leaf litter break as the carpet block they are drawn as.
         "petal_drift_1" => "cherry_petals",
         "petal_drift_2" => "cherry_petals_2",
@@ -52,7 +55,7 @@ pub fn plant_block(sprite: &str) -> Option<BlockId> {
         "stump" | "log_fallen" => "bush",
         "moss_mat" => "moss_carpet",
         "pumpkin" => "bush",
-        "wheat" => "wheat",
+        "wheat" => "wheat_crop",
         "rose" => "rose",
         _ => return None,
     };
@@ -74,7 +77,7 @@ pub fn plant_at(world: &mut World, x: i32, y: i32, z: i32) -> Option<BlockId> {
     }
     let p = placement::place(world.plan.seed, &world.plan, x, z, c)?;
     sprites().get(p.name, p.tint, p.step)?;
-    if y == c.height + 2 && !crate::sprites::DOUBLE_TALL.contains(&p.name) {
+    if y == c.height + 2 && !crate::grass_models::is_double(p.name) {
         return None;
     }
     let y = c.height + 1;
@@ -163,7 +166,7 @@ impl PlantContent for GroundPlants {
 
     fn placed_more(
         &self,
-        _plan: &WorldPlan,
+        plan: &WorldPlan,
         x: i32,
         y: i32,
         z: i32,
@@ -172,8 +175,24 @@ impl PlantContent for GroundPlants {
         out: &mut Vec<Prop>,
     ) {
         crate::carpentry::rail_props(block, x, y, z, near, out);
+        // Iron bars: `placed` drew the post; the rods and links of each joined side follow.
+        out.extend(
+            crate::iron_bars::props(block, x, y, z, near)
+                .into_iter()
+                .skip(1),
+        );
+        // A lantern's turned knob or chain, and a lying chain's hook for what hangs under it.
+        crate::chains::more_props(block, x, y, z, near, out);
+        // A potted plant: the plant's own model, shrunk, in its pot (`flower_pots`).
+        if let Some(plant) = crate::flower_pots::plant_prop(block, x, y, z, plan.seed) {
+            out.push(plant);
+        }
         // An enchanting table's book is drawn live; the registry says where the tables are (`enchant_table`).
         crate::enchant_table::Registry::note(block, [x, y, z]);
+    }
+
+    fn chunk_built(&self, lo: [i32; 3], chunk: &terrane_core::chunk::Chunk) {
+        crate::villagers::sites::note_chunk(lo, chunk);
     }
 
     fn placed(
@@ -201,8 +220,14 @@ impl PlantContent for GroundPlants {
         if let Some(bush) = crate::cherry_bush::prop(block, x, y, z) {
             return Some(bush);
         }
+        if let Some(sap) = crate::saplings::prop(block, x, y, z) {
+            return Some(sap);
+        }
         if let Some(sign) = crate::signs::prop(block, x, y, z) {
             return Some(sign);
+        }
+        if let Some(gate) = crate::fence_gates::prop(block, x, y, z) {
+            return Some(gate);
         }
         if let Some(trap) = crate::trapdoors::prop(block, x, y, z) {
             return Some(trap);
@@ -210,7 +235,13 @@ impl PlantContent for GroundPlants {
         if let Some(bed) = crate::beds::prop(block, x, y, z) {
             return Some(bed);
         }
-        if let Some(post) = crate::carpentry::post_prop(block, x, y, z) {
+        if let Some(post) = crate::carpentry::post_prop(block, x, y, z, near) {
+            return Some(post);
+        }
+        if let Some(post) = crate::iron_bars::props(block, x, y, z, near)
+            .into_iter()
+            .next()
+        {
             return Some(post);
         }
         let found = if crate::blocks::def(block)?.name == "grass_tuft" {
@@ -220,26 +251,33 @@ impl PlantContent for GroundPlants {
         } else if let Some(model) = crate::models::sprite_of(block) {
             // A model block (a lantern state) is its own sprite, whole: no jitter, no tint.
             sprites().get(model, None, 1)?
+        } else if let Some((crop, stage)) = crate::farming::crop_of(block) {
+            // A crop shows one of its variants, picked by the cell, so a field does not repeat block by block.
+            let v = crate::crop_models::variant([x, y, z]);
+            sprites().get(crate::crop_models::sprite_name(crop, stage, v), None, 1)?
         } else {
             let name = crate::item_look::plant_sprite(block)?;
-            // A placed fern or double grass takes the ground's colour like the wild ones do.
-            let tint = matches!(name, "fern" | "fern_double" | "grass_double")
-                .then(|| placement::plant_tint(c));
+            // A placed plant shows one of its family's models, picked by the cell like a wild one (`grass_models`),
+            // and a tinted one (grass, fern, double grass) takes the ground's colour like the wild ones do.
+            let name = crate::grass_models::variant(name, plan.seed, x, z);
+            let tint = placement::is_tinted(name).then(|| placement::plant_tint(c));
             sprites().get(name, tint, 1)?
         };
-        let mut place = if crate::models::sprite_of(block).is_some() {
+        let crop = crate::farming::crop_stage(block).is_some();
+        let mut place = if let Some(chain) = crate::chains::place_of(block) {
+            // A chain is turned 45 degrees (upright) or centred (lying): `chains`.
+            chain
+        } else if crate::models::sprite_of(block).is_some() || crop || crate::dyes::is_carpet(block)
+        {
+            // Carpets lie square on the grid too (Nate, 19 Dec 2026: a laid-out floor must line up). Models and crops stand square on the grid: no offset, no turn (Nate, 14 Dec 2026: crop rows line up
+            // with the blocks, so a field reads as one even planting).
             terrane_core::fine::Place::IDENTITY
         } else {
             placement::jitter(plan.seed, x, z)
         };
-        // Crops are drawn smaller than a block tall, and sink 1/16 into the tilled dirt under them (the tilled
-        // top is 15/16). Ripe wheat also takes its own random height, deterministic per cell.
-        if crate::farming::crop_stage(block).is_some() {
-            place.scale = crate::crops::CROP_SCALE;
+        // Crops sink 1/16 into the tilled dirt under them (the tilled top is 15/16).
+        if crop {
             place.dy = -1.0 / 16.0;
-            if block == terrane_core::block::Block::Wheat as BlockId {
-                place.scale *= crate::crops::wheat_height([x, y, z]);
-            }
         }
         Some(Prop {
             place,
@@ -327,6 +365,10 @@ mod tests {
             "bracken",
             "reeds",
             "grass_dry",
+            "grass_dry_3",
+            "red_shrub_2",
+            "grass_tall_4",
+            "fern_3",
             "grass_seed",
             "leaf_pile",
             "daisy_white",

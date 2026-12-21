@@ -82,7 +82,8 @@ pub(crate) struct Globals {
     pub(crate) rain_grid: [f32; 4],
     /// Each column's rain top, two 16-bit heights to a `u32`. See `rain_grid::RainGrid::packed`.
     pub(crate) rain_top: [[u32; 4]; crate::rain_grid::WORDS],
-    /// The lighting look: x the switch bits (`look.rs`), y the moon's light (0 to 1, phase and height), z/w unused.
+    /// The lighting look: x the switch bits (`look.rs`), y the moon's light (0 to 1, phase and height), z 1 in a realm with its own sky
+    /// (the cloud sea, atmosphere.wgsl), w the height of that realm's cloud tops.
     pub(crate) look: [f32; 4],
 }
 
@@ -332,6 +333,9 @@ pub(crate) struct Gpu {
     pub(crate) pool: pool::Pool,
     /// GPU culling (frustum), when the device supports it. None means the CPU path.
     pub(crate) culler: Option<gpu_cull::Culler>,
+    /// Chunks are drawn on the CPU path even though the culler exists (set after the character select, see
+    /// `App::scene_seen`).
+    pub(crate) cpu_draw: bool,
     pub(crate) cull_mode: gpu_cull::Mode,
     /// Draw calls issued for the last frame.
     pub(crate) calls: u32,
@@ -373,6 +377,9 @@ pub(crate) struct Gpu {
     pub(crate) shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves inside the sun's box.
     pub(crate) shadow_dirty: bool,
+    /// A scene with its own light is up: only chunks near the camera cast, so terrain far above (the hall sits
+    /// 400 blocks under the spawn) does not shade it.
+    pub(crate) shadow_near_only: bool,
     /// The sun matrix the depth map was last drawn with, so a chunk outside that box does not force a redraw.
     pub(crate) shadow_light: Option<glam::Mat4>,
     /// The ring footprints for the crossfade, from the last `Msg::Rings`. See `pack_rings`.
@@ -447,6 +454,20 @@ impl Gpu {
         block: Option<([i32; 3], BlockId)>,
         other: Option<[i32; 3]>,
     ) {
+        // A block the prop layer draws (a crop, a plant, a model block) is outlined along its own model: a thin white
+        // line from the prop layer, not a box. Everything else keeps the box.
+        let model = block.filter(|&(_, id)| {
+            terrane_core::block::is_prop_block(id) && !terrane_core::model::box_outline(id)
+        });
+        self.props.set_target(
+            &self.queue,
+            model.map(|(cell, _)| (cell, other)),
+            // Crops and plants stay seen through anything; every other model block hides behind what is in front.
+            model.is_none_or(|(_, id)| {
+                terrane_core::block::aim_box(id).is_some() || !terrane_core::model::is_model(id)
+            }),
+        );
+        let block = if model.is_some() { None } else { block };
         self.outline_block = block;
         self.outline_other = other;
         if block.is_none() {

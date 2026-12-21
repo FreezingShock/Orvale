@@ -30,7 +30,7 @@ fn lod_far() -> f32 {
     })
 }
 /// Figures further than this are not drawn.
-pub const DRAW_FAR: f32 = 96.0;
+pub const DRAW_FAR: f32 = 128.0;
 /// Figures further than this cast no shadow.
 const SHADOW_FAR: f32 = 40.0;
 /// The hit flash's colour and its strongest pull.
@@ -66,6 +66,31 @@ impl Crowd {
     }
 }
 
+/// A crowd being meshed on its own thread.
+pub type Job = Option<std::thread::JoinHandle<Crowd>>;
+
+/// Starts meshing a crowd off the main thread, so the first frame with a figure to draw does not stall on it.
+/// `TERRANE_CROWD_BG=0` leaves the job empty, so the crowd is built in that frame (the old way), for a before and after.
+pub fn start(build: fn() -> Crowd) -> Job {
+    if std::env::var("TERRANE_CROWD_BG").is_ok_and(|v| v == "0") {
+        return None;
+    }
+    std::thread::Builder::new()
+        .name("crowd-mesh".into())
+        .spawn(build)
+        .ok()
+}
+
+/// The finished crowd, or None while its thread is still meshing (draw no figures this frame). `wait` blocks for it
+/// (captures, which must show everyone). With no job, or if the thread failed, it is built here.
+pub fn collect(job: &mut Job, wait: bool, build: fn() -> Crowd) -> Option<Crowd> {
+    if !wait && job.as_ref().is_some_and(|j| !j.is_finished()) {
+        return None;
+    }
+    let done = job.take().and_then(|j| j.join().ok());
+    Some(done.unwrap_or_else(build))
+}
+
 /// One figure to draw this frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Figure {
@@ -76,6 +101,8 @@ pub struct Figure {
     pub flash: f32,
     /// Shadow radius, in blocks (about half the body's width).
     pub radius: f32,
+    /// An outline and glint in this colour round the figure (the shared highlight look), if any.
+    pub shine: Option<[u8; 3]>,
 }
 
 /// What a frame's draw did, for the frame log.
@@ -122,6 +149,10 @@ pub fn draw(
             FLASH_RGB,
             f.flash.clamp(0.0, 1.0) * FLASH_MAX,
         );
+        if let Some(rgb) = f.shine {
+            let (outline, glint) = crate::hud::model::shine_parts();
+            frame.figure_shine(model, &f.pose, f.feet, rgb, outline, glint, eye);
+        }
         if dist < SHADOW_FAR && f.radius > 0.0 {
             if let Some(g) = ground(f.feet) {
                 let h = (f.feet.y - g).max(0.0);
@@ -191,6 +222,12 @@ fn project(view_proj: Mat4, rect: egui::Rect, w: Vec3) -> Option<(Pos2, f32)> {
         ),
         clip.w,
     ))
+}
+
+/// A colour pulled toward the marker's dark badge as it fades (the glyph painter takes a plain colour).
+fn fade_rgb(c: [u8; 3], a: f32) -> [u8; 3] {
+    let f = |i: usize| (INK[i] as f32 + (c[i] as f32 - INK[i] as f32) * a.clamp(0.0, 1.0)) as u8;
+    [f(0), f(1), f(2)]
 }
 
 fn rgba(c: [u8; 3], a: f32) -> Color32 {
@@ -263,7 +300,13 @@ pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Po
     let rect = ctx.content_rect();
     let (dt, now) = ctx.input(|i| (i.unstable_dt.min(0.1), i.time as f32));
     let mut seen = HashMap::new();
-    for b in bars {
+    // Nearest first, so a crowd far off drops the tags that would smear over a nearer one instead of printing them
+    // on top of each other. The trail of every bar still moves.
+    let depth_of = |b: &Bar| project(view_proj, rect, b.at).map_or(f32::MAX, |(_, d)| d);
+    let mut order: Vec<&Bar> = bars.iter().collect();
+    order.sort_by(|a, b| depth_of(a).total_cmp(&depth_of(b)));
+    let mut taken: Vec<egui::Rect> = Vec::new();
+    for b in order {
         let fill = b.fill.clamp(0.0, 1.0);
         // The trail moves even for a bar behind the camera, so it does not jump when the figure turns back.
         let ghost = ghost_of(b.id, fill, dt, &mut seen);
@@ -276,6 +319,15 @@ pub fn overlay_ui(ctx: &egui::Context, view_proj: Mat4, bars: &[Bar], pops: &[Po
         let (tab_w, h, bar_w, gap) = (19.0 * k, 15.0 * k, 104.0 * k, 2.0 * k);
         let x0 = p.x - (tab_w + gap + bar_w) / 2.0;
         let (top, bottom) = (p.y - h, p.y);
+        // The tag's footprint: the bar and the name over it.
+        let foot = egui::Rect::from_min_max(
+            Pos2::new(x0, top - 14.0 * k),
+            Pos2::new(x0 + tab_w + gap + bar_w, bottom),
+        );
+        if taken.iter().any(|t| t.intersects(foot)) {
+            continue;
+        }
+        taken.push(foot);
         let (fill_c, hi_c) = if b.hostile { RED } else { GREEN };
         let cut = 3.0 * k;
         let tab = egui::Rect::from_min_max(Pos2::new(x0, top), Pos2::new(x0 + tab_w, bottom));
@@ -481,6 +533,7 @@ mod tests {
             feet: Vec3::new(0.0, 0.0, z),
             flash: 0.0,
             radius: 0.4,
+            shine: None,
         };
         let mut f = Frame::default();
         let d = draw(&mut f, &crowd, &[fig(-5.0)], Vec3::Y, Vec3::NEG_Z, |_| None);
@@ -515,8 +568,229 @@ mod tests {
             feet: Vec3::new(0.0, 0.0, -4.0),
             flash: 1.0,
             radius: 0.4,
+            shine: None,
         };
         draw(&mut f, &crowd, &[fig], Vec3::Y, Vec3::NEG_Z, |_| None);
         assert!(f.world.iter().all(|v| v.rgba[0] > v.rgba[2]));
+    }
+}
+
+/// A name over a figure that is not a foe (a townsperson), with an optional line of speech in a bubble above it.
+#[derive(Clone, Debug)]
+pub struct Bubble {
+    /// The point over the head it hangs from.
+    pub at: Vec3,
+    /// The name, and a second smaller line under it (a trade), drawn in the display font.
+    pub name: String,
+    pub role: String,
+    /// What the figure says, if anything, and 0 to 1 through showing it (it fades in and out at the ends).
+    pub speech: Option<(String, f32)>,
+    /// 0 to 1: the plate's fade (with distance).
+    pub alpha: f32,
+    /// A marker over the head (work on offer, a hand-in ready), drawn above the plate. A bubble with no name and no
+    /// role is a marker alone (seen from further than a plate is).
+    pub mark: Option<Mark>,
+    /// 0 to 1: the marker's own fade (with distance); the plate has `alpha`.
+    pub mark_alpha: f32,
+}
+
+/// A glyph over a head.
+#[derive(Clone, Copy, Debug)]
+pub struct Mark {
+    pub glyph: &'static [&'static str],
+    pub rgb: [u8; 3],
+    /// Pulses (a ring that swells) to say "ready now".
+    pub pulse: bool,
+}
+
+/// The bubble's colours: the same glass and cream rim as the health bars, gold for the role.
+const GOLD: [u8; 3] = [0xE6, 0xBC, 0x5A];
+const INK: [u8; 3] = [0x2E, 0x28, 0x48];
+const PAPER: [u8; 3] = [0xF6, 0xEE, 0xDC];
+
+/// Draws name plates and speech bubbles over the world in the HUD's egui pass, nearest on top. A bubble is a cream
+/// paper card with a chamfered rim and a small tail down to the head; its words are typed out over the first fifth of
+/// its life and it fades in the last fifth.
+pub fn bubbles_ui(ctx: &egui::Context, view_proj: Mat4, bubbles: &[Bubble]) {
+    if bubbles.is_empty() {
+        return;
+    }
+    use crate::menu::look::{body_font, display_font};
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Background,
+        egui::Id::unique("crowd-bubbles"),
+    ));
+    let rect = ctx.content_rect();
+    let mut order: Vec<(&Bubble, Pos2, f32)> = bubbles
+        .iter()
+        .filter_map(|b| project(view_proj, rect, b.at).map(|(p, d)| (b, p, d)))
+        .collect();
+    // Far ones first, so the nearest draws over them.
+    order.sort_by(|a, b| b.2.total_cmp(&a.2));
+    // Pass 1: every name tag, on a soft glass backing so a pale sky or wall behind cannot wash it out. Their boxes
+    // are kept so no speech bubble is laid over a tag (pass 2).
+    let mut taken: Vec<egui::Rect> = Vec::new();
+    let now = ctx.input(|i| i.time) as f32;
+    for (b, p, depth) in &order {
+        let k = (9.0 / depth.max(1.0)).clamp(0.6, 1.0);
+        let a = b.alpha.clamp(0.0, 1.0);
+        let nsize = (13.0 * k).round().max(10.0);
+        let rsize = (10.0 * k).round().max(8.0);
+        // The marker sits over the plate (or over the head when there is none), bobbing a little.
+        if let Some(m) = b.mark {
+            let ma = b.mark_alpha.clamp(0.0, 1.0);
+            if ma > 0.01 {
+                let plate = if b.name.is_empty() && b.role.is_empty() || a <= 0.01 {
+                    0.0
+                } else {
+                    rsize + nsize + 12.0 * k
+                };
+                let bob = (now * 2.4 + p.x * 0.05).sin() * 2.0 * k;
+                let c = Pos2::new(p.x, p.y - plate - 13.0 * k + bob);
+                let half = 11.0 * k;
+                let badge = egui::Rect::from_center_size(c, Vec2::splat(half * 2.0));
+                let pulse = if m.pulse {
+                    0.5 + 0.5 * (now * 4.0).sin()
+                } else {
+                    0.0
+                };
+                if m.pulse {
+                    let grow = 2.0 + 4.0 * pulse;
+                    painter.add(Shape::convex_polygon(
+                        chamfer(
+                            badge.min - Vec2::splat(grow),
+                            badge.max + Vec2::splat(grow),
+                            5.0 * k,
+                        ),
+                        rgba(m.rgb, ma * 0.28 * (1.0 - pulse * 0.5)),
+                        Stroke::NONE,
+                    ));
+                }
+                painter.add(Shape::convex_polygon(
+                    chamfer(badge.min, badge.max, 4.0 * k),
+                    rgba(INK, ma * 0.72),
+                    Stroke::new(1.0, rgba(m.rgb, ma * 0.9)),
+                ));
+                let px = if *depth < 18.0 { 1.0 } else { 0.75 };
+                draw_mono_centred(&painter, m.glyph, fade_rgb(m.rgb, ma), c, px);
+                taken.push(badge.expand(3.0 * k));
+            }
+        }
+        if a <= 0.01 || b.name.is_empty() && b.role.is_empty() {
+            continue;
+        }
+        let role_at = Pos2::new(p.x, p.y);
+        let name_at = Pos2::new(p.x, p.y - rsize - 2.0 * k);
+        let name_g = painter.layout_no_wrap(b.name.clone(), display_font(nsize), rgba(WHITE, a));
+        let role_g = painter.layout_no_wrap(b.role.clone(), display_font(rsize), rgba(GOLD, a));
+        let w = name_g.size().x.max(role_g.size().x) + 10.0 * k;
+        let tag = egui::Rect::from_min_max(
+            Pos2::new(p.x - w / 2.0, name_at.y - nsize - 3.0 * k),
+            Pos2::new(p.x + w / 2.0, role_at.y + 2.0 * k),
+        );
+        painter.add(Shape::convex_polygon(
+            chamfer(tag.min, tag.max, 3.0 * k),
+            rgba(INK, a * 0.42),
+            Stroke::NONE,
+        ));
+        taken.push(tag);
+        for (text, at, font, col) in [
+            (&b.name, name_at, display_font(nsize), WHITE),
+            (&b.role, role_at, display_font(rsize), GOLD),
+        ] {
+            if text.is_empty() {
+                continue;
+            }
+            painter.text(
+                at + Vec2::new(1.0, 1.0),
+                Align2::CENTER_BOTTOM,
+                text,
+                font.clone(),
+                rgba(SHADE, a * 0.85),
+            );
+            painter.text(at, Align2::CENTER_BOTTOM, text, font, rgba(col, a));
+        }
+    }
+    // Pass 2: the speech bubbles, nearest last, each lifted clear of every tag and bubble already placed.
+    for (b, p, depth) in order {
+        let k = (9.0 / depth.max(1.0)).clamp(0.6, 1.0);
+        let a = b.alpha.clamp(0.0, 1.0);
+        if a <= 0.01 {
+            continue;
+        }
+        let nsize = (13.0 * k).round().max(10.0);
+        let rsize = (10.0 * k).round().max(8.0);
+        let name_at = Pos2::new(p.x, p.y - rsize - 2.0 * k);
+        let Some((words, u)) = &b.speech else {
+            continue;
+        };
+        let u = u.clamp(0.0, 1.0);
+        let fade = a * (u / 0.06).min(1.0) * ((1.0 - u) / 0.2).min(1.0);
+        if fade <= 0.01 {
+            continue;
+        }
+        // Typed out over the first fifth.
+        let n = words.chars().count();
+        let shown = ((u / 0.2).min(1.0) * n as f32).ceil() as usize;
+        let text: String = words.chars().take(shown.max(1)).collect();
+        let font = body_font((12.0 * k).round().max(9.0));
+        let wrap = 200.0 * k;
+        // Lay out the whole line to size the card, so it does not grow as the words appear.
+        let full = painter.layout(words.clone(), font.clone(), rgba(INK, fade), wrap);
+        let part = painter.layout(text, font, rgba(INK, fade), wrap);
+        let pad = Vec2::new(8.0 * k, 5.0 * k);
+        let size = full.size() + pad * 2.0;
+        let bottom = name_at.y - nsize - 8.0 * k;
+        let mut card =
+            egui::Rect::from_min_size(Pos2::new(p.x - size.x / 2.0, bottom - size.y), size);
+        // Lift it above anything it would cover (a few passes settle a short stack).
+        for _ in 0..8 {
+            let Some(hit) = taken
+                .iter()
+                .filter(|r| r.intersects(card.expand(2.0 * k)))
+                .map(|r| r.top())
+                .reduce(f32::min)
+            else {
+                break;
+            };
+            card = card.translate(Vec2::new(0.0, hit - 4.0 * k - card.bottom()));
+        }
+        taken.push(card);
+        let cut = 4.0 * k;
+        painter.add(Shape::convex_polygon(
+            chamfer(
+                card.min + Vec2::splat(2.0),
+                card.max + Vec2::splat(2.0),
+                cut,
+            ),
+            rgba(SHADE, fade * 0.45),
+            Stroke::NONE,
+        ));
+        painter.add(Shape::convex_polygon(
+            chamfer(card.min, card.max, cut),
+            rgba(GOLD, fade),
+            Stroke::NONE,
+        ));
+        painter.add(Shape::convex_polygon(
+            chamfer(
+                card.min + Vec2::splat(1.5),
+                card.max - Vec2::splat(1.5),
+                (cut - 1.0).max(1.0),
+            ),
+            rgba(PAPER, fade),
+            Stroke::NONE,
+        ));
+        // The tail: a small notch below the card's middle.
+        let t = 5.0 * k;
+        painter.add(Shape::convex_polygon(
+            vec![
+                Pos2::new(p.x - t, card.bottom() - 1.5),
+                Pos2::new(p.x + t, card.bottom() - 1.5),
+                Pos2::new(p.x, card.bottom() + t),
+            ],
+            rgba(PAPER, fade),
+            Stroke::NONE,
+        ));
+        painter.galley(card.min + pad, part, rgba(INK, fade));
     }
 }

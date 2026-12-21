@@ -22,7 +22,7 @@ use terrane_core::{
 };
 
 /// The top of the generated world, in blocks. Everything above is sky.
-const TOP: i32 = terrane_core::WORLD_CHUNKS_Y * CS as i32;
+const TOP: i32 = terrane_core::BUILD_TOP_Y;
 
 /// The gap kept from the body's edges when working out which cells its footprint covers.
 const EPS: f32 = 1e-4;
@@ -171,7 +171,7 @@ impl Collision {
         let c = CS as i32;
         let (cx, cz) = (x.div_euclid(c), z.div_euclid(c));
         let col = (x.rem_euclid(c) + z.rem_euclid(c) * c) as usize;
-        for cy in (0..terrane_core::WORLD_CHUNKS_Y).rev() {
+        for cy in (0..terrane_core::WORLD_TOP_CY).rev() {
             if let Some(b) = self.chunks.get(&ChunkPos::new(0, cx, cy, cz)) {
                 let t = b.tops[col];
                 if t & 0x3f != 0 {
@@ -965,7 +965,7 @@ mod tests {
         );
         let mut collision = Collision::default();
         let g = ground as i32;
-        let (cy_lo, cy_hi) = ((g - 40).max(0).div_euclid(32), (g + 20).div_euclid(32));
+        let (cy_lo, cy_hi) = ((g - 40).div_euclid(32), (g + 20).div_euclid(32));
         for cy in cy_lo..=cy_hi {
             let p = ChunkPos::new(
                 0,

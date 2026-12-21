@@ -59,38 +59,30 @@ mouse down left
 mouse up left
 wait 10
 expect creative tab 4
-mouse move 569 142
+mouse move 609 142
 wait 4
-mouse move 569 142
+mouse move 609 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 5
-mouse move 569 142
+mouse move 640 142
 wait 4
-mouse move 569 142
+mouse move 640 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 6
-mouse move 569 142
+mouse move 662 142
 wait 4
-mouse move 569 142
+mouse move 662 142
 wait 3
 mouse down left
 mouse up left
 wait 10
 expect creative tab 7
-mouse move 609 142
-wait 4
-mouse move 609 142
-wait 3
-mouse down left
-mouse up left
-wait 10
-expect creative tab 8
 shot creative_tab_last
 key tap Escape
 wait 8

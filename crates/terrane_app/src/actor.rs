@@ -30,8 +30,41 @@ pub const LIT: f32 = 0.0;
 pub const SHADOW: f32 = 1.0;
 pub const SCREEN: f32 = 2.0;
 pub const GLOW: f32 = 3.0;
+/// The enchant glint: a see-through shell over a held model, tinted in a colour with a diagonal band sweeping across it.
+pub const GLINT: f32 = 3.25;
 /// A block's own picture in motion, lit like the prop layer lights it at rest (see `actor.wgsl`).
 pub const PROP: f32 = 4.0;
+
+/// Steps of the turn angle a `PROP` kind carries for a side normal (see `prop_kind`); up and down follow them.
+const PROP_STEPS: f32 = 1024.0;
+/// Codes a face normal takes in a `PROP` kind (1024 turn steps, up, down); the touching sides ride above them.
+const PROP_FACES: f32 = PROP_STEPS + 2.0;
+/// The kind is `PROP + code / PROP_DEN`: 2^21 is the spacing of f32 between 4 and 8, so every code is exact.
+const PROP_DEN: f32 = 2_097_152.0;
+
+/// True for the kind of a block's own picture turning (`PROP` plus the face's normal, `prop_kind`).
+pub fn is_prop(kind: f32) -> bool {
+    (PROP..PROP + 1.0).contains(&kind)
+}
+
+/// The kind of a turning block face whose normal is `n` (unit) in a cell whose sides `sides` touch a solid block (bit 0 +x,
+/// 1 -x, 2 +y, 3 -y, 4 +z, 5 -z, as `terrane_props::tag`): `PROP` plus the normal and the sides in steps of 2^-21, so the shader takes
+/// the true flat normal of the face (as the standing prop layer does) and not one worked out from screen derivatives,
+/// which go wrong along every triangle edge and left dark bands and bright lines on a swinging door.
+/// A side normal is its turn about +y in `PROP_STEPS` steps; straight up is `PROP_STEPS`, straight down one more.
+pub fn prop_kind(n: Vec3, sides: u8, light: Option<u8>) -> f32 {
+    let code = if n.y > 0.5 {
+        PROP_STEPS
+    } else if n.y < -0.5 {
+        PROP_STEPS + 1.0
+    } else {
+        let a = n.z.atan2(n.x).rem_euclid(std::f32::consts::TAU);
+        (a / std::f32::consts::TAU * PROP_STEPS).round() % PROP_STEPS
+    };
+    // The baked block light of the cell rides above the sides: 0 is not baked, else level + 1 (up to 16).
+    let baked = light.map_or(0.0, |l| f32::from(l.min(15)) + 1.0);
+    PROP + (code + PROP_FACES * (f32::from(sides & 63) + 64.0 * baked)) / PROP_DEN
+}
 
 const NORMALS: [[f32; 3]; 6] = [
     [1.0, 0.0, 0.0],
@@ -57,6 +90,9 @@ pub struct Model {
     scale: f32,
     /// The same faces for GPU skinning, in model units with their joint (built once; see `skin.rs`).
     skin: crate::skin::Mesh,
+    /// Each part's voxels as boxes (model units, one per cell), the faces of each that no neighbour covers, and the
+    /// joint: the voxel shell the shared outline and glint wrap (`figure_shine`), as a dropped item's rim does.
+    shells: Vec<(usize, Vec<crate::icon_bake::Bx>, Vec<u8>)>,
 }
 
 impl Model {
@@ -111,9 +147,32 @@ impl Model {
                 })
                 .collect(),
         );
+        let shells = rig
+            .parts
+            .iter()
+            .filter(|p| !p.cells.is_empty())
+            .map(|p| {
+                let boxes: Vec<crate::icon_bake::Bx> = p
+                    .cells
+                    .iter()
+                    .map(|c| {
+                        let lo = c.p.map(f32::from);
+                        crate::icon_bake::Bx {
+                            min: lo,
+                            max: lo.map(|v| v + 1.0),
+                            rgb: c.rgb,
+                            glow: false,
+                        }
+                    })
+                    .collect();
+                let open = crate::hud::model::open_faces(&boxes);
+                (p.joint, boxes, open)
+            })
+            .collect();
         Model {
             parts,
             skin,
+            shells,
             pivots: rig.pivots.map(Vec3::from_array),
             scale: rig.scale,
         }
@@ -187,6 +246,8 @@ pub use terrane_core::particles::{Particle, Pool as Particles};
 /// This frame's triangles.
 #[derive(Default)]
 pub struct Frame {
+    /// The camera's eye this frame, so a held item's outline knows which faces look away from the viewer.
+    pub eye: Vec3,
     pub world: Vec<Vert>,
     pub screen: Vec<Vert>,
     /// The first-person hand. It is drawn in its own pass, after the world, with the depth cleared.
@@ -219,6 +280,58 @@ impl Frame {
             return;
         }
         push_figure(&mut self.world, model, pose, feet);
+    }
+
+    /// The shared outline and glint round a figure drawn this frame in `pose` at `feet`: one shell per part, through the
+    /// same painters the held enchant look and highlighted props use (`outline` and `glint` follow the Options).
+    /// Draw the figure itself first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn figure_shine(
+        &mut self,
+        model: &Model,
+        pose: &Pose,
+        feet: Vec3,
+        rgb: [u8; 3],
+        outline: bool,
+        glint: bool,
+        eye: Vec3,
+    ) {
+        let m = model.joints(pose, feet);
+        // The prop highlight's numbers (`fine.wgsl` HL_RIM, HL_GLINT and their per-block parts), so a figure's rim is as
+        // thin on screen as a crop's at any distance: the shell grows by a base plus a share of the distance to the eye,
+        // and the rim is pushed back along the view ray so it shows only past the silhouette.
+        let dist = (feet + Vec3::Y * 0.9).distance(eye).max(1.0);
+        let unit = model.unit().max(1e-3);
+        let rim = (0.012 + 0.0009 * dist) / unit;
+        let glint_grow = (0.006 + 0.0005 * dist) / unit;
+        const BACK: f32 = 0.35;
+        for (joint, boxes, open) in &model.shells {
+            if outline {
+                self.hull_faces_far(
+                    Layer::World,
+                    m[*joint],
+                    boxes,
+                    Some(open),
+                    rim,
+                    eye,
+                    rgb,
+                    215,
+                    BACK,
+                );
+            }
+            if glint {
+                self.glint_faces(
+                    Layer::World,
+                    m[*joint],
+                    boxes,
+                    Some(open),
+                    glint_grow,
+                    rgb,
+                    215,
+                    eye,
+                );
+            }
+        }
     }
 
     /// A figure in `pose` with its feet at `feet`, every colour pulled `amount` (0 to 1) of the way to `tint`: a
@@ -339,7 +452,7 @@ impl Frame {
 
     pub fn cube(&mut self, c: Vec3, size: f32, rgb: [u8; 3], alpha: u8, glow: bool) {
         let h = size * 0.5;
-        if crate::gpu_particles::on() {
+        if crate::gpu_particles::inst(alpha) {
             self.push_box(c, [Vec3::X * h, Vec3::Y * h, Vec3::Z * h], rgb, alpha, glow);
             return;
         }
@@ -377,6 +490,24 @@ impl Frame {
     /// Normals go through the inverse transpose, so a non-uniform scale still lights each face the way it faces.
     pub fn boxes(&mut self, layer: Layer, m: Mat4, boxes: &[Bx], alpha: u8) {
         self.boxes_faces(layer, m, boxes, None, alpha);
+    }
+
+    /// `boxes` placed by `m`, as instanced boxes when `TERRANE_GPU_PARTICLES` is on (one 56-byte instance a box instead of
+    /// 36 vertices); the plain `boxes` otherwise. Every face is drawn, so use it for stand-ins, not for models whose
+    /// hidden faces were culled.
+    pub fn boxes_inst(&mut self, m: Mat4, boxes: &[Bx], alpha: u8) {
+        if !crate::gpu_particles::inst(alpha) {
+            self.boxes(Layer::World, m, boxes, alpha);
+            return;
+        }
+        self.boxes.reserve(boxes.len());
+        for b in boxes {
+            let (lo, hi) = (Vec3::from_array(b.min), Vec3::from_array(b.max));
+            let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+            let axes =
+                [Vec3::X * h.x, Vec3::Y * h.y, Vec3::Z * h.z].map(|a| m.transform_vector3(a));
+            self.push_box(m.transform_point3(c), axes, b.rgb, alpha, b.glow);
+        }
     }
 
     /// `boxes`, drawing for box `i` only the faces set in `faces[i]` (bit `f` for face `f`: +x, -x, +y, -y, +z, -z),
@@ -437,6 +568,39 @@ impl Frame {
         }
     }
 
+    /// `faces_cached` for a solid model seen from `eye`: a face turned away from the eye is left out. It sits behind its
+    /// own box's nearer faces, so the picture is the same pixels, in about half the vertices.
+    pub fn faces_cached_facing(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        faces: &[CachedFace],
+        alpha: u8,
+        eye: Vec3,
+    ) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        out.reserve(faces.len() * 3);
+        for f in faces {
+            let n = normal.transform_vector3(f.n).normalize_or_zero();
+            let w = f.q.map(|c| m.transform_point3(c));
+            if n.dot((w[0] + w[2]) * 0.5 - eye) >= 0.0 {
+                continue;
+            }
+            let n = n.to_array();
+            for i in [0, 1, 2, 0, 2, 3] {
+                out.push(Vert {
+                    pos: [w[i].x, w[i].y, w[i].z, f.kind],
+                    nrm: n,
+                    rgba: [f.rgb[0], f.rgb[1], f.rgb[2], alpha],
+                });
+            }
+        }
+    }
+
     /// `boxes_faces` for a block's picture in motion: each box is lit as the prop layer lights it, with the sun's shadow
     /// and the lanterns read at `centre(box)` (the middle of the cell the box belongs to), so it matches the mesh at rest.
     pub fn boxes_prop(
@@ -445,20 +609,28 @@ impl Frame {
         boxes: &[Bx],
         faces: &[u8],
         centre: &dyn Fn(&Bx) -> Vec3,
+        sides: &dyn Fn(&Bx) -> u8,
+        light: &dyn Fn(&Bx) -> Option<u8>,
     ) {
         let normal = m.inverse().transpose();
         for (bi, b) in boxes.iter().enumerate() {
             let at = centre(b);
+            let touching = sides(b);
+            let baked = light(b);
             for f in 0..6 {
                 if faces[bi] & (1 << f) == 0 {
                     continue;
                 }
                 let (n, q) = box_face(b, f, 0.0);
-                let _ = normal.transform_vector3(n);
+                let kind = prop_kind(
+                    normal.transform_vector3(n).normalize_or_zero(),
+                    touching,
+                    baked,
+                );
                 for i in [0, 1, 2, 0, 2, 3] {
                     let w = m.transform_point3(q[i]);
                     self.world.push(Vert {
-                        pos: [w.x, w.y, w.z, PROP],
+                        pos: [w.x, w.y, w.z, kind],
                         nrm: at.to_array(),
                         rgba: [b.rgb[0], b.rgb[1], b.rgb[2], 255],
                     });
@@ -499,6 +671,25 @@ impl Frame {
         rgb: [u8; 3],
         alpha: u8,
     ) {
+        self.hull_faces_far(layer, m, boxes, faces, grow, eye, rgb, alpha, 0.0);
+    }
+
+    /// `hull_faces`, with the shell also pushed `far` blocks straight away from `eye`. Seen from `eye` it lands on the
+    /// same pixels, but behind the model's own surfaces, so the rim shows only past the model's silhouette and never
+    /// as slivers over its own lower steps (a detailed model held close up).
+    #[allow(clippy::too_many_arguments)]
+    pub fn hull_faces_far(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        grow: f32,
+        eye: Vec3,
+        rgb: [u8; 3],
+        alpha: u8,
+        far: f32,
+    ) {
         let normal = m.inverse().transpose();
         let out = match layer {
             Layer::World => &mut self.world,
@@ -517,9 +708,57 @@ impl Frame {
                     continue;
                 }
                 for i in [0, 1, 2, 0, 2, 3] {
-                    let w = m.transform_point3(q[i]);
+                    let mut w = m.transform_point3(q[i]);
+                    if far > 0.0 {
+                        w += (w - eye).normalize_or_zero() * far;
+                    }
                     out.push(Vert {
                         pos: [w.x, w.y, w.z, GLOW],
+                        nrm: n.to_array(),
+                        rgba: [rgb[0], rgb[1], rgb[2], alpha],
+                    });
+                }
+            }
+        }
+    }
+
+    /// The enchant glint: every shown face of `boxes` placed by `m`, grown by `grow`, as a see-through shell in `rgb`
+    /// (`alpha` is its strongest). The shader (`actor.wgsl`, kind `GLINT`) fades it to a base tint and sweeps a bright
+    /// diagonal band across it, so an enchanted item shimmers wherever it is held.
+    #[allow(clippy::too_many_arguments)]
+    pub fn glint_faces(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        grow: f32,
+        rgb: [u8; 3],
+        alpha: u8,
+        eye: Vec3,
+    ) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        for (bi, b) in boxes.iter().enumerate() {
+            let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
+            for f in 0..6 {
+                if mask & (1 << f) == 0 {
+                    continue;
+                }
+                let (n, q) = box_face(b, f, grow);
+                let n = normal.transform_vector3(n).normalize_or_zero();
+                let centre = m.transform_point3((q[0] + q[2]) * 0.5);
+                // A face turned away from the eye is behind the model's own near faces: left out.
+                if n.dot(centre - eye) <= 0.0 {
+                    continue;
+                }
+                for i in [0, 1, 2, 0, 2, 3] {
+                    let w = m.transform_point3(q[i]);
+                    out.push(Vert {
+                        pos: [w.x, w.y, w.z, GLINT],
                         nrm: n.to_array(),
                         rgba: [rgb[0], rgb[1], rgb[2], alpha],
                     });
@@ -550,12 +789,21 @@ impl Frame {
             let mut l = p.look();
             let at = Vec3::from_array(l.pos);
             let d = at.distance(eye);
-            if d < NEAR_CUT {
+            if d < NEAR_CUT && !l.view {
                 continue;
             }
-            if d < NEAR_FADE {
+            if d < NEAR_FADE && !l.view {
                 let k = (d - NEAR_CUT) / (NEAR_FADE - NEAR_CUT);
                 l.alpha = (l.alpha as f32 * k * k * (3.0 - 2.0 * k)) as u8;
+            }
+            if let Some([right, up]) = l.plate {
+                // A flat plate: a thin slab in the flake's plane, opaque, so a silhouette made of them reads clean.
+                let (r, u) = (Vec3::from_array(right), Vec3::from_array(up));
+                let half = l.size * 0.5;
+                let thick = (l.size * 0.08).max(0.004);
+                let n = r.cross(u).normalize_or_zero();
+                self.boxed(at, [r * half, u * half, n * thick], l.rgb, l.alpha, l.glow);
+                continue;
             }
             if l.length > 0.0 {
                 self.streak(
@@ -595,7 +843,13 @@ impl Frame {
         let n = a.cross(b);
         // Half extents along each axis; faces are +axis and -axis for each.
         let axes = [a * (length * 0.5), b * (width * 0.5), n * (width * 0.5)];
-        if crate::gpu_particles::on() {
+        self.boxed(c, axes, rgb, alpha, glow);
+    }
+
+    /// A box with three half-extents `axes` round `c`: six faces, or one box on the GPU path. A streak, a cube or a
+    /// flat plate (a flake's pixel) all come through here.
+    pub fn boxed(&mut self, c: Vec3, axes: [Vec3; 3], rgb: [u8; 3], alpha: u8, glow: bool) {
+        if crate::gpu_particles::inst(alpha) {
             self.push_box(c, axes, rgb, alpha, glow);
             return;
         }
@@ -604,7 +858,7 @@ impl Frame {
             let (u, w) = (axes[(k + 1) % 3], axes[(k + 2) % 3]);
             for sign in [1.0_f32, -1.0] {
                 let out = axes[k] * sign;
-                let nrm = out.normalize_or_zero();
+                let nrm = unit_normal(out);
                 let base = c + out;
                 let q = [base - u - w, base + u - w, base + u + w, base - u + w];
                 // Wind each face so its front looks out along `out`.
@@ -673,6 +927,28 @@ pub enum Layer {
 }
 
 /// Face `f` of a box (+x, -x, +y, -y, +z, -z) grown by `grow` on every side: its outward normal and its corners.
+/// The unit normal of a box face looking along `out`. An axis-aligned face gets the exact unit vector (`normalize` can
+/// land a hair under 1), the same one `vs_box` writes, so the instanced and CPU paths light a face alike.
+fn unit_normal(out: Vec3) -> Vec3 {
+    if out.y == 0.0 && out.z == 0.0 {
+        if out.x == 0.0 {
+            Vec3::ZERO
+        } else {
+            Vec3::new(out.x.signum(), 0.0, 0.0)
+        }
+    } else if out.x == 0.0 && out.z == 0.0 {
+        if out.y == 0.0 {
+            Vec3::ZERO
+        } else {
+            Vec3::new(0.0, out.y.signum(), 0.0)
+        }
+    } else if out.x == 0.0 && out.y == 0.0 {
+        Vec3::new(0.0, 0.0, out.z.signum())
+    } else {
+        out.normalize_or_zero()
+    }
+}
+
 fn box_face(b: &Bx, f: usize, grow: f32) -> (Vec3, [Vec3; 4]) {
     let lo = Vec3::from_array(b.min) - Vec3::splat(grow);
     let hi = Vec3::from_array(b.max) + Vec3::splat(grow);
@@ -711,6 +987,8 @@ pub struct Renderer {
     split: u32,
     /// This frame's world vertices, solid first (reused each frame).
     order: Vec<Vert>,
+    /// Scratch for the see-through triangles while `order` is built (reused each frame).
+    scratch: Vec<Vert>,
     /// First vertex and count of the first-person hand, after the world and screen shapes.
     hand: (u32, u32),
     /// First vertex and count of the figures drawn after the glass, after the hand.
@@ -724,6 +1002,37 @@ pub struct Renderer {
     box_split: u32,
     box_count: u32,
     box_order: Vec<crate::gpu_particles::BoxInst>,
+}
+
+/// Is this triangle vertex opaque and lit (solid)? Solid triangles draw before the water, the rest after it.
+fn is_solid_vert(v: &Vert) -> bool {
+    v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || is_prop(v.pos[3]))
+}
+
+/// Puts the solid triangles of `world` first and the see-through ones after, each in their own order, then any
+/// trailing vertices that do not make a triangle. Returns where the see-through part starts and whether `order` holds the
+/// result. When no triangle is see-through, the order is already `world` itself: `order` is left alone and `false` is returned,
+/// so the caller writes `world` with no copy.
+fn solid_first(world: &[Vert], order: &mut Vec<Vert>, scratch: &mut Vec<Vert>) -> (u32, bool) {
+    let tris = world.chunks_exact(3);
+    let rest = tris.remainder();
+    if tris.clone().all(|t| t.iter().all(is_solid_vert)) {
+        return ((world.len() - rest.len()) as u32, false);
+    }
+    order.clear();
+    scratch.clear();
+    order.reserve(world.len());
+    for t in tris {
+        if t.iter().all(is_solid_vert) {
+            order.extend_from_slice(t);
+        } else {
+            scratch.extend_from_slice(t);
+        }
+    }
+    let split = order.len() as u32;
+    order.extend_from_slice(scratch);
+    order.extend_from_slice(rest);
+    (split, true)
 }
 
 /// Adds a figure in `pose` with its feet at `feet` to `out`, as world triangles.
@@ -867,6 +1176,7 @@ impl Renderer {
             counts: (0, 0),
             split: 0,
             order: Vec::new(),
+            scratch: Vec::new(),
             hand: (0, 0),
             preview: (0, 0),
             skin,
@@ -890,22 +1200,33 @@ impl Renderer {
 
     /// Sends this frame's instanced boxes, solid ones first.
     fn upload_boxes(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
+        // Solid boxes first, then the see-through ones; a frame of solid boxes only is written as it stands.
+        let see_through = frame.boxes.iter().any(|b| !b.solid());
         self.box_order.clear();
-        self.box_order
-            .extend(frame.boxes.iter().filter(|b| b.solid()).copied());
-        self.box_split = self.box_order.len() as u32;
-        self.box_order
-            .extend(frame.boxes.iter().filter(|b| !b.solid()).copied());
-        self.box_count = self.box_order.len() as u32;
-        if self.box_order.is_empty() {
+        if see_through {
+            self.box_order
+                .extend(frame.boxes.iter().filter(|b| b.solid()).copied());
+            self.box_split = self.box_order.len() as u32;
+            self.box_order
+                .extend(frame.boxes.iter().filter(|b| !b.solid()).copied());
+        } else {
+            self.box_split = frame.boxes.len() as u32;
+        }
+        self.box_count = frame.boxes.len() as u32;
+        if frame.boxes.is_empty() {
             return;
         }
-        let need = self.box_order.len() as u64 * crate::gpu_particles::BOX_BYTES;
+        let boxes: &[crate::gpu_particles::BoxInst] = if see_through {
+            &self.box_order
+        } else {
+            &frame.boxes
+        };
+        let need = boxes.len() as u64 * crate::gpu_particles::BOX_BYTES;
         if need > self.box_capacity {
             self.box_capacity = need.next_power_of_two();
             self.box_buffer = Self::box_buffer(device, self.box_capacity);
         }
-        queue.write_buffer(&self.box_buffer, 0, bytemuck::cast_slice(&self.box_order));
+        queue.write_buffer(&self.box_buffer, 0, bytemuck::cast_slice(boxes));
     }
 
     fn draw_boxes<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, range: std::ops::Range<u32>) {
@@ -936,25 +1257,11 @@ impl Renderer {
             // Solid triangles first, then the see-through ones (soft shadows, fading particles). The solid part draws
             // before the water (`draw_solid`), so a figure standing in the water is seen through it like the bed; the
             // see-through part draws after it (`draw`), so it never hides the water behind it.
-            self.order.clear();
-            let solid = |v: &Vert| {
-                v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || v.pos[3] == PROP)
-            };
-            let tris = frame.world.chunks_exact(3);
-            let rest = tris.remainder();
-            for t in tris.clone() {
-                if t.iter().all(solid) {
-                    self.order.extend_from_slice(t);
-                }
-            }
-            self.split = self.order.len() as u32;
-            for t in tris {
-                if !t.iter().all(solid) {
-                    self.order.extend_from_slice(t);
-                }
-            }
-            self.order.extend_from_slice(rest);
-            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&self.order));
+            // A frame with nothing see-through (the common one) is written as it stands, with no copy.
+            let (split, copied) = solid_first(&frame.world, &mut self.order, &mut self.scratch);
+            self.split = split;
+            let verts: &[Vert] = if copied { &self.order } else { &frame.world };
+            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(verts));
         } else {
             self.split = 0;
         }
@@ -1232,10 +1539,11 @@ mod tests {
         }
     }
 
+    // Alpha 254: see-through boxes stay on the CPU path whether or not opaque boxes are instanced.
     #[test]
     fn a_streak_is_one_box_lit_outward() {
         let mut f = Frame::default();
-        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 255, false);
+        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 254, false);
         assert_eq!(f.world.len(), 36);
         // Every face's normal points away from the centre, and the far end reaches half the length.
         for tri in f.world.chunks(3) {
@@ -1418,7 +1726,7 @@ pub fn bench_split(frame: &Frame) -> f64 {
     let t = std::time::Instant::now();
     let mut order: Vec<Vert> = Vec::new();
     let solid =
-        |v: &Vert| v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || v.pos[3] == PROP);
+        |v: &Vert| v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || is_prop(v.pos[3]));
     let tris = frame.world.chunks_exact(3);
     for t in tris.clone() {
         if t.iter().all(solid) {
@@ -1432,4 +1740,96 @@ pub fn bench_split(frame: &Frame) -> f64 {
     }
     std::hint::black_box(&order);
     t.elapsed().as_secs_f64()
+}
+
+#[cfg(test)]
+mod unit_normal_tests {
+    use super::*;
+
+    #[test]
+    fn an_aligned_face_gets_an_exact_unit_normal() {
+        for h in [0.013_f32, 0.049, 0.1, 0.3333333, 49.0, 0.07] {
+            assert_eq!(
+                unit_normal(Vec3::new(0.0, -h, 0.0)),
+                Vec3::new(0.0, -1.0, 0.0)
+            );
+            assert_eq!(unit_normal(Vec3::new(h, 0.0, 0.0)), Vec3::X);
+        }
+        assert_eq!(unit_normal(Vec3::ZERO), Vec3::ZERO);
+        let t = unit_normal(Vec3::new(1.0, 1.0, 0.0));
+        assert!((t.length() - 1.0).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod solid_first_tests {
+    use super::*;
+
+    fn vert(i: usize, alpha: u8, kind: f32) -> Vert {
+        Vert {
+            pos: [i as f32, 0.0, 0.0, kind],
+            nrm: [0.0; 3],
+            rgba: [1, 2, 3, alpha],
+        }
+    }
+
+    /// The loop `upload` used before: the same split and order, with two passes.
+    fn old(world: &[Vert]) -> (Vec<Vert>, u32) {
+        let mut order = Vec::new();
+        let tris = world.chunks_exact(3);
+        let rest = tris.remainder();
+        for t in tris.clone() {
+            if t.iter().all(is_solid_vert) {
+                order.extend_from_slice(t);
+            }
+        }
+        let split = order.len() as u32;
+        for t in tris {
+            if !t.iter().all(is_solid_vert) {
+                order.extend_from_slice(t);
+            }
+        }
+        order.extend_from_slice(rest);
+        (order, split)
+    }
+
+    #[test]
+    fn solid_first_matches_the_two_pass_loop() {
+        let mut seed = 12345u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed >> 8
+        };
+        let (mut order, mut scratch) = (Vec::new(), Vec::new());
+        for n in [0usize, 1, 2, 3, 4, 30, 31, 32, 300, 301] {
+            for mode in 0..3 {
+                let world: Vec<Vert> = (0..n)
+                    .map(|i| {
+                        let alpha = match mode {
+                            0 => 255,
+                            1 => {
+                                if next() % 7 == 0 {
+                                    120
+                                } else {
+                                    255
+                                }
+                            }
+                            _ => {
+                                if next() % 2 == 0 {
+                                    255
+                                } else {
+                                    40
+                                }
+                            }
+                        };
+                        vert(i, alpha, if next() % 5 == 0 { GLOW } else { LIT })
+                    })
+                    .collect();
+                let (want, want_split) = old(&world);
+                let (split, copied) = solid_first(&world, &mut order, &mut scratch);
+                let got: &[Vert] = if copied { &order } else { &world };
+                assert_eq!((got, split), (&want[..], want_split), "n {n} mode {mode}");
+            }
+        }
+    }
 }

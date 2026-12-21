@@ -79,9 +79,27 @@ pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
     ),
     (
         "wheat",
+        Kind::Material,
+        Kind::Prop,
+        "the wheat item is a sheaf cut from the wheat prop the field and the steppe grow (the crop block is wheat_crop)",
+    ),
+    (
+        "hay_bale",
         Kind::Block,
         Kind::Prop,
-        "the wheat block is the plant the ground draws with the wheat prop (ground.rs)",
+        "the hay bale block packs nine wheat; the village's hay_bale prop is the loose stack it draws in yards",
+    ),
+    (
+        "barrel",
+        Kind::Block,
+        Kind::Prop,
+        "the barrel block is the container drawn by its own model (barrel.rs); the village's barrel prop is the loose cask it draws in yards",
+    ),
+    (
+        "red_shrub",
+        Kind::Block,
+        Kind::Prop,
+        "the red shrub block is what a wild red shrub picks as; the prop is its first model (grass_models)",
     ),
     (
         "rose",
@@ -344,7 +362,7 @@ mod tests {
         );
         assert_eq!(
             describe("wheat").as_deref(),
-            Some("orvale:wheat (block), orvale:wheat (prop)")
+            Some("orvale:wheat (material), orvale:wheat (prop)")
         );
         assert_eq!(describe("nothing_here"), None);
     }

@@ -144,12 +144,20 @@ pub fn feed(stage: u8, pos: [i32; 3], tick: u64, nonce: u64, bone_meal: bool) ->
     (new, new - stage)
 }
 
-/// Whether a bush may stand on `ground`: grass, pine grass, dirt and the forest floors (by name).
+/// Whether a bush may stand on `ground`: grass, pine grass, dirt, the forest floors and the Garden's own soils (by name).
 pub fn may_stand_on(ground: BlockId) -> bool {
     blocks::def(ground).is_some_and(|d| {
         matches!(
             d.name,
-            "grass" | "pine_grass" | "dirt" | "coarse_dirt" | "forest_floor" | "moss_block"
+            "grass"
+                | "pine_grass"
+                | "dirt"
+                | "coarse_dirt"
+                | "forest_floor"
+                | "moss_block"
+                | "garden_turf"
+                | "garden_soil"
+                | "rich_soil"
         )
     })
 }

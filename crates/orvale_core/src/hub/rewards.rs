@@ -7,7 +7,7 @@
 use super::collections;
 use super::skills::{self, HubSkill};
 use crate::buttons;
-use crate::gameplay::collection::{self, Reward, COLLECTION_TIERS};
+use crate::gameplay::collection::{self, Reward};
 use crate::gameplay::inventory::Stack;
 use crate::gameplay::profile::Profile;
 
@@ -69,6 +69,25 @@ pub enum Row {
         name: String,
     },
     HearthXp(u32),
+    /// A stat boost with the "+" in the value's colour.
+    StatGain {
+        stat: crate::stats::Stat,
+        name: String,
+        amount: u32,
+    },
+    /// A stat that stacks on the tier before: the running total `from` then `to`, with the gain arrow.
+    StatStep {
+        stat: crate::stats::Stat,
+        name: String,
+        from: u32,
+        to: u32,
+    },
+    /// Hearth XP as a stat row (glyph, dotted leader, value on the right).
+    HearthXpRow(u32),
+    HearthXpStep {
+        from: u32,
+        to: u32,
+    },
     /// A named unlock ("Gilded crops unlock").
     Unlock(&'static str),
     /// What every level of a skill adds ("+4% Mining Wisdom").
@@ -99,11 +118,26 @@ pub struct View {
     pub count: usize,
 }
 
+/// A number with thousands commas (5,000).
+fn comma(n: u32) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn roman(n: usize) -> &'static str {
-    ["0", "I", "II", "III", "IV", "V"]
-        .get(n)
-        .copied()
-        .unwrap_or("+")
+    [
+        "0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI",
+    ]
+    .get(n)
+    .copied()
+    .unwrap_or("+")
 }
 
 /// The rows a milestone grants: stat boosts, then recipes, then its Hearth XP.
@@ -117,6 +151,10 @@ pub fn milestone_rows(key: &str, index: usize) -> Vec<Row> {
                 name: collections::stat_name(stat),
                 amount,
             }),
+            Reward::FarmingXp(n) => stats.push(Row::Line {
+                sprite: "farming",
+                text: format!("&6+{} Farming XP", comma(n)),
+            }),
             Reward::Recipe(k) => recipes.push(Row::Recipe {
                 key: k,
                 name: crate::gameplay::recipe::by_key(k)
@@ -124,8 +162,9 @@ pub fn milestone_rows(key: &str, index: usize) -> Vec<Row> {
             }),
         }
     }
+    // Hearth XP sits right under the attributes, ahead of the recipes (Nate, 18 Dec).
+    stats.push(Row::HearthXpRow(collection::hearth_xp_for(key)));
     stats.extend(recipes);
-    stats.push(Row::HearthXp(collection::HEARTH_XP_PER_MILESTONE));
     stats
 }
 
@@ -134,12 +173,26 @@ fn row_of(r: super::SlotReward, sprite: &'static str) -> Row {
     use super::SlotReward as R;
     match r {
         R::Stat { stat, name, amount } => Row::Stat { stat, name, amount },
+        R::StatGain { stat, name, amount } => Row::StatGain { stat, name, amount },
+        R::StatStep {
+            stat,
+            name,
+            from,
+            to,
+        } => Row::StatStep {
+            stat,
+            name,
+            from,
+            to,
+        },
         R::Recipe(name) => Row::Line {
             sprite: "recipes",
             text: format!("&9{name} &7Recipe"),
         },
         R::HearthXp(n) => Row::HearthXp(n),
-        R::Head(text) | R::Line(text) => Row::Line { sprite, text },
+        R::HearthXpRow(n) => Row::HearthXpRow(n),
+        R::HearthXpStep { from, to } => Row::HearthXpStep { from, to },
+        R::Head(text) | R::HeadCentre(text) | R::Line(text) => Row::Line { sprite, text },
     }
 }
 
@@ -163,8 +216,12 @@ pub fn view(of: Of, p: &Profile) -> Option<View> {
                 sprite: e.sprite,
                 status,
                 bar: ("Kills".into(), u64::from(kills.min(need)), u64::from(need)),
-                blurb: format!("Defeat {need} {}s over the whole save.", kind.name()),
-                rows: super::bestiary::tier_rewards(e)
+                blurb: format!(
+                    "Defeat &{}{need} {}s&7 over the whole save.",
+                    e.colour.code(),
+                    kind.name()
+                ),
+                rows: super::bestiary::tier_rewards(e, u32::from(t))
                     .into_iter()
                     .map(|r| row_of(r, "skill_combat"))
                     .collect(),
@@ -202,10 +259,10 @@ pub fn view(of: Of, p: &Profile) -> Option<View> {
         }
         Of::Milestone(key, i) => {
             let i = i as usize;
-            let need = *COLLECTION_TIERS.get(i)?;
+            let need = *collection::tiers_for(key).get(i)?;
             let (name, _) = collection::ladder_for(key)?;
             let count = p.collections.count(key);
-            let (reached, _) = collection::collection_tier(count);
+            let (reached, _) = collection::tier_of(key, count);
             let status = match (count >= need, i as u32 == reached) {
                 (true, _) => Status::Reached,
                 (_, true) => Status::Next,
@@ -224,7 +281,7 @@ pub fn view(of: Of, p: &Profile) -> Option<View> {
                 blurb: format!("Gather {need} {name} over the whole save."),
                 rows: milestone_rows(key, i),
                 index: i,
-                count: COLLECTION_TIERS.len(),
+                count: collection::tiers_for(key).len(),
             })
         }
         Of::Level(skill, n) => {
@@ -275,7 +332,7 @@ pub fn step(of: Of, by: i32) -> Option<Of> {
     match of {
         Of::Milestone(k, i) => {
             let j = i as i32 + by;
-            (0..COLLECTION_TIERS.len() as i32)
+            (0..collection::tiers_for(k).len() as i32)
                 .contains(&j)
                 .then_some(Of::Milestone(k, j as u8))
         }
@@ -316,7 +373,13 @@ mod tests {
             .rows
             .iter()
             .any(|r| matches!(r, Row::Recipe { key, .. } if *key == "orvale:slate_boots")));
-        assert_eq!(v.rows.last(), Some(&Row::HearthXp(5)));
+        // Hearth XP sits right under the stats, ahead of the recipes.
+        let at = |f: &dyn Fn(&Row) -> bool| v.rows.iter().position(|r| f(r)).unwrap();
+        assert!(
+            at(&|r| matches!(r, Row::Stat { .. })) < at(&|r| matches!(r, Row::HearthXpRow(5)))
+                && at(&|r| matches!(r, Row::HearthXpRow(5)))
+                    < at(&|r| matches!(r, Row::Recipe { .. }))
+        );
         assert_eq!(
             view(Of::Milestone("cobble", 2), &p).unwrap().status,
             Status::Next
@@ -337,7 +400,7 @@ mod tests {
         let v = view(Of::Tier(Kind::Skeleton, 2), &p).unwrap();
         assert_eq!(v.title, "Skeleton II");
         assert_eq!(v.status, Status::Reached);
-        assert_eq!(v.rows.last(), Some(&Row::HearthXp(5)));
+        assert_eq!(v.rows.last(), Some(&Row::HearthXpStep { from: 5, to: 10 }));
         assert_eq!(
             view(Of::Tier(Kind::Skeleton, 3), &p).unwrap().status,
             Status::Next

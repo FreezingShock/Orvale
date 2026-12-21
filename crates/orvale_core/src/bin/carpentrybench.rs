@@ -35,7 +35,7 @@ fn main() {
         for z in 0..N {
             for x in 0..N {
                 let near = |dx: i32, _dy: i32, dz: i32| cell(x + dx, z + dz);
-                if let Some(p) = orvale_core::carpentry::post_prop(cell(x, z), x, 0, z) {
+                if let Some(p) = orvale_core::carpentry::post_prop(cell(x, z), x, 0, z, &near) {
                     out.push(p);
                 }
                 orvale_core::carpentry::rail_props(cell(x, z), x, 0, z, &near, &mut out);

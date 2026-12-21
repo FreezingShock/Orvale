@@ -127,7 +127,8 @@ Nate's picks: add hares and deer; drops are hide, antler and meat, and the meat 
 
 ## Levels (13 Dec 2026, Nate's picks)
 
-Every zombie and skeleton has a level from Lv. 1 to Lv. 100, set once when it spawns. Passive creatures have none.
+Every creature has a level from Lv. 1 to Lv. 100, set once when it spawns: zombies and skeletons by the table below, sheep,
+hares, deer and foxes by the same distance rule with the passive table (15 Dec).
 
 - **Where it comes from.** The flat distance from the world origin (the spawn plaza). Inside 60 blocks it is Lv. 1;
   past that the smooth level rises one per 30 blocks, so Lv. 10 is about 330 blocks out, Lv. 50 about 1,530 and Lv. 100
@@ -138,10 +139,17 @@ Every zombie and skeleton has a level from Lv. 1 to Lv. 100, set once when it sp
   level (zombie blow and skeleton arrow; Lv. 100 zombie about 28, arrow about 35), Combat XP and the XP orbs +3% a
   level, move speed up to +15% at Lv. 100, skeleton reload up to 20% shorter at Lv. 100. Burning in daylight takes the
   same share of health at any level.
-- **Nameplate.** "Lv. 12 Zombie": the tag is in the pixel number font (Micro 5), coloured by band: cream 1-24, gold
-  25-49, orange 50-74, red 75-100 (`level::tag`). The engine's `crowd::Bar` takes a generic `tag` (text and colour).
-- **Testing.** `/summon <creature> [count] [level]` sets a level (hostiles only). Capture preset `mob_levels` shows one
-  of each band.
+- **Passive creatures (15 Dec).** `level::Scale::passive`: health +2% a level (Lv. 100 deer about 2.98 times its health),
+  Combat-style XP +3% a level (the same as hostiles), and drops +0.5% a level, Fortune-style: a drop count `n` becomes
+  `n * (1 + 0.005 * (Lv - 1))`, the whole part guaranteed and the fraction the chance of one more (`drops::fortune`,
+  `drops::fortune_count`; wool too). Lv. 100 averages about 1.5 of each drop. Speed, damage and the visual size do not
+  change for passives. Lv. 1 draws nothing extra, so old rolls are unchanged. Hostile drops are unchanged.
+- **Nameplate.** "Lv. 12 Zombie": the tag is in the pixel number font (Jersey 10), coloured by band: cream 1-24, gold
+  25-49, orange 50-74, red 75-100 (`level::tag`). Passive nameplates show it too. The engine's `crowd::Bar` takes a
+  generic `tag` (text and colour).
+- **Testing.** `/summon <creature> [count] [level]` sets a level for every creature. Capture presets `mob_levels`
+  (hostiles, one of each band) and `mob_levels_passive` (sheep Lv. 1, hare Lv. 24, deer Lv. 51, fox Lv. 88).
+- **Spawn eggs.** None exist in the repo yet, so nothing to change there.
 
 ## Drops
 
@@ -160,3 +168,28 @@ its level. The tests in `drops.rs` prove the gate with a hidden test table.
 
 ## Foxes (13 Dec)
 Fox: 16 HP, skittish 10, cap 6, herds of 1-2 in PineForest/Forest/Autumn (some Highland/Steppe). Calm foxes creep at hares within 9 blocks and pounce; the hare bolts unharmed. Drops 60% one hide (`drops::FOX`). Preset `mob_fox`. Code: `sheep::fox_hunt`, `look::fox`, `fox_share` in creatures/mod.rs.
+
+### Maple Spruce foxes (15 Dec)
+Same `Kind::Fox` (shared drops and Bestiary entry), a fox-only coat `Fleece::Maple`: deep russet with plum-purple stockings, not in `Fleece::ALL` so sheep never get it. Maple Spruce Forest holds 40% fox slots, and fox herds there are all Maple. Grassy biomes now include MapleSpruce, so sheep appear there too. Preset `mob_fox_maple` puts the red foxes on the left beside the maple ones. Not seen on a GPU. Code: `fox_coat`, `fox_share`, `look::fox`, `LookKey::index` (three fox models).
+
+## Chickens and pigs (15 Dec)
+Two passive farm kinds, built like the sheep, hare, deer and fox (same herd slots, AI, levels from #1413, Bestiary Wild family).
+- Chicken: 6 HP, skittish 6, cap 10, herds up to 4, fine voxels at 0.055 (about 0.6 blocks). Three hens (white, brown, speckled grey; `Fleece::Cream/Brown/Grey`). Wings beat when it flees. Drops 1 raw chicken, 1-2 feathers, 40% egg.
+- Pig: 20 HP, skittish 5, cap 8, herds up to 3, voxel 0.085 (about 1 block long). Drops 1-3 raw pork, 30% hide.
+- Spawns: after the fox roll, `farm_share(biome)` hands some of the remaining sheep slots to pigs and chickens (Meadow 20/25, Forest 20/10, Autumn 15/10, MapleSpruce 10/5, Steppe 5/15, PineForest 5/0 percent).
+- Items (items only, no eating): raw/cooked chicken, raw/cooked pork (furnace), egg. Glyphs E0A7 (chicken), E0A8 (pig). Sounds `chicken_*`, `pig_*` (keys continue at `K_CREATURE_MORE`, `limit::KEYS` 232). Preset `mob_farm`, `/summon chicken|pig`.
+- Not seen on a GPU; wing spread sign, pig leg stance and the sounds are unverified.
+
+## Farm animals and paddocks (21 Dec 2026)
+
+- **One table:** `creatures::livestock::LIVESTOCK` has a row per farm kind: what it eats and what it gives (`Fleece`,
+  an `Item` after a delay, or `Nothing`). Sheep, chickens and pigs are in it. A cow or a goat joins with a `Kind`, a row
+  here, and a name in `garden_layout::livestock::PADDOCKS`; the feeding and laying code does not name kinds.
+- **Feeding:** right-click a farm animal with wheat (one wheat used outside Creative). A fed sheep's fleece grows back at
+  once; a hen lays an egg five seconds later (`Event::Laid`); a pig leaves a Fertilizer 8 s later. An animal stays full 90 s.
+- **Pens:** `Creatures::set_pens` takes `PenSpec`s (middle, floor, radius, animals). Animals of a pen are stocked while
+  the player is near, keep to the pen's middle (`Creature::home`), and come back after being killed once the player
+  returns. The app sets the Garden's pens (`garden_layout::livestock::pens`) in the Garden and none elsewhere.
+- **Paddock:** `garden_layout::livestock` is a fenced 9 by 9 yard (`Kind::Paddock` site, r 6) with a gate, hay, a trough,
+  a pool with a lantern and a lean-to. It stands at (-60, 92), south of the west barn, on the barn's floor level.
+- **Capture:** a view named `pens...` in `tools/snap.sh` lets the pens stock and run.

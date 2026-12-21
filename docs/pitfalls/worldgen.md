@@ -88,3 +88,9 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **A world-changing `=off` toggle must be in the gen cache key.** The app reuses cached columns
   (`gencache::generator_version`), so an A/B launch with a toggle not in `WORLD_TOGGLES` shows the cached world on
   both sides. Add new ground toggles there, or capture with `TERRANE_NO_GEN_CACHE=1` (13 Dec 2026).
+
+- **A new biome missing from placement::BIOMES draws no plants.** MapleSpruce, Cherry and OldGrowth were not in placement::BIOMES, so 27-37% of their placed plants had no sprite; no test caught it (found by grasscensus, PR 1563) Instead: placement test every_land_biome_has_its_plants_drawn now fails to compile on a new Biome until it is sorted; still run grasscensus, a nonzero (no sprite) count means a biome or family is missing
+
+- **Aiming tools/snap.sh in the Garden blind.** Guessing eye heights for DIM=garden views put cameras inside cherry trees or foliage, and a small prop could not be judged. Instead: Print ground_top(x, z) for the target from a throwaway test first, stand 6 to 8 blocks off on open paving, and avoid the plaza planters (cherry crowns).
+
+- **Facing: turn every part of a site.** Study and weaver ignored their facing for floor, blocks and villager posts, so only the sites that had been turned by hand worked. Instead: Read a site through garden_layout buildings::cell_for and ground_for, villager posts through world_col/world_step, and run rotate::every_site_turns_all_four_ways after adding a house.

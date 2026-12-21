@@ -36,20 +36,67 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Bow) => Cat::Combat,
         },
         Makes::Items { key, .. } => match key {
-            "orvale:fertilizer" | "orvale:bone_meal" | "orvale:wheat_seeds" | "thatch" => {
-                Cat::Farming
-            }
+            "orvale:fertilizer"
+            | "orvale:bone_meal"
+            | "orvale:wheat_seeds"
+            | "orvale:barley_seeds"
+            | "orvale:wheat"
+            | "orvale:barley"
+            | "orvale:rice"
+            | "orvale:rice_seeds"
+            | "orvale:corn"
+            | "orvale:corn_seeds"
+            | "orvale:carrot"
+            | "orvale:potato"
+            | "orvale:wheat_flour"
+            | "orvale:barley_flour"
+            | "orvale:wheat_bread"
+            | "orvale:barley_bread"
+            | "orvale:golden_carrot"
+            | "orvale:baked_potato"
+            | "orvale:carrot_cake_slice"
+            | "orvale:cherry_pie_slice"
+            | "orvale:wheat_pretzel"
+            | "orvale:honey_biscuit"
+            | "carrot_cake"
+            | "sprinkler"
+            | "scarecrow"
+            | "trellis"
+            | "hedge"
+            | "plank_bridge"
+            | "compost_heap"
+            | "seed_bin"
+            | "tall_weeds"
+            | "thornbush"
+            | "rich_soil"
+            | "garden_wicket"
+            | "irrigation_channel"
+            | "shipping_crate"
+            | "sundial"
+            | "bloom_lamp"
+            | "cherry_pie"
+            | "hay_bale"
+            | "barley_bale"
+            | "thatch" => Cat::Farming,
             // Wool is a farming material (tufts from the flocks); each colour, its dye and its carpet sit with it.
             k if k.ends_with("_wool") || k.ends_with("_carpet") || k.ends_with("_dye") => {
                 Cat::Farming
             }
+            // Candles are carpentry beside the lantern; the dyed ones stay with them, not with the dyes.
+            k if k == "candle" || k.ends_with("_candle") => Cat::Carpentry,
             k if k.ends_with("_ingot") => Cat::Mining,
+            k if crate::blocks::STORAGE.iter().any(|b| b.0 == k) => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
-            | "tile" | "glow_stone" | "furnace" | "cobble" | "stone" | "anvil" => Cat::Mining,
+            | "tile" | "glow_stone" | "furnace" | "blast_furnace" | "smoker" | "cobble"
+            | "stone" | "anvil" => Cat::Mining,
             "orvale:fishing_rod" => Cat::Fishing,
-            "orvale:bucket" | "orvale:shears" => Cat::General,
+            "orvale:bucket" | "orvale:shears" | "orvale:flint_and_steel" => Cat::General,
+            k if crate::cooking::is_knife(k) => Cat::Farming,
             "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
-            | "crafting_table" => Cat::Carpentry,
+            | "crafting_table" | "barrel" | "ladder" | "chain" | "cutting_board"
+            | "compost_bin" | "bookshelf" | "lectern" | "loom" | "fletching_bench"
+            | "map_table" => Cat::Carpentry,
+            "whetwheel" | "stone_saw" => Cat::Mining,
             k if k.ends_with("_plank")
                 || k.ends_with("_slab")
                 || k.ends_with("_fence")
@@ -69,6 +116,7 @@ pub fn source(key: &str) -> Option<&'static str> {
     Some(match key {
         "orvale:oak_log" => "Chop trees",
         "orvale:sap" => "Trunks (one break in four)",
+        "orvale:hearth_mark" => "Trade with a villager who has a job",
         "orvale:gem_dust" => "Glow stone (one break in three)",
         "orvale:stick" | "plank" | "glass" => "Crafted in the 2 by 2 grid",
         "glass_pane" => "Crafted in the 2 by 2 grid",
@@ -94,6 +142,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "grass" | "forest_grass" | "pine_grass" => "Dig grass",
         "dirt" | "peat" | "packed_earth" => "Dig earth",
         "snow" | "gravel" | "path" => "Dig it up",
+        "red_sand" => "Found in red sand lands (not generated yet)",
         "mossy_cobble" | "dark_stone" | "sandstone" => "Break the stone",
         "clay" => "Dig the riverbank",
         // Alloys: smelted in the furnace from the ore plan's tiers 4 to 6 (`gameplay/smelting.rs`).
@@ -110,6 +159,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:iron_ingot" | "orvale:gold_ingot" => "Forge bars with coal",
         "orvale:diamond" => "Rare bonus from gravel and dark stone (Deepdelve floor)",
         "granite" | "andesite" | "slate" | "diorite" | "calcite" => "Break the stone",
+        "basalt" | "deepslate" | "tuff" => "Found deep underground (not generated yet)",
         "coarse_dirt" | "forest_floor" | "tile" | "thatch" | "brick" => "Break it, or craft it",
         "pebble" => "Pick up pebbles",
         "orvale:wool" => "Shear a sheep, or hunt one",
@@ -120,20 +170,31 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:ember" => "Rare drop from zombies and skeletons, Lv. 10 and up",
         "orvale:fox_tail" => "Hunt foxes",
         k if crate::creatures::egg::kind_of(k).is_some() => "Creative menu only: right-click a block",
-        "orvale:feather" => "Startle a bird (it may shed one)",
+        "orvale:feather" => "Startle a bird, or hunt chickens",
         "orvale:flint" => "Break gravel (about one in four)",
         "orvale:bone_meal" => "Grind bones into meal",
         "orvale:raw_venison" => "Hunt deer",
         "orvale:cherry" => "Pick cherry bushes in spruce forests",
+        "orvale:apple" | "orvale:pear" => "Shake fruiting trees in the Garden orchard",
         "orvale:raw_rabbit" => "Hunt hares",
-        "orvale:cooked_venison" | "orvale:cooked_rabbit" => "Cook the raw meat in a furnace",
+        "orvale:raw_chicken" | "orvale:egg" => "Hunt chickens",
+        "orvale:raw_pork" => "Hunt pigs",
+        "orvale:raw_mutton" => "Hunt sheep",
+        "orvale:cooked_venison"
+        | "orvale:cooked_rabbit"
+        | "orvale:cooked_chicken"
+        | "orvale:cooked_mutton"
+        | "orvale:cooked_pork" => "Cook the raw meat in a furnace",
+        "orvale:wheat_flour" | "orvale:barley_flour" => {
+            "Cook wheat or barley in a furnace or smoker"
+        }
         "orvale:fishing_rod" => "Craft it from sticks, wool and an iron bar",
         "orvale:water_bucket" => "Fill a Bucket from still water",
         "orvale:xp_bottle" => "Bottle your own experience at the Enchanting Table",
         "orvale:redspark_dust" => "Break redspark ore, or dark stone (Deepdelve floor)",
         "orvale:enchanted_book" => "Bind enchantments into a Book at the Enchanting Table",
         k if crate::fishing::source_text(k).is_some() => crate::fishing::source_text(k)?,
-        "orvale:sapling" => "Leaves (one break in four)",
+        "oak_sapling" => "Leaves (one break in four)",
         "poppy" | "rose" | "flower_yellow" | "flower_blue" | "grass_tuft" => {
             "Pick it in the meadows"
         }
@@ -143,12 +204,23 @@ pub fn source(key: &str) -> Option<&'static str> {
         "fern" | "tall_fern" | "bracken" => "Pick it in forests and pine woods",
         "maple_fern" | "tall_maple_fern" => "Pick it in Maple Spruce woods",
         "double_tall_grass" => "Pick it in the meadows",
+        "dry_grass" => "Pick it in deserts, on beaches and on dry steppe",
+        "red_shrub" => "Pick it in deserts and on dry steppe",
         "mushroom" => "Pick it in forests",
         "cactus" => "Break a cactus in the desert",
         "sugarcane" => "Break the cane on beaches and riverbanks",
         "orvale:paper" => "Craft it from sugarcane",
         "orvale:leather" => "Cook a hide in a furnace",
-        "wheat" => "Harvest ripe wheat",
+        "orvale:wheat" => "Harvest ripe wheat",
+        "orvale:barley" => "Harvest ripe barley",
+        "orvale:rice" => "Harvest ripe rice",
+        "orvale:corn" => "Harvest ripe corn",
+        "orvale:carrot" => "Pull carrots from the field",
+        "orvale:potato" => "Dig potatoes from the field",
+        "orvale:baked_potato" => "Bake a potato in a furnace or smoker",
+        "orvale:carrot_cake_slice" => "Eat a slice off a carrot cake",
+        "orvale:cherry_pie_slice" => "Eat a slice off a cherry pie",
+        "orvale:honeycomb" => "Buy it from a villager",
         "stripped_trunk" => "Break a village building",
         // Anything a recipe makes is sourced by that recipe (slabs, stairs, planks of every wood).
         k if crafted(k) => "Crafted at the grid",
@@ -304,7 +376,7 @@ mod tests {
 
     /// Items that nothing gives yet (audit of 13 Dec, `docs/audits/RECIPE_GAPS_2026-12-13.md`). Fill one, then delete
     /// its line here: the test below fails when a listed item turns out to have a source.
-    const KNOWN_NO_SOURCE: &[&str] = &["orvale:honeycomb"];
+    const KNOWN_NO_SOURCE: &[&str] = &[];
 
     fn has_source(key: &str) -> bool {
         use crate::gameplay::recipe::Makes;

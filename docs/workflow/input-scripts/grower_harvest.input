@@ -1,0 +1,40 @@
+# A village Grower harvests into a barrel (Growers, 16 Dec). Run with TERRANE_GROWER_RIPE=1 so every crop counts as ripe
+# and the check does not wait seven minutes for wheat; without it the same script waits for real ripe crops and may need
+# a longer last wait. The village fills when the player is near the plaza (spawn). Checks that the village's barrels
+# gain wheat. Needs `cheats = true` in the settings file (for /time).
+#   TERRANE_GROWER_RIPE=1 TERRANE_INPUT=docs/workflow/input-scripts/grower_harvest.input TERRANE_INPUT_OUT=/tmp/inp/grower target/release/terrane_app 7
+# TERRANE_GROWER_RIPE=1 also ends the villagers' potter-at-home time and puts one line of Grower state in every `log`
+# (after `crowd`: job blocks, barrel cells, crop and ripe counts, each Grower's claim, position, doing, hands, barrel and
+# ripe crops in reach), so a failed run shows whether the Grower reached the field or no barrel was in reach.
+# Villagers potter near home for their first 40 to 120 s, then the Grower walks to the farm: the 200 s wait needs a machine
+# that runs near real time (the PC). A Linux software-renderer run (0.7 s per frame) starts the game and reaches the village
+# but the sim has not advanced far enough to harvest (16 Dec: check failed there for that reason).
+# The title needs a mouse move and a click (twice, as villagers_trade.input does) before the game starts.
+wait_ms 45000
+mouse move 640 470
+wait 3
+click left 640 470
+wait_ms 6000
+mouse move 640 470
+wait 3
+click left 640 470
+wait_ms 12000
+log after_title
+expect menu closed
+say /time noon
+wait_ms 30000
+log t30s
+wait_ms 30000
+log t60s
+wait_ms 30000
+log t90s
+wait_ms 30000
+log t120s
+wait_ms 30000
+log t150s
+wait_ms 30000
+log t180s
+wait_ms 30000
+log t210s
+shot grower_field
+expect barrel_min orvale:wheat 1

@@ -101,6 +101,8 @@ pub struct Profile {
     pub collections: super::collection::Collections,
     /// The Talismans bag: no slots, sorted, up to its capacity (`gameplay/talisman.rs`).
     pub talismans: super::talisman::TalismanBag,
+    /// The five sacks and what they hold (`gameplay/sack.rs`). Saved as `sack` lines.
+    pub sacks: super::sack::Sacks,
     /// The Enchanting skill's XP (`gameplay/enchant.rs`). The table trains it; the button line does not.
     pub enchanting: super::enchant::Enchanting,
     /// Player XP and levels (`gameplay/xp.rs`), apart from the skills; the enchanting table spends it.
@@ -117,6 +119,18 @@ pub struct Profile {
     /// Amounts the `/attribute` cheat added per stat. Added to the totals as `Source::Cheat`. Not saved: a load
     /// starts clean.
     pub cheat_stats: Vec<(crate::stats::Stat, f32)>,
+    /// The foods eaten and still running (`food.rs`). Added to the totals as `Source::Food`. Saved as `meal` lines
+    /// (`save/codec.rs`).
+    pub meals: crate::food::Meals,
+    /// The character's race (`race.rs`): its body, colour and inherent buffs. `None` on a save from before races.
+    pub race: Option<crate::character::Kind>,
+    /// The character's name, shown on the character screen. Empty on a save from before characters.
+    pub name: String,
+    /// The quests pinned to the sidebar, newest last, by key (`hub::quests::track`). Saved as `qtrack` lines.
+    pub quest_tracks: Vec<String>,
+    /// The villagers' bonds as the app last read them (the crop errands taken and handed in), for the Quests page.
+    /// Not saved: `villagers.txt` keeps them. The app sets it each frame it changes.
+    pub villager_bonds: crate::villagers::bond::Bonds,
 }
 
 /// The bags without slots that share the pouch moves: the Talismans bag and the Companions pen.
@@ -321,6 +335,7 @@ impl Profile {
             buttons: crate::buttons::Ledger::default(),
             collections: super::collection::Collections::default(),
             talismans: super::talisman::TalismanBag::default(),
+            sacks: super::sack::Sacks::default(),
             enchanting: super::enchant::Enchanting::default(),
             xp: super::xp::PlayerXp::default(),
             hearth: super::hearth::Ledger::default(),
@@ -328,6 +343,11 @@ impl Profile {
             bestiary: super::bestiary::Bestiary::default(),
             pouch: Pouch::default(),
             cheat_stats: Vec::new(),
+            meals: crate::food::Meals::default(),
+            race: None,
+            name: String::new(),
+            quest_tracks: Vec::new(),
+            villager_bonds: Default::default(),
         }
     }
 
@@ -614,12 +634,12 @@ mod tests {
         for n in 1..=20 {
             let report = p.press(Action::Chop, 0.0, false, &mut rng);
             if n % 10 == 0 {
-                assert_eq!(report.drops, vec!["orvale:sapling"], "press {n}");
+                assert_eq!(report.drops, vec!["oak_sapling"], "press {n}");
             } else {
                 assert!(report.drops.is_empty(), "press {n}");
             }
         }
-        assert_eq!(p.inventory.count("orvale:sapling"), 2);
+        assert_eq!(p.inventory.count("oak_sapling"), 2);
     }
 
     #[test]

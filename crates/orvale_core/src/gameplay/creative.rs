@@ -74,6 +74,13 @@ pub fn is_item_state(id: BlockId) -> bool {
     if crate::cherry_bush::is_bush(id) {
         return false;
     }
+    // A young sapling is the sprout's other stage: the bag holds the sprout.
+    if matches!(
+        crate::saplings::kind_of(id),
+        Some((_, crate::saplings::YOUNG))
+    ) {
+        return false;
+    }
     // A log lying along an axis is the upright log's other state: the bag holds the upright one.
     if terrane_core::block::axis_info(id).is_some() {
         return false;
@@ -94,6 +101,18 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, stage)) = crate::carpets::stage_of(id) {
         return stage == 0;
     }
+    // A candle is one unlit candle; more candles and the flame are what stacking and lighting make.
+    if let Some((_, n, lit)) = crate::candles::state_of(id) {
+        return n == 1 && !lit;
+    }
+    // A carrot cake is the whole one; the eaten states are what eating makes.
+    if let Some(n) = crate::cake::slices_of(id) {
+        return n == 4;
+    }
+    // A pot is the empty one; a potted plant is what planting makes.
+    if crate::flower_pots::is_potted(id) {
+        return false;
+    }
     // Snow comes as one layer; the thicker ones are what stacking and snowfall make.
     if crate::snow_layers::is_layer(id) {
         return id == crate::snow_layers::item();
@@ -105,6 +124,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     // A sign is its first state (standing); the others are what a placement makes.
     if let Some((_, s)) = crate::signs::sign_of(id) {
         return s.index() == 0;
+    }
+    // A fence gate is its first state; the other five are what a placement or a use makes.
+    if let Some((_, g)) = crate::fence_gates::gate_of(id) {
+        return g.index() == 0;
     }
     // A trapdoor is its first state; the other fifteen are what a placement or a right click makes.
     if let Some((_, t)) = crate::trapdoors::trapdoor_of(id) {
@@ -120,17 +143,7 @@ pub fn is_item_state(id: BlockId) -> bool {
 /// `trunk_x`, `birch_z`, `spruce_log_x`: a log lying on its side. The bag holds the upright log.
 pub fn is_axis_name(name: &str) -> bool {
     // Growth stages of the wheat and wet farmland are states of one crop and one soil, not items.
-    if matches!(
-        name,
-        "wheat_sprout"
-            | "wheat_seedling"
-            | "wheat_shoot"
-            | "wheat_stalk"
-            | "wheat_joint"
-            | "wheat_boot"
-            | "wheat_flower"
-            | "wet_tilled_dirt"
-    ) {
+    if name == "wet_tilled_dirt" || crate::crops::crop_of_block(name).is_some() {
         return true;
     }
     (name.ends_with("_x") || name.ends_with("_z"))
@@ -163,17 +176,25 @@ const fn gear_sub(layer: Layer) -> u8 {
 /// Everything else is a Block.
 pub fn block_category(name: &str) -> Category {
     match name {
-        "lantern" | "glow_stone" | "rose" | "flower_yellow" | "flower_blue" | "poppy"
+        "lantern" | "chain" | "glow_stone" | "rose" | "flower_yellow" | "flower_blue" | "poppy"
         | "grass_tuft" | "tall_grass" | "bush" | "mushroom" | "pebble" | "timber_frame"
         | "whitewash" | "tile" | "marble" => Category::Decor,
         // The other flowers and the wool carpets are decor too.
         "daisy_white" | "daisy_pink" | "aster" | "poppy_orange" | "heather" | "marigold"
         | "sunflower" | "lavender" | "foxglove" | "clover" | "yarrow" | "bluebell" | "fern"
-        | "maple_fern" | "bracken" | "tall_fern" | "tall_maple_fern" | "double_tall_grass" => {
+        | "maple_fern" | "bracken" | "tall_fern" | "tall_maple_fern" | "double_tall_grass"
+        | "dry_grass" | "red_shrub" => Category::Decor,
+        n if n.ends_with("_carpet") => Category::Decor,
+        // The Garden's fixtures are decor (rich soil stays a block).
+        n if crate::garden_blocks::is_garden(n) && n != crate::garden_blocks::RICH_SOIL => {
             Category::Decor
         }
-        n if n.ends_with("_carpet") => Category::Decor,
-        "wheat" => Category::Food,
+        // Pots are decor.
+        "flower_pot" => Category::Decor,
+        // The carrot cake is food you put down and eat.
+        "carrot_cake" | "cherry_pie" => Category::Food,
+        // Candles of every wax are lamps.
+        n if n == "candle" || n.ends_with("_candle") => Category::Decor,
         // Plants that grow in the world are decor; so are the thin ground covers.
         "cactus" | "sugarcane" | "moss_block" | "cherry_petals" | "maple_leaf_litter" => {
             Category::Decor
@@ -190,7 +211,10 @@ pub fn block_category(name: &str) -> Category {
 /// The category of a material by its shown name. Grain is edible; a sapling is a plant, so it is Decor.
 pub fn material_category(name: &str) -> Category {
     match name {
-        "Grain" | "Wheat Seeds" => Category::Food,
+        "Grain" | "Wheat" | "Wheat Seeds" | "Barley" | "Barley Seeds" | "Wheat Flour"
+        | "Barley Flour" | "Wheat Bread" | "Barley Bread" | "Cherry" | "Egg" | "Golden Carrot"
+        | "Baked Potato" | "Carrot Cake Slice" | "Cherry Pie Slice" | "Wheat Pretzel"
+        | "Honey Biscuit" => Category::Food,
         n if n.starts_with("Raw ") || n.starts_with("Cooked ") => Category::Food,
         "Sapling" => Category::Decor,
         // A spawn egg puts down its creature.
@@ -227,11 +251,22 @@ pub fn items() -> Vec<Listing> {
             Kind::Block if crate::ids::is_retired(entry.name) => None,
             // A log lying along an axis is the upright log's other state, not an item.
             Kind::Block if is_axis_name(entry.name) => None,
+            // A leaf's other shades and spare blocks are the tree's one leaf item (`leaf_types`).
+            Kind::Block
+                if crate::leaf_types::item_of(entry.name).is_some_and(|i| i != entry.name) =>
+            {
+                None
+            }
             Kind::Block => item_block(entry.name)
                 .filter(|&id| is_item_state(id))
                 .map(|_| Listing {
                     id: entry.id(),
-                    name: title(&crate::variants::family_key(entry.name)),
+                    name: {
+                        let family = crate::variants::family_key(entry.name);
+                        crate::leaf_types::name_of(&family)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| title(&family))
+                    },
                     category: block_category(entry.name),
                     sub: 0,
                 }),
@@ -381,6 +416,11 @@ mod tests {
                 // Retired blocks are kept for saves, not offered (see `ids::RETIRED_BLOCKS`).
                 Kind::Block if crate::ids::is_retired(entry.name) => false,
                 Kind::Block if is_axis_name(entry.name) => false,
+                Kind::Block
+                    if crate::leaf_types::item_of(entry.name).is_some_and(|i| i != entry.name) =>
+                {
+                    false
+                }
                 Kind::Block => item_block(entry.name).is_some_and(is_item_state),
                 Kind::Material | Kind::Gear => true,
                 _ => false,
@@ -601,6 +641,16 @@ mod order_tests {
             "cooked_cod",
             "raw_venison",
             "wheat_seeds",
+            "barley",
+            "barley_seeds",
+            "wheat_flour",
+            "barley_flour",
+            "wheat_bread",
+            "barley_bread",
+            "cherry",
+            "egg",
+            "raw_chicken",
+            "cooked_pork",
         ] {
             assert!(food.contains(&n.to_string()), "{n}");
         }
@@ -632,7 +682,8 @@ mod order_tests {
         let p = pos(&b, "spruce_log");
         assert_eq!(pos(&b, "spruce_plank"), p + 1);
         assert_eq!(pos(&b, "spruce_plank_slab"), p + 2);
-        assert_eq!(pos(&b, "spruce_door"), p + 5);
+        assert_eq!(pos(&b, "spruce_fence_gate"), p + 5);
+        assert_eq!(pos(&b, "spruce_door"), p + 6);
         let a = names(Category::Armor);
         assert_eq!(a.len(), 36);
         assert_eq!(pos(&a, "slate_boots"), pos(&a, "slate_helmet") + 3);

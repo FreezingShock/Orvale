@@ -390,8 +390,7 @@ pub fn item_voxels(wood: usize) -> Vec<Voxel> {
 /// The swing of the door whose bottom half is at `cell` and which is `block` now: the whole door as it is, turning
 /// about its hinge corner to where a toggle puts it. `None` when `block` is no door.
 pub fn swing(cell: [i32; 3], block: BlockId) -> Option<terrane_core::swing::Swing> {
-    use std::collections::HashSet;
-    use terrane_core::swing::{Swing, SwingBox};
+    use terrane_core::swing::Swing;
     let (wood, door) = door_of(block)?;
     let [ex, ez] = door.edge.step();
     let [hx, hz] = door.toward.opposite().step();
@@ -414,47 +413,12 @@ pub fn swing(cell: [i32; 3], block: BlockId) -> Option<terrane_core::swing::Swin
             voxels.push(Voxel { y: v.y + lift, ..v });
         }
     }
-    let at: HashSet<[i32; 3]> = voxels
-        .iter()
-        .map(|v| [v.x as i32, v.y as i32, v.z as i32])
-        .collect();
-    let u = 1.0 / G as f32;
-    let boxes = voxels
-        .iter()
-        .map(|v| {
-            let p = [v.x as i32, v.y as i32, v.z as i32];
-            // Faces against another voxel of the door are never seen.
-            let mut faces = 0u8;
-            for (f, n) in [
-                [1, 0, 0],
-                [-1, 0, 0],
-                [0, 1, 0],
-                [0, -1, 0],
-                [0, 0, 1],
-                [0, 0, -1],
-            ]
-            .iter()
-            .enumerate()
-            {
-                if !at.contains(&[p[0] + n[0], p[1] + n[1], p[2] + n[2]]) {
-                    faces |= 1 << f;
-                }
-            }
-            let min = [p[0] as f32 * u, p[1] as f32 * u, p[2] as f32 * u];
-            SwingBox {
-                min,
-                max: [min[0] + u, min[1] + u, min[2] + u],
-                rgb: v.rgb,
-                faces,
-            }
-        })
-        .collect();
-    Some(Swing {
+    Some(Swing::about_y(
         cell,
         pivot,
         angle,
-        boxes,
-    })
+        crate::hinge::boxes(&voxels),
+    ))
 }
 
 /// The cell of the other half of the door at `cell`, given `block_at` for the world.
@@ -558,6 +522,8 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     for y in 1..=2 {
         out.push((at(-6, y, 2), door_id(3, open.index())));
     }
+    // A fence gate shut on the floor, for the hinge-swing script (`hinge_swing.input`).
+    out.push((at(-2, 1, 0), crate::fence_gates::gate_id(0, 0)));
     // The trapdoors: a row shut on the floor (z 6), the same woods standing open (z 8), and a pair hung from a stone
     // roof (z 10, one shut, one open).
     use crate::trapdoors::{trapdoor_id, Trap};
@@ -760,12 +726,12 @@ mod tests {
             let sw = swing([0, 5, 0], door_id(0, s)).unwrap();
             let [x0, _, z0, x1, _, z1] = d.bounds();
             let n = d.toggled().bounds();
-            let (cx, cz) = ((x0 + x1) / 2.0 - sw.pivot[0], (z0 + z1) / 2.0 - sw.pivot[1]);
+            let (cx, cz) = ((x0 + x1) / 2.0 - sw.pivot[0], (z0 + z1) / 2.0 - sw.pivot[2]);
             let (c, sn) = (sw.angle.cos(), sw.angle.sin());
             // glam's rotation about +y: x' = x cos + z sin, z' = -x sin + z cos.
             let (rx, rz) = (
                 cx * c + cz * sn + sw.pivot[0],
-                -cx * sn + cz * c + sw.pivot[1],
+                -cx * sn + cz * c + sw.pivot[2],
             );
             assert!(
                 (rx - (n[0] + n[3]) / 2.0).abs() < 1e-4,

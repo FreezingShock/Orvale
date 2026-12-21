@@ -22,6 +22,12 @@ pub fn from_text(text: &str) -> u64 {
     })
 }
 
+/// Builds the world plans of these seeds on a background thread, so opening a world of one of them finds its plan
+/// ready (about 200 ms saved on the frame that opens it). Plans already built are kept, so asking twice costs nothing.
+pub fn prefetch_plans(seeds: Vec<u64>) {
+    crate::worker::prefetch_plans(seeds);
+}
+
 /// The largest random seed. Random worlds are 0 to this, inclusive, so a player can type one back in.
 pub const RANDOM_MAX: u64 = 10_000;
 
@@ -84,10 +90,14 @@ pub fn launch() -> u64 {
 /// Where worlds are saved. Normally `saves` next to the game. A capture or scripted-input run
 /// (`TERRANE_CAPTURE`, `TERRANE_INPUT`) gets its own empty folder under the system temp dir instead, made fresh at
 /// start, so a test run never reads the player's worlds and never writes into them (14 Dec 2026: a script left a
-/// picked bush in `saves/seed_7` and the next run started from it).
+/// picked bush in `saves/seed_7` and the next run started from it). `TERRANE_SAVES_DIR=<folder>` names the folder
+/// instead and keeps it between runs, so a script can quit and relaunch to test that progress was saved.
 pub fn saves_dir() -> &'static Path {
     static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
+        if let Some(own) = std::env::var_os("TERRANE_SAVES_DIR").filter(|v| !v.is_empty()) {
+            return std::path::PathBuf::from(own);
+        }
         let test_run = std::env::var_os("TERRANE_CAPTURE").is_some()
             || std::env::var_os("TERRANE_INPUT").is_some();
         if !test_run {

@@ -4,7 +4,7 @@
 # Run like break_hold_door.input, from an empty folder, with the Pack's default hotbar:
 #   TERRANE_INPUT=docs/workflow/input-scripts/sweep_fell.input TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # Bugs this catches: Sweep not reaching the worker (only 1 log comes down), logs all vanishing in one frame, leaves going.
-# Not run in game when written (the cloud container cannot build the app): the stand height and drops are a guess.
+# Rewritten 14 Dec after the PC look pass failed it 4 of 4 (full item keys, a flying stand that climbs with the column). Still not run.
 wait_ms 8000
 click left 640 466
 wait_ms 15000
@@ -12,27 +12,34 @@ click left 640 360
 wait 10
 key tap KeyR
 wait_ms 1500
-give oak_log 8
+give orvale:oak_log 8
 give orvale:iron_axe 1
 wait 10
-expect count oak_log 8
-stand -6.6 60 0.5 -1.5708 -1.5708
+expect count orvale:oak_log 8
+# Fly (hold) so the stand never settles or hits a tree, and climb as the column grows: each stand is about 4 blocks
+# above the top of the column, inside reach, with the aim straight down.
+hold
+stand -6.6 57.5 0.5 -1.5708 -1.5708
 wait_ms 3000
 key tap Digit1
 wait 5
 click right
-wait_ms 400
+wait_ms 500
 click right
-wait_ms 400
+wait_ms 500
+stand -6.6 59.5 0.5 -1.5708 -1.5708
+wait_ms 800
 click right
-wait_ms 400
+wait_ms 500
 click right
-wait_ms 400
+wait_ms 500
+stand -6.6 61.5 0.5 -1.5708 -1.5708
+wait_ms 800
 click right
-wait_ms 400
+wait_ms 500
 click right
 wait_ms 800
-expect count oak_log 2
+expect count orvale:oak_log 2
 shot sweep_0_column
 # Iron axe in the hand (slot 2), then break the top log and watch the rest follow.
 key tap Digit2
@@ -49,5 +56,5 @@ wait_ms 1500
 mouse up left
 shot sweep_4_after
 # 4 or 5 logs fell (1 hit + 3 or 4 swept); each drops its log, so the bag holds the 2 left plus at least 4.
-expect count_min oak_log 6
+expect count_min orvale:oak_log 6
 quit

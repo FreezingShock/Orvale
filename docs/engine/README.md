@@ -12,6 +12,9 @@ Notes on the engine, Terrane. Engine code (`crates/terrane_*`) never names the g
 | `FINE_VOXELS.md` | Props on a grid finer than the block grid (about 1/10 block). |
 | `MODEL_BLOCKS.md` | State blocks drawn as fine-voxel models. |
 | `WATER.md` | The water surface, underwater look, ramps and water level of detail. |
+| `WEATHER.md` | Rain, fog, lightning and wind. |
+| `GROUND_BLEND.md` | Connected ground (`TERRANE_BLEND`). |
+| `LIGHT.md` | Light sources: registering a level, the flood fill, baked pools, edits and switches. |
 | `PERFORMANCE.md` | Loading, meshing, shadows and saves: the measured numbers. |
 | `RENDERING_ROADMAP.md` | Rendering work: transparency, sprites and underwater. Its status lines are dated. |
 | `REFERENCE_DISSECTION.md` | Notes from the reference clips, for technique only. |

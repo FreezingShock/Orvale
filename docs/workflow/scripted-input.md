@@ -100,6 +100,8 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect moved <blocks>` | The feet moved at least this far across the ground (x and z) since the last `mark`. Use it when a walk may be stopped by a wall, and read the report's `moved` figure. |
 | `wait_settled <ms>` | Waits until the world thread has caught up (it is asked directly, after at least 700 ms) and no chunk is still revealing. The report says how long it took (PASS) or why it did not (FAIL: what is still hidden or queued). Use it after `/tp` or a flight to time streaming. |
 | `wield <item>` | Puts one of the item in the selected hotbar slot, replacing what was there (setup for an ability or a held-item check). Item names are bag keys such as `orvale:rime_sword`. |
+| `expect breath <min> <max>` | The breath left, in seconds, is between min and max (inclusive). |
+| `wait_vitals <min> <max> <health> <ms>` | Waits until the breath left is in min to max and health is at most `health`, or fails at the timeout. |
 | `expect mana <min> <max>` | The mana left is between min and max (inclusive). |
 | `expect holes <max>` | At most `max` chunks were dropped so far while the ground they covered was still wanted and nothing else drew it (a hole opened by an unload). Should stay 0. A teleport's deliberate clear is not counted. |
 | `quit` | Ends the run here. |
@@ -119,7 +121,7 @@ before, and each checks what it can:
 | `chat_close_then_m.input` | Chat closes, then M | After the chat closes, M opens the Pack (on its book) and the expect passes. Shot to see the Pack is not greyed. |
 | `creative_first_open.input` | Creative window on first open (E): the All tab shows its items without a tab click | The window reports 142 items and the shot shows them. Before the fix the grid was blank. Needs `cheats = true`. |
 | `creative_menu.input` | Creative window: a click takes a stack, a drag from the grid drops one on an empty hotbar slot, and the Pack tab opens the gear face | Two stacks of 64 autumn leaf in the bag after the click and the drag. Needs `cheats = true` for `/gamemode`. |
-| `chat_commands.input` | Chat commands: /help, /home, /sethome, /give, /speed, /clear | The bag holds 16 oak logs after `/give`. Shots of the help list, the errors and the cleared log. Needs `cheats = true` in the settings file (`XDG_CONFIG_HOME` pointed at a folder with `settings.txt`). |
+| `chat_commands.input` | Chat commands: /help, /home, /sethome, /give, /speed, /clear (now empties the bag) | The bag holds 16 oak logs after `/give`. Shots of the help list, the errors and the cleared log. Needs `cheats = true` in the settings file (`XDG_CONFIG_HOME` pointed at a folder with `settings.txt`). |
 | `chat_enchant.input` | /enchant: suggestions with each enchant's max, Keenedge XL past the peak, Bulwark off its fit on a sword | Shots of the list and the sword tooltip with both badges. Needs `cheats = true`. |
 | `sprint_while_empty.input` | Sprint with an empty stamina bar | Holds Shift and W for about two seconds with shots. The stamina bar is checked by eye, because the game does not expose stamina to `expect` yet. |
 | `workbench_grid_craft.input` | Workbench grid: fill from a recommendation, craft once, shift-craft the bag, right-click to clear | Eight checks on the bag's counts after each craft. Holding `key down ShiftLeft` makes the next click a shift-click. |
@@ -135,6 +137,7 @@ before, and each checks what it can:
 | `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
 | `sword_abilities.input` | Sword abilities: Wildstep dashes, Arclight Cleave casts, Frostfall is refused for low mana | Five checks: moved at least 4 blocks, then mana after each cast in its band (Survival, mana starts full). Shots abil_*. |
 | `talisman_pouch.input` | Talismans pouch: shift-click a talisman in from the hotbar, drag one in, shift-click one out | Eight checks on the pouch count and the hotbar cells. Shots of the flight, the carry over the pouch and the sorted landing. |
+| `breath_drown.input` | Breath: Creative does not drown; Survival under the sea runs out, takes damage, and refills on land | Breath and health at each step. Needs `cheats = true`. |
 | `quick_equip.input` | Right-click equip: talisman into the bag, swap within a family, refusal of a lower rank, a companion to your side | Eight checks on the bag counts and the hand. Shots of each toast. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots

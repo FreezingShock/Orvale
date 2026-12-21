@@ -13,6 +13,7 @@ use orvale_core::graphics_preset;
 use orvale_core::settings::{Settings, DEFAULT_KEYS};
 use orvale_core::theme;
 use std::cell::Cell;
+use terrane_app::hud::streak::ICON_CHOICES;
 use terrane_app::keys::{Action, Map, Section};
 use terrane_app::map::draw::Frame;
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
@@ -243,8 +244,26 @@ const DEFS: &[Def] = &[
         words: "fps limit 30 60",
         tip: "Stops the game drawing faster than this. Saves power on a laptop.",
         draw: |ui, s| {
-            if let Some(i) = choice(ui, "Frame cap", &["Off", "30 FPS", "60 FPS"], s.frame_cap.min(2) as usize) {
+            // Stored order keeps the old values (0 off, 1 = 30, 2 = 60); the new caps follow.
+            if let Some(i) = choice(
+                ui,
+                "Frame cap",
+                &["Unlimited", "30", "60", "75", "90", "120", "144", "165", "240", "Match monitor"],
+                s.frame_cap.min(9) as usize,
+            ) {
                 s.frame_cap = i as u8;
+            }
+        },
+    },
+    Def {
+        tab: Tab::Performance,
+        group: "Frame rate",
+        label: "Unfocused cap",
+        words: "background minimized unfocused fps limit idle",
+        tip: "Frame cap while the window is in the background (1 is the lightest). Minimized draws nothing. Furnaces, time and weather catch up when you return.",
+        draw: |ui, s| {
+            if let Some(i) = choice(ui, "Unfocused cap", &["Same", "30", "15", "5", "1"], s.bg_frame_cap.min(4) as usize) {
+                s.bg_frame_cap = i as u8;
             }
         },
     },
@@ -506,6 +525,26 @@ const DEFS: &[Def] = &[
     Def {
         tab: Tab::Controls,
         group: "Mouse and camera",
+        label: "Enchant outline",
+        words: "enchanted item held hand rarity outline glow rim",
+        tip: "A rarity-coloured outline round an enchanted item in your hand. With the glint also on you get both; turn one off to keep only the other.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Enchant outline", &mut s.enchant_outline, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Enchant glint",
+        words: "enchanted item held hand rarity glint shine shimmer sparkle",
+        tip: "A rarity-coloured shimmer with a band sweeping over an enchanted item in your hand.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Enchant glint", &mut s.enchant_glint, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
         label: "Screen flash",
         words: "combat crit critical level flash glow screen",
         tip: "A soft glow at the screen's edges on a critical hit and a level up.",
@@ -554,6 +593,19 @@ const DEFS: &[Def] = &[
         draw: |ui, s| {
             if let Some(i) = choice(ui, "Shift bar", &["Stack", "Beside"], usize::from(s.shift_bar)) {
                 s.shift_bar = i as u8;
+            }
+        },
+    },
+    Def {
+        tab: Tab::Interface,
+        group: "Screen",
+        label: "Pickup burst icons",
+        words: "items collect streak explode fly hotbar sack particles performance",
+        tip: "When you stop collecting, the item bursts into tiny icons that fly to where it went. This is the most on screen at once.",
+        draw: |ui, s| {
+            let now = ICON_CHOICES.iter().position(|&n| n >= s.pickup_icons).unwrap_or(ICON_CHOICES.len() - 1);
+            if let Some(i) = choice(ui, "Pickup burst icons", &["Off", "16", "32", "48", "64"], now) {
+                s.pickup_icons = ICON_CHOICES[i];
             }
         },
     },

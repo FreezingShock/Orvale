@@ -16,7 +16,9 @@ pub mod search;
 mod splash;
 mod station;
 mod title;
+mod trade;
 mod versions;
+mod worlds;
 
 pub use terrane_app::menu::liquid::wanted_by_env;
 pub use terrane_app::menu::look::apply as apply_look;
@@ -46,6 +48,9 @@ pub enum Page {
     Updates,
     /// The Credits screen: the makers, the engine and the font licences. Opened from the title's credits icon or pause.
     Credits,
+    /// The saved worlds, from the title's Play, and the screen that makes a new one.
+    Worlds,
+    NewWorld,
     /// Every control in every state, in two captures. Reached only through capture presets.
     Gallery,
     GallerySliders,
@@ -72,6 +77,8 @@ pub struct Menu {
     pub tab: Tab,
     /// The seed field's text while the seed page is open.
     pub seed_text: String,
+    /// The world list and the New World form.
+    pub worlds: worlds::State,
     focus_seed: bool,
     /// Where Back goes from the options page.
     back: Page,
@@ -162,11 +169,15 @@ impl Menu {
         self.open
             && (self.page == Page::Title
                 || (self.back == Page::Title
-                    && matches!(self.page, Page::Options | Page::Updates | Page::Credits)))
+                    && matches!(self.page, Page::Options | Page::Updates | Page::Credits))
+                || matches!(self.page, Page::Worlds | Page::NewWorld))
     }
 
     pub fn close(&mut self) {
         self.open = false;
+        // The glass panels of the last frame go with the menus; a screen drawn after them (the character select)
+        // must not sit on a ghost of the page that closed.
+        self.panels.clear();
         self.page = Page::Pause;
         // A bind waiting for a key must not outlive the menu: the next key press would be taken as that bind.
         self.listening = None;
@@ -208,6 +219,14 @@ impl Menu {
             }
             Page::Credits => {
                 self.go(self.back);
+                false
+            }
+            Page::Worlds => {
+                self.go(Page::Title);
+                false
+            }
+            Page::NewWorld => {
+                self.go(Page::Worlds);
                 false
             }
         }
@@ -298,6 +317,8 @@ fn morphs(page: Page) -> bool {
             | Page::Season
             | Page::Updates
             | Page::Credits
+            | Page::Worlds
+            | Page::NewWorld
     )
 }
 
@@ -345,6 +366,8 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "title" => Some((Page::Title, Tab::Graphics)),
         "pause" | "pause_menu" => Some((Page::Pause, Tab::Graphics)),
         "seed" => Some((Page::Seed, Tab::Graphics)),
+        "worlds" => Some((Page::Worlds, Tab::Graphics)),
+        "new_world" => Some((Page::NewWorld, Tab::Graphics)),
         "time" => Some((Page::Time, Tab::Graphics)),
         "versions" | "updates" => Some((Page::Updates, Tab::Graphics)),
         "season" => Some((Page::Season, Tab::Graphics)),
@@ -373,7 +396,9 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         | Page::Time
         | Page::Season
         | Page::Updates
-        | Page::Credits => pause::show(ctx, menu, settings, seed, &mut acts),
+        | Page::Credits
+        | Page::Worlds
+        | Page::NewWorld => pause::show(ctx, menu, settings, seed, &mut acts),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
     }
@@ -399,6 +424,12 @@ pub struct Builtin {
     book: std::cell::RefCell<book::Book>,
     /// The items the options search can name, for its recipe hits.
     recipe_items: recipe_hits::Items,
+    /// The character screen, while it is up (after a world is chosen, before play).
+    characters: Option<crate::characters::Select>,
+    /// The character being played: its profile is written to its own file on every save.
+    active_character: Option<u64>,
+    /// The last card text written, so an unchanged character is not rewritten.
+    last_card: Option<String>,
 }
 
 impl Builtin {
@@ -427,6 +458,9 @@ impl Builtin {
             block_info: Default::default(),
             book: Default::default(),
             recipe_items,
+            characters: None,
+            active_character: None,
+            last_card: None,
         }
     }
 }
@@ -459,16 +493,32 @@ impl terrane_app::game::Game for Builtin {
         }
     }
 
+    fn skill_level_card(&mut self, skill: usize, level: u32, now: f32) {
+        self.tier.skill_up(skill, level, now);
+    }
+
+    fn profile_level_card(&mut self, level: u32, now: f32) {
+        self.tier.hearth_up(level, now);
+    }
+
+    fn take_chat_lines(&mut self) -> Vec<String> {
+        self.tier.take_chat()
+    }
+
     fn tier_card_preset(&mut self, name: &str, now: f32) {
         self.tier.preset(name, now);
     }
 
-    fn tier_card_ui(&self, ctx: &Context, now: f32, hub_key: &str) {
-        self.tier.ui(ctx, now, hub_key);
+    fn tier_card_ui(&self, ctx: &Context, now: f32, hub_key: &str, profile: &Self::Profile) {
+        self.tier.ui(ctx, now, hub_key, profile);
     }
 
     fn tier_card_answerable(&self, now: f32) -> bool {
         self.tier.answerable(now)
+    }
+
+    fn tier_card_showing(&self, now: f32) -> bool {
+        self.tier.showing(now)
     }
 
     fn tier_card_dismiss(&mut self, now: f32) -> bool {
@@ -517,6 +567,12 @@ impl terrane_app::game::Game for Builtin {
         self.block_info.preset(name, now);
     }
 
+    fn talk_ui(&self, ctx: &Context, hud: &terrane_app::hud::Hud) {
+        if let Some(t) = &hud.talk {
+            crate::talk_box::show(ctx, t);
+        }
+    }
+
     fn block_info_ui(&self, ctx: &Context, now: f32) {
         let biome = self.biome.alpha(now);
         let covered = self.tier.answerable(now);
@@ -524,7 +580,38 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn menu_open(&self) -> bool {
-        self.menu.open
+        self.menu.open || self.characters.is_some()
+    }
+
+    fn profile_saved(&mut self, profile: &Self::Profile) {
+        // Skills and pack belong to the character: write them to its file, only when they changed.
+        let Some(id) = self.active_character.filter(|&id| id != 0) else {
+            return;
+        };
+        let card = format!(
+            "{id}{:?}",
+            orvale_core::save::characters::fingerprint(profile)
+        );
+        if self.last_card.as_deref() == Some(card.as_str()) {
+            return;
+        }
+        match orvale_core::save::characters::write(terrane_app::seed::saves_dir(), id, profile) {
+            Ok(()) => self.last_card = Some(card),
+            Err(e) => eprintln!("character not saved: {e}"),
+        }
+    }
+
+    fn scene(&self) -> Option<&terrane_app::game::Scene> {
+        self.characters.as_ref().map(|c| c.scene())
+    }
+
+    fn world_chosen(&mut self, _world: &str) {
+        // Characters live apart from worlds: the list is the same whichever world was chosen.
+        self.menu.close();
+        self.active_character = None;
+        self.characters = Some(crate::characters::Select::open(
+            terrane_app::seed::saves_dir(),
+        ));
     }
 
     fn title_showing(&self) -> bool {
@@ -549,7 +636,9 @@ impl terrane_app::game::Game for Builtin {
         profile: &mut Self::Profile,
     ) {
         // The creative face's well is shared with a block's menu (the anvil, the enchanting table).
-        if hud.station_shown && hud.banner_at.is_some() {
+        if hud.station_shown && hud.trade.is_some() {
+            trade::show(ctx, frame, hud, profile);
+        } else if hud.station_shown && hud.banner_at.is_some() {
             banner::show(ctx, frame, hud);
         } else if hud.station_shown && hud.container_at.is_some() {
             container::show(ctx, frame, hud, profile);
@@ -566,6 +655,10 @@ impl terrane_app::game::Game for Builtin {
 
     fn book_reset(&self) {
         self.book.borrow_mut().reset();
+    }
+
+    fn book_open_sacks(&self) {
+        self.book.borrow_mut().open_sacks();
     }
 
     fn open_options(&mut self) {
@@ -611,6 +704,9 @@ impl terrane_app::game::Game for Builtin {
     ) {
         self.menu.tick_intro(now, intro);
         self.menu.clock = clock;
+        if let Some(c) = self.characters.as_mut() {
+            c.tick(now);
+        }
     }
 
     fn set_hub_time(&mut self, time: terrane_core::sky::WorldTime) {
@@ -628,6 +724,18 @@ impl terrane_app::game::Game for Builtin {
     ) -> Vec<Act> {
         if !io.glass_ok {
             self.menu.glass = false;
+        }
+        if let Some(sel) = self.characters.as_mut() {
+            let mut acts = sel.ui(ctx, io.profile, io.settings.fov_deg);
+            if sel.back {
+                self.characters = None;
+                self.menu.open(Page::Title);
+            } else if acts.contains(&Act::Resume) {
+                self.active_character = sel.active;
+                self.characters = None;
+            }
+            acts.retain(|a| *a != Act::Resume || self.characters.is_none());
+            return acts;
         }
         // A search for an item name also lists its recipes (in a world, not on the title); the list of known items is
         // kept fresh while one is typed.
@@ -658,7 +766,7 @@ impl terrane_app::game::Game for Builtin {
         &self,
         ctx: &egui::Context,
         shown: bool,
-        keys: [&str; 5],
+        keys: [&str; 7],
         mode_glyph: &str,
     ) -> Option<terrane_app::game::HudAct> {
         // The buttons sit under the menus, so they are not drawn or clicked while the menus are open.
@@ -673,6 +781,13 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn capture_menu(&mut self, name: &str) {
+        // `hall_rotunda+characters_pick`: the character screen over the hall (the pose only loads the hall's chunks).
+        if let Some(part) = name.split('+').find(|p| p.starts_with("characters_")) {
+            self.menu.close();
+            self.characters = crate::characters::preset(part);
+            return;
+        }
+        self.characters = None;
         // `hud_book_<page>` shows the Pack's book on that page: `hud_book`, `hud_book_skills`, `hud_book_track_mining`
         // (`_2` for levels 26 to 50). `+tip3` holds slot 3 hovered with its tooltip open, `+tiphead` the header icon.
         if let Some(rest) = name
@@ -686,6 +801,9 @@ impl terrane_app::game::Game for Builtin {
             book.pose = Some(1.0);
             book.tip = name.split('+').find_map(|p| match p.strip_prefix("tip")? {
                 "head" => Some(book::HEAD_ICON),
+                n if n.starts_with("foot") => {
+                    n[4..].parse::<usize>().ok().map(|i| book::FOOT_TIP + i)
+                }
                 n => n.parse().ok(),
             });
             book.page = book::page_named(rest.trim_start_matches('_'));

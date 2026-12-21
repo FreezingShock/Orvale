@@ -217,6 +217,54 @@ pub fn brush() -> Vec<Part> {
     ]
 }
 
+/// Cutting a crop, by plant `family` (0 grain, 1 root crop, 2 tall corn, 3 bush) and whether it was `ripe`. Each is a
+/// soft rustle of stems and leaves, a short pop where the plant parts from its root, and a dry snap on top; ripe ones
+/// add a rattle of seeds, a longer tail and a little more weight. Quiet by design: a field is cut thousands of times.
+pub fn crop(family: u8, ripe: bool) -> Vec<Part> {
+    let k = if ripe { 1.3 } else { 1.0 };
+    let mut v = match family {
+        // Grain: dry stalks, a papery rustle and a light snap.
+        0 => vec![
+            band(0.0, 3400.0, 0.7, 0.07, 0.004, 0.07),
+            crackle(0.0, 12, 5200.0, 2.0, 0.05, 0.005, 0.12),
+            band(0.0, 2000.0, 2.5, 0.05, 0.0005, 0.018),
+            thump(0.0, 380.0, 170.0, 0.04, 0.02),
+        ],
+        // Root: an earthy tug, a duller pop and a wet little tear of leaves.
+        1 => vec![
+            thump(0.0, 260.0, 110.0, 0.09, 0.045),
+            band(0.0, 1300.0, 0.9, 0.06, 0.006, 0.06),
+            band(0.015, 3000.0, 0.7, 0.04, 0.01, 0.07),
+            crackle(0.01, 6, 3600.0, 2.0, 0.03, 0.006, 0.09),
+        ],
+        // Tall corn: a stiff stalk cracking, hollow, with long leaves swishing after.
+        2 => vec![
+            band(0.0, 1500.0, 3.0, 0.08, 0.0005, 0.03),
+            thump(0.0, 300.0, 140.0, 0.06, 0.03),
+            band(0.01, 3600.0, 0.6, 0.06, 0.015, 0.11),
+            crackle(0.02, 8, 4600.0, 2.0, 0.035, 0.006, 0.14),
+        ],
+        // Bush: a soft leafy shake and a small round pop.
+        _ => vec![
+            band(0.0, 2800.0, 0.6, 0.06, 0.012, 0.09),
+            crackle(0.0, 10, 4200.0, 1.6, 0.04, 0.005, 0.13),
+            thump(0.01, 420.0, 200.0, 0.05, 0.025),
+        ],
+    };
+    if ripe {
+        // Seeds rattling out of the head, and a tail of dry leaves.
+        v.push(crackle(0.03, 7, 7200.0, 3.0, 0.03, 0.004, 0.10));
+        v.push(band(0.05, 2400.0, 0.6, 0.03, 0.02, 0.09));
+    }
+    for p in &mut v {
+        match p {
+            Band { gain, .. } | Crackle { gain, .. } | Thump { gain, .. } => *gain *= k,
+            _ => {}
+        }
+    }
+    v
+}
+
 /// A foot scuffing through fallen leaves: sparse, dry, crisp crackles over a papery swish. Louder and crunchier than
 /// `brush`, which is a soft pass through living stems.
 pub fn litter() -> Vec<Part> {

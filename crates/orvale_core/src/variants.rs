@@ -30,6 +30,10 @@ pub fn family_key(key: &str) -> String {
         {
             return head.to_string();
         }
+        // A fence gate's other five states.
+        if head.ends_with("_fence_gate") && n.parse::<u8>().is_ok_and(|n| (1..6).contains(&n)) {
+            return head.to_string();
+        }
         // A trapdoor's other fifteen states.
         if head.ends_with("_trapdoor") && n.parse::<u8>().is_ok_and(|n| (1..16).contains(&n)) {
             return head.to_string();
@@ -43,9 +47,45 @@ pub fn family_key(key: &str) -> String {
     if key == "lantern_hanging" || key.starts_with("lantern_wall_") {
         return "lantern".to_string();
     }
-    // The chest turned or open, the anvil's other way, a furnace burning.
+    // The chest turned or open, the anvil's other way, a furnace turned or burning.
     if key.starts_with("chest_") {
         return "chest".to_string();
+    }
+    if key.starts_with("furnace_") {
+        return "furnace".to_string();
+    }
+    // A cooking station turned to face another way.
+    if let Some(base) = crate::villagers::stations::base_of(key) {
+        return base.to_string();
+    }
+    if let Some(base) = crate::cooking::base_of(key) {
+        return base.to_string();
+    }
+    // A barrel turned or open, a ladder on another wall.
+    if key.starts_with("barrel_") {
+        return "barrel".to_string();
+    }
+    // A cell of two to four candles, lit or not: its wax's single candle.
+    if let Some(base) = crate::candles::base_name(key) {
+        return base.to_string();
+    }
+    // A carrot cake with a slice gone: the whole cake.
+    if let Some(base) = crate::cake::base_name(key) {
+        return base.to_string();
+    }
+    // A potted plant: the empty pot.
+    if let Some(base) = crate::flower_pots::base_name(key) {
+        return base.to_string();
+    }
+    // A pressed pressure plate: its plate.
+    if let Some(base) = crate::plates::base_name(key) {
+        return base.to_string();
+    }
+    if key.starts_with("chain_") {
+        return "chain".to_string();
+    }
+    if key.starts_with("ladder_wall_") {
+        return "ladder".to_string();
     }
     // A carpet two to four layers thick.
     if let Some(head) = ["_2", "_3", "_4"].iter().find_map(|n| key.strip_suffix(n)) {
@@ -59,8 +99,24 @@ pub fn family_key(key: &str) -> String {
     }
     match key {
         "anvil_z" => return "anvil".to_string(),
+        "irrigation_channel_wet"
+        | "irrigation_channel_z"
+        | "irrigation_channel_z_wet"
+        | "irrigation_fall_xp"
+        | "irrigation_fall_xn"
+        | "irrigation_fall_zp"
+        | "irrigation_fall_zn"
+        | "irrigation_fall_xp_top"
+        | "irrigation_fall_xn_top"
+        | "irrigation_fall_zp_top"
+        | "irrigation_fall_zn_top"
+        | "irrigation_channel_fed_xp"
+        | "irrigation_channel_fed_xn"
+        | "irrigation_channel_fed_zp"
+        | "irrigation_channel_fed_zn" => return "irrigation_channel".to_string(),
         "furnace_lit" => return "furnace".to_string(),
         "wet_tilled_dirt" => return "tilled_dirt".to_string(),
+        n if n.ends_with("_sapling_grown") => return n.trim_end_matches("_grown").to_string(),
         "cherry_bush_young" | "cherry_bush_fruit" | "cherry_bush_ripe" => {
             return "cherry_bush".to_string()
         }
@@ -73,6 +129,10 @@ pub fn family_key(key: &str) -> String {
                 return head.to_string();
             }
         }
+    }
+    // Every shade and spare block of a tree's leaves is that tree's one leaf item (`leaf_types`).
+    if let Some(item) = crate::leaf_types::item_of(key) {
+        return item.to_string();
     }
     key.to_string()
 }

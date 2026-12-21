@@ -133,6 +133,22 @@ pub fn item_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     draw_tip(ctx, stack, &c, pointer, profile);
 }
 
+/// An item's tooltip with `extra` lines (chat colour codes) added under its description, such as a price and what a
+/// click does.
+pub fn item_tip_with(
+    ctx: &Context,
+    stack: &Stack,
+    pointer: Pos2,
+    profile: Option<&Profile>,
+    extra: &[String],
+) {
+    let Some(mut c) = tip::content_for(stack, profile) else {
+        return;
+    };
+    c.lines.extend(extra.iter().cloned());
+    draw_tip(ctx, stack, &c, pointer, profile);
+}
+
 /// Capture only (`TERRANE_TIP_DEMO=1`): fills the optional sections with stand-in text so a screenshot can show how
 /// gem sockets, an ability and lore will look. No item has any of this; nothing here is game data.
 fn demo_sections(c: &mut orvale_core::gameplay::tip::Content) {
@@ -194,7 +210,7 @@ fn draw_tip(
         .map_or(0.0, |k| crate::hud_tip_compare::column_w(&p, k));
     let width = cached_tip_width(ctx, &p, stack, c) + delta_w;
     let vs_h = if cmp.is_some() { TIP_LINE_H } else { 0.0 };
-    let rows = c.stat_lines.len() + lost.len();
+    let rows = c.stat_lines.len() + lost.len() + usize::from(c.duration.is_some());
 
     let stats_h = if rows == 0 {
         0.0
@@ -264,6 +280,26 @@ fn draw_tip(
         );
         y += 8.0;
     }
+    // A food's length: the hourglass icon, "Duration" and the time, all in green, as the first stat row.
+    if let Some(minutes) = c.duration {
+        let k = anim.row(0, rows);
+        let mut rp = p.clone();
+        rp.multiply_opacity(k);
+        let rx = x - (1.0 - k) * 8.0;
+        let green = orvale_core::chat_palette::Chat::Green.rgb();
+        stat_row(
+            &rp,
+            rx,
+            y,
+            orvale_core::glyphs::glyph("E020"),
+            rx + 22.0,
+            "Duration",
+            colour(green),
+            &[(orvale_core::food::minutes_text(minutes), colour(green))],
+            x + stat_w - delta_w,
+        );
+        y += STAT_ROW_H;
+    }
     // The stats section: one row per stat, its pixel icon, its name in its colour, a dotted leader, and the amount.
     for (i, (stat, value)) in c.stat_lines.iter().enumerate() {
         let info = stat.info();
@@ -275,7 +311,7 @@ fn draw_tip(
         let max = c.stat_max.iter().find(|(s, _)| s == stat).map(|(_, v)| *v);
         let amount = amount_segments(*stat, *value, &parts, max);
         // Each row slides in from the left and fades up, one after another.
-        let k = anim.row(i, rows);
+        let k = anim.row(i + usize::from(c.duration.is_some()), rows);
         let mut rp = p.clone();
         rp.multiply_opacity(k);
         let rx = x - (1.0 - k) * 8.0;
@@ -304,7 +340,10 @@ fn draw_tip(
     // A stat the compared piece has and this one lacks: shown at nothing, with the loss.
     for (j, d) in lost.iter().enumerate() {
         let info = d.stat.info();
-        let k = anim.row(c.stat_lines.len() + j, rows);
+        let k = anim.row(
+            c.stat_lines.len() + j + usize::from(c.duration.is_some()),
+            rows,
+        );
         let mut rp = p.clone();
         rp.multiply_opacity(k);
         let rx = x - (1.0 - k) * 8.0;
@@ -331,6 +370,11 @@ fn draw_tip(
     enchants.paint(&p, x, y, stat_w, rar);
     y += enchants_h;
     for line in &c.lines {
+        if let Some(cta) = crate::hud_tip_bar::marked_cta(line) {
+            crate::hud_tip_bar::draw_cta(&p, x + stat_w / 2.0, y + TIP_LINE_H / 2.0, cta, 1.0);
+            y += TIP_LINE_H;
+            continue;
+        }
         // Lines carry chat colour codes (`&7`, `&f`): draw them tagged, never as raw text.
         let g = tagged_galley(&p, line, TIP_LINE_SIZE, f32::INFINITY, theme::MUTED);
         p.galley(pos2(x, y), g, egui::Color32::WHITE);
@@ -748,21 +792,27 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     let base_rgb = rar.colour();
     let dark = mix(base_rgb, [0, 0, 0], 0.62);
     let light = mix(base_rgb, [255, 255, 255], 0.38);
+    // A coloured item tints its preview tile (fill, outline, inner line) in its own colour; the name and pills keep
+    // the rarity colour, and the plate's outer outline stays the rarity's.
+    let tile = orvale_core::gameplay::kind::dye_colour(stack);
+    let (tile_dark, tile_light, tile_base) = tile.map_or((dark, light, base_rgb), |c| {
+        (mix(c, [0, 0, 0], 0.55), mix(c, [255, 255, 255], 0.3), c)
+    });
     // The preview is a bevelled frame: a dark fill, a gloss on its top half, a rarity outline and an inner rarity
     // line that follows the bevel.
     let icon = Rect::from_min_size(pos2(x, y), vec2(TIP_HEAD_ICON, TIP_HEAD_ICON));
-    terrane_app::menu::plate::fill_bevel(p, icon, TIP_HEAD_CUT, colour(dark));
+    terrane_app::menu::plate::fill_bevel(p, icon, TIP_HEAD_CUT, colour(tile_dark));
     let gloss = Rect::from_min_max(
         icon.min + vec2(3.0, 3.0),
         pos2(icon.right() - 3.0, icon.center().y),
     );
     p.rect_filled(gloss, 0.0, Color32::from_white_alpha(20));
-    terrane_app::menu::plate::stroke_bevel(p, icon, TIP_HEAD_CUT, colour(light));
+    terrane_app::menu::plate::stroke_bevel(p, icon, TIP_HEAD_CUT, colour(tile_light));
     terrane_app::menu::plate::stroke_bevel(
         p,
         icon.shrink(3.0),
         TIP_HEAD_CUT - 2.0,
-        colour(base_rgb),
+        colour(tile_base),
     );
     terrane_app::hud::model::paint_icon(p, icon.shrink(7.0), stack);
 
@@ -801,18 +851,65 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     let kind = orvale_core::gameplay::kind::kind(stack);
     let kind_w = pill_width(p, kind, false);
     let kind_rect = Rect::from_min_size(pos2(rarity_rect.right() + 6.0, py), vec2(kind_w, pill_h));
-    pill(
-        p,
-        kind_rect,
-        kind,
-        [44, 46, 58],
-        [232, 234, 242],
-        [58, 61, 76],
-    );
+    // An ingredient reads MATERIAL in chat Yellow. A stack whose own kind is MATERIAL turns that pill yellow; any
+    // other kind (BLOCK, FOOD) gets a second yellow pill beside it.
+    let ingredient = orvale_core::gameplay::kind::is_ingredient(stack);
+    // A kind that already reads MATERIAL (seeds, dust, ingots) is yellow whether or not a recipe uses it yet, so the
+    // word is never gray.
+    if kind == "MATERIAL" {
+        pill(
+            p,
+            kind_rect,
+            kind,
+            MATERIAL_BASE,
+            MATERIAL_INK,
+            MATERIAL_DARK,
+        );
+    } else if kind == "CONSUMABLE" {
+        pill(
+            p,
+            kind_rect,
+            kind,
+            CONSUMABLE_BASE,
+            CONSUMABLE_INK,
+            CONSUMABLE_DARK,
+        );
+    } else {
+        pill(
+            p,
+            kind_rect,
+            kind,
+            [44, 46, 58],
+            [232, 234, 242],
+            [58, 61, 76],
+        );
+    }
+    let mut after = kind_rect.right();
+    if tile.is_some() {
+        let w = crate::hud_tip_colourful::width(p);
+        let r = Rect::from_min_size(pos2(after + 6.0, py), vec2(w, pill_h));
+        crate::hud_tip_colourful::pill(p, r, p.ctx().input(|i| i.time));
+        // The rainbow moves every frame; ask for the next one so it keeps moving on a still screen.
+        p.ctx().request_repaint();
+        after = r.right();
+    }
+    if ingredient && kind != "MATERIAL" {
+        let w = pill_width(p, "MATERIAL", false);
+        let r = Rect::from_min_size(pos2(after + 6.0, py), vec2(w, pill_h));
+        pill(p, r, "MATERIAL", MATERIAL_BASE, MATERIAL_INK, MATERIAL_DARK);
+        after = r.right();
+    }
+    // Living-world items (seeds, saplings, flowers) get a green NATURE pill.
+    if orvale_core::gameplay::kind::is_nature(stack) {
+        let w = pill_width(p, "NATURE", false);
+        let r = Rect::from_min_size(pos2(after + 6.0, py), vec2(w, pill_h));
+        pill(p, r, "NATURE", NATURE_BASE, NATURE_INK, NATURE_DARK);
+        after = r.right();
+    }
     // Armour in a set gets a third pill, themed to the set: the set's own colour for border, fill and ink.
     if let Some((set_label, set_rgb)) = set_pill(stack) {
         let set_w = pill_width(p, &set_label, false);
-        let set_rect = Rect::from_min_size(pos2(kind_rect.right() + 6.0, py), vec2(set_w, pill_h));
+        let set_rect = Rect::from_min_size(pos2(after + 6.0, py), vec2(set_w, pill_h));
         pill(
             p,
             set_rect,
@@ -823,6 +920,19 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         );
     }
 }
+
+/// The MATERIAL pill: chat Yellow (`&e`, FF FF 55) for the label and border on a dark yellow-brown fill.
+/// CONSUMABLE: chat Light Purple (`&d`, FF 55 FF), same recipe as MATERIAL.
+const CONSUMABLE_BASE: [u8; 3] = [0xFF, 0x55, 0xFF];
+const CONSUMABLE_INK: [u8; 3] = [0xFF, 0x55, 0xFF];
+const CONSUMABLE_DARK: [u8; 3] = [0x4A, 0x14, 0x4A];
+/// NATURE: chat Green (`&a`, 55 FF 55), same recipe as MATERIAL.
+const NATURE_BASE: [u8; 3] = [0x55, 0xFF, 0x55];
+const NATURE_INK: [u8; 3] = [0x55, 0xFF, 0x55];
+const NATURE_DARK: [u8; 3] = [0x0C, 0x44, 0x0C];
+const MATERIAL_BASE: [u8; 3] = [0xFF, 0xFF, 0x55];
+const MATERIAL_INK: [u8; 3] = [0xFF, 0xFF, 0x55];
+const MATERIAL_DARK: [u8; 3] = [0x4A, 0x42, 0x08];
 
 /// The set pill's label ("GLOW STEEL SET") and colour for a piece of armour, or None for anything outside a set.
 fn set_pill(stack: &Stack) -> Option<(String, [u8; 3])> {
@@ -890,7 +1000,28 @@ fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content
         .size()
         .x;
     let set_w = set_pill(stack).map_or(0.0, |(l, _)| 6.0 + pill_width(p, &l, false));
-    let pills_w = pill_width(p, &label, stars) + 6.0 + pill_width(p, kind, false) + set_w;
+    let mat_w = if orvale_core::gameplay::kind::is_ingredient(stack) && kind != "MATERIAL" {
+        6.0 + pill_width(p, "MATERIAL", false)
+    } else {
+        0.0
+    };
+    let col_w = if orvale_core::gameplay::kind::dye_colour(stack).is_some() {
+        6.0 + crate::hud_tip_colourful::width(p)
+    } else {
+        0.0
+    };
+    let nature_w = if orvale_core::gameplay::kind::is_nature(stack) {
+        6.0 + pill_width(p, "NATURE", false)
+    } else {
+        0.0
+    };
+    let pills_w = pill_width(p, &label, stars)
+        + 6.0
+        + pill_width(p, kind, false)
+        + col_w
+        + mat_w
+        + nature_w
+        + set_w;
     let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
     let mut need = head_w;
     // Four or more enchants get a wider plate, so their chips sit about three to a row instead of one or two.

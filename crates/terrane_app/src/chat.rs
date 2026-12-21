@@ -124,9 +124,14 @@ fn rest_rect(screen: Rect) -> Rect {
     }
 }
 
+/// The colour of a line that points to a file: aqua, which no other chat line uses.
+const LINK_COLOUR: Rgb = orvale_core::chat_palette::Chat::Aqua.rgb();
+
 /// Draw the chat for this frame. `now` is the app's clock, the same one the lines were written on.
 /// `instant` skips the open and close motion, so a capture shows the settled state.
-pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
+/// Returns the link of a line that was clicked this frame (only while the box is open, when the pointer is free).
+pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<String> {
+    let mut clicked = None;
     let target = chat.open;
     let secs = if instant {
         0.0
@@ -175,28 +180,140 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
             display_font(TAG_SIZE),
             Color32::WHITE,
         );
-        // A line may start with an icon marker: the glyph is drawn before the text, which then shifts right.
-        let (icon, body_text) = if line.kind == Kind::System {
-            orvale_core::cheats::split_icon(&line.text)
-        } else {
-            (None, line.text.as_str())
-        };
-        let icon_w = if icon.is_some() { ICON_W } else { 0.0 };
-        let text_w = (max_w - icon_w - tag.size().x - TAG_GAP).max(120.0);
+        // A System line may carry inline glyphs and pixel-font numbers (`orvale_core::chat_rich`). Each glyph is a
+        // spacer run in the text; the glyph is drawn into the gap after the galley is laid out.
+        let mut icons: Vec<(&'static orvale_core::glyphs::Glyph, Rgb)> = Vec::new();
+        // The link of each drawn character, in order, so a click on a link span can be found afterwards.
+        let mut char_links: Vec<Option<String>> = Vec::new();
+        let body_text = line.text.as_str();
+        let icon_w = 0.0;
+        let text_w = (max_w - tag.size().x - TAG_GAP).max(120.0);
         let text = if line.kind == Kind::System {
-            // The game's own lines may carry colour tags (`&c`), as the tooltips do.
             let mut job = egui::text::LayoutJob::default();
             job.wrap.max_width = text_w;
-            for run in orvale_core::chat_palette::parse(body_text) {
-                job.append(
-                    &run.text,
-                    0.0,
-                    egui::text::TextFormat {
-                        font_id: body_font(BODY_SIZE),
-                        color: col(run.colour.map_or(theme::CREAM, |k| k.rgb()), a),
-                        ..Default::default()
-                    },
-                );
+            use orvale_core::chat_rich::Piece;
+            let pieces = orvale_core::chat_rich::pieces(body_text);
+            let font_of = |pixel: bool| {
+                if pixel {
+                    crate::menu::look::number_font(BODY_SIZE)
+                } else {
+                    body_font(BODY_SIZE)
+                }
+            };
+            let width_of = |t: &str, pixel: bool| {
+                painter
+                    .layout_no_wrap(t.to_string(), font_of(pixel), Color32::WHITE)
+                    .size()
+                    .x
+            };
+            let nbsp = width_of("\u{00A0}", false);
+            // Pass 1: the natural width of each row's left and right halves, so every dotted row ends in one column.
+            let mut rows: Vec<(f32, f32, bool)> = vec![(0.0, 0.0, false)];
+            for piece in &pieces {
+                let row = rows.last_mut().unwrap();
+                match piece {
+                    Piece::Fill => row.2 = true,
+                    Piece::Icon(..) => {
+                        if row.2 {
+                            row.1 += ICON_W - 4.0 + nbsp
+                        } else {
+                            row.0 += ICON_W - 4.0 + nbsp
+                        }
+                    }
+                    Piece::Text { text, pixel, .. } => {
+                        for (i, part) in text.split('\n').enumerate() {
+                            if i > 0 {
+                                rows.push((0.0, 0.0, false));
+                            }
+                            let row = rows.last_mut().unwrap();
+                            let w = width_of(part, *pixel);
+                            if row.2 {
+                                row.1 += w
+                            } else {
+                                row.0 += w
+                            }
+                        }
+                    }
+                }
+            }
+            let column = rows
+                .iter()
+                .filter(|r| r.2)
+                .map(|r| r.0 + r.1)
+                .fold(0.0_f32, f32::max)
+                + 28.0;
+            let mut row_no = 0usize;
+            let mut left_so_far = 0.0_f32;
+            for piece in pieces {
+                match piece {
+                    Piece::Fill => {
+                        let (l, r, _) = rows[row_no];
+                        let gap = (column - l - r).max(8.0);
+                        let dot = width_of(".", false);
+                        let n = (gap / (dot + 4.0)).floor().max(1.0);
+                        let extra = gap / n - dot;
+                        char_links.extend((0..n as usize).map(|_| None));
+                        job.append(
+                            &".".repeat(n as usize),
+                            0.0,
+                            egui::text::TextFormat {
+                                font_id: body_font(BODY_SIZE),
+                                color: col([110, 110, 128], a * 0.8),
+                                extra_letter_spacing: extra,
+                                line_height: Some(BODY_SIZE * 1.5),
+                                ..Default::default()
+                            },
+                        );
+                        let _ = left_so_far;
+                    }
+                    Piece::Icon(g, rgb) => {
+                        icons.push((g, rgb));
+                        char_links.push(None);
+                        job.append(
+                            "\u{00A0}",
+                            ICON_W - 4.0,
+                            egui::text::TextFormat {
+                                font_id: body_font(BODY_SIZE),
+                                color: Color32::TRANSPARENT,
+                                line_height: Some(BODY_SIZE * 1.5),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    Piece::Text {
+                        text,
+                        colour,
+                        pixel,
+                        rgb: tinted,
+                        link,
+                        ..
+                    } => {
+                        let linked = line.link.is_some() || link.is_some();
+                        char_links
+                            .extend(text.chars().filter(|c| *c != '\n').map(|_| link.clone()));
+                        row_no += text.matches('\n').count();
+                        let rgb = if linked {
+                            LINK_COLOUR
+                        } else {
+                            tinted.unwrap_or_else(|| colour.map_or(theme::CREAM, |k| k.rgb()))
+                        };
+                        job.append(
+                            &text,
+                            0.0,
+                            egui::text::TextFormat {
+                                font_id: font_of(pixel),
+                                color: col(rgb, a),
+                                line_height: Some(BODY_SIZE * 1.5),
+                                underline: if linked {
+                                    egui::Stroke::new(1.0, col(LINK_COLOUR, a))
+                                } else {
+                                    egui::Stroke::NONE
+                                },
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
             }
             painter.layout_job(job)
         } else {
@@ -235,6 +352,15 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
                 col(theme::ROSE, a),
             );
         }
+        if let (Some(link), true) = (&line.link, chat.open) {
+            let hover = ctx.input(|i| i.pointer.hover_pos());
+            if hover.is_some_and(|p| plate_rect.contains(p)) {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                if ctx.input(|i| i.pointer.primary_clicked()) {
+                    clicked = Some(link.clone());
+                }
+            }
+        }
         let text_pos = Pos2::new(
             plate_rect.left() + 10.0 + tag.size().x + TAG_GAP + icon_w,
             plate_rect.top() - top_rel,
@@ -242,12 +368,43 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
         let baseline_y = text_pos.y + first;
         let tag_pos = Pos2::new(plate_rect.left() + 10.0, baseline_y - baseline(&tag));
         painter.galley_with_override_text_color(tag_pos, tag, col(tag_color(line.kind), a));
-        if let Some((glyph, rgb)) = icon {
-            let c = Pos2::new(
-                text_pos.x - icon_w + 7.0,
-                text_pos.y + first - CAP_RATIO * BODY_SIZE / 2.0,
-            );
-            crate::menu::sprite::draw_mono_centred(&painter, glyph, rgb, c, 1.0);
+        if char_links.iter().any(Option::is_some) && chat.open {
+            let hover = ctx.input(|i| i.pointer.hover_pos());
+            let glyphs = text.rows.iter().flat_map(|r| {
+                let (top, bottom) = (r.rect().min.y, r.rect().max.y);
+                r.glyphs.iter().map(move |g| (g, top, bottom))
+            });
+            for ((gl, top, bottom), link) in glyphs.zip(char_links.iter()) {
+                let Some(link) = link else { continue };
+                let rect = Rect::from_min_max(
+                    Pos2::new(text_pos.x + gl.pos.x, text_pos.y + top),
+                    Pos2::new(
+                        text_pos.x + gl.pos.x + gl.advance_width,
+                        text_pos.y + bottom,
+                    ),
+                );
+                if hover.is_some_and(|p| rect.contains(p)) {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    if ctx.input(|i| i.pointer.primary_clicked()) {
+                        clicked = Some(link.clone());
+                    }
+                }
+            }
+        }
+        if !icons.is_empty() {
+            // The spacer characters, in order, mark where each glyph goes.
+            let slots = text
+                .rows
+                .iter()
+                .flat_map(|r| r.glyphs.iter().map(move |g| (g, r.rect().min.y)))
+                .filter(|(g, _)| g.chr == '\u{00A0}');
+            for ((gl, row_top), (glyph, rgb)) in slots.zip(icons.iter()) {
+                let c = Pos2::new(
+                    text_pos.x + gl.pos.x - ICON_W + 7.0 + 4.0,
+                    text_pos.y + row_top + gl.pos.y - CAP_RATIO * BODY_SIZE / 2.0,
+                );
+                crate::menu::sprite::draw_mono_centred(&painter, &glyph[..], *rgb, c, 1.0);
+            }
         }
         if line.kind == Kind::System {
             painter.galley(text_pos, text, Color32::WHITE);
@@ -260,6 +417,7 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
     if e > 0.0 {
         draw_box(&painter, box_rect, &chat.typing, &suggestions, e);
     }
+    clicked
 }
 
 /// The tag shown before a line, in Marcellus capitals.
@@ -294,8 +452,8 @@ fn baseline(g: &egui::Galley) -> f32 {
 fn last_baseline(g: &egui::Galley) -> f32 {
     g.rows
         .last()
-        .and_then(|r| r.glyphs.first())
-        .map_or(g.size().y, |gl| gl.pos.y)
+        .and_then(|r| r.glyphs.first().map(|gl| r.rect().min.y + gl.pos.y))
+        .map_or(g.size().y, |y| y)
 }
 
 /// The command box: the typed text, a caret, the autofill in faint text after it, and the Tab key badge.
@@ -540,7 +698,9 @@ mod bench {
                     ..Default::default()
                 };
                 let t0 = Instant::now();
-                let out = ctx.run_ui(input, |ui| show(ui.ctx(), &chat, now, true));
+                let out = ctx.run_ui(input, |ui| {
+                    show(ui.ctx(), &chat, now, true);
+                });
                 let t1 = Instant::now();
                 let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
                 let t2 = Instant::now();

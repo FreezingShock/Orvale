@@ -25,7 +25,7 @@ On a Mac, double-click `Orvale.command` (or `scripts/update_and_run.command` to 
 
 Controls: click to capture the mouse, WASD to fly, Space up, C down, Shift fast. Hold left click to break a
 block (time depends on its hardness outside Creative; one hit in Creative; nothing in Adventure or Spectator). Right click
-places. Keys 1 and 2 pick the build block (cobble, glass). M opens the Hearthbook, the central menu; the key can
+places. The number keys pick a hotbar slot. M opens the Hearthbook, the central menu; the key can
 be rebound in Options. Esc opens the pause menu (Esc again closes it: Resume, Settings, Change seed, Save and quit). F6 starts a new world with a random seed; F7 opens the seed prompt (a number, some words, or empty for random). Each seed keeps its own saves. Edits save to `saves/seed_<n>/` when you close the window or change seed.
 
 ## Layout
@@ -38,8 +38,8 @@ be rebound in Options. Esc opens the pause menu (Esc again closes it: Resume, Se
 | `crates/terrane_props` | Instanced fine-voxel props (plants and other small meshes) drawn with wgpu. |
 | `crates/orvale_core` | Orvale game code: version, settings file, Orvale look tokens, build palette, Hearthbook data and sprites, plant placement, breaking, game modes. Depends on `terrane_core`. |
 | `crates/orvale_launcher` | The launcher window (eframe, glow): version, settings, Play. |
-| `docs/` | Engine notes, reference dissection, brand directions, GitHub and CI setup. |
-| `memory/` | Decisions, session log, handoff and project instructions, so a new Claude session can pick up where the last one stopped. |
+| `docs/` | Engine, game and world-building docs, workflow, pitfalls and audits. Start at `docs/INDEX.md`. |
+| `memory/` | Decisions and session logs, one file each, so a new Claude session can pick up where the last one stopped. |
 | `reference/` | Palettes and the browser style lab. The @cezoram_ frames and contact sheets are kept locally only (see below). |
 | `brand/` | The brand guide (`brand/README.md`), logo and icon sources, the boards in `brand/boards/` and the Orvale look UI mockups in `brand/ui-mockups/`. |
 | `.github/` | CI workflow and Dependabot for actions. |

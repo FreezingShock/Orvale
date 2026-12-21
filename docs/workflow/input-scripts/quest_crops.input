@@ -1,0 +1,35 @@
+# Quest crop glow at the Growers' homestead (21 Dec): enter the Garden, stand in the yard south of the door, take Hallie's
+# wheat and Wenna's corn errands without the talk box, wait for the Growers to loop, then shoot both plots from above.
+# Plots (Garden x, z): west plot x 19-22 (wheat rows z 177, 178, 180; barley row z 179), east plot x 26-29 (carrot z 177,
+# corn z 178 and 180, potato z 179). Entry steps and waits as garden_sky.input (the title click needs the long waits).
+wait_ms 8000
+click left 640 466
+wait_ms 20000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+say /time noon
+wait_settled 90000
+conjure 3
+wait_ms 8000
+key down KeyW
+wait_ms 30000
+key up KeyW
+wait 2
+expect dimension 1
+wait_settled 90000
+wait 120
+stand 24 133.6 184 -1.5708 0
+wait_ms 8000
+quest take hallie
+quest take wenna
+wait_ms 60000
+stand 24 133.6 184 -1.0035 -0.48
+wait 20
+shot corn_east_plot
+stand 24 133.6 184 -2.1381 -0.48
+wait 20
+shot wheat_west_plot

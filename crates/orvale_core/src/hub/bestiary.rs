@@ -70,27 +70,65 @@ fn status(reached: bool, next: bool) -> crate::theme::Rgb {
 fn stat_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
     let name = e.kind.name();
     vec![
-        SlotReward::Stat {
+        SlotReward::StatGain {
             stat: Stat::MagicFind,
             name: format!("{name} Magic Find"),
             amount: t * b::MAGIC_FIND_PER_TIER,
         },
-        SlotReward::Stat {
+        SlotReward::StatGain {
             stat: Stat::Strength,
             name: format!("{name} Strength"),
             amount: t * b::STRENGTH_PER_TIER,
         },
-        SlotReward::Line(format!(
-            "&8+&3{}% &7Combat XP from {name}s",
-            t * b::XP_PERCENT_PER_TIER
-        )),
+        SlotReward::StatGain {
+            stat: Stat::WisdomCombat,
+            name: "Combat Wisdom".into(),
+            amount: t * b::XP_PERCENT_PER_TIER,
+        },
     ]
 }
 
-/// What one tier gives: its stat steps, then its Hearth XP.
-pub fn tier_rewards(e: &Entry) -> Vec<SlotReward> {
-    let mut v = stat_rows(e, 1);
-    v.push(SlotReward::HearthXp(HEARTH_XP_PER_TIER));
+/// Tier `t`'s stat steps for a tier above I: each running total goes from the tier before to this one.
+fn step_rows(e: &Entry, t: u32) -> Vec<SlotReward> {
+    let name = e.kind.name();
+    let (a, b2) = (t - 1, t);
+    vec![
+        SlotReward::StatStep {
+            stat: Stat::MagicFind,
+            name: format!("{name} Magic Find"),
+            from: a * b::MAGIC_FIND_PER_TIER,
+            to: b2 * b::MAGIC_FIND_PER_TIER,
+        },
+        SlotReward::StatStep {
+            stat: Stat::Strength,
+            name: format!("{name} Strength"),
+            from: a * b::STRENGTH_PER_TIER,
+            to: b2 * b::STRENGTH_PER_TIER,
+        },
+        SlotReward::StatStep {
+            stat: Stat::WisdomCombat,
+            name: "Combat Wisdom".into(),
+            from: a * b::XP_PERCENT_PER_TIER,
+            to: b2 * b::XP_PERCENT_PER_TIER,
+        },
+    ]
+}
+
+/// What tier `t` gives: Tier I its plain steps, later tiers the running totals, then its one-time Hearth XP.
+pub fn tier_rewards(e: &Entry, t: u32) -> Vec<SlotReward> {
+    let mut v = if t <= 1 {
+        stat_rows(e, 1)
+    } else {
+        step_rows(e, t)
+    };
+    v.push(if t <= 1 {
+        SlotReward::HearthXpRow(HEARTH_XP_PER_TIER)
+    } else {
+        SlotReward::HearthXpStep {
+            from: (t - 1) * HEARTH_XP_PER_TIER,
+            to: t * HEARTH_XP_PER_TIER,
+        }
+    });
     v
 }
 
@@ -120,7 +158,7 @@ fn count(n: u32) -> String {
 }
 
 /// One creature's slot on its family page: its glyph (grey until met), its tier in the corner, and a tooltip with its
-/// kills, deaths, current bonuses, the bar to the next tier and that tier's rewards.
+/// kills, deaths, the rewards of its current tier and the bar to the next tier.
 pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
     let bs = &p.bestiary;
     let kind = e.kind;
@@ -137,23 +175,37 @@ pub fn mob_slot(p: &Profile, e: &Entry) -> Slot {
     };
     // The plain name: it is the label under the slot, and the tier is the tag line and the badge.
     let mut s = Slot::new(e.sprite, name, tag, e.blurb)
-        .line("Family", e.family.name())
-        .line("Kills", count(kills))
-        .line("Deaths", count(bs.deaths(kind)))
+        .tag2(e.family.name())
+        .count("E026", "Kills", count(kills))
+        .count("E081", "Deaths", count(bs.deaths(kind)))
         .locked_if(!met)
         .lit(tier == MAX_TIER)
         .hint("Click to view!");
     if tier > 0 {
+        // The creature's totals at its current tier, never the next tier's.
         s = s.badge(u32::from(tier));
-        s.rewards.push(SlotReward::Head(format!("{name} Bonuses")));
+        s.rewards.push(SlotReward::HeadCentre("Bonuses".into()));
+        // The family page shows only the current values (no previous -> this); the steps live on each creature's page.
         s.rewards.extend(stat_rows(e, u32::from(tier)));
+        s.rewards.push(SlotReward::HearthXpRow(
+            u32::from(tier) * HEARTH_XP_PER_TIER,
+        ));
+    }
+    if let Some(top) = kills_for(MAX_TIER) {
+        let pct = u64::from(kills.min(top)) * 100 / u64::from(top);
+        s.progress2 = Some((
+            format!("Overall Progress ({pct}%)"),
+            u64::from(kills.min(top)),
+            u64::from(top),
+        ));
     }
     if let Some(need) = kills_for(tier + 1) {
         let next = roman(u32::from(tier) + 1);
-        s.rewards
-            .push(SlotReward::Head(format!("Tier {next} Rewards")));
-        s.rewards.extend(tier_rewards(e));
-        s = s.progress(format!("Tier {next}"), u64::from(kills), u64::from(need));
+        s = s.progress(
+            format!("Progress to Tier {next}"),
+            u64::from(kills),
+            u64::from(need),
+        );
     } else {
         s.rewards
             .push(SlotReward::Line("&6Every tier reached.".into()));
@@ -257,7 +309,12 @@ pub fn mob(p: &Profile, kind: Kind) -> PageView {
                 e.sprite,
                 format!("{} {}", kind.name(), roman(u32::from(t))),
                 status_tag(done, t == tier + 1),
-                format!("Defeat {} {}s.", count(need), kind.name()),
+                format!(
+                    "Defeat &{}{} {}s&f.",
+                    e.colour.code(),
+                    count(need),
+                    kind.name()
+                ),
             )
             .progress("", u64::from(kills.min(need)), u64::from(need))
             .badge(u32::from(t))
@@ -265,7 +322,7 @@ pub fn mob(p: &Profile, kind: Kind) -> PageView {
             .lit(done && t == tier)
             .hint("Click to view!");
             s.status = Some(status(done, t == tier + 1));
-            s.rewards = tier_rewards(e);
+            s.rewards = tier_rewards(e, u32::from(t));
             s.bestiary = Some(Link::Tier(kind, t));
             s
         })
@@ -310,7 +367,10 @@ fn drop_slots(kind: Kind, mf: Option<f32>) -> Vec<Slot> {
             }
             s = match mf {
                 Some(m) => s
-                    .line(format!("{} Magic Find", kind.name()), format!("{}", m.round() as i64))
+                    .line(
+                        format!("{} Magic Find", kind.name()),
+                        format!("{}", m.round() as i64),
+                    )
                     .line("Bonus copies", bonus_text(m)),
                 None => s.line("Magic Find", "Needs Tier I"),
             };
@@ -444,10 +504,10 @@ mod tests {
         assert_eq!((z.name.as_str(), z.tag.as_str()), ("Zombie", "Tier IV"));
         assert_eq!(z.badge, Some(4));
         assert!(!z.locked);
-        assert_eq!(z.progress, Some(("Tier V".into(), 61, 100)));
+        assert_eq!(z.progress, Some(("Progress to Tier V".into(), 61, 100)));
         assert!(z
             .rewards
-            .contains(&SlotReward::Head("Zombie Bonuses".into())));
+            .contains(&SlotReward::HeadCentre("Bonuses".into())));
         let sk = &v.slots[1];
         assert!(sk.locked);
         assert_eq!(sk.tag, "Unmet");
@@ -464,7 +524,10 @@ mod tests {
     fn a_mob_page_has_ten_tiers_coloured_by_status() {
         let v = mob(&profile(), Kind::Zombie);
         // Ten tiers, then one slot per Zombie drop.
-        assert_eq!(v.slots.len(), 10 + crate::creatures::drops::table(Kind::Zombie).len());
+        assert_eq!(
+            v.slots.len(),
+            10 + crate::creatures::drops::table(Kind::Zombie).len()
+        );
         assert_eq!(v.slots[3].status, Some(Chat::Green.rgb()));
         assert_eq!(v.slots[4].status, Some(Chat::Yellow.rgb()));
         assert_eq!(v.slots[5].status, Some(Chat::Red.rgb()));
@@ -488,5 +551,27 @@ mod tests {
         assert_eq!(count(999), "999");
         assert_eq!(count(1320), "1,320");
         assert_eq!(count(2_999_999), "2,999,999");
+    }
+}
+
+#[cfg(test)]
+mod step_tests {
+    use super::*;
+
+    #[test]
+    fn tier_two_and_up_show_running_totals() {
+        let e = crate::gameplay::bestiary::entry(Kind::Zombie);
+        assert!(matches!(
+            tier_rewards(e, 1)[0],
+            SlotReward::StatGain { amount: 1, .. }
+        ));
+        assert!(matches!(
+            tier_rewards(e, 4)[0],
+            SlotReward::StatStep { from: 3, to: 4, .. }
+        ));
+        assert!(matches!(
+            tier_rewards(e, 4).last(),
+            Some(SlotReward::HearthXpStep { from: 15, to: 20 })
+        ));
     }
 }

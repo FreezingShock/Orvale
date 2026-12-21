@@ -120,15 +120,19 @@ impl Hud {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
         let mut gained = 0u64;
         let mut touched = 0u32;
+        // Pickup Range stretches the orb pull in the same proportion as the drop pull.
+        let attract = ATTRACT
+            * ((super::ATTRACT_RANGE + self.pickup_extra.max(-super::ATTRACT_RANGE))
+                / super::ATTRACT_RANGE);
         self.xp.orbs.retain_mut(|o| {
             let age = now - o.born;
             let to = centre - o.at;
             let dist = to.length();
-            if o.drift.is_none() && take && age >= PICKUP_DELAY && dist <= ATTRACT {
+            if o.drift.is_none() && take && age >= PICKUP_DELAY && dist <= attract {
                 o.drift = Some(now);
             }
             if let Some(start) = o.drift {
-                if !take || dist > ATTRACT * 1.6 {
+                if !take || dist > attract * 1.6 {
                     o.drift = None;
                 } else {
                     let ramp = ((now - start) / RAMP).clamp(0.0, 1.0);

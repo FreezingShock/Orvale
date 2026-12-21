@@ -27,6 +27,9 @@ pub(crate) struct Input {
     pub(crate) door_held: bool,
     /// A modifier pressed alone on the Controls tab, waiting to see whether a key follows it.
     pub(crate) pending_mod: Option<KeyCode>,
+    /// The Pack or Hearthbook key whose press was kept from egui, and when: its auto-repeat and any text an input
+    /// method commits for it are kept from egui too, so the letter that opens a window never lands in its search box.
+    pub(crate) hidden_press: Option<(KeyCode, std::time::Instant)>,
     pub(crate) map: Map,
 }
 
@@ -85,6 +88,7 @@ impl Input {
             crouch: self.action_held(Action::Down) || self.held(KeyCode::ControlLeft),
             boost: self.held(KeyCode::Tab),
             speed: 1.0,
+            jump_scale: 1.0,
             crisp_stop: true,
             snappy: true,
         }
@@ -149,6 +153,31 @@ impl App {
         self.grab(true);
     }
 
+    /// Whether egui must not see this key event: the press that opens or turns the Pack (see `pack_key_press`), the
+    /// repeats while that key is held, and nothing else. A release clears the hold.
+    pub(super) fn hide_key_from_egui(&mut self, event: &KeyEvent) -> bool {
+        let PhysicalKey::Code(code) = event.physical_key else {
+            return false;
+        };
+        if event.state == ElementState::Released {
+            if self.input.hidden_press.map(|h| h.0) == Some(code) {
+                self.input.hidden_press = None;
+            }
+            return false;
+        }
+        if self.pack_key_press(event) {
+            self.input.hidden_press = Some((code, std::time::Instant::now()));
+            return true;
+        }
+        event.repeat
+            && matches!(self.input.hidden_press, Some((c, at)) if c == code && at.elapsed().as_secs_f32() < 10.0)
+    }
+
+    /// Text an input method commits just after a hidden Pack key press belongs to that press: kept from egui too.
+    pub(super) fn hide_ime_from_egui(&self) -> bool {
+        matches!(self.input.hidden_press, Some((_, at)) if at.elapsed().as_secs_f32() < 0.6)
+    }
+
     /// A key went down (`pressed`) or up. `repeat` is the OS auto-repeat of a held key.
     /// True when this press is the Pack or Hearthbook key and it opens or turns the Pack rather than typing: the
     /// window then hides the press from egui, so the key's letter never lands in the creative search box (Nate,
@@ -166,9 +195,16 @@ impl App {
         {
             return false;
         }
+        // A text field with the keyboard (the character name, a world name, any menu box) takes every letter, the
+        // Pack and Hearthbook keys included: E must type an E there.
+        let field = self
+            .gpu
+            .as_ref()
+            .is_some_and(|g| self.game.menu_open() && g.ui.ctx().egui_wants_keyboard_input());
         let typing = self.hud.craft_open
             || (self.hud.creative_open && !self.hud.creative_search.is_empty())
-            || (self.hud.book_open && self.hud.menu_typing);
+            || (self.hud.book_open && self.hud.menu_typing)
+            || field;
         if typing {
             return false;
         }
@@ -263,6 +299,10 @@ impl App {
             }
             return;
         }
+        // An open talk box takes 1 to 3, Shift and Esc first.
+        if !repeat && !self.chat.open && !self.game.menu_open() && self.talk_key(code) {
+            return;
+        }
         if is(Action::Map)
             && !repeat
             && !self.game.menu_open()
@@ -345,7 +385,8 @@ impl App {
                 self.toggle_pack();
             }
             if is(Action::Drop) && interact {
-                self.drop_selected();
+                let whole = Mods::from_keys(&self.input.keys).ctrl;
+                self.drop_selected(whole);
             }
             if is(Action::SwordAbility) && !self.hud.pack_open && !self.chat.open {
                 self.sword_ability();
@@ -484,13 +525,6 @@ impl App {
             }
             return;
         }
-        // A click while a collection unlock card is up dismisses it, and does nothing else (it must not break a block).
-        if button == MouseKey::Left {
-            let now = self.wave_clock();
-            if self.game.tier_card_dismiss(now) {
-                return;
-            }
-        }
         let mods = Mods::from_keys(&self.input.keys);
         match self.input.map.mouse_action(button, mods) {
             // The button is held from here. `update_mining` breaks the aimed block, and keeps breaking while it is
@@ -519,6 +553,7 @@ impl App {
             self.buttons.right_held = false;
             self.character.attack.release_guard();
             self.bow_release();
+            self.eat_cancel();
         }
     }
 
@@ -600,6 +635,10 @@ impl App {
         if self.creature_use() {
             return;
         }
+        // A figure of the crowd under the crosshair answers when spoken to.
+        if self.crowd_talk() {
+            return;
+        }
         // A sign opens its box to be written on.
         if self.use_sign() {
             return;
@@ -637,6 +676,10 @@ impl App {
             if std::mem::replace(&mut self.input.door_held, true) {
                 return;
             }
+            // A placed food turned down: three other foods are running, so no slice is cut.
+            if self.cake_refused() {
+                return;
+            }
             self.character.hand.strike();
             self.player.act_strike = true;
             let (eye, dir) = self.aim();
@@ -644,6 +687,28 @@ impl App {
                 eye,
                 dir,
                 kind: crate::worker::UseKind::Door,
+                slot: None,
+            });
+            return;
+        }
+        // A flame under the aim (a lit candle), with nothing in the hand, is pinched out (a held candle adds to it).
+        if self.aimed.is_some_and(|a| a.snuffs)
+            && self
+                .profile
+                .hotbar
+                .selected_stack(&self.profile.inventory)
+                .is_none()
+        {
+            if std::mem::replace(&mut self.input.door_held, true) {
+                return;
+            }
+            self.character.hand.strike();
+            self.player.act_strike = true;
+            let (eye, dir) = self.aim();
+            let _ = self.to_world.send(Cmd::Use {
+                eye,
+                dir,
+                kind: crate::worker::UseKind::Snuff,
                 slot: None,
             });
             return;
@@ -665,6 +730,10 @@ impl App {
         }
         // An XP bottle shatters a few blocks ahead and lets its orbs out.
         if self.bottle_use() {
+            return;
+        }
+        // Food is eaten while the button is held.
+        if self.eat_press() {
             return;
         }
         // A bow is drawn while the button is held, and looses on release.
@@ -706,11 +775,13 @@ impl App {
         self.player.act_strike = true;
         let (eye, dir) = self.aim();
         let slot = self.mode.mode().stocks_blocks().then_some(slot);
+        let sneak = Mods::from_keys(&self.input.keys).shift || self.input.action_held(Action::Down);
         let _ = self.to_world.send(Cmd::Place {
             eye,
             dir,
             block,
             slot,
+            sneak,
         });
         // The place sound plays when the world confirms the block is down (see `frame`), not here: a click with
         // nothing in reach sends the swing only.
@@ -727,6 +798,16 @@ impl App {
     /// Raw mouse motion (`dx`, `dy` in counts). It turns the view only while the mouse is captured. With
     /// Invert Y on, moving the mouse up looks down.
     pub(super) fn on_look(&mut self, dx: f64, dy: f64) {
+        // The gateway wheel takes the mouse while it is open: the view holds still and the drag picks a slot.
+        if self.gateway.wheel.open {
+            let k = (0.6 * self.settings.mouse_sensitivity).clamp(0.2, 3.0);
+            self.gateway.wheel.drag(
+                dx as f32 * k,
+                dy as f32 * k,
+                1.15 * super::character::WHEEL_RADIUS,
+            );
+            return;
+        }
         if self.input.grabbed {
             let dy = if self.settings.invert_y { -dy } else { dy };
             if self.settings.smooth_look {
@@ -783,11 +864,27 @@ impl App {
                     self.toggle_pack();
                 }
             }
+            // The Sack of Sacks: the book, turned to it (opened first when it is not showing).
+            crate::game::HudAct::Sacks => {
+                if self.mode.mode().can_interact() {
+                    if !(self.hud.pack_open && self.hud.face == crate::hud::Face::Book) {
+                        self.toggle_book();
+                    }
+                    self.game.book_open_sacks();
+                }
+            }
             crate::game::HudAct::Pause => {
                 self.game.open_pause();
                 self.grab(false);
             }
             crate::game::HudAct::Map => self.open_map(),
+            // The wheel opens as if the key were held; the key (or Esc) then lets go and picks.
+            crate::game::HudAct::Conjure => {
+                if self.mode.mode().can_interact() {
+                    self.gateway.latched = true;
+                    self.grab(true);
+                }
+            }
             crate::game::HudAct::Mode => self.switcher.press(self.mode.mode()),
         }
     }
@@ -798,9 +895,9 @@ impl App {
         self.grab(true);
     }
 
-    /// Q throws one unit of what is selected out of the hand, along the look direction: the Pack's selected bag slot
+    /// Q throws one unit (Ctrl+Q the whole stack) of what is selected out of the hand, along the look direction: the Pack's selected bag slot
     /// when it is open, otherwise the bag slot the selected hotbar key points at.
-    fn drop_selected(&mut self) {
+    fn drop_selected(&mut self, whole: bool) {
         let slot = if self.hud.pack_open {
             Some(self.hud.selected)
         } else {
@@ -809,17 +906,36 @@ impl App {
         let Some(slot) = slot else { return };
         let eye = self.player.pos;
         let look = self.player.forward();
-        let now = self.started.elapsed().as_secs_f32();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
         let collision = &self.collision;
-        self.hud.throw_slot(
-            &mut self.profile,
-            slot,
-            eye,
-            look,
-            now,
-            |x, y, z| collision.solid_at(x, y, z),
-            |spot| super::frame::floor_of(collision, spot),
-        );
+        let solid = |x, y, z| collision.solid_at(x, y, z);
+        let floor = |spot| super::frame::floor_of(collision, spot);
+        if whole {
+            self.hud
+                .throw_slot_all(&mut self.profile, slot, eye, look, now, solid, floor);
+        } else {
+            self.hud
+                .throw_slot(&mut self.profile, slot, eye, look, now, solid, floor);
+        }
+    }
+
+    /// Throws every stack the Pack let go of this frame, whole, as Ctrl+Q does.
+    pub(super) fn throw_released(&mut self) {
+        let eye = self.player.pos;
+        let look = self.player.forward();
+        let now = crate::app::clock_at(self.started, self.sim_clock);
+        let collision = &self.collision;
+        for stack in std::mem::take(&mut self.hud.throw_out) {
+            self.hud.throw_stack(
+                stack,
+                0,
+                eye,
+                look,
+                now,
+                |x, y, z| collision.solid_at(x, y, z),
+                |spot| super::frame::floor_of(collision, spot),
+            );
+        }
     }
 
     /// The scroll wheel moves the hotbar selection one key a notch, in play only.

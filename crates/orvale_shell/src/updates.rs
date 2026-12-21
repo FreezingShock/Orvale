@@ -3,76 +3,57 @@
 //! bundled snapshot in the game); the milestone headlines come from `changelog`.
 //!
 //! A milestone is a minor version, such as 0.2 (its card is `0.2.0`). Every patch tag under it (`v0.2.1` to `v0.2.10`)
-//! is one group entry. Commits after the newest tag are `Unreleased`, shown first.
+//! is one group entry. From `BATCHED_FROM` on, releases are batches of about 25 merges (`.github/workflows/tag-main.yml`),
+//! so each tag is its own group with its own name; a milestone would otherwise pile 100+ changes into one card.
+//! Commits after the newest tag are `Unreleased`, shown first.
 use crate::changelog;
+use crate::chat_palette::Chat;
 use crate::history::Commit;
+use crate::theme;
 
 /// An RGB colour as three bytes. The UIs convert it to their own colour type.
 pub type Rgb = [u8; 3];
 
-/// The code-drawn motif on a group's header. The shapes are in `icon_prims`, so both UIs draw the same mark.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Icon {
-    Cairn,
-    Ember,
-    Leaf,
-    Wave,
-    Lantern,
-    Anvil,
-    Star,
-    Hourglass,
-}
-
-/// One group's look: its accent colour, its motif and its name (for the capture notes). The header and the entry
-/// rules take the accent, so each milestone reads as its own release.
+/// One group's look: its accent colour (a palette colour), its Orvale glyph and its name, the name of a game
+/// material. The header and the entry rules take the accent, so each milestone reads as its own release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Theme {
     pub name: &'static str,
     pub accent: Rgb,
-    pub icon: Icon,
+    /// The glyph code in `glyph_set` (`"E012"`), drawn in the accent.
+    pub glyph: &'static str,
 }
 
-/// The milestone themes in the order they are used. A minor version picks one by its place in this list, so two
-/// neighbouring milestones never share a look.
-const THEMES: [Theme; 6] = [
+const fn mat(name: &'static str, glyph: &'static str, accent: Rgb) -> Theme {
     Theme {
-        name: "Ember",
-        accent: [0xE0, 0x8A, 0x3C],
-        icon: Icon::Ember,
-    },
-    Theme {
-        name: "Moss",
-        accent: [0x9C, 0xB8, 0x6E],
-        icon: Icon::Leaf,
-    },
-    Theme {
-        name: "Dusk",
-        accent: [0x9A, 0x86, 0xD8],
-        icon: Icon::Star,
-    },
-    Theme {
-        name: "Tide",
-        accent: [0x6A, 0xB8, 0xBE],
-        icon: Icon::Wave,
-    },
-    Theme {
-        name: "Lantern",
-        accent: [0xE2, 0xBE, 0x62],
-        icon: Icon::Lantern,
-    },
-    Theme {
-        name: "Anvil",
-        accent: [0xC0, 0x84, 0x6C],
-        icon: Icon::Anvil,
-    },
+        name,
+        accent,
+        glyph,
+    }
+}
+
+/// The release names: game materials, one for each readable colour of the 16-colour chat palette (the Codex's
+/// palette), each with the glyph that reads as it. Black, Dark Blue and Dark Gray are left out: they vanish on the
+/// dark panel. A minor version picks one by a fixed scramble (`theme_for`), so a version always keeps its name and
+/// neighbouring versions differ.
+const THEMES: [Theme; 13] = [
+    mat("Kelp", "E052", Chat::DarkAqua.rgb()),
+    mat("Timber", "E054", Chat::DarkGreen.rgb()),
+    mat("Forge", "E057", Chat::DarkRed.rgb()),
+    mat("Dusk", "E031", Chat::DarkPurple.rgb()),
+    mat("Sunbrass", "E005", Chat::Gold.rgb()),
+    mat("Steel", "E050", Chat::Gray.rgb()),
+    mat("Azure", "E01D", Chat::Blue.rgb()),
+    mat("Verdant", "E051", Chat::Green.rgb()),
+    mat("Rime", "E006", Chat::Aqua.rgb()),
+    mat("Ember", "E012", Chat::Red.rgb()),
+    mat("Amethyst", "E01C", Chat::LightPurple.rgb()),
+    mat("Citrine", "E029", Chat::Yellow.rgb()),
+    mat("Pearl", "E030", Chat::White.rgb()),
 ];
 
 /// The look of the Unreleased group: pale gold with an hourglass, so new work reads as not yet tagged.
-const UNRELEASED: Theme = Theme {
-    name: "Next",
-    accent: [0xF0, 0xE6, 0xCC],
-    icon: Icon::Hourglass,
-};
+const UNRELEASED: Theme = mat("Next", "E020", theme::FIRST_LIGHT);
 
 /// One patch tag and the commits it carries, newest first. `version` is `None` for the Unreleased changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,7 +90,24 @@ pub fn minor_of(version: &str) -> Option<(u32, u32)> {
 
 /// The theme for a minor version. Neighbouring milestones get neighbouring entries in `THEMES`.
 pub fn theme_for(minor: (u32, u32)) -> Theme {
-    let index = (minor.0 as usize * 5 + minor.1 as usize) % THEMES.len();
+    let index = (minor.0 as usize * 7 + minor.1 as usize * 5) % THEMES.len();
+    THEMES[index]
+}
+
+/// The first release made by the batching workflow. Every tag from here on is its own group and takes the next name in
+/// the rotation. Older tags keep grouping by minor version, as the one-tag-per-merge era needs.
+pub const BATCHED_FROM: (u32, u32, u32) = (0, 28, 0);
+
+fn triple(version: &str) -> Option<(u32, u32, u32)> {
+    let mut p = version.split('.').map(|n| n.parse::<u32>().ok());
+    Some((p.next()??, p.next()??, p.next()??))
+}
+
+/// The theme for one batched release: the minor's theme stepped by three per patch, so a release keeps its name
+/// and neighbours differ. Patch 0 is the minor's own theme.
+pub fn theme_for_release(version: (u32, u32, u32)) -> Theme {
+    let index =
+        (version.0 as usize * 7 + version.1 as usize * 5 + version.2 as usize * 3) % THEMES.len();
     THEMES[index]
 }
 
@@ -152,9 +150,67 @@ pub fn groups(commits: &[Commit]) -> Vec<Group> {
     }
     for patch in tagged {
         let minor = patch.version.as_deref().and_then(minor_of);
+        let batched = patch
+            .version
+            .as_deref()
+            .and_then(triple)
+            .filter(|t| *t >= BATCHED_FROM);
+        if batched.is_some() {
+            out.push(new_group(minor, patch));
+            continue;
+        }
         match out.last_mut() {
             Some(group) if group.minor == minor && minor.is_some() => group.patches.push(patch),
             _ => out.push(new_group(minor, patch)),
+        }
+    }
+    out
+}
+
+/// `2026-12-17 16:05` as `December 17th, 2026 4:05pm`. A date with no time (a milestone card's) drops the time. Text that
+/// does not parse is returned unchanged.
+pub fn pretty_date(raw: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let mut parts = raw.trim().split_whitespace();
+    let (Some(day), time) = (parts.next(), parts.next()) else {
+        return raw.to_string();
+    };
+    let nums: Vec<u32> = day.split('-').filter_map(|n| n.parse().ok()).collect();
+    let [y, m, d] = nums[..] else {
+        return raw.to_string();
+    };
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return raw.to_string();
+    }
+    let suffix = match (d % 10, d) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    let mut out = format!("{} {d}{suffix}, {y}", MONTHS[m as usize - 1]);
+    if let Some(t) = time {
+        let hm: Vec<u32> = t.split(':').filter_map(|n| n.parse().ok()).collect();
+        if let [h, min, ..] = hm[..] {
+            let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+            out.push_str(&format!(
+                " {h12}:{min:02}{}",
+                if h < 12 { "am" } else { "pm" }
+            ));
         }
     }
     out
@@ -175,7 +231,15 @@ pub fn latest(groups: &[Group]) -> Option<&Commit> {
 /// A group started by its newest patch. The milestone card supplies the headline and date when it exists.
 fn new_group(minor: Option<(u32, u32)>, patch: Patch) -> Group {
     let (major, minor_no) = minor.unwrap_or((0, 0));
-    let milestone = format!("{major}.{minor_no}.0");
+    let release = patch
+        .version
+        .as_deref()
+        .and_then(triple)
+        .filter(|t| *t >= BATCHED_FROM);
+    let milestone = match release {
+        Some((a, b, c)) => format!("{a}.{b}.{c}"),
+        None => format!("{major}.{minor_no}.0"),
+    };
     let card = changelog::releases()
         .iter()
         .find(|r| r.version == milestone);
@@ -188,75 +252,8 @@ fn new_group(minor: Option<(u32, u32)>, patch: Patch) -> Group {
         milestone: Some(milestone),
         headline,
         date,
-        theme: theme_for((major, minor_no)),
+        theme: release.map_or_else(|| theme_for((major, minor_no)), theme_for_release),
         patches: vec![patch],
-    }
-}
-
-/// The shapes of an icon, in a unit square (0 to 1 on both axes, y down). A polygon is a closed shape; a line is
-/// `[x0, y0, x1, y1]`; a dot is a filled circle `[x, y, radius]`. Both UIs paint these, scaled to the header.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Prim {
-    Poly(Vec<[f32; 2]>),
-    Line([f32; 4]),
-    Dot([f32; 3]),
-}
-
-/// The shapes for `icon`.
-pub fn icon_prims(icon: Icon) -> Vec<Prim> {
-    match icon {
-        Icon::Cairn => vec![
-            Prim::Dot([0.5, 0.78, 0.2]),
-            Prim::Dot([0.5, 0.48, 0.16]),
-            Prim::Dot([0.5, 0.24, 0.11]),
-        ],
-        Icon::Ember => vec![
-            Prim::Poly(vec![[0.5, 0.08], [0.8, 0.6], [0.5, 0.92], [0.2, 0.6]]),
-            Prim::Dot([0.5, 0.62, 0.12]),
-        ],
-        Icon::Leaf => vec![
-            Prim::Poly(vec![[0.18, 0.82], [0.14, 0.34], [0.82, 0.14], [0.86, 0.66]]),
-            Prim::Line([0.18, 0.82, 0.82, 0.18]),
-        ],
-        Icon::Wave => vec![
-            Prim::Line([0.08, 0.36, 0.5, 0.22]),
-            Prim::Line([0.5, 0.22, 0.92, 0.36]),
-            Prim::Line([0.08, 0.7, 0.5, 0.56]),
-            Prim::Line([0.5, 0.56, 0.92, 0.7]),
-        ],
-        Icon::Lantern => vec![
-            Prim::Poly(vec![[0.3, 0.3], [0.7, 0.3], [0.7, 0.82], [0.3, 0.82]]),
-            Prim::Line([0.5, 0.08, 0.5, 0.3]),
-            Prim::Dot([0.5, 0.56, 0.1]),
-        ],
-        Icon::Anvil => vec![Prim::Poly(vec![
-            [0.08, 0.32],
-            [0.92, 0.32],
-            [0.7, 0.52],
-            [0.6, 0.52],
-            [0.6, 0.72],
-            [0.8, 0.86],
-            [0.2, 0.86],
-            [0.4, 0.72],
-            [0.4, 0.52],
-            [0.3, 0.52],
-        ])],
-        Icon::Star => vec![Prim::Poly(vec![
-            [0.5, 0.05],
-            [0.61, 0.38],
-            [0.95, 0.38],
-            [0.68, 0.58],
-            [0.79, 0.92],
-            [0.5, 0.72],
-            [0.21, 0.92],
-            [0.32, 0.58],
-            [0.05, 0.38],
-            [0.39, 0.38],
-        ])],
-        Icon::Hourglass => vec![
-            Prim::Poly(vec![[0.25, 0.1], [0.75, 0.1], [0.5, 0.5]]),
-            Prim::Poly(vec![[0.5, 0.5], [0.75, 0.9], [0.25, 0.9]]),
-        ],
     }
 }
 
@@ -302,11 +299,47 @@ mod tests {
     }
 
     #[test]
+    fn dates_read_long_with_12_hour_time() {
+        assert_eq!(
+            pretty_date("2026-12-17 04:05"),
+            "December 17th, 2026 4:05am"
+        );
+        assert_eq!(pretty_date("2026-12-02 16:30"), "December 2nd, 2026 4:30pm");
+        assert_eq!(
+            pretty_date("2026-12-11 00:00"),
+            "December 11th, 2026 12:00am"
+        );
+        assert_eq!(pretty_date("2026-12-06"), "December 6th, 2026");
+    }
+
+    #[test]
     fn a_milestone_without_a_card_gets_a_plain_headline() {
         let log = vec![commit("a", "x", Some("v0.9.3"))];
         let g = groups(&log);
         assert_eq!(g[0].headline, "Patch releases");
         assert_eq!(g[0].milestone.as_deref(), Some("0.9.0"));
+    }
+
+    #[test]
+    fn batched_releases_are_each_their_own_group() {
+        let log = vec![
+            commit("e", "e", Some("v0.28.2")),
+            commit("d", "d", Some("v0.28.1")),
+            commit("c", "c", Some("v0.28.0")),
+            commit("b", "b", Some("v0.27.3")),
+            commit("a", "a", Some("v0.27.2")),
+        ];
+        let g = groups(&log);
+        assert_eq!(
+            g.len(),
+            4,
+            "0.28.2, 0.28.1, 0.28.0 and the older 0.27 group"
+        );
+        assert_eq!(g[0].milestone.as_deref(), Some("0.28.2"));
+        assert_eq!(g[3].patches.len(), 2);
+        assert_ne!(g[0].theme, g[1].theme);
+        assert_ne!(g[1].theme, g[2].theme);
+        assert_eq!(g[2].theme, theme_for((0, 28)));
     }
 
     #[test]
@@ -316,18 +349,16 @@ mod tests {
     }
 
     #[test]
-    fn every_icon_has_shapes() {
-        for icon in [
-            Icon::Cairn,
-            Icon::Ember,
-            Icon::Leaf,
-            Icon::Wave,
-            Icon::Lantern,
-            Icon::Anvil,
-            Icon::Star,
-            Icon::Hourglass,
-        ] {
-            assert!(!icon_prims(icon).is_empty());
+    fn every_theme_glyph_exists_and_neighbours_differ() {
+        for t in THEMES.iter().chain([&UNRELEASED]) {
+            assert!(
+                crate::glyph_set::GLYPHS.iter().any(|g| g.0 == t.glyph),
+                "{}",
+                t.name
+            );
+        }
+        for m in 0..40 {
+            assert_ne!(theme_for((0, m)), theme_for((0, m + 1)));
         }
     }
 

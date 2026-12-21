@@ -38,6 +38,8 @@ pub const FIRST_GAP: (f32, f32) = (12.0, 30.0);
 /// Seconds of quiet between tracks in the world: long enough to hear the place, short enough that music is the
 /// usual state (Nate, 5 Dec: music plays almost constantly).
 pub const GAP: (f32, f32) = (25.0, 70.0);
+/// Seconds of quiet after stepping into another dimension before its music begins: the arrival is its own moment.
+pub const REALM_GAP: (f32, f32) = (4.0, 9.0);
 /// Seconds of quiet between title tracks, and before the first.
 pub const TITLE_GAP: (f32, f32) = (6.0, 14.0);
 pub const TITLE_FIRST: f32 = 1.5;
@@ -109,7 +111,12 @@ pub struct Moment {
     /// 0 spring, 1 summer, 2 autumn, 3 winter.
     pub season: u32,
     pub raining: bool,
+    /// The dimension the player is in: 0 the main world, else `thinway::dimension`'s id (`GARDEN`).
+    pub realm: u32,
 }
+
+/// Ondra's Garden's dimension id (`thinway::dimension`).
+pub const GARDEN: u32 = 1;
 
 impl Default for Moment {
     fn default() -> Self {
@@ -120,6 +127,7 @@ impl Default for Moment {
             hour: 10.0,
             season: 1,
             raining: false,
+            realm: 0,
         }
     }
 }
@@ -148,6 +156,14 @@ pub fn fit(t: &Track, m: &Moment) -> f32 {
     if m.place == Place::Title {
         return 1.0;
     }
+    let realm_hit = if f.realms.is_empty() {
+        m.realm == 0
+    } else {
+        f.realms.contains(&m.realm)
+    };
+    if !realm_hit {
+        return 0.0;
+    }
     if f.creative && !m.creative {
         return 0.0;
     }
@@ -165,7 +181,7 @@ pub fn fit(t: &Track, m: &Moment) -> f32 {
     let biome_hit = f.biomes.contains(&m.biome);
     let season_hit = f.seasons.contains(&m.season);
     let rain_hit = f.rain && m.raining;
-    if !f.biomes.is_empty() && !biome_hit && !season_hit && !rain_hit {
+    if m.realm == 0 && !f.biomes.is_empty() && !biome_hit && !season_hit && !rain_hit {
         return 0.0;
     }
     if biome_hit {
@@ -290,14 +306,17 @@ impl Music {
         }
     }
 
-    /// The moment to choose for. A change of place (title, world, off) fades the track out and restarts the wait.
+    /// The moment to choose for. A change of place (title, world, off) or of dimension fades the track out and
+    /// restarts the wait; stepping through a portal gets the new dimension's music after a short quiet.
     pub fn set(&mut self, m: Moment) {
+        let realm_changed = m.realm != self.moment.realm && m.place == Place::World;
         self.moment = m;
-        if m.place != self.place {
+        if m.place != self.place || realm_changed {
             self.place = m.place;
             let wait = match m.place {
                 Place::Off => f32::INFINITY,
                 Place::Title => TITLE_FIRST,
+                Place::World if realm_changed => self.rng.range(REALM_GAP),
                 Place::World => self.rng.range(FIRST_GAP),
             };
             if self.playing.is_some() {
@@ -418,7 +437,62 @@ mod tests {
             hour,
             season: 1,
             raining: false,
+            realm: 0,
         }
+    }
+
+    #[test]
+    fn garden_has_its_own_music_at_every_hour() {
+        for hour in [6.0, 12.0, 18.0, 23.0] {
+            for creative in [false, true] {
+                let m = Moment {
+                    realm: GARDEN,
+                    ..world(Biome::Meadow, hour, creative)
+                };
+                let fitting: Vec<_> = tracks::ALL.iter().filter(|t| fit(t, &m) > 0.0).collect();
+                assert!(
+                    fitting.len() >= 2,
+                    "the Garden at {hour} has too little music"
+                );
+                assert!(fitting.iter().all(|t| t.fits.realms.contains(&GARDEN)));
+            }
+        }
+        for t in tracks::ALL
+            .iter()
+            .filter(|t| t.fits.realms.contains(&GARDEN))
+        {
+            assert_eq!(
+                fit(t, &world(Biome::Meadow, 12.0, false)),
+                0.0,
+                "{} leaks into the main world",
+                t.title
+            );
+        }
+        let garden = crate::thinway::HOLDS
+            .iter()
+            .find_map(|h| crate::thinway::dimension(h))
+            .expect("the Garden is built");
+        assert_eq!(garden.id, GARDEN);
+    }
+
+    #[test]
+    fn a_portal_swaps_the_music() {
+        let mut m = Music::new(5);
+        let mut buf = vec![0.0f32; 2 * 4410];
+        m.set(world(Biome::Meadow, 12.0, false));
+        m.start(1);
+        m.set(Moment {
+            realm: GARDEN,
+            ..world(Biome::Meadow, 12.0, false)
+        });
+        // The main-world track fades out, then a Garden track arrives within the realm gap.
+        for _ in 0..((FADE_OUT + REALM_GAP.1 + 1.0) * 10.0) as usize {
+            m.render(&mut buf);
+        }
+        let now = m.now_playing().expect("Garden music started");
+        assert!(tracks::ALL
+            .iter()
+            .any(|t| t.title == now && t.fits.realms.contains(&GARDEN)));
     }
 
     #[test]
@@ -450,7 +524,20 @@ mod tests {
     fn every_biome_day_and_night_has_music() {
         use Biome::*;
         for b in [
-            Ocean, Beach, Meadow, Forest, PineForest, Autumn, Desert, Snow, Highland, Marsh, Steppe,
+            Ocean,
+            Beach,
+            Meadow,
+            Forest,
+            PineForest,
+            Autumn,
+            Desert,
+            Snow,
+            Highland,
+            Marsh,
+            Steppe,
+            MapleSpruce,
+            Cherry,
+            OldGrowth,
         ] {
             for hour in [6.0, 12.0, 23.0] {
                 for creative in [false, true] {
@@ -467,6 +554,34 @@ mod tests {
             ..Moment::default()
         };
         assert!(tracks::ALL.iter().filter(|t| fit(t, &title) > 0.0).count() >= 2);
+    }
+
+    #[test]
+    fn every_biome_has_its_own_day_track() {
+        use Biome::*;
+        for b in [
+            Ocean,
+            Beach,
+            Meadow,
+            Forest,
+            PineForest,
+            Autumn,
+            Desert,
+            Snow,
+            Highland,
+            Marsh,
+            Steppe,
+            MapleSpruce,
+            Cherry,
+            OldGrowth,
+        ] {
+            assert!(
+                tracks::ALL
+                    .iter()
+                    .any(|t| t.fits.biomes.contains(&b) && fit(t, &world(b, 12.0, false)) > 0.0),
+                "{b:?} has no track of its own"
+            );
+        }
     }
 
     #[test]

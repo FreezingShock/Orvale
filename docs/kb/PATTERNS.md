@@ -41,11 +41,12 @@ Hearthbook hub tip). It is built on the shared plate, `follow_pos` and `timed_re
 | Model blocks (lantern and later) | `crates/terrane_core/src/model.rs`, see `memory/decisions/2026-12-07-model-blocks.md` | A special case in meshing |
 | Palette and colour constants | `crates/orvale_core/src/palette.rs`, `crates/terrane_core/src/color.rs` | Duplicate RGB values |
 | Pixel icon from the icon set (14 by 14, one colour, drop shadow) | `crates/orvale_core/src/glyphs.rs` `glyph(code)` drawn by `terrane_app::menu::sprite::draw_mono`; the stat's own icon is `Stat::icon()` in `stats.rs` | A second icon painter or a scaled-up smooth icon. Scale in whole points (`docs/game/ICONS_AND_TEXT.md`) |
-| Number in a menu or tooltip (counts, bar values, stat amounts) | `crates/terrane_app/src/menu/look.rs` `number_font` (Micro 5, whole-pixel size) | A random number size that blurs |
+| Number in a menu or tooltip (counts, bar values, stat amounts) | `crates/terrane_app/src/menu/look.rs` `number_font` (Jersey 10, whole-pixel size) | A random number size that blurs |
 | Text colour codes (`&a`, `&l`, `&r`) in tooltip text | `crates/orvale_shell/src/chat_palette.rs` (16 colours) and `paint_tagged` in `crates/orvale_game/src/hud_tip.rs` | A hex colour typed into a tooltip |
 | Recipe (any craft, grid, book, viewer) | `crates/orvale_core/src/gameplay/recipe.rs` `all()`; families in `gameplay/recipe_sets.rs` | A second recipe list the book and grid can disagree on |
 | Container menu (chest, furnace, any new block menu) | `crates/orvale_core/src/containers/mod.rs` `Kind` and `Layout` | A new shift-click or slot rule per block |
 | Collection reward card (unlock card) | `crates/orvale_core/src/tier_card.rs` (timeline, queue) and `crates/orvale_game/src/tier_card.rs` (drawing) | A second timing list in the drawing |
+| Flat crossed pixel-art plant (cheap, two-sided) | `crates/orvale_core/src/flower_models.rs` (`meshes`), swapped in by `Library::replace` | Solid voxel heads for a plant drawn in large numbers |
 | Calendar events (festivals, market, moon) | `crates/orvale_core/src/calendar.rs` | A date rule written in the menu |
 
 ## Engine, world and tests
@@ -54,10 +55,12 @@ Hearthbook hub tip). It is built on the shared plate, `follow_pos` and `timed_re
 | --- | --- | --- |
 | An arm move with wind-up, hit and recovery (swing, slash, slam, guard) | `terrane_core::moves` (`Move`, `Key`, `Ease`, `Chain`), game tables in `orvale_core::combat_moves`, played by `app/attack.rs` | A second hand-rolled swing curve like `anim::strike_curve` or `hand::strike_arc` |
 | Any particle: dust, sparks, break bits, trails, sword ability effects, later enchant and spell effects | `terrane_core::particles` (`Particle` builder, `Pool`, `Burst` with `Shape`, `Cue` and `Timeline` for effects keyed to a move's share); game recipes in `orvale_core::character_fx` and `orvale_core::sword_ability`; drawn by `actor::Frame::particles` (cubes, `streak` boxes, near-camera fade) | A second particle list, pool or draw loop |
+| Flames on a prop (candle wick, later torches, campfires): flicker, embers, smoke | `terrane_core::flames` (flame points by prop id, the game registers them) and `crates/terrane_app/src/flame_fx.rs` (own pool, nearest flames only) | A second per-block particle emitter or a scan of the world for burning blocks |
 | Deterministic randomness | Hash of seed and world position (`crates/terrane_core/src/gen.rs`, `salt.rs`) | Generation that depends on load order |
 | A speed change that must not change the world | `cargo run --release -p orvale_core --bin digest` (`crates/orvale_core/src/bin/digest.rs`) | "Faster" that quietly changes terrain |
 | Biome registration | `docs/pitfalls/worldgen.md` (the four places); `crates/terrane_core/src/gencache.rs` `BIOMES` | A biome missing from the cache |
-| Capture a screen for review | `TERRANE_CAPTURE=preset:<name>` (`crates/terrane_app/src/capture.rs`), list in `docs/REFERENCE.md` | Ad hoc screenshot code |
+| See the 3D world at any spot, any dimension, any time (check your own terrain, placement or detail work) | `tools/snap.sh views.txt`: one line a view (`name x y z yaw° pitch°` or `name x y z at tx ty tz`, plus `h=17 d=36 wx=rain`), many views in one launch. `DIM=garden` shoots inside the Garden, `SEED=` picks the world, `VIEW=3` is fastest (about 4 s a view), default `4,2` has a horizon (about 7 s). Chunk generation is cached between runs. Header of the script says the rest. Look at the PNGs with the Read tool | A full-world headless capture (3 to 4 min a shot), asking Nathan's PC |
+| Capture a screen for review | `tools/shot.sh ui <presets> [x,y,w,h]` for UI and tooltips (about 5 s), `tools/shot.sh game <presets> [chunks]` for the world; both wrap `TERRANE_CAPTURE=preset:<name>` (`crates/terrane_app/src/capture.rs`), list in `docs/REFERENCE.md`. Batch presets in one call: a first world load is about 40 s | Ad hoc screenshot code, one launch per shot |
 | Scripted clicks and keys | `TERRANE_INPUT` (`docs/workflow/scripted-input.md`) | A hand-typed repro |
 | Engine files that name the game | `crates/terrane_core/tests/boundaries.rs` `KNOWN_BREAKS` | The game name spreading into the engine |
 | Timing numbers | The bench binaries and their names in `docs/REFERENCE.md` | A timing with no machine or seed |

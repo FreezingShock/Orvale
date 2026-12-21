@@ -110,34 +110,54 @@ pub fn draw_mono(p: &Painter, s: &Mono, main: Rgb, at: Pos2, px: f32) {
     // One mesh of plain quads, not a rect_filled per cell: egui's rectangle path drops a cell of one point or less,
     // which erased the 28 pixel icons drawn at a point a pixel.
     let mut mesh = egui::Mesh::default();
-    let mut cell = |x: usize, y: usize, off: f32, c: Rgb| {
+    // A run of same-coloured cells in a row is one quad, not one per cell: the same pixels, about a third of the
+    // vertices (perf audit, 17 Dec). `TERRANE_SPRITE_RUNS=0` draws a quad per cell again, for a before-and-after check.
+    let runs = sprite_runs();
+    let mut quad = |x0: usize, x1: usize, y: usize, off: f32, c: Rgb| {
         mesh.add_colored_rect(
             Rect::from_min_size(
-                at + Vec2::new(x as f32 * px + off, y as f32 * px + off),
-                Vec2::splat(px),
+                at + Vec2::new(x0 as f32 * px + off, y as f32 * px + off),
+                Vec2::new((x1 - x0) as f32 * px, px),
             ),
             col(c, 1.0),
         );
     };
-    for (y, row) in s.iter().enumerate() {
-        for (x, ch) in row.bytes().enumerate() {
-            if ch != b'.' {
-                cell(x, y, px, ink);
+    let pass =
+        |row: &[u8], tone: &dyn Fn(u8) -> Option<Rgb>, emit: &mut dyn FnMut(usize, usize, Rgb)| {
+            let mut x = 0;
+            while x < row.len() {
+                let Some(c) = tone(row[x]) else {
+                    x += 1;
+                    continue;
+                };
+                let mut end = x + 1;
+                while runs && end < row.len() && tone(row[end]) == Some(c) {
+                    end += 1;
+                }
+                emit(x, end, c);
+                x = end;
             }
-        }
+        };
+    let shadow = |ch: u8| (ch != b'.').then_some(ink);
+    let face = |ch: u8| match ch {
+        b'X' => Some(main),
+        b'x' => Some(light),
+        b'd' => Some(shade),
+        _ => None,
+    };
+    for (y, row) in s.iter().enumerate() {
+        pass(row.as_bytes(), &shadow, &mut |a, b, c| quad(a, b, y, px, c));
     }
     for (y, row) in s.iter().enumerate() {
-        for (x, ch) in row.bytes().enumerate() {
-            let c = match ch {
-                b'X' => main,
-                b'x' => light,
-                b'd' => shade,
-                _ => continue,
-            };
-            cell(x, y, 0.0, c);
-        }
+        pass(row.as_bytes(), &face, &mut |a, b, c| quad(a, b, y, 0.0, c));
     }
     p.add(egui::Shape::mesh(mesh));
+}
+
+/// Whether `draw_mono` merges runs of cells (default on; `TERRANE_SPRITE_RUNS=0` turns it off). Read once.
+fn sprite_runs() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_SPRITE_RUNS").as_deref() != Ok("0"))
 }
 
 /// A soft colour halo centred on `centre`, fading smoothly to nothing at `radius`. It is a fan of rings of vertex

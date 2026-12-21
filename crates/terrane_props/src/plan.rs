@@ -170,6 +170,34 @@ impl Plan {
             }
         })
     }
+    /// For a diagnostic: (chunks held, chunks in view, instances of a `lit` prop id in any held chunk, the same in
+    /// view, distance in blocks to the nearest held chunk with one). Walks every chunk, so call it rarely.
+    pub fn census(
+        &self,
+        cam: [f32; 3],
+        lod: Lod,
+        lit: impl Fn(u32) -> bool,
+    ) -> (usize, usize, u32, u32, f32) {
+        let count = |c: &PlanChunk| -> u32 {
+            c.runs
+                .iter()
+                .filter(|r| lit(u32::from(r.prop)))
+                .map(|r| r.count)
+                .sum()
+        };
+        let mut all = 0;
+        let mut near = f32::MAX;
+        for c in self.chunks.values() {
+            let n = count(c);
+            if n > 0 {
+                all += n;
+                near = near.min(distance_to_box(cam, c.min, c.max));
+            }
+        }
+        let seen: Vec<_> = self.visible(cam, lod).collect();
+        let in_view = seen.iter().map(|(c, _)| count(c)).sum();
+        (self.chunks.len(), seen.len(), all, in_view, near)
+    }
     /// The cost of one frame from `cam`. `far_density` false draws every far prop, as before the density step.
     pub fn cost(&self, cam: [f32; 3], lod: Lod, far_density: bool) -> Cost {
         let mut c = Cost::default();

@@ -87,6 +87,13 @@ const BLOCK_FAMILIES: &[&str] = &[
     "wheat_joint",
     "wheat_boot",
     "wheat_flower",
+    "barley_sprout",
+    "barley_seedling",
+    "barley_shoot",
+    "barley_stalk",
+    "barley_joint",
+    "barley_boot",
+    "barley_flower",
     // Stone sets.
     "stone",
     "cobble",
@@ -101,11 +108,49 @@ const BLOCK_FAMILIES: &[&str] = &[
     "polished_granite",
     "polished_diorite",
     "stone_brick",
+    "basalt",
+    "smooth_basalt",
+    "deepslate",
+    "smooth_deepslate",
+    "deepslate_tiles",
+    "deepslate_bricks",
+    "tuff",
+    "polished_tuff",
+    "tuff_bricks",
+    "gravel_bricks",
+    "smooth_sandstone",
+    "sandstone_tiles",
+    "sandstone_bricks",
+    "mossy_stone_brick",
+    "red_sandstone",
+    "smooth_red_sandstone",
+    "red_sandstone_tiles",
+    "red_sandstone_bricks",
+    "red_sand",
     "chiselled_stone",
     "brick",
     "dark_brick",
     "tile",
     "thatch",
+    "hay_bale",
+    "barley_bale",
+    // The Garden (18 Dec 2026).
+    "rich_soil",
+    // Ore and ingot storage (15 Dec 2026).
+    "iron_bars_block",
+    "iron_block",
+    "gold_bars_block",
+    "gold_block",
+    "coal_block",
+    "lapis_block",
+    "redspark_block",
+    "diamond_block",
+    "emerald_block",
+    "sunbrass_block",
+    "azure_steel_block",
+    "glow_steel_block",
+    "rime_diamond_block",
+    "verdant_block",
     // Ores.
     "coal_ore",
     "iron_ore",
@@ -122,12 +167,22 @@ const BLOCK_FAMILIES: &[&str] = &[
     // Stations.
     "crafting_table",
     "furnace",
+    "blast_furnace",
+    "smoker",
+    "cutting_board",
+    "compost_bin",
+    "whetwheel",
+    "lectern",
+    "loom",
+    "fletching_bench",
+    "stone_saw",
+    "map_table",
     "chest",
     "anvil",
     "enchanting_table",
 ];
 
-/// Wood pieces in order: log, stripped log, plank, slab, stair, fence, door, trapdoor, sign.
+/// Wood pieces in order: log, stripped log, plank, slab, stair, fence, fence gate, door, trapdoor, sign.
 fn wood_family(name: &str) -> Option<(String, u8)> {
     let (stem, piece) = if let Some(s) = name.strip_suffix("_stair_south") {
         (s, 4)
@@ -135,12 +190,14 @@ fn wood_family(name: &str) -> Option<(String, u8)> {
         (s, 3)
     } else if let Some(s) = name.strip_suffix("_fence") {
         (s, 5)
-    } else if let Some(w) = name.strip_suffix("_door") {
+    } else if let Some(w) = name.strip_suffix("_fence_gate") {
         return Some((door_family(w), 6));
-    } else if let Some(w) = name.strip_suffix("_trapdoor") {
+    } else if let Some(w) = name.strip_suffix("_door") {
         return Some((door_family(w), 7));
-    } else if let Some(w) = name.strip_suffix("_sign") {
+    } else if let Some(w) = name.strip_suffix("_trapdoor") {
         return Some((door_family(w), 8));
+    } else if let Some(w) = name.strip_suffix("_sign") {
+        return Some((door_family(w), 9));
     } else {
         (name, 2)
     };
@@ -168,9 +225,9 @@ fn block_place(name: &str) -> (u16, u8, String) {
     if let Some((fam, piece)) = wood_family(name) {
         return (rank(&WOODS, &fam), piece, String::new());
     }
-    // Leaves follow the woods, then the rest of the table.
-    if name.contains("leaf") {
-        return (100, 0, name.to_string());
+    // A tree's leaves sit after its other wood pieces (`leaf_types`).
+    if let Some(f) = crate::leaf_types::family_of(name) {
+        return (rank(&WOODS, f.wood), 10, f.item.to_string());
     }
     let (stem, colour) = split_colour(name);
     let (base, piece) = if let Some(s) = stem.strip_suffix("_stair_south") {
@@ -206,6 +263,8 @@ const DECOR_FAMILIES: &[&str] = &[
     "bluebell",
     "grass_tuft",
     "tall_grass",
+    "dry_grass",
+    "red_shrub",
     "bush",
     "mushroom",
     "sapling",
@@ -217,6 +276,7 @@ const DECOR_FAMILIES: &[&str] = &[
     "moss_carpet",
     "pebble",
     "lantern",
+    "candle",
     "glow_stone",
     "marble",
     "tile",
@@ -239,6 +299,7 @@ const TOOL_FAMILIES: &[&str] = &[
     "hoe",
     "fishing_rod",
     "shears",
+    "knife",
     "bucket",
     "water_bucket",
 ];
@@ -271,8 +332,33 @@ const FOOD_FAMILIES: &[&str] = &[
     "wheat",
     "grain",
     "wheat_seeds",
+    "barley",
+    "barley_seeds",
+    "carrot",
+    "potato",
+    "rice",
+    "rice_seeds",
+    "corn",
+    "corn_seeds",
+    "wheat_flour",
+    "barley_flour",
+    "wheat_bread",
+    "barley_bread",
+    "golden_carrot",
+    "baked_potato",
+    "carrot_cake",
+    "carrot_cake_slice",
+    "cherry_pie",
+    "cherry_pie_slice",
+    "wheat_pretzel",
+    "honey_biscuit",
+    "cherry",
+    "egg",
     "venison",
     "rabbit",
+    "chicken",
+    "pork",
+    "mutton",
     "carp",
     "perch",
     "trout",
@@ -397,9 +483,9 @@ pub fn menu_key(l: &Listing) -> (u8, u16, u8, String, u8, String) {
     let (fam, piece, stem) = match l.category {
         Category::Blocks => block_place(name),
         Category::Decor => {
-            // Beds, carpets and banners are one set each, in colour order.
+            // Beds, carpets, banners and candles are one set each, in colour order (the natural candle first).
             let (s, _) = split_colour(name);
-            let key = ["carpet", "bed", "banner"]
+            let key = ["carpet", "bed", "banner", "candle"]
                 .into_iter()
                 .find(|k| s == *k)
                 .unwrap_or(s);

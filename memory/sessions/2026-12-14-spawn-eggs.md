@@ -16,3 +16,7 @@
 - Creative tab row shows 6 slots: All and the last tab (Materials) pinned, the four between slide (`menu/creative.rs::tabs`, `SLOTS`, `MID_SLOTS`). Selecting a tab at a window edge slides one more neighbour in; wheel over the row steps the window; entering/leaving tabs fade and shrink under a clip; small notches mark more tabs; the gold bar rides the slide.
 - Scripts: walking forward = click x 569 repeatedly (next tab always lands in slot 4); Materials at x 609. creative_categories, creative_tabs_all, spawn_eggs pass headless.
 - Not verified: real mouse wheel, GPU look, Mac.
+
+## Update (21 Dec)
+- Merged with main: the eggs now cover chickens and pigs too, the Creatures tab sits last in the new scrolling tab strip (the six-slot window from this branch is dropped).
+- `spawn_eggs.input` was written for the old strip and has not been re-run.

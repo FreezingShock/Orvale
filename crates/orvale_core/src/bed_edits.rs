@@ -20,7 +20,7 @@ pub fn place(
     blocked: &dyn Fn([i32; 3]) -> bool,
 ) -> Option<[i32; 3]> {
     let (c, _) = beds::bed_of(block)?;
-    if cell[1] < 1 {
+    if cell[1] < terrane_core::BUILD_MIN_Y + 1 {
         return None;
     }
     let cells = {

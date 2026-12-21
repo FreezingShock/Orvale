@@ -464,12 +464,13 @@ mod tests {
         // there, so the water colour matches across the ring boundary.
         let w = World::new(7, 1 << 28, None);
         let fine = water_depths(&w.gen, ChunkPos::new(0, 0, 0, 0));
-        let coarse = water_depths(&w.gen, ChunkPos::new(0, 0, 0, 1));
+        let coarse = water_depths(&w.gen, ChunkPos::new(1, 0, 0, 0));
         let n = CS + 1;
-        for z in 0..=CS / 2 {
-            for x in 0..=CS / 2 {
-                assert_eq!(coarse[x + z * n], fine[2 * x + 2 * z * n]);
-            }
+        // The chunk's own border corners are exact (inner corners of a coarse chunk average its columns). This read
+        // chunk (0, 0, 1) of level 0 as the coarse one until 17 Dec 2026, so it passed by chance.
+        for k in 0..=CS / 2 {
+            assert_eq!(coarse[k], fine[2 * k], "top edge corner {k}");
+            assert_eq!(coarse[k * n], fine[2 * k * n], "left edge corner {k}");
         }
     }
 }
