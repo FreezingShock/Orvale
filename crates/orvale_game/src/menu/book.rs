@@ -3731,14 +3731,18 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 7], mode_glyph: &str) -> Option<H
             Vec2::splat(SIZE),
         );
         let id = Id::unique(("hud_button", i));
-        // The sack button tells the pickup flight where it is, and reads back how hard icons are landing on it.
-        let knock = if act == HudAct::Sacks {
-            ctx.data_mut(|d| d.insert_temp(Id::new(terrane_app::hud::fly_in::TARGET_ID), rect));
-            ctx.data(|d| d.get_temp::<f32>(Id::new(terrane_app::hud::fly_in::KNOCK_ID)))
-                .unwrap_or(0.0)
-        } else {
-            0.0
+        // The bag and sack buttons tell the pickup flight where they are, and read back how hard icons land on them.
+        use terrane_app::hud::streak;
+        let shared = match act {
+            HudAct::Sacks => Some((streak::SACK_RECT, streak::SACK_KNOCK)),
+            HudAct::Pack => Some((streak::BAG_RECT, streak::BAG_KNOCK)),
+            _ => None,
         };
+        let knock = shared.map_or(0.0, |(place, knock)| {
+            ctx.data_mut(|d| d.insert_temp(Id::new(place), rect));
+            ctx.data(|d| d.get_temp::<f32>(Id::new(knock)))
+                .unwrap_or(0.0)
+        });
         let rect = rect.translate(Vec2::new(0.0, 2.0 * knock));
         egui::Area::new(id)
             .fixed_pos(Pos2::ZERO)

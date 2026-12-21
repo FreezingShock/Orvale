@@ -1773,6 +1773,7 @@ impl App {
                         orvale_core::gameplay::sack::demo_fill(&mut self.profile);
                     }
                     crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
+                    crate::hud::pickup_capture(&mut self.hud, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,
                         &mut self.profile,
