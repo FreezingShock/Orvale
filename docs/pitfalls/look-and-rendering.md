@@ -112,3 +112,7 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   water read lantern-lit and took the wrong crossfade level. Give each field its own bits and test the decode.
 
 - **house_* capture presets miss the village.** On seed 7 the plaza is at (-95, 16), ground 57, but the presets assume the origin, so they frame empty land (21 Dec, seen in captures). Instead: Aim tools/snap.sh from village::plaza_centre.
+
+- **Glyph font sits left of its cell in a browser.** The Codex glyph font gives every glyph a zero side bearing, so browsers push the ink to the left edge and icons look crooked. Instead: Write the real left bearing (xMin) and centre the ink, as icon_font in tools/site/build.py does.
+
+- **CSS border on a cut corner.** A border on an element with clip-path is cut off at the corner, so the stroke breaks on the diagonal. Instead: Paint the stroke as the background and the fill as a layer 1 px smaller: --o and --f in site/css/controls.css.
