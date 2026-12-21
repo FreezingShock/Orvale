@@ -50,3 +50,7 @@ Read when you touch egui widgets, Hearthbook or HUD layout, or write a `TERRANE_
 - **Check a 7x7 glyph at tile size.** The first page-swap glyph looked fine in the editor but overflowed or read thin at tile size; Nate called it weak. Instead: Render the glyph in a capture at real size, with the heads 5 tall, before committing.
 
 - **Scripted gateway walk-ins can miss on a slow renderer.** thinway_garden.input conjured before the player landed, and at about 1 fps walking stepped over the 1-block gate (seen on lavapipe, 21 Dec). Instead: Wait in frames before conjure and `stand` inside the gate instead of walking.
+
+- **Timed shots drift.** On the PC GPU each script shot stalls the game about 210 ms, so later timed shots of a popup miss its closing (21 Dec). Instead: One shot per popup, or raise a fresh popup for each closing shot.
+
+- **A covered toast waits.** Toasts raised under a menu, the Pack or an unlock card used to expire unseen; a sample player's Hearth Level card can still hide them in scripts. Instead: The stack's wait() holds them; in scripts, wait about 20 s after start before raising popups.
