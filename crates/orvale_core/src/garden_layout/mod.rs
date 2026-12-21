@@ -32,6 +32,8 @@ use crate::crops::{self, Crop};
 mod audit;
 #[cfg(test)]
 mod audit_buildings;
+#[cfg(test)]
+mod audit_rotate;
 mod barns;
 mod buildings;
 mod connectors;
@@ -51,6 +53,7 @@ mod roof;
 mod rotate;
 pub mod sites;
 pub use rotate::{world_col, world_step};
+pub mod market;
 pub mod study;
 mod trees;
 pub mod underside;
@@ -1149,6 +1152,7 @@ mod tests {
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
+                Kind::Market => (0, 3),
                 Kind::Festival => (0, 3),
             };
             // A turned building has its door on the side it faces.

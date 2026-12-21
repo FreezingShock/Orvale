@@ -203,6 +203,35 @@ pub fn offers(job: Job) -> &'static [Offer] {
     }
 }
 
+/// The Garden market stall's offers (`garden::Role::Stall`): the keeper buys any harvest for Marks and sells seeds and
+/// a few things for the plaza. Every buy is cheap per crop so a full field is a real reward, never a fortune.
+pub const STALL: &[Offer] = &[
+    buy("orvale:wheat", 12, 1),
+    buy("orvale:barley", 12, 1),
+    buy("orvale:rice", 10, 1),
+    buy("orvale:corn", 8, 1),
+    buy("orvale:carrot", 10, 1),
+    buy("orvale:potato", 10, 1),
+    buy("orvale:cherry", 8, 1),
+    sell(1, "orvale:wheat_seeds", 8),
+    sell(1, "orvale:barley_seeds", 8),
+    sell(1, "orvale:rice_seeds", 6),
+    sell(1, "orvale:corn_seeds", 6),
+    sell(2, "flower_pot", 2),
+    sell(2, "lantern", 1),
+    deep(sell(3, "hay_bale", 4)),
+    deep(sell(4, "sunflower", 4)),
+];
+
+/// The offers a villager shows: the stall's if it keeps the market stall, else its trade's.
+pub fn offers_for(job: Job, stall: bool) -> &'static [Offer] {
+    if stall {
+        STALL
+    } else {
+        offers(job)
+    }
+}
+
 /// Whether `item`, bought from or sold to a Grower, moves in and out of the Grower's barrel: its crops and seeds.
 pub fn barrel_backed(job: Job, item: &str) -> bool {
     job == Job::Grower
@@ -273,6 +302,16 @@ pub fn exchange(bag: &mut Inventory, o: &Offer) -> Result<(), Refused> {
 mod tests {
     use super::*;
     use crate::gameplay::inventory::find_giveable;
+
+    #[test]
+    fn stall_offers_name_real_items() {
+        for o in STALL {
+            for key in [o.give.0, o.get.0] {
+                assert!(find_giveable(key).is_some(), "stall: {key} is not an item");
+            }
+            assert!(o.give.0 == MARK || o.get.0 == MARK);
+        }
+    }
 
     #[test]
     fn every_offer_names_real_items() {

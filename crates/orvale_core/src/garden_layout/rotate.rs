@@ -2,6 +2,9 @@
 //! other than south is the same function read through a quarter turn: the offset is turned into the building's own
 //! frame, and the direction-bearing blocks it returns (stairs, ladders, logs) are turned back into the world's.
 use super::*;
+use crate::fence_gates::Gate;
+use crate::signs::Sign;
+use crate::trapdoors::Trap;
 use terrane_core::bed::Bed;
 use terrane_core::door::Door;
 use terrane_core::model::Dir;
@@ -104,9 +107,26 @@ fn word(d: Dir) -> &'static str {
 
 /// The turned name, if the block has a direction at all.
 fn turned(name: &str, f: Facing) -> Option<String> {
+    // Beams of every wood: `<log>_x` runs along x, `<log>_z` along z; a quarter turn swaps them.
+    if f.odd() {
+        for (_, x, z) in crate::blocks::AXIS_LOGS {
+            if name == x {
+                return Some(z.into());
+            }
+            if name == z {
+                return Some(x.into());
+            }
+        }
+    }
     match name {
-        "trunk_x" if f.odd() => return Some("trunk_z".into()),
-        "trunk_z" if f.odd() => return Some("trunk_x".into()),
+        "chain_wall_e" => return Some(format!("chain_wall_{}", letter(f.turn_step((1, 0))))),
+        "chain_wall_w" => return Some(format!("chain_wall_{}", letter(f.turn_step((-1, 0))))),
+        "chain_wall_s" => return Some(format!("chain_wall_{}", letter(f.turn_step((0, 1))))),
+        "chain_wall_n" => return Some(format!("chain_wall_{}", letter(f.turn_step((0, -1))))),
+        "lantern_wall_e" => return Some(format!("lantern_wall_{}", letter(f.turn_step((1, 0))))),
+        "lantern_wall_w" => return Some(format!("lantern_wall_{}", letter(f.turn_step((-1, 0))))),
+        "lantern_wall_s" => return Some(format!("lantern_wall_{}", letter(f.turn_step((0, 1))))),
+        "lantern_wall_n" => return Some(format!("lantern_wall_{}", letter(f.turn_step((0, -1))))),
         "ladder" => return Some(ladder(f.turn_step((0, -1))).into()),
         "ladder_wall_e" => return Some(ladder(f.turn_step((1, 0))).into()),
         "ladder_wall_s" => return Some(ladder(f.turn_step((0, 1))).into()),
@@ -131,6 +151,49 @@ fn turned(name: &str, f: Facing) -> Option<String> {
         let t = Door::new(turn_dir(d.edge, f), turn_dir(d.toward, f))?;
         return Some(shaped(wood, "_door", t.index()));
     }
+    // Trapdoors: `<wood>_trapdoor[_n]`, n = open * 8 + top * 4 + the side the hinge is on.
+    if let Some((wood, n)) = split_shape(name, "_trapdoor") {
+        let t = Trap::from_index(n);
+        let t = Trap {
+            side: turn_dir(t.side, f),
+            ..t
+        };
+        return Some(shaped(wood, "_trapdoor", t.index()));
+    }
+    // Fence gates: `<wood>_fence_gate[_n]`. A shut gate only swaps its axis; an open one also moves its leaf side.
+    if let Some((wood, n)) = split_shape(name, "_fence_gate") {
+        let g = Gate::from_index(n);
+        let t = if g.open {
+            // The leaf stands at this edge of the cell; turn that edge.
+            let edge = match (g.z_axis, g.side_low) {
+                (true, true) => Dir::West,
+                (true, false) => Dir::East,
+                (false, true) => Dir::North,
+                (false, false) => Dir::South,
+            };
+            let e = turn_dir(edge, f);
+            Gate {
+                open: true,
+                z_axis: matches!(e, Dir::West | Dir::East),
+                side_low: matches!(e, Dir::West | Dir::North),
+            }
+        } else {
+            Gate {
+                z_axis: g.z_axis != f.odd(),
+                ..g
+            }
+        };
+        return Some(shaped(wood, "_fence_gate", t.index()));
+    }
+    // Signs: `<wood>_sign[_n]`; the stored side (writing side for a standing sign, wall side for a wall sign) turns.
+    if let Some((wood, n)) = split_shape(name, "_sign") {
+        let sg = Sign::from_index(n);
+        let t = Sign {
+            side: turn_dir(sg.side, f),
+            ..sg
+        };
+        return Some(shaped(wood, "_sign", t.index()));
+    }
     // Beds: `<colour>_bed` or `<colour>_bed_<n>`; the head stays the head.
     if let Some((colour, n)) = split_shape(name, "_bed") {
         let b = Bed::from_index(n)?;
@@ -149,6 +212,15 @@ fn turned(name: &str, f: Facing) -> Option<String> {
         "barrel",
         "barrel_open",
         "compost_bin",
+        "blast_furnace",
+        "smoker",
+        "cutting_board",
+        "whetwheel",
+        "lectern",
+        "loom",
+        "fletching_bench",
+        "stone_saw",
+        "map_table",
     ] {
         let local = if name == base {
             Dir::South
@@ -187,6 +259,15 @@ fn shaped(base: &str, kind: &str, n: usize) -> String {
         format!("{base}{kind}")
     } else {
         format!("{base}{kind}_{n}")
+    }
+}
+
+fn letter(s: (i32, i32)) -> &'static str {
+    match s {
+        (1, 0) => "e",
+        (-1, 0) => "w",
+        (0, 1) => "s",
+        _ => "n",
     }
 }
 

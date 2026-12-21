@@ -8,6 +8,8 @@
 //! `homes_match_the_building` checks they agree.
 use super::kit;
 use super::{Cell, Crop};
+use crate::building_kit::{parts, Gable, Piece, Ridge};
+use terrane_core::model::Dir;
 use crate::crops;
 
 /// The site's centre column.
@@ -23,6 +25,17 @@ pub const BARRELS: [[i32; 2]; 3] = [[5, -2], [5, 0], [6, 2]];
 /// The beds: the head half's offset, and the step from foot to head (north, toward the back wall).
 pub const BED_HEADS: [[i32; 2]; 3] = [[-3, -2], [-1, -2], [1, -2]];
 pub const BED_STEP: [i32; 2] = [0, -1];
+/// The bunkhouse's thatched gable: walls x -4..4, z -3..3, the roof one block past the end walls, ridge along x.
+const ROOF: Gable = Gable {
+    footprint: [-4, 4, -3, 3],
+    ridge: Ridge::AlongX,
+    eave_dy: 4,
+    eave_over: 0,
+    end_over: 1,
+    roof: "thatch",
+    drip: "spruce_plank",
+    ridge_block: "thatch",
+};
 /// The wool the quilts are.
 const QUILT: &str = "green_wool";
 
@@ -89,16 +102,6 @@ fn bed(head: bool) -> Option<Cell> {
     b(crate::blocks::BEDS[c].1[3 * 2 + head as usize])
 }
 
-/// The thatch stair of a roof cell, low edge toward `(sx, sz)`.
-fn stair(sx: i32, sz: i32) -> &'static str {
-    match (sx, sz) {
-        (1, _) => "thatch_stair_east",
-        (-1, _) => "thatch_stair_west",
-        (_, 1) => "thatch_stair_south",
-        _ => "thatch_stair_north",
-    }
-}
-
 /// The blocks above the floor. A roof stair gets an upside-down stair under it wherever the cell below is empty, so
 /// the roof reads full from beneath (Nate, 20 Dec; `roof::with_undersides`).
 pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
@@ -125,28 +128,27 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     // The bunkhouse hearth on the west wall and its stack through the thatch.
     if dx == -3 && dz == 0 {
-        match dy {
-            1 => return b("furnace_lit_e"),
-            2..=9 => return b("stone_brick"),
-            10 => return b("stone_brick_slab"),
-            _ => {}
+        if let Some(p) = parts::chimney(dx, dy, dz, 1, 10, Some(Dir::East)) {
+            return Some(kit::cell(p));
         }
     }
-    let roof_dy = 4 + (3 - dz.abs());
-    if dy == roof_dy && dz.abs() <= 3 {
-        return if dz == 0 {
-            b("thatch")
-        } else if dz.abs() == 3 {
-            // The drip edge is a dark spruce course under the thatch.
-            b(if dz > 0 {
-                "spruce_plank_stair_south"
-            } else {
-                "spruce_plank_stair_north"
-            })
-        } else {
-            b(stair(0, dz.signum()))
-        };
+    // The kit's roof: its surface wins over the wall plate; its undersides give way to a wall block.
+    let roof = ROOF.at(dx, dy, dz);
+    if let Some(p @ (Piece::Block(_) | Piece::Stair { top: false, .. })) = roof {
+        return Some(kit::cell(p));
     }
+    // (the lean-to's deck runs into the gable overhang's underside: the deck stays)
+    if let Some(p) = roof.filter(|_| lean_to(dx, dy, dz).is_none()) {
+        if dx.abs() > 4 || dz.abs() > 3 || dy > 3 && !matches!(house_wall(dx, dy, dz), Some(c) if c != Cell::Air) {
+            return Some(kit::cell(p));
+        }
+    }
+    house_wall(dx, dy, dz)
+}
+
+/// The bunkhouse's walls and furniture (the roof is the kit's `ROOF`).
+fn house_wall(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    let roof_dy = 4 + (3 - dz.abs());
     if dx.abs() > 4 || dz.abs() > 3 || dy > roof_dy.max(4) {
         return None;
     }
@@ -156,10 +158,9 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if gable || front || back {
         // The door in the front wall: a closed oak door, two high, under a lintel beam.
         if front && dx == 0 {
-            return match dy {
-                1 | 2 => b("oak_door_4"),
-                3 => b("trunk_x"),
-                _ => b("birch_plank"),
+            return match parts::door_frame(0, dy - 1, Dir::South, "oak", "trunk_x", "trunk_x") {
+                Some(p) => Some(kit::cell(p)),
+                None => b("birch_plank"),
             };
         }
         if dy >= roof_dy {

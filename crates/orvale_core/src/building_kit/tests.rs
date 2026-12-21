@@ -272,3 +272,48 @@ fn a_dormer_has_glass_in_the_middle_and_opens_into_the_room() {
     );
     assert_eq!(dormer(2, 0, 0, Dir::South, "plank", "thatch"), None);
 }
+
+#[test]
+fn a_window_set_is_the_same_in_all_four_facings() {
+    let st = WindowStyle {
+        sill_base: "plank",
+        lintel: "plank",
+        frame: Some("spruce_log"),
+        shutters: Some("plank"),
+        pot: Some("potted_poppy"),
+    };
+    for out in Dir::ALL {
+        let (w, h) = (2, 2);
+        let (mut glass, mut shutters, mut frames, mut pots) = (0, 0, 0, 0);
+        for lx in -2..w + 2 {
+            for ly in -2..h + 2 {
+                for ld in 0..3 {
+                    let Some(p) = window_set(lx, ly, ld, w, h, out, &st) else {
+                        continue;
+                    };
+                    let n = p.name().expect("a block");
+                    assert!(crate::blocks::REGISTRY.id_of(n).is_some(), "{n} is not a block");
+                    match (ld, n) {
+                        (0, "glass_pane") => glass += 1,
+                        (0, "spruce_log") => frames += 1,
+                        (1, "potted_poppy") => pots += 1,
+                        (1, n) if n.contains("trapdoor") => {
+                            shutters += 1;
+                            // Open, bottom half, hinged on the wall side: the state number says so.
+                            let i: usize = n.rsplit('_').next().unwrap().parse().unwrap();
+                            let t = crate::trapdoors::Trap::from_index(i);
+                            assert!(t.open && !t.top && t.side == out.opposite(), "{n} facing {out:?}");
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        assert_eq!((glass, shutters, frames, pots), (4, 4, 2 * 2 + 4, 2), "facing {out:?}");
+        // The sill slopes toward the outside.
+        match window_set(0, -1, 0, w, h, out, &st) {
+            Some(Piece::Stair { facing, top: false, .. }) => assert_eq!(facing, out),
+            other => panic!("sill {other:?}"),
+        }
+    }
+}

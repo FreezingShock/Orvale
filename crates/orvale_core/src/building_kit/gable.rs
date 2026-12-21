@@ -127,8 +127,9 @@ impl Gable {
             });
         }
         if dy + 1 == top && !ridge_row {
-            // Under the drip edge only outside the wall footprint; the wall plate is there otherwise.
-            let outside = a < a0 || a > a1;
+            // Under the drip edge only outside the wall footprint (past a side wall or an end wall); the wall plate is there
+            // otherwise.
+            let outside = a < a0 || a > a1 || e < e0 || e > e1;
             if t >= 1 || outside {
                 return Some(Piece::Stair {
                     base: if t == 0 { self.drip } else { self.roof },
