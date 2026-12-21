@@ -18,8 +18,8 @@ use orvale_core::hub::quests::{self, Line, Node, QuestView, State, LINES, MAX_TR
 
 /// The chapter list: row height, gap and width.
 const RAIL_W: f32 = 124.0;
-const ROW_H: f32 = 23.0;
-const ROW_GAP: f32 = 2.0;
+const ROW_H: f32 = 21.0;
+const ROW_GAP: f32 = 1.5;
 const GAP_X: f32 = 10.0;
 /// A quest box on a chapter's map, and the most pitch between boxes.
 const NODE: f32 = 34.0;

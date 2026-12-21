@@ -296,6 +296,8 @@ struct App {
     villagers: orvale_core::villagers::sim::Villagers,
     /// Villager quest progress and friendship, kept in the world's save folder (`villagers/keeper.rs`).
     bond_keeper: orvale_core::villagers::keeper::BondKeeper,
+    /// The guide has said its step once this session.
+    guide_said: bool,
     villager_crowd: Option<crate::crowd::Crowd>,
     villager_bubbles: Vec<crate::crowd::Bubble>,
     /// The body's fall since it last left the ground.
@@ -632,6 +634,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         crowd_overlay: Default::default(),
         villagers: orvale_core::villagers::sim::Villagers::new(0),
         bond_keeper: Default::default(),
+        guide_said: false,
         villager_crowd: None,
         villager_bubbles: Vec::new(),
         fall: Default::default(),

@@ -4973,6 +4973,21 @@ impl App {
         let free = !self.mode.mode().stocks_blocks();
         // Inside a dimension only Home opens (gray, to the world spawn); elsewhere the open Holds.
         let in_dim = self.travel_dimension().is_some();
+        if !in_dim && hold.key == "ondras_garden" && self.garden_locked() {
+            self.play_event(orvale_core::sound::Event::Fizzle);
+            let now = self.wave_clock();
+            self.notify_tone(
+                orvale_core::notice::Kind::Guide,
+                terrane_core::toast::Tone::Warn,
+                &format!(
+                    "The Garden opens at Farming {}.",
+                    orvale_core::hub::first_hour::GARDEN_LEVEL
+                ),
+                None,
+                now,
+            );
+            return;
+        }
         if !orvale_core::thinway::open_in(hold, in_dim) || (!free && self.gateway.cooldown > 0.0) {
             self.play_event(orvale_core::sound::Event::Fizzle);
             return;
@@ -5122,20 +5137,38 @@ impl App {
         }
     }
 
+    /// The Garden's Thinway is shut to a survival player below its Farming level. Creative is never locked, nor are
+    /// scripted and capture runs, unless TERRANE_GARDEN_LOCK=1 asks for the lock itself.
+    pub(super) fn garden_locked(&self) -> bool {
+        let automated = self.capture.is_some() || std::env::var_os("TERRANE_INPUT").is_some();
+        let forced = std::env::var("TERRANE_GARDEN_LOCK").as_deref() == Ok("1");
+        self.mode.mode().stocks_blocks()
+            && (forced || !automated)
+            && !orvale_core::hub::first_hour::garden_open(&self.profile)
+    }
+
     /// The Hemwheel's slots as the wheel draws them.
-    pub(super) fn gateway_slots(in_dim: bool) -> Vec<crate::radial_wheel::Slot<'static>> {
+    pub(super) fn gateway_slots(
+        in_dim: bool,
+        locked: bool,
+    ) -> Vec<crate::radial_wheel::Slot<'static>> {
         orvale_core::thinway::HOLDS
             .iter()
             .map(|h| crate::radial_wheel::Slot {
                 name: h.name,
-                note: orvale_core::thinway::note_in(h, in_dim),
+                note: if locked && !in_dim && h.key == "ondras_garden" {
+                    "Needs Farming 5"
+                } else {
+                    orvale_core::thinway::note_in(h, in_dim)
+                },
                 rgb: if in_dim && h.key == "home" {
                     orvale_core::thinway::HOME_RIM
                 } else {
                     h.rim
                 },
                 glyph: &orvale_core::glyphs::glyph(h.glyph)[..],
-                open: orvale_core::thinway::open_in(h, in_dim),
+                open: orvale_core::thinway::open_in(h, in_dim)
+                    && !(locked && !in_dim && h.key == "ondras_garden"),
             })
             .collect()
     }

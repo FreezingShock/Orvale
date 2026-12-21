@@ -611,7 +611,10 @@ impl InfoSide {
         for v in board.iter().filter(|v| {
             v.state == quests::State::Active || quests::is_tracked(profile, v.quest.key)
         }) {
-            if v.state == quests::State::Active && first_open.is_none() {
+            // A player who skipped the first hour is not led back to it.
+            let skipped = v.quest.line == quests::Line::FirstSteps
+                && orvale_core::hub::first_hour::current(profile).is_none();
+            if v.state == quests::State::Active && first_open.is_none() && !skipped {
                 first_open = Some(cands.len());
             }
             let Some(g) = v.goals.iter().find(|g| !g.done()).or(v.goals.last()) else {
@@ -695,7 +698,10 @@ impl InfoSide {
         if self.demo {
             out = board
                 .iter()
-                .filter(|v| v.state == quests::State::Active)
+                // A one-step guide goal cannot show part filled.
+                .filter(|v| {
+                    v.state == quests::State::Active && v.quest.line != quests::Line::FirstSteps
+                })
                 .take(2)
                 .enumerate()
                 .filter_map(|(i, v)| {

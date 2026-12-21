@@ -68,6 +68,8 @@ pub enum Role {
     Weave,
     /// The plaza market stall (`garden_layout::market`): buys crops for Marks, sells seeds and decor.
     Stall,
+    /// The village elder who leads the first hour (`hub::first_hour`).
+    Elder,
 }
 
 /// One villager's fixed place in the Garden.
@@ -109,6 +111,16 @@ pub const CORN: CropQuest = CropQuest {
     reward: 6,
     why: "Corn for the harvest supper. Nobody's ever had too much corn at a supper.",
     tint: [245, 110, 200],
+};
+
+/// The village elder, on the paving between the spawn and the cairn. `at` is filled in from the plaza's centre.
+pub const ELDER: Post = Post {
+    at: [-12, 2],
+    facing: std::f32::consts::PI,
+    job: Job::Lorekeeper,
+    temper: Temper::Still,
+    role: Role::Elder,
+    name: "Rowan",
 };
 
 /// Facing the player as they walk in from the portal (the island lies to -z).
@@ -335,6 +347,8 @@ const FAREWELL: &[&str] = &[
 /// The opening words for a Garden role.
 pub fn greeting(role: Role, name: &str, taken: bool, done: u32) -> String {
     match role {
+        // The elder's words follow the guide's step (`dialogue::elder_line`).
+        Role::Elder => String::new(),
         Role::Quest(q) if taken => format!(
             "Back already? I'm still after {} {}. No rush, the fields aren't going anywhere.",
             q.count, q.crop_name

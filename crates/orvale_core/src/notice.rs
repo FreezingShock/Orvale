@@ -22,6 +22,8 @@ pub enum Kind {
     EquipRefused,
     /// A Thinway was walked through (`thinway.rs`).
     Thinway,
+    /// A step of the guided first hour (`hub::first_hour`).
+    Guide,
 }
 
 impl Kind {
@@ -36,6 +38,7 @@ impl Kind {
             Kind::Equipped => "EQUIPPED",
             Kind::EquipRefused => "CAN'T EQUIP",
             Kind::Thinway => "THINWAY",
+            Kind::Guide => "FIRST STEPS",
         }
     }
 
@@ -43,7 +46,7 @@ impl Kind {
     pub fn tone(self) -> Tone {
         match self {
             Kind::Announcement | Kind::ModeChange | Kind::Thinway => Tone::Plain,
-            Kind::LevelUp | Kind::Milestone | Kind::Equipped => Tone::Gain,
+            Kind::LevelUp | Kind::Milestone | Kind::Equipped | Kind::Guide => Tone::Gain,
             Kind::EquipRefused => Tone::Warn,
             Kind::LuckyFind => Tone::Rare,
         }

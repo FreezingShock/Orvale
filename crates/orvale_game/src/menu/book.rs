@@ -2942,6 +2942,7 @@ impl Book {
                         level::journey(ui, inner, book, profile, i, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(Tile::Quests) => {
+                        profile.guide |= orvale_core::hub::first_hour::OPENED_QUESTS;
                         quests::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(Tile::Pets) => {
