@@ -45,6 +45,7 @@ mod palette;
 mod plaza_trees;
 mod roof;
 mod rotate;
+pub use rotate::{world_col, world_step};
 pub mod study;
 mod trees;
 pub mod underside;

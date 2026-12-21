@@ -68,10 +68,10 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::GreatBarn, 0, -12, 14.0),
     site(Kind::Well, 12, 8, 4.0),
     site(Kind::Study, study::X, study::Z, 10.0),
-    site(Kind::Cookhouse, -66, 188, 11.5),
+    site_f(Kind::Cookhouse, -66, 188, 11.5, Facing::North),
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
-    site(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0),
-    site(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R),
+    site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
+    site_f(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R, Facing::West),
 ];
 
 /// The floor block of a building site: stone inside a mill, planks inside a barn, packed path around.
@@ -81,6 +81,11 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
         // The great barn's front yard (kitchen garden, hay yard) reaches past its circle.
         let yard = b.kind == Kind::GreatBarn && (-13..=12).contains(&dx) && (6..=13).contains(&dz);
         if dist(dx, dz) <= b.r || yard {
+            let (dx, dz) = if matches!(b.kind, Kind::Fletcher | Kind::GrowerHome | Kind::Cookhouse) {
+                b.face.to_local(dx, dz)
+            } else {
+                (dx, dz)
+            };
             if b.kind == Kind::Fletcher {
                 return Some(super::fletcher::ground(dx, dz));
             }
@@ -146,6 +151,52 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
 /// The blocks of the buildings above their floor (`dy` >= 1): a tapered windmill with a thatched cap and four sails,
 /// and a barn with a gabled roof, a wide south door and hay inside.
 pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
+    building_cell_inner(x, y, z).or_else(|| perimeter(x, y, z))
+}
+
+/// A low cobble wall round each villager's house, at the edge of its levelled yard (21 Dec 2026): one perimeter per
+/// house, with a five-wide gate on the side the house faces and a gap wherever a path meets it.
+fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
+    for b in BUILDINGS {
+        if !matches!(
+            b.kind,
+            Kind::Study | Kind::Cookhouse | Kind::Weaver | Kind::Fletcher | Kind::GrowerHome
+        ) {
+            continue;
+        }
+        let (dx, dz) = (x - b.x, z - b.z);
+        let d = dist(dx, dz);
+        if d > b.r - 0.2 || d < b.r - 1.2 {
+            continue;
+        }
+        let (lx, lz) = b.face.to_local(dx, dz);
+        if lz > 0 && lx.abs() <= 2 {
+            return None; // the gate
+        }
+        // Another site's yard overlaps this one: leave the wall out where they meet.
+        if BUILDINGS
+            .iter()
+            .any(|o| (o.x, o.z) != (b.x, b.z) && dist(x - o.x, z - o.z) <= o.r + 1.0)
+        {
+            return None;
+        }
+        let top = column(x, z)?.top;
+        if y != top + 1 || top != ground_natural(b.x, b.z) {
+            return None;
+        }
+        if (-2..=2).any(|ax| (-2..=2).any(|az| is_walkway(x + ax, z + az))) {
+            return None;
+        }
+        return Some(Cell::Block(if hash(x, z, 77) % 3 == 0 {
+            "mossy_cobble_wall"
+        } else {
+            "cobble_wall"
+        }));
+    }
+    None
+}
+
+fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
     for b in BUILDINGS {
         let (dx, dz) = (x - b.x, z - b.z);
         if dx.abs() > 17 || dz.abs() > 17 {
@@ -165,10 +216,12 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Silo => barns::silo_cell(dx, dy, dz),
             Kind::GreatBarn => barns::great_barn_cell(dx, dy, dz),
             Kind::Study => study::cell(dx, dy, dz),
-            Kind::Cookhouse => super::cookhouse::cell(dx, dy, dz),
+            Kind::Cookhouse => super::cookhouse::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
             Kind::Weaver => weaver::cell(dx, dy, dz),
-            Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
-            Kind::Fletcher => super::fletcher::cell(dx, dy, dz),
+            Kind::GrowerHome => {
+                grower_homestead::cell(lx, dy, lz).map(|c| turn_cell(c, b.face))
+            }
+            Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
         };
         if found.is_some() {
             // An eave or beam that reaches over a path is cut so the path keeps its headroom.

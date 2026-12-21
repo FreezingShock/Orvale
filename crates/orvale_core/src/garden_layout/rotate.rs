@@ -2,6 +2,9 @@
 //! other than south is the same function read through a quarter turn: the offset is turned into the building's own
 //! frame, and the direction-bearing blocks it returns (stairs, ladders, logs) are turned back into the world's.
 use super::*;
+use terrane_core::door::Door;
+use terrane_core::model::Dir;
+use terrane_core::bed::Bed;
 
 /// Which way a building's front (its local +z) faces in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -14,7 +17,7 @@ pub(super) enum Facing {
 
 impl Facing {
     /// The world step of the building's local +z (its front).
-    fn front(self) -> (i32, i32) {
+    pub(super) const fn front(self) -> (i32, i32) {
         match self {
             Facing::South => (0, 1),
             Facing::East => (1, 0),
@@ -30,7 +33,7 @@ impl Facing {
     }
 
     /// Building's own frame -> world offset (the inverse of `to_local`).
-    pub(super) fn to_world(self, lx: i32, lz: i32) -> (i32, i32) {
+    pub(super) const fn to_world(self, lx: i32, lz: i32) -> (i32, i32) {
         let (zx, zz) = self.front();
         (lx * zz + lz * zx, -lx * zx + lz * zz)
     }
@@ -60,37 +63,131 @@ pub(super) fn turn_name(name: &'static str, f: Facing) -> &'static str {
     if f == Facing::South {
         return name;
     }
+    thread_local! {
+        static MEMO: std::cell::RefCell<std::collections::HashMap<(&'static str, u8), &'static str>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    let key = (name, f as u8);
+    if let Some(n) = MEMO.with(|m| m.borrow().get(&key).copied()) {
+        return n;
+    }
+    let out: &'static str = match turned(name, f) {
+        Some(s) => Box::leak(s.into_boxed_str()),
+        None => name,
+    };
+    MEMO.with(|m| m.borrow_mut().insert(key, out));
+    out
+}
+
+fn dir_of_step(s: (i32, i32)) -> Dir {
+    match s {
+        (1, 0) => Dir::East,
+        (-1, 0) => Dir::West,
+        (0, 1) => Dir::South,
+        _ => Dir::North,
+    }
+}
+
+fn turn_dir(d: Dir, f: Facing) -> Dir {
+    let [x, z] = d.step();
+    dir_of_step(f.turn_step((x, z)))
+}
+
+fn word(d: Dir) -> &'static str {
+    match d {
+        Dir::East => "east",
+        Dir::West => "west",
+        Dir::South => "south",
+        Dir::North => "north",
+    }
+}
+
+/// The turned name, if the block has a direction at all.
+fn turned(name: &str, f: Facing) -> Option<String> {
     match name {
-        "trunk_x" if f.odd() => return "trunk_z",
-        "trunk_z" if f.odd() => return "trunk_x",
-        "ladder" => return ladder(f.turn_step((0, -1))),
-        "ladder_wall_e" => return ladder(f.turn_step((1, 0))),
-        "ladder_wall_s" => return ladder(f.turn_step((0, 1))),
-        "ladder_wall_w" => return ladder(f.turn_step((-1, 0))),
+        "trunk_x" if f.odd() => return Some("trunk_z".into()),
+        "trunk_z" if f.odd() => return Some("trunk_x".into()),
+        "ladder" => return Some(ladder(f.turn_step((0, -1))).into()),
+        "ladder_wall_e" => return Some(ladder(f.turn_step((1, 0))).into()),
+        "ladder_wall_s" => return Some(ladder(f.turn_step((0, 1))).into()),
+        "ladder_wall_w" => return Some(ladder(f.turn_step((-1, 0))).into()),
         _ => {}
     }
-    // `..._north_top` is the upside-down stair: turn the direction, keep the top.
-    if let Some(stem) = name.strip_suffix("_top") {
-        for w in ["south", "north", "east", "west"] {
-            if let Some(base) = stem.strip_suffix(&format!("_{w}")) {
-                let s = f.turn_step(step_of(w).unwrap());
-                return stair(&format!("{base}_top"), s);
+    // Stairs: `<material>_stair_<dir>` with an optional `_top`.
+    let (stem, top) = match name.strip_suffix("_top") {
+        Some(s) => (s, "_top"),
+        None => (name, ""),
+    };
+    for d in Dir::ALL {
+        if let Some(base) = stem.strip_suffix(&format!("_{}", word(d))) {
+            if base.ends_with("_stair") {
+                return Some(format!("{base}_{}{top}", word(turn_dir(d, f))));
             }
         }
     }
-    if let Some(base) = name.strip_suffix("_south") {
-        return stair(base, f.turn_step((0, 1)));
+    // Doors: `<wood>_door` (shape 0) or `<wood>_door_<n>`.
+    if let Some((wood, n)) = split_shape(name, "_door") {
+        let d = Door::from_index(n)?;
+        let t = Door::new(turn_dir(d.edge, f), turn_dir(d.toward, f))?;
+        return Some(shaped(wood, "_door", t.index()));
     }
-    if let Some(base) = name.strip_suffix("_north") {
-        return stair(base, f.turn_step((0, -1)));
+    // Beds: `<colour>_bed` or `<colour>_bed_<n>`; the head stays the head.
+    if let Some((colour, n)) = split_shape(name, "_bed") {
+        let b = Bed::from_index(n)?;
+        let t = Bed {
+            facing: turn_dir(b.facing, f),
+            head: b.head,
+        };
+        return Some(shaped(colour, "_bed", t.index()));
     }
-    if let Some(base) = name.strip_suffix("_east") {
-        return stair(base, f.turn_step((1, 0)));
+    // Storage and workstation blocks face south unless suffixed `_w`, `_n` or `_e`.
+    for base in [
+        "chest",
+        "chest_open",
+        "furnace",
+        "furnace_lit",
+        "barrel",
+        "barrel_open",
+        "compost_bin",
+    ] {
+        let local = if name == base {
+            Dir::South
+        } else if let Some(sfx) = name.strip_prefix(base).and_then(|r| r.strip_prefix('_')) {
+            match sfx {
+                "e" => Dir::East,
+                "w" => Dir::West,
+                "n" => Dir::North,
+                _ => continue,
+            }
+        } else {
+            continue;
+        };
+        return Some(match turn_dir(local, f) {
+            Dir::South => base.to_string(),
+            Dir::East => format!("{base}_e"),
+            Dir::West => format!("{base}_w"),
+            Dir::North => format!("{base}_n"),
+        });
     }
-    if let Some(base) = name.strip_suffix("_west") {
-        return stair(base, f.turn_step((-1, 0)));
+    None
+}
+
+/// `wood_door_4` -> ("wood", 4); `wood_door` -> ("wood", 0).
+fn split_shape<'a>(name: &'a str, kind: &str) -> Option<(&'a str, usize)> {
+    if let Some(w) = name.strip_suffix(kind) {
+        return Some((w, 0));
     }
-    name
+    let i = name.rfind(kind)?;
+    let n: usize = name[i + kind.len()..].strip_prefix('_')?.parse().ok()?;
+    Some((&name[..i], n))
+}
+
+fn shaped(base: &str, kind: &str, n: usize) -> String {
+    if n == 0 {
+        format!("{base}{kind}")
+    } else {
+        format!("{base}{kind}_{n}")
+    }
 }
 
 fn ladder(s: (i32, i32)) -> &'static str {
@@ -99,68 +196,6 @@ fn ladder(s: (i32, i32)) -> &'static str {
         (1, 0) => "ladder_wall_e",
         (0, 1) => "ladder_wall_s",
         _ => "ladder_wall_w",
-    }
-}
-
-fn stair(base: &str, s: (i32, i32)) -> &'static str {
-    let dir = match s {
-        (0, 1) => 0,
-        (0, -1) => 1,
-        (1, 0) => 2,
-        _ => 3,
-    };
-    let (plain, top) = match base.strip_suffix("_top") {
-        Some(b) => (b, true),
-        None => (base, false),
-    };
-    const T: [[&str; 4]; 2] = [
-        [
-            "thatch_stair_south",
-            "thatch_stair_north",
-            "thatch_stair_east",
-            "thatch_stair_west",
-        ],
-        [
-            "thatch_stair_south_top",
-            "thatch_stair_north_top",
-            "thatch_stair_east_top",
-            "thatch_stair_west_top",
-        ],
-    ];
-    const P: [[&str; 4]; 2] = [
-        [
-            "plank_stair_south",
-            "plank_stair_north",
-            "plank_stair_east",
-            "plank_stair_west",
-        ],
-        [
-            "plank_stair_south_top",
-            "plank_stair_north_top",
-            "plank_stair_east_top",
-            "plank_stair_west_top",
-        ],
-    ];
-    const SP: [[&str; 4]; 2] = [
-        [
-            "spruce_plank_stair_south",
-            "spruce_plank_stair_north",
-            "spruce_plank_stair_east",
-            "spruce_plank_stair_west",
-        ],
-        [
-            "spruce_plank_stair_south_top",
-            "spruce_plank_stair_north_top",
-            "spruce_plank_stair_east_top",
-            "spruce_plank_stair_west_top",
-        ],
-    ];
-    let t = top as usize;
-    match plain {
-        "thatch_stair" => T[t][dir],
-        "plank_stair" => P[t][dir],
-        "spruce_plank_stair" => SP[t][dir],
-        _ => unreachable!("turn_name: no turned form of {base}"),
     }
 }
 
@@ -194,4 +229,28 @@ pub(super) fn find_facing(b: &Building) -> Facing {
         }
     }
     best.1
+}
+
+/// A site's front, found by its centre (a const lookup in `BUILDINGS`).
+pub(super) const fn face_at(sx: i32, sz: i32) -> Facing {
+    let mut i = 0;
+    while i < BUILDINGS.len() {
+        if BUILDINGS[i].x == sx && BUILDINGS[i].z == sz {
+            return BUILDINGS[i].face;
+        }
+        i += 1;
+    }
+    Facing::South
+}
+
+/// The world column of the point (`lx`, `lz`) of the building's own frame, for the building centred at (`sx`, `sz`).
+pub const fn world_col(sx: i32, sz: i32, lx: i32, lz: i32) -> [i32; 2] {
+    let (wx, wz) = face_at(sx, sz).to_world(lx, lz);
+    [sx + wx, sz + wz]
+}
+
+/// A step or direction of the building's own frame, turned into the world's.
+pub const fn world_step(sx: i32, sz: i32, lx: i32, lz: i32) -> [i32; 2] {
+    let (wx, wz) = face_at(sx, sz).to_world(lx, lz);
+    [wx, wz]
 }

@@ -530,16 +530,17 @@ fn paths_have_headroom_everywhere() {
 #[ignore]
 fn dump_dir_names() {
     use std::collections::BTreeSet;
-    for kind in [Kind::Windmill, Kind::Shed, Kind::Well, Kind::Barn, Kind::Silo, Kind::GreatBarn] {
+    for kind in [Kind::Study, Kind::Cookhouse, Kind::Weaver, Kind::GrowerHome, Kind::Fletcher] {
         let mut names = BTreeSet::new();
         for dx in -16..=16 {
             for dz in -16..=16 {
                 for dy in 1..=40 {
                     let c = match kind {
-                        Kind::Windmill | Kind::Shed | Kind::Well => farmsteads::cell(kind, dx, dy, dz),
-                        Kind::Barn => barns::barn_cell(dx, dy, dz),
-                        Kind::Silo => barns::silo_cell(dx, dy, dz),
-                        _ => barns::great_barn_cell(dx, dy, dz),
+                        Kind::Study => study::cell(dx, dy, dz),
+                        Kind::Cookhouse => cookhouse::cell(dx, dy, dz),
+                        Kind::Weaver => weaver::cell(dx, dy, dz),
+                        Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
+                        _ => fletcher::cell(dx, dy, dz),
                     };
                     match c {
                         Some(Cell::Block(n)) => { names.insert(n.to_string()); }

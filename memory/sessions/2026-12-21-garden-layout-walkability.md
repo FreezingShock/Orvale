@@ -10,6 +10,12 @@
 - Windmills (4), the west barn and both sheds now face the nearest path. New `garden_layout/rotate.rs` turns a
   south-facing building (offsets, stairs incl. `_top`, ladders, logs). `Building.face` holds the facing; the door test is
   facing-aware.
+- Turned three villager houses by nearest path: grower home faces west, Fletcher's Lodge and the cookhouse face north.
+  Homes, beds, job blocks and posts follow through `world_col`/`world_step` (villagers/garden.rs). `turn_name` also
+  turns beds, doors, chests, furnaces, barrels, compost bins. Study and weaver stay south: the study's cobbled walk to
+  the plaza is fixed in world coordinates, and the weaver already faces the avenue.
+- A low cobble wall rings each of the five villager houses at the edge of its yard, with a five-wide gate on the front
+  and gaps where a path meets it.
 - New audit tests: `paths_have_headroom_everywhere`. Ignored helpers: `dump_map`, `dump_facings`, `dump_dir_names`.
 
 ## Verified (and how)
@@ -19,11 +25,10 @@
 ## Not verified
 - Windmills and the turned barn and sheds were not seen from outside (my windmill camera sat inside a tree crown).
 - No real-GPU check. Tree count fell from over 400 to 380 (clearance from paths); the test floor is now 350.
-- Villager houses (study, cookhouse, weaver, fletcher, grower home) were NOT turned: their beds, stations and posts are
-  absolute coordinates. Their facings by nearest path: cookhouse N, weaver S, fletcher N, grower W, study N.
-- Walls are one line per field boundary, not a ring round each house; a house-perimeter wall is not built.
+- Turned houses were seen only in one capture (grower home); the lodge and cookhouse cameras were inside tree crowns.
+  Perimeter walls were not seen in a capture.
 - Path ends at a lake bank still run into the water (counted as a ford).
 
 ## Next
-- Turn the villager houses (needs their coordinates turned with them), add house perimeter walls, snap each turned mill.
+- Snap every turned house and the perimeter walls from a clear angle; turn the study with a re-routed walk to the plaza.
 - Nate's flower-pot request: decor should use pots, not flowers on blocks (separate thread).
