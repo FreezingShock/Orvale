@@ -335,3 +335,118 @@ pub const fn world_step(sx: i32, sz: i32, lx: i32, lz: i32) -> [i32; 2] {
     let (wx, wz) = face_at(sx, sz).to_world(lx, lz);
     [wx, wz]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::buildings::{cell_for, ground_for, Kind, BUILDINGS};
+    use super::*;
+    use std::collections::{HashSet, VecDeque};
+
+    const ALL: [Facing; 4] = [Facing::South, Facing::East, Facing::North, Facing::West];
+
+    /// Each house's door, job block(s) and bed head, in the building's own frame (door cell inside the south door).
+    fn homes(kind: Kind) -> Option<((i32, i32), Vec<(i32, i32)>, Vec<(i32, i32)>)> {
+        use super::super::{fletcher as f, grower_homestead as g, study as s, weaver as w};
+        Some(match kind {
+            Kind::Study => (
+                (0, 3),
+                vec![(0, s::LECTERN_DZ)],
+                vec![(s::BED_DX, s::BED_HEAD_DZ)],
+            ),
+            Kind::Weaver => ((0, 3), vec![w::LOOM], vec![w::BED_HEAD]),
+            Kind::Fletcher => (
+                (0, 3),
+                vec![(f::BENCH[0], f::BENCH[1])],
+                vec![(f::BED_HEAD[0], f::BED_HEAD[1])],
+            ),
+            Kind::GrowerHome => (
+                (0, 4),
+                g::BINS.iter().map(|p| (p[0], p[1])).collect(),
+                g::BED_HEADS.iter().map(|p| (p[0], p[1])).collect(),
+            ),
+            Kind::Cookhouse => ((0, 2), vec![(-1, -2)], vec![(3, -1)]),
+            _ => return None,
+        })
+    }
+
+    /// Every building, turned each of the four ways, keeps its door open and its bed and job block reachable.
+    #[test]
+    fn every_site_turns_all_four_ways() {
+        for b in BUILDINGS {
+            let Some((door, jobs, beds)) = homes(b.kind) else {
+                continue;
+            };
+            for f in ALL {
+                let tag = format!("{:?} at ({}, {}) facing {f:?}", b.kind as u8, b.x, b.z);
+                // Local (lx, lz) -> the world offset the layout reads, then its blocks.
+                let at = |l: (i32, i32), dy: i32| {
+                    let (wx, wz) = f.to_world(l.0, l.1);
+                    cell_for(b, f, wx, dy, wz)
+                };
+                let floor = |l: (i32, i32)| {
+                    let (wx, wz) = f.to_world(l.0, l.1);
+                    ground_for(b, f, wx, wz)
+                };
+                // A door block is walked through (it opens); so are crops and open air.
+                let clear = |c: Option<Cell>| match c {
+                    None | Some(Cell::Air | Cell::Crop(..)) => true,
+                    Some(Cell::Block(n)) => n.contains("door"),
+                    _ => false,
+                };
+                let open = |l: (i32, i32)| {
+                    floor(l).is_some_and(|c| c != Cell::Air && c != Cell::Block("water"))
+                        && clear(at(l, 1))
+                        && clear(at(l, 2))
+                };
+                assert!(open(door), "{tag}: door blocked");
+                // Flood the floor from the door, inside the site's circle.
+                let mut seen = HashSet::from([door]);
+                let mut q = VecDeque::from([door]);
+                while let Some((x, z)) = q.pop_front() {
+                    for (sx, sz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let n = (x + sx, z + sz);
+                        if (n.0 * n.0 + n.1 * n.1) as f64 <= b.r * b.r
+                            && !seen.contains(&n)
+                            && open(n)
+                        {
+                            seen.insert(n);
+                            q.push_back(n);
+                        }
+                    }
+                }
+                let beside = |l: (i32, i32)| {
+                    [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .any(|(sx, sz)| seen.contains(&(l.0 + sx, l.1 + sz)))
+                };
+                for j in &jobs {
+                    assert!(
+                        matches!(at(*j, 1), Some(Cell::Block(_))),
+                        "{tag}: no job block at {j:?}"
+                    );
+                    assert!(beside(*j), "{tag}: job block {j:?} unreachable");
+                }
+                for h in &beds {
+                    match at(*h, 1) {
+                        Some(Cell::Block(n)) => {
+                            assert!(n.contains("bed"), "{tag}: {n} at bed {h:?}")
+                        }
+                        other => panic!("{tag}: no bed at {h:?}: {other:?}"),
+                    }
+                    assert!(beside(*h), "{tag}: bed {h:?} unreachable");
+                }
+            }
+        }
+    }
+
+    /// The villagers' worlds columns follow the same turn as the blocks.
+    #[test]
+    fn world_helpers_follow_the_facing() {
+        for f in ALL {
+            for (x, z) in [(3, -2), (-4, 5), (0, 0)] {
+                let (wx, wz) = f.to_world(x, z);
+                assert_eq!(f.to_local(wx, wz), (x, z));
+            }
+        }
+    }
+}
