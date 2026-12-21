@@ -221,6 +221,17 @@ pub(crate) enum Cmd {
 /// let expanded vertex data pile up in the channel (see `send_batch`). Each mesh is a few hundred kilobytes.
 pub(crate) const MESH_BACKLOG: usize = 256;
 
+/// `MESH_BACKLOG`, or `TERRANE_MESH_BACKLOG` for timing loads.
+fn mesh_backlog() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("TERRANE_MESH_BACKLOG")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(MESH_BACKLOG)
+    })
+}
+
 pub(crate) enum Msg {
     /// A Grower villager (id) cut this ripe crop block at the cell: the app rolls its loot for the villager's hands.
     Reaped(u32, BlockId, [i32; 3]),
@@ -1921,7 +1932,7 @@ fn worker(
         // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
         // Back-pressure: no new batch while the app is far behind (see `MESH_BACKLOG`). The in-flight batch still goes.
-        let behind = backlog.load(Ordering::Relaxed) > MESH_BACKLOG;
+        let behind = backlog.load(Ordering::Relaxed) > mesh_backlog();
         while !behind && batch.len() < mesher::batch_size(threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
