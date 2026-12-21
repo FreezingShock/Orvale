@@ -1,0 +1,400 @@
+# Chunk unload hunt (14 Dec): a long, realistic session. Walk and idle, open and close a door and a chest, place and
+# break blocks, till, sow, fertilize, harvest, sleep; shots and an 'expect holes 0' after every part.
+# Run: tools/chunk_unload_hunt.sh [outdir]  (settings: <outdir>/cfg/orvale/settings.txt = cheats = true)
+# Bugs this catches: a chunk that is dropped while its ground is still wanted (holes), a reveal replayed over drawn ground.
+wait_ms 12000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+wait_settled 90000
+nobody
+chat open
+chat type /give iron_hoe 1
+chat send
+wait 20
+give orvale:wheat_seeds 16
+give orvale:fertilizer 40
+give chest 2
+give oak_door 2
+give cobble 40
+give orvale:red_bed 1
+wait 10
+log start
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_00_start
+expect holes 0
+say /tp 60 75 60
+wait_settled 30000
+stand -19 56 4 1.5 -0.2
+wait_ms 8000
+log walk0
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_01_walk0
+expect holes 0
+expect replays 0
+say /tp 60 75 60
+wait_settled 30000
+stand -19 56 4 1.5 -0.2
+wait_ms 8000
+log walk1
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_02_walk1
+expect holes 0
+expect replays 0
+say /tp 60 75 60
+wait_settled 30000
+stand -19 56 4 1.5 -0.2
+wait_ms 8000
+log walk2
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_03_walk2
+expect holes 0
+expect replays 0
+key tap Digit1
+stand -19 56 4 0 -1.2
+wait_ms 5000
+wait_settled 30000
+log farm_arrive
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_04_farm_arrive
+expect holes 0
+expect replays 0
+stand -19 56 4 0 -1.2
+wait_ms 2500
+key tap Digit1
+wait 10
+click right
+wait_ms 1500
+expect aimed tilled_dirt
+key tap Digit2
+wait 10
+click right
+wait_ms 1500
+key tap Digit3
+wait 10
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+expect count orvale:wheat_seeds 15
+log crop0
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_05_crop0
+expect holes 0
+expect replays 0
+stand -19 56 4 0 -1.2
+wait_ms 2500
+click left
+wait_ms 1500
+click left
+wait_ms 1500
+log harvest0
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_06_harvest0
+expect holes 0
+expect replays 0
+stand -19 56 4 0 -1.2
+wait_ms 2500
+key tap Digit1
+wait 10
+click right
+wait_ms 1500
+expect aimed tilled_dirt
+key tap Digit2
+wait 10
+click right
+wait_ms 1500
+key tap Digit3
+wait 10
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+log crop1
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_07_crop1
+expect holes 0
+expect replays 0
+stand -19 56 4 0 -1.2
+wait_ms 2500
+click left
+wait_ms 1500
+click left
+wait_ms 1500
+log harvest1
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_08_harvest1
+expect holes 0
+expect replays 0
+stand -19 56 4 0 -1.2
+wait_ms 2500
+key tap Digit1
+wait 10
+click right
+wait_ms 1500
+expect aimed tilled_dirt
+key tap Digit2
+wait 10
+click right
+wait_ms 1500
+key tap Digit3
+wait 10
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+click right
+wait_ms 700
+log crop2
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_09_crop2
+expect holes 0
+expect replays 0
+stand -19 56 4 0 -1.2
+wait_ms 2500
+click left
+wait_ms 1500
+click left
+wait_ms 1500
+log harvest2
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_10_harvest2
+expect holes 0
+expect replays 0
+wait_ms 60000
+log idle1
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_11_idle1
+expect holes 0
+expect replays 0
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 4000
+key tap Digit5
+wait 10
+click right
+wait_ms 1500
+click right
+wait_ms 1500
+click right
+wait_ms 1500
+click right
+wait_ms 1500
+click right
+wait_ms 1500
+log chest_or_door
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_12_chest_or_door
+expect holes 0
+expect replays 0
+key down KeyW
+wait_ms 4000
+key up KeyW
+look 220 0
+wait_ms 3000
+click right
+wait_ms 1500
+key down KeyW
+wait_ms 4000
+key up KeyW
+look 220 0
+wait_ms 3000
+click right
+wait_ms 1500
+key down KeyW
+wait_ms 4000
+key up KeyW
+look 220 0
+wait_ms 3000
+click right
+wait_ms 1500
+key down KeyW
+wait_ms 4000
+key up KeyW
+look 220 0
+wait_ms 3000
+click right
+wait_ms 1500
+key down KeyW
+wait_ms 4000
+key up KeyW
+look 220 0
+wait_ms 3000
+click right
+wait_ms 1500
+key down KeyW
+wait_ms 4000
+key up KeyW
+look 220 0
+wait_ms 3000
+click right
+wait_ms 1500
+log village_walk
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_13_village_walk
+expect holes 0
+expect replays 0
+key tap Digit6
+wait 10
+click right
+wait_ms 800
+click left
+wait_ms 1200
+look 60 0
+wait 5
+click right
+wait_ms 800
+click left
+wait_ms 1200
+look 60 0
+wait 5
+click right
+wait_ms 800
+click left
+wait_ms 1200
+look 60 0
+wait 5
+click right
+wait_ms 800
+click left
+wait_ms 1200
+look 60 0
+wait 5
+click right
+wait_ms 800
+click left
+wait_ms 1200
+look 60 0
+wait 5
+click right
+wait_ms 800
+click left
+wait_ms 1200
+look 60 0
+wait 5
+log build
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_14_build
+expect holes 0
+expect replays 0
+say /time midnight
+wait_ms 2000
+key tap Digit7
+wait 10
+click right
+wait_ms 1500
+click right
+wait_ms 20000
+log sleep
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_15_sleep
+expect holes 0
+expect replays 0
+wait_ms 90000
+log idle2
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_16_idle2
+expect holes 0
+expect replays 0
+key down ControlLeft
+key down KeyW
+wait_ms 30000
+key up KeyW
+key up ControlLeft
+wait_settled 30000
+log sprint
+look 0 2000
+wait 3
+look 0 -380
+wait_ms 800
+shot hunt_17_sprint
+expect holes 0
+expect replays 0
+quit

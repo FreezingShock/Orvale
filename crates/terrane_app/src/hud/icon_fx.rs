@@ -8,8 +8,6 @@ use egui::{Color32, Mesh, Painter, Pos2, Rect, Stroke, TextureId};
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::time::Duration;
 
-/// The one shimmer colour for every enchanted item (one violet, not per rarity).
-pub const SHIMMER_RGB: [u8; 3] = [176, 120, 255];
 /// Seconds between the start of one sheen sweep and the next.
 const SWEEP_EVERY: f32 = 2.6;
 /// Seconds one sweep takes to cross the icon.
@@ -65,8 +63,12 @@ pub fn set_enabled(on: bool) {
 /// nothing of items.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wants {
-    /// The item is enchanted: the violet shimmer.
+    /// The item is enchanted and the glint is on: the fill glint (a tint and a sweeping band) in `rgb`.
     pub shimmer: bool,
+    /// The item is enchanted and the outline is on: a rim round the icon's shape in `rgb`.
+    pub outline: bool,
+    /// The enchant look's colour: the item's rarity colour.
+    pub rgb: [u8; 3],
     /// Sparkles in this colour, with how many stars.
     pub sparkles: Option<([u8; 3], usize)>,
 }
@@ -101,9 +103,9 @@ fn band(d: f32, t: f32) -> f32 {
     (-x * x).exp()
 }
 
-/// Paints the violet shimmer over an icon. `mask` is a white copy of the icon's alpha, so the light stays on the item
+/// Paints the glint over an icon, in `rgb`. `mask` is a white copy of the icon's alpha, so the light stays on the item
 /// and never spills onto the empty corners. Drawn additively: it only ever brightens.
-pub fn shimmer(p: &Painter, rect: Rect, mask: TextureId, seed: u64, time: f32) {
+pub fn shimmer(p: &Painter, rect: Rect, mask: TextureId, rgb: [u8; 3], seed: u64, time: f32) {
     let t = time + unit(seed, 1) * SWEEP_EVERY;
     const N: usize = 9;
     let breathe = TINT_BASE * (0.6 + 0.4 * (time * 1.7 + unit(seed, 2) * 6.28).sin());
@@ -119,12 +121,7 @@ pub fn shimmer(p: &Painter, rect: Rect, mask: TextureId, seed: u64, time: f32) {
                     rect.top() + v * rect.height(),
                 ),
                 uv: Pos2::new(u, v),
-                color: Color32::from_rgba_premultiplied(
-                    k(SHIMMER_RGB[0]),
-                    k(SHIMMER_RGB[1]),
-                    k(SHIMMER_RGB[2]),
-                    0,
-                ),
+                color: Color32::from_rgba_premultiplied(k(rgb[0]), k(rgb[1]), k(rgb[2]), 0),
             });
         }
     }
@@ -137,6 +134,26 @@ pub fn shimmer(p: &Painter, rect: Rect, mask: TextureId, seed: u64, time: f32) {
         }
     }
     p.add(egui::Shape::mesh(mesh));
+}
+
+/// Paints a rim round an icon's shape in `rgb`, under the icon: the white alpha `mask` drawn tinted at eight small
+/// offsets, so a ring of colour shows past the icon's edge. Call it before the icon itself.
+pub fn outline(p: &Painter, rect: Rect, mask: TextureId, rgb: [u8; 3]) {
+    let d = (rect.width() * 0.05).clamp(1.0, 2.6);
+    let col = Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], 235);
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    for (dx, dy) in [
+        (-1.0, 0.0),
+        (1.0, 0.0),
+        (0.0, -1.0),
+        (0.0, 1.0),
+        (-0.7, -0.7),
+        (0.7, -0.7),
+        (-0.7, 0.7),
+        (0.7, 0.7),
+    ] {
+        p.image(mask, rect.translate(egui::vec2(dx * d, dy * d)), uv, col);
+    }
 }
 
 /// A four-point star at `at`, `r` points from centre to tip, in `rgb` at `alpha`, with a white core.
@@ -204,7 +221,7 @@ fn rarity_light(rgb: [u8; 3]) -> [u8; 3] {
 /// The burst when an item lands in a slot: a ring that opens and sparks thrown outward, in the item's colour.
 /// `age` is seconds since it landed; nothing draws past `BURST_TIME`.
 pub fn burst(p: &Painter, centre: Pos2, rgb: [u8; 3], age: f32, seed: u64) {
-    if age < 0.0 || age >= BURST_TIME {
+    if !(0.0..BURST_TIME).contains(&age) {
         return;
     }
     let k = age / BURST_TIME;
@@ -244,7 +261,7 @@ pub fn decorate(p: &Painter, rect: Rect, w: Wants, key: &str, mask: impl FnOnce(
     let time = now(ctx);
     let seed = seed_of(key);
     if w.shimmer {
-        shimmer(p, rect, mask(), seed, time);
+        shimmer(p, rect, mask(), w.rgb, seed, time);
     }
     if let Some((rgb, n)) = w.sparkles {
         sparkles(p, rect, rgb, n, seed, time);

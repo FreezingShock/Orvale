@@ -1,0 +1,25 @@
+# Bucket water and flow field (13 Dec): a poured source on the flat ground west of the plaza fountain, seed 7.
+# Run like water_pour.input (XDG_CONFIG_HOME with cheats = true, TERRANE_INPUT=<this file>, TERRANE_INPUT_OUT=<folder>,
+# target/release/terrane_app 7). A/B: run once as is, once with TERRANE_WATER_FIELD=off (the old look and the old flat angle
+# per face). A software renderer draws about 2 frames a second, so the waits are long.
+# Shots: the pour from beside it, the settled body from the same place, then the body from above and from low down.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+wait 10
+give orvale:water_bucket 1
+wait 10
+stand -19 57 4 0 -0.9
+wait_ms 14000
+key tap Digit1
+wait 10
+click right
+wait_ms 10000
+shot pourfield_1_beside
+stand -19 67 6 0 -1.5
+wait_ms 7000
+shot pourfield_2_above
+stand -22 56.3 9 -0.6 -0.3
+wait_ms 7000
+shot pourfield_3_low
+quit

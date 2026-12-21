@@ -1,7 +1,7 @@
 //! The rich sections of an item tooltip, drawn: titled dividers, level plates and bars, cost cells, pips, chips, hints,
 //! dye swatches and set tiers. The data is `orvale_core::gameplay::tip_blocks`; this file lays each block out (so the
 //! plate's height is known before anything is drawn) and paints it with the shared tooltip pieces: `labelled_rule`
-//! for dividers, `keycap` for keys, `hud_tip_rich` for tagged text with attribute icons, Micro 5 for numbers.
+//! for dividers, `keycap` for keys, `hud_tip_rich` for tagged text with attribute icons, Jersey 10 for numbers.
 
 use crate::hud_tip::{keycap, labelled_rule, CAP_H, SECTION_RULE_H};
 use crate::hud_tip_rich::{self, Rich};
@@ -256,6 +256,9 @@ fn bar_of(label: &str, have: u64, need: u64, rgb: [u8; 3]) -> terrane_app::hud::
         rgb,
         percent: false,
         footer: None,
+        second: None,
+        second_rgb: None,
+        heading: None,
     }
 }
 

@@ -299,6 +299,44 @@ impl Library {
         )));
         id
     }
+    /// A library of the boxes `items` (voxels, side, grid), in order, so item `i` is prop id `i`: the same ids and
+    /// meshes as `add_box` called on each in turn. The meshes are built on up to `threads` threads (1 builds them
+    /// on this one), as each prop's meshes depend on its own voxels alone.
+    pub fn from_boxes(items: &[(&[Voxel], u8, u8)], threads: usize) -> Self {
+        let build = |&(voxels, side, grid): &(&[Voxel], u8, u8)| {
+            [
+                pack(&mesh_greedy_box(voxels, side, grid)),
+                pack(&mesh_greedy_box(
+                    &coarse(voxels),
+                    side.div_ceil(2),
+                    grid.div_ceil(2),
+                )),
+            ]
+        };
+        let threads = threads.clamp(1, items.len().max(1));
+        let meshes: Vec<[Quads; 2]> = if threads == 1 {
+            items.iter().map(build).collect()
+        } else {
+            let per = items.len().div_ceil(threads);
+            std::thread::scope(|s| {
+                let jobs: Vec<_> = items
+                    .chunks(per)
+                    .map(|part| s.spawn(move || part.iter().map(build).collect::<Vec<_>>()))
+                    .collect();
+                jobs.into_iter()
+                    .flat_map(|j| j.join().expect("library mesh thread"))
+                    .collect()
+            })
+        };
+        Self {
+            meshes: meshes.into_iter().flatten().collect(),
+        }
+    }
+    /// Swaps prop `id`'s two meshes for ones built elsewhere, for a shape that is not solid voxels (flat cards).
+    pub fn replace(&mut self, id: u32, full: &[Vert], half: &[Vert]) {
+        self.meshes[mesh_index(id, false)] = pack(full);
+        self.meshes[mesh_index(id, true)] = pack(half);
+    }
     pub fn mesh_count(&self) -> usize {
         self.meshes.len()
     }

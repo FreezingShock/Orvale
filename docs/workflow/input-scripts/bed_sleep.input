@@ -1,4 +1,6 @@
 # env: TERRANE_BED_LAB=1
+# (12 Dec: the first wait is 12 s, not 3 s. Headless on software GPU the title was not ready for the PLAY click at 3 s,
+# the run stayed on the title screen and every "expect aimed" failed.)
 # Beds in the bed lab: a refused rest by day, a full sleep at night (lie down, fade, morning, stand up beside the bed),
 # placing a bed facing the player and breaking it as one drop.
 # Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_BED_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
@@ -6,7 +8,7 @@
 # foot at (1035, 181, 1160), head to the east. The player stands west of it inside the room, aiming at it.
 # Bugs this catches: a bed that does not answer a click, a sleep that never ends or never moves the clock, a sleeper left
 # inside the bed, a figure missing from the bed, a bed placed as one cell, a break that leaves the other half.
-wait_ms 3000
+wait_ms 12000
 click left 640 466
 wait_ms 9000
 click left 640 360

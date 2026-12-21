@@ -41,6 +41,10 @@ per-frame uniforms (camera, sun, fog, light), records the passes, and presents. 
    (`fs_shafts`, a world-space march through the shadow map). See `docs/engine/WATER.md`.
 5. **Figures and particles**, falling snow, then flat screen shapes (sprint bar, crosshair).
 6. **Hand** (label `hand`): the first-person arm with depth cleared, so it never clips into a wall. Same globals and shadow.
+6b. **Post** (`post.rs`, labels `post bright/down/up/final`): copies the frame, builds a 5-level bloom chain and draws the
+   graded frame back (S curve, split tone, night rod shift, vignette, blue-purple floor). `TERRANE_POST=0` skips it.
+   God rays v2 (`godrays.rs`, `fs_ray_mask` then `fs_ray_blur` then `fs_ray_comp`) run in step 4. The lighting look bits
+   live in `look.rs` and reach every shader as `Globals.look` (x = bits, y = moon light).
 7. **Screen** (label `screen`) and **preview** (label `preview`): HUD shapes and the Pack's figure.
 8. **Glass menus**: the under layer is drawn first, then a liquid-glass blur of the finished frame (`terrane_ui::glass`),
    then the glass panels.
@@ -58,7 +62,7 @@ Egui: the UI closure runs in `terrane_ui::run`; `paint` records into the encoder
 - Headless capture uses the software renderer (Mesa lavapipe). It misses GPU-only bugs. A render change needs a real GPU
   check after merge (WORKFLOW section 3; the LOD crossfade was reverted once for this reason, #142 and #145).
 - Metal: the GPU cull path is off on Metal (`gpu_cull::use_gpu`) (checked on wgpu 24; re-check on 30 before turning it on).
-- The shader reads no chunk data. Lantern light uses an occupancy grid packed into the globals (`light_grid.rs`,
+- Light sources: baked flood-fill block light in the vertices (`docs/engine/LIGHT.md`). The shader reads no chunk data; the per-pixel lanterns for figures use an occupancy grid packed into the globals (`light_grid.rs`,
   decision 2026-12-04 lantern occlusion).
 - `terrane_app` depends on `orvale` (the game). Render code that names game things is on `KNOWN_BREAKS`.
 - Water is an ordinary block in the world but draws in its own pass (`water.rs`, `docs/pitfalls/look-and-rendering.md`).

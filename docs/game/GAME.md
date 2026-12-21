@@ -21,7 +21,7 @@ someone came this way."
 
 ## Controls (defaults)
 
-The defaults are in `crates/orvale_core/src/settings.rs` (`DEFAULT_KEYS`). Every key action except Esc can be rebound on
+The defaults are in `crates/orvale_shell/src/settings.rs` (`DEFAULT_KEYS`). Every key action except Esc can be rebound on
 Options > Controls.
 
 | Key | What it does |

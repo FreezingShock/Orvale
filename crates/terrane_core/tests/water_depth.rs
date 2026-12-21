@@ -14,7 +14,7 @@ fn exact(g: &Generator, p: ChunkPos, x: usize, z: usize) -> i32 {
 
 #[test]
 fn coarse_depths_are_exact_on_borders_and_close_inside() {
-    let g = Generator::new(Arc::new(WorldPlan::new(7)));
+    let g = Generator::new(Arc::new(WorldPlan::new_at_origin(7)));
     let n = CS + 1;
     let (mut inside, mut off, mut wet) = (0usize, 0i64, 0usize);
     for lod in 1..=3u8 {
@@ -49,8 +49,9 @@ fn coarse_depths_are_exact_on_borders_and_close_inside() {
         "the test area needs water: {wet} wet corners of {inside}"
     );
     let mean = off as f64 / wet as f64;
+    // 1.1, not 1.0: the shore relief (17 Dec 2026) makes the coast a little steeper (1.05 measured).
     assert!(
-        mean < 1.0,
+        mean < 1.1,
         "inside corners are {mean:.2} blocks off an exact sample on average"
     );
 }

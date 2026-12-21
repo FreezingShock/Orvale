@@ -4,8 +4,10 @@
 //!
 //! Commands in the table are the ones the game can carry out today. `/give` is not listed: items come
 //! with the inventory.
+use crate::cheats::{self, Op};
 use crate::gameplay::inventory;
 use crate::mode::GameMode;
+use crate::stats::Stat;
 use std::sync::OnceLock;
 use terrane_core::command::{parse, Arg, ArgSpec, Choice, Error, Parsed, Spec, Value};
 use terrane_core::coord::Coord;
@@ -139,6 +141,50 @@ const ENCHANT_ARGS: &[ArgSpec] = &[
     },
 ];
 
+const ADMIN_SUBS: &[Choice] = &[Choice {
+    value: "structure",
+    blurb: "Fly into a hand-built structure, change it, save it",
+}];
+const STRUCTURE_NAMES: &[Choice] = &[Choice {
+    value: "character_select",
+    blurb: "The forge hall behind the character select",
+}];
+const STRUCTURE_VERBS: &[Choice] = &[
+    Choice {
+        value: "visit",
+        blurb: "Fly there in creative mode to look or build (the default)",
+    },
+    Choice {
+        value: "export",
+        blurb: "Write it to one file you can send back, and show where the file is",
+    },
+    Choice {
+        value: "folder",
+        blurb: "Show the exported file in Explorer or Finder",
+    },
+    Choice {
+        value: "reset",
+        blurb: "Delete the exported file so the built-in version is used again",
+    },
+];
+const ADMIN_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "area",
+        kind: Arg::Choice(ADMIN_SUBS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "name",
+        kind: Arg::Choice(STRUCTURE_NAMES),
+        optional: false,
+    },
+    ArgSpec {
+        name: "verb",
+        kind: Arg::Choice(STRUCTURE_VERBS),
+        optional: true,
+    },
+];
+
 const GIVE_ARGS: &[ArgSpec] = &[
     ArgSpec {
         name: "item",
@@ -178,6 +224,14 @@ pub const CREATURES: &[Choice] = &[
         value: "deer",
         blurb: "A shy deer: hide, antlers and venison",
     },
+    Choice {
+        value: "chicken",
+        blurb: "A hen: raw chicken, feathers and eggs",
+    },
+    Choice {
+        value: "pig",
+        blurb: "A pig: raw pork and sometimes hide",
+    },
 ];
 /// Most creatures one `/summon` puts down.
 pub const SUMMON_MAX: u64 = 12;
@@ -192,6 +246,11 @@ const SUMMON_ARGS: &[ArgSpec] = &[
         kind: Arg::Whole,
         optional: true,
     },
+    ArgSpec {
+        name: "level",
+        kind: Arg::Whole,
+        optional: true,
+    },
 ];
 const SPEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "multiplier",
@@ -203,6 +262,105 @@ const XP_ARGS: &[ArgSpec] = &[ArgSpec {
     kind: Arg::Whole,
     optional: false,
 }];
+const SACKS_ARGS: &[ArgSpec] = &[ArgSpec {
+    name: "level",
+    kind: Arg::Whole,
+    optional: false,
+}];
+const OPS: &[Choice] = &[
+    Choice {
+        value: "give",
+        blurb: "Add to what it is now (negative takes away)",
+    },
+    Choice {
+        value: "set",
+        blurb: "Make it exactly this",
+    },
+    Choice {
+        value: "clear",
+        blurb: "Reset it (attribute: no stat = all)",
+    },
+    Choice {
+        value: "xp",
+        blurb: "Add raw XP points",
+    },
+    Choice {
+        value: "list",
+        blurb: "Show the cheat attributes",
+    },
+];
+fn stat_choices() -> &'static [Choice] {
+    static LIST: OnceLock<Vec<Choice>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        crate::stats::REGISTRY
+            .iter()
+            .map(|i| Choice {
+                value: Box::leak(cheats::stat_key(i.stat).into_boxed_str()),
+                blurb: i.name,
+            })
+            .collect()
+    })
+    .as_slice()
+}
+fn skill_choices() -> &'static [Choice] {
+    static LIST: OnceLock<Vec<Choice>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        cheats::SKILLS
+            .iter()
+            .map(|k| Choice {
+                value: k,
+                blurb: "A skill",
+            })
+            .collect()
+    })
+    .as_slice()
+}
+const ATTRIBUTE_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "action",
+        kind: Arg::Choice(OPS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "stat",
+        kind: Arg::Built(stat_choices),
+        optional: true,
+    },
+    ArgSpec {
+        name: "amount",
+        kind: Arg::Number,
+        optional: true,
+    },
+];
+const SKILL_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "action",
+        kind: Arg::Choice(OPS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "skill",
+        kind: Arg::Built(skill_choices),
+        optional: false,
+    },
+    ArgSpec {
+        name: "amount",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
+const LEVEL_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "action",
+        kind: Arg::Choice(OPS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "amount",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
 const SEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "seed",
     kind: Arg::Whole,
@@ -295,6 +453,52 @@ const WEATHER_ARGS: &[ArgSpec] = &[
         optional: true,
     },
 ];
+const HIGHLIGHT_CROPS: &[Choice] = &[
+    Choice {
+        value: "wheat",
+        blurb: "every wheat stage",
+    },
+    Choice {
+        value: "barley",
+        blurb: "every barley stage",
+    },
+    Choice {
+        value: "carrot",
+        blurb: "every carrot stage",
+    },
+    Choice {
+        value: "potato",
+        blurb: "every potato stage",
+    },
+    Choice {
+        value: "rice",
+        blurb: "every rice stage",
+    },
+    Choice {
+        value: "corn",
+        blurb: "every corn stage",
+    },
+    Choice {
+        value: "crops",
+        blurb: "every crop",
+    },
+    Choice {
+        value: "off",
+        blurb: "turn every highlight off",
+    },
+];
+const HIGHLIGHT_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "crop",
+        kind: Arg::Choice(HIGHLIGHT_CROPS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "colour",
+        kind: Arg::Choice(crate::highlight::COLOUR_CHOICES),
+        optional: true,
+    },
+];
 const TIME_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "when",
     kind: Arg::Choice(TIMES),
@@ -361,9 +565,34 @@ pub const SPECS: &[Spec] = &[
         args: ENCHANT_ARGS,
     },
     Spec {
+        name: "admin",
+        summary: "Admin tools: /admin structure character_select [visit|export|folder|reset]",
+        args: ADMIN_ARGS,
+    },
+    Spec {
+        name: "attribute",
+        summary: "Cheat any attribute: give, set, clear (one or all), list. Feeds the real totals, not saved",
+        args: ATTRIBUTE_ARGS,
+    },
+    Spec {
+        name: "skill",
+        summary: "Cheat a skill: give levels, set a level, clear, xp adds raw XP",
+        args: SKILL_ARGS,
+    },
+    Spec {
+        name: "level",
+        summary: "Cheat your XP level: give, set, clear, xp adds raw XP",
+        args: LEVEL_ARGS,
+    },
+    Spec {
         name: "xp",
         summary: "Set your XP level (the bar right of the hotbar)",
         args: XP_ARGS,
+    },
+    Spec {
+        name: "sacks",
+        summary: "Set every sack's level, 1 to 7 (0 puts them back); each level is a rarity",
+        args: SACKS_ARGS,
     },
     Spec {
         name: "summon",
@@ -397,8 +626,13 @@ pub const SPECS: &[Spec] = &[
     },
     Spec {
         name: "clear",
-        summary: "Empty the chat",
+        summary: "Empty your inventory",
         args: &[],
+    },
+    Spec {
+        name: "highlight",
+        summary: "Outline and glint a crop (again turns it off); colour by name or rrggbb",
+        args: HIGHLIGHT_ARGS,
     },
     Spec {
         name: "help",
@@ -421,6 +655,12 @@ pub enum Action {
     SetSeed(u64),
     /// Lines for the chat to show.
     Say(Vec<String>),
+    /// Toggle the highlight on a crop family (`orvale_core::highlight`), with a colour or the default green.
+    /// `crop` "off" clears them all.
+    Highlight {
+        crop: String,
+        rgb: Option<[u8; 3]>,
+    },
     /// Show the date and time.
     ShowTime,
     /// Move the clock forward to this hour (0-24).
@@ -460,17 +700,55 @@ pub enum Action {
         level: Option<u8>,
     },
     ClearEnchants,
+    /// `/admin structure <name> [verb]`: `name` is one of `structure::NAMES`.
+    Structure {
+        name: String,
+        verb: StructureVerb,
+    },
+    /// `/attribute`: `stat` None means all (clear) and is ignored by list (`op` Xp stands for list).
+    Attribute {
+        op: Op,
+        stat: Option<Stat>,
+        amount: f64,
+    },
+    AttributeList,
+    /// `/skill`: `skill` is a key from `cheats::SKILLS`.
+    Skill {
+        op: Op,
+        skill: String,
+        amount: u64,
+    },
+    /// `/level`.
+    Level {
+        op: Op,
+        amount: u64,
+    },
     /// Set the player's XP to the start of this level.
     XpLevel(u32),
-    /// Put `count` creatures of the kind named `kind` down in front of the player.
+    /// Set every sack to this level (0 clears the cheat).
+    SacksLevel(u32),
+    /// Put `count` creatures of the kind named `kind` down in front of the player, at `level` if given (hostiles
+    /// only; otherwise the level of the ground they stand on).
     Summon {
         kind: String,
         count: u32,
+        level: Option<u8>,
     },
     /// Set how fast the player runs on foot, or show it when None. Flying is not changed.
     Speed(Option<f64>),
     /// Empty the chat.
     Clear,
+}
+
+/// What `/admin structure` does with a structure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StructureVerb {
+    Visit,
+    /// Write the structure to its one file (`save` is the old name for it).
+    Export,
+    /// Show the exported file in the file manager.
+    Folder,
+    Reset,
 }
 
 /// The line the chat shows when a cheat command is typed with Allow cheats off.
@@ -495,7 +773,14 @@ impl Action {
                 | Action::Give { .. }
                 | Action::Enchant { .. }
                 | Action::ClearEnchants
+                | Action::Clear
+                | Action::Structure { .. }
                 | Action::XpLevel(_)
+                | Action::SacksLevel(_)
+                | Action::Attribute { .. }
+                | Action::AttributeList
+                | Action::Skill { .. }
+                | Action::Level { .. }
                 | Action::Speed(Some(_))
         )
     }
@@ -541,8 +826,62 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             count: give_count(*n)?,
             prefix: Some(prefix.to_string()),
         },
+        ("attribute", [Value::Choice("list")]) => Action::AttributeList,
+        ("attribute", [Value::Choice("clear")]) => Action::Attribute {
+            op: Op::Clear,
+            stat: None,
+            amount: 0.0,
+        },
+        ("attribute", [Value::Choice(op), Value::Choice(stat)]) if *op == "clear" => {
+            Action::Attribute {
+                op: Op::Clear,
+                stat: Some(cheat_stat(stat)?),
+                amount: 0.0,
+            }
+        }
+        ("attribute", [Value::Choice(op), Value::Choice(stat), Value::Number(n)]) => {
+            Action::Attribute {
+                op: cheat_op(op, "attribute")?,
+                stat: Some(cheat_stat(stat)?),
+                amount: *n,
+            }
+        }
+        ("skill", [Value::Choice(op), Value::Choice(k)]) if *op == "clear" => Action::Skill {
+            op: Op::Clear,
+            skill: k.to_string(),
+            amount: 0,
+        },
+        ("skill", [Value::Choice(op), Value::Choice(k), Value::Whole(n)]) => Action::Skill {
+            op: cheat_op(op, "skill")?,
+            skill: k.to_string(),
+            amount: *n,
+        },
+        ("level", [Value::Choice("clear")]) => Action::Level {
+            op: Op::Clear,
+            amount: 0,
+        },
+        ("level", [Value::Choice(op), Value::Whole(n)]) => Action::Level {
+            op: cheat_op(op, "level")?,
+            amount: *n,
+        },
         ("enchant", [Value::Choice("clear")]) => Action::ClearEnchants,
+        ("admin", [Value::Choice("structure"), Value::Choice(name)]) => Action::Structure {
+            name: name.to_string(),
+            verb: StructureVerb::Visit,
+        },
+        ("admin", [Value::Choice("structure"), Value::Choice(name), Value::Choice(verb)]) => {
+            Action::Structure {
+                name: name.to_string(),
+                verb: match *verb {
+                    "export" => StructureVerb::Export,
+                    "folder" => StructureVerb::Folder,
+                    "reset" => StructureVerb::Reset,
+                    _ => StructureVerb::Visit,
+                },
+            }
+        }
         ("xp", [Value::Whole(n)]) if (0..=1000).contains(n) => Action::XpLevel(*n as u32),
+        ("sacks", [Value::Whole(n)]) if (0..=7).contains(n) => Action::SacksLevel(*n as u32),
         ("enchant", [Value::Choice(e)]) => Action::Enchant {
             enchant: e.to_string(),
             level: None,
@@ -554,24 +893,40 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
         ("summon", [Value::Choice(kind)]) => Action::Summon {
             kind: kind.to_string(),
             count: 1,
+            level: None,
         },
-        ("summon", [Value::Choice(kind), Value::Whole(n)]) => {
-            if !(1..=SUMMON_MAX).contains(n) {
+        ("summon", [Value::Choice(kind), Value::Whole(n)]) => Action::Summon {
+            kind: kind.to_string(),
+            count: summon_count(*n)?,
+            level: None,
+        },
+        ("summon", [Value::Choice(kind), Value::Whole(n), Value::Whole(lv)]) => {
+            let (min, max) = (crate::creatures::level::MIN, crate::creatures::level::MAX);
+            if !(u64::from(min)..=u64::from(max)).contains(lv) {
                 return Err(Error::Bad {
-                    arg: "count",
-                    text: n.to_string(),
-                    want: format!("from 1 to {SUMMON_MAX}"),
+                    arg: "level",
+                    text: lv.to_string(),
+                    want: format!("from {min} to {max}"),
                 });
             }
             Action::Summon {
                 kind: kind.to_string(),
-                count: *n as u32,
+                count: summon_count(*n)?,
+                level: Some(*lv as u8),
             }
         }
         ("speed", []) => Action::Speed(None),
         ("speed", [Value::Number(m)]) => Action::Speed(Some(speed_multiplier(*m)?)),
         ("seed", []) => Action::ShowSeed,
         ("seed", [Value::Whole(n)]) => Action::SetSeed(*n),
+        ("highlight", [Value::Choice(c)]) => Action::Highlight {
+            crop: c.to_string(),
+            rgb: None,
+        },
+        ("highlight", [Value::Choice(c), Value::Choice(col)]) => Action::Highlight {
+            crop: c.to_string(),
+            rgb: crate::highlight::colour(col),
+        },
         ("time", []) => Action::ShowTime,
         ("time", [Value::Choice("skip")]) => Action::SkipDay,
         ("time", [Value::Choice(when)]) => {
@@ -620,6 +975,28 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
     })
 }
 
+fn cheat_stat(key: &str) -> Result<Stat, Error> {
+    cheats::stat_from_key(key).ok_or_else(|| Error::Unknown {
+        name: key.to_string(),
+        closest: None,
+    })
+}
+
+/// The operation word, checked against what the command takes ("list" is not one; `xp` is not an attribute's).
+fn cheat_op(word: &str, command: &str) -> Result<Op, Error> {
+    match (word, command) {
+        ("give", _) => Ok(Op::Give),
+        ("set", _) => Ok(Op::Set),
+        ("clear", _) => Ok(Op::Clear),
+        ("xp", "skill" | "level") => Ok(Op::Xp),
+        _ => Err(Error::Bad {
+            arg: "action",
+            text: word.to_string(),
+            want: "give, set or clear (skill and level also take xp)".to_string(),
+        }),
+    }
+}
+
 fn give_count(n: u64) -> Result<u32, Error> {
     if (1..=GIVE_MAX).contains(&n) {
         Ok(n as u32)
@@ -630,6 +1007,17 @@ fn give_count(n: u64) -> Result<u32, Error> {
             want: format!("from 1 to {GIVE_MAX}"),
         })
     }
+}
+
+fn summon_count(n: u64) -> Result<u32, Error> {
+    if !(1..=SUMMON_MAX).contains(&n) {
+        return Err(Error::Bad {
+            arg: "count",
+            text: n.to_string(),
+            want: format!("from 1 to {SUMMON_MAX}"),
+        });
+    }
+    Ok(n as u32)
 }
 
 fn enchant_level(n: u64) -> Result<u8, Error> {
@@ -692,6 +1080,29 @@ mod tests {
             parse_line("/gamemode Survival"),
             Ok(Action::GameMode(GameMode::Survival))
         );
+    }
+
+    #[test]
+    fn summon_takes_an_optional_level() {
+        assert_eq!(
+            parse_line("/summon skeleton 2 30"),
+            Ok(Action::Summon {
+                kind: "skeleton".into(),
+                count: 2,
+                level: Some(30)
+            })
+        );
+        assert_eq!(
+            parse_line("/summon zombie"),
+            Ok(Action::Summon {
+                kind: "zombie".into(),
+                count: 1,
+                level: None
+            })
+        );
+        assert!(parse_line("/summon zombie 1 0").is_err());
+        assert!(parse_line("/summon zombie 1 101").is_err());
+        assert!(parse_line("/summon zombie 13").is_err());
     }
 
     #[test]
@@ -888,10 +1299,17 @@ mod tests {
 
     #[test]
     fn moves_and_gifts_need_cheats_but_home_setting_and_clear_do_not() {
-        for line in ["/home", "/back", "/spawn", "/give oak_log", "/speed 2"] {
+        for line in [
+            "/home",
+            "/back",
+            "/spawn",
+            "/clear",
+            "/give oak_log",
+            "/speed 2",
+        ] {
             assert!(parse_line(line).unwrap().needs_cheats(), "{line}");
         }
-        for line in ["/sethome", "/clear", "/speed", "/teleport 1 2 3"] {
+        for line in ["/sethome", "/speed", "/teleport 1 2 3"] {
             let cheats = parse_line(line).unwrap().needs_cheats();
             assert_eq!(cheats, line.starts_with("/teleport"), "{line}");
         }
@@ -915,6 +1333,35 @@ mod tests {
     }
 
     #[test]
+    fn attribute_skill_and_level_parse() {
+        assert_eq!(
+            parse_line("/attribute give strength -5"),
+            Ok(Action::Attribute {
+                op: Op::Give,
+                stat: Some(Stat::Strength),
+                amount: -5.0
+            })
+        );
+        assert!(matches!(
+            parse_line("/attribute clear"),
+            Ok(Action::Attribute {
+                op: Op::Clear,
+                stat: None,
+                ..
+            })
+        ));
+        assert_eq!(parse_line("/attribute list"), Ok(Action::AttributeList));
+        assert!(parse_line("/attribute give strength 5")
+            .unwrap()
+            .needs_cheats());
+        assert!(parse_line("/attribute xp strength 5").is_err());
+        assert!(parse_line("/skill set mining 10").is_ok());
+        assert!(parse_line("/skill xp enchanting 500").is_ok());
+        assert!(parse_line("/level give 3").is_ok());
+        assert!(parse_line("/level clear").is_ok());
+    }
+
+    #[test]
     fn enchant_takes_any_level_and_lists_the_max() {
         assert_eq!(
             parse_line("/enchant keenedge 40"),
@@ -932,6 +1379,9 @@ mod tests {
         );
         assert_eq!(parse_line("/enchant clear"), Ok(Action::ClearEnchants));
         assert_eq!(parse_line("/xp 30"), Ok(Action::XpLevel(30)));
+        assert_eq!(parse_line("/sacks 4"), Ok(Action::SacksLevel(4)));
+        assert!(parse_line("/sacks 8").is_err());
+        assert!(Action::SacksLevel(2).needs_cheats());
         assert!(Action::XpLevel(3).needs_cheats());
         assert!(parse_line("/enchant keenedge 256").is_err());
         assert!(Action::ClearEnchants.needs_cheats());

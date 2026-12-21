@@ -16,9 +16,7 @@ fn main() {
     let r: i32 = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(40);
     let show: bool = a.get(5).is_some_and(|s| s == "show");
     let world = World::new(seed, 8 << 20, None);
-    let t = Terrain {
-        plan: world.plan.clone(),
-    };
+    let t = Terrain::new(world.plan.clone());
     let (mut flush, mut ocean_lake, mut wet, mut lake_cols, mut under_sea) = (0, 0, 0, 0, 0);
     for z in z0 - r..=z0 + r {
         let mut line = String::new();

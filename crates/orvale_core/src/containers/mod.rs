@@ -18,7 +18,7 @@
 pub mod furnace;
 pub mod store;
 
-use crate::gameplay::inventory::{Inventory, Stack, STACK_LIMIT};
+use crate::gameplay::inventory::{stack_limit, Inventory, Stack};
 use std::collections::BTreeMap;
 
 /// A block's position in the world, in whole blocks.
@@ -36,6 +36,8 @@ pub enum Filter {
     Input,
     /// Only items that burn (`furnace::fuel_ticks`).
     Fuel,
+    /// Only food a smoker cooks (`smelting::is_food`).
+    Food,
     /// Nothing can be put in. The block fills it; the player only takes from it.
     TakeOnly,
 }
@@ -107,15 +109,43 @@ const FURNACE_SLOTS: [SlotDef; 3] = [
     },
 ];
 
+const SMOKER_SLOTS: [SlotDef; 3] = [
+    SlotDef {
+        label: "Food",
+        filter: Filter::Food,
+        at: (0, 0),
+    },
+    SlotDef {
+        label: "Fuel",
+        filter: Filter::Fuel,
+        at: (0, 2),
+    },
+    SlotDef {
+        label: "Output",
+        filter: Filter::TakeOnly,
+        at: (3, 1),
+    },
+];
+
 /// The blocks that open a menu. Stored in the save by `name`, so a name never changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Chest,
     Furnace,
+    Barrel,
+    /// The smoker (16 Dec 2026): a furnace that takes only food and cooks it twice as fast.
+    Smoker,
 }
 
 pub const CHEST_LAYOUT: Layout = Layout {
     title: "Chest",
+    slots: &CHEST_SLOTS,
+    process: None,
+};
+
+/// The barrel keeps the chest's slots (15 Dec 2026): it is a second kind of storage with its own name.
+pub const BARREL_LAYOUT: Layout = Layout {
+    title: "Barrel",
     slots: &CHEST_SLOTS,
     process: None,
 };
@@ -130,11 +160,23 @@ pub const FURNACE_LAYOUT: Layout = Layout {
     }),
 };
 
+pub const SMOKER_LAYOUT: Layout = Layout {
+    title: "Smoker",
+    slots: &SMOKER_SLOTS,
+    process: Some(Process::Smelt {
+        input: 0,
+        fuel: 1,
+        output: 2,
+    }),
+};
+
 impl Kind {
     pub fn layout(self) -> &'static Layout {
         match self {
             Kind::Chest => &CHEST_LAYOUT,
             Kind::Furnace => &FURNACE_LAYOUT,
+            Kind::Barrel => &BARREL_LAYOUT,
+            Kind::Smoker => &SMOKER_LAYOUT,
         }
     }
 
@@ -143,6 +185,8 @@ impl Kind {
         match self {
             Kind::Chest => "chest",
             Kind::Furnace => "furnace",
+            Kind::Barrel => "barrel",
+            Kind::Smoker => "smoker",
         }
     }
 
@@ -152,10 +196,16 @@ impl Kind {
         if crate::models::chest_quarter(id).is_some() {
             return Some(Kind::Chest);
         }
-        match name {
-            "furnace_lit" => Some(Kind::Furnace),
-            _ => Kind::from_name(name),
+        if crate::furnace_face::is_furnace(id) {
+            return Some(Kind::Furnace);
         }
+        if crate::barrel::is_barrel(id) {
+            return Some(Kind::Barrel);
+        }
+        if crate::cooking::station_of(id).is_some_and(|s| s.name == "smoker") {
+            return Some(Kind::Smoker);
+        }
+        Kind::from_name(name)
     }
 
     /// The block names of this kind: its plain block, then the one the app swaps in while it is busy (a furnace
@@ -164,6 +214,9 @@ impl Kind {
         match self {
             Kind::Chest => ("chest", "chest_open"),
             Kind::Furnace => ("furnace", "furnace_lit"),
+            Kind::Barrel => ("barrel", "barrel_open"),
+            // The smoker has no lit look yet, so busy and idle are the same block.
+            Kind::Smoker => ("smoker", "smoker"),
         }
     }
 
@@ -185,10 +238,12 @@ impl Kind {
                 crate::models::chest_quarter(here)?,
                 busy,
             )),
-            Kind::Furnace => {
-                let (plain, lit) = Kind::Furnace.block_ids();
-                Some(if busy { lit } else { plain })
-            }
+            Kind::Furnace => Some(crate::furnace_face::state(
+                crate::furnace_face::quarter(here)?,
+                busy,
+            )),
+            Kind::Barrel => Some(crate::barrel::state(crate::barrel::quarter(here)?, busy)),
+            Kind::Smoker => Some(here),
         }
     }
 
@@ -196,6 +251,8 @@ impl Kind {
         match name {
             "chest" => Some(Kind::Chest),
             "furnace" => Some(Kind::Furnace),
+            "barrel" => Some(Kind::Barrel),
+            "smoker" => Some(Kind::Smoker),
             _ => None,
         }
     }
@@ -237,6 +294,7 @@ impl Container {
         match def.filter {
             Filter::Any => true,
             Filter::Input => crate::gameplay::smelting::smelt_for(key).is_some(),
+            Filter::Food => crate::gameplay::smelting::is_food(key),
             Filter::Fuel => furnace::fuel_ticks(key).is_some(),
             Filter::TakeOnly => false,
         }
@@ -256,12 +314,12 @@ impl Container {
                 }
                 match &mut self.slots[index] {
                     Some(Stack::Material { key: k, count: c }) if pass == 0 && *k == key => {
-                        let add = (STACK_LIMIT - *c).min(left);
+                        let add = stack_limit(key).saturating_sub(*c).min(left);
                         *c += add;
                         left -= add;
                     }
                     None if pass == 1 => {
-                        let add = left.min(STACK_LIMIT);
+                        let add = left.min(stack_limit(key));
                         self.slots[index] = Some(Stack::Material { key, count: add });
                         left -= add;
                     }
@@ -412,10 +470,10 @@ mod tests {
 
     #[test]
     fn kind_names_round_trip() {
-        for kind in [Kind::Chest, Kind::Furnace] {
+        for kind in [Kind::Chest, Kind::Furnace, Kind::Barrel] {
             assert_eq!(Kind::from_name(kind.name()), Some(kind));
         }
-        assert_eq!(Kind::from_name("barrel"), None);
+        assert_eq!(Kind::from_name("barrel"), Some(Kind::Barrel));
     }
 
     #[test]
@@ -670,5 +728,37 @@ mod tests {
                 count: 99
             })
         );
+    }
+
+    #[test]
+    fn smoker_takes_only_food_and_cooks_twice_as_fast() {
+        let id = |n: &str| crate::blocks::REGISTRY.id_of(n).unwrap();
+        assert_eq!(Kind::of_block(id("smoker")), Some(Kind::Smoker));
+        assert_eq!(Kind::of_block(id("smoker_n")), Some(Kind::Smoker));
+        let mut s = Container::new(Kind::Smoker);
+        assert!(s.accepts(0, "orvale:wheat"));
+        assert!(s.accepts(0, "orvale:raw_venison"));
+        assert!(!s.accepts(0, "orvale:iron_bars"));
+        assert!(!s.accepts(0, "sand"));
+        s.slots[0] = Some(Stack::Material {
+            key: "orvale:wheat",
+            count: 1,
+        });
+        s.slots[1] = Some(Stack::Material {
+            key: "orvale:coal",
+            count: 1,
+        });
+        let mut carry = 0.0;
+        let mut all = Containers::new();
+        all.insert([0, 0, 0], s);
+        // 40 ticks at twice the speed finish an 80-tick milling.
+        for _ in 0..8 {
+            furnace::tick_all(&mut all, &mut carry, 0.25);
+        }
+        let out = all[&[0, 0, 0]].slots[2].as_ref().and_then(|x| match x {
+            Stack::Material { key, .. } => Some(key.to_string()),
+            _ => None,
+        });
+        assert_eq!(out.as_deref(), Some("orvale:wheat_flour"));
     }
 }

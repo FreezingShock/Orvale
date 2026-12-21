@@ -41,6 +41,8 @@ pub struct Content {
     pub set_blocks: Vec<Block>,
     /// A dim "[max +60]" beside a stat's amount: companions show what levelling buys.
     pub stat_max: Vec<(crate::stats::Stat, f32)>,
+    /// A food's length in minutes: drawn as a green Duration row under the stats. None for everything else.
+    pub duration: Option<u32>,
 }
 
 /// An item ability: a name with its trigger, a description, and an optional cooldown, mana cost and damage. Text uses
@@ -67,15 +69,31 @@ pub fn content(stack: &Stack) -> Option<Content> {
     let footer = kind::line(stack);
     match stack {
         Stack::Material { key, .. } => {
+            // A banner picked with its painting carries it in its key: the tooltip names the glyph and its ink.
+            let design = crate::banner_designs::split_key(key);
+            let key = crate::banner_designs::base_key(key);
+            let lines = design.map_or_else(Vec::new, |(_, d)| {
+                vec![
+                    format!("Glyph: {}", title_words(&d.glyph_name())),
+                    format!("Ink: {}", d.ink_name()),
+                    "Places this exact banner.".to_string(),
+                ]
+            });
             // A material has a family tag. A block item has none, but still needs a name.
             let (name, tags) = match data::material(key) {
-                Some(m) => (m.name.to_string(), vec![m.family.name().to_uppercase()]),
+                Some(m) => (m.name.to_string(), vec![material_tag(key, m.family)]),
                 None => (recipe::kind_name(key), Vec::new()),
             };
             Some(Content {
                 name,
-                lines: Vec::new(),
-                stat_lines: Vec::new(),
+                lines: if lines.is_empty() {
+                    material_lines(key)
+                } else {
+                    lines
+                },
+                stat_lines: crate::food::of(key)
+                    .map(|f| f.buffs.to_vec())
+                    .unwrap_or_default(),
                 stat_parts: Vec::new(),
                 enchants: Vec::new(),
                 set: None,
@@ -88,10 +106,24 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 blocks: material_blocks(key),
                 set_blocks: Vec::new(),
                 stat_max: Vec::new(),
+                duration: crate::food::of(key).map(|f| f.minutes),
             })
         }
         Stack::Gear(gear) => gear_content(gear, footer),
     }
+}
+
+/// Words with each first letter raised ("heart up" is "Heart Up").
+fn title_words(s: &str) -> String {
+    s.split(' ')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The tooltip for `stack` as seen by `profile`: the same as `content`, except a companion shows its stats at the
@@ -190,16 +222,18 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     if let Layer::Tool(action) = def.layer {
         tags.push(action.name().to_uppercase());
     }
+    if let Some(bow) = super::super::bow::def(def.key) {
+        tags.push("RANGED".to_string());
+        let [a, b, c] = bow.stages.map(|s| s.damage);
+        lines.push(format!(
+            "&7Hold right-click to draw. Damage &f{a:.0}&7, &f{b:.0}&7, &f{c:.0}&7 by draw stage."
+        ));
+    }
     if let Layer::Break(class) = def.layer {
-        // A hoe speeds up no block yet, so it gets no "faster on" line: its stat line shows its Farming bonus.
+        // A hoe speeds up no block yet, and the break speed is implied, so no tool shows a "faster on" line: its stat line shows its Farming bonus.
         if class == terrane_core::registry::Tool::Hoe {
             tags.push("FARMING".to_string());
         } else {
-            let speed = crate::breaking::SPEED_PER_TIER * f32::from(def.tier);
-            lines.push(format!(
-                "Faster on {} blocks: {speed:.0}x",
-                breaks_word(class)
-            ));
             tags.push(breaks_word(class).to_uppercase());
         }
     }
@@ -250,7 +284,72 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         blocks,
         set_blocks: set_blocks_for(def.key, set_ref.as_ref(), 0),
         stat_max: Vec::new(),
+        duration: None,
     })
+}
+
+/// The small label under a material's name. The old material family is the default; items that are not made of a
+/// family's stuff (dyes, drops, food, fish, tools) get the label a player would expect.
+fn material_tag(key: &str, family: super::stat::Family) -> String {
+    let k = key.strip_prefix("orvale:").unwrap_or(key);
+    let tag = if k.ends_with("_dye") {
+        "DYE"
+    } else if k.starts_with("raw_")
+        || k.starts_with("cooked_")
+        || k.ends_with("_bread")
+        || crate::food::of(key).is_some()
+    {
+        "FOOD"
+    } else if matches!(k, "hide" | "antler") {
+        "DROP"
+    } else if k == "bone_meal" || k == "fertilizer" {
+        "FERTILIZER"
+    } else if matches!(
+        k,
+        "fishing_rod"
+            | "bucket"
+            | "water_bucket"
+            | "shears"
+            | "iron_knife"
+            | "gold_knife"
+            | "diamond_knife"
+    ) {
+        "TOOL"
+    } else if super::super::bow::arrow_def(key).is_some() {
+        "AMMO"
+    } else if k == "experience_bottle" {
+        "XP"
+    } else {
+        return family.name().to_uppercase();
+    };
+    tag.to_string()
+}
+
+/// A material's own text lines: an arrow says what it is for.
+fn material_lines(key: &str) -> Vec<String> {
+    if super::super::bow::arrow_def(key).is_some() {
+        let mut out = vec!["&7Ammo for any bow.".to_string()];
+        if let Some(def) = super::super::bow::arrow_def(key) {
+            if def.bonus > 0.0 {
+                let colour = def.name.strip_suffix(" Tipped Arrow").unwrap_or(def.name);
+                out.push(format!(
+                    "&7Tipped in &f{colour}&7 dye: &f+{:.0}&7 damage.",
+                    def.bonus
+                ));
+            }
+        }
+        return out;
+    }
+    let k = key.strip_prefix("orvale:").unwrap_or(key);
+    // Food is an item for now: nothing eats it. Say so, and say how to cook the raw kind.
+    if k.starts_with("raw_") {
+        return vec!["&7Smelt it in a furnace to cook it.".to_string()];
+    }
+    if let Some(food) = crate::food::of(key) {
+        let _ = food;
+        return vec!["&e&lRight click to eat.".to_string()];
+    }
+    Vec::new()
 }
 
 /// The sections of a block item (a bed, wool, a station). Empty for every other material.
@@ -491,6 +590,7 @@ pub fn sample_content() -> Content {
         blocks: Vec::new(),
         set_blocks: Vec::new(),
         stat_max: Vec::new(),
+        duration: None,
     }
 }
 
@@ -541,5 +641,84 @@ mod sample_tests {
             );
         }
         assert_eq!(c.stat_lines.len(), 6, "the sample shows six stat lines");
+    }
+}
+
+#[cfg(test)]
+mod wording_tests {
+    use super::*;
+
+    fn mat(key: &'static str) -> Content {
+        content(&Stack::Material { key, count: 1 }).expect("material has a tip")
+    }
+
+    /// A tag says what a thing is: a dye is not "WOOL" and a fish is not "PEARL" (audit, 13 Dec).
+    #[test]
+    fn material_tags_name_the_thing() {
+        assert_eq!(mat("orvale:red_dye").tags, ["DYE"]);
+        assert_eq!(mat("orvale:cooked_venison").tags, ["FOOD"]);
+        assert_eq!(mat("orvale:raw_carp").tags, ["FOOD"]);
+        assert_eq!(mat("orvale:antler").tags, ["DROP"]);
+        assert_eq!(mat("orvale:bone_meal").tags, ["FERTILIZER"]);
+        assert_eq!(mat("orvale:fishing_rod").tags, ["TOOL"]);
+        assert_eq!(mat("orvale:arrow").tags, ["AMMO"]);
+        assert_eq!(mat("orvale:oak_log").tags, ["OAK"]);
+    }
+
+    #[test]
+    fn spears_say_spear_and_bows_show_their_damage() {
+        let spear = Stack::Gear(Gear::new("orvale:iron_spear"));
+        assert_eq!(kind::line(&spear), "RARE SPEAR");
+        let c = content(&spear).unwrap();
+        assert!(c.lines.is_empty(), "{:?}", c.lines);
+        let tip = super::material_lines("orvale:red_tipped_arrow");
+        assert!(tip.iter().any(|l| l.contains("Red")), "{tip:?}");
+        let bow = content(&Stack::Gear(Gear::new("orvale:oak_bow"))).unwrap();
+        assert!(bow.tags.contains(&"RANGED".to_string()));
+        assert!(
+            bow.lines[0].contains("&f6&7, &f12&7, &f14"),
+            "{:?}",
+            bow.lines
+        );
+    }
+
+    #[test]
+    fn family_titles_read_like_the_item_names() {
+        use super::super::talisman;
+        for t in talisman::ALL.iter() {
+            let blocks = blocks::talisman(t);
+            let Some(Block::Title { text, .. }) = blocks.first() else {
+                panic!("{} has no family title", t.key);
+            };
+            assert!(
+                !text.contains("Crest Combat") && !text.contains("Sigil Speed"),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod food_tests {
+    use super::*;
+
+    #[test]
+    fn raw_and_cooked_food_have_a_line() {
+        let raw = content(&Stack::Material {
+            key: "orvale:raw_venison",
+            count: 1,
+        })
+        .unwrap();
+        let cooked = content(&Stack::Material {
+            key: "orvale:cooked_carp",
+            count: 1,
+        })
+        .unwrap();
+        assert_eq!(raw.lines.len(), 1);
+        assert_eq!(cooked.lines.len(), 1);
+        assert!(cooked.lines[0].contains("Right click to eat."));
+        assert!(!cooked.stat_lines.is_empty());
+        assert_eq!(cooked.duration, Some(5));
+        assert_eq!(raw.duration, None);
     }
 }

@@ -22,7 +22,7 @@ use terrane_core::{
 };
 
 /// The top of the generated world, in blocks. Everything above is sky.
-const TOP: i32 = terrane_core::WORLD_CHUNKS_Y * CS as i32;
+const TOP: i32 = terrane_core::BUILD_TOP_Y;
 
 /// The gap kept from the body's edges when working out which cells its footprint covers.
 const EPS: f32 = 1e-4;
@@ -98,7 +98,7 @@ impl Bits {
                 } else {
                     0
                 };
-                bits.tops[i % (CS * CS)] = (i / (CS * CS)) as u8 + 1 | flag;
+                bits.tops[i % (CS * CS)] = ((i / (CS * CS)) as u8 + 1) | flag;
             }
         }
         bits
@@ -118,6 +118,11 @@ pub struct Collision {
 }
 
 impl Collision {
+    /// How many finest-level chunks the table holds.
+    pub(crate) fn chunk_count(&self) -> usize {
+        self.chunks.len()
+    }
+
     pub(crate) fn insert(&mut self, pos: ChunkPos, bits: Box<Bits>) {
         self.chunks.insert(pos, bits);
     }
@@ -166,7 +171,7 @@ impl Collision {
         let c = CS as i32;
         let (cx, cz) = (x.div_euclid(c), z.div_euclid(c));
         let col = (x.rem_euclid(c) + z.rem_euclid(c) * c) as usize;
-        for cy in (0..terrane_core::WORLD_CHUNKS_Y).rev() {
+        for cy in (0..terrane_core::WORLD_TOP_CY).rev() {
             if let Some(b) = self.chunks.get(&ChunkPos::new(0, cx, cy, cz)) {
                 let t = b.tops[col];
                 if t & 0x3f != 0 {
@@ -321,6 +326,15 @@ pub struct Player {
     pub fov: f32,
     /// Head bob and landing dip are on (the setting `head_bob`). Set from the settings each frame.
     pub head_bob: bool,
+    /// Camera feel (`terrane_core::camfeel`): trauma shake, sprint and bow view width, and the bob's ease. It only
+    /// acts while `feel_on` (not in a scripted capture, unless asked), and the three settings below shape it.
+    pub feel: terrane_core::camfeel::CamFeel,
+    pub feel_on: bool,
+    pub shake_on: bool,
+    pub fov_effects: bool,
+    /// The head bob's height scale and the bow's draw, 0 to 1, for the view width.
+    pub bob_amount: f32,
+    pub bow_pull: f32,
     /// The snappy feel is on (the setting `snappy_feel`): a wider view while sprinting and a smooth step up ledges.
     pub snappy: bool,
     /// Sprint view widening, 0 to 1, eased toward whether the body is sprinting.
@@ -413,6 +427,12 @@ impl Player {
             orbit_front: Orbit::default(),
             fov: 1.0,
             head_bob: true,
+            feel: Default::default(),
+            feel_on: true,
+            shake_on: true,
+            fov_effects: true,
+            bob_amount: 1.0,
+            bow_pull: 0.0,
             snappy: true,
             sprint_fov: 0.0,
             step_off: 0.0,
@@ -483,7 +503,21 @@ impl Player {
 
     /// Is the figure drawn? Not in first person, once the change into it is mostly done. Flying keeps the figure.
     pub fn figure_visible(&self) -> bool {
-        !(self.view == Perspective::First && self.blend > 0.7)
+        !(self.view == Perspective::First && self.blend > 0.7) && !self.camera_in_figure()
+    }
+
+    /// Is the camera inside the figure's own box (feet to just over the hat, a little wider than the body)? Under a
+    /// low roof or a canopy the third-person boom pulls the camera in to the pivot over the head, and the screen
+    /// filled with the inside of the hat: one flat box colour (PC stream run, 13 Dec 2026). There the figure is left
+    /// out, as Minecraft does when its camera ends up inside the player.
+    pub fn camera_in_figure(&self) -> bool {
+        let f = self.body.feet;
+        let p = self.pos;
+        let half = 0.6;
+        (p.x - f[0]).abs() < half
+            && (p.z - f[2]).abs() < half
+            && p.y > f[1] - 0.1
+            && p.y < f[1] + PIVOT_HEIGHT + 0.5
     }
 
     /// Is the camera behind or in front of the figure (not at the eye)?
@@ -673,9 +707,23 @@ impl Player {
         } else {
             0.0
         };
+        let sprint = self.body.sprinting && speed > 0.3;
+        self.feel.step(
+            dt,
+            sprint,
+            self.bow_pull,
+            walking,
+            self.feel_on && self.fov_effects,
+        );
         if self.head_bob {
             self.bob_phase += dt * speed.clamp(0.0, 1.0) * BOB_RATE;
-            self.pos.y += BOB_HEIGHT * walking * (2.0 * self.bob_phase).sin();
+            // With the feel on the bob eases in and out with the walk and has the player's height scale.
+            let (weight, scale) = if self.feel_on {
+                (self.feel.bob_weight(), self.bob_amount)
+            } else {
+                (walking, 1.0)
+            };
+            self.pos.y += BOB_HEIGHT * scale * weight * (2.0 * self.bob_phase).sin();
         }
         self.pos.y -= self.land_dip;
         self.look = Vec3::new(
@@ -684,7 +732,20 @@ impl Player {
             yaw.sin() * pitch.cos(),
         )
         .normalize();
-        self.fov = fov * (1.0 + 0.3 * self.body.fly_boost + SPRINT_FOV * self.sprint_fov);
+        let feel_fov = if self.feel_on {
+            self.feel.fov_factor()
+        } else {
+            1.0
+        };
+        self.fov =
+            fov * (1.0 + 0.3 * self.body.fly_boost + SPRINT_FOV * self.sprint_fov) * feel_fov;
+    }
+
+    /// Add camera trauma (0 to 1) for a heavy event: a hard landing, a slam, a crit. Nothing when the shake is off.
+    pub fn bump(&mut self, amount: f32) {
+        if self.feel_on && self.shake_on {
+            self.feel.hit(amount);
+        }
     }
 
     /// The camera's forward, right and up (the look direction, which the front view turns around).
@@ -768,6 +829,18 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_figure_hides_while_the_camera_is_inside_it() {
+        let mut p = Player::new(Vec3::new(0.5, 61.62, 0.5), 0.0, 0.0);
+        p.view = Perspective::Behind;
+        p.blend = 1.0;
+        let f = p.body.feet;
+        p.pos = Vec3::new(f[0], f[1] + PIVOT_HEIGHT, f[2]);
+        assert!(!p.figure_visible(), "camera pulled in to the pivot");
+        p.pos = Vec3::new(f[0] - 3.5, f[1] + 2.5, f[2]);
+        assert!(p.figure_visible(), "camera on its boom");
+    }
 
     #[test]
     fn a_fall_waits_for_the_chunk_it_drops_into() {
@@ -892,7 +965,7 @@ mod tests {
         );
         let mut collision = Collision::default();
         let g = ground as i32;
-        let (cy_lo, cy_hi) = ((g - 40).max(0).div_euclid(32), (g + 20).div_euclid(32));
+        let (cy_lo, cy_hi) = ((g - 40).div_euclid(32), (g + 20).div_euclid(32));
         for cy in cy_lo..=cy_hi {
             let p = ChunkPos::new(
                 0,

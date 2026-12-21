@@ -1,7 +1,7 @@
 //! The tooltip progress bar (Nate, 10 Dec): a beveled trapezoid track with a label plate above it and a divider with
 //! a royal divider, in the tooltip's palette. It takes any `have` and `need`, so collections, skills or anything
 //! else with a goal can use it. On hover-open the fill eases in and the left number counts up; the numbers are set
-//! in Micro 5 (whole-pixel size) with a shadow so they read on both the fill and the empty track.
+//! in Jersey 10 (whole-pixel size) with a shadow so they read on both the fill and the empty track.
 
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Shape, Stroke};
 use orvale_core::theme;
@@ -25,8 +25,44 @@ const SLANT: f32 = 8.0;
 const NUM_SIZE: f32 = 22.0;
 /// The optional `Progress: 52%` line above the label.
 const PERCENT_H: f32 = 20.0;
+/// The padding between the two bars of one divider.
+const SECOND_PAD: f32 = 10.0;
 /// The optional footer line under a second divider (`Click to view!`).
 const FOOTER_H: f32 = 18.0;
+
+/// The one call-to-action line under every slot tooltip (`Click to view!`): bold, yellow (chat code e), centred.
+/// Every hover card's CTA goes through this, so they all look the same.
+pub fn is_cta(text: &str) -> bool {
+    text.starts_with("Click") || text.starts_with(CTA_MARK)
+}
+
+/// A tooltip line starting with this marker is a CTA: drawn centred by `draw_cta` instead of left-aligned.
+pub const CTA_MARK: &str = "&^";
+
+/// The CTA text of a marked line (`&^Click to paint it!`), or None for an ordinary line.
+pub fn marked_cta(line: &str) -> Option<&str> {
+    line.strip_prefix(CTA_MARK)
+}
+
+/// The CTA's text with its closing `!` added when missing.
+pub fn cta_text(text: &str) -> String {
+    let t = text.trim_end();
+    if t.ends_with(['!', '.', '?']) {
+        t.trim_end_matches('.').to_owned() + if t.ends_with('.') { "!" } else { "" }
+    } else {
+        format!("{t}!")
+    }
+}
+
+/// Draws a CTA line centred on `centre_x`, its text's middle at `cy`, at `alpha` (0..=1).
+pub fn draw_cta(p: &egui::Painter, centre_x: f32, cy: f32, text: &str, alpha: f32) {
+    let c = orvale_core::chat_palette::Chat::Yellow.rgb();
+    let col =
+        Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (alpha.clamp(0.0, 1.0) * 255.0) as u8);
+    let g = p.layout_no_wrap(cta_text(text), terrane_app::hud::tip_bold(14.0), col);
+    let pos = pos2(centre_x - g.size().x / 2.0, cy - g.size().y / 2.0);
+    p.galley(pos, g, Color32::WHITE);
+}
 
 /// The height `tip_progress` uses, so a tooltip can size itself before drawing.
 pub fn tip_progress_height(bar: &TipBar) -> f32 {
@@ -38,6 +74,11 @@ pub fn tip_progress_height(bar: &TipBar) -> f32 {
             0.0
         }
         + if bar.percent { PERCENT_H } else { 0.0 }
+        + if bar.second.is_some() {
+            SECOND_PAD + PLATE_H + PLATE_GAP + BAR_H
+        } else {
+            0.0
+        }
         + if bar.footer.is_some() {
             BAR_GAP + DIVIDER_H + FOOTER_H
         } else {
@@ -50,7 +91,7 @@ pub fn commas(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -62,7 +103,7 @@ pub fn commas(n: u64) -> String {
 pub fn compact(n: u64) -> String {
     fn scaled(n: u64, unit: u64, suffix: &str) -> String {
         let tenths = n * 10 / unit;
-        if tenths % 10 == 0 {
+        if tenths.is_multiple_of(10) {
             format!("{}{suffix}", tenths / 10)
         } else {
             format!("{}.{}{suffix}", tenths / 10, tenths % 10)
@@ -137,7 +178,7 @@ fn diamond(p: &Painter, c: Pos2, r: f32, col: Color32) {
 
 /// The divider: one gold diamond with a lit core in the middle, and a rule either side that fades out toward its
 /// outer end. Pixel-snapped so the rules and the diamond share one middle line.
-fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
+pub(crate) fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
     let cx = (at.x + width / 2.0).floor() + 0.5;
     let y = (at.y + 6.0).floor() + 0.5;
     let rule = mix(rgb, theme::RULE, 0.3);
@@ -169,48 +210,28 @@ fn divider(p: &Painter, at: Pos2, width: f32, rgb: [u8; 3]) {
     diamond(p, pos2(cx, y), 2.5, colour(mix(rgb, [255, 255, 255], 0.55)));
 }
 
-/// Draws the bar with its top-left at `at`, `width` wide, and returns the height used. `id` names the bar for the
-/// animation: draw the same `id` every frame the tip is open.
-pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, bar: &TipBar) -> f32 {
-    let k = reveal(ctx, id);
-    let rgb = bar.rgb;
-    let frac = if bar.need == 0 {
+/// One label plate and its track with the numbers, top at `y`, `width` wide from `left`; returns the y below the bar.
+#[allow(clippy::too_many_arguments)]
+fn draw_bar(
+    p: &Painter,
+    left: f32,
+    width: f32,
+    mut y: f32,
+    label: Option<&str>,
+    have: u64,
+    need: u64,
+    rgb: [u8; 3],
+    k: f32,
+) -> f32 {
+    let at = pos2(left, y);
+    let cx = left + width / 2.0;
+    let frac = if need == 0 {
         1.0
     } else {
-        (bar.have as f64 / bar.need as f64).clamp(0.0, 1.0) as f32
+        (have as f64 / need as f64).clamp(0.0, 1.0) as f32
     };
-
-    let cx = at.x + width / 2.0;
-    divider(p, at, width, rgb);
-    let mut y = at.y + DIVIDER_H;
-
-    if bar.percent {
-        let shown = (frac * 100.0 * k).floor() as u32;
-        let head = p.layout_no_wrap(
-            "Progress: ".to_owned(),
-            terrane_app::hud::tip_body(14.0),
-            colour(theme::FAINT),
-        );
-        let hw = head.size().x;
-        let num = format!("{shown}%");
-        let nw = digits_width(p, &num, NUM_SIZE, Color32::WHITE);
-        let x0 = cx - (hw + nw) / 2.0;
-        let mid = y + PERCENT_H / 2.0 - 1.0;
-        p.galley(pos2(x0, mid - head.size().y / 2.0), head, Color32::WHITE);
-        let c = colour(mix(rgb, [255, 255, 255], 0.2));
-        paint_digits(
-            p,
-            pos2(x0 + hw, mid + 1.0),
-            Align2::LEFT_CENTER,
-            &num,
-            NUM_SIZE,
-            c,
-        );
-        y += PERCENT_H;
-    }
-
     // Label plate: a trapezoid, narrow at the top and wide at the bottom, over the middle of the bar.
-    if let Some(label) = bar.label {
+    if let Some(label) = label {
         // The last word of a numeral (VIII, 12) is set in the pixel face, the rest in the display face.
         let upper = label.to_uppercase();
         let (words, num) = match upper.rsplit_once(' ') {
@@ -296,10 +317,10 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
     }
 
     // The numbers, centred as they will end up, so the count grows inside a fixed slot and nothing shifts.
-    let have = (bar.have as f64 * k as f64).round() as u64;
+    let have = (have as f64 * k as f64).round() as u64;
     let pale = |t: f32| colour(mix(rgb, [255, 255, 255], t));
-    let (sep, total) = (" / ".to_owned(), compact(bar.need));
-    let final_left = commas(bar.have);
+    let (sep, total) = (" / ".to_owned(), compact(need));
+    let final_left = commas(have);
     let wl = digits_width(p, &final_left, NUM_SIZE, Color32::WHITE);
     let ws = digits_width(p, &sep, NUM_SIZE, Color32::WHITE);
     let wt = digits_width(p, &total, NUM_SIZE, Color32::WHITE);
@@ -324,15 +345,76 @@ pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, ba
         x += w;
     }
 
-    y += BAR_H;
+    y + BAR_H
+}
+
+/// Draws the bar with its top-left at `at`, `width` wide, and returns the height used. `id` names the bar for the
+/// animation: draw the same `id` every frame the tip is open.
+pub fn tip_progress(p: &Painter, ctx: &Context, id: Id, at: Pos2, width: f32, bar: &TipBar) -> f32 {
+    let k = reveal(ctx, id);
+    let rgb = bar.rgb;
+    let frac = if bar.need == 0 {
+        1.0
+    } else {
+        (bar.have as f64 / bar.need as f64).clamp(0.0, 1.0) as f32
+    };
+
+    let cx = at.x + width / 2.0;
+    match bar.heading {
+        Some(text) => heading_divider(p, at.x, at.x + width, at.y - 7.0, text, rgb, 1.0),
+        None => divider(p, at, width, rgb),
+    }
+    let mut y = at.y + DIVIDER_H;
+
+    if bar.percent {
+        let shown = (frac * 100.0 * k).floor() as u32;
+        let head = p.layout_no_wrap(
+            "Progress: ".to_owned(),
+            terrane_app::hud::tip_body(14.0),
+            colour(theme::FAINT),
+        );
+        let hw = head.size().x;
+        let num = format!("{shown}%");
+        let nw = digits_width(p, &num, NUM_SIZE, Color32::WHITE);
+        let x0 = cx - (hw + nw) / 2.0;
+        let mid = y + PERCENT_H / 2.0 - 1.0;
+        p.galley(pos2(x0, mid - head.size().y / 2.0), head, Color32::WHITE);
+        let c = colour(mix(rgb, [255, 255, 255], 0.2));
+        paint_digits(
+            p,
+            pos2(x0 + hw, mid + 1.0),
+            Align2::LEFT_CENTER,
+            &num,
+            NUM_SIZE,
+            c,
+        );
+        y += PERCENT_H;
+    }
+
+    y = draw_bar(p, at.x, width, y, bar.label, bar.have, bar.need, rgb, k);
+    if let Some((label, have, need)) = bar.second {
+        y += SECOND_PAD;
+        y = draw_bar(
+            p,
+            at.x,
+            width,
+            y,
+            Some(label),
+            have,
+            need,
+            bar.second_rgb.unwrap_or(rgb),
+            k,
+        );
+    }
     if let Some(text) = bar.footer {
         divider(p, pos2(at.x, y + BAR_GAP), width, rgb);
-        let g = p.layout_no_wrap(
-            text.to_owned(),
-            terrane_app::hud::tip_bold(14.0),
-            colour([0xFF, 0xFF, 0x55]),
+        draw_cta(
+            p,
+            at.x + width / 2.0,
+            y + BAR_GAP + DIVIDER_H + 9.0,
+            text,
+            1.0,
         );
-        p.galley(pos2(at.x, y + BAR_GAP + DIVIDER_H + 1.0), g, Color32::WHITE);
     }
     tip_progress_height(bar)
 }
@@ -350,4 +432,102 @@ mod tests {
         assert_eq!(compact(5_000), "5,000");
         assert_eq!(compact(2_000_000_000), "2B");
     }
+}
+
+/// A section heading drawn as a divider with the text in the middle: `[ text ]`, a bracket at each end of the text and a rule
+/// either side that fades out toward the edges (the progress dividers' look, text in place of the diamond). `src` is the
+/// heading in chat colour codes; `left` and `right` are the card's content edges, `top` the row top (the row is 26 high).
+pub fn heading_divider(
+    p: &Painter,
+    left: f32,
+    right: f32,
+    top: f32,
+    src: &str,
+    rgb: [u8; 3],
+    alpha: f32,
+) {
+    heading_divider_in(p, left, right, top, src, rgb, alpha, theme::CREAM);
+}
+
+/// `heading_divider` with the untagged text in `base` instead of cream (a card whose heading wears its item's rarity).
+#[allow(clippy::too_many_arguments)]
+pub fn heading_divider_in(
+    p: &Painter,
+    left: f32,
+    right: f32,
+    top: f32,
+    src: &str,
+    rgb: [u8; 3],
+    alpha: f32,
+    base: [u8; 3],
+) {
+    let galley = crate::hud_tip::tagged_galley(
+        p,
+        src,
+        terrane_app::menu::tooltip::LINE_SIZE,
+        f32::INFINITY,
+        base,
+    );
+    let (tw, th) = (galley.size().x, galley.size().y);
+    let mid = ((left + right) / 2.0).floor();
+    let y = (top + 13.0).floor() + 0.5;
+    let rule = mix(rgb, theme::RULE, 0.3);
+    let gap = tw / 2.0 + 10.0;
+    let reach = (right - left) / 2.0 - gap;
+    let steps = 24;
+    // The fading rule as one mesh of 1-point quads on the pixel row, one per step (same steps, same colours): a
+    // feathered line segment per step cost ~3x the tessellation (perf audit, 17 Dec). `TERRANE_DIVIDER_MESH=0` puts the
+    // segments back for a before-and-after check.
+    if divider_mesh() {
+        let mut m = egui::Mesh::default();
+        for side in [-1.0_f32, 1.0] {
+            for i in 0..steps {
+                let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
+                let (a, b) = (
+                    mid + side * (gap + reach * t0),
+                    mid + side * (gap + reach * t1),
+                );
+                let r = egui::Rect::from_min_max(pos2(a.min(b), y - 0.5), pos2(a.max(b), y + 0.5));
+                m.add_colored_rect(r, colour(rule).gamma_multiply(alpha * (1.0 - t0).powf(1.3)));
+            }
+        }
+        p.add(Shape::mesh(m));
+    }
+    for side in [-1.0_f32, 1.0] {
+        if divider_mesh() {
+            break;
+        }
+        for i in 0..steps {
+            let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
+            p.line_segment(
+                [
+                    pos2(mid + side * (gap + reach * t0), y),
+                    pos2(mid + side * (gap + reach * t1), y),
+                ],
+                Stroke::new(
+                    1.0_f32,
+                    colour(rule).gamma_multiply(alpha * (1.0 - t0).powf(1.3)),
+                ),
+            );
+        }
+    }
+    let ink = Stroke::new(1.0_f32, colour(rgb).gamma_multiply(alpha));
+    for side in [-1.0_f32, 1.0] {
+        let bx = mid + side * gap;
+        p.line_segment([pos2(bx, y - 4.0), pos2(bx, y + 4.0)], ink);
+        for dy in [-4.0_f32, 4.0] {
+            p.line_segment([pos2(bx, y + dy), pos2(bx - side * 3.0, y + dy)], ink);
+        }
+    }
+    p.galley(
+        pos2(mid - tw / 2.0, y - th / 2.0 - 0.5),
+        galley,
+        Color32::WHITE,
+    );
+}
+
+/// Whether `heading_divider` draws its rule as one mesh (default on; `TERRANE_DIVIDER_MESH=0` turns it off). Read once.
+fn divider_mesh() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_DIVIDER_MESH").as_deref() != Ok("0"))
 }

@@ -1,0 +1,137 @@
+# Look pass: every sigil and crest in the Talismans pouch, then a tooltip on each family. Capture only (no checks but the
+# pouch counts). Coordinates are window pixels at 1280x720, as in talisman_pouch.input: Talismans tile (565, 258), hotbar
+# cells at x 416 + 56 * i, y 585, first pouch place (418, 182). Needs cheats = true for nothing here; `give` is enough.
+# Seen only in a CPU preview before: this is the first real-GPU look at the ten sigil shapes and six crests.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+give orvale:health_sigil 1
+give orvale:defense_sigil 1
+give orvale:strength_sigil 1
+give orvale:crit_chance_sigil 1
+give orvale:crit_damage_sigil 1
+give orvale:speed_sigil 1
+give orvale:mining_fortune_sigil 1
+give orvale:farming_fortune_sigil 1
+give orvale:intelligence_sigil 1
+key tap KeyM
+wait 45
+mouse move 565 258
+wait 3
+mouse down left
+mouse up left
+wait_ms 1500
+shot lp_tal_empty
+key down ShiftLeft
+wait 4
+mouse move 416 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 472 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 528 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 584 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 640 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 696 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 752 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 808 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 864 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+key up ShiftLeft
+wait 60
+shot lp_tal_sigils
+# Tooltip on the first place.
+mouse move 418 182
+wait 20
+shot lp_tal_sigil_tip
+# Crests: one per skill, then rank II and III of combat.
+give orvale:combat_crest 1
+give orvale:mining_crest 1
+give orvale:foraging_crest 1
+give orvale:farming_crest 1
+give orvale:fishing_crest 1
+give orvale:hearth_crest 1
+give orvale:combat_crest_ii 1
+give orvale:combat_crest_iii 1
+wait 10
+key down ShiftLeft
+wait 4
+mouse move 416 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 472 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 528 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 584 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 640 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 696 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 752 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+mouse move 808 585
+wait 3
+mouse down left
+mouse up left
+wait 6
+key up ShiftLeft
+wait 60
+shot lp_tal_crests
+mouse move 418 182
+wait 20
+shot lp_tal_crest_tip
+quit

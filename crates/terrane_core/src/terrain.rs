@@ -11,6 +11,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// Entries kept in the shore height memo before it starts again. Each is about 24 bytes.
+/// Blocks over which the low-ground relief eases into its floor (`base_parts`).
+const SOFT_FLOOR: f32 = 3.0;
+/// Tallest shore rise or bluff on flat ground by the sea (`base_parts`), in blocks.
+const BLUFF_MAX: f32 = 5.0;
 const SHORE_MEMO_MAX: usize = 1 << 18;
 
 /// Islands are placed per cell of `ISLAND_CELL` blocks. A cell holds an island with chance `ISLAND_CHANCE`, its
@@ -124,9 +128,20 @@ pub fn grass_color(biome: Biome) -> [u8; 3] {
     match biome {
         Biome::Desert => DRY_GRASS,
         Biome::Autumn | Biome::Steppe => OLIVE_GRASS,
+        Biome::MapleSpruce => MAPLE_SPRUCE_GRASS,
+        Biome::Cherry => CHERRY_GRASS,
+        Biome::OldGrowth => OLD_GROWTH_GRASS,
         _ => COLORS[grass_for(biome) as usize],
     }
 }
+
+/// The maple-spruce wood's grass: the old cool sage [70, 128, 80] warmed partway (about 45%) toward a red, so it is
+/// still grass but russet-olive under the red maples (Nate, 14 Dec).
+pub const MAPLE_SPRUCE_GRASS: [u8; 3] = [124, 106, 71];
+/// The cherry grove's grass: a pale fresh spring green, lighter than the meadow.
+pub const CHERRY_GRASS: [u8; 3] = [138, 194, 104];
+/// The old-growth spruce wood's grass: a deep, cool, mossy green, darker than the pine forest's.
+pub const OLD_GROWTH_GRASS: [u8; 3] = [54, 104, 76];
 
 /// The desert's grass colour: dry straw (the old desert ground colour).
 pub const DRY_GRASS: [u8; 3] = [214, 182, 98];
@@ -151,6 +166,9 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Highland => Block::WornGrass,
         Biome::Marsh => Block::PineGrass,
         Biome::Steppe => Block::Grass,
+        Biome::MapleSpruce => Block::ForestGrass,
+        Biome::Cherry => Block::Grass,
+        Biome::OldGrowth => Block::PineGrass,
     }
 }
 
@@ -170,6 +188,12 @@ pub enum Biome {
     Marsh,
     /// Dry open grass between meadow and desert: olive-tinted grass with sparse acacias.
     Steppe,
+    /// Cool mixed wood between the pine forest and the broadleaf forest: tall spruce among red maples.
+    MapleSpruce,
+    /// Rolling upland groves of blossom trees on pale spring grass, where meadow meets forest.
+    Cherry,
+    /// Patches inside the pine forest of giant 2x2 spruces over mossy ground, ferns and mushrooms.
+    OldGrowth,
 }
 
 /// Raw land height before landmarks touch it. Continents, climate-shaped hills, ridged mountains and the rare
@@ -183,6 +207,68 @@ pub const CLIFF_SLOPE: i32 = 3;
 /// Desert sand holds steeper banks than grass does: only real cliffs show stone there, so the stepped benches stop
 /// leaving thin dark stone slivers in the sand (audit 12 Dec 2026).
 pub const DESERT_CLIFF_SLOPE: i32 = 5;
+
+/// Whether a column is cherry grove: temperate, between the meadow's and the forest's moisture, on rising ground off
+/// the valley floors, inside a slow patch field so groves come as a few hills' worth of blossom, not as a band.
+/// Reads only the column's own climate and the seed, so every chunk agrees.
+pub fn cherry_here(
+    seed: u64,
+    x: f32,
+    z: f32,
+    temp: f32,
+    moist: f32,
+    above: i32,
+    slope: i32,
+) -> bool {
+    if !(0.42..0.58).contains(&temp)
+        || !(0.37..0.54).contains(&moist)
+        || above < 6
+        || slope >= CLIFF_SLOPE
+    {
+        return false;
+    }
+    let patch = fbm(seed ^ salt::CHERRY_PATCH, x * 0.0028, z * 0.0028, 3);
+    // The climate window shrinks the patch at its edges, so a grove fades out where its climate does.
+    let fit = cherry_fit(temp, moist);
+    patch + 0.08 * fit > CHERRY_PATCH_AT
+}
+
+/// Patch field value above which a column is grove (with the climate fit added). Lower it for more groves.
+const CHERRY_PATCH_AT: f32 = 0.545;
+
+/// Where the old-growth patch field turns the pine forest into old growth (about a fifth of the pine forest).
+const OLD_GROWTH_AT: f32 = 0.56;
+
+/// The old-growth patch field at a point: a slow noise, so the stands are a few hundred blocks across.
+fn old_growth_field(seed: u64, x: f32, z: f32) -> f32 {
+    fbm(seed ^ salt::OLD_GROWTH, x * 0.0030, z * 0.0030, 3)
+}
+
+/// How much of the pine forest's ground at a point is old growth, 0 to 1 (a soft edge for the grass colour).
+fn old_growth_weight(seed: u64, x: f32, z: f32) -> f32 {
+    smoothstep(
+        OLD_GROWTH_AT - 0.05,
+        OLD_GROWTH_AT + 0.01,
+        old_growth_field(seed, x, z),
+    )
+}
+
+/// How well a climate suits blossom: 1 at the window's heart, 0 at its edge.
+fn cherry_fit(temp: f32, moist: f32) -> f32 {
+    ((1.0 - ((temp - 0.50) / 0.08).abs()) * (1.0 - ((moist - 0.455) / 0.085).abs())).max(0.0)
+}
+
+/// The soft share of cherry grass on a column, 0 to 1: the grove's patch field over a ramp a little wider than the
+/// biome's own edge, so the pale grass fades in round a grove instead of stopping at its last tree.
+pub fn cherry_weight(seed: u64, x: f32, z: f32, temp: f32, moist: f32, above: i32) -> f32 {
+    if !(0.42..0.58).contains(&temp) || !(0.37..0.54).contains(&moist) || above < 2 {
+        return 0.0;
+    }
+    let patch = fbm(seed ^ salt::CHERRY_PATCH, x * 0.0028, z * 0.0028, 3);
+    let v = patch + 0.08 * cherry_fit(temp, moist);
+    smoothstep(CHERRY_PATCH_AT - 0.06, CHERRY_PATCH_AT + 0.01, v)
+        * smoothstep(2.0, 6.0, above as f32)
+}
 
 pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
     let b = base_parts(seed, x, z);
@@ -206,6 +292,31 @@ fn hill_octaves() -> u32 {
     } else {
         4
     }
+}
+
+/// Height range of the small knolls and hollows on mountain slopes (`mountain_knoll`).
+const MOUNTAIN_KNOLLS: f32 = 20.0;
+/// Blocks past a channel's edge where the knolls begin (`Terrain::shape`).
+const KNOLL_CLEAR: f32 = 4.0;
+
+/// Knolls and hollows a dozen blocks across on high mountain ground (`Terrain::shape`, after the valleys are carved),
+/// so a broad slope or a wide valley side breaks into irregular steps instead of long even terrace rings (13 Dec 2026,
+/// the "curved terraced bowl" at seed 7 near 1420,-1224, which is a valley side carved smooth by `rivernet::sample`).
+fn mountain_knoll(seed: u64, x: f32, z: f32, mountains: f32, h: f32) -> f32 {
+    if mountains <= 0.0 || !knolls_on() {
+        return 0.0;
+    }
+    let altitude = smoothstep(SEA as f32 + 12.0, SEA as f32 + 50.0, h);
+    (fbm(seed ^ salt::MOUNTAIN_DETAIL ^ 0x5EED, x * 0.07, z * 0.07, 2) - 0.5)
+        * MOUNTAIN_KNOLLS
+        * mountains
+        * altitude
+}
+
+/// Whether `TERRANE_MOUNTAIN_KNOLLS=off` turns the mountain knolls off (A/B for the look).
+fn knolls_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_MOUNTAIN_KNOLLS").is_none_or(|v| v != "off"))
 }
 
 /// Raw height, the hill noise it is built from, that noise's height scale, and the mountain mask. `shape` reuses the hill noise to
@@ -277,7 +388,20 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     let low = (1.0 - mountains) * (1.0 - inland) * smoothstep(sea - 1.0, sea + 3.0, h);
     if low > 0.0 {
         let dip = (value(seed ^ salt::LOW_RELIEF, x * 0.012, z * 0.012) - 0.5) * 14.0 * low;
-        h = (h + dip).max(sea + 1.0);
+        // Never raise the ground: lifting every low column to sea + 1 left a flat shelf whose edge was a sheer wall
+        // under the water (17 Dec 2026, seed 738 at -300, 124). The dip may only lower it, down to sea + 1.
+        // A hard floor at sea + 1 pressed wide plains into one flat sheet at 48 (shores with no elevation change), so
+        // the floor is soft: a smooth maximum over `SOFT_FLOOR` blocks, still never below the floor itself.
+        let floor = h.min(sea + 1.0);
+        let d = h + dip - floor;
+        h = floor
+            + if d >= SOFT_FLOOR {
+                d
+            } else if d <= -SOFT_FLOOR {
+                0.0
+            } else {
+                (d + SOFT_FLOOR) * (d + SOFT_FLOOR) / (4.0 * SOFT_FLOOR)
+            };
     }
     let land = smoothstep(sea + 2.0, sea + 8.0, h);
     // The broad height: continents and mountains, without the hills. The wet flats and lakes are gated on it, not
@@ -297,6 +421,20 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     // Rare landforms, each only in its own country. Kept apart from the height and returned on their own: the plan
     // routes trails over the ground without them, and `shape` lowers them where a trail passes.
     let mut extra = 0.0;
+    // Shore relief (17 Dec 2026), added below with the other landforms so trails level it where they pass: near a coast the continent noise can sit flat for hundreds of blocks, so plains met
+    // the sea at one height. Raise-only rises and bluffs, up to `BLUFF_MAX` blocks, gated on the broad height (not
+    // on `h`, which a gate on its own result would fold into steps). Zero where the broad ground is at the sea, so
+    // the coastline stays put; full a few blocks of broad height inland, fading out in the hills.
+    let mut shore_rise = 0.0;
+    let broad_here = sea + (cont - 0.43) * 130.0;
+    let bluff_w = smoothstep(sea + 0.5, sea + 3.5, broad_here)
+        * (1.0 - smoothstep(sea + 14.0, sea + 30.0, broad_here))
+        * (1.0 - mountains);
+    if bluff_w > 0.0 {
+        let n = value(seed ^ salt::SHORE_BLUFF, x * 0.010, z * 0.010);
+        shore_rise = smoothstep(0.20, 0.95, n) * BLUFF_MAX * bluff_w;
+    }
+    extra += shore_rise;
     // Dry country is stepped: flat benches with short risers, which turn to stone where they are steep.
     // Mountains are left out: the benches stay on the highlands only.
     let bench_w = st.arid * (1.0 - smoothstep(0.2, 0.6, mountains));
@@ -685,6 +823,10 @@ pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
         c.height -= 1;
         c.low = c.height;
         c.top = Block::Sand;
+        // An islet top sunk under the sea is the sea's own ground (a narrow spring at the sea's level left some).
+        if islet {
+            c.biome = Biome::Ocean;
+        }
         return;
     }
     // A dry column with the same water on two opposite sides, at most two blocks over it, is a one-wide strip between
@@ -706,16 +848,68 @@ pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
             }
         }
     }
+    let was = c.height;
     for o in beside {
         if (o.h.floor() as i32) < o.water && o.water > c.height {
             c.height = o.water;
             c.low = c.height;
         }
     }
+    // A trail column lifted to hold a pond in is the pond's bank, not the path: it stays out of the
+    // walkable strip so the path's own steps stay one block (tests/trail_profile.rs, seed 7 at -445, 703).
+    if c.top == Block::Path && c.height > was {
+        c.top = Block::Sand;
+    }
 }
 
 pub struct Terrain {
     pub plan: std::sync::Arc<WorldPlan>,
+    /// Surfaces already computed, shared by every thread (`Terrain::surface`).
+    surfaces: SharedSurfaces,
+}
+
+/// Whether `TERRANE_SURFACE_SHARED=off` turns off the shared surface memo in `Terrain::surface`.
+fn surface_shared_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_SURFACE_SHARED").is_none_or(|v| v != "off"))
+}
+
+/// Shards of the shared surface memo. A column set asks for its 34 x 34 ring and its shore pad, most of which its
+/// neighbours (often built on other threads) ask for too: on `bench 7` two thirds of the surfaces asked for are
+/// repeats. Shards keep the locks short and apart.
+const SURFACE_SHARDS: usize = 64;
+/// Surfaces kept per shard; a full shard starts over. Clearing changes speed, never results.
+const SURFACE_SHARD_MAX: usize = 1 << 14;
+
+type SurfaceShard = HashMap<(u32, u32), Surface, std::hash::BuildHasherDefault<MemoHasher>>;
+
+/// The shared surface memo: every surface is a pure function of the plan and the point, so whichever thread computed
+/// it, the value is the same.
+struct SharedSurfaces(Box<[std::sync::Mutex<SurfaceShard>]>);
+
+impl SharedSurfaces {
+    fn new() -> Self {
+        Self(
+            (0..SURFACE_SHARDS)
+                .map(|_| std::sync::Mutex::new(SurfaceShard::default()))
+                .collect(),
+        )
+    }
+    fn shard(&self, key: (u32, u32)) -> &std::sync::Mutex<SurfaceShard> {
+        // Points a chunk apart land in different shards, so threads on different chunks rarely meet on a lock.
+        let h = ((key.0 >> 5) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ ((key.1 >> 5) as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+        &self.0[(h >> 58) as usize % SURFACE_SHARDS]
+    }
+}
+
+impl Terrain {
+    pub fn new(plan: std::sync::Arc<WorldPlan>) -> Self {
+        Self {
+            plan,
+            surfaces: SharedSurfaces::new(),
+        }
+    }
 }
 /// Underwater ground by place and depth: Perlin patches of sand, gravel and clay. Shallows are mostly
 /// sand in fine patches; deeper water has broader patches with more gravel, and clay pools in the deep.
@@ -777,17 +971,73 @@ const SPAWN_BIOMES: [Biome; 8] = [
     Biome::Meadow,
     Biome::Forest,
     Biome::PineForest,
-    Biome::Autumn,
+    Biome::MapleSpruce,
     Biome::Desert,
     Biome::Snow,
     Biome::Marsh,
     Biome::Steppe,
 ];
 
-/// The biome of the spawn village for `seed`. It is a function of the seed alone, so every chunk agrees.
+/// The biome of the spawn village for `seed`: the seed's pick when the world has that biome near the origin, else the
+/// biome of the nearest suitable ground (`plan::spawn_choice`). A pure function of the seed, cached per seed.
 pub fn spawn_biome(seed: u64) -> Biome {
+    crate::plan::spawn_choice(seed).biome
+}
+
+/// The seed's own pick for its spawn village, before the search for ground that has that biome (`plan::spawn_choice`).
+pub fn spawn_biome_pick(seed: u64) -> Biome {
     let pick = (rand(seed ^ salt::SPAWN_BIOME, 0, 0) * SPAWN_BIOMES.len() as f32) as usize;
     SPAWN_BIOMES[pick.min(SPAWN_BIOMES.len() - 1)]
+}
+
+/// Position of `b` in the table of spawn biomes (`SPAWN_BIOMES`), for a fixed order that does not depend on search order.
+pub fn spawn_biome_rank(b: Biome) -> usize {
+    SPAWN_BIOMES
+        .iter()
+        .position(|&x| x == b)
+        .unwrap_or(usize::MAX)
+}
+
+/// Whether `b` can be a spawn village's biome.
+pub fn is_spawn_biome(b: Biome) -> bool {
+    SPAWN_BIOMES.contains(&b)
+}
+
+/// The biome the climate gives dry, flat ground at (x, z) whose height is `above` blocks over the sea, using the same
+/// rules as `Terrain::column_full` minus water, slope and shore. The spawn search reads it to find ground that already
+/// has the seed's biome. `tests/spawn_biome.rs` checks it against the real columns, so the two cannot drift apart.
+pub fn climate_biome(seed: u64, x: f32, z: f32, above: i32) -> Biome {
+    let clim = landform::climate(seed, x, z);
+    let temp = clim.temp - above.max(0) as f32 / 400.0;
+    let moist = clim.moist;
+    if temp < 0.26 {
+        Biome::Snow
+    } else if above > 70 && moist < 0.45 {
+        Biome::Highland
+    } else if temp > 0.60 && moist < 0.42 {
+        Biome::Desert
+    } else if above < 12 && moist > 0.52 {
+        Biome::Meadow
+    } else if cherry_here(seed, x, z, temp, moist, above, 0) {
+        Biome::Cherry
+    } else if moist > 0.45 {
+        let warp = 0.03 * (fbm(seed ^ salt::MAPLE_BELT, x * 0.004, z * 0.004, 2) - 0.5) * 2.0;
+        if temp < 0.37 + warp {
+            if old_growth_field(seed, x, z) > OLD_GROWTH_AT {
+                Biome::OldGrowth
+            } else {
+                Biome::PineForest
+            }
+        } else if temp < 0.46 + warp || fbm(seed ^ salt::AUTUMN, x * 0.003, z * 0.003, 2) > 0.63 {
+            Biome::MapleSpruce
+        } else {
+            Biome::Forest
+        }
+    } else if temp > 0.48 {
+        Biome::Steppe
+    } else {
+        Biome::Meadow
+    }
 }
 
 /// The sea floor, its basins and the islands, applied to the raw land height `h`. Landmarks, trails and the shore
@@ -847,14 +1097,126 @@ pub fn sea_drop(h: f32) -> f32 {
 /// before any chunk exists. The water test (`< SEA`) is the same as the terrain's, because the shore profile never
 /// moves a height across the sea.
 pub fn coarse_height(seed: u64, x: f32, z: f32) -> f32 {
+    inland_fill(
+        seed,
+        x,
+        z,
+        offshore(seed, x, z, base_parts(seed, x, z).h),
+        DIP_MAX,
+    )
+}
+
+/// `coarse_height` before `inland_fill`: the ground the open-sea test looks along.
+fn coarse_raw(seed: u64, x: f32, z: f32) -> f32 {
     offshore(seed, x, z, base_parts(seed, x, z).h)
+}
+
+/// Inland dips up to this deep under the sea fill to dry ground (`inland_fill`); deeper ones stay sea-level pools.
+const DIP_MAX: f32 = 6.0;
+/// The drainage network sees every inland dip up to this deep as filled (`drain_height`), so a river runs on through
+/// a deeper pool to the real sea instead of ending in it.
+const DRAIN_DIP_MAX: f32 = 40.0;
+/// Spacing of the grid the open-sea test is decided on (`open_sea_at`), in blocks.
+const DIP_GRID: i32 = 8;
+/// Distances along each ray that must all be under the sea for open water (`open_sea_at`).
+const DIP_RAY: [f32; 3] = [24.0, 64.0, 128.0];
+/// Rays the open-sea test casts.
+const DIP_DIRS: usize = 12;
+
+/// Whether `TERRANE_INLAND_FILL=on` fills inland ground under the sea's level. Off by default: on the PC (3060 Ti,
+/// seed 7, view 12) it cost about 9% of the load before the shared memo, and the larger river network it makes still
+/// costs about 2.5% of the instructions (13 Dec 2026), so it waits for a cheaper form.
+fn inland_fill_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_INLAND_FILL").is_some_and(|v| v == "on"))
+}
+
+/// Inland ground a little under the sea's level with no open sea beyond it stands just over the sea instead, so a
+/// dip in low country is a dry flat, not a round pool of sea water a river runs through (13 Dec 2026, seed 7 near
+/// -330,780; Nate chose the fill). Ground deeper than `DIP_MAX` and anything joined to open water keep the sea.
+fn inland_fill(seed: u64, x: f32, z: f32, h: f32, max: f32) -> f32 {
+    if h >= SEA as f32 || h < SEA as f32 - max || !inland_fill_on() {
+        return h;
+    }
+    // Blended between the four grid corners round the column, so where a dip opens to the sea the ground eases
+    // from the flat down into the water instead of stepping at a cell edge.
+    let (fx, fz) = (x / DIP_GRID as f32, z / DIP_GRID as f32);
+    let (gx, gz) = (fx.floor() as i32, fz.floor() as i32);
+    let (tx, tz) = (fx - gx as f32, fz - gz as f32);
+    let o = |i: i32, j: i32| f32::from(u8::from(open_sea_at(seed, gx + i, gz + j)));
+    let open = (o(0, 0) * (1.0 - tx) + o(1, 0) * tx) * (1.0 - tz)
+        + (o(0, 1) * (1.0 - tx) + o(1, 1) * tx) * tz;
+    if open >= 1.0 {
+        return h;
+    }
+    // Deeper dips fill less, fading out over the last 4 blocks to `max`, so there is no cliff at that depth.
+    let shallow = smoothstep(SEA as f32 - max, SEA as f32 - max + 4.0, h);
+    let lifted = SEA as f32 + 0.5;
+    h + (lifted - h) * (1.0 - open) * shallow
+}
+
+/// Open-sea answers per `DIP_GRID` grid point, keyed by (grid x, grid z, seed), shared by every generation thread
+/// (each grid point costs up to 36 height reads, and neighbouring chunks on other threads ask for the same ones).
+type DipShard = HashMap<(i32, i32, u64), bool, std::hash::BuildHasherDefault<MemoHasher>>;
+const DIP_SHARDS: usize = 64;
+const DIP_SHARD_MAX: usize = 1 << 14;
+static DIP_MEMO: std::sync::OnceLock<Box<[std::sync::Mutex<DipShard>]>> =
+    std::sync::OnceLock::new();
+
+thread_local! {
+    /// The ray that found open sea last on this thread: tried first next time. Only the order of the tries
+    /// changes, never the answer (`open_sea_at` asks whether any ray is open).
+    static DIP_LAST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether the `DIP_GRID` grid point (gx, gz) lies on open sea: along at least one of `DIP_DIRS` rays from it the
+/// ground is under the sea at every `DIP_RAY` distance. A pond a few dozen blocks across fails every ray; a shore,
+/// a bay or an estuary opens to the sea along one. Decided per cell, from the seed alone, so every chunk agrees.
+fn open_sea_at(seed: u64, gx: i32, gz: i32) -> bool {
+    let key = (gx, gz, seed);
+    let shards = DIP_MEMO.get_or_init(|| {
+        (0..DIP_SHARDS)
+            .map(|_| std::sync::Mutex::new(DipShard::default()))
+            .collect()
+    });
+    let shard = &shards[(gx.wrapping_mul(0x9E37_79B1u32 as i32)
+        ^ gz.wrapping_mul(0x85EB_CA77u32 as i32)) as u32 as usize
+        % DIP_SHARDS];
+    if let Some(&v) = shard.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return v;
+    }
+    let (cx, cz) = ((gx * DIP_GRID) as f32, (gz * DIP_GRID) as f32);
+    let first = DIP_LAST.with(|c| c.get());
+    let open_ray = (0..DIP_DIRS).map(|i| (first + i) % DIP_DIRS).find(|&k| {
+        let a = k as f32 * std::f32::consts::TAU / DIP_DIRS as f32;
+        let (ux, uz) = (a.cos(), a.sin());
+        DIP_RAY
+            .iter()
+            .all(|&r| coarse_raw(seed, cx + ux * r, cz + uz * r) < SEA as f32)
+    });
+    if let Some(k) = open_ray {
+        DIP_LAST.with(|c| c.set(k));
+    }
+    let open = open_ray.is_some();
+    let mut m = shard.lock().unwrap_or_else(|e| e.into_inner());
+    if m.len() >= DIP_SHARD_MAX {
+        m.clear();
+    }
+    m.insert(key, open);
+    open
 }
 
 /// The ground height the drainage network reads at (x, z): the land as `shape` sees it before rivers and lakes,
 /// including the landform extra and the shore's slope, so a node near the coast is as high as the coast really is.
 pub fn drain_height(seed: u64, x: f32, z: f32) -> f32 {
     let b = base_parts(seed, x, z);
-    shore_profile(offshore(seed, x, z, b.h + b.extra))
+    shore_profile(inland_fill(
+        seed,
+        x,
+        z,
+        offshore(seed, x, z, b.h + b.extra),
+        DRAIN_DIP_MAX,
+    ))
 }
 
 /// How strongly a river cuts at (x, z), 0..=1, before the height gate in `landform::carve_river`. Exposed for the
@@ -871,7 +1233,22 @@ impl Terrain {
     /// The ground height, whether it is a trail, and the water level over it.
     pub fn surface(&self, x: f32, z: f32) -> Surface {
         if !surface_memo_on() {
-            return self.shape(x, z, true);
+            if !surface_shared_on() {
+                return self.shape(x, z, true);
+            }
+            let key = (x.to_bits(), z.to_bits());
+            let shard = self.surfaces.shard(key);
+            if let Some(s) = shard.lock().ok().and_then(|m| m.get(&key).copied()) {
+                return s;
+            }
+            let s = self.shape(x, z, true);
+            if let Ok(mut m) = shard.lock() {
+                if m.len() >= SURFACE_SHARD_MAX {
+                    m.clear();
+                }
+                m.insert(key, s);
+            }
+            return s;
         }
         // A pure function of the seed and the point, so the memo changes speed, never results (as `shore_height`).
         let key = (x.to_bits() as i32, z.to_bits() as i32, self.plan.seed);
@@ -890,12 +1267,45 @@ impl Terrain {
     }
     /// The ground height and water level. `trails` is false for the shore search, which only needs to know where
     /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
+    /// The height a trail's profile is levelled on at (x, z): the carved ground with no trail and no rare landform, or
+    /// the water's surface where a river or lake lies over it (a ford crosses at the water).
+    pub fn trail_ground_height(&self, x: f32, z: f32) -> f32 {
+        let s = self.shape_with(x, z, false, true);
+        s.h.max(s.water as f32 + 1.0)
+    }
+
     /// The ground height at (x, z) with no trail on it: what a trail's profile must stay close to (tests).
     #[doc(hidden)]
     pub fn natural_height(&self, x: f32, z: f32) -> f32 {
         self.shape_with(x, z, false, true).h
     }
 
+    /// The height `h` after the landmarks' pull (and the plaza's relief), the same arithmetic as the landmark loop in
+    /// `shape_with`, without its water handling.
+    fn landmark_height(&self, x: f32, z: f32, mut h: f32) -> f32 {
+        let seed = self.plan.seed;
+        for lm in &self.plan.landmarks {
+            let (dx, dz) = (x - lm.x as f32, z - lm.z as f32);
+            let outer = lm.kind.blend_outer();
+            let reach = lm.radius * outer * 1.2;
+            if dx.abs() > reach || dz.abs() > reach {
+                continue;
+            }
+            let d = lm.rim_distance(x, z) / lm.radius;
+            let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
+            h += (lm.ground - h) * w;
+            if lm.kind == Kind::SpawnPlaza {
+                let rim = lm.rim_distance(x, z);
+                let pad = lm.radius * lm.kind.blend_flat();
+                let end = lm.radius * outer;
+                let keep = h.min(SEA as f32 + 1.0);
+                h = (h + spawn_ring_relief(seed, x, z, rim, pad, end)
+                    * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h))
+                .max(keep);
+            }
+        }
+        h
+    }
     fn shape(&self, x: f32, z: f32, trails: bool) -> Surface {
         self.shape_with(x, z, trails, false)
     }
@@ -924,7 +1334,7 @@ impl Terrain {
             smoothstep(3.0, 12.0, td)
         };
         let mut h = base + extra * keep;
-        h = offshore(seed, x, z, h);
+        h = inland_fill(seed, x, z, offshore(seed, x, z, h), DIP_MAX);
         let a = h - SEA as f32;
         let in_span = a > landform::RIVER_SPAN.0 && a < landform::RIVER_SPAN.1;
         let floor_cap = if valleys_on() {
@@ -947,6 +1357,19 @@ impl Terrain {
             let near = 1.0 - smoothstep(end, end + SPAWN_VALLEY_FADE, lm.rim_distance(x, z));
             let w = 1.0 - near * smoothstep(0.0, 0.25, mountains);
             h += (carved - h) * w;
+        }
+        // Knolls on the high slopes and valley sides, carved in after the valleys so the smooth valley walls break up
+        // too. None within `KNOLL_CLEAR` of a channel (banks and beds keep their levels), on a trail or round the spawn plaza.
+        let past = cut
+            .as_ref()
+            .map_or(f32::MAX, |c| c.0[0].past.min(c.0[1].past));
+        let knoll = mountain_knoll(seed, x, z, mountains, h);
+        if knoll != 0.0 {
+            // The spawn plaza's ramp keeps its own slopes, as with the valleys (`SPAWN_VALLEY_FADE`).
+            let lm = &self.plan.landmarks[0];
+            let end = lm.radius * lm.kind.blend_outer();
+            let away = smoothstep(end, end + SPAWN_VALLEY_FADE, lm.rim_distance(x, z));
+            h += knoll * keep * away * smoothstep(KNOLL_CLEAR, KNOLL_CLEAR + 12.0, past);
         }
         // Water stands only where a river's channel or a lake holds it. Everywhere else the water level is the sea's,
         // so a dip in a valley's side stays dry instead of filling to the river's level.
@@ -1057,7 +1480,9 @@ impl Terrain {
         // sea shore slopes it down. Where the carved ground is further under the profile than a trail can level
         // (`trail::MAX_RAISE`), the trail is not here: it would stand on a causeway between the valley's walls. The
         // pull fades out over `trail::RAISE_FADE` blocks of that gap, so the ground eases back to its natural shape.
-        let gap = trail_profile.map_or(0.0, |ph| (ph - h).abs());
+        // The profile was laid on the ground with the landmarks' pull in it, so the gap is measured against that same
+        // ground. Measured before the pull, a trail across a plaza's apron looked like a causeway and was dropped.
+        let gap = trail_profile.map_or(0.0, |ph| (ph - self.landmark_height(x, z, h)).abs());
         let gate = 1.0
             - smoothstep(
                 crate::trail::MAX_RAISE,
@@ -1078,11 +1503,8 @@ impl Terrain {
         // Near a walkable trail the ground is pulled to the trail's profile (see `plan::trail_segments`), which
         // is the same at every column across the trail, so the path climbs at a limited grade and never jumps.
         // It comes before the landmarks, whose own pull then fades over the trail as it does over any ground.
-        if let Some(ph) = trail_profile.filter(|_| trail.map_or(false, |(d, _)| d < 12.0)) {
-            let d = trail.map_or(f32::MAX, |(d, _)| d);
-            h += (ph - h) * (1.0 - smoothstep(crate::trail::PULL_FULL, 9.0, d)) * gate;
-        }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
+        let mut lm_w = 0.0f32;
         for lm in &self.plan.landmarks {
             let (dx, dz) = (x - lm.x as f32, z - lm.z as f32);
             let outer = lm.kind.blend_outer();
@@ -1094,6 +1516,7 @@ impl Terrain {
             let d = lm.rim_distance(x, z) / lm.radius;
             let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
             h += (lm.ground - h) * w;
+            lm_w = lm_w.max(w);
             // A landmark's ground stays dry: river water near it settles under the ground it was built on.
             if w > 0.0 && water > SEA {
                 water = water.min((lm.ground.floor() as i32 - 2).max(SEA));
@@ -1109,13 +1532,23 @@ impl Terrain {
                 .max(keep);
             }
         }
+        // The pull comes after the landmarks, because the profile was laid on the ground with their pull in it: pulling
+        // the ground before the landmarks lifted a trail on a plaza's apron by the landmark's own offset. It fades out
+        // with the landmark's own weight, so a pad stays as flat as the landmark made it.
+        if let Some(ph) = trail_profile.filter(|_| trail.is_some_and(|(d, _)| d < 12.0)) {
+            let d = trail.map_or(f32::MAX, |(d, _)| d);
+            h += (ph - h)
+                * (1.0 - smoothstep(crate::trail::PULL_FULL, 9.0, d))
+                * gate
+                * (1.0 - lm_w);
+        }
         // The strip forced to path past the ragged edge stays only where nothing (a landmark's pull) moved the ground
         // off the profile.
         let on_trail = on_trail
             && (cover == crate::trail::Cover::Path
-                || trail_profile.map_or(false, |ph| (h - ph).abs() < 0.3));
+                || trail_profile.is_some_and(|ph| (h - ph).abs() < 0.3));
         let path_step = on_trail
-            && trail_profile.map_or(false, |ph| (h - ph).abs() < 0.02)
+            && trail_profile.is_some_and(|ph| (h - ph).abs() < 0.02)
             && td <= crate::trail::STEP_REACH
             && h - h.floor() >= 0.5;
         Surface {
@@ -1244,8 +1677,8 @@ impl Terrain {
         }
         // Every other row or so: a hash of the row and of a 16-block stretch of it.
         let (row, run) = if along_x { (x, z >> 4) } else { (z, x >> 4) };
-        let hsh = crate::noise::hash(self.plan.seed ^ 0x57A1_25, row, run);
-        if hsh % 3 != 0 {
+        let hsh = crate::noise::hash(self.plan.seed ^ 0x0057_A125, row, run);
+        if !hsh.is_multiple_of(3) {
             return None;
         }
         Some(match (along_x, d > 0.0) {
@@ -1313,11 +1746,23 @@ impl Terrain {
             Biome::Meadow
         } else if above < 12 && moist > 0.52 && slope < 2 {
             Biome::Marsh
+        } else if cherry_here(seed, xf, zf, temp, moist, above, slope) {
+            Biome::Cherry
         } else if moist > 0.45 {
-            if temp < 0.40 {
-                Biome::PineForest
+            // The maple-spruce belt sits on the warm edge of the pine forest. Its edges wander with a slow warp, so
+            // the belt widens and narrows instead of running as a stripe.
+            let warp = 0.03 * (fbm(seed ^ salt::MAPLE_BELT, xf * 0.004, zf * 0.004, 2) - 0.5) * 2.0;
+            if temp < 0.37 + warp {
+                if old_growth_field(seed, xf, zf) > OLD_GROWTH_AT {
+                    Biome::OldGrowth
+                } else {
+                    Biome::PineForest
+                }
+            } else if temp < 0.46 + warp {
+                Biome::MapleSpruce
             } else if autumn {
-                Biome::Autumn
+                // The old autumn woods' patches are maple-spruce wood too (Nate, 13 Dec 2026: it replaces them).
+                Biome::MapleSpruce
             } else {
                 Biome::Forest
             }
@@ -1330,7 +1775,7 @@ impl Terrain {
         // biome. Past the full zone a dither, from the seed and the column, gives the feather its edge.
         let zone = self.spawn_zone(xf, zf, SPAWN_FEATHER);
         let grass_zone = self.spawn_zone(xf, zf, SPAWN_GRASS_FEATHER);
-        let spawn_b = spawn_biome(seed);
+        let spawn_b = self.plan.spawn_biome;
         let biome = if above > 2
             && zone > 0.0
             && (zone >= 1.0 || rand(seed ^ salt::SPAWN_ZONE, x, z) < zone)
@@ -1361,6 +1806,9 @@ impl Terrain {
                     | Biome::PineForest
                     | Biome::Marsh
                     | Biome::Steppe
+                    | Biome::MapleSpruce
+                    | Biome::Cherry
+                    | Biome::OldGrowth
             )
         {
             // The path breaking up into coarse dirt reads as a wide brown band under green woods and meadow, so
@@ -1476,6 +1924,12 @@ impl Terrain {
                     // Autumn is patchier: open glades between thick woods.
                     Biome::Autumn => (0.20 + 0.65 * wood()) * rim * glade(),
                     Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
+                    // Tall and close, with glades: the giant spruces need the room the glades leave.
+                    Biome::MapleSpruce => (0.62 + 0.30 * wood()) * rim * glade(),
+                    // Giants stand far apart: a lower stand, no glades, so the 2x2 trunks have room.
+                    Biome::OldGrowth => (0.52 + 0.14 * wood()) * rim,
+                    // Groves, not woods: blossom trees stand apart over open grass, thicker in the patch's heart.
+                    Biome::Cherry => 0.46 + 0.26 * grove() + 0.14 * copse(),
                     Biome::Meadow => {
                         (0.24 - 0.12 * open)
                             + 0.55 * grove()
@@ -1581,8 +2035,19 @@ impl Terrain {
                 cover = pal.coarse_dirt;
             } else if pal.forest_floor != 0
                 && matches!(top, Block::Grass | Block::ForestGrass | Block::PineGrass)
-                && matches!(biome, Biome::Forest | Biome::Autumn | Biome::PineForest)
+                && matches!(
+                    biome,
+                    Biome::Forest
+                        | Biome::Autumn
+                        | Biome::PineForest
+                        | Biome::MapleSpruce
+                        | Biome::OldGrowth
+                )
                 && tree_density >= 0.5
+                // Only ground that can grow the trees: `gen` plants none within 2 blocks of the water's level, so a
+                // flat at the sea's level showed a bare fan of forest floor with no wood over it (13 Dec 2026, seed
+                // 9257 at -1522,2202, a glade edge on a sea-level flat).
+                && dry > 2
                 && self.spawn_zone(xf, zf, 24.0) <= 0.0
                 && !self
                     .plan
@@ -1614,14 +2079,25 @@ impl Terrain {
         }
         // Soft weights from the same fields that pick the biome, so the grass color changes gradually.
         let wet = smoothstep(0.42, 0.48, moist);
-        let pine = 1.0 - smoothstep(0.36, 0.44, temp);
+        // The maple-spruce belt sits between pine and forest, on the same warped edges the biome uses.
+        let warp = if wet > 0.0 {
+            0.03 * (fbm(seed ^ salt::MAPLE_BELT, xf * 0.004, zf * 0.004, 2) - 0.5) * 2.0
+        } else {
+            0.0
+        };
+        let pine = 1.0 - smoothstep(0.34, 0.40, temp - warp);
+        let maple = (1.0 - pine) * (1.0 - smoothstep(0.43, 0.49, temp - warp));
         let aut = smoothstep(0.58, 0.68, autumn_f);
-        let autumn_w = wet * (1.0 - pine) * aut;
+        let og = old_growth_weight(seed, xf, zf);
+        let broad = 1.0 - pine - maple;
+        let autumn_w = wet * broad * aut;
         let weights = [
             (Biome::Meadow, 1.0 - wet),
-            (Biome::PineForest, wet * pine),
+            (Biome::PineForest, wet * pine * (1.0 - og)),
+            (Biome::OldGrowth, wet * pine * og),
+            (Biome::MapleSpruce, wet * maple),
             (Biome::Autumn, autumn_w),
-            (Biome::Forest, wet * (1.0 - pine) * (1.0 - aut)),
+            (Biome::Forest, wet * broad * (1.0 - aut)),
         ];
         let mut mix = [0f32; 3];
         for (b, w) in weights {
@@ -1643,6 +2119,10 @@ impl Terrain {
             (Biome::Marsh, marsh),
             (Biome::Steppe, steppe),
             (Biome::Desert, desert),
+            (
+                Biome::Cherry,
+                cherry_weight(seed, xf, zf, temp, moist, above),
+            ),
         ] {
             let c = grass_color(b);
             for (m, &v) in mix.iter_mut().zip(c.iter()) {

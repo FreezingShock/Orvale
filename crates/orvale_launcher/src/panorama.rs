@@ -9,7 +9,7 @@
 //! Everything here is generated on the machine that runs it, under `target/` (git-ignored), so no image is committed.
 
 use crate::process::{quiet, Event};
-use orvale_core::version;
+use orvale_shell::version;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

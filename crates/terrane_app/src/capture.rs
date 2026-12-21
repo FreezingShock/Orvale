@@ -61,6 +61,54 @@ pub struct Capture {
     /// TERRANE_CAPTURE_CLEAN is set: the shot is taken with no UI at all (no HUD, sprint bar, crosshair, overlays,
     /// chat or toasts). The launcher's panorama bake sets it, so its pictures are of the world only.
     pub clean: bool,
+    /// TERRANE_CAPTURE_UI is set: the shot is of the interface alone. No pose waits for the world, and the world
+    /// streams one chunk (see `view_for`), so a tooltip or menu shot costs a few frames, not a world load.
+    pub ui_only: bool,
+    /// TERRANE_CAPTURE_CROP=x,y,w,h: the saved picture is that rectangle of the frame (clamped to the frame).
+    crop: Option<(u32, u32, u32, u32)>,
+}
+
+/// TERRANE_CAPTURE_UI is set to anything but `0`.
+pub fn ui_only() -> bool {
+    std::env::var("TERRANE_CAPTURE_UI").is_ok_and(|v| v != "0")
+}
+
+/// The view (chunks, detail levels) the world streams in a capture. Normal runs, and captures with neither knob
+/// set, keep `view`. TERRANE_CAPTURE_UI streams one chunk at detail 1. TERRANE_CAPTURE_VIEW=<chunks>[,<levels>] streams that
+/// many chunks at detail 1 (or that many levels): an in-game shot that needs only the near ground loads in a fraction of the time.
+pub fn view_for(view: (i32, u8)) -> (i32, u8) {
+    if std::env::var_os("TERRANE_CAPTURE").is_none() {
+        return view;
+    }
+    if ui_only() {
+        return (1, 1);
+    }
+    // `<chunks>` is one detail level; `<chunks>,<levels>` adds coarser rings beyond it (cheap far terrain), so a
+    // shot has a horizon without a full world load.
+    let raw = std::env::var("TERRANE_CAPTURE_VIEW").unwrap_or_default();
+    let mut parts = raw.split(',').map(|v| v.trim().parse::<i32>().ok());
+    match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(n), l) if n >= 1 => (
+            n.min(view.0),
+            l.map_or(1, |l| l.clamp(1, view.1 as i32) as u8),
+        ),
+        _ => view,
+    }
+}
+
+fn crop_from_env() -> Option<(u32, u32, u32, u32)> {
+    let raw = std::env::var("TERRANE_CAPTURE_CROP").ok()?;
+    let v: Vec<u32> = raw
+        .split(',')
+        .filter_map(|n| n.trim().parse().ok())
+        .collect();
+    match v[..] {
+        [x, y, w, h] if w > 0 && h > 0 => Some((x, y, w, h)),
+        _ => {
+            eprintln!("TERRANE_CAPTURE_CROP: '{raw}' is not x,y,w,h; saving the whole frame");
+            None
+        }
+    }
 }
 
 impl Capture {
@@ -91,6 +139,8 @@ impl Capture {
                 .map(std::time::Duration::from_secs_f32),
             held_since: None,
             clean: std::env::var_os("TERRANE_CAPTURE_CLEAN").is_some(),
+            ui_only: ui_only(),
+            crop: crop_from_env(),
         }
     }
 
@@ -126,11 +176,27 @@ impl Capture {
         self.poses.get(self.next)?.sun
     }
 
+    /// Where the first pose puts the eye, for starting the world there.
+    pub fn first_pos(&self) -> Option<Vec3> {
+        self.poses.first().map(|p| p.pos)
+    }
+
     /// Save the frame just drawn for the current pose and move to the next one.
     pub fn save(&mut self, rgba: &[u8], width: u32, height: u32) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(&self.out)?;
         let path = self.out.join(format!("{}.png", self.current().name));
-        write_png(&path, rgba, width, height)?;
+        match self.crop {
+            Some((x, y, w, h)) if x < width && y < height => {
+                let (w, h) = (w.min(width - x), h.min(height - y));
+                let mut out = Vec::with_capacity((w * h * 4) as usize);
+                for row in y..y + h {
+                    let a = ((row * width + x) * 4) as usize;
+                    out.extend_from_slice(&rgba[a..a + (w * 4) as usize]);
+                }
+                write_png(&path, &out, w, h)?;
+            }
+            _ => write_png(&path, rgba, width, height)?,
+        }
         self.next += 1;
         self.posed = false;
         self.synced = false;
@@ -299,9 +365,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         }
         // The lantern lab, one shot per group of lanterns (lantern_lab_pillar_se, ...). Run with TERRANE_LANTERN_LAB=1,
         // which builds the lab (worker.rs). The '+' parts (`+h=23` for night) go on every shot's name.
-        if base == "lantern_lab" {
+        if base == "lantern_lab" || base == "lantern_lab_stress" {
             let rest = &name[base.len()..];
-            for (view, eye, yaw, pitch) in orvale_core::models::lab_views() {
+            let views = if base == "lantern_lab" {
+                orvale_core::models::lab_views()
+            } else {
+                orvale_core::models::stress_views()
+            };
+            for (view, eye, yaw, pitch) in views {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -315,9 +386,16 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             continue;
         }
         // The farm lab: the wet and dry tilled rows from two views. Run with TERRANE_FARM_LAB=1.
-        if base == "farm_lab" {
+        // A single view by its own name (e.g. `farm_lab_big_field+hl=wheat`) runs only that view.
+        if base.starts_with("farm_lab") {
             let rest = &name[base.len()..];
-            for (view, eye, yaw, pitch) in orvale_core::farming::lab_views() {
+            let one = orvale_core::farming::lab_views()
+                .into_iter()
+                .any(|v| v.0 == base);
+            for (view, eye, yaw, pitch) in orvale_core::farming::lab_views()
+                .into_iter()
+                .filter(|v| !one || v.0 == base)
+            {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -370,6 +448,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 _ => orvale_core::blocks::blend_lab_views(),
             };
             for (view, eye, yaw, pitch) in views {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The stone lab: one shot per row of stones. Run with TERRANE_STONE_LAB=1.
+        if base == "stone_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::block_art::stone_lab_views() {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -449,6 +543,135 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         if base == "bed_lab" {
             let rest = &name[base.len()..];
             for (view, eye, yaw, pitch) in orvale_core::beds::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The candle lab (TERRANE_CANDLE_LAB=1): every wax lit on a table, the stages, a close look, the dyed row and the
+        // crowd of lit candles. Add `+h=22` for night.
+        if base == "candle_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::candles::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The garden lab (TERRANE_GARDEN_LAB=1): the Garden's blocks in a row, hedges, a bridge and the soils.
+        if base == "garden_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::garden_blocks::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The cake lab (TERRANE_CAKE_LAB=1): the carrot cake whole and eaten, close and from the side.
+        if base == "cake_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::cake::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The flower lab (TERRANE_FLOWER_LAB=1): every wild flower in clumps of three.
+        if base == "flower_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::flower_models::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The pot lab (TERRANE_POT_LAB=1): every flower pot, empty and potted, in rows, close and on a shelf.
+        if base == "pot_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::flower_pots::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The pressure plate lab (TERRANE_PLATE_LAB=1): the woods, stones, metals, and a doorway with plates beside it.
+        if base == "plate_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::plates::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The snow lab (TERRANE_SNOW_LAB=1): the seven layers and the snow block, and layers resting on other blocks.
+        if base == "snow_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::snow_layers::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The sapling lab (TERRANE_SAPLING_LAB=1): sprouts, young saplings and the grown trees of every kind.
+        if base == "sapling_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::saplings::lab_views() {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -607,6 +830,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options_performance"
             | "options_perf"
             | "seed"
+            | "worlds"
+            | "new_world"
             | "gallery"
             | "gallery_sliders"
             | "chat_lines"
@@ -615,6 +840,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "chat_give"
             | "chat_give_later"
             | "chat_give_scrolled"
+            | "chat_notices"
             | "toast_stack"
             | "toast_burst"
             | "biome_card"
@@ -632,7 +858,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "tier_card_open"
             | "tier_card_rows"
             | "tier_card_exit"
+            | "tier_card_fold"
+            | "tier_card_custom"
+            | "tier_card_skill"
+            | "tier_card_hearth"
             | "tier_card_iron"
+            | "tier_card_first"
+            | "tier_card_beast"
             | "night_village"
             | "noon_village"
             | "time"
@@ -651,7 +883,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "time_panel" | "season_spring" | "season_summer" | "season_autumn"
             | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
             | "sky_night" | "weather_rain" | "weather_storm" | "weather_snow" | "weather_wet"
-            | "weather_cloudy" => {
+            | "weather_cloudy" | "weather_fog" => {
                 // The capture presets are placed round the origin, which is the spawn on mainland seeds (seed 7 is one).
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view([0.0, 0.0], ground);
                 (Vec3::from_array(eye), yaw, pitch)
@@ -691,6 +923,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "far_view" => (Vec3::new(-52.0, ground + 140.0, -52.0), FRAC_PI_4, -0.25),
             // Close to the cairn, low, so the sun's shadows show on the plaza.
             "shadow_close" => (Vec3::new(-18.0, ground + 7.0, -18.0), FRAC_PI_4, -0.35),
+            // Old Growth Spruce (seed 7, a stand near x -176, z 360): from above the stand, then at the foot of the giants.
+            "old_growth" => (Vec3::new(-176.0, 130.0, 320.0), 1.5708, -0.45),
+            "old_growth_ground" => (Vec3::new(-176.0, 92.0, 352.0), 1.5708, -0.08),
             // Inland, looking east over the sea (seed 7): the near and far rings meet over the water.
             "ring_water" => (Vec3::new(150.0, 100.0, 96.0), 0.0, -0.25),
             // Seed 6947, over the lake at x -360, z 120: a lake at one level beside a flush rim, and overlapping water
@@ -718,7 +953,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // crossfade band runs through this view, so it shows whether the copies trade places cleanly.
             "ring_band" => (Vec3::new(340.0, 120.0, 90.0), -0.6, -0.7),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
-            "underwater" => (Vec3::new(356.0, 42.0, 100.0), 0.0, -0.05),
+            // Moved up the slope (14 Dec): the deeper sea since #1126 left the old spot over bare deep bed; the seagrass
+            // now grows on the shallower terraces ahead.
+            "underwater" | "hud_breath" => (Vec3::new(385.0, 45.0, 100.0), 0.0, -0.2),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(366.0, 40.0, 100.0), 0.0, 0.7),
             // Under the sea, looking up and a little ahead, where the light shafts reach down from the surface (seed 7).
@@ -747,7 +984,18 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "water_river_low" => (Vec3::new(40.0, 70.0, -1330.0), 0.0, -0.75),
             "water_lake" => (Vec3::new(-168.0, 90.0, -1470.0), 0.0, -1.0),
             "water_ocean" => (Vec3::new(330.0, 90.0, 110.0), 0.0, -1.0),
+            // Poured water (13 Dec, seed 7): with TERRANE_CAPTURE_POUR=9,12 a bucket's source stands on the plaza ground
+            // south-east of the spawn and has spread by the time the shot is taken. Beside it, from above, and from a
+            // low eye. `TERRANE_WATER_FIELD=off` is the old look.
+            "pour_beside" => (Vec3::new(5.0, ground + 2.3, 12.4), 0.0, -0.4),
+            "pour_above" => (Vec3::new(9.0, ground + 9.0, 12.0), 0.0, -1.5),
+            "pour_low" => (Vec3::new(4.0, ground + 1.0, 12.4), 0.0, -0.12),
             // The same shore at a standing eye height, looking along it: the sky's reflection takes over at a glance.
+            // Fishing (13 Dec, seed 7): the same shore, rod in hand and a held line on the water ahead: floating, a
+            // nibble (small dips), a bite (the bobber dragged under). Add `+wx=rain` for rain rings around it.
+            "fish_float" | "fish_nibble" | "fish_bite" => {
+                (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22)
+            }
             "water_coast_low" => (Vec3::new(284.0, 49.2, 108.0), 0.35, -0.22),
             // In the deepest part of the bay, 3 blocks over the bed, looking along it: the fog, the light shafts and
             // the caustics on the bed.
@@ -764,6 +1012,45 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(8.0, ground + 3.0, -14.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.1,
+            ),
+            // The village houses outside and inside (15 Dec): door-side views of the plaster cottage, and from
+            // the doorway of each house toward its back wall (seed 7). `+roof` looks up at the stair-lined roof.
+            "house_cottage_out" => (
+                Vec3::new(5.0, ground + 3.0, -28.0),
+                std::f32::consts::PI,
+                -0.12,
+            ),
+            "house_cottage_in" => (
+                Vec3::new(-5.5, ground + 1.7, -28.0),
+                std::f32::consts::PI,
+                -0.15,
+            ),
+            "house_roof_in" => (
+                Vec3::new(-6.0, ground + 1.7, -28.0),
+                std::f32::consts::PI,
+                0.75,
+            ),
+            "house_tavern_in" => (
+                Vec3::new(-31.0, ground + 1.7, -5.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.15,
+            ),
+            "house_smithy_in" => (Vec3::new(5.5, ground + 1.7, -29.0), 0.0, -0.2),
+            "house_chapel_in" => (
+                Vec3::new(29.0, ground + 1.7, -5.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.1,
+            ),
+            "house_barn_in" => (
+                Vec3::new(30.0, ground + 1.7, 5.5),
+                std::f32::consts::FRAC_PI_2,
+                -0.15,
+            ),
+            "house_corner" => (Vec3::new(-24.0, ground + 7.0, 5.0), -2.06, -0.4),
+            "house_miller_out" => (
+                Vec3::new(19.0, ground + 3.0, -10.5),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
             ),
             // Close on the flower bed south of the plaza (x 5 to 7, z 15 to 16), to judge the plant sprites that
             // stand in its cells (seed 7).
@@ -827,6 +1114,21 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 0.05,
             ),
+            // Fog banks from a hill-top over the plaza (the banks fill the low ground), and the same low in the bank.
+            // The paving close up, looking down: puddles take the sky.
+            "weather_puddles" => {
+                let (eye, yaw, _) = orvale_core::village::spawn_view([0.0, 0.0], ground);
+                (Vec3::from_array(eye), yaw, -0.3)
+            }
+            "weather_fog_low" => {
+                let (eye, yaw, _) = orvale_core::village::spawn_view([0.0, 0.0], ground);
+                (Vec3::from_array(eye), yaw + 0.5, 0.0)
+            }
+            // A storm at dusk looking east (+x) where the bolt strikes.
+            "weather_bolt" => {
+                let (eye, _, _) = orvale_core::village::spawn_view([0.0, 0.0], ground);
+                (Vec3::from_array(eye), 0.0, 0.22)
+            }
             // Over a broadleaf wood in the rain (the `leaves` canopy, seed 7): the rain stops on the leaf tops.
             "weather_tree" => (Vec3::new(-220.0, 76.0, 82.0), 0.0, -0.25),
             // Up over the plaza, facing away from the afternoon sun, where the rainbow stands (spring, 16:30).
@@ -893,6 +1195,17 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // Standing on the plaza at body height, facing the village. Put here by hand, so this checks the eye
             // height and the look, not the fall (seed 7).
+            // The drop captures stand on the drop lab's plate (`orvale_core::drop_lab`), the same on every seed: no terrain
+            // or tree crown can be in the way. `hud_drops_close` looks lower, `hud_drops_rarity` a little up.
+            "hud_drops" | "hud_drops_close" | "hud_drops_plank" | "hud_drops_rarity" => (
+                Vec3::from_array(orvale_core::drop_lab::eye(terrane_core::player::EYE_HEIGHT)),
+                std::f32::consts::FRAC_PI_2,
+                match base {
+                    "hud_drops_close" | "hud_drops_plank" => -0.3,
+                    "hud_drops_rarity" => -0.3,
+                    _ => -0.2,
+                },
+            ),
             "stand_plaza" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
@@ -901,10 +1214,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
             // The drops, the hotbar, the title and the chat box share a spot in open paving, 14 blocks north of the cairn:
             // the old spot at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
-            "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
-            | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty"
-            | "hud_health_full" | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse"
-            | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" | "hud_xp"
+            "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise" | "hud_chat_box"
+            | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty" | "hud_health_full"
+            | "hud_health_low" | "hud_health_hit" | "hud_stamina_refuse" | "hud_shift_stack"
+            | "hud_shift_beside" | "hud_stack_all" | "chat_notices" | "hud_xp"
             | "hud_info_side" | "hud_full" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
@@ -914,16 +1227,30 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // row of every fleece with one grazing and one shorn, and one hurt with its bar and a crit number (seed 7).
             // `TERRANE_MOB_LOD=0` draws them on the coarse model, to judge it up close.
             // Zombies and skeletons, posed mid-attack with an arrow in the air; add `+night` for the night.
+            // `mob_levels`: four hostiles at Lv. 1, 24, 51 and 88, each hurt so its nameplate shows the level tag.
             "mob_hostiles"
             | "mob_fight"
+            | "mob_levels"
+            | "mob_levels_passive"
             | "mob_poses"
             | "mob_wild"
+            | "mob_fox"
+            | "mob_fox_maple"
+            | "mob_farm"
             | "mob_damage_numbers"
             | "mob_bow"
             | "mob_bow_side"
             | "mob_bow_stuck"
             | "mob_bow_stuck_close"
-            | "mob_skeleton_draw" => (
+            | "mob_skeleton_draw"
+            | "villagers_row"
+            | "villagers_acts"
+            | "villagers_faces"
+            | "villagers_gestures"
+            | "villagers_talk"
+            | "hud_talk_box_rain"
+            | "hud_talk_box_snow"
+            | "hud_talk_box_autumn" => (
                 Vec3::new(0.0, ground + 2.2, -16.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.06,
@@ -966,17 +1293,53 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip_bar"
             | "hud_tip_stats"
             | "hud_tip_verdant"
+            | "hud_tip_material"
+            | "hud_tip_material_dust"
+            | "hud_tip_nature"
+            | "hud_tip_knife"
+            | "hud_tip_colourful"
+            | "hud_tip_colourful_carpet"
             | "hud_tip_enchant"
             | "hud_tip_enchant_helmet"
             | "hud_tip_enchant_book"
             | "hud_icons_books"
             | "hud_icons_ore"
             | "hud_icons_armour"
-            | "hud_icons_hoe" => (
+            | "hud_icons_hoe"
+            | "hud_icons_foods"
+            | "hud_icons_drops" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
             ),
+            // The forge hall behind the character screen (`orvale_core::character_hall`), in its far corner.
+            n if n.starts_with("hall_") => {
+                use orvale_core::character_hall as hall;
+                let (pos, yaw, pitch): ([f32; 3], f32, f32) = match n {
+                    "hall_rotunda" => (
+                        [40.0, 15.0, 64.0 + 27.0],
+                        -std::f32::consts::FRAC_PI_2,
+                        -0.14,
+                    ),
+                    "hall_rotunda_east" => ([40.0 - 25.0, 14.0, 64.0], 0.0, -0.1),
+                    "hall_dome" => ([40.0, 12.0, 64.0 + 12.0], -std::f32::consts::FRAC_PI_2, 0.9),
+                    "hall_fire" => (
+                        [40.0, 12.0, 64.0 + 12.0],
+                        -std::f32::consts::FRAC_PI_2,
+                        -0.35,
+                    ),
+                    "hall_corridor" => ([40.0 + 24.0, 12.0, 64.0], 0.0, -0.05),
+                    "hall_chamber" => ([106.0 - 13.0, 14.0, 64.0], 0.0, -0.12),
+                    "hall_chamber_dome" => ([106.0 - 6.0, 12.0, 64.0], 0.0, 0.8),
+                    _ => (
+                        [40.0, 15.0, 64.0 - 27.0],
+                        std::f32::consts::FRAC_PI_2,
+                        -0.14,
+                    ),
+                };
+                let w = hall::world(pos);
+                (Vec3::new(w[0], w[1], w[2]), yaw, pitch)
+            }
             // Low, 60 blocks north of spawn, looking further north over the rolling ground and terraces (seed 7).
             // The eye is 3 blocks up, so the horizon sits in the upper half and the spawn ring's hills (#261) show.
             "spawn_relief" => (
@@ -996,14 +1359,6 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(0.0, ground + 4.0, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.9,
-            ),
-            // hud_drops_plank: the close-up drops plus a plank and a glow stone on the paving, for the streaky-plank check.
-            // The sample drops close up: the same open spot as hud_drops, with the view lowered so the drops sit mid-frame
-            // on the paving, to judge the models and their glow (seed 7).
-            "hud_drops_close" | "hud_drops_plank" => (
-                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
-                std::f32::consts::FRAC_PI_2,
-                -0.3,
             ),
             // The four dwarves standing on the plaza facing the camera, close and a little further (seed 7).
             // The lineup west of the plaza tree, each dwarf holding an item in the right hand.
@@ -1044,11 +1399,17 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.14,
             ),
             // `dwarf_armour_<set>_<front|side|back>` and `dwarf_armour_pieces_<view>`: armour sets, four dwarves each.
-            n if n.starts_with("dwarf_armour_") => (
-                Vec3::new(6.0, ground + 1.9, 12.0),
-                -std::f32::consts::FRAC_PI_2,
-                -0.14,
-            ),
+            // `dwarf_gear_<front|side|back|swing>`: worn equipment, tiers 1 to 3 and tier 3 over armour.
+            n if n.starts_with("dwarf_armour_")
+                || n.starts_with("dwarf_gear_")
+                || n.starts_with("dwarf_race_") =>
+            {
+                (
+                    Vec3::new(6.0, ground + 1.9, 12.0),
+                    -std::f32::consts::FRAC_PI_2,
+                    -0.14,
+                )
+            }
             // The play view: a sprinting dwarf from the third-person camera's spot, with the sprint bar (seed 7).
             "dwarf_third_person" => (
                 Vec3::new(0.0, ground + crate::player::PIVOT_HEIGHT + 0.3, 12.0),
@@ -1189,11 +1550,25 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "plants_meadow" => (Vec3::new(-229.0, 133.0, -229.0), FRAC_PI_4, -0.7),
             "plants_forest" | "plants_winter" => (Vec3::new(91.0, 68.0, -101.0), FRAC_PI_4, -0.75),
             "plants_autumn" | "plants_night" => (Vec3::new(-101.0, 72.0, -101.0), FRAC_PI_4, -0.75),
+            // Double-tall grass and ferns up close (seed 7): each spot is a dense cluster of double-tall plants the
+            // scan found in that biome (`orvale_core::placement`), seen from eye height 4 blocks away.
+            "tall_meadow" => (Vec3::new(388.0, 50.4, 671.0), FRAC_PI_4, -0.12),
+            // The same two places from a wider, higher view: the ferns and double-tall plants fill the middle distance,
+            // so the half-detail step (`TERRANE_HEAVY_LOD`) and the plants' cost read at their working range (seed 7).
+            "tall_meadow_vista" => (Vec3::new(376.0, 62.0, 656.0), FRAC_PI_4, -0.22),
+            "tall_pine_vista" => (Vec3::new(-38.0, 87.0, -493.0), FRAC_PI_4, -0.22),
+            "tall_pine" => (Vec3::new(-26.0, 74.4, -481.0), FRAC_PI_4, -0.12),
             "plants_pine" => (Vec3::new(-129.0, 105.0, -293.0), FRAC_PI_4, -0.75),
             "plants_highland" => (Vec3::new(-261.0, 158.0, -261.0), FRAC_PI_4, -0.75),
             "plants_steppe" => (Vec3::new(139.0, 71.0, -133.0), FRAC_PI_4, -0.75),
             "plants_desert" => (Vec3::new(175.0, 73.0, -157.0), FRAC_PI_4, -0.75),
             "plants_snow" => (Vec3::new(-485.0, 122.0, 483.0), FRAC_PI_4, -0.75),
+            // The grass model variants up close (17 Dec 2026, seed 7): the densest patch of each kind a scan found
+            // (`grasscensus find <family> 7 <biome>`), seen from 4.5 blocks back each way and 3.4 above the ground.
+            "grass_variants" => (Vec3::new(483.5, 51.4, 547.5), FRAC_PI_4, -0.32),
+            "dry_grass_beach" => (Vec3::new(355.5, 50.4, -120.5), FRAC_PI_4, -0.32),
+            "dry_grass_desert" => (Vec3::new(231.5, 50.4, -44.5), FRAC_PI_4, -0.32),
+            "red_shrub" => (Vec3::new(479.5, 68.4, -440.5), FRAC_PI_4, -0.32),
             // The Pack's book: `hud_book`, `hud_book_skills`, `hud_book_track_mining_2`, and `hud_book_swap_40` for the
             // swap between gear and the book held 40% through. They stand where the other Pack presets do.
             book if book.starts_with("hud_book") => (
@@ -1242,7 +1617,23 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
-            "trail_s1" => (Vec3::new(-46.0, 55.6, 0.0), std::f32::consts::PI, -0.14),
+            "trail_s1" | "ambient_day" | "ambient_night" => {
+                (Vec3::new(-46.0, 55.6, 0.0), std::f32::consts::PI, -0.14)
+            }
+            // The ambient life in a summer forest (seed 2026), by day: birds and butterflies among trees.
+            "ambient_forest_day" => (
+                Vec3::new(-611.0, 69.6, -482.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
+            // Leaves falling off the canopy (15 Dec): just under the crown edge of the broadleaf trees west of the
+            // village, looking across it, so the flakes drift past the lit leaves (seed 7).
+            "leaf_fall" => (Vec3::new(-207.0, 74.0, 84.0), 0.3, -0.2),
+            // Inside a cherry grove (seed 7, cherry patch near (290, -380), ground 78): pink canopy overhead, petals
+            // drifting down past the trunks.
+            "leaf_fall_grove" => (Vec3::new(288.0, 80.0, -378.0), 0.0, -0.1),
+            // Maple Spruce at the exact spot the PC check used (seed 7, eye 73).
+            "leaf_fall_maple" => (Vec3::new(-207.0, 73.0, 84.0), 0.3, -0.2),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
@@ -1253,7 +1644,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             seed: match base {
                 "trail_s7" => Some(7),
                 "trail_s2026" => Some(2026),
-                "trail_s1" => Some(1),
+                "trail_s1" | "ambient_day" | "ambient_night" => Some(1),
+                "ambient_forest_day" => Some(2026),
+                "leaf_fall" | "leaf_fall_grove" | "leaf_fall_maple" => Some(7),
                 _ => None,
             },
             sun: sea_sun(base),
@@ -1410,6 +1803,49 @@ mod tests {
         // Past the end must not panic, and it names the last pose.
         assert_eq!(c.current().name, "b");
         assert_eq!(c.night(), None);
+    }
+
+    /// Every preset name written in `presets()` must still load. An unknown name makes the game stop at start, so a
+    /// renamed or removed preset breaks `gpu_check.ps1` and the docs that name it. The names are read from this
+    /// file's own source: the `if base == "x"` blocks and the top-level match arms (12 spaces in).
+    #[test]
+    fn every_preset_name_loads() {
+        let src = include_str!("capture.rs");
+        let start = src.find("fn presets(").expect("presets()");
+        let end = src[start..]
+            .find("unknown preset")
+            .expect("end of presets()")
+            + start;
+        let mut names: Vec<String> = Vec::new();
+        for line in src[start..end].lines() {
+            let quoted = |part: &str| -> Vec<String> {
+                part.split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .map(str::to_string)
+                    .collect()
+            };
+            if let Some(rest) = line.strip_prefix("        if base == ") {
+                let head = rest.split('{').next().unwrap_or(rest);
+                names.extend(quoted(head));
+            } else if line.starts_with("            \"") {
+                if let Some((head, _)) = line.split_once("=>") {
+                    names.extend(quoted(head));
+                }
+            }
+        }
+        assert!(
+            names.len() > 100,
+            "found only {} preset names, the scan is broken",
+            names.len()
+        );
+        let mut failed = Vec::new();
+        for name in &names {
+            if let Err(e) = presets(name, 70.0) {
+                failed.push(format!("{name}: {e}"));
+            }
+        }
+        assert!(failed.is_empty(), "presets that do not load: {failed:?}");
     }
 }
 

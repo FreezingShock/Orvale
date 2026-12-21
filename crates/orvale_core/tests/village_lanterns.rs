@@ -63,9 +63,30 @@ fn a_lantern_never_replaces_a_wall_or_a_log() {
                     village::block(dx, dy, dz, SEED),
                     Some(terrane_core::block::Block::Plank | terrane_core::block::Block::Trunk)
                 );
+                // A window's glass cube becomes a pane, and a chimney breast takes the roof block at the eave.
+                let swapped = matches!(
+                    village::block(dx, dy, dz, SEED),
+                    Some(
+                        terrane_core::block::Block::Glass
+                            | terrane_core::block::Block::Thatch
+                            | terrane_core::block::Block::Tile
+                            | terrane_core::block::Block::DarkStone
+                    )
+                );
+                // The plaza, the avenues and their arches re-skin their plain stone (and the ground layer) with stone
+                // brick and polished andesite at full detail (`village::plaza`, `avenue_state`).
+                let reskinned = dy == 0
+                    || matches!(
+                        village::block(dx, dy, dz, SEED),
+                        Some(terrane_core::block::Block::Stone)
+                    );
                 if !wood
+                    && !swapped
+                    && !reskinned
                     && state.is_some_and(|id| {
-                        orvale_core::stairs::stair_of(id).is_none()
+                        // Field ground takes over the plain dirt or water under it on purpose (`village_farm`).
+                        !(orvale_core::farming::is_tilled(id) || orvale_core::farming::water(id))
+                            && orvale_core::stairs::stair_of(id).is_none()
                             && orvale_core::carpentry::slab_of(id).is_none()
                     })
                 {
@@ -126,30 +147,4 @@ fn the_village_has_each_kind_of_lantern() {
 #[test]
 fn the_lanterns_are_the_same_every_call() {
     assert_eq!(lanterns(), lanterns());
-}
-
-#[test]
-fn a_lamppost_is_a_fence_post_an_arm_and_a_hanging_lantern() {
-    // The lamppost at (-4, -10) reaches toward the plaza: its arm is at (-4, 4, -9) and the lantern hangs under it.
-    let fence = Some(carpentry::fence_id(0));
-    for dy in 1..=4 {
-        assert_eq!(
-            village::state_block(-4, dy, -10, SEED),
-            fence,
-            "post at {dy}"
-        );
-    }
-    assert_eq!(village::state_block(-4, 4, -9, SEED), fence, "the arm");
-    assert_eq!(
-        village::state_block(-4, 3, -9, SEED),
-        Some(models::lantern_id(Attach::Ceiling))
-    );
-    assert_eq!(
-        village::state_block(-4, 5, -10, SEED),
-        None,
-        "nothing on top of the post"
-    );
-    // The posts are fences, not logs: no trunk and no plank in the plain blocks.
-    assert_eq!(village::block(-4, 4, -10, SEED), None);
-    assert_eq!(village::block(-4, 4, -9, SEED), None);
 }

@@ -14,7 +14,7 @@ Items are numbered L (launcher) and D (developer tooling). Each has a size: S (u
   widgets: stone sliders, block buttons, gears, chevrons, the sunset background. `process.rs` runs `git` for status and
   update, and streams the output. `single.rs` keeps one launcher open. `worlds.rs` lists the saves folder.
 - Window: 960 x 700 start, 960 x 640 minimum. `REPO` points at the GitHub repo. Handover to the game waits up to 20 minutes.
-- Settings live in `crates/orvale_core/src/settings.rs` (`vsync`, `fullscreen`, `fov_deg`, `view_distance`, `detail_levels`,
+- Settings live in `crates/orvale_shell/src/settings.rs` (`vsync`, `fullscreen`, `fov_deg`, `view_distance`, `detail_levels`,
   `mouse_sensitivity`, and the rest). That file is owned by the game thread, not the launcher.
 - Crash path: `orvale_game` calls `orvale_core::start_error::install_panic_hook()` and writes `last_error.txt`. The launcher
   reads it only for a leftover error at start.
@@ -53,13 +53,13 @@ Items are numbered L (launcher) and D (developer tooling). Each has a size: S (u
 ### L3. Quality presets on the settings sheet (M)
 - **Add:** three buttons above the sliders: Low, Balanced, High (decided 5 Dec: three presets). Each sets `view_distance`, `detail_levels`, `vsync` and
   `fov_deg` to a fixed set. Changing any slider afterwards shows "Custom".
-- **How:** the preset table lives in `crates/orvale_core/src/settings.rs` (game-owned), and the launcher only reads it. Ask
+- **How:** the preset table lives in `crates/orvale_shell/src/settings.rs` (game-owned), and the launcher only reads it. Ask
   the menus thread to add `Settings::preset(Quality) -> Settings` and a `matches_preset()` check, then wire the buttons in
   `settings_body`. Use the same numbers as the bench table in `docs/engine/PERFORMANCE.md`; do not invent new ones.
 - **Look:** a row of three `block_button`s, the active one gold, the others grey, one line like the option rows in the
   game menus.
 - **Test:** unit test that each preset is inside the slider ranges (for example `view_distance` even, 2 to 12).
-- **Owns:** `main.rs` `settings_body`. Shared: `crates/orvale_core/src/settings.rs` (game thread; coordinate first).
+- **Owns:** `main.rs` `settings_body`. Shared: `crates/orvale_shell/src/settings.rs` (game thread; coordinate first).
 
 ### L4. Crash report card (M)
 - **Add:** when `last_error.txt` exists at start, show a card "Last run stopped" with the reason (first 6 lines), the
@@ -240,10 +240,10 @@ Thread model: Haiku 5.5 high, the default, for every item here. Nothing in this 
 | --- | --- |
 | Launcher | `crates/orvale_launcher/**`, `*.command`, `update_and_run.*` (D1 is the one exception, done first) |
 | Devtools | `tools/**`, `.github/workflows/ci.yml`, `.github/workflows/tag-merge.yml` (D11), `.github/pull_request_template.md`, `docs/perf/`, `docs/engine/DIGESTS.txt` |
-| Game (menus or systems) | `crates/orvale_core/src/settings.rs`, `crates/orvale_game/**`, `crates/terrane_app/src/capture.rs` (read only here) |
+| Game (menus or systems) | `crates/orvale_shell/src/settings.rs`, `crates/orvale_game/**`, `crates/terrane_app/src/capture.rs` (read only here) |
 | Engine (world) | `crates/terrane_core/src/bin/*` (bench bins) |
 
-Shared, edit only in a small PR and say so: `crates/orvale_core/src/settings.rs`, `ci.yml`, `PITFALLS.md`.
+Shared, edit only in a small PR and say so: `crates/orvale_shell/src/settings.rs`, `ci.yml`, `PITFALLS.md`.
 
 ## Decisions I made (say if you want a different one)
 

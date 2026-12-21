@@ -7,9 +7,7 @@ use terrane_core::{
 };
 
 fn terrain(seed: u64) -> Terrain {
-    Terrain {
-        plan: Arc::new(WorldPlan::new(seed)),
-    }
+    Terrain::new(Arc::new(WorldPlan::new(seed)))
 }
 
 #[test]

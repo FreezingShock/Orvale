@@ -33,6 +33,9 @@ pub struct Line {
     pub text: String,
     /// When the line was written, in seconds on the app's clock.
     pub at: f32,
+    /// A place the line points to (a file path). The chat draws such a line coloured and underlined, and a click on it
+    /// while the box is open asks the app to show that place.
+    pub link: Option<String>,
 }
 
 /// The lines, oldest first.
@@ -43,13 +46,23 @@ pub struct Log {
 
 impl Log {
     pub fn push(&mut self, kind: Kind, text: impl Into<String>, at: f32) {
+        self.push_line(kind, text.into(), at, None);
+    }
+
+    /// A line that points to `link` (see `Line::link`).
+    pub fn push_link(&mut self, kind: Kind, text: impl Into<String>, link: String, at: f32) {
+        self.push_line(kind, text.into(), at, Some(link));
+    }
+
+    fn push_line(&mut self, kind: Kind, text: String, at: f32, link: Option<String>) {
         if self.lines.len() == LOG_CAP {
             self.lines.pop_front();
         }
         self.lines.push_back(Line {
             kind,
-            text: text.into(),
+            text,
             at,
+            link,
         });
     }
 

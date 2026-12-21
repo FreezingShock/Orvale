@@ -33,6 +33,20 @@ pub enum Tone {
     Gain,
     /// Something to watch: a warning or a failure.
     Warn,
+    /// A notice in its own colour (a level-up in its title's colour).
+    Tinted([u8; 3]),
+    /// A rare find: a lucky extra drop.
+    Rare,
+}
+
+/// A small figure after a toast's text: an icon code the app knows how to draw, its colour, and a short text such
+/// as an amount, in its own colour.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chip {
+    pub icon: String,
+    pub icon_rgb: [u8; 3],
+    pub text: String,
+    pub text_rgb: [u8; 3],
 }
 
 /// One toast in the stack.
@@ -46,6 +60,8 @@ pub struct Toast {
     pub tone: Tone,
     /// There is a longer breakdown in the chat, and the toast says so.
     pub has_detail: bool,
+    /// Figures drawn after the text, such as stat changes. Empty for most toasts.
+    pub chips: Vec<Chip>,
     born: f32,
     /// When leaving began and how long it takes. None while the toast is still on screen.
     leave: Option<(f32, f32)>,
@@ -87,6 +103,19 @@ impl Stack {
     /// Show a toast. It enters at once, and the oldest visible one leaves fast if there are too many.
     /// Call `update` after pushing to apply the rules.
     pub fn push(&mut self, tag: &str, text: &str, tone: Tone, has_detail: bool, now: f32) -> u64 {
+        self.push_chips(tag, text, tone, has_detail, Vec::new(), now)
+    }
+
+    /// `push` with figures after the text.
+    pub fn push_chips(
+        &mut self,
+        tag: &str,
+        text: &str,
+        tone: Tone,
+        has_detail: bool,
+        chips: Vec<Chip>,
+        now: f32,
+    ) -> u64 {
         let now = finite_or(now, self.last.unwrap_or(0.0));
         self.next_id += 1;
         let id = self.next_id;
@@ -97,6 +126,7 @@ impl Stack {
             text: text.to_string(),
             tone,
             has_detail,
+            chips,
             born: now,
             leave: None,
             slot,

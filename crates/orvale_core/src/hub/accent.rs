@@ -47,6 +47,7 @@ pub fn of_sprite(key: &str) -> Option<Rgb> {
         .iter()
         .find(|s| s.sprite() == key)
         .map(|&s| of(s))
+        .or_else(|| super::bestiary::colour_of(key))
 }
 
 #[cfg(test)]

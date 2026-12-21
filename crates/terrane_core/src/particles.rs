@@ -50,6 +50,11 @@ pub struct Particle {
     pub curve: Curve,
     /// The most opaque it gets, 0 to 1 (a thin mist under 0.5).
     pub opacity: f32,
+    /// A flat plate instead of a cube: its two in-plane unit axes (right, up). `size` is its width and height, and it
+    /// is a thin slab across the plane. None for a cube or a streak.
+    pub plate: Option<[V3; 2]>,
+    /// A first-person effect close to the eye (food being eaten): drawn however near the eye it is, never faded.
+    pub view: bool,
 }
 
 /// What the renderer draws for a particle this frame.
@@ -64,6 +69,10 @@ pub struct Look {
     pub rgb: [u8; 3],
     pub alpha: u8,
     pub glow: bool,
+    /// The plate's in-plane axes, when it is drawn flat (see `Particle::plate`).
+    pub plate: Option<[V3; 2]>,
+    /// Drawn without the near-the-eye fade (see `Particle::view`).
+    pub view: bool,
 }
 
 impl Particle {
@@ -86,7 +95,14 @@ impl Particle {
             stretch: 0.0,
             curve: Curve::Shrink,
             opacity: 1.0,
+            plate: None,
+            view: false,
         }
+    }
+    /// Marks it a first-person effect: no near-the-eye cut or fade.
+    pub const fn view(mut self) -> Particle {
+        self.view = true;
+        self
     }
     pub const fn gravity(mut self, g: f32) -> Particle {
         self.gravity = g;
@@ -112,6 +128,12 @@ impl Particle {
         self.streak = s;
         self
     }
+    /// Draws it as a flat plate lying in the plane of `right` and `up` (unit axes), not a cube.
+    pub const fn plate(mut self, right: V3, up: V3) -> Particle {
+        self.plate = Some([right, up]);
+        self
+    }
+
     pub const fn opacity(mut self, o: f32) -> Particle {
         self.opacity = o;
         self
@@ -168,6 +190,8 @@ impl Particle {
             rgb,
             alpha: (255.0 * opacity * self.opacity.clamp(0.0, 1.0)) as u8,
             glow: self.glow,
+            plate: self.plate,
+            view: self.view,
         }
     }
 

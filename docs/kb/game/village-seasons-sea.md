@@ -21,7 +21,7 @@ Spawn landmark (`crates/orvale_core/src/village.rs`, about 1,130 lines):
 - Village helper files in the same folder: `placement.rs` (ground plants, see `rendering/props-grass-leaves.md`) and
   `ground.rs` (sprite ids).
 
-Calendar and seasons (`crates/orvale_core/src/seasons.rs`):
+Calendar and seasons (`crates/orvale_shell/src/seasons.rs`):
 - `NAMES` (Spring, Summer, Autumn, Winter), `COLOURS`, `START_SEASON` = 2 (Autumn), `START_HOUR` = 8.5 (a morning). A new
   world starts in autumn in the morning, so the first sight is the village (decision 2026-12-05).
 - `calendar()`: the engine's `Calendar` with this game's day and season lengths. `start()`: the first `WorldTime`.

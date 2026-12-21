@@ -1,0 +1,34 @@
+# Look pass tooltips (PR 1306 changed their text): hover a spear, bow, arrow, dye, sigil and crest in the hotbar with the
+# Pack open. `give` fills hotbar cells 0 to 5 in order; cells are at x 416 + 56 * i, y 584 (1280x720). Capture only.
+wait_ms 3000
+click left 640 466
+wait_ms 3000
+give orvale:iron_spear 1
+give orvale:oak_bow 1
+give orvale:arrow 8
+give orvale:blue_dye 4
+give orvale:health_sigil 1
+give orvale:combat_crest 1
+wait 10
+key tap KeyE
+wait 40
+expect pack open
+mouse move 416 584
+wait 30
+shot lpt_spear
+mouse move 472 584
+wait 30
+shot lpt_bow
+mouse move 528 584
+wait 30
+shot lpt_arrow
+mouse move 584 584
+wait 30
+shot lpt_dye
+mouse move 640 584
+wait 30
+shot lpt_sigil
+mouse move 696 584
+wait 30
+shot lpt_crest
+quit

@@ -76,14 +76,46 @@ every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes
   the valley side instead of standing in a tall column held up by stone banks. `TERRANE_RIVER_CAP=off` restores the old
   levels. Falls only come from real height differences; no stream is raised on purpose.
   Where the cap pulls the water down, the channel narrows to a 1-block-half creek (`CASCADE_HALF`), so a river
-  coming down a valley side is a narrow cascade, not a full-width staircase of 2-block terraces.
+  coming down a valley side is a narrow cascade, not a full-width staircase of 2-block terraces. A stepped stretch
+  (pools and falls, `Seg::steps`) narrows to a half-width of at most 2.5 (`STEEP_HALF`, or half its own if wider), so a
+  big river coming down a steep reach is a cascade, not a staircase of wide flat spillway steps (13 Dec 2026).
 - River shapes (13 Dec 2026, `memory/decisions/2026/2026-12-13-river-shapes.md`, toggle `TERRANE_RIVER_SHAPES=off`):
   wet segments on flat lowland meander (one S-bend per segment, up to 20% of its length sideways, `rivernet::meander`);
-  a great river whose last segment reaches the sea over a flat coast (land one node up under sea + 8) splits into a
-  delta of two distributaries turning off 26-46 degrees at 40% along; on wet lowland (marsh) 45% of segments braid
+  a great river near the sea over a flat coast (land one node up under sea + 8) splits into a delta: on the segment one
+  node up from the coast's last node (the last one is often only 20-30 blocks long), up to four distributaries fan out
+  (an inner pair at 13-22 degrees, an outer pair 21 degrees wider, `delta_apex`, `DELTA_TURN`, `DELTA_FAN`), each
+  running until it ends 10 blocks out in the sea (`DELTA_PAST`) or is left out when no open sea lies within 72 blocks (open = the sea goes on 48 blocks past the first sea point, `open_sea`, so no fan into a sea-level pond; `TERRANE_DELTA_OPEN=off` reverts, 13 Dec 2026); on wet lowland (marsh) 45% of segments braid
   round an island (a side channel bowing off and rejoining, both sides on a great river). Side channels are
   `Features::extra`, half as wide, and take the other river class so `sample` sees both. No meanders or braids where
   the river is within 2 of the sea's level (they left flush bars at the coast). About 9-13 deltas per 3.2 km square.
+- Inland fill (13 Dec 2026, OFF by default, `TERRANE_INLAND_FILL=on` turns it on; Nate chose it, then the PC load cost about 9%): any ground under 47 used to be sea, so
+  low country had round sea-level pools that rivers ran through or ended in. `inland_fill` lifts ground under the sea
+  to SEA + 0.5 where no open sea lies beyond it: `open_sea_at` casts 12 rays from each 8-block grid point and wants
+  sea at 24, 64 and 128 blocks along one of them; the four corners round a column blend. Fine height and
+  `coarse_height` fill dips up to 6 deep (`DIP_MAX`, fading over the last 4); `drain_height` fills up to 40
+  (`DRAIN_DIP_MAX`), so the drainage network runs on through a deeper pool to the real sea and the pool becomes a lake
+  on the river.
+- Spring heads (13 Dec 2026, toggle `TERRANE_SPRING_TAPER=off`): the first wet segment below a dry gully
+  (`Seg::spring`) starts as a trickle: over its first 60% the water's half-width grows from 0.45 (`SPRING_HALF`) and
+  the channel's sloping edge (`Near::taper`, 2.5 blocks past the half-width elsewhere) from a fifth of its usual
+  reach, so a stream no longer begins as a round 5-wide pool. Only the water narrows; the valley floor is unchanged.
+- Mountain knolls (13 Dec 2026, `memory/decisions/2026/2026-12-13-mountain-knolls.md`, toggle
+  `TERRANE_MOUNTAIN_KNOLLS=off`): after the valleys are carved, `mountain_knoll` adds +-10 blocks of 2-octave fbm
+  (about 14-block features) on high mountain ground, so wide valley sides and slopes break into knolls and hollows
+  instead of long even terrace rings (the "curved terraced bowl" at seed 7 near 1420,-1224 is a valley side carved
+  smooth by `rivernet::sample`). None within 4 blocks of a channel (`KNOLL_CLEAR`, full by 16), on trails, round the
+  spawn plaza (`SPAWN_VALLEY_FADE`) or under sea + 12. It does not touch `base_parts`, so trail routing and river
+  levels are unchanged.
+- Valley depth is capped (13 Dec 2026, `memory/decisions/2026/2026-12-13-valley-depth-cap.md`): Nate saw 80-105
+  block walls and smooth bowls. Two causes. `sea_cap` pulled every river within 12 drainage steps of the sea down to
+  sea + 0.6 per step, whatever the land, so on a high coast beds sat ~100 under the land; it now never goes deeper
+  than `cap_at` under the node's ground (the river comes down to the sea in falls where the land does). And a
+  segment's floor cone was cut off at its box edge (`Seg::reach`) where the land stood higher than the cone reached:
+  `sample` now keeps each floor within `Seg::cap` of the land under the point (known from `shape`'s floor cap), the
+  allowed depth falling to nothing at the box edge, so the side meets the land before the box ends. Valley walls vary
+  35% either way in steepness over the land (`SIDE_NOISE`, `side_noise`), so no valley is a perfect bowl. The side's contours also wander up to 6 blocks in and out (`SIDE_JAG`, spurs and hollows about 25 blocks apart, none on the flat floor), so a valley head is a ragged hollow, not a round amphitheatre of even one-block terrace rings (PC look, 13 Dec 2026). Steep steps
+  (6+ blocks between neighbours) at seed 7 near 1200,-1200: 0.51% of land on main, 0.07% now, 0.15% with
+  `TERRANE_VALLEYS=off`; 20+ block steps 2411 to 0.
 - Valleys: every segment, wet or dry, has a floor at its bed plus a bank, flat across a plain that widens in the
   lowlands, then rising `Site::wall` per block (0.6 to 2.7, steepest in dry country). `sample` returns the lowest floor
   and `landform::carve_valley` cuts the land down to it with a rounded rim (`VALLEY_ROUND`), never taking dry land under

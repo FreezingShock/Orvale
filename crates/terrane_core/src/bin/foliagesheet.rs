@@ -52,9 +52,7 @@ fn main() -> std::io::Result<()> {
     png::write_rgb(&out.join("sprites.png"), w, h, &flatten(&img))?;
 
     // ---- a meadow patch, top-down, from the generator ----
-    let t = Terrain {
-        plan: Arc::new(WorldPlan::new(seed)),
-    };
+    let t = Terrain::new(Arc::new(WorldPlan::new(seed)));
     let plan = t.plan.clone();
     let (pw, ph, px) = (160usize, 160usize, 4usize);
     // Start at the first grass-rich area near spawn: scan a few windows and keep the one with most plants.

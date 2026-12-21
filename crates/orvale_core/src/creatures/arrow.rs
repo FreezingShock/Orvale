@@ -43,6 +43,8 @@ pub struct Arrow {
     pub crit: bool,
     pub gravity: f32,
     pub head: [u8; 3],
+    /// Which kind it is, an index into `bow::ARROWS` (0 the plain arrow): what picking it up gives back, and its trail.
+    pub kind: u8,
     /// A player's arrow that stuck and survived: walking over it picks it up.
     pub recover: bool,
     pub pos: [f32; 3],
@@ -187,6 +189,7 @@ impl Arrow {
             crit: false,
             gravity: GRAVITY,
             head: bow::FLINT_ARROW.head,
+            kind: 0,
             recover: false,
             pos: at,
             prev: at,
@@ -203,6 +206,15 @@ impl Arrow {
         })
     }
 
+    /// A skeleton's arrow sent back: it flies from `at` to `target` as the player's own, and is not picked up.
+    pub fn returned(at: [f32; 3], target: [f32; 3], damage: f32) -> Option<Arrow> {
+        Arrow::aimed(0, at, target, [0.0; 2]).map(|a| Arrow {
+            owner: Owner::Player,
+            damage,
+            ..a
+        })
+    }
+
     /// A player's arrow loosed from `at` as `shot`, with `damage` already scaled by the player's Strength.
     pub fn fired(shot: bow::Shot, damage: f32, at: [f32; 3], head: [u8; 3]) -> Arrow {
         Arrow {
@@ -212,6 +224,7 @@ impl Arrow {
             crit: shot.crit,
             gravity: shot.gravity,
             head,
+            kind: 0,
             recover: false,
             pos: at,
             prev: at,
@@ -229,6 +242,12 @@ impl Arrow {
                 + shot.vel[2] * shot.vel[2])
                 .sqrt(),
         }
+    }
+
+    /// The same arrow, of kind `k` of `bow::ARROWS`.
+    pub fn of_kind(mut self, k: usize) -> Arrow {
+        self.kind = k as u8;
+        self
     }
 
     /// Riding in a creature now facing `yaw`: its place about the body's anchor and its direction turn by however far

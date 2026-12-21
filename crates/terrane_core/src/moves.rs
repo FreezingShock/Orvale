@@ -76,6 +76,8 @@ pub struct Beat {
     /// First person: where the held item moves from its rest place, and how it turns.
     pub view_pos: [f32; 3],
     pub view_rot: [f32; 3],
+    /// First person: how much the held item grows (positive) or shrinks (negative) about its grip: 0 keeps its size.
+    pub view_scale: f32,
 }
 
 /// A joint turn for building beats in tables.
@@ -103,6 +105,7 @@ pub const REST: Beat = Beat {
     grip_roll: 0.0,
     view_pos: [0.0; 3],
     view_rot: [0.0; 3],
+    view_scale: 0.0,
 };
 
 fn mixf(a: f32, b: f32, t: f32) -> f32 {
@@ -143,6 +146,7 @@ impl Beat {
             grip_roll: mixf(self.grip_roll, b.grip_roll, t),
             view_pos: mix3(self.view_pos, b.view_pos, t),
             view_rot: mix3(self.view_rot, b.view_rot, t),
+            view_scale: mixf(self.view_scale, b.view_scale, t),
         }
     }
 
@@ -174,6 +178,7 @@ impl Beat {
             grip_roll: self.grip_roll + b.grip_roll,
             view_pos: add3(self.view_pos, b.view_pos),
             view_rot: add3(self.view_rot, b.view_rot),
+            view_scale: self.view_scale + b.view_scale,
         }
     }
 }

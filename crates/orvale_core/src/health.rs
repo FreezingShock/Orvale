@@ -11,8 +11,12 @@
 //!   app applies it with `warded` before `Vitals::hurt`. Every new damage source must go through `warded`.
 //! - Regeneration: after `REGEN_DELAY` seconds with no hurt, health comes back at `REGEN_BASE` plus the Regeneration
 //!   stat each second, up to the Health total.
+//! - Breath: with the eye under water, air runs out over `BREATH_PER_POINT` seconds per Respiration point (base 30,
+//!   so 15 s). In air it refills in `BREATH_REFILL` seconds. With none left, each `DROWN_EVERY` seconds takes
+//!   `DROWN_SHARE` of the maximum health: Ward applies, Defense does not. Creative and Spectator never drown.
 //! - Death: health at zero. The app shows the death screen for `DEATH_SCREEN` seconds, then calls `respawn`.
 
+use crate::mode::GameMode;
 use crate::stats::{Stat, Totals};
 
 /// Blocks a body can fall with no damage.
@@ -21,8 +25,8 @@ pub const SAFE_FALL: f32 = 3.0;
 pub const FALL_PER_BLOCK: f32 = 5.0;
 /// Seconds without damage before health starts to come back.
 pub const REGEN_DELAY: f32 = 5.0;
-/// Health per second regained with no Regeneration stat.
-pub const REGEN_BASE: f32 = 1.0;
+/// Extra health per second on top of the Health Regen total (which starts at 3).
+pub const REGEN_BASE: f32 = 0.0;
 /// Seconds the bar stays lit after a hit, and the fade time of the damage label.
 pub const HURT_FLASH: f32 = 0.35;
 /// Seconds the damage label rises and fades after a hit.
@@ -33,6 +37,20 @@ pub const SHAKE_TIME: f32 = 0.3;
 pub const SHAKE_MAX: f32 = 0.06;
 /// Seconds the death screen lasts before the respawn.
 pub const DEATH_SCREEN: f32 = 2.0;
+
+/// Seconds of breath per point of Respiration.
+pub const BREATH_PER_POINT: f32 = 0.5;
+/// Seconds to refill an empty breath bar in air.
+pub const BREATH_REFILL: f32 = 3.0;
+/// Seconds between drowning hits once the breath is gone.
+pub const DROWN_EVERY: f32 = 1.0;
+/// The share of the maximum health one drowning hit takes, before Ward.
+pub const DROWN_SHARE: f32 = 0.1;
+
+/// Breath's maximum in seconds: the Respiration total times `BREATH_PER_POINT`, never below 1.
+pub fn max_breath(t: &Totals) -> f32 {
+    (t.get(Stat::Respiration) * BREATH_PER_POINT).max(1.0)
+}
 
 /// Health's maximum: the Health total, never below 1.
 pub fn max_health(t: &Totals) -> f32 {
@@ -65,9 +83,6 @@ pub fn fall_loss(blocks: f32, t: &Totals) -> f32 {
     warded(fall_damage(blocks) * (1.0 - guard / 100.0), t)
 }
 
-/// Share of the mana total that comes back each second (2%, as SkyBlock's base).
-pub const MANA_REGEN: f32 = 0.02;
-
 /// Health and its timers. The HUD reads `hp`, `flash`, `label` and `label_age`; the app writes the rest through the methods.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vitals {
@@ -90,6 +105,10 @@ pub struct Vitals {
     /// Mana spent and not yet back. Mana left is the Intelligence total less this, so a change of gear never strands
     /// a stale current value.
     pub mana_used: f32,
+    /// Seconds of breath used. Breath left is the maximum less this, as for mana. Zero is a full bar.
+    pub air_used: f32,
+    /// Seconds spent with no breath since the last drowning hit.
+    pub drown_timer: f32,
 }
 
 impl Vitals {
@@ -105,6 +124,8 @@ impl Vitals {
             dead_for: 0.0,
             dead: false,
             mana_used: 0.0,
+            air_used: 0.0,
+            drown_timer: 0.0,
         }
     }
 
@@ -163,9 +184,52 @@ impl Vitals {
         true
     }
 
-    /// Mana comes back at `MANA_REGEN` of the total a second.
-    pub fn tick_mana(&mut self, dt: f32, max: f32) {
-        self.mana_used = (self.mana_used - MANA_REGEN * max.max(0.0) * dt).clamp(0.0, max.max(0.0));
+    /// Mana comes back at `regen` percent of the total a second (the Mana Regen stat, base 2).
+    pub fn tick_mana(&mut self, dt: f32, max: f32, regen: f32) {
+        self.mana_used =
+            (self.mana_used - regen.max(0.0) * 0.01 * max.max(0.0) * dt).clamp(0.0, max.max(0.0));
+    }
+
+    /// Breath left in seconds, out of `max`.
+    pub fn air(&self, max: f32) -> f32 {
+        (max - self.air_used).clamp(0.0, max.max(0.0))
+    }
+
+    /// Move the breath on by `dt` seconds. `under` is whether the eye is under water. Returns whether a drowning hit
+    /// is due now; the caller applies it. Nothing moves while dead.
+    pub fn tick_breath(&mut self, dt: f32, under: bool, max: f32) -> bool {
+        if self.dead {
+            return false;
+        }
+        if !under {
+            self.air_used = (self.air_used - max * dt / BREATH_REFILL).clamp(0.0, max);
+            self.drown_timer = 0.0;
+            return false;
+        }
+        // The frame that empties the bar does not count toward the first hit.
+        let was_empty = self.air_used >= max;
+        self.air_used = (self.air_used + dt).min(max);
+        if !was_empty {
+            return false;
+        }
+        self.drown_timer += dt;
+        if self.drown_timer < DROWN_EVERY {
+            return false;
+        }
+        self.drown_timer -= DROWN_EVERY;
+        true
+    }
+
+    /// One step of breathing for this player: the whole drowning rule. Creative and Spectator hold a full bar.
+    /// Returns the hit to take now, after Ward and with no Defense, when one is due.
+    pub fn breathe(&mut self, dt: f32, submerged: bool, mode: GameMode, t: &Totals) -> Option<f32> {
+        if mode.is_creative() || mode == GameMode::Spectator {
+            self.air_used = 0.0;
+            self.drown_timer = 0.0;
+            return None;
+        }
+        self.tick_breath(dt, submerged, max_breath(t))
+            .then(|| warded(max_health(t) * DROWN_SHARE, t))
     }
 
     /// Bring the body back to full health at the plaza, with the hit timers cleared.
@@ -243,12 +307,12 @@ mod mana_tests {
         assert!(v.spend_mana(70.0, 100.0));
         assert!(!v.spend_mana(40.0, 100.0), "30 left is not enough for 40");
         assert_eq!(v.mana(100.0), 30.0);
-        v.tick_mana(5.0, 100.0);
+        v.tick_mana(5.0, 100.0, 2.0);
         assert!(
             (v.mana(100.0) - 40.0).abs() < 1e-4,
             "2% of 100 a second for 5 s"
         );
-        v.tick_mana(100.0, 100.0);
+        v.tick_mana(100.0, 100.0, 2.0);
         assert_eq!(v.mana(100.0), 100.0);
         // A smaller total after a gear change never leaves more mana than the total.
         assert!(v.spend_mana(50.0, 100.0));
@@ -259,6 +323,48 @@ mod mana_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn breath_runs_out_drowns_once_a_second_and_refills_in_air() {
+        let mut v = Vitals::full(100.0);
+        assert!(!v.tick_breath(14.0, true, 15.0));
+        assert!((v.air(15.0) - 1.0).abs() < 1e-4);
+        assert!(!v.tick_breath(1.0, true, 15.0), "empty, but not yet a hit");
+        assert!(!v.tick_breath(0.75, true, 15.0));
+        assert!(
+            v.tick_breath(0.25, true, 15.0),
+            "one second after it emptied"
+        );
+        assert!(!v.tick_breath(0.25, true, 15.0));
+        assert!(!v.tick_breath(1.5, false, 15.0));
+        assert!(
+            (v.air(15.0) - 7.5).abs() < 1e-4,
+            "half back in half the refill"
+        );
+        v.tick_breath(10.0, false, 15.0);
+        assert_eq!(v.air(15.0), 15.0);
+        v.tick_breath(20.0, true, 15.0);
+        v.respawn(100.0);
+        assert_eq!(v.air(15.0), 15.0);
+    }
+
+    #[test]
+    fn only_a_body_that_can_drown_is_hurt() {
+        let t = crate::stats::totals(&crate::gameplay::profile::Profile::new());
+        let mut v = Vitals::full(100.0);
+        for _ in 0..100 {
+            assert_eq!(v.breathe(1.0, true, GameMode::Creative, &t), None);
+        }
+        v.breathe(15.0, true, GameMode::Survival, &t);
+        let hit = v.breathe(1.0, true, GameMode::Survival, &t);
+        assert_eq!(hit, Some(max_health(&t) * DROWN_SHARE));
+    }
+
+    #[test]
+    fn breath_is_fifteen_seconds_at_base_respiration() {
+        let t = crate::stats::totals(&crate::gameplay::profile::Profile::new());
+        assert_eq!(max_breath(&t), 15.0);
+    }
 
     #[test]
     fn defense_halves_a_hit_at_one_hundred() {
@@ -364,13 +470,13 @@ mod tests {
         v.hurt(50.0, 0.0, 100.0);
         v.tick(REGEN_DELAY - 0.5, 0.0, 100.0);
         assert!((v.hp - 50.0).abs() < 1e-4, "no regen inside the delay");
-        v.tick(1.0, 2.0, 100.0);
+        v.tick(1.0, 3.0, 100.0);
         assert!(
             v.hp > 50.0 && v.hp < 60.0,
             "regen runs after the delay: {}",
             v.hp
         );
-        v.tick(1000.0, 0.0, 100.0);
+        v.tick(1000.0, 3.0, 100.0);
         assert_eq!(v.hp, 100.0);
     }
 

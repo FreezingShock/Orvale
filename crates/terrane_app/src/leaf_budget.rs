@@ -185,3 +185,42 @@ fn lazy_flips() {
         finest.len(), leafy, add[0], add[1], drop[0], drop[1]
     );
 }
+
+/// Expand cost and output digest over the bench view (seed 7). The digest must not change in a perf-only PR.
+/// `cargo test --release -p terrane_app leaf_budget::expand_digest -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn expand_digest() {
+    let sel: Vec<ChunkPos> = lod::select((0, 64, 0), 6, 5);
+    let drawn: std::collections::HashSet<ChunkPos> = sel.iter().copied().collect();
+    let mut world = World::new(7, 768 << 20, None);
+    let mut ms = Vec::new();
+    for &p in &sel {
+        ms.push((p, world.mesh_seams(p, lod::open_faces(&drawn, p))));
+    }
+    let a = world.gen.cache_counts().column_sets;
+    let t = Instant::now();
+    for (p, m) in &ms {
+        let _ = expand(*p, m, &world.gen, 1, colors, None, true);
+    }
+    let t1 = t.elapsed();
+    let b = world.gen.cache_counts().column_sets;
+    let t = Instant::now();
+    let mut h: u64 = 1469598103934665603;
+    for (p, m) in &ms {
+        let (v, _, _) = expand(*p, m, &world.gen, 3, colors, None, true);
+        for b in bytemuck::cast_slice::<_, u8>(&v) {
+            h = (h ^ *b as u64).wrapping_mul(1099511628211);
+        }
+    }
+    println!("digest {h:x} fancy pass {:?}", t.elapsed());
+    let t = Instant::now();
+    for (p, m) in &ms {
+        let _ = expand(*p, m, &world.gen, 1, colors, None, true);
+    }
+    println!(
+        "sets before {a} after {b}; first pass {:?} second {:?}",
+        t1,
+        t.elapsed()
+    );
+}

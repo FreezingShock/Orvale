@@ -78,3 +78,19 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **A derived cost figure needs its own count.** The 11 Dec audit said shape ran about 7 times per column by dividing all shape calls by columns built; the real cause was a 7-block shore ring (about 2,116 samples per 1,024-column set). Instead: Count the thing you claim (calls per set from callgrind's caller list), not a ratio of two totals.
 
 - **bench 7 understates cache wins.** bench builds a fresh World for each build order, so a cache shared between column sets (TERRANE_RING_FROM_CACHE) gets few hits there; Ir fell only 3.3%. Instead: Judge a cross-chunk cache on parbench and the PC load log as well as callgrind bench.
+
+## Moved from the core file (13 Dec 2026)
+
+- **Generation must not depend on load order.** Never read a neighbouring chunk while generating; derive everything from
+  the seed and world position.
+- **A speed change that must not change the world needs a digest.** Compare digests for seeds 7, 2026 and 1 before and
+  after (`docs/kb/engine/determinism-and-gencache.md`). Without them it is not known to be bit-identical.
+- **A world-changing `=off` toggle must be in the gen cache key.** The app reuses cached columns
+  (`gencache::generator_version`), so an A/B launch with a toggle not in `WORLD_TOGGLES` shows the cached world on
+  both sides. Add new ground toggles there, or capture with `TERRANE_NO_GEN_CACHE=1` (13 Dec 2026).
+
+- **A new biome missing from placement::BIOMES draws no plants.** MapleSpruce, Cherry and OldGrowth were not in placement::BIOMES, so 27-37% of their placed plants had no sprite; no test caught it (found by grasscensus, PR 1563) Instead: placement test every_land_biome_has_its_plants_drawn now fails to compile on a new Biome until it is sorted; still run grasscensus, a nonzero (no sprite) count means a biome or family is missing
+
+- **Aiming tools/snap.sh in the Garden blind.** Guessing eye heights for DIM=garden views put cameras inside cherry trees or foliage, and a small prop could not be judged. Instead: Print ground_top(x, z) for the target from a throwaway test first, stand 6 to 8 blocks off on open paving, and avoid the plaza planters (cherry crowns).
+
+- **Facing: turn every part of a site.** Study and weaver ignored their facing for floor, blocks and villager posts, so only the sites that had been turned by hand worked. Instead: Read a site through garden_layout buildings::cell_for and ground_for, villager posts through world_col/world_step, and run rotate::every_site_turns_all_four_ways after adding a house.

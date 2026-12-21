@@ -2,8 +2,8 @@
 //!
 //! - `Model`: a rig's parts meshed once (the visible voxel faces), in model units.
 //! - `Frame`: this frame's triangles, built on the CPU: every figure's parts moved by its pose, every particle
-//!   as a small cube, soft shadows under figures, and screen-space quads for the HUD. A figure is a few thousand
-//!   triangles, so building them each frame is cheaper than a skinning pipeline and keeps the GPU side small.
+//!   as a small cube, soft shadows under figures, and screen-space quads for the HUD. With `TERRANE_GPU_SKIN=1`
+//!   figures are skinned on the GPU instead (`skin.rs`): meshes go up once, a frame sends joint matrices only.
 //! - `Renderer`: one buffer, two pipelines (world shapes with depth, and screen shapes on top).
 //!
 //! The shader is the world shader with `actor.wgsl` appended, so figures share the sun, the shadows, the
@@ -30,8 +30,41 @@ pub const LIT: f32 = 0.0;
 pub const SHADOW: f32 = 1.0;
 pub const SCREEN: f32 = 2.0;
 pub const GLOW: f32 = 3.0;
+/// The enchant glint: a see-through shell over a held model, tinted in a colour with a diagonal band sweeping across it.
+pub const GLINT: f32 = 3.25;
 /// A block's own picture in motion, lit like the prop layer lights it at rest (see `actor.wgsl`).
 pub const PROP: f32 = 4.0;
+
+/// Steps of the turn angle a `PROP` kind carries for a side normal (see `prop_kind`); up and down follow them.
+const PROP_STEPS: f32 = 1024.0;
+/// Codes a face normal takes in a `PROP` kind (1024 turn steps, up, down); the touching sides ride above them.
+const PROP_FACES: f32 = PROP_STEPS + 2.0;
+/// The kind is `PROP + code / PROP_DEN`: 2^21 is the spacing of f32 between 4 and 8, so every code is exact.
+const PROP_DEN: f32 = 2_097_152.0;
+
+/// True for the kind of a block's own picture turning (`PROP` plus the face's normal, `prop_kind`).
+pub fn is_prop(kind: f32) -> bool {
+    (PROP..PROP + 1.0).contains(&kind)
+}
+
+/// The kind of a turning block face whose normal is `n` (unit) in a cell whose sides `sides` touch a solid block (bit 0 +x,
+/// 1 -x, 2 +y, 3 -y, 4 +z, 5 -z, as `terrane_props::tag`): `PROP` plus the normal and the sides in steps of 2^-21, so the shader takes
+/// the true flat normal of the face (as the standing prop layer does) and not one worked out from screen derivatives,
+/// which go wrong along every triangle edge and left dark bands and bright lines on a swinging door.
+/// A side normal is its turn about +y in `PROP_STEPS` steps; straight up is `PROP_STEPS`, straight down one more.
+pub fn prop_kind(n: Vec3, sides: u8, light: Option<u8>) -> f32 {
+    let code = if n.y > 0.5 {
+        PROP_STEPS
+    } else if n.y < -0.5 {
+        PROP_STEPS + 1.0
+    } else {
+        let a = n.z.atan2(n.x).rem_euclid(std::f32::consts::TAU);
+        (a / std::f32::consts::TAU * PROP_STEPS).round() % PROP_STEPS
+    };
+    // The baked block light of the cell rides above the sides: 0 is not baked, else level + 1 (up to 16).
+    let baked = light.map_or(0.0, |l| f32::from(l.min(15)) + 1.0);
+    PROP + (code + PROP_FACES * (f32::from(sides & 63) + 64.0 * baked)) / PROP_DEN
+}
 
 const NORMALS: [[f32; 3]; 6] = [
     [1.0, 0.0, 0.0],
@@ -45,7 +78,9 @@ const NORMALS: [[f32; 3]; 6] = [
 /// The visible faces of one part, in model units, and the joint they hang from.
 struct PartMesh {
     joint: usize,
-    verts: Vec<(Vec3, u8, [u8; 3])>,
+    /// Position, face (index into `NORMALS`), colour, and the shading kind (`LIT` or `GLOW`), fixed at build so
+    /// the per-frame loop does no glow lookup.
+    verts: Vec<(Vec3, u8, [u8; 3], f32)>,
 }
 
 /// A rig meshed for drawing.
@@ -53,14 +88,17 @@ pub struct Model {
     parts: Vec<PartMesh>,
     pivots: [Vec3; JOINTS],
     scale: f32,
-    /// Colours that glow (lamps): drawn unlit.
-    glow: Vec<[u8; 3]>,
+    /// The same faces for GPU skinning, in model units with their joint (built once; see `skin.rs`).
+    skin: crate::skin::Mesh,
+    /// Each part's voxels as boxes (model units, one per cell), the faces of each that no neighbour covers, and the
+    /// joint: the voxel shell the shared outline and glint wrap (`figure_shine`), as a dropped item's rim does.
+    shells: Vec<(usize, Vec<crate::icon_bake::Bx>, Vec<u8>)>,
 }
 
 impl Model {
     /// Mesh every part of `rig`. Colours listed in `glow` are drawn without shading.
     pub fn new(rig: &Rig, glow: &[[u8; 3]]) -> Model {
-        let parts = rig
+        let parts: Vec<PartMesh> = rig
             .parts
             .iter()
             .filter(|p| !p.cells.is_empty())
@@ -83,7 +121,10 @@ impl Model {
                 let off = Vec3::new(lo[0] as f32, lo[1] as f32, lo[2] as f32);
                 let verts = fine::mesh(&voxels, grid)
                     .into_iter()
-                    .map(|v| (Vec3::from_array(v.pos) * g + off, v.face, v.rgb))
+                    .map(|v| {
+                        let kind = if glow.contains(&v.rgb) { GLOW } else { LIT };
+                        (Vec3::from_array(v.pos) * g + off, v.face, v.rgb, kind)
+                    })
                     .collect();
                 PartMesh {
                     joint: p.joint,
@@ -91,11 +132,49 @@ impl Model {
                 }
             })
             .collect();
+        let skin = crate::skin::Mesh::new(
+            parts
+                .iter()
+                .flat_map(|p: &PartMesh| {
+                    p.verts
+                        .iter()
+                        .map(|&(v, face, rgb, kind)| crate::skin::SkinVert {
+                            pos: [v.x, v.y, v.z, kind],
+                            nrm: NORMALS[face as usize],
+                            rgba: [rgb[0], rgb[1], rgb[2], 255],
+                            joint: p.joint as u32,
+                        })
+                })
+                .collect(),
+        );
+        let shells = rig
+            .parts
+            .iter()
+            .filter(|p| !p.cells.is_empty())
+            .map(|p| {
+                let boxes: Vec<crate::icon_bake::Bx> = p
+                    .cells
+                    .iter()
+                    .map(|c| {
+                        let lo = c.p.map(f32::from);
+                        crate::icon_bake::Bx {
+                            min: lo,
+                            max: lo.map(|v| v + 1.0),
+                            rgb: c.rgb,
+                            glow: false,
+                        }
+                    })
+                    .collect();
+                let open = crate::hud::model::open_faces(&boxes);
+                (p.joint, boxes, open)
+            })
+            .collect();
         Model {
             parts,
+            skin,
+            shells,
             pivots: rig.pivots.map(Vec3::from_array),
             scale: rig.scale,
-            glow: glow.to_vec(),
         }
     }
 
@@ -135,11 +214,13 @@ impl Model {
                 ARM_L
                 | terrane_core::anim::LEG_L
                 | terrane_core::anim::FORE_L
-                | terrane_core::anim::SHIN_L => 1.0,
+                | terrane_core::anim::SHIN_L
+                | terrane_core::anim::EAR_L => 1.0,
                 ARM_R
                 | terrane_core::anim::LEG_R
                 | terrane_core::anim::FORE_R
-                | terrane_core::anim::SHIN_R => -1.0,
+                | terrane_core::anim::SHIN_R
+                | terrane_core::anim::EAR_R => -1.0,
                 _ => 0.0,
             };
             let r = Mat4::from_rotation_y(jt.twist)
@@ -165,6 +246,8 @@ pub use terrane_core::particles::{Particle, Pool as Particles};
 /// This frame's triangles.
 #[derive(Default)]
 pub struct Frame {
+    /// The camera's eye this frame, so a held item's outline knows which faces look away from the viewer.
+    pub eye: Vec3,
     pub world: Vec<Vert>,
     pub screen: Vec<Vert>,
     /// The first-person hand. It is drawn in its own pass, after the world, with the depth cleared.
@@ -172,10 +255,16 @@ pub struct Frame {
     /// Figures drawn over the finished frame, after the liquid glass, with the depth cleared: the Pack's dwarf, which
     /// sits in a cutout of the blurred glass and must stay sharp (see `Renderer::draw_preview`).
     pub preview: Vec<Vert>,
+    /// Figures skinned on the GPU this frame (`TERRANE_GPU_SKIN`); empty when the toggle is off.
+    pub skinned: Vec<crate::skin::Draw>,
+    /// Instanced boxes (particles) this frame (`TERRANE_GPU_PARTICLES`); empty when the toggle is off.
+    pub boxes: Vec<crate::gpu_particles::BoxInst>,
 }
 
 impl Frame {
     pub fn clear(&mut self) {
+        self.skinned.clear();
+        self.boxes.clear();
         self.world.clear();
         self.screen.clear();
         self.hand.clear();
@@ -184,7 +273,65 @@ impl Frame {
 
     /// A figure in `pose` with its feet at `feet`.
     pub fn figure(&mut self, model: &Model, pose: &Pose, feet: Vec3) {
+        if crate::skin::on() {
+            let m = model.joints(pose, feet);
+            self.skinned
+                .push(crate::skin::Draw::new(&model.skin, &m, [0; 3], 0.0));
+            return;
+        }
         push_figure(&mut self.world, model, pose, feet);
+    }
+
+    /// The shared outline and glint round a figure drawn this frame in `pose` at `feet`: one shell per part, through the
+    /// same painters the held enchant look and highlighted props use (`outline` and `glint` follow the Options).
+    /// Draw the figure itself first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn figure_shine(
+        &mut self,
+        model: &Model,
+        pose: &Pose,
+        feet: Vec3,
+        rgb: [u8; 3],
+        outline: bool,
+        glint: bool,
+        eye: Vec3,
+    ) {
+        let m = model.joints(pose, feet);
+        // The prop highlight's numbers (`fine.wgsl` HL_RIM, HL_GLINT and their per-block parts), so a figure's rim is as
+        // thin on screen as a crop's at any distance: the shell grows by a base plus a share of the distance to the eye,
+        // and the rim is pushed back along the view ray so it shows only past the silhouette.
+        let dist = (feet + Vec3::Y * 0.9).distance(eye).max(1.0);
+        let unit = model.unit().max(1e-3);
+        let rim = (0.012 + 0.0009 * dist) / unit;
+        let glint_grow = (0.006 + 0.0005 * dist) / unit;
+        const BACK: f32 = 0.35;
+        for (joint, boxes, open) in &model.shells {
+            if outline {
+                self.hull_faces_far(
+                    Layer::World,
+                    m[*joint],
+                    boxes,
+                    Some(open),
+                    rim,
+                    eye,
+                    rgb,
+                    215,
+                    BACK,
+                );
+            }
+            if glint {
+                self.glint_faces(
+                    Layer::World,
+                    m[*joint],
+                    boxes,
+                    Some(open),
+                    glint_grow,
+                    rgb,
+                    215,
+                    eye,
+                );
+            }
+        }
     }
 
     /// A figure in `pose` with its feet at `feet`, every colour pulled `amount` (0 to 1) of the way to `tint`: a
@@ -197,6 +344,12 @@ impl Frame {
         tint: [u8; 3],
         amount: f32,
     ) {
+        if crate::skin::on() {
+            let m = model.joints(pose, feet);
+            self.skinned
+                .push(crate::skin::Draw::new(&model.skin, &m, tint, amount));
+            return;
+        }
         let start = self.world.len();
         push_figure(&mut self.world, model, pose, feet);
         let k = amount.clamp(0.0, 1.0);
@@ -222,12 +375,11 @@ impl Frame {
     pub fn view_part(&mut self, model: &Model, joint: usize, m: Mat4) {
         let normal = m.inverse().transpose();
         for part in model.parts.iter().filter(|p| p.joint == joint) {
-            for &(p, face, rgb) in &part.verts {
+            for &(p, face, rgb, kind) in &part.verts {
                 let w = m.transform_point3(p);
                 let n = normal
                     .transform_vector3(Vec3::from_array(NORMALS[face as usize]))
                     .normalize_or_zero();
-                let kind = if model.glow.contains(&rgb) { GLOW } else { LIT };
                 self.hand.push(Vert {
                     pos: [w.x, w.y, w.z, kind],
                     nrm: n.to_array(),
@@ -287,8 +439,23 @@ impl Frame {
     }
 
     /// A cube of edge `size` centred at `c`.
+    /// One instanced box (`TERRANE_GPU_PARTICLES`): centre `c`, half-axes `axes`.
+    fn push_box(&mut self, c: Vec3, axes: [Vec3; 3], rgb: [u8; 3], alpha: u8, glow: bool) {
+        self.boxes.push(crate::gpu_particles::BoxInst {
+            centre: [c.x, c.y, c.z, if glow { GLOW } else { LIT }],
+            a0: axes[0].to_array(),
+            a1: axes[1].to_array(),
+            a2: axes[2].to_array(),
+            rgba: [rgb[0], rgb[1], rgb[2], alpha],
+        });
+    }
+
     pub fn cube(&mut self, c: Vec3, size: f32, rgb: [u8; 3], alpha: u8, glow: bool) {
         let h = size * 0.5;
+        if crate::gpu_particles::inst(alpha) {
+            self.push_box(c, [Vec3::X * h, Vec3::Y * h, Vec3::Z * h], rgb, alpha, glow);
+            return;
+        }
         for (f, n) in NORMALS.iter().enumerate() {
             let n = Vec3::from_array(*n);
             let a = f / 2;
@@ -323,6 +490,24 @@ impl Frame {
     /// Normals go through the inverse transpose, so a non-uniform scale still lights each face the way it faces.
     pub fn boxes(&mut self, layer: Layer, m: Mat4, boxes: &[Bx], alpha: u8) {
         self.boxes_faces(layer, m, boxes, None, alpha);
+    }
+
+    /// `boxes` placed by `m`, as instanced boxes when `TERRANE_GPU_PARTICLES` is on (one 56-byte instance a box instead of
+    /// 36 vertices); the plain `boxes` otherwise. Every face is drawn, so use it for stand-ins, not for models whose
+    /// hidden faces were culled.
+    pub fn boxes_inst(&mut self, m: Mat4, boxes: &[Bx], alpha: u8) {
+        if !crate::gpu_particles::inst(alpha) {
+            self.boxes(Layer::World, m, boxes, alpha);
+            return;
+        }
+        self.boxes.reserve(boxes.len());
+        for b in boxes {
+            let (lo, hi) = (Vec3::from_array(b.min), Vec3::from_array(b.max));
+            let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+            let axes =
+                [Vec3::X * h.x, Vec3::Y * h.y, Vec3::Z * h.z].map(|a| m.transform_vector3(a));
+            self.push_box(m.transform_point3(c), axes, b.rgb, alpha, b.glow);
+        }
     }
 
     /// `boxes`, drawing for box `i` only the faces set in `faces[i]` (bit `f` for face `f`: +x, -x, +y, -y, +z, -z),
@@ -361,6 +546,61 @@ impl Frame {
         }
     }
 
+    /// `boxes_faces` from faces worked out once (`cached_faces`): the same vertices, without rebuilding each face's
+    /// corners every frame, and each corner moved once rather than once per triangle that uses it.
+    pub fn faces_cached(&mut self, layer: Layer, m: Mat4, faces: &[CachedFace], alpha: u8) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        out.reserve(faces.len() * 6);
+        for f in faces {
+            let n = normal.transform_vector3(f.n).normalize_or_zero().to_array();
+            let w = f.q.map(|c| m.transform_point3(c));
+            for i in [0, 1, 2, 0, 2, 3] {
+                out.push(Vert {
+                    pos: [w[i].x, w[i].y, w[i].z, f.kind],
+                    nrm: n,
+                    rgba: [f.rgb[0], f.rgb[1], f.rgb[2], alpha],
+                });
+            }
+        }
+    }
+
+    /// `faces_cached` for a solid model seen from `eye`: a face turned away from the eye is left out. It sits behind its
+    /// own box's nearer faces, so the picture is the same pixels, in about half the vertices.
+    pub fn faces_cached_facing(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        faces: &[CachedFace],
+        alpha: u8,
+        eye: Vec3,
+    ) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        out.reserve(faces.len() * 3);
+        for f in faces {
+            let n = normal.transform_vector3(f.n).normalize_or_zero();
+            let w = f.q.map(|c| m.transform_point3(c));
+            if n.dot((w[0] + w[2]) * 0.5 - eye) >= 0.0 {
+                continue;
+            }
+            let n = n.to_array();
+            for i in [0, 1, 2, 0, 2, 3] {
+                out.push(Vert {
+                    pos: [w[i].x, w[i].y, w[i].z, f.kind],
+                    nrm: n,
+                    rgba: [f.rgb[0], f.rgb[1], f.rgb[2], alpha],
+                });
+            }
+        }
+    }
+
     /// `boxes_faces` for a block's picture in motion: each box is lit as the prop layer lights it, with the sun's shadow
     /// and the lanterns read at `centre(box)` (the middle of the cell the box belongs to), so it matches the mesh at rest.
     pub fn boxes_prop(
@@ -369,20 +609,28 @@ impl Frame {
         boxes: &[Bx],
         faces: &[u8],
         centre: &dyn Fn(&Bx) -> Vec3,
+        sides: &dyn Fn(&Bx) -> u8,
+        light: &dyn Fn(&Bx) -> Option<u8>,
     ) {
         let normal = m.inverse().transpose();
         for (bi, b) in boxes.iter().enumerate() {
             let at = centre(b);
+            let touching = sides(b);
+            let baked = light(b);
             for f in 0..6 {
                 if faces[bi] & (1 << f) == 0 {
                     continue;
                 }
                 let (n, q) = box_face(b, f, 0.0);
-                let _ = normal.transform_vector3(n);
+                let kind = prop_kind(
+                    normal.transform_vector3(n).normalize_or_zero(),
+                    touching,
+                    baked,
+                );
                 for i in [0, 1, 2, 0, 2, 3] {
                     let w = m.transform_point3(q[i]);
                     self.world.push(Vert {
-                        pos: [w.x, w.y, w.z, PROP],
+                        pos: [w.x, w.y, w.z, kind],
                         nrm: at.to_array(),
                         rgba: [b.rgb[0], b.rgb[1], b.rgb[2], 255],
                     });
@@ -423,6 +671,25 @@ impl Frame {
         rgb: [u8; 3],
         alpha: u8,
     ) {
+        self.hull_faces_far(layer, m, boxes, faces, grow, eye, rgb, alpha, 0.0);
+    }
+
+    /// `hull_faces`, with the shell also pushed `far` blocks straight away from `eye`. Seen from `eye` it lands on the
+    /// same pixels, but behind the model's own surfaces, so the rim shows only past the model's silhouette and never
+    /// as slivers over its own lower steps (a detailed model held close up).
+    #[allow(clippy::too_many_arguments)]
+    pub fn hull_faces_far(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        grow: f32,
+        eye: Vec3,
+        rgb: [u8; 3],
+        alpha: u8,
+        far: f32,
+    ) {
         let normal = m.inverse().transpose();
         let out = match layer {
             Layer::World => &mut self.world,
@@ -441,9 +708,57 @@ impl Frame {
                     continue;
                 }
                 for i in [0, 1, 2, 0, 2, 3] {
-                    let w = m.transform_point3(q[i]);
+                    let mut w = m.transform_point3(q[i]);
+                    if far > 0.0 {
+                        w += (w - eye).normalize_or_zero() * far;
+                    }
                     out.push(Vert {
                         pos: [w.x, w.y, w.z, GLOW],
+                        nrm: n.to_array(),
+                        rgba: [rgb[0], rgb[1], rgb[2], alpha],
+                    });
+                }
+            }
+        }
+    }
+
+    /// The enchant glint: every shown face of `boxes` placed by `m`, grown by `grow`, as a see-through shell in `rgb`
+    /// (`alpha` is its strongest). The shader (`actor.wgsl`, kind `GLINT`) fades it to a base tint and sweeps a bright
+    /// diagonal band across it, so an enchanted item shimmers wherever it is held.
+    #[allow(clippy::too_many_arguments)]
+    pub fn glint_faces(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        grow: f32,
+        rgb: [u8; 3],
+        alpha: u8,
+        eye: Vec3,
+    ) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        for (bi, b) in boxes.iter().enumerate() {
+            let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
+            for f in 0..6 {
+                if mask & (1 << f) == 0 {
+                    continue;
+                }
+                let (n, q) = box_face(b, f, grow);
+                let n = normal.transform_vector3(n).normalize_or_zero();
+                let centre = m.transform_point3((q[0] + q[2]) * 0.5);
+                // A face turned away from the eye is behind the model's own near faces: left out.
+                if n.dot(centre - eye) <= 0.0 {
+                    continue;
+                }
+                for i in [0, 1, 2, 0, 2, 3] {
+                    let w = m.transform_point3(q[i]);
+                    out.push(Vert {
+                        pos: [w.x, w.y, w.z, GLINT],
                         nrm: n.to_array(),
                         rgba: [rgb[0], rgb[1], rgb[2], alpha],
                     });
@@ -474,12 +789,21 @@ impl Frame {
             let mut l = p.look();
             let at = Vec3::from_array(l.pos);
             let d = at.distance(eye);
-            if d < NEAR_CUT {
+            if d < NEAR_CUT && !l.view {
                 continue;
             }
-            if d < NEAR_FADE {
+            if d < NEAR_FADE && !l.view {
                 let k = (d - NEAR_CUT) / (NEAR_FADE - NEAR_CUT);
                 l.alpha = (l.alpha as f32 * k * k * (3.0 - 2.0 * k)) as u8;
+            }
+            if let Some([right, up]) = l.plate {
+                // A flat plate: a thin slab in the flake's plane, opaque, so a silhouette made of them reads clean.
+                let (r, u) = (Vec3::from_array(right), Vec3::from_array(up));
+                let half = l.size * 0.5;
+                let thick = (l.size * 0.08).max(0.004);
+                let n = r.cross(u).normalize_or_zero();
+                self.boxed(at, [r * half, u * half, n * thick], l.rgb, l.alpha, l.glow);
+                continue;
             }
             if l.length > 0.0 {
                 self.streak(
@@ -519,12 +843,22 @@ impl Frame {
         let n = a.cross(b);
         // Half extents along each axis; faces are +axis and -axis for each.
         let axes = [a * (length * 0.5), b * (width * 0.5), n * (width * 0.5)];
+        self.boxed(c, axes, rgb, alpha, glow);
+    }
+
+    /// A box with three half-extents `axes` round `c`: six faces, or one box on the GPU path. A streak, a cube or a
+    /// flat plate (a flake's pixel) all come through here.
+    pub fn boxed(&mut self, c: Vec3, axes: [Vec3; 3], rgb: [u8; 3], alpha: u8, glow: bool) {
+        if crate::gpu_particles::inst(alpha) {
+            self.push_box(c, axes, rgb, alpha, glow);
+            return;
+        }
         let kind = if glow { GLOW } else { LIT };
         for k in 0..3 {
             let (u, w) = (axes[(k + 1) % 3], axes[(k + 2) % 3]);
             for sign in [1.0_f32, -1.0] {
                 let out = axes[k] * sign;
-                let nrm = out.normalize_or_zero();
+                let nrm = unit_normal(out);
                 let base = c + out;
                 let q = [base - u - w, base + u - w, base + u + w, base - u + w];
                 // Wind each face so its front looks out along `out`.
@@ -593,6 +927,28 @@ pub enum Layer {
 }
 
 /// Face `f` of a box (+x, -x, +y, -y, +z, -z) grown by `grow` on every side: its outward normal and its corners.
+/// The unit normal of a box face looking along `out`. An axis-aligned face gets the exact unit vector (`normalize` can
+/// land a hair under 1), the same one `vs_box` writes, so the instanced and CPU paths light a face alike.
+fn unit_normal(out: Vec3) -> Vec3 {
+    if out.y == 0.0 && out.z == 0.0 {
+        if out.x == 0.0 {
+            Vec3::ZERO
+        } else {
+            Vec3::new(out.x.signum(), 0.0, 0.0)
+        }
+    } else if out.x == 0.0 && out.z == 0.0 {
+        if out.y == 0.0 {
+            Vec3::ZERO
+        } else {
+            Vec3::new(0.0, out.y.signum(), 0.0)
+        }
+    } else if out.x == 0.0 && out.y == 0.0 {
+        Vec3::new(0.0, 0.0, out.z.signum())
+    } else {
+        out.normalize_or_zero()
+    }
+}
+
 fn box_face(b: &Bx, f: usize, grow: f32) -> (Vec3, [Vec3; 4]) {
     let lo = Vec3::from_array(b.min) - Vec3::splat(grow);
     let hi = Vec3::from_array(b.max) + Vec3::splat(grow);
@@ -631,29 +987,74 @@ pub struct Renderer {
     split: u32,
     /// This frame's world vertices, solid first (reused each frame).
     order: Vec<Vert>,
+    /// Scratch for the see-through triangles while `order` is built (reused each frame).
+    scratch: Vec<Vert>,
     /// First vertex and count of the first-person hand, after the world and screen shapes.
     hand: (u32, u32),
     /// First vertex and count of the figures drawn after the glass, after the hand.
     preview: (u32, u32),
+    /// GPU-skinned figures (`TERRANE_GPU_SKIN`).
+    skin: crate::skin::Skinner,
+    /// Instanced boxes (`TERRANE_GPU_PARTICLES`): pipeline, buffer, capacity in bytes, solid count, total count.
+    boxes: wgpu::RenderPipeline,
+    box_buffer: wgpu::Buffer,
+    box_capacity: u64,
+    box_split: u32,
+    box_count: u32,
+    box_order: Vec<crate::gpu_particles::BoxInst>,
+}
+
+/// Is this triangle vertex opaque and lit (solid)? Solid triangles draw before the water, the rest after it.
+fn is_solid_vert(v: &Vert) -> bool {
+    v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || is_prop(v.pos[3]))
+}
+
+/// Puts the solid triangles of `world` first and the see-through ones after, each in their own order, then any
+/// trailing vertices that do not make a triangle. Returns where the see-through part starts and whether `order` holds the
+/// result. When no triangle is see-through, the order is already `world` itself: `order` is left alone and `false` is returned,
+/// so the caller writes `world` with no copy.
+fn solid_first(world: &[Vert], order: &mut Vec<Vert>, scratch: &mut Vec<Vert>) -> (u32, bool) {
+    let tris = world.chunks_exact(3);
+    let rest = tris.remainder();
+    if tris.clone().all(|t| t.iter().all(is_solid_vert)) {
+        return ((world.len() - rest.len()) as u32, false);
+    }
+    order.clear();
+    scratch.clear();
+    order.reserve(world.len());
+    for t in tris {
+        if t.iter().all(is_solid_vert) {
+            order.extend_from_slice(t);
+        } else {
+            scratch.extend_from_slice(t);
+        }
+    }
+    let split = order.len() as u32;
+    order.extend_from_slice(scratch);
+    order.extend_from_slice(rest);
+    (split, true)
 }
 
 /// Adds a figure in `pose` with its feet at `feet` to `out`, as world triangles.
 fn push_figure(out: &mut Vec<Vert>, model: &Model, pose: &Pose, feet: Vec3) {
     let m = model.joints(pose, feet);
+    out.reserve(model.parts.iter().map(|p| p.verts.len()).sum());
     for part in &model.parts {
         let mj = m[part.joint];
-        for &(p, face, rgb) in &part.verts {
+        // The six face normals through this joint, once per part rather than once per vertex (same values).
+        let normals = NORMALS.map(|n| {
+            mj.transform_vector3(Vec3::from_array(n))
+                .normalize_or_zero()
+                .to_array()
+        });
+        out.extend(part.verts.iter().map(|&(p, face, rgb, kind)| {
             let w = mj.transform_point3(p);
-            let n = mj
-                .transform_vector3(Vec3::from_array(NORMALS[face as usize]))
-                .normalize_or_zero();
-            let kind = if model.glow.contains(&rgb) { GLOW } else { LIT };
-            out.push(Vert {
+            Vert {
                 pos: [w.x, w.y, w.z, kind],
-                nrm: n.to_array(),
+                nrm: normals[face as usize],
                 rgba: [rgb[0], rgb[1], rgb[2], 255],
-            });
-        }
+            }
+        }));
     }
 }
 
@@ -665,6 +1066,7 @@ impl Renderer {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         layout: &wgpu::PipelineLayout,
+        groups: [&wgpu::BindGroupLayout; 2],
         depth: wgpu::TextureFormat,
     ) -> Renderer {
         let source = format!(
@@ -699,7 +1101,7 @@ impl Renderer {
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_actor"),
-                    targets: &[blend.clone()],
+                    targets: std::slice::from_ref(&blend),
                     compilation_options: Default::default(),
                 }),
                 primitive: wgpu::PrimitiveState {
@@ -718,6 +1120,45 @@ impl Renderer {
                 cache: None,
             })
         };
+        let skin = crate::skin::Skinner::new(
+            device,
+            &shader,
+            groups,
+            blend.clone().expect("actor blend"),
+            depth,
+        );
+        let boxes = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("actor boxes"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_box"),
+                buffers: &[Some(crate::gpu_particles::layout())],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_actor"),
+                targets: std::slice::from_ref(&blend),
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let box_capacity = 1024 * crate::gpu_particles::BOX_BYTES;
+        let box_buffer = Self::box_buffer(device, box_capacity);
         let world = make("actor world", true, wgpu::CompareFunction::Less);
         let screen = make("actor screen", false, wgpu::CompareFunction::Always);
         let capacity = 64 * 1024 * VERT_BYTES;
@@ -735,13 +1176,72 @@ impl Renderer {
             counts: (0, 0),
             split: 0,
             order: Vec::new(),
+            scratch: Vec::new(),
             hand: (0, 0),
             preview: (0, 0),
+            skin,
+            boxes,
+            box_buffer,
+            box_capacity,
+            box_split: 0,
+            box_count: 0,
+            box_order: Vec::new(),
         }
+    }
+
+    fn box_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("actor boxes"),
+            size,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    /// Sends this frame's instanced boxes, solid ones first.
+    fn upload_boxes(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
+        // Solid boxes first, then the see-through ones; a frame of solid boxes only is written as it stands.
+        let see_through = frame.boxes.iter().any(|b| !b.solid());
+        self.box_order.clear();
+        if see_through {
+            self.box_order
+                .extend(frame.boxes.iter().filter(|b| b.solid()).copied());
+            self.box_split = self.box_order.len() as u32;
+            self.box_order
+                .extend(frame.boxes.iter().filter(|b| !b.solid()).copied());
+        } else {
+            self.box_split = frame.boxes.len() as u32;
+        }
+        self.box_count = frame.boxes.len() as u32;
+        if frame.boxes.is_empty() {
+            return;
+        }
+        let boxes: &[crate::gpu_particles::BoxInst] = if see_through {
+            &self.box_order
+        } else {
+            &frame.boxes
+        };
+        let need = boxes.len() as u64 * crate::gpu_particles::BOX_BYTES;
+        if need > self.box_capacity {
+            self.box_capacity = need.next_power_of_two();
+            self.box_buffer = Self::box_buffer(device, self.box_capacity);
+        }
+        queue.write_buffer(&self.box_buffer, 0, bytemuck::cast_slice(boxes));
+    }
+
+    fn draw_boxes<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, range: std::ops::Range<u32>) {
+        if range.is_empty() {
+            return;
+        }
+        pass.set_pipeline(&self.boxes);
+        pass.set_vertex_buffer(0, self.box_buffer.slice(..));
+        pass.draw(0..36, range);
     }
 
     /// Copy this frame's triangles to the GPU. The buffer grows when a frame needs more room.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
+        self.skin.upload(device, queue, &frame.skinned);
+        self.upload_boxes(device, queue, frame);
         let n = (frame.world.len() + frame.screen.len() + frame.hand.len() + frame.preview.len())
             as u64;
         if n * VERT_BYTES > self.capacity {
@@ -757,25 +1257,11 @@ impl Renderer {
             // Solid triangles first, then the see-through ones (soft shadows, fading particles). The solid part draws
             // before the water (`draw_solid`), so a figure standing in the water is seen through it like the bed; the
             // see-through part draws after it (`draw`), so it never hides the water behind it.
-            self.order.clear();
-            let solid = |v: &Vert| {
-                v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || v.pos[3] == PROP)
-            };
-            let tris = frame.world.chunks_exact(3);
-            let rest = tris.remainder();
-            for t in tris.clone() {
-                if t.iter().all(solid) {
-                    self.order.extend_from_slice(t);
-                }
-            }
-            self.split = self.order.len() as u32;
-            for t in tris {
-                if !t.iter().all(solid) {
-                    self.order.extend_from_slice(t);
-                }
-            }
-            self.order.extend_from_slice(rest);
-            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(&self.order));
+            // A frame with nothing see-through (the common one) is written as it stands, with no copy.
+            let (split, copied) = solid_first(&frame.world, &mut self.order, &mut self.scratch);
+            self.split = split;
+            let verts: &[Vert] = if copied { &self.order } else { &frame.world };
+            queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(verts));
         } else {
             self.split = 0;
         }
@@ -845,23 +1331,29 @@ impl Renderer {
     /// The solid figures (every opaque triangle of the world shapes), drawn before the water. Bind groups 0 and 1 are
     /// the world's globals and shadow map.
     pub fn draw_solid<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.split == 0 {
-            return;
+        if self.split > 0 {
+            pass.set_vertex_buffer(0, self.buffer.slice(..));
+            pass.set_pipeline(&self.world);
+            pass.draw(0..self.split, 0..1);
         }
-        pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.set_pipeline(&self.world);
-        pass.draw(0..self.split, 0..1);
+        self.skin.draw(pass);
+        self.draw_boxes(pass, 0..self.box_split);
+    }
+
+    /// Bytes the GPU-skinned figures sent this frame (joint matrices plus any newly cached meshes).
+    pub fn skin_uploaded(&self) -> u64 {
+        self.skin.uploaded
     }
 
     /// The see-through world shapes (soft shadows, fading particles), drawn after the water.
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
         let (w, _) = self.counts;
-        if w <= self.split {
-            return;
+        if w > self.split {
+            pass.set_vertex_buffer(0, self.buffer.slice(..));
+            pass.set_pipeline(&self.world);
+            pass.draw(self.split..w, 0..1);
         }
-        pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.set_pipeline(&self.world);
-        pass.draw(self.split..w, 0..1);
+        self.draw_boxes(pass, self.box_split..self.box_count);
     }
 
     /// Is there any flat screen shape (the HUD's sprint bar, crosshair and item title) to draw this frame?
@@ -1012,9 +1504,46 @@ mod tests {
     }
 
     #[test]
+    fn a_posed_figure_matches_per_vertex_skinning() {
+        // The per-part normals and build-time glow kind give the same vertices as transforming each one alone.
+        let r = rig();
+        let glow = [r.parts[0].cells[0].rgb];
+        let model = Model::new(&r, &glow);
+        let mut pose = Pose::default();
+        pose.joints[HEAD].swing = 0.3;
+        pose.joints[HEAD].twist = -0.7;
+        pose.joints[LEG_L].spread = 0.9;
+        let feet = Vec3::new(3.0, 61.0, -2.0);
+        let mut got = Vec::new();
+        push_figure(&mut got, &model, &pose, feet);
+        let m = model.joints(&pose, feet);
+        let mut want = Vec::new();
+        for part in &model.parts {
+            for &(p, face, rgb, _) in &part.verts {
+                let w = m[part.joint].transform_point3(p);
+                let n = m[part.joint]
+                    .transform_vector3(Vec3::from_array(NORMALS[face as usize]))
+                    .normalize_or_zero();
+                let kind = if glow.contains(&rgb) { GLOW } else { LIT };
+                want.push((w.x, w.y, w.z, kind, n.to_array(), rgb));
+            }
+        }
+        assert_eq!(got.len(), want.len());
+        assert!(want.iter().any(|v| v.3 == GLOW));
+        for (g, w) in got.iter().zip(&want) {
+            assert_eq!(
+                (g.pos[0], g.pos[1], g.pos[2], g.pos[3], g.nrm),
+                (w.0, w.1, w.2, w.3, w.4)
+            );
+            assert_eq!(&g.rgba[..3], &w.5[..]);
+        }
+    }
+
+    // Alpha 254: see-through boxes stay on the CPU path whether or not opaque boxes are instanced.
+    #[test]
     fn a_streak_is_one_box_lit_outward() {
         let mut f = Frame::default();
-        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 255, false);
+        f.streak(Vec3::ZERO, Vec3::Z, 1.0, 0.2, [9, 9, 9], 254, false);
         assert_eq!(f.world.len(), 36);
         // Every face's normal points away from the centre, and the far end reaches half the length.
         for tri in f.world.chunks(3) {
@@ -1074,9 +1603,9 @@ mod tests {
         )
         .gravity(4.0)
         .drag(2.0)
-        .lit(k as u32 % 2 == 0);
+        .lit((k as u32).is_multiple_of(2));
         // Every fourth one a streak, as sparks are.
-        if streaks && k as u32 % 4 == 0 {
+        if streaks && (k as u32).is_multiple_of(4) {
             p.streak(0.03)
         } else {
             p
@@ -1098,5 +1627,209 @@ mod tests {
         .validate(&module)
         .expect("actor shader does not validate");
         assert!(module.entry_points.iter().any(|e| e.name == "fs_actor"));
+    }
+}
+
+/// One box face in model space, ready for `Frame::faces_cached`.
+#[derive(Clone, Copy)]
+pub struct CachedFace {
+    n: Vec3,
+    q: [Vec3; 4],
+    kind: f32,
+    rgb: [u8; 3],
+}
+
+/// The faces `Frame::boxes_faces` would draw for these boxes and masks, with coplanar faces of one colour that share
+/// a whole edge merged into one rectangle (`merge_rects`). Lighting is per face (one normal) and positions interpolate
+/// linearly, so the merged face covers the same pixels with the same colours, in far fewer vertices.
+pub fn cached_faces(boxes: &[Bx], faces: Option<&[u8]>) -> Vec<CachedFace> {
+    use std::collections::HashMap;
+    // Key: face, plane, glow, colour. Value: rectangles [lo_u, hi_u, lo_w, hi_w] in that plane.
+    let mut groups: HashMap<(usize, u32, bool, [u8; 3]), Vec<[f32; 4]>> = HashMap::new();
+    let mut order = Vec::new();
+    for (bi, b) in boxes.iter().enumerate() {
+        let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
+        for f in 0..6 {
+            if mask & (1 << f) == 0 {
+                continue;
+            }
+            let axis = f / 2;
+            let (u, w) = ((axis + 1) % 3, (axis + 2) % 3);
+            let plane = if f % 2 == 0 { b.max[axis] } else { b.min[axis] };
+            let key = (f, plane.to_bits(), b.glow, b.rgb);
+            let g = groups.entry(key).or_insert_with(|| {
+                order.push(key);
+                Vec::new()
+            });
+            g.push([b.min[u], b.max[u], b.min[w], b.max[w]]);
+        }
+    }
+    let mut out = Vec::new();
+    for key in order {
+        let (f, plane, glow, rgb) = key;
+        let axis = f / 2;
+        let (u, w) = ((axis + 1) % 3, (axis + 2) % 3);
+        for r in merge_rects(groups.remove(&key).unwrap_or_default()) {
+            let mut min = [0.0f32; 3];
+            let mut max = [0.0f32; 3];
+            min[axis] = f32::from_bits(plane);
+            max[axis] = f32::from_bits(plane);
+            (min[u], max[u], min[w], max[w]) = (r[0], r[1], r[2], r[3]);
+            let b = Bx {
+                min,
+                max,
+                rgb,
+                glow,
+            };
+            let (n, q) = box_face(&b, f, 0.0);
+            let kind = if glow { GLOW } else { LIT };
+            out.push(CachedFace { n, q, kind, rgb });
+        }
+    }
+    out
+}
+
+/// Joins rectangles `[lo_u, hi_u, lo_w, hi_w]` that share a whole edge, until no two do. Built once per model.
+fn merge_rects(mut rs: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
+    loop {
+        let mut joined = false;
+        'outer: for i in 0..rs.len() {
+            for j in 0..rs.len() {
+                if i == j {
+                    continue;
+                }
+                let (a, b) = (rs[i], rs[j]);
+                let m = if a[2] == b[2] && a[3] == b[3] && a[1] == b[0] {
+                    Some([a[0], b[1], a[2], a[3]])
+                } else if a[0] == b[0] && a[1] == b[1] && a[3] == b[2] {
+                    Some([a[0], a[1], a[2], b[3]])
+                } else {
+                    None
+                };
+                if let Some(m) = m {
+                    rs[i] = m;
+                    rs.swap_remove(j);
+                    joined = true;
+                    break 'outer;
+                }
+            }
+        }
+        if !joined {
+            return rs;
+        }
+    }
+}
+
+/// The CPU half of `Renderer::upload` (the solid / see-through split), timed in seconds, for benches.
+#[cfg(test)]
+pub fn bench_split(frame: &Frame) -> f64 {
+    let t = std::time::Instant::now();
+    let mut order: Vec<Vert> = Vec::new();
+    let solid =
+        |v: &Vert| v.rgba[3] == 255 && (v.pos[3] == LIT || v.pos[3] == GLOW || is_prop(v.pos[3]));
+    let tris = frame.world.chunks_exact(3);
+    for t in tris.clone() {
+        if t.iter().all(solid) {
+            order.extend_from_slice(t);
+        }
+    }
+    for t in tris {
+        if !t.iter().all(solid) {
+            order.extend_from_slice(t);
+        }
+    }
+    std::hint::black_box(&order);
+    t.elapsed().as_secs_f64()
+}
+
+#[cfg(test)]
+mod unit_normal_tests {
+    use super::*;
+
+    #[test]
+    fn an_aligned_face_gets_an_exact_unit_normal() {
+        for h in [0.013_f32, 0.049, 0.1, 0.3333333, 49.0, 0.07] {
+            assert_eq!(
+                unit_normal(Vec3::new(0.0, -h, 0.0)),
+                Vec3::new(0.0, -1.0, 0.0)
+            );
+            assert_eq!(unit_normal(Vec3::new(h, 0.0, 0.0)), Vec3::X);
+        }
+        assert_eq!(unit_normal(Vec3::ZERO), Vec3::ZERO);
+        let t = unit_normal(Vec3::new(1.0, 1.0, 0.0));
+        assert!((t.length() - 1.0).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod solid_first_tests {
+    use super::*;
+
+    fn vert(i: usize, alpha: u8, kind: f32) -> Vert {
+        Vert {
+            pos: [i as f32, 0.0, 0.0, kind],
+            nrm: [0.0; 3],
+            rgba: [1, 2, 3, alpha],
+        }
+    }
+
+    /// The loop `upload` used before: the same split and order, with two passes.
+    fn old(world: &[Vert]) -> (Vec<Vert>, u32) {
+        let mut order = Vec::new();
+        let tris = world.chunks_exact(3);
+        let rest = tris.remainder();
+        for t in tris.clone() {
+            if t.iter().all(is_solid_vert) {
+                order.extend_from_slice(t);
+            }
+        }
+        let split = order.len() as u32;
+        for t in tris {
+            if !t.iter().all(is_solid_vert) {
+                order.extend_from_slice(t);
+            }
+        }
+        order.extend_from_slice(rest);
+        (order, split)
+    }
+
+    #[test]
+    fn solid_first_matches_the_two_pass_loop() {
+        let mut seed = 12345u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed >> 8
+        };
+        let (mut order, mut scratch) = (Vec::new(), Vec::new());
+        for n in [0usize, 1, 2, 3, 4, 30, 31, 32, 300, 301] {
+            for mode in 0..3 {
+                let world: Vec<Vert> = (0..n)
+                    .map(|i| {
+                        let alpha = match mode {
+                            0 => 255,
+                            1 => {
+                                if next() % 7 == 0 {
+                                    120
+                                } else {
+                                    255
+                                }
+                            }
+                            _ => {
+                                if next() % 2 == 0 {
+                                    255
+                                } else {
+                                    40
+                                }
+                            }
+                        };
+                        vert(i, alpha, if next() % 5 == 0 { GLOW } else { LIT })
+                    })
+                    .collect();
+                let (want, want_split) = old(&world);
+                let (split, copied) = solid_first(&world, &mut order, &mut scratch);
+                let got: &[Vert] = if copied { &order } else { &world };
+                assert_eq!((got, split), (&want[..], want_split), "n {n} mode {mode}");
+            }
+        }
     }
 }

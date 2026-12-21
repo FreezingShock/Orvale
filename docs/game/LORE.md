@@ -1213,4 +1213,4 @@ The Hex colours match the game's chat palette, but the artifact is not drawn by 
 - Item tooltips: the optional lore, ability and gem sections from PR #918 (`crates/orvale_game/src/hud_tip.rs`, `tip::Content`). A test in `tip.rs` currently requires them to be empty for every item; it must be relaxed when lines go in.
 - Hearthbook: a Lore page that fills as Folds lift (not designed yet).
 - Veiled ore is per-player state. World generation does not change.
-- Colours use the chat palette in `crates/orvale_core/src/chat_palette.rs`, the rarity colours and Orvale tokens in `crates/orvale_core/src/theme.rs`.
+- Colours use the chat palette in `crates/orvale_shell/src/chat_palette.rs`, the rarity colours and Orvale tokens in `crates/orvale_shell/src/theme.rs`.

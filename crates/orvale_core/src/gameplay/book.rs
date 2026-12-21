@@ -2,7 +2,7 @@
 //! anvil. A book is a `Gear` of `orvale:enchanted_book` (`Layer::Book`) whose `enchants` hold what it carries.
 //!
 //! - **Bind** (table): pick any enchant and level the Enchanting skill opens, pay the table's cost plus `PAGES`
-//!   (Wool), and get a book. It needs no piece of gear, so you can enchant gear you do not own yet. The surge roll,
+//!   (3 Paper and 1 Leather), and get a book. It needs no piece of gear, so you can enchant gear you do not own yet. The surge roll,
 //!   the XP and the cost work as for gear (`enchant::apply`). Fit is not checked: the book is checked where it lands.
 //! - **Apply** (anvil): a book and a piece go in; every enchant on the book that fits the piece (and does not clash
 //!   with one it keeps) is written on, by the anvil's merge rules (`enchant::book_preview`). Cost is `enchant::
@@ -14,8 +14,8 @@ use super::item::{Cost, Gear, Layer};
 /// The key of the book item.
 pub const KEY: &str = "orvale:enchanted_book";
 
-/// The extra cost of binding to a book instead of a piece: its pages.
-pub const PAGES: Cost = ("orvale:wool", 2);
+/// The extra cost of binding to a book instead of a piece: a blank book's three sheets of paper and its leather cover.
+pub const PAGES: [Cost; 2] = [("orvale:paper", 3), ("orvale:leather", 1)];
 
 /// Whether this gear is an enchanted book.
 pub fn is_book(gear: &Gear) -> bool {
@@ -51,7 +51,7 @@ pub fn tip_lines(gear: &Gear) -> Vec<String> {
 /// The cost of binding `level` of `def` to a book: the table's cost, and the pages.
 pub fn bind_cost(def: &enchant::EnchantDef, level: u8) -> Vec<Cost> {
     let mut cost = enchant::cost(def, level);
-    cost.push(PAGES);
+    cost.extend(PAGES);
     cost
 }
 
@@ -218,7 +218,8 @@ mod tests {
         bag.add_material("orvale:diamond", 20).unwrap();
         bag.add_material("orvale:redspark_dust", 40).unwrap();
         if skill_wool > 0 {
-            bag.add_material("orvale:wool", skill_wool).unwrap();
+            bag.add_material("orvale:paper", 3 * skill_wool).unwrap();
+            bag.add_material("orvale:leather", skill_wool).unwrap();
         }
         bag
     }
@@ -246,7 +247,8 @@ mod tests {
         let b = bind(&mut bag, &mut sk, 0.0, "orvale:keenedge", 1, 99).unwrap();
         assert_eq!(b.applied.level, 1);
         assert!(sk.xp > before);
-        assert_eq!(bag.count("orvale:wool"), 0);
+        assert_eq!(bag.count("orvale:paper"), 3);
+        assert_eq!(bag.count("orvale:leather"), 1);
         assert_eq!(bag.count("orvale:lapis_lazuli"), 197);
         match bag.get(b.slot) {
             Some(Stack::Gear(g)) => {
@@ -286,9 +288,10 @@ mod tests {
         assert!(bind(&mut bag, &mut sk, 0.0, "orvale:nope", 1, 99).is_err());
         assert!(bind(&mut bag, &mut sk, 0.0, "orvale:keenedge", 0, 99).is_err());
         // A full bag has no room for the book.
-        let mut full = Inventory::new(2);
+        let mut full = Inventory::new(3);
         full.add_material("orvale:lapis_lazuli", 3).unwrap();
-        full.add_material("orvale:wool", 2).unwrap();
+        full.add_material("orvale:paper", 3).unwrap();
+        full.add_material("orvale:leather", 1).unwrap();
         assert_eq!(
             bind(&mut full, &mut sk, 0.0, "orvale:keenedge", 1, 99),
             Err(BookError::BagFull)
@@ -385,8 +388,10 @@ mod tests {
     }
 
     #[test]
-    fn pages_are_a_material_that_drops() {
-        assert!(super::super::data::material(PAGES.0).is_some());
+    fn pages_are_materials_the_player_can_make() {
+        for (key, _) in PAGES {
+            assert!(super::super::data::material(key).is_some(), "{key}");
+        }
     }
 }
 

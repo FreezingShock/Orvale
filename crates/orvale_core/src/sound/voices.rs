@@ -217,6 +217,54 @@ pub fn brush() -> Vec<Part> {
     ]
 }
 
+/// Cutting a crop, by plant `family` (0 grain, 1 root crop, 2 tall corn, 3 bush) and whether it was `ripe`. Each is a
+/// soft rustle of stems and leaves, a short pop where the plant parts from its root, and a dry snap on top; ripe ones
+/// add a rattle of seeds, a longer tail and a little more weight. Quiet by design: a field is cut thousands of times.
+pub fn crop(family: u8, ripe: bool) -> Vec<Part> {
+    let k = if ripe { 1.3 } else { 1.0 };
+    let mut v = match family {
+        // Grain: dry stalks, a papery rustle and a light snap.
+        0 => vec![
+            band(0.0, 3400.0, 0.7, 0.07, 0.004, 0.07),
+            crackle(0.0, 12, 5200.0, 2.0, 0.05, 0.005, 0.12),
+            band(0.0, 2000.0, 2.5, 0.05, 0.0005, 0.018),
+            thump(0.0, 380.0, 170.0, 0.04, 0.02),
+        ],
+        // Root: an earthy tug, a duller pop and a wet little tear of leaves.
+        1 => vec![
+            thump(0.0, 260.0, 110.0, 0.09, 0.045),
+            band(0.0, 1300.0, 0.9, 0.06, 0.006, 0.06),
+            band(0.015, 3000.0, 0.7, 0.04, 0.01, 0.07),
+            crackle(0.01, 6, 3600.0, 2.0, 0.03, 0.006, 0.09),
+        ],
+        // Tall corn: a stiff stalk cracking, hollow, with long leaves swishing after.
+        2 => vec![
+            band(0.0, 1500.0, 3.0, 0.08, 0.0005, 0.03),
+            thump(0.0, 300.0, 140.0, 0.06, 0.03),
+            band(0.01, 3600.0, 0.6, 0.06, 0.015, 0.11),
+            crackle(0.02, 8, 4600.0, 2.0, 0.035, 0.006, 0.14),
+        ],
+        // Bush: a soft leafy shake and a small round pop.
+        _ => vec![
+            band(0.0, 2800.0, 0.6, 0.06, 0.012, 0.09),
+            crackle(0.0, 10, 4200.0, 1.6, 0.04, 0.005, 0.13),
+            thump(0.01, 420.0, 200.0, 0.05, 0.025),
+        ],
+    };
+    if ripe {
+        // Seeds rattling out of the head, and a tail of dry leaves.
+        v.push(crackle(0.03, 7, 7200.0, 3.0, 0.03, 0.004, 0.10));
+        v.push(band(0.05, 2400.0, 0.6, 0.03, 0.02, 0.09));
+    }
+    for p in &mut v {
+        match p {
+            Band { gain, .. } | Crackle { gain, .. } | Thump { gain, .. } => *gain *= k,
+            _ => {}
+        }
+    }
+    v
+}
+
 /// A foot scuffing through fallen leaves: sparse, dry, crisp crackles over a papery swish. Louder and crunchier than
 /// `brush`, which is a soft pass through living stems.
 pub fn litter() -> Vec<Part> {
@@ -235,6 +283,28 @@ pub fn petals() -> Vec<Part> {
         band(0.0, 5200.0, 0.5, 0.035, 0.05, 0.10),
         band(0.0, 2400.0, 0.5, 0.02, 0.06, 0.10),
         crackle(0.01, 4, 7000.0, 2.0, 0.02, 0.004, 0.14),
+    ]
+}
+
+/// Legs through sugarcane: stalks knocking hollowly against each other, and their long leaves brushing.
+pub fn reeds() -> Vec<Part> {
+    vec![
+        crackle(0.0, 4, 900.0, 6.0, 0.05, 0.012, 0.12),
+        band(0.0, 2600.0, 0.7, 0.05, 0.03, 0.07),
+        band(0.02, 5000.0, 0.6, 0.02, 0.03, 0.05),
+    ]
+}
+
+/// A foot coming down in a rain puddle: a wet step. A soft low slap where the sole meets the water, a quick flat
+/// splash, a short suck as the foot lifts, and drops scattering back. Thinner than wading (no deep slosh), since a
+/// puddle is only a skin of water, but plainly watery.
+pub fn puddle() -> Vec<Part> {
+    vec![
+        thump(0.0, 170.0, 95.0, 0.06, 0.025),
+        band(0.0, 1100.0, 0.8, 0.12, 0.003, 0.035),
+        band(0.005, 2600.0, 1.0, 0.05, 0.004, 0.025),
+        band(0.09, 650.0, 1.4, 0.04, 0.02, 0.03),
+        crackle(0.015, 16, 3200.0, 4.0, 0.035, 0.008, 0.16),
     ]
 }
 
@@ -439,6 +509,15 @@ fn recipe(m: Matter) -> Recipe {
             click: (1000.0, 1.0, 0.0),
             debris: (1500.0, 1.0, 0, 0.1, 0.01, 0.0),
             rings: &[],
+        },
+        // Hollow stalks: a dry, bright snap with a short woody knock and a leafy rustle after.
+        Matter::Reed => Recipe {
+            thump: (240.0, 140.0, 0.06, 0.015),
+            body: (1400.0, 2.5, 0.10, 0.0005, 0.02),
+            body2: (3200.0, 0.8, 0.04, 0.01, 0.05),
+            click: (3600.0, 3.0, 0.09),
+            debris: (4600.0, 1.8, 10, 0.14, 0.004, 0.04),
+            rings: &[(820.0, 0.02, 0.03)],
         },
         Matter::Water => Recipe {
             thump: (130.0, 60.0, 0.09, 0.06),

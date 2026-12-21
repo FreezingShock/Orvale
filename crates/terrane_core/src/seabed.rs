@@ -60,7 +60,8 @@ pub fn water_depths(gen: &Generator, pos: ChunkPos) -> Vec<u8> {
     let cols = gen.columns(pos.lod, pos.x, pos.z);
     let from_cols = pos.lod > 0 && !exact_depths();
     let depth = |c: &crate::terrain::Column| (c.water - c.height).clamp(0, 255);
-    let mut out = Vec::with_capacity(n * n);
+    let mut out = vec![0u8; n * n];
+    let mut border = Vec::new();
     for z in 0..n {
         for x in 0..n {
             let d = if pos.lod == 0 && x < CS && z < CS {
@@ -72,13 +73,18 @@ pub fn water_depths(gen: &Generator, pos: ChunkPos) -> Vec<u8> {
                     .sum();
                 (sum + 2) / 4
             } else {
-                let s = gen
-                    .terrain
-                    .surface((ox + x as i32 * cell) as f32, (oz + z as i32 * cell) as f32);
-                (s.water - s.h.floor() as i32).clamp(0, 255)
+                border.push((ox + x as i32 * cell, oz + z as i32 * cell));
+                continue;
             };
-            out.push(d as u8);
+            out[x + z * n] = d as u8;
         }
+    }
+    // The exact corners, read through the generator's shared corner cache: each border point is shared with the
+    // chunk beside it, and level 0's points were already sampled by the column ring.
+    let exact = gen.corner_depths(&border);
+    for (&(wx, wz), d) in border.iter().zip(exact) {
+        let (x, z) = (((wx - ox) / cell) as usize, ((wz - oz) / cell) as usize);
+        out[x + z * n] = d;
     }
     out
 }
@@ -421,17 +427,50 @@ mod tests {
     }
 
     #[test]
+    fn border_corners_are_exact_after_the_cache() {
+        // Neighbouring chunks at two levels, so later chunks read corners that earlier ones and level 0's ring cached.
+        let w = World::new(7, 64 << 20, None);
+        for lod in [0u8, 2] {
+            for (x, z) in [(0, 0), (1, 0), (0, 1), (-1, 0)] {
+                let pos = ChunkPos { x, y: 1, z, lod };
+                let _ = w.gen.generate(pos);
+                let d = water_depths(&w.gen, pos);
+                let cell = pos.cell();
+                let (ox, _, oz) = pos.origin();
+                for k in 0..=CS {
+                    for i in 0..=CS {
+                        if (1..CS).contains(&i) && (1..CS).contains(&k) {
+                            continue;
+                        }
+                        let s = w
+                            .gen
+                            .terrain
+                            .surface((ox + i as i32 * cell) as f32, (oz + k as i32 * cell) as f32);
+                        let want = (s.water - s.h.floor() as i32).clamp(0, 255) as u8;
+                        assert_eq!(
+                            d[i + k * (CS + 1)],
+                            want,
+                            "lod {lod} chunk {x},{z} corner {i},{k}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn coarse_and_fine_levels_agree_at_shared_corners() {
         // Level 1's corner (x, z) is the world point of level 0's corner (2x, 2z). Both read the same sea floor
         // there, so the water colour matches across the ring boundary.
         let w = World::new(7, 1 << 28, None);
         let fine = water_depths(&w.gen, ChunkPos::new(0, 0, 0, 0));
-        let coarse = water_depths(&w.gen, ChunkPos::new(0, 0, 0, 1));
+        let coarse = water_depths(&w.gen, ChunkPos::new(1, 0, 0, 0));
         let n = CS + 1;
-        for z in 0..=CS / 2 {
-            for x in 0..=CS / 2 {
-                assert_eq!(coarse[x + z * n], fine[2 * x + 2 * z * n]);
-            }
+        // The chunk's own border corners are exact (inner corners of a coarse chunk average its columns). This read
+        // chunk (0, 0, 1) of level 0 as the coarse one until 17 Dec 2026, so it passed by chance.
+        for k in 0..=CS / 2 {
+            assert_eq!(coarse[k], fine[2 * k], "top edge corner {k}");
+            assert_eq!(coarse[k * n], fine[2 * k * n], "left edge corner {k}");
         }
     }
 }

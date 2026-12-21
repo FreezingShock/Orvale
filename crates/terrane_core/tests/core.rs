@@ -195,7 +195,7 @@ fn seam_walls_appear_only_where_levels_meet() {
             // Probe the first block just across this face, at the middle of the face.
             let mut q = [o[0] + s / 2, o[1] + s / 2, o[2] + s / 2];
             q[axis] = if step > 0 { o[axis] + s } else { o[axis] - 1 };
-            if axis == 1 && step < 0 && o[1] == 0 {
+            if axis == 1 && step < 0 && o[1] == terrane_core::BUILD_MIN_Y {
                 assert!(!is_open, "world floor must stay closed");
                 continue;
             }
@@ -240,6 +240,7 @@ fn every_species_grows_within_its_reach_and_is_stable() {
     let wood = [B::Trunk as BlockId, B::Birch as BlockId];
     for (n, &species) in SPECIES.iter().enumerate() {
         let t = Tree {
+            leaf_of: None,
             species,
             x: 100 + n as i32,
             base: 50,
@@ -365,8 +366,9 @@ fn grass_color_changes_gently_across_biome_borders() {
     }
     // 14, not 12: the spawn ring's relief changes the height, and with it the temperature the biome
     // weights read, so a block-to-block step can be one colour unit larger (13 with the relief, 12 before).
+    // 15 since the shore bluffs (17 Dec 2026): they move the ground a little, and a biome border moves with it.
     assert!(
-        worst <= 14,
+        worst <= 15,
         "grass color jumps by {worst} between neighbouring blocks"
     );
     assert!(

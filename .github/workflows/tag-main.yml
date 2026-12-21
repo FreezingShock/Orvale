@@ -55,7 +55,7 @@ jobs:
             latest="${last_tag#v}"
           else
             range="$sha"
-            latest="$(sed -n 's/^version = "\([0-9][0-9.]*\)"/\1/p' crates/orvale_core/Cargo.toml | head -1)"
+            latest="$(sed -n 's/^version = "\([0-9][0-9.]*\)"/\1/p' crates/orvale_shell/Cargo.toml | head -1)"
           fi
 
           count="$(git rev-list --first-parent --count "$range")"
@@ -73,6 +73,7 @@ jobs:
           IFS=. read -r major minor patch <<< "$latest"
           if grep -qF '[major]' <<< "$subjects"; then major=$((major + 1)); minor=0; patch=0
           elif grep -qF '[minor]' <<< "$subjects"; then minor=$((minor + 1)); patch=0
+          elif [ "$patch" -ge 9 ]; then minor=$((minor + 1)); patch=0   # v0.28.9 is followed by v0.29.0
           else patch=$((patch + 1)); fi
 
           tag="v${major}.${minor}.${patch}"
@@ -81,8 +82,17 @@ jobs:
             exit 1
           fi
 
+          # Release name from the update log's rotation (crates/orvale_shell/src/updates.rs, THEMES and
+          # theme_for_release; keep the two lists in step). Same formula as the launcher for v0.28.0 and later.
+          names=(Kelp Timber Forge Dusk Sunbrass Steel Azure Verdant Rime Ember Amethyst Citrine Pearl)
+          colours=("Dark Aqua" "Dark Green" "Dark Red" "Dark Purple" "Gold" "Gray" "Blue" "Green" "Aqua" "Red" "Light Purple" "Yellow" "White")
+          idx=$(( (major * 7 + minor * 5 + patch * 3) % 13 ))
+          release_name="${names[$idx]}"
+
           # Release notes: one line per merged change, newest first. Squash subjects end in "(#123)".
           {
+            echo "**${release_name}** (${colours[$idx]} in the update log)"
+            echo
             echo "$count merged change(s) since ${last_tag:-the start}."
             echo
             git log --first-parent --format='- %s' "$range"
@@ -93,5 +103,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$tag" -m "Release $tag ($count changes)" "$sha"
           git push origin "refs/tags/$tag"
-          gh release create "$tag" --verify-tag --title "Orvale $tag" --notes-file release-notes.md
+          gh release create "$tag" --verify-tag --title "Orvale $tag · $release_name" --notes-file release-notes.md
           echo "Released $sha as $tag with $count changes."

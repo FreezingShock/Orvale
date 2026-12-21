@@ -8,7 +8,7 @@
 //! copied. A cell holds one kind, up to the stack limit, and never gear. A hotbar key points at a bag slot, so
 //! dragging a hotbar cell moves the bag slot it points at.
 
-use super::inventory::{Stack, STACK_LIMIT};
+use super::inventory::{stack_limit, Stack, STACK_LIMIT};
 use super::item::Gear;
 use super::profile::Profile;
 
@@ -283,7 +283,7 @@ fn put_in_bag(
         }
         Some(Stack::Material { key: tk, count: tc }) => match piece {
             Stack::Material { key: sk, count: sc } if sk == tk => {
-                let moved = STACK_LIMIT.saturating_sub(tc).min(sc);
+                let moved = stack_limit(tk).saturating_sub(tc).min(sc);
                 if moved == 0 {
                     return None;
                 }
@@ -456,7 +456,7 @@ fn to_bag(profile: &mut Profile, from: Slot, b: usize, stack: Stack) -> bool {
                 Some(Stack::Material { key: tk, count: tc }) => {
                     if let Stack::Material { key: sk, count: sc } = stack {
                         if tk == sk {
-                            let moved = STACK_LIMIT.saturating_sub(tc).min(sc);
+                            let moved = stack_limit(tk).saturating_sub(tc).min(sc);
                             if moved == 0 {
                                 return false;
                             }
@@ -526,7 +526,7 @@ fn merge_or_swap(target: Option<Stack>, moving: Stack) -> Option<(Option<Stack>,
         (Some(Stack::Material { key: tk, count: tc }), Stack::Material { key: mk, count: mc })
             if tk == mk =>
         {
-            let moved = STACK_LIMIT.saturating_sub(tc).min(mc);
+            let moved = stack_limit(tk).saturating_sub(tc).min(mc);
             if moved == 0 {
                 return None;
             }
@@ -654,8 +654,8 @@ fn move_into(profile: &mut Profile, a: usize, stack: Stack, targets: &[usize]) -
             }
             if let Some(Stack::Material { key: tk, count: tc }) = profile.inventory.get(t).cloned()
             {
-                if tk == key && tc < STACK_LIMIT {
-                    let moved = (STACK_LIMIT - tc).min(left);
+                if tk == key && tc < stack_limit(key) {
+                    let moved = (stack_limit(key) - tc).min(left);
                     profile.inventory.set_slot(
                         t,
                         Some(Stack::Material {
@@ -1658,7 +1658,12 @@ mod grid_tests {
             profile.inventory.get(10),
             Some(&Stack::Material { key: LOG, count: 4 })
         );
-        profile.talismans.set_capacity(0);
+        // Fill the bag; the Enchanting level gives it no more room.
+        while profile
+            .talismans
+            .insert(Gear::new("orvale:lucky_die"))
+            .is_ok()
+        {}
         profile
             .inventory
             .set_slot(11, Some(charm("orvale:lucky_die")));

@@ -60,6 +60,8 @@ pub struct Climate {
     pub slot_hours: f64,
     /// Game hours the hand-over between two slots takes.
     pub blend_hours: f64,
+    /// Chance that a morning (the dawn before each day) brings fog banks, per season (spring, summer, autumn, winter).
+    pub fog_chance: [f32; 4],
 }
 
 impl Default for Climate {
@@ -74,6 +76,7 @@ impl Default for Climate {
             cold: [0.15, 0.0, 0.25, 1.0],
             slot_hours: 7.0,
             blend_hours: 1.6,
+            fog_chance: [0.30, 0.12, 0.40, 0.25],
         }
     }
 }
@@ -95,6 +98,9 @@ pub struct Sample {
     pub storm: f32,
     /// How cold the season is, 0 to 1 (see `Climate::cold`).
     pub cold: f32,
+    /// How thick the morning fog banks lie, 0 (none) to 1 (thick). Banks form before dawn, hold, and burn off by
+    /// late morning; rain and gales clear them. Where they lie is the renderer's business (low and patchy).
+    pub fog: f32,
 }
 
 fn mix_u64(mut x: u64) -> u64 {
@@ -201,6 +207,7 @@ pub fn sample(climate: &Climate, cal: &Calendar, seed: u64, t: WorldTime) -> Sam
     let ang = noise1(seed, 0x0d1, t.days * 0.7) * std::f32::consts::TAU * 2.0;
     let cold_w = t.season_weights(cal);
     let cold = (0..4).map(|s| cold_w[s] * climate.cold[s]).sum::<f32>();
+    let fog = fog_at(climate, cal, seed, t, precip, gust_free);
     Sample {
         kind: here,
         precip: precip.clamp(0.0, 1.0),
@@ -209,7 +216,36 @@ pub fn sample(climate: &Climate, cal: &Calendar, seed: u64, t: WorldTime) -> Sam
         wind_dir: [ang.cos(), ang.sin()],
         storm: storm.clamp(0.0, 1.0),
         cold: cold.clamp(0.0, 1.0),
+        fog,
     }
+}
+
+/// Morning fog: each day draws whether the dawn brings banks (more likely in the damp seasons) and how thick. The
+/// banks gather from about 3:30, are thickest round 6:00 to 8:30 and are gone by 11:30. Rain and gales keep them away.
+pub fn fog_at(
+    climate: &Climate,
+    cal: &Calendar,
+    seed: u64,
+    t: WorldTime,
+    precip: f32,
+    wind: f32,
+) -> f32 {
+    let day = t.days.floor();
+    let hour = ((t.days - day) * 24.0) as f32;
+    let dawn = smooth(3.5, 6.0, hour) * (1.0 - smooth(8.5, 11.5, hour));
+    if dawn <= 0.0 {
+        return 0.0;
+    }
+    let w = WorldTime { days: day + 0.25 }.season_weights(cal);
+    let chance: f32 = (0..4).map(|s| w[s] * climate.fog_chance[s].max(0.0)).sum();
+    let d = day as i64;
+    if unit(seed, 0xf09_ba2c, d) >= chance {
+        return 0.0;
+    }
+    let thick = 0.45 + 0.55 * unit(seed, 0xf09_7b1c, d);
+    let calm = 1.0 - smooth(0.45, 0.85, wind);
+    let dry = 1.0 - smooth(0.05, 0.5, precip);
+    (thick * dawn * calm * dry).clamp(0.0, 1.0)
 }
 
 /// What a place allows to fall.
@@ -246,6 +282,51 @@ mod tests {
             season_days: 24,
             ..Calendar::default()
         }
+    }
+
+    #[test]
+    fn fog_comes_at_dawn_only_on_some_days() {
+        let (c, cal) = (Climate::default(), cal());
+        let (mut foggy, mut clear) = (0, 0);
+        for d in 0..200 {
+            let at = |h: f64| {
+                fog_at(
+                    &c,
+                    &cal,
+                    5,
+                    WorldTime {
+                        days: d as f64 + h / 24.0,
+                    },
+                    0.0,
+                    0.2,
+                )
+            };
+            assert_eq!(at(1.0), 0.0, "no fog at night");
+            assert_eq!(at(13.0), 0.0, "no fog in the afternoon");
+            assert_eq!(at(18.0), 0.0);
+            if at(7.0) > 0.2 {
+                foggy += 1;
+            } else {
+                clear += 1;
+            }
+        }
+        assert!(foggy > 15 && clear > 60, "foggy {foggy}, clear {clear}");
+    }
+
+    #[test]
+    fn rain_and_gales_clear_the_fog() {
+        let (c, cal) = (Climate::default(), cal());
+        for d in 0..100 {
+            let t = WorldTime {
+                days: d as f64 + 7.0 / 24.0,
+            };
+            if fog_at(&c, &cal, 5, t, 0.0, 0.2) > 0.3 {
+                assert_eq!(fog_at(&c, &cal, 5, t, 0.6, 0.2), 0.0);
+                assert_eq!(fog_at(&c, &cal, 5, t, 0.0, 0.95), 0.0);
+                return;
+            }
+        }
+        panic!("no foggy morning in 100 days");
     }
 
     #[test]
@@ -328,6 +409,7 @@ mod tests {
             wind_dir: [1.0, 0.0],
             storm: 0.0,
             cold: 1.0,
+            fog: 0.0,
         };
         let open = Local {
             wet: 1.0,

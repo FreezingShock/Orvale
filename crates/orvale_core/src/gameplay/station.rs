@@ -255,6 +255,68 @@ pub fn enchant_offers(gear: &Gear, skill_level: u32) -> Vec<EnchantOffer> {
         .collect()
 }
 
+/// The enchantments the table can bind to a book at Enchanting level `skill_level`: every enchant, whatever it fits,
+/// since a book needs no piece of gear. `level` is 0 (a book has none yet).
+pub fn book_offers(skill_level: u32) -> Vec<EnchantOffer> {
+    super::enchant::ENCHANTS
+        .iter()
+        .map(|d| {
+            let offered = d.table_max(skill_level);
+            EnchantOffer {
+                id: d.key,
+                name: d.name.to_string(),
+                desc: d.blurb.to_string(),
+                level: 0,
+                max_level: u32::from(d.max),
+                unlocked_level: u32::from(offered),
+                locked: (offered == 0).then(|| format!("Needs Enchanting {}", d.unlock)),
+            }
+        })
+        .collect()
+}
+
+/// The item cost of binding `id` at `level` to a book: the table's cost and the pages (`book::bind_cost`).
+pub fn book_cost(id: &str, level: u32) -> Vec<Cost> {
+    super::enchant::def(id).map_or_else(Vec::new, |d| {
+        super::book::bind_cost(d, level.min(255) as u8)
+    })
+}
+
+/// Binds enchantment `id` at `level` to a new book in the bag: takes the items and the XP levels, trains Enchanting
+/// (Wisdom included) and rolls the surge with `roll`. Nothing is taken on a refusal.
+pub fn bind_book(
+    profile: &mut super::profile::Profile,
+    id: &str,
+    level: u32,
+    roll: u32,
+) -> Result<super::book::Bound, EnchantError> {
+    let wisdom = crate::stats::totals(profile).get(crate::stats::Stat::WisdomEnchanting);
+    let level = u8::try_from(level).map_err(|_| EnchantError::NotOffered)?;
+    let needs = enchant_levels(id, u32::from(level));
+    super::book::can_bind(&profile.inventory, profile.enchanting.level(), id, level).map_err(
+        |e| match e {
+            super::book::BookError::Enchant(super::enchant::EnchantError::Cost(_)) => {
+                EnchantError::Cost
+            }
+            _ => EnchantError::NotOffered,
+        },
+    )?;
+    if profile.xp.level() < needs {
+        return Err(EnchantError::Levels { needs });
+    }
+    let bound = super::book::bind(
+        &mut profile.inventory,
+        &mut profile.enchanting,
+        wisdom,
+        id,
+        level,
+        roll,
+    )
+    .map_err(|_| EnchantError::NotOffered)?;
+    profile.xp.spend_levels(needs);
+    Ok(bound)
+}
+
 /// The item cost of enchantment `id` at `level`: key and count, as for a recipe (lapis, gem dust from IV, and the
 /// rest `enchant::cost` names). Empty for an unknown id.
 pub fn enchant_cost(id: &str, level: u32) -> Vec<Cost> {
@@ -281,6 +343,8 @@ pub fn enchant(
     let mut gear = gear_in(&profile.inventory, slot)
         .ok_or(EnchantError::NoGear)?
         .clone();
+    // Enchanting Wisdom (worn gear, talismans, companions) raises the skill XP this enchant gives.
+    let wisdom = crate::stats::totals(profile).get(crate::stats::Stat::WisdomEnchanting);
     let level = u8::try_from(level).map_err(|_| EnchantError::NotOffered)?;
     let needs = enchant_levels(id, u32::from(level));
     super::enchant::can_apply(
@@ -301,7 +365,7 @@ pub fn enchant(
         &mut gear,
         &mut profile.inventory,
         &mut profile.enchanting,
-        0.0,
+        wisdom,
         id,
         level,
         roll,
@@ -575,5 +639,34 @@ mod tests {
             1
         );
         assert_eq!(enchant(&mut p, 5, id, 1, 99), Err(EnchantError::NoGear));
+        // The table trains the Enchanting skill by what it reports.
+        assert!(done.xp > 0);
+        assert_eq!(p.enchanting.xp, crate::buttons::xp_for(40) + done.xp);
+    }
+
+    #[test]
+    fn the_table_binds_a_book_without_gear() {
+        let mut p = crate::gameplay::profile::Profile::default();
+        p.enchanting.xp = crate::buttons::xp_for(40);
+        let offers = book_offers(p.enchanting.level());
+        let open = offers
+            .iter()
+            .find(|o| o.locked.is_none())
+            .expect("one opens at Enchanting 40");
+        let id = open.id;
+        let cost = book_cost(id, 1);
+        assert!(!cost.is_empty());
+        assert_eq!(bind_book(&mut p, id, 1, 99), Err(EnchantError::Cost));
+        for &(k, n) in &cost {
+            p.inventory.add_material(k, n).unwrap();
+        }
+        let needs = enchant_levels(id, 1);
+        p.xp.total = super::super::xp::total_for(needs) + 3;
+        let before = p.enchanting.xp;
+        let bound = bind_book(&mut p, id, 1, 99).unwrap();
+        assert!(bound.applied.xp > 0);
+        assert_eq!(p.enchanting.xp, before + bound.applied.xp);
+        assert!(cost.iter().all(|&(k, _)| p.inventory.count(k) == 0));
+        assert!(gear_in(&p.inventory, bound.slot).is_some_and(super::super::book::is_book));
     }
 }

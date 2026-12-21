@@ -264,6 +264,23 @@ mod with_device {
             self.clips.lock().map(|c| c.len()).unwrap_or(0)
         }
 
+        /// Whether an output device is open.
+        pub fn has_device(&self) -> bool {
+            self.sink.is_some()
+        }
+
+        /// Adds a long-running stream (the music, `crate::music::stream`) straight to the mixer: outside the voice
+        /// limits, the variation and the under-water muffle. False when there is no device.
+        pub fn add_stream<S: Source + Send + 'static>(&self, source: S) -> bool {
+            match self.sink.as_ref() {
+                Some(sink) => {
+                    sink.mixer().add(source);
+                    true
+                }
+                None => false,
+            }
+        }
+
         fn now(&self) -> f32 {
             self.started.elapsed().as_secs_f32()
         }
