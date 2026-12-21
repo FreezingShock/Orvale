@@ -2028,6 +2028,74 @@ pub fn corn_cob() -> Vec<Piece> {
     finish(v)
 }
 
+/// Onion seeds: a grey-brown pouch tied with a green cord, with small dark seeds heaped at the mouth.
+pub fn onion_seed_pouch() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x6C, 0x60, 0x4C], [0x9A, 0x8C, 0x70], [0xBC, 0xAE, 0x92]],
+        [0x56, 0x9E, 0x3C],
+        [[0x2E, 0x2A, 0x3A], [0x48, 0x42, 0x58], [0x6E, 0x66, 0x82]],
+        true,
+    )
+}
+
+/// An onion: a round papery gold bulb with darker ribs running down it, a pale neck, a green tuft of quills at the top
+/// and a few wispy roots at the foot.
+pub fn onion() -> Vec<Piece> {
+    const SKIN: [Rgb; 3] = [[0xA8, 0x6A, 0x30], [0xCC, 0x8C, 0x40], [0xEC, 0xB4, 0x60]];
+    const QUILL: [Rgb; 3] = [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]];
+    const NECK: Rgb = [0xE4, 0xD6, 0x9C];
+    const ROOT: Rgb = [0xE8, 0xE0, 0xC0];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // The bulb: a sphere a little squashed, lit from the upper left, ribbed by x/z angle.
+    for y in -5..=4i32 {
+        for x in -5..=5i32 {
+            for z in -5..=5i32 {
+                let (fy, fx, fz) = (y as f32 * 1.1, x as f32, z as f32);
+                if fx * fx + fy * fy + fz * fz > 27.0 {
+                    continue;
+                }
+                let edge = fx * fx + fy * fy + fz * fz > 19.0;
+                let rib = (x * 3 + z * 2).rem_euclid(4) == 0;
+                let shade = if x + z + y > 3 {
+                    0
+                } else if (x + z < 0 && y > 0) || (edge && x + z < 0) {
+                    2
+                } else if rib {
+                    0
+                } else {
+                    1
+                };
+                put(x, y, z, SKIN[shade]);
+            }
+        }
+    }
+    // The neck and the tuft of quills.
+    for y in 5..=7i32 {
+        put(0, y, 0, NECK);
+    }
+    for (k, (dx, dz)) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
+        .into_iter()
+        .enumerate()
+    {
+        for t in 0..(3 + (k as i32 % 2)) {
+            put(dx, 8 + t, dz, QUILL[(t % 3) as usize]);
+        }
+    }
+    // The roots.
+    for (x, z) in [(0, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
+        put(x, -6, z, ROOT);
+    }
+    put(0, -7, 0, ROOT);
+    finish(v)
+}
+
 /// Wheat flour: the same burlap sack, filled and tied with red twine, with a pale cream heap at the mouth.
 pub fn wheat_flour_sack() -> Vec<Piece> {
     seed_pouch_in(
