@@ -760,9 +760,9 @@ impl Network {
             (s[i].1 + nrm.1 * (run + 3) as f64).round() as i32,
         );
         let surf = l - 8;
-        let rad = 3.2f64;
-        for dz in -5..=5i32 {
-            for dx in -5..=5i32 {
+        let rad = 4.2f64;
+        for dz in -7..=7i32 {
+            for dx in -7..=7i32 {
                 let (x, z) = (px + dx, pz + dz);
                 let r = ((dx * dx + dz * dz) as f64).sqrt();
                 let Some(g) = ground(x, z) else { continue };
@@ -777,12 +777,18 @@ impl Network {
                 if r <= rad {
                     c.land = None;
                     c.stamps.push((from, surf - 3, rock));
+                    // Open the basin above the water too, so it is a grotto and not a pond buried under rock. The
+                    // columns the fall drops through keep their own cells.
+                    let (lx, lz) = ((x - last.0) as f64, (z - last.1) as f64);
+                    if (lx * lx + lz * lz).sqrt() > 1.6 {
+                        c.stamps.push((surf + 1, surf + 5, Cell::Air));
+                    }
                     c.water = Some(Water { surf, bed: surf - 3 });
                     c.e = -1.0;
                     c.span = false;
                 } else if r <= rad + 1.6 {
                     // The rim, rough: it holds the water and reads as the pond's rock shore.
-                    let top = surf + 1 + (rnd(x, z, 99) * 2.0) as i32;
+                    let top = surf + (rnd(x, z, 99) * 2.0) as i32;
                     c.stamps.push((from, top, rock));
                 }
             }
