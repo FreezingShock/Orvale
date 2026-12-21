@@ -27,3 +27,10 @@ Audit captures: /mnt/project-files/garden-buildings-polish/audit/ and pass2/.
 - Misplaced / cluttered: interiors read clean, no clutter found. Study front and its yard are buried under tree crowns (trees.rs keeps only the Fletcher's yard clear); trees.rs belongs to the grounds thread, so not touched. Asked the coordinator.
 - Not fixed: small barn roof still a plain slab; silo is a plain tower; interior walls are bare plank.
 - Seen now: Study interior (bookshelves, lectern, enchanting table, rug), Weaver, Cook (hearth, smoker) interiors, silo and small barn exteriors, great barn side.
+
+## Pass 2b (bland parts, same day)
+- Small barns: log ridge beam under the thatch cap, dark spruce drip-edge course, timber studs in the back and side walls.
+- Silos: darker spruce staves scattered between the hoops.
+- Weaver: drip edge changed from dark spruce to birch (the dark course read heavy), tie beams across the roof space.
+- Seen (pass3/): Weaver, Fletcher, Grower interiors from the door, small barn, silo, Weaver front. Not seen: Cook and Study interiors at the new camera positions, both silos from the front, the small barns' interiors (camera in a wall).
+- Still plain: interior walls are plank with a stone foot; no wall hangings.
