@@ -115,6 +115,18 @@ fn step_at(kind: Kind, time: f32, far: bool) -> f32 {
     s.max(2.0)
 }
 
+/// Screen pixels per font pixel at `step`, for a number that settles at `settled` steps and a screen scale of `scale`.
+/// Normally a whole number, so the glyphs stay crisp. On small screens both steps can round to the same one, which would
+/// lose the pop: the glyph is then drawn scaled by `step / settled` for those few frames.
+fn font_pixels(step: f32, settled: f32, scale: f32) -> f32 {
+    let whole = |s: f32| (s * scale / 2.0).round().max(1.0);
+    if step > settled && whole(step) == whole(settled) {
+        whole(settled) * step / settled
+    } else {
+        whole(step)
+    }
+}
+
 /// Where the number sits relative to its anchor, in screen pixels, `u` being the screen height over 720 (so the arc
 /// scales with the window). The path leans to `side` (-1 or 1): fast out, up, and a little back down at the end.
 fn arc(kind: Kind, t: f32, side: f32, u: f32) -> Vec2 {
@@ -153,9 +165,8 @@ pub fn paint(painter: &Painter, anchor: Pos2, screen_h: f32, n: &Number) {
     let pixels_per_point = painter.ctx().pixels_per_point();
     let step = step_at(n.kind, time, n.far);
     let em = crate::menu::look::NUMBER_PIXEL_EM;
-    let pixels = (step * (screen_h / 540.0).round().max(1.0) / 2.0)
-        .round()
-        .max(1.0);
+    let settled = step_at(n.kind, f32::INFINITY, n.far);
+    let pixels = font_pixels(step, settled, (screen_h / 540.0).round().max(1.0));
     // Built here, not through `number_font`, which only has the two interface sizes.
     let font = egui::FontId::new(pixels * em, crate::menu::look::number_font(em).family);
     // The outline is half as thick as a digit's stroke at the smallest size.
@@ -335,6 +346,25 @@ pub fn lab(painter: &Painter, screen: Rect, icon: Option<&'static crate::menu::s
                     icon,
                 },
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_number_pops_at_every_screen_scale() {
+        for kind in [Kind::Hit, Kind::Hurt, Kind::Crit] {
+            for far in [false, true] {
+                for scale in [1.0, 2.0, 3.0, 4.0] {
+                    let settled = step_at(kind, f32::INFINITY, far);
+                    let at = |t| font_pixels(step_at(kind, t, far), settled, scale);
+                    assert!(at(0.0) > at(1.0), "{far} {scale}");
+                    assert_eq!(at(1.0).fract(), 0.0);
+                }
+            }
         }
     }
 }
