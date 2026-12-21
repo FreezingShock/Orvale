@@ -762,6 +762,7 @@ impl App {
                 kind,
                 slot,
             });
+            self.wide_sow(eye, dir, kind, slot);
             return;
         }
         let Some((slot, block)) = self.profile.hotbar.held_block(&self.profile.inventory) else {
