@@ -162,14 +162,8 @@ fn watered(f: &FieldAt, along_x: bool, shift: i32, x: i32, z: i32) -> bool {
 
 /// Ground out of reach of the field's channels: not tilled, but grassed over with flowers and tall grass, so no
 /// plot has bare soil.
-fn bare_edge(h: u64) -> (Cell, Cell) {
-    let above = match h % 10 {
-        0..=3 => Cell::Block("tall_grass"),
-        4 | 5 => Cell::Block("sunflower"),
-        6 => Cell::Block("bush"),
-        _ => Cell::Air,
-    };
-    (Cell::Hook(&GARDEN_TURF), above)
+fn bare_edge(x: i32, z: i32, h: u64) -> (Cell, Cell) {
+    (Cell::Hook(&GARDEN_TURF), palette::verge_plant(x, z, h, 55))
 }
 
 /// The ground block and the thing above it inside a field. Crop fields have a water channel every 9th row, so every
@@ -189,12 +183,12 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
             };
             (Cell::Hook(hook), Cell::Air)
         }
-        Plot::Ready(_) if !watered(f, along_x, shift, x, z) => bare_edge(h),
+        Plot::Ready(_) if !watered(f, along_x, shift, x, z) => bare_edge(x, z, h),
         Plot::Ready(c) => {
             let above = Cell::Crop(c, crops::RIPE);
             (Cell::Block("wet_tilled_dirt"), above)
         }
-        Plot::Rare if !watered(f, along_x, shift, x, z) => bare_edge(h),
+        Plot::Rare if !watered(f, along_x, shift, x, z) => bare_edge(x, z, h),
         Plot::Rare => {
             let crop = if (x + z) % 2 == 0 {
                 &GILDED_MAIZE
@@ -207,6 +201,8 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
             let above = match h % 90 {
                 2..=7 => Cell::Hook(&BERRY_BUSH),
                 8..=15 => Cell::Block("sunflower"),
+                16..=30 => palette::flower(x, z, h),
+                31..=34 => Cell::Block("fern"),
                 _ => Cell::Air,
             };
             (Cell::Hook(&GARDEN_TURF), above)
@@ -229,7 +225,8 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
                 // The wild verge round the field's edge keeps its grass and flowers; the aisles inside stay clear.
                 match h % 40 {
                     0..=2 => Cell::Block("sunflower"),
-                    3..=14 => Cell::Block("tall_grass"),
+                    3..=8 => Cell::Block("tall_grass"),
+                    9..=14 => palette::flower(x, z, h),
                     _ => Cell::Air,
                 }
             } else {
@@ -251,14 +248,21 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
                 1..=3 => Cell::Block("hay_bale"),
                 _ => Cell::Air,
             };
-            (Cell::Block("tilled_dirt"), above)
+            let soil = if h % 5 == 0 {
+                palette::bare_soil(x, z, h)
+            } else {
+                Cell::Block("tilled_dirt")
+            };
+            (soil, above)
         }
         Plot::Meadow => {
             let above = match h % 100 {
-                0..=7 => Cell::Block("sunflower"),
-                8..=14 => Cell::Block("bush"),
-                15..=44 => Cell::Block("tall_grass"),
-                45..=52 => Cell::Hook(&WILD_WEEDS),
+                0..=5 => Cell::Block("sunflower"),
+                6..=11 => Cell::Block("bush"),
+                12..=36 => Cell::Block("tall_grass"),
+                37..=44 => Cell::Hook(&WILD_WEEDS),
+                45..=58 => palette::flower(x, z, h),
+                59..=62 => Cell::Block("fern"),
                 _ => Cell::Air,
             };
             (Cell::Hook(&GARDEN_TURF), above)
@@ -273,7 +277,7 @@ pub(super) fn field_cells(p: Plot, f: &FieldAt, x: i32, z: i32) -> (Cell, Cell) 
                 16..=45 => Cell::Hook(&WILD_WEEDS),
                 _ => Cell::Air,
             };
-            (Cell::Block("dirt"), above)
+            (palette::bare_soil(x, z, h), above)
         }
     }
 }

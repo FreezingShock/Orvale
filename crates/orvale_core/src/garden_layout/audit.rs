@@ -194,7 +194,7 @@ fn paths_are_one_network_and_end_in_trailheads() {
     use std::collections::{HashMap, HashSet, VecDeque};
     let mut path: HashMap<(i32, i32), i32> = HashMap::new();
     for (x, z, c) in tests::all_columns_pub() {
-        if matches!(c.zone, Zone::Path if matches!(c.surface, Cell::Block("path")))
+        if matches!(c.zone, Zone::Path if super::palette::is_path_surface(c.surface))
             || matches!(c.zone, Zone::Avenue | Zone::Plaza)
         {
             path.insert((x, z), c.top);
