@@ -43,21 +43,27 @@ pub enum Crop {
     Rice,
     /// A tall casual crop (18 Dec 2026): sown from corn seeds, one upright stalk with long arching leaves and a husked cob.
     Corn,
+    /// A low row crop (18 Dec 2026): sown from onion seeds, tidy hollow quills over a swelling bulb.
+    Onion,
 }
 
 impl Crop {
-    pub const ALL: [Crop; 6] = [
+    pub const ALL: [Crop; 7] = [
         Crop::Wheat,
         Crop::Barley,
         Crop::Carrot,
         Crop::Potato,
         Crop::Rice,
         Crop::Corn,
+        Crop::Onion,
     ];
 
     /// Whether the crop has its own model file (`root_models`, `rice_models`) and not the cereal stand.
     pub const fn own_model(self) -> bool {
-        matches!(self, Crop::Carrot | Crop::Potato | Crop::Rice | Crop::Corn)
+        matches!(
+            self,
+            Crop::Carrot | Crop::Potato | Crop::Rice | Crop::Corn | Crop::Onion
+        )
     }
 
     /// Whether the crop is a root crop: the harvested item is also what sows it, and there are no seeds.
@@ -128,6 +134,16 @@ impl Crop {
                 "corn_silk",
                 "corn_crop",
             ],
+            Crop::Onion => [
+                "onion_sprout",
+                "onion_seedling",
+                "onion_shoot",
+                "onion_quills",
+                "onion_bulbing",
+                "onion_swelling",
+                "onion_full",
+                "onion_crop",
+            ],
         }
     }
 
@@ -140,6 +156,7 @@ impl Crop {
             Crop::Potato => POTATO,
             Crop::Rice => RICE,
             Crop::Corn => CORN,
+            Crop::Onion => ONION,
         }
     }
 
@@ -152,6 +169,7 @@ impl Crop {
             Crop::Potato => POTATO,
             Crop::Rice => RICE_SEEDS,
             Crop::Corn => CORN_SEEDS,
+            Crop::Onion => ONION_SEEDS,
         }
     }
 
@@ -160,7 +178,7 @@ impl Crop {
         match self {
             Crop::Wheat => Some("hay_bale"),
             Crop::Barley => Some("barley_bale"),
-            Crop::Carrot | Crop::Potato | Crop::Rice | Crop::Corn => None,
+            Crop::Carrot | Crop::Potato | Crop::Rice | Crop::Corn | Crop::Onion => None,
         }
     }
 
@@ -187,6 +205,10 @@ pub const RICE_SEEDS: &str = "orvale:rice_seeds";
 pub const CORN: &str = "orvale:corn";
 /// Corn seeds: what sows a corn crop, and a second drop of the harvest.
 pub const CORN_SEEDS: &str = "orvale:corn_seeds";
+/// Onion: the harvest of an onion crop.
+pub const ONION: &str = "orvale:onion";
+/// Onion seeds: what sows an onion crop, and a second drop of the harvest.
+pub const ONION_SEEDS: &str = "orvale:onion_seeds";
 
 /// The block name of each wheat stage before ripe, 0 to 6 (sprout to flower). Kept for the callers that only know wheat.
 pub const STAGE_BLOCKS: [&str; 7] = {

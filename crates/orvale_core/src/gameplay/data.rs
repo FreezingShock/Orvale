@@ -114,6 +114,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:onion",
+        name: "Onion",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:onion_seeds",
+        name: "Onion Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:carrot",
         name: "Carrot",
         family: Family::Oak,
@@ -418,6 +428,46 @@ pub const MATERIALS: &[MaterialDef] = &[
         key: "orvale:flint",
         name: "Flint",
         family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:sheep_spawn_egg",
+        name: "Sheep Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:zombie_spawn_egg",
+        name: "Zombie Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:skeleton_spawn_egg",
+        name: "Skeleton Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:hare_spawn_egg",
+        name: "Hare Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:deer_spawn_egg",
+        name: "Deer Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:fox_spawn_egg",
+        name: "Fox Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:chicken_spawn_egg",
+        name: "Chicken Spawn Egg",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:pig_spawn_egg",
+        name: "Pig Spawn Egg",
+        family: Family::Wool,
     },
     MaterialDef {
         key: "orvale:fox_tail",
@@ -5118,6 +5168,12 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
     ),
     makes("orvale:rice_seeds", "Rice Seeds", 2, &[("orvale:rice", 1)]),
     makes("orvale:corn_seeds", "Corn Seeds", 2, &[("orvale:corn", 1)]),
+    makes(
+        "orvale:onion_seeds",
+        "Onion Seeds",
+        2,
+        &[("orvale:onion", 1)],
+    ),
     // Bread (16 Dec 2026): three flour of one kind bake into that loaf at the grid.
     makes(
         "orvale:wheat_bread",
