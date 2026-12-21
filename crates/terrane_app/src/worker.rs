@@ -1591,6 +1591,7 @@ fn worker(
                         || orvale_core::fence_gates::is_gate(id)
                         || orvale_core::trapdoors::is_trapdoor(id)
                         || orvale_core::cherry_bush::has_fruit(id)
+                        || orvale_core::orchard::is_fruiting(id)
                         || orvale_core::cake::is_cake(id),
                     rests: orvale_core::beds::is_bed(id),
                     snuffs: orvale_core::candles::is_lit(id),
@@ -3030,6 +3031,18 @@ fn use_on(
                 Some(h) if orvale_core::cherry_bush::has_fruit(h.id) => {
                     let grown = orvale_core::cherry_bush::stage_id(orvale_core::cherry_bush::GROWN);
                     world.set_block(h.block[0], h.block[1], h.block[2], grown);
+                    remesh(sent, h.block);
+                    PICKED.with(|p| p.set(Some((h.id, h.block))));
+                    return Some(h.block);
+                }
+                // A fruiting leaf is shaken: the fruit comes down (the world reports it as a break) and a plain leaf stays.
+                Some(h) if orvale_core::orchard::is_fruiting(h.id) => {
+                    world.set_block(
+                        h.block[0],
+                        h.block[1],
+                        h.block[2],
+                        orvale_core::orchard::spent_id(),
+                    );
                     remesh(sent, h.block);
                     PICKED.with(|p| p.set(Some((h.id, h.block))));
                     return Some(h.block);

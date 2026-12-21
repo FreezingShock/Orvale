@@ -43,6 +43,7 @@ pub mod grower_homestead;
 mod kit;
 mod mountains;
 pub mod old_oak;
+mod orchard;
 mod palette;
 mod plaza_trees;
 mod roof;
@@ -1131,6 +1132,7 @@ mod tests {
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
                 Kind::Greenhouse => (0, 5),
+                Kind::Orchard => (0, 0),
             };
             // A turned building has its door on the side it faces.
             let (wx, wz) = b.face.to_world(door.0, door.1);

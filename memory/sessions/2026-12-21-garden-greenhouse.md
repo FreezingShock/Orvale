@@ -5,6 +5,9 @@
   Stone foot, log posts, glass panes, glazed gable roof with plank-stair eaves and a log ridge, four beds of ripe corn,
   rice, carrots and potatoes on wet tilled dirt, cherry bushes against the back wall, tie beams with hanging lanterns,
   a flagged walk, flower boxes and lantern posts at the door.
+- Orchard: `garden_layout/orchard.rs` (12 apple and pear trees, three rows of four, centre walk, lantern posts, `Kind::Orchard`),
+  `orchard.rs` (fruiting leaf blocks `apple_leaf_fruit`/`pear_leaf_fruit`, apple and pear items with fine-voxel art, foods).
+  Right click on a fruiting leaf shakes one fruit down and leaves a plain leaf (`worker.rs`, same path as cherry picks).
 - `Kind::Greenhouse` wired into `buildings.rs` (ground, cells, interior check) and the audit and door tests.
 
 ## Verified
@@ -14,9 +17,11 @@
 
 ## Not verified
 - Never seen in a capture: the site is not placed on the map, so nothing renders it yet.
-- No orchard, no fruit trees, no shaking yet.
+- Orchard and greenhouse not placed on the map; the shake action and item art never seen running. Fruit does not regrow.
+- `cargo test -p orvale_core --lib` 1458 passed; `cargo check -p terrane_app` ok.
 
 ## Next
 - The Garden has no field-free flat ground left (probe found none), so the site comes from the site plan
   (docs/game/GARDEN_SITE_PLAN.md): add `site(Kind::Greenhouse, X, Z, R)` to `BUILDINGS`, then capture three views.
-- Orchard: needs apple and pear fruit blocks and items, a shake action, and its own site.
+- Give the orchard a site too (R 16 in `orchard.rs`); regrow shaken leaves; collection entry and sack slot for apple and pear.
+- Switch the greenhouse roof to PR 1782's Gable helper once it merges.
