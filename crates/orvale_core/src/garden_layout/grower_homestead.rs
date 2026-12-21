@@ -258,7 +258,7 @@ fn yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         // A few flowers along the north edge of the yard, under the eaves' line.
         if dz == 4 && dx.abs() == 4 {
-            return b("sunflower");
+            return b("potted_sunflower");
         }
     }
     if dy == 2 && dz == 4 && dx.abs() == 2 {

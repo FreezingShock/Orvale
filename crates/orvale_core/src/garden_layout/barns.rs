@@ -245,6 +245,10 @@ fn barn_yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dz == 5 && dy == 1 && dx == -6 {
         return b("barrel");
     }
+    // Pots by the doors.
+    if dz == 5 && dy == 1 && dx.abs() == 5 {
+        return b(if dx > 0 { "potted_sunflower" } else { "potted_lavender" });
+    }
     // Hay stacks under the hoist, and a hay cart by the south-west corner.
     if dx >= 7 && dx <= 8 && dz >= -1 && dz <= 1 {
         return if dy == 1 || (dy == 2 && dx == 7 && dz <= 0) {
