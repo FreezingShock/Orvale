@@ -1059,37 +1059,6 @@ fn bucket() -> Vec<Voxel> {
     c.done()
 }
 
-fn flower_pot() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    for y in 0..=3 {
-        c.disc(
-            4.5,
-            4.5,
-            if y == 3 { 3.2 } else { 2.6 },
-            y,
-            y,
-            if y == 3 {
-                mix(TERRA, WHITE, 0.15)
-            } else {
-                TERRA
-            },
-        );
-    }
-    c.disc(4.5, 4.5, 2.4, 3, 3, BARK);
-    for &(x, z, h, col) in &[
-        (4, 4, 7, RED),
-        (3, 5, 6, GOLD),
-        (6, 4, 6, PINK),
-        (5, 6, 5, ORANGE),
-    ] {
-        c.column(x, z, 4, h - 1, LEAF);
-        c.set(x, h, z, col);
-        c.set(x + 1, h, z, col);
-        c.set(x, h, z + 1, mix(col, WHITE, 0.25));
-    }
-    c.done()
-}
-
 fn stump() -> Vec<Voxel> {
     let mut c = Canvas::new();
     c.disc(4.5, 4.5, 3.6, 0, 3, BARK);
@@ -1529,7 +1498,6 @@ pub fn all() -> Vec<Sprite> {
         s("signpost", Prop, signpost()),
         s("fence", Prop, fence()),
         s("bucket", Prop, bucket()),
-        s("flower_pot", Prop, flower_pot()),
         s("rabbit", Critter, rabbit()),
         s("robin", Critter, robin()),
         s("hedgehog", Critter, hedgehog()),
@@ -2005,7 +1973,7 @@ mod tests {
         let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
-            279 + 16
+            278 + 16
                 + 9
                 + 9
                 + crate::blocks::WALLS.len() * 9 // the stone walls, 9 pieces each

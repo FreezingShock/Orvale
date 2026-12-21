@@ -72,12 +72,6 @@ impl Entry {
 /// Pairs of kinds that share a name on purpose, with the reason. Each one is checked against the list: it must repeat.
 pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
     (
-        "flower_pot",
-        Kind::Block,
-        Kind::Prop,
-        "the flower pot block is the placeable pot (flower_pots.rs); the village's flower_pot prop is the loose pot it sets on sills",
-    ),
-    (
         "bucket",
         Kind::Prop,
         Kind::Material,
