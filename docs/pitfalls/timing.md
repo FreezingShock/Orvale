@@ -42,3 +42,4 @@ Read when you bench, tune speed, load time or memory. Rules for every change are
 - **Software-GPU captures wait on the 4 ms chunk intake.** On lavapipe a frame takes about 0.3 s and took only ~48 chunks, so a view loaded over many frames; the first shot also built the spawn plaza (123 s for 4 shots). Instead: Use tools/snap.sh (TERRANE_CAPTURE_DIRECT: starts at the first pose, 1 s intake). Do not time loads on the cloud box with the default budget.
 
 - **near_done ignored the batch in flight.** near_done fired with near chunks still meshing, so 8 near threads looked 170 ms faster with nothing meshed. Instead: Count the batch in flight, and read near_in (render side took them).
+- **Compare one camera with drops lying and picked up.** After a big sweep the before/after frame times mixed two views (wheat, then bare soil). Instead: Give pickup_range and time the same view again; that isolates what the drops cost.
