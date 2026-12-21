@@ -412,11 +412,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     // TERRANE_CAPTURE_DIM picks a dimension to shoot in (see `capture_dimension`).
     let direct = std::env::var_os("TERRANE_CAPTURE").is_some()
         && std::env::var_os("TERRANE_CAPTURE_DIRECT").is_some();
-    // TERRANE_CAPTURE_DIM works in any capture, direct or not (a script on the PC does not set DIRECT).
-    let cap_dim = std::env::var_os("TERRANE_CAPTURE")
-        .is_some()
-        .then(capture_dimension)
-        .flatten();
+    // TERRANE_CAPTURE_DIM works in any capture or scripted-input run, direct or not (a script on the PC does not set DIRECT).
+    let cap_dim = (std::env::var_os("TERRANE_CAPTURE").is_some()
+        || std::env::var_os("TERRANE_INPUT").is_some())
+    .then(capture_dimension)
+    .flatten();
     if std::env::var_os("TERRANE_CAPTURE").is_some() {
         // One line so a capture log says which world it shot in (the PC reads it).
         eprintln!(
@@ -429,7 +429,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     }
     let plan = match &cap_dim {
         Some(d) => worker::plan_for(d.seed),
-        None => Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
+        // Through the plan cache: opening the world the title already shows then finds its plan built.
+        None => worker::plan_for(seed),
     };
     let ground = plan.landmarks[0].ground;
     let settings = Settings::load();

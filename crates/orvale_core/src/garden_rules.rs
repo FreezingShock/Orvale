@@ -37,7 +37,12 @@ pub fn gives_when_regrown(block: BlockId) -> bool {
 pub fn respawn_table(reg: &Registry) -> RespawnTable {
     let mut t = RespawnTable::with_fallback(Respawn::Instant);
     for id in 0..reg.len() as BlockId {
-        if crate::farming::crop_of(id).is_some() || crate::cherry_bush::is_bush(id) || is_log(id) {
+        if crate::farming::crop_of(id).is_some()
+            || crate::cherry_bush::is_bush(id)
+            || crate::orchard::is_fruiting(id)
+            || crate::orchard::is_stem(id)
+            || is_log(id)
+        {
             t.set(id, Respawn::Never);
         }
     }
