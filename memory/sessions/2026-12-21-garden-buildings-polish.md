@@ -13,7 +13,7 @@
 - Headless snap captures (software GPU) of Weaver, Cook, Grower, Fletcher: /mnt/project-files/garden-buildings-polish/.
 
 ## Not verified
-- Study and great barn after the change: the study camera ended in a tree, the barn was shot before the last edit. The great barn and silo foot change is untested visually.
+- Study after the change (the camera ended in a tree). The great barn was seen once (barn.png), the foot change is subtle there; silos and small barns not captured.
 - Real GPU look; interior views; furnaces on the hearths (facing names copied from the Study/Cookhouse, not seen from inside).
 
 ## Next
