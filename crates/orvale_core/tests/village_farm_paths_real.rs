@@ -39,20 +39,23 @@ impl Ground for W {
 #[test]
 fn a_grower_can_stand_to_cut_every_crop_of_the_south_east_plot() {
     let plan = Arc::new(WorldPlan::with_spawn(7, &orvale_core::village::SPAWN));
+    // The coordinates below were read with the plaza at (-95, 16) on ground 57; they move with the plaza.
+    let lm = &plan.landmarks[0];
+    let (ox, oy, oz) = (lm.x + 95, lm.ground as i32 - 57, lm.z - 16);
     let mut w = W {
         g: Generator::new(plan),
         c: HashMap::new(),
     };
     // From the house bin at (-78, 58, 30) to the crops of the plot behind the gate at (-76, 58, 40).
-    let from = [-79, 58, 30];
+    let from = [-79 + ox, 58 + oy, 30 + oz];
     let (mut total, mut ok) = (0, 0);
     for x in -75..=-65 {
         for z in 36..=43 {
-            if !orvale_core::farming::crop_stage(w.b(x, 58, z) as _).is_some() {
+            if !orvale_core::farming::crop_stage(w.b(x + ox, 58 + oy, z + oz) as _).is_some() {
                 continue;
             }
             total += 1;
-            let t = [x, 57, z];
+            let t = [x + ox, 57 + oy, z + oz];
             if path::find(&mut w, from, t, 1).is_some() || sim::path_over(&mut w, from, t).is_some()
             {
                 ok += 1;

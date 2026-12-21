@@ -101,6 +101,47 @@ pub fn diamond(painter: &Painter, at: Pos2, r: f32, color: Color32) {
     ));
 }
 
+/// A soft glow of `rgb` round a bevelled frame, `strength` 0 to 1. Draw it under the plate. Shared by the
+/// popup toasts and the milestone cards.
+pub fn glow(painter: &Painter, r: Rect, rgb: Rgb, strength: f32) {
+    for (grow, a) in [(2.0_f32, 1.0_f32), (4.0, 0.55), (7.0, 0.25)] {
+        super::look::chamfer_line(
+            painter,
+            r.expand(grow),
+            BEVEL + grow,
+            Stroke::new(2.0_f32, super::look::alpha(rgb, strength * a)),
+        );
+    }
+}
+
+/// Diamonds where a frame's four edges meet their middles, in `rgb`. Draw them over the plate.
+pub fn studs(painter: &Painter, r: Rect, rgb: Rgb, fade: f32) {
+    for at in [r.center_top(), r.center_bottom()] {
+        diamond(painter, at, 5.0, col(theme::NIGHT, fade));
+        diamond(painter, at, 3.5, col(rgb, fade));
+    }
+    for at in [r.left_center(), r.right_center()] {
+        diamond(painter, at, 4.0, col(rgb, fade));
+    }
+}
+
+/// A light that crosses `r` once as `k` runs from 0 to 1. Pass a painter clipped to `r`.
+pub fn sweep(painter: &Painter, r: Rect, k: f32, strength: f32) {
+    if k <= 0.0 || k >= 1.0 {
+        return;
+    }
+    let sx = r.left() - 40.0 + (r.width() + 80.0) * k;
+    for (dx, a) in [(0.0_f32, 1.0_f32), (9.0, 0.5), (-9.0, 0.5)] {
+        painter.line_segment(
+            [
+                Pos2::new(sx + dx + 14.0, r.top()),
+                Pos2::new(sx + dx - 14.0, r.bottom()),
+            ],
+            Stroke::new(9.0_f32, super::look::alpha([255, 255, 255], strength * a)),
+        );
+    }
+}
+
 /// The outline of a bevelled rectangle, one point wide.
 pub fn stroke_bevel(painter: &Painter, rect: Rect, cut: f32, color: Color32) {
     painter.add(Shape::closed_line(

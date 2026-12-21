@@ -49,14 +49,33 @@ thread_local! {
 }
 
 fn climate_raw(seed: u64, x: f32, z: f32) -> Climate {
+    if crate::continent::on() {
+        return crate::continent::climate(seed, x, z);
+    }
     let wx = x + (value(seed ^ salt::CLIMATE_WARP_X, x * 0.0035, z * 0.0035) - 0.5) * 220.0;
     let wz = z + (value(seed ^ salt::CLIMATE_WARP_Z, x * 0.0035, z * 0.0035) - 0.5) * 220.0;
     let edge = (value(seed ^ salt::CLIMATE_EDGE, x * 0.045, z * 0.045) - 0.5) * 0.035;
+    // A slow latitude-style band: along one seed-chosen direction the country runs warm, temperate, cold, temperate,
+    // warm over `LATITUDE_PERIOD` blocks, so cold and hot regions are broad belts instead of random blobs, and a hot
+    // region is never beside a cold one without the temperate country between. Moisture follows the same belt as
+    // the real world's (wet near the warm centre, dry in the subtropics, wet again in the cool mid-latitudes).
+    let ang = rand(seed ^ salt::LATITUDE, 0, 0) * std::f32::consts::TAU;
+    let phase = (wx * ang.cos() + wz * ang.sin()) / LATITUDE_PERIOD * std::f32::consts::TAU
+        + rand(seed ^ salt::LATITUDE, 1, 1) * std::f32::consts::TAU;
+    let temp_noise = fbm(seed ^ salt::TEMPERATURE, wx * 0.00095, wz * 0.00095, 2);
+    let moist_noise = fbm(seed ^ salt::MOISTURE, wx * 0.00115, wz * 0.00115, 2);
     Climate {
-        temp: fbm(seed ^ salt::TEMPERATURE, wx * 0.00095, wz * 0.00095, 2) + edge,
-        moist: fbm(seed ^ salt::MOISTURE, wx * 0.00115, wz * 0.00115, 2) - edge,
+        temp: 0.5 + (temp_noise - 0.5) * LATITUDE_NOISE + LATITUDE_TEMP * phase.cos() + edge,
+        moist: moist_noise + LATITUDE_MOIST * (3.0 * phase).cos() - edge,
     }
 }
+
+/// Blocks for one warm-cold-warm cycle of the latitude band.
+const LATITUDE_PERIOD: f32 = 8000.0;
+/// How much of the old random temperature field stays, and how far the band moves temperature and moisture.
+const LATITUDE_NOISE: f32 = 0.55;
+const LATITUDE_TEMP: f32 = 0.17;
+const LATITUDE_MOIST: f32 = 0.07;
 
 /// How much each terrain style applies at a column. The weights come from smooth climate ramps, so the land changes
 /// shape gradually across a border and never steps.

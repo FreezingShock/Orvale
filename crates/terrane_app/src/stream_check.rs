@@ -1262,6 +1262,7 @@ fn farm_step(run: &mut Run, cam: [f32; 3], t: f32) {
             dir,
             expect: None,
             sweep: 1.0,
+            reap: 0.0,
         },
     };
     run.edits += 1;

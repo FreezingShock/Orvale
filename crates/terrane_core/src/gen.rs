@@ -576,9 +576,15 @@ impl Generator {
         let span = CS as i32 * cell;
         let plan = &self.terrain.plan;
         let cols = self.columns(pos.lod, pos.x, pos.z);
-        let (lo, hi) = cols.iter().fold((i32::MAX, i32::MIN), |(a, b), c| {
+        let (mut lo, hi) = cols.iter().fold((i32::MAX, i32::MIN), |(a, b), c| {
             (a.min(c.low), b.max(c.height).max(c.water))
         });
+        // The ways under rock bridges (`continent::underpass`), on the two finest levels. They can lie far under
+        // their column's top, so they join the deep-rock test below.
+        let hollows = self.hollows(pos, &cols);
+        for &(_, y, _) in &hollows {
+            lo = lo.min(y);
+        }
         let near: Vec<&Landmark> = plan
             .landmarks
             .iter()
@@ -688,6 +694,15 @@ impl Generator {
                 };
             }
         }
+        for &(c_idx, y0, y1) in &hollows {
+            let (i, k) = (c_idx % CS, c_idx / CS);
+            for j in 0..CS {
+                let y = oy + j as i32 * cell;
+                if y >= y0 && y + cell - 1 <= y1 {
+                    d[idx(i, j, k)] = air;
+                }
+            }
+        }
         for lm in &near {
             let spawn = lm.kind == Kind::SpawnPlaza;
             // A cell of the spawn plaza can hold part of a shape that reaches past its centre, so
@@ -731,6 +746,27 @@ impl Generator {
             }
         }
         Chunk::from_dense(&d)
+    }
+    /// (column index, lowest air block, highest) for each column of a chunk that runs under a rock bridge with at
+    /// least three blocks of rock left over it and no water in the way.
+    fn hollows(&self, pos: ChunkPos, cols: &[Column]) -> Vec<(usize, i32, i32)> {
+        if pos.lod > 1 || !crate::continent::on() {
+            return Vec::new();
+        }
+        let cell = pos.cell();
+        let (ox, _, oz) = pos.origin();
+        let seed = self.terrain.plan.seed;
+        let mut out = Vec::new();
+        for (c_idx, c) in cols.iter().enumerate() {
+            let (i, k) = ((c_idx % CS) as i32, (c_idx / CS) as i32);
+            let (x, z) = (ox + i * cell + cell / 2, oz + k * cell + cell / 2);
+            if let Some((lo, hi)) = crate::continent::underpass(seed, x as f32, z as f32) {
+                if c.height > hi + 3 && c.water < lo {
+                    out.push((c_idx, lo, hi));
+                }
+            }
+        }
+        out
     }
     /// True when every fine column under the cell that holds (x, z) is above the water. Cells are
     /// aligned to the level's grid, so each level asks the same question about the same ground.

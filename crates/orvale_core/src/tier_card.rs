@@ -27,7 +27,7 @@ pub const EXIT: f32 = 0.55;
 /// Seconds the same exit takes when a newer card replaces this one.
 pub const SWAP_EXIT: f32 = 0.30;
 /// Particles in the burst, and the seconds each lives.
-pub const SPARKS: usize = 26;
+pub const SPARKS: usize = 12;
 pub const SPARK_LIFE: f32 = 1.1;
 
 /// One permanent buff a tier grants.
@@ -409,9 +409,9 @@ impl Unlock {
             &crate::gameplay::profile::Profile::new(),
         )?;
         let mut u = Unlock::custom("SKILL LEVEL UP", skill.name(), skill_code(skill), 0, 0)
-            .with_accent(crate::buttons::look::colour(button));
+            .with_accent(skill_chat(skill).rgb());
         u.sub = format!("Level {level}");
-        let colour = crate::buttons::look::colour(button);
+        let colour = skill_chat(skill).rgb();
         for row in page.rows {
             u = match row {
                 Row::Bonus(t) | Row::Unlock(t) => u.with_line(t, skill_code(skill), colour),
@@ -554,6 +554,19 @@ impl Unlock {
     /// Reward rows, buffs then recipes: the order they appear in.
     pub fn rows(&self) -> usize {
         self.buffs.len() + self.recipes.len()
+    }
+}
+
+/// A skill's card colour, from the 16 chat colours.
+fn skill_chat(s: crate::hub::skills::HubSkill) -> Chat {
+    use crate::hub::skills::HubSkill as H;
+    match s {
+        H::Combat => Chat::Red,
+        H::Farming => Chat::Green,
+        H::Fishing => Chat::DarkAqua,
+        H::Mining => Chat::Aqua,
+        H::Foraging => Chat::DarkGreen,
+        _ => Chat::Gold,
     }
 }
 

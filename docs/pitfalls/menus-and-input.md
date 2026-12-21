@@ -52,3 +52,9 @@ Read when you touch egui widgets, Hearthbook or HUD layout, or write a `TERRANE_
 - **Time an animation script in frames, on the fixed clock.** Shots of a 0.5 s flight missed it on a software GPU: at 1 fps a thrown item was picked up before the next check (#1830). Instead: Run with TERRANE_FIXED_CLOCK=1, wait in frames, and read times through clock_at, not started.elapsed().
 
 - **A plain bind is dead while Ctrl is held.** Ctrl+Q read Ctrl inside the Drop action, but a bind with no modifier never fires with Ctrl down, so it did nothing (#1836). Instead: Give a modifier variant its own Map method (see drop_press) and test it through the Map.
+
+- **Scripted gateway walk-ins can miss on a slow renderer.** thinway_garden.input conjured before the player landed, and at about 1 fps walking stepped over the 1-block gate (seen on lavapipe, 21 Dec). Instead: Wait in frames before conjure and `stand` inside the gate instead of walking.
+
+- **Timed shots drift.** On the PC GPU each script shot stalls the game about 210 ms, so later timed shots of a popup miss its closing (21 Dec). Instead: One shot per popup, or raise a fresh popup for each closing shot.
+
+- **A covered toast waits.** Toasts raised under a menu, the Pack or an unlock card used to expire unseen; a sample player's Hearth Level card can still hide them in scripts. Instead: The stack's wait() holds them; in scripts, wait about 20 s after start before raising popups.

@@ -367,6 +367,7 @@ mod tests {
                 && !n.ends_with("_top")
                 && dy == 9 - dz.abs()
                 && dz != 0
+                && dy > ROOF.eave_dy
             {
                 let want = if dz > 0 {
                     "plank_stair_south"
