@@ -120,3 +120,5 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
 - **Count vertices before designing a repeated model.** Solid 3D flower heads looked good but cost twice the old vertices and had to be redrawn (#1801). Instead: Set the old model's mean vertex count as a test first; for plants use crossed cards (flower_models.rs).
 
 - **A flat card vanishes seen edge-on.** Side heads drawn on the two main crossed cards were single cards and thinned to a line (#1824). Instead: Give every bloom off the middle its own crossed card; look from eight yaws (spritesheet <dir> angles).
+
+- **Never derive a grid lookup from an interpolated centre.** A swinging door read the shadow map at its cell's centre, a value that sits on a shadow-grid line and was passed per vertex; rounding differed per pixel, so it speckled and went dark against the standing door. Instead: Rebuild the point with floor() in the fragment shader and use the same offset as the standing shader (fine.wgsl centre, y + 0.2).

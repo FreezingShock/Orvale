@@ -92,3 +92,5 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
 - **Lazy model builds in a draw path.** The villager crowd was meshed on first draw, a 55-90 ms stall that looked like character-select cost (#1807). Instead: Mesh off the main thread at start (crowd::start/collect), and log which screen a slow span is on before blaming one.
 
 - **A chunk cap keeps whatever the build order sends first.** Lowering a gateway trip's hold cap alone would have left the middle ring unheld, because the staged world built coarse first. Instead: Log held chunks per detail level before changing a cap, and judge the saving by bytes, not message count (a near chunk is several times a far one).
+
+- **A door's shape does not say open or shut.** Plates assumed every door beside them was shut, so they slammed hand-opened doors, and the open leaf stopped a body in the middle of the doorway. Instead: Read the frame (plates::way_is_z) before swinging, and test walking through with a real World and Player.
