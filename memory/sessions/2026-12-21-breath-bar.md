@@ -10,8 +10,11 @@
 - `cargo test --release` for `orvale_core`, `terrane_core`, `terrane_app`; release build of game and launcher (Linux).
 - Headless capture `hud_breath` (software GPU): bar draws above mana and reads 6/15. The capture pins the value.
 
+- `docs/workflow/input-scripts/breath_drown.input` passes headless: Creative keeps full breath under the sea; Survival
+  falls to 0, takes drowning hits (-15 of 148), and refills on land. Added `wait_vitals` and `expect breath` for it.
+
 ## Not verified
-- Live drowning, the hurt sound and shake, death by drowning, refill feel. No real GPU, Windows or Mac run here.
+- The hurt sound and shake, death by drowning, the feel of it in real time. No real GPU, Windows or Mac run here.
 
 ## Next
 - Nate tunes the numbers after playing.

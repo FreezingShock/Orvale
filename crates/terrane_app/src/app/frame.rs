@@ -2766,6 +2766,12 @@ pub(super) fn swap_bucket_in(
 }
 
 impl App {
+    /// Seconds of breath left, for the scripted checks.
+    pub(super) fn breath_left(&self) -> f32 {
+        let t = orvale_core::stats::totals(&self.profile);
+        self.vitals.air(orvale_core::health::max_breath(&t))
+    }
+
     /// Health for this frame: a landing hurts (survival only), regeneration and the hit timers run, and a body
     /// that has been dead for the death screen's time respawns at the plaza with full health.
     fn update_health(&mut self, dt: f32) {
