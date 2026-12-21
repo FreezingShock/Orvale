@@ -74,6 +74,12 @@ pub enum Check {
         item: String,
         n: u32,
     },
+    /// The bag and the sacks together hold at least n of the item (`expect have_min`): a picked-up flower goes to its
+    /// sack first, so a pickup is seen here and not in `count`.
+    HaveMin {
+        item: String,
+        n: u32,
+    },
     /// The barrels of the world hold at least n of the item in all (`expect barrel_min`): a Grower's harvest.
     BarrelMin {
         item: String,
@@ -769,6 +775,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             n: num(n)?,
         }))),
         ["expect", "count_min", item, n] => ops.push(Op::Act(Act::Expect(Check::CountMin {
+            item: item.to_string(),
+            n: num(n)?,
+        }))),
+        ["expect", "have_min", item, n] => ops.push(Op::Act(Act::Expect(Check::HaveMin {
             item: item.to_string(),
             n: num(n)?,
         }))),
