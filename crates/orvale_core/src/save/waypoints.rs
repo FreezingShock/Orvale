@@ -30,8 +30,8 @@ pub fn write(root: &Path, seed: u64, list: &Waypoints) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use crate::waypoint::Icon;
+    use std::fs;
 
     #[test]
     fn waypoints_round_trip_per_world() {

@@ -143,14 +143,18 @@ pub fn read_backed<T>(
         Ok(bytes) => match text_of(bytes).and_then(|t| parse(&t)) {
             Ok(v) => return loaded(Some(v), true),
             Err(why) if why.contains("newer") => {
-                note(format!("{what} were saved by a newer Orvale, so they were left alone."));
+                note(format!(
+                    "{what} were saved by a newer Orvale, so they were left alone."
+                ));
                 return loaded(None, false);
             }
             Err(why) => Some(why),
         },
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => {
-            note(format!("{what} could not be opened ({e}), so they were left alone."));
+            note(format!(
+                "{what} could not be opened ({e}), so they were left alone."
+            ));
             return loaded(None, false);
         }
     };
@@ -164,7 +168,9 @@ pub fn read_backed<T>(
     }
     // The damaged file is moved away first, so it is kept and is never rotated into the backup.
     if damaged.is_some() && set_aside(path).is_none() {
-        note(format!("{what} are damaged and could not be moved aside, so they were left alone."));
+        note(format!(
+            "{what} are damaged and could not be moved aside, so they were left alone."
+        ));
         return loaded(old.map(|(_, v)| v), false);
     }
     match old {

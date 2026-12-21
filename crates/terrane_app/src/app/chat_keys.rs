@@ -1366,7 +1366,9 @@ impl App {
     pub(super) fn save_signs(&mut self) {
         let folder = self.world_folder();
         if let Err(e) = self.sign_saver.save(&folder, &self.sign_texts) {
-            orvale_core::save::store::note(format!("Some of your world (signs) could not be saved: {e}."));
+            orvale_core::save::store::note(format!(
+                "Some of your world (signs) could not be saved: {e}."
+            ));
         }
     }
 

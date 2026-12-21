@@ -18,7 +18,11 @@
 //!   save codec so it keeps its checksum and migrations.
 //!
 //! Pure file and data logic, no graphics. The world's own `player.sav` keeps the pose, mode, crafting grid and drops.
-use super::{codec, store::{read_backed, write_atomic}, Snapshot};
+use super::{
+    codec,
+    store::{read_backed, write_atomic},
+    Snapshot,
+};
 use crate::character::Kind;
 use crate::gameplay::profile::Profile;
 use crate::hub::skills::HubSkill;
@@ -172,21 +176,32 @@ pub fn list(root: &Path) -> Vec<Meta> {
 
 fn next_id(root: &Path) -> u64 {
     // Folder names count too, so a character whose card is damaged is never written over.
-    let folders = fs::read_dir(root.join(FOLDER)).into_iter().flatten().flatten();
+    let folders = fs::read_dir(root.join(FOLDER))
+        .into_iter()
+        .flatten()
+        .flatten();
     let used = folders.filter_map(|e| {
         let name = e.file_name();
         name.to_str()?.strip_prefix("char_")?.parse::<u64>().ok()
     });
-    list(root).iter().map(|m| m.id).chain(used).max().unwrap_or(0) + 1
+    list(root)
+        .iter()
+        .map(|m| m.id)
+        .chain(used)
+        .max()
+        .unwrap_or(0)
+        + 1
 }
 
 /// Reads a character's profile. None when the file is missing or cannot be read (the card then still lists it).
 pub fn read_profile(root: &Path, id: u64) -> Option<Profile> {
     let path = dir_of(root, id).join(PROFILE_FILE);
-    read_backed(&path, "Your character", |t| match codec::decode(t.as_bytes()) {
-        Ok(d) => Ok(d.snapshot.profile),
-        Err(codec::DecodeError::Newer(_)) => Err("newer".to_owned()),
-        Err(codec::DecodeError::Corrupt(why)) => Err(why),
+    read_backed(&path, "Your character", |t| {
+        match codec::decode(t.as_bytes()) {
+            Ok(d) => Ok(d.snapshot.profile),
+            Err(codec::DecodeError::Newer(_)) => Err("newer".to_owned()),
+            Err(codec::DecodeError::Corrupt(why)) => Err(why),
+        }
     })
     .value
 }

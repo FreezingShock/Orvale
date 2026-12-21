@@ -325,8 +325,8 @@ mod edit_tests {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use super::*;
+    use std::fs;
 
     fn text(lines: [&str; 4]) -> SignText {
         let id = crate::signs::base_of(0);

@@ -1772,7 +1772,8 @@ impl App {
         self.bed_spawn = orvale_core::save::bed_spawn::read(crate::seed::saves_dir(), seed);
         self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(crate::seed::saves_dir(), seed);
-        self.save.open(!matches!(start, Start::Newer { .. } | Start::Locked { .. }));
+        self.save
+            .open(!matches!(start, Start::Newer { .. } | Start::Locked { .. }));
         let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed);
         self.load_block_files(&folder);
         self.add_village_banners(seed);
@@ -1947,17 +1948,23 @@ impl App {
     fn save_banners(&mut self) {
         let folder = self.world_folder();
         if let Err(e) = self.banner_saver.save(&folder, &self.hud.banner_designs) {
-            orvale_core::save::store::note(format!("Some of your world (banners) could not be saved: {e}."));
+            orvale_core::save::store::note(format!(
+                "Some of your world (banners) could not be saved: {e}."
+            ));
         }
         if let Err(e) = self.placed.save(&folder) {
-            orvale_core::save::store::note(format!("Some of your world (placed blocks) could not be saved: {e}."));
+            orvale_core::save::store::note(format!(
+                "Some of your world (placed blocks) could not be saved: {e}."
+            ));
         }
     }
 
     fn save_containers(&mut self) {
         let folder = self.world_folder();
         if let Err(e) = self.container_saver.save(&folder, &self.hud.containers) {
-            orvale_core::save::store::note(format!("Some of your world (containers) could not be saved: {e}."));
+            orvale_core::save::store::note(format!(
+                "Some of your world (containers) could not be saved: {e}."
+            ));
         }
     }
 
@@ -2174,7 +2181,10 @@ impl App {
         }
         let body = match notes.as_slice() {
             [one] => one.clone(),
-            _ => format!("{} files needed attention. The chat says which.", notes.len()),
+            _ => format!(
+                "{} files needed attention. The chat says which.",
+                notes.len()
+            ),
         };
         self.notify(Kind::Warning, "Check your save", Some(&body));
     }

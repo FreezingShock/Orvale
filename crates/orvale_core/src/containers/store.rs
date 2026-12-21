@@ -270,8 +270,8 @@ impl ContainerSaver {
 
 #[cfg(test)]
 mod saver_tests {
-    use std::fs;
     use super::*;
+    use std::fs;
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d =

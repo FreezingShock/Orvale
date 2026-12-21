@@ -719,7 +719,9 @@ impl World {
 
     /// Lines for the player about damaged or unreadable save files, since the last call.
     pub fn take_save_notes(&mut self) -> Vec<String> {
-        self.store.as_mut().map_or_else(Vec::new, |s| s.take_notes())
+        self.store
+            .as_mut()
+            .map_or_else(Vec::new, |s| s.take_notes())
     }
 
     /// Save every changed chunk's edits. Returns bytes written to disk.

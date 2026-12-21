@@ -181,7 +181,10 @@ pub fn load(root: &Path) -> Vec<World> {
                     if list.iter().any(|o| o.id == w.id) {
                         w.id = next_id(root, &list);
                     }
-                    note(format!("The world {} was missing from your world list and is back.", w.name));
+                    note(format!(
+                        "The world {} was missing from your world list and is back.",
+                        w.name
+                    ));
                     list.push(w);
                 }
                 continue;

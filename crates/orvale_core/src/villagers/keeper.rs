@@ -1,9 +1,9 @@
 //! Keeps what the player and the villagers have between them across quits (20 Dec 2026): the crop quest taken,
 //! hand-ins, the story told so far, trades made. Written to `villagers.txt` in the world's save folder whenever
 //! it changes, read again when the people appear. The format is in `bond`; the app passes the folder.
-use crate::save::store::read_backed;
 use super::bond::Bonds;
 use super::sim::Villagers;
+use crate::save::store::read_backed;
 use std::path::{Path, PathBuf};
 
 /// How often the villagers are compared with what was last written, in seconds.
