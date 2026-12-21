@@ -449,12 +449,24 @@ pub fn state(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
             match dy {
                 1 => Some(wall_of(seed, dx, dy, dz)),
                 2 if wall_lamp(dx, dz) => Some(lantern_id(Attach::Floor)),
+                // A pot on the wall top midway between two lanterns.
+                2 if wall_pot(dx, dz) => Some(super::pots::pick(seed, dx, dz)),
                 _ => None,
             }
         }
         Zone::Court(false) => (dy == 1).then(|| planting(seed, dx, dz, true)).flatten(),
         Zone::Rim => None,
     }
+}
+
+/// Wall tops that carry a pot: two cells past a wall lamp along the wall, never on a lamp or post cell.
+fn wall_pot(dx: i32, dz: i32) -> bool {
+    !wall_lamp(dx, dz)
+        && !court_post(dx, dz)
+        && wall_lamp(dx + 2, dz)
+            | wall_lamp(dx - 2, dz)
+            | wall_lamp(dx, dz + 2)
+            | wall_lamp(dx, dz - 2)
 }
 
 fn lamp(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {

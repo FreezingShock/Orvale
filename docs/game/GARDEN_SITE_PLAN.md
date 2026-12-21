@@ -18,7 +18,7 @@ site from this file. Code: `crates/orvale_core/src/garden_layout/sites.rs` (`SIT
 | Festival square (PR 1784) | 6, 139 | 14, 14 | -8..20 | 125..153 | south |
 | Greenhouse + yard (PR 1783) | 54, 110 | 11, 11 | 43..65 | 99..121 | west |
 | Orchard | 64, 84 | 12, 10 | 52..76 | 74..94 | west |
-| Animal pens | -62, 72 | 16, 14 | -78..-46 | 58..86 | east; holds the west barn (-60, 72) |
+| Animal pens (PR 1792, paddock at -60, 92) | -58, 88 | 11, 10 | -69..-47 | 78..98 | south, behind the west barn (-60, 72) |
 
 Inside a box the layout clears crops, verge walls and hedges to turf, and trees keep 4 blocks out. Paths, irrigation
 channels and water stay: route round them or keep them. Your feature levels and fills its own box.

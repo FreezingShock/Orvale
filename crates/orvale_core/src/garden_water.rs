@@ -140,7 +140,8 @@ fn ridge_point(a: (f64, f64), b: (f64, f64), t: f64) -> (f64, f64) {
     let len = (dx * dx + dz * dz).sqrt().max(1e-9);
     let (nx, nz) = (-dz / len, dx / len);
     let env = (std::f64::consts::PI * t).sin();
-    let w = 6.0 * (std::f64::consts::TAU * 1.5 * t + 0.8).sin() + 3.0 * (std::f64::consts::TAU * 3.5 * t + 2.1).sin();
+    let w = 6.0 * (std::f64::consts::TAU * 1.5 * t + 0.8).sin()
+        + 3.0 * (std::f64::consts::TAU * 3.5 * t + 2.1).sin();
     let o = w * env;
     (a.0 + dx * t + nx * o, a.1 + dz * t + nz * o)
 }
@@ -542,9 +543,7 @@ impl Network {
         let len = dist(a, b);
         let steps = (len * 2.0) as usize;
         let s: Vec<(f64, f64)> = (0..=steps)
-            .map(|k| {
-                ridge_point(a, b, k as f64 / steps as f64)
-            })
+            .map(|k| ridge_point(a, b, k as f64 / steps as f64))
             .collect();
         let mut i0 = 0;
         while i0 + 2 < s.len()
@@ -592,7 +591,12 @@ impl Network {
             let Some(g) = ground(x, z) else { continue };
             let top = g.0;
             let l = level_at(i);
-            let lo = [i.saturating_sub(1), i, i + 1].iter().map(|&j| level_at(j)).min().unwrap() - 4;
+            let lo = [i.saturating_sub(1), i, i + 1]
+                .iter()
+                .map(|&j| level_at(j))
+                .min()
+                .unwrap()
+                - 4;
             let step_up = i > 0 && level_at(i - 1) > l;
             // Walkway height just below a drop: flush with the upper walk, then a step of one, then the lower walk.
             let ledge_up = (1..=4usize)
@@ -636,7 +640,8 @@ impl Network {
             } else if d <= 3.0 {
                 c.stamps.push((lo, l + ledge_up, brick));
                 c.span = true;
-                c.stamps.push((l + ledge_up + 1, l + 3.max(ledge_up + 1), Cell::Air));
+                c.stamps
+                    .push((l + ledge_up + 1, l + 3.max(ledge_up + 1), Cell::Air));
                 if roofed {
                     c.stamps.push((l + 4, l + 4, brick));
                 }
@@ -760,9 +765,9 @@ impl Network {
             (s[i].1 + nrm.1 * (run + 3) as f64).round() as i32,
         );
         let surf = l - 8;
-        let rad = 3.2f64;
-        for dz in -5..=5i32 {
-            for dx in -5..=5i32 {
+        let rad = 4.2f64;
+        for dz in -7..=7i32 {
+            for dx in -7..=7i32 {
                 let (x, z) = (px + dx, pz + dz);
                 let r = ((dx * dx + dz * dz) as f64).sqrt();
                 let Some(g) = ground(x, z) else { continue };
@@ -777,12 +782,18 @@ impl Network {
                 if r <= rad {
                     c.land = None;
                     c.stamps.push((from, surf - 3, rock));
+                    // Open the basin above the water too, so it is a grotto and not a pond buried under rock. The
+                    // columns the fall drops through keep their own cells.
+                    let (lx, lz) = ((x - last.0) as f64, (z - last.1) as f64);
+                    if (lx * lx + lz * lz).sqrt() > 1.6 {
+                        c.stamps.push((surf + 1, surf + 5, Cell::Air));
+                    }
                     c.water = Some(Water { surf, bed: surf - 3 });
                     c.e = -1.0;
                     c.span = false;
                 } else if r <= rad + 1.6 {
                     // The rim, rough: it holds the water and reads as the pond's rock shore.
-                    let top = surf + 1 + (rnd(x, z, 99) * 2.0) as i32;
+                    let top = surf + (rnd(x, z, 99) * 2.0) as i32;
                     c.stamps.push((from, top, rock));
                 }
             }
@@ -1887,7 +1898,10 @@ mod tests {
             let (x, z) = (p.0.round() as i32, p.1.round() as i32);
             let wet = |y: i32| matches!(cell(x, y, z), Cell::Block(n) if n == "water" || n.starts_with("flowing_water_"));
             // Spring pool and reservoir water sit at their own levels; in between it must be the channel's.
-            if dist((x as f64, z as f64), b) > 8.0 && dist((x as f64, z as f64), a) > 12.0 && !(l - 8..=l).any(wet) {
+            if dist((x as f64, z as f64), b) > 8.0
+                && dist((x as f64, z as f64), a) > 12.0
+                && !(l - 8..=l).any(wet)
+            {
                 dry.push((x, z));
             }
         }

@@ -138,7 +138,11 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             b("thatch")
         } else if dz.abs() == 3 {
             // The drip edge is a dark spruce course under the thatch.
-            b(if dz > 0 { "spruce_plank_stair_south" } else { "spruce_plank_stair_north" })
+            b(if dz > 0 {
+                "spruce_plank_stair_south"
+            } else {
+                "spruce_plank_stair_north"
+            })
         } else {
             b(stair(0, dz.signum()))
         };
@@ -258,7 +262,7 @@ fn yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         // A few flowers along the north edge of the yard, under the eaves' line.
         if dz == 4 && dx.abs() == 4 {
-            return b("sunflower");
+            return b("potted_sunflower");
         }
     }
     if dy == 2 && dz == 4 && dx.abs() == 2 {

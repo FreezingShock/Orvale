@@ -500,7 +500,11 @@ impl App {
             orvale_core::buttons::level_for(xp.saturating_sub(orvale_core::buttons::BASE[idx].xp))
         };
         let before = lv(self.profile.buttons.skill_xp[idx]);
-        let xp = orvale_core::stats::xp_with_wisdom(&self.profile, skill, xp);
+        let mut xp = orvale_core::stats::xp_with_wisdom(&self.profile, skill, xp);
+        // The Harvest Festival (last day of autumn) pays double for every harvest.
+        if orvale_core::calendar::is_harvest_festival(&orvale_core::hub::now()) {
+            xp = xp.saturating_mul(orvale_core::calendar::FESTIVAL_FARMING_XP);
+        }
         self.profile.buttons.skill_xp[idx] = self.profile.buttons.skill_xp[idx].saturating_add(xp);
         if lv(self.profile.buttons.skill_xp[idx]) > before {
             self.play_event(orvale_core::sound::Event::LevelUp);

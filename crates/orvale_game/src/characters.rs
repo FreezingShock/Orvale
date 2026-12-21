@@ -1085,8 +1085,7 @@ impl Select {
             let slot = Rect::from_min_size(Pos2::new(x, base_y), Vec2::new(w, 56.0));
             let full =
                 *label == "New" && self.cards.len() >= orvale_core::character_stage::MAX_CARDS;
-            let enabled =
-                (*label != "Create" || !self.name.trim().is_empty()) && !full && live;
+            let enabled = (*label != "Create" || !self.name.trim().is_empty()) && !full && live;
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(slot)

@@ -126,9 +126,9 @@ Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved
 
 ## 9. Ideas to try
 
-- A shared `roof::gable(...)` helper that emits stairs, ridge, overhang and undersides from a rectangle and a material.
+- (Done 21 Dec: `building_kit::Gable`, section 11.)
 - An audit test: every roof stair has a solid or `_top` stair under it; every flower has a full block under it.
-- A building "kit" of tested pieces (window, door frame, chimney, dormer, flower box) so new houses reuse them.
+- (Done 21 Dec: `building_kit::parts`, section 11.)
 
 ## 10. Lessons from the Garden polish pass (21 Dec)
 
@@ -136,3 +136,12 @@ Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved
 - **Do not stack open trapdoor shutters down a wall.** The audit forces the lowest block of a column to touch the ground, so a shutter beside a window needs a full column of trapdoors, which reads as a stack of perforated boards (and as a second door beside the real one). Flower boxes (full plank + flower) under the window read better. Shutters only where a support block already stands under them.
 - **A chimney breaks a big thatch roof.** A lit furnace on the gable wall with a stone stack through the ridge (as on the cookhouse) turned the Fletcher, Grower and Weaver roofs from a flat slab into a silhouette.
 - Aqueduct piers are banded with a dressed `stone` course every fifth block and mossy near the ground.
+
+## 11. The shared kit (`building_kit`, 21 Dec)
+
+Roofs, windows, door frames, chimneys and dormers live once in `crates/orvale_core/src/building_kit/`. The kit is geometry only: it answers "what piece is in this cell" with a `Piece` (`Air`, `Block(name)` or `Stair { base, facing, top }`), so the Garden and the home-world village both use it. The Garden turns a piece into a cell with `garden_layout::kit::cell`; the village turns a stair into `stairs::stair_id` and a block with its own name lookup.
+
+- **Gable roof:** `Gable { footprint, ridge, eave_dy, eave_over, end_over, roof, drip, ridge_block }`. `gable.at(dx, dy, dz)` gives the stair, drip edge, ridge block and the opposite-facing `_top` undersides (under the drip edge and the gable overhang too). `gable.gable_end(..)` is true for the end-wall cells that fill the triangle under the roof. `gable.reach()` is the box to size the site radius from. **Walls win:** ask the wall first, then the gable.
+- **Parts** (`building_kit::parts`): `window` (panes, sloping stair sill, lintel), `door_frame` (door shape from the facing, posts, lintel), `chimney` (weathered stack, stone slab cap, hearth whose mouth faces the room), `dormer` (glass face, stair cap, air niche behind). All are tested in all four facings, and every name they can emit is checked against the block registry.
+- Odd widths (across the ridge) get a ridge block; even widths meet in a two-stair peak. Prefer odd.
+- Keep a hand-built roof only where the design needs one the kit cannot make, and say why in the session log.

@@ -36,10 +36,11 @@ mod connectors;
 mod cookhouse;
 mod details;
 mod farmsteads;
+pub mod festival;
 mod fields;
-mod kit;
 pub mod fletcher;
 pub mod grower_homestead;
+mod kit;
 mod mountains;
 pub mod old_oak;
 mod palette;
@@ -423,6 +424,8 @@ fn column_impl(x: i32, z: i32, with_doors: bool) -> Option<Column> {
     if d2(ex, ez) <= PAD_R * PAD_R {
         let above = if palette::LANTERNS.contains(&(ex, ez)) {
             Cell::Block("lantern")
+        } else if let Some((_, pot)) = palette::POTS.iter().find(|(c, _)| *c == (ex, ez)) {
+            Cell::Block(pot)
         } else {
             Cell::Air
         };
@@ -1144,6 +1147,7 @@ mod tests {
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
+                Kind::Festival => (0, 3),
             };
             // A turned building has its door on the side it faces.
             let (wx, wz) = b.face.to_world(door.0, door.1);

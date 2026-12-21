@@ -110,7 +110,11 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             } else {
                 if az == 4 {
                     // The drip edge is a dark spruce course under the thatch.
-                    b(if dz > 0 { "spruce_plank_stair_south" } else { "spruce_plank_stair_north" })
+                    b(if dz > 0 {
+                        "spruce_plank_stair_south"
+                    } else {
+                        "spruce_plank_stair_north"
+                    })
                 } else {
                     b(thatch(if dz > 0 { 's' } else { 'n' }, false))
                 }
@@ -170,7 +174,11 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         if dy == 3 {
             // A dark band under the eaves, now and then a beam end.
-            return b(if mix(dx, dz) < 12 { "trunk_x" } else { "spruce_plank" });
+            return b(if mix(dx, dz) < 12 {
+                "trunk_x"
+            } else {
+                "spruce_plank"
+            });
         }
         return b("birch_plank"); // plaster between the posts
     }

@@ -25,7 +25,7 @@ pub const SITES: &[Site] = &[
     // Orchard (24 by 20) on the Orchard Terrace edge, south of the orchard lake.
     Site { name: "orchard", x: 64, z: 84, hx: 12, hz: 10, face: "west" },
     // Animal pens round the west barn (the barn stays at its site in the middle of the box).
-    Site { name: "animals", x: -62, z: 72, hx: 16, hz: 14, face: "east" },
+    Site { name: "animals", x: -58, z: 88, hx: 11, hz: 10, face: "south" },
 ];
 
 /// The site whose box holds (`x`, `z`), with a margin of `m` blocks.
