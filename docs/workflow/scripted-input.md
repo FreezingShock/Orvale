@@ -102,6 +102,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `wield <item>` | Puts one of the item in the selected hotbar slot, replacing what was there (setup for an ability or a held-item check). Item names are bag keys such as `orvale:rime_sword`. |
 | `expect mana <min> <max>` | The mana left is between min and max (inclusive). |
 | `expect holes <max>` | At most `max` chunks were dropped so far while the ground they covered was still wanted and nothing else drew it (a hole opened by an unload). Should stay 0. A teleport's deliberate clear is not counted. |
+| `tick skip <n>` | Jumps the growth clock (crops, bushes, orchard fruit) ahead n game ticks, 20 a second. |
 | `quit` | Ends the run here. |
 
 Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a

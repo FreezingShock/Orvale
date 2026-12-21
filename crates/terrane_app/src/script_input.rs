@@ -232,6 +232,8 @@ pub enum Act {
     Hold,
     /// Keeps the player's own figure out of the frame for the rest of the run (overhead views).
     NoBody,
+    /// Jumps the growth clock ahead (`tick skip`).
+    SkipTicks(u64),
     /// Puts the feet at `at` and turns the view to `yaw` and `pitch` (radians, `yaw = atan2(dz, dx)`), with no fall.
     Stand {
         at: [f32; 3],
@@ -938,6 +940,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pinned", key] => {
             ops.push(Op::Act(Act::Expect(Check::Pinned { key: none_or(key) })))
         }
+        ["tick", "skip", n] => ops.push(Op::Act(Act::SkipTicks(num(n)?))),
         ["quit"] => ops.push(Op::Act(Act::Quit)),
         _ => return Err("unknown line".into()),
     }

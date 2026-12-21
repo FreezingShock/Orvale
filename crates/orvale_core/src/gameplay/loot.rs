@@ -230,7 +230,10 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     if let Some((_, key)) = ORE_DROPS.iter().find(|(name, _)| named(block, name)) {
         return Some(key);
     }
-    // A fruiting leaf gives its fruit (a shake, `orchard`).
+    // A hanging fruit gives its fruit (a pick, `orchard`); the stalk it leaves gives nothing.
+    if crate::orchard::is_stem(block) {
+        return None;
+    }
     if let Some(fruit) = crate::orchard::fruit_of(block) {
         return Some(fruit);
     }
@@ -356,10 +359,13 @@ mod tests {
                 assert_eq!(drop, Some("orvale:oak_log"), "{} gives its log", def.name);
             } else if let Some((_, key)) = ORE_DROPS.iter().find(|(n, _)| *n == def.name) {
                 assert_eq!(drop, Some(*key), "{} gives its bars or coal", def.name);
+            } else if crate::orchard::is_fruiting(id) {
+                assert_eq!(drop, crate::orchard::fruit_of(id), "{}", def.name);
+            } else if crate::orchard::is_stem(id) {
+                assert_eq!(drop, None, "{}", def.name);
             } else if def.material == Material::Leaf {
                 assert!(
-                    drop.is_none_or(|d| d.ends_with("_sapling"))
-                        || crate::orchard::fruit_of(id) == drop,
+                    drop.is_none_or(|d| d.ends_with("_sapling")),
                     "{} gives a sapling or nothing, not {drop:?}",
                     def.name
                 );
@@ -429,6 +435,10 @@ mod tests {
             }
             // A carrot cake with a slice gone breaks into nothing.
             if crate::cake::is_eaten(id) {
+                continue;
+            }
+            // A picked fruit's stalk holds nothing (`orchard`).
+            if crate::orchard::is_stem(id) {
                 continue;
             }
             // A crop still growing gives seeds, not a material (`seeds_for_block`).

@@ -386,6 +386,7 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
         .chain(crate::candles::sprites())
         .chain(crate::cake::sprites())
         .chain(crate::plates::sprites())
+        .chain(crate::orchard::sprites())
         .chain(crate::garden_blocks::sprites())
         .chain(crate::flower_pots::sprites())
         .chain(
@@ -447,6 +448,7 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                     .or_else(|| crate::candles::sprite(def.name))
                     .or_else(|| crate::cake::sprite(def.name))
                     .or_else(|| crate::plates::sprite(def.name))
+                    .or_else(|| crate::orchard::sprite(def.name))
                     .or_else(|| crate::garden_blocks::sprite(def.name))
                     .or_else(|| crate::flower_pots::sprite(def.name))
                     .or_else(|| crate::cooking::board_sprite(def.name))
@@ -559,6 +561,9 @@ pub fn register() {
     // The flower pots: the empty pot and each potted plant, floor models that collide with the pot (`flower_pots::groups`).
     let pots = crate::flower_pots::groups();
     groups.extend(pots.iter().map(|g| g.as_slice()));
+    // The orchard's hanging fruit and the stalks picked fruit leave (`orchard::groups`).
+    let orchard = crate::orchard::groups();
+    groups.extend(orchard.iter().map(|g| g.as_slice()));
     model::register(&groups);
     crate::crop_models::register_aim_boxes();
     // Solid cuboids are aimed by their box, not their silhouette: the irrigation trough would otherwise be outlined

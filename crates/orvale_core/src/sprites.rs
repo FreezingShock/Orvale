@@ -1973,7 +1973,8 @@ mod tests {
         let banners = crate::blocks::BANNERS.len() * 16; // 8 states a colour, a sprite per cell
         assert_eq!(
             all.len(),
-            278 + 16
+            // Four for the orchard's hanging fruit and stalks.
+            278 + 4 + 16
                 + 9
                 + 9
                 + crate::blocks::WALLS.len() * 9 // the stone walls, 9 pieces each
@@ -2053,6 +2054,9 @@ mod tests {
                 && !s.name.starts_with("butterfly")
                 // a hanging lantern reaches the top of its cell, not the floor
                 && s.name != "model_lantern_hanging"
+                // orchard fruit and stalks hang from the leaves above
+                && !s.name.starts_with("model_apple_")
+                && !s.name.starts_with("model_pear_")
                 // a lying chain runs through the middle of its cell
                 && !s.name.starts_with("model_chain_wall")
                 // rails and the corner rails run beside the post, at rail height

@@ -1,4 +1,4 @@
-//! The Garden's greenhouse (21 Dec 2026): a long glass house with a stone foot, log posts and a glazed gable roof, where
+//! The Garden's greenhouse (21 Dec 2026): a long glass house with a stone foot, pale frames and a glazed gable roof, where
 //! crops stand ripe in every month. Pure functions of (dx, dy, dz) from the site centre; the floor is `dy` 0 and the
 //! door faces south (+z), so `rotate` can turn the whole site.
 //!
@@ -17,6 +17,8 @@ fn b(n: &'static str) -> Option<Cell> {
 }
 const AIR: Option<Cell> = Some(Cell::Air);
 
+/// The frame: posts, glazing bars and ridge.
+const FRAME: &str = "birch_plank";
 /// Half-width and half-depth of the walls.
 const WX: i32 = 7;
 const WZ: i32 = 5;
@@ -117,28 +119,29 @@ fn wall(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let post = (az == WZ && is_post_x(dx)) || (ax == WX && is_post_z(dz));
     // The doorway: two blocks high, with a lintel and a lantern over it.
     if dz == WZ && ax <= 0 && dy <= 3 {
-        return if dy <= 2 { AIR } else { b("trunk_x") };
+        return if dy <= 2 { AIR } else { b(FRAME) };
     }
     match dy {
         1 => b(kit::foot(dx, dy, dz)),
         2..=4 => {
             if post {
-                b("trunk")
+                b(FRAME)
             } else {
                 b("glass_pane")
             }
         }
-        5 => b(if az == WZ { "trunk_x" } else { "trunk_z" }),
+        // The top row stays glazed between the posts, so the glass runs from the stone foot to the eave.
+        5 => b(if post { FRAME } else { "glass_pane" }),
         6 if az == WZ && ax < WX => b(if dz > 0 {
-            "plank_stair_south"
+            "birch_plank_stair_south"
         } else {
-            "plank_stair_north"
+            "birch_plank_stair_north"
         }),
         6.. => {
             // The gable ends rise to the ridge in glass between posts; the long walls end at the eave.
             if ax == WX && dy < roof_top(dz) + 1 && dy <= 9 {
                 if az == 0 {
-                    b("trunk")
+                    b(FRAME)
                 } else {
                     b("glass")
                 }
@@ -153,17 +156,18 @@ fn wall(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
 fn roof(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let top = roof_top(dz);
     if dz == 0 && dy == 9 {
-        return b("trunk_x"); // the ridge beam
+        return b(FRAME); // the ridge beam
     }
     if dy == top {
         if dz.abs() == WZ {
             return b(if dz > 0 {
-                "plank_stair_south"
+                "birch_plank_stair_south"
             } else {
-                "plank_stair_north"
+                "birch_plank_stair_north"
             });
         }
-        return b("glass");
+        // Glazing bars run up the slopes over each post.
+        return b(if is_post_x(dx) { FRAME } else { "glass" });
     }
     // A riser block under the roof where the next row outward is lower, so the glazing has no daylight gaps.
     let outer = roof_top(dz + if dz > 0 { 1 } else { -1 });
@@ -175,11 +179,11 @@ fn roof(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
 
 fn interior(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     let ax = dx.abs();
-    // Tie beams across the house at the third posts, each with a hanging lantern at the middle.
-    if dy == 5 && ax == 4 {
-        return b("trunk_z");
+    // Tie beams across the house at the inner posts, each with a hanging lantern at the middle.
+    if dy == 5 && ax == 3 {
+        return b(FRAME);
     }
-    if dy == 4 && ax == 4 && dz == 0 {
+    if dy == 4 && ax == 3 && dz == 0 {
         return b("lantern_hanging");
     }
     // The back wall: a trellis run with cherry bushes in front of it.
@@ -265,10 +269,10 @@ mod tests {
         assert_eq!(cell(0, 1, WZ), Some(Cell::Air));
         assert_eq!(cell(0, 2, WZ), Some(Cell::Air));
         // The roof's low edge faces outward on both long sides.
-        assert_eq!(cell(3, 6, WZ), b("plank_stair_south"));
-        assert_eq!(cell(3, 6, -WZ), b("plank_stair_north"));
+        assert_eq!(cell(2, 6, WZ), b("birch_plank_stair_south"));
+        assert_eq!(cell(2, 6, -WZ), b("birch_plank_stair_north"));
         // The ridge runs the length of the house.
-        assert_eq!(cell(2, 9, 0), b("trunk_x"));
+        assert_eq!(cell(2, 9, 0), b(FRAME));
     }
 
     /// Scan for sites (flat, dry, no field, clear of other sites and walkways): prints the best few. Run with

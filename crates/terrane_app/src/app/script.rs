@@ -168,6 +168,9 @@ impl App {
             }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::NoBody => self.hide_body = true,
+            Act::SkipTicks(n) => {
+                crate::worker::SKIPPED_TICKS.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+            }
             Act::Conjure(slot) => self.gateway_conjure(slot),
             Act::StandReturn => {
                 if let Some((at, yaw)) = self.return_approach() {
