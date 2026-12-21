@@ -370,6 +370,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Wool,
     },
     MaterialDef {
+        key: "orvale:apple",
+        name: "Apple",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:pear",
+        name: "Pear",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:cherry",
         name: "Cherry",
         family: Family::Oak,

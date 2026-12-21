@@ -174,6 +174,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:bone_meal" => "Grind bones into meal",
         "orvale:raw_venison" => "Hunt deer",
         "orvale:cherry" => "Pick cherry bushes in spruce forests",
+        "orvale:apple" | "orvale:pear" => "Shake fruiting trees in the Garden orchard",
         "orvale:raw_rabbit" => "Hunt hares",
         "orvale:raw_chicken" | "orvale:egg" => "Hunt chickens",
         "orvale:raw_pork" => "Hunt pigs",

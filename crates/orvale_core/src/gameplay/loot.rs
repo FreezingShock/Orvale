@@ -230,6 +230,10 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     if let Some((_, key)) = ORE_DROPS.iter().find(|(name, _)| named(block, name)) {
         return Some(key);
     }
+    // A fruiting leaf gives its fruit (a shake, `orchard`).
+    if let Some(fruit) = crate::orchard::fruit_of(block) {
+        return Some(fruit);
+    }
     // A cherry bush gives a cherry (a young bush planted again); its fruit comes on top (`seeds_for_block`).
     if crate::cherry_bush::is_bush(block) {
         return Some(crate::cherry_bush::CHERRY);
@@ -354,7 +358,8 @@ mod tests {
                 assert_eq!(drop, Some(*key), "{} gives its bars or coal", def.name);
             } else if def.material == Material::Leaf {
                 assert!(
-                    drop.is_none_or(|d| d.ends_with("_sapling")),
+                    drop.is_none_or(|d| d.ends_with("_sapling"))
+                        || crate::orchard::fruit_of(id) == drop,
                     "{} gives a sapling or nothing, not {drop:?}",
                     def.name
                 );
