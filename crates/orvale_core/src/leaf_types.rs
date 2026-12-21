@@ -31,6 +31,8 @@ pub const FAMILIES: [LeafFamily; 9] = [
             "leaf_olive_light",
             "apple_leaf_fruit",
             "pear_leaf_fruit",
+            "apple_leaf_bare",
+            "pear_leaf_bare",
         ],
     },
     LeafFamily {

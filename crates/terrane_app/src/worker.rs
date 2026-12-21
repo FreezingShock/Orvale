@@ -1092,6 +1092,9 @@ fn worker(
             if grow_bushes(&mut world, &mut sent, cam, from, bush_at) {
                 dirty = true;
             }
+            if regrow_fruit(&mut world, &mut sent, cam, from, bush_at) {
+                dirty = true;
+            }
         }
         if bush_at > saplings_to {
             let from = saplings_to;
@@ -3041,7 +3044,7 @@ fn use_on(
                         h.block[0],
                         h.block[1],
                         h.block[2],
-                        orvale_core::orchard::spent_id(),
+                        orvale_core::orchard::spent_of(h.id).unwrap_or(h.id),
                     );
                     remesh(sent, h.block);
                     PICKED.with(|p| p.set(Some((h.id, h.block))));
@@ -3288,6 +3291,58 @@ fn grow_bushes(
         let next = cb::grow(stage, cell, from, to);
         if next != stage {
             world.set_block(cell[0], cell[1], cell[2], cb::stage_id(next));
+            remesh(sent, cell);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// A shaken orchard leaf bears fruit again (`orchard::regrow`): one look over the loaded full-detail chunks near `cam`,
+/// skipping every chunk with no bare leaf in its palette. Returns whether any leaf changed.
+fn regrow_fruit(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cam: [i32; 3],
+    from: u64,
+    to: u64,
+) -> bool {
+    let cs = terrane_core::CS as i32;
+    let bare = orvale_core::orchard::bare_leaves();
+    let (ccx, ccz) = (cam[0].div_euclid(cs), cam[2].div_euclid(cs));
+    let mut found: Vec<([i32; 3], BlockId)> = Vec::new();
+    for p in world.loaded_positions() {
+        let near = |a: i32, b: i32| (a - b).abs() <= orvale_core::cherry_bush::GROW_REACH;
+        if p.lod != 0 || !near(p.x, ccx) || !near(p.z, ccz) {
+            continue;
+        }
+        let chunk = world.chunk(p);
+        if !chunk
+            .palette
+            .iter()
+            .any(|&b| bare.iter().any(|&(k, _)| k == b))
+        {
+            continue;
+        }
+        for ly in 0..cs {
+            for lz in 0..cs {
+                for lx in 0..cs {
+                    let b = chunk.get(terrane_core::chunk::idx(
+                        lx as usize,
+                        ly as usize,
+                        lz as usize,
+                    ));
+                    if let Some(&(_, fruit)) = bare.iter().find(|&&(k, _)| k == b) {
+                        found.push(([p.x * cs + lx, p.y * cs + ly, p.z * cs + lz], fruit));
+                    }
+                }
+            }
+        }
+    }
+    let mut changed = false;
+    for (cell, fruit) in found {
+        if orvale_core::orchard::regrow(cell, from, to) {
+            world.set_block(cell[0], cell[1], cell[2], fruit);
             remesh(sent, cell);
             changed = true;
         }

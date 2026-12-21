@@ -11,8 +11,14 @@ pub const APPLE: &str = "orvale:apple";
 pub const PEAR: &str = "orvale:pear";
 /// The fruiting leaf blocks and the item each gives.
 pub const FRUITING: [(&str, &str); 2] = [("apple_leaf_fruit", APPLE), ("pear_leaf_fruit", PEAR)];
-/// The plain leaf a shaken fruiting leaf becomes.
-pub const SPENT: &str = "leaf";
+/// The shaken leaf each fruiting leaf becomes (it looks like a plain leaf and grows its fruit back).
+pub const SPENT: [(&str, &str); 2] = [
+    ("apple_leaf_fruit", "apple_leaf_bare"),
+    ("pear_leaf_fruit", "pear_leaf_bare"),
+];
+/// Game ticks (20 a second) a shaken leaf takes to bear again, before its own spread of plus or minus a quarter (about
+/// twenty minutes).
+pub const REGROW_TICKS: u64 = 20 * 60 * 20;
 
 /// The item a fruiting leaf gives, or `None` for any other block.
 pub fn fruit_of(id: BlockId) -> Option<&'static str> {
@@ -25,9 +31,38 @@ pub fn is_fruiting(id: BlockId) -> bool {
     fruit_of(id).is_some()
 }
 
-/// The block a shaken leaf turns into.
-pub fn spent_id() -> BlockId {
-    blocks::REGISTRY.id_of(SPENT).expect("leaf block")
+/// The block a shaken fruiting leaf `id` turns into.
+pub fn spent_of(id: BlockId) -> Option<BlockId> {
+    let name = blocks::def(id)?.name;
+    let (_, bare) = SPENT.iter().find(|(n, _)| *n == name)?;
+    blocks::REGISTRY.id_of(bare)
+}
+
+/// The two bare leaf ids and the fruiting leaf each one grows back into, for the growth scan.
+pub fn bare_leaves() -> [(BlockId, BlockId); 2] {
+    SPENT.map(|(fruit, bare)| {
+        (
+            blocks::REGISTRY.id_of(bare).expect("bare leaf"),
+            blocks::REGISTRY.id_of(fruit).expect("fruit leaf"),
+        )
+    })
+}
+
+/// This leaf's own regrow period: `REGROW_TICKS` give or take a quarter, fixed per cell.
+pub fn period(pos: [i32; 3]) -> u64 {
+    let spread = REGROW_TICKS / 2;
+    REGROW_TICKS - spread / 2 + crate::crops::hash(pos[0], pos[1], pos[2], 0, 0xA7) % (spread + 1)
+}
+
+/// Whether a bare leaf at `pos` bears fruit again after the ticks `from` (exclusive) to `to` (inclusive): when one of its
+/// periods ends in the window. Depends on the cell and the two ticks alone, never on load order.
+pub fn regrow(pos: [i32; 3], from: u64, to: u64) -> bool {
+    if to <= from {
+        return false;
+    }
+    let p = period(pos);
+    let phase = crate::crops::hash(pos[0], pos[1], pos[2], 0, 0xA8) % p;
+    (to + phase) / p > (from + phase) / p
 }
 
 type Rgb = [u8; 3];
@@ -111,6 +146,19 @@ mod tests {
             assert_eq!(fruit_of(id), Some(item));
             assert!(is_fruiting(id));
         }
-        assert!(!is_fruiting(spent_id()));
+        for (_, fruit) in bare_leaves() {
+            assert!(is_fruiting(fruit));
+        }
+        let apple = blocks::REGISTRY.id_of("apple_leaf_fruit").unwrap();
+        let bare = spent_of(apple).unwrap();
+        assert!(!is_fruiting(bare));
+        // A bare leaf bears again within one and a half periods, whatever the scan steps.
+        let pos = [3, 70, 9];
+        let (mut t, mut grew) = (0, false);
+        while t < REGROW_TICKS * 2 && !grew {
+            grew = regrow(pos, t, t + 100);
+            t += 100;
+        }
+        assert!(grew);
     }
 }
