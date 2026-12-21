@@ -12,6 +12,7 @@
 //! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
 mod detail;
 mod plaza;
+mod pots;
 use crate::models::lantern_id;
 use crate::village_layout::{self as layout, FarmKind, Rect, FARMS, HAY, ROADS, SLOTS};
 use terrane_core::block::BlockId;
