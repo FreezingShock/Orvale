@@ -49,6 +49,9 @@ thread_local! {
 }
 
 fn climate_raw(seed: u64, x: f32, z: f32) -> Climate {
+    if crate::continent::on() {
+        return crate::continent::climate(seed, x, z);
+    }
     let wx = x + (value(seed ^ salt::CLIMATE_WARP_X, x * 0.0035, z * 0.0035) - 0.5) * 220.0;
     let wz = z + (value(seed ^ salt::CLIMATE_WARP_Z, x * 0.0035, z * 0.0035) - 0.5) * 220.0;
     let edge = (value(seed ^ salt::CLIMATE_EDGE, x * 0.045, z * 0.045) - 0.5) * 0.035;

@@ -322,6 +322,9 @@ fn knolls_on() -> bool {
 /// Raw height, the hill noise it is built from, that noise's height scale, and the mountain mask. `shape` reuses the hill noise to
 /// level trails instead of computing it twice.
 pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
+    if crate::continent::on() {
+        return crate::continent::parts(seed, x, z);
+    }
     let sea = SEA as f32;
     // Bend the coordinates first so coasts and ranges meander instead of forming round blobs.
     let (wx, wz) = (
@@ -665,7 +668,11 @@ fn lake_site(seed: u64, x: f32, z: f32) -> (f32, f32) {
             x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
             z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
         );
-        let mountains = smoothstep(0.52, 0.70, fbm(seed, wx * 0.0011, wz * 0.0011, 4));
+        let mountains = if crate::continent::on() {
+            base_parts(seed, x, z).mountains
+        } else {
+            smoothstep(0.52, 0.70, fbm(seed, wx * 0.0011, wz * 0.0011, 4))
+        };
         let arid = landform::styles(landform::climate(seed, x, z)).arid;
         t[slot] = Some((seed, xb, zb, mountains, arid));
         (mountains, arid)
