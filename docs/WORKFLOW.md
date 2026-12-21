@@ -20,7 +20,7 @@ On a fresh Linux container run `sh tools/setup_linux.sh` first.
 
 | What changed | Run |
 | --- | --- |
-| Any Rust | `cargo fmt --all -- --check`; `cargo test --release -p terrane_core` (includes the boundary guard) |
+| Any Rust | `sh tools/fmt_new.sh`; `cargo test --release -p terrane_core` (includes the boundary guard) |
 | `terrane_core` generation, meshing, LOD, saves | The test above. A change that must not change the world: compare digests for seeds 7, 2026, 1 with `cargo run --release -p orvale_core --bin digest` |
 | `orvale_core` | `cargo test --release -p orvale_core` |
 | Game, launcher or `terrane_app` | `cargo build --release -p orvale_game -p orvale_launcher --locked`, and `cargo test --release -p terrane_app` |

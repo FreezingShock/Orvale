@@ -9,7 +9,8 @@ The repo is public. Changes land through pull requests that auto-merge (squash) 
 | `core-tests` | Ubuntu | `cargo test --release -p terrane_core` passes, `terrane_core` still has no dependencies, the seed 7 world map still generates | Yes |
 | `app-windows` | Windows | `terrane_app` release build compiles against the locked crates | Yes |
 | `app-macos` | macOS | Same on the Mac, since both machines must build | Yes |
-| `lint` | Ubuntu | rustfmt and clippy on `terrane_core` | No, informational until the existing format and clippy debt is cleared |
+| `clippy` | Ubuntu | clippy on `terrane_core`, warnings fail | No, informational |
+| `rustfmt` | Ubuntu | no newly unformatted files (`tools/fmt_new.sh`) | No, informational |
 | `changes` | Ubuntu | Helper, not required. Lists the PR's changed files and sets whether the two app builds run | No |
 
 CI compiles the app; it cannot run it (no GPU on the runners). Seeing it on screen is still Nathan's job.
@@ -18,7 +19,7 @@ No secrets are needed. The workflow token is read-only (`permissions: contents: 
 ### Docs-only pull requests
 
 If every changed file is under `docs/`, `memory/` or `brand/`, or is a top-level `*.md`, the two app
-builds are skipped. `core-tests` and `lint` still run. A skipped job counts as passing for a required
+builds are skipped. `core-tests` still runs. A skipped job counts as passing for a required
 check, so auto-merge goes ahead. Any other change, a push to `main`, or a merge-queue run builds everything.
 The rule lives in the `changes` job in `ci.yml`. Keep the allowlist tight: when in doubt, a path is code.
 
@@ -63,7 +64,7 @@ Repository → **Settings** (needs the owner account):
    - Tick **Restrict deletions** and **Block force pushes**.
    - Tick **Require a pull request before merging**. Required approvals: **0** (you work alone; with 1 you could never approve your own PRs and auto-merge would stall). Allowed merge methods: **Squash**.
    - Tick **Require status checks to pass**. Click **Add checks** and add exactly `core-tests`, `app-windows`, `app-macos`. Tick "Require branches to be up to date before merging" too, but only after the setup in `docs/workflow/update-rule-setup.md` (the `UPDATE_BRANCH_TOKEN` secret and the update workflow). Without them, PRs that fall behind wait with nothing to update them.
-   - Do not add `lint` as required yet.
+   - Do not add `clippy` or `rustfmt` as required yet.
    - **Create**.
 2. **General → Pull Requests**: untick *Allow merge commits* and *Allow rebase merging* so only squash remains (matches the ruleset). Tick *Always suggest updating pull request branches*.
 3. **Actions → General**

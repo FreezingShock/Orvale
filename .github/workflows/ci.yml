@@ -2,7 +2,7 @@ name: CI
 
 # Required checks for main (set in the branch ruleset, names must match exactly):
 #   core-tests, app-windows. app-macos runs on pushes to main and by hand, so it is not required (9 Dec 2026).
-# lint is informational until the existing rustfmt and clippy debt is cleared.
+# clippy and rustfmt are informational (not in the ruleset).
 #
 # Docs-only pull requests skip the two app builds. A skipped job reports as passing for a
 # required check, so auto-merge is not held up. Pushes to main and merge-queue runs always
@@ -195,23 +195,41 @@ jobs:
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
         run: cargo test --release -p orvale_core -p orvale_shell -p orvale_game -p terrane_app -p orvale_launcher --locked
 
-  lint:
-    name: lint
-    # Runs on pushes to main only, so PRs do not queue an informational job. It stays informational.
-    if: ${{ github.event_name == 'push' }}
+  # Two separate jobs, so a formatting slip can't stop Clippy from running (it did until 21 Dec 2026). Neither is
+  # required by the ruleset: a red one shows on the pull request and does not block the merge.
+  clippy:
+    name: clippy
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: rustfmt
-        run: cargo fmt --all -- --check
-      - name: clippy (terrane_core only; the app needs a GPU stack only for running, not linting)
-        run: cargo clippy -p terrane_core --release --all-targets
+      - name: clippy (terrane_core only, warnings fail)
+        run: cargo clippy -p terrane_core --release --all-targets --locked -- -D warnings
+
+  # Fails only for files this change leaves unformatted that were formatted (or absent) before it. Main still holds
+  # some unformatted files, and reformatting them all at once would conflict with every open branch.
+  rustfmt:
+    name: rustfmt
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # HEAD^1 is the base of a pull request's merge commit, and the previous commit on main.
+          fetch-depth: 2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: No newly unformatted files
+        run: sh tools/fmt_new.sh HEAD^1

@@ -8,7 +8,8 @@ to know what runs, what it proves, or which switch to flip.
 
 ## CI (`.github/workflows/ci.yml`)
 
-Required checks for `main` (the ruleset): `core-tests`, `app-windows`, `app-macos`. `lint` is informational.
+Required checks for `main` (the ruleset, read 21 Dec 2026): `core-tests`, `app-windows`. `app-macos` is not required and does
+not run on pull requests, only on pushes to `main` and by hand. `clippy` and `rustfmt` are informational.
 
 - **changes**: decides whether code changed. Docs-only PRs are those where every file matches `^(docs/|memory/|brand/|[^/]+\.md$)`.
   Its output `code` is `false` only for docs-only PRs. Other values, including empty, mean "build everything".
@@ -17,8 +18,8 @@ Required checks for `main` (the ruleset): `core-tests`, `app-windows`, `app-maco
   `cargo run --release -p terrane_core --bin worldmap -- 7 ci-maps` (the world map from seed 7 runs).
 - **app-windows** and **app-macos**: `cargo build --release -p orvale_game -p orvale_launcher --locked`, then `cargo test
   --release -p orvale_core -p orvale_launcher --locked`. Skipped for docs-only PRs (a skipped job counts as passing).
-- **lint**: `cargo fmt --all -- --check` and `cargo clippy -p terrane_core --release --all-targets`. `continue-on-error: true`.
-  Clippy and rustfmt debt is still being cleared, so a red lint does not block merge. Run both yourself before a PR.
+- **clippy**: `cargo clippy -p terrane_core --release --all-targets -- -D warnings`.
+- **rustfmt**: `sh tools/fmt_new.sh HEAD^1`, which fails only for files the change newly leaves unformatted.
 - Never add `paths-ignore` to the whole workflow: the required checks would never report (PITFALLS, "Repo and parallel threads").
 
 ## The auto-update workflow (removed 9 Dec 2026)
