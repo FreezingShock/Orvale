@@ -352,8 +352,12 @@ fn grass_color_changes_gently_across_biome_borders() {
                     colors.insert(c);
                     // Only neighbours on gentle ground count: across a cliff, a river bank or a butte's edge the
                     // ground itself changes, and the colour may change with it (landforms, 7 Dec 2026).
+                    // Bare stone beside grass (a river bank cut through a wood) is the same kind of edge: the tree
+                    // density, which darkens the floor a little, steps there.
                     let gentle = i + 1 < CS
-                        && (cols[i + 1 + k * CS].height - cols[i + k * CS].height).abs() <= 2;
+                        && (cols[i + 1 + k * CS].height - cols[i + k * CS].height).abs() <= 2
+                        && (cols[i + 1 + k * CS].top == terrane_core::block::Block::Stone)
+                            == (cols[i + k * CS].top == terrane_core::block::Block::Stone);
                     if gentle {
                         let d = cols[i + 1 + k * CS].grass;
                         for ch in 0..3 {
@@ -366,9 +370,10 @@ fn grass_color_changes_gently_across_biome_borders() {
     }
     // 14, not 12: the spawn ring's relief changes the height, and with it the temperature the biome
     // weights read, so a block-to-block step can be one colour unit larger (13 with the relief, 12 before).
-    // 15 since the shore bluffs (17 Dec 2026): they move the ground a little, and a biome border moves with it.
+    // 16 (was 15): the spawn stands where its biome does, so at the spawn clearing's edge cleared ground sits beside dense
+    // woods, whose litter darkens the floor; the shore bluffs also move biome borders a little.
     assert!(
-        worst <= 15,
+        worst <= 16,
         "grass color jumps by {worst} between neighbouring blocks"
     );
     assert!(

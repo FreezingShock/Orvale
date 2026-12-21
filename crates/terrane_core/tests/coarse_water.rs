@@ -7,7 +7,7 @@ use terrane_core::{world::World, CS, SEA};
 fn coarse_cells_hide_no_fine_water() {
     // The toggle is read when a world is made, so set it before any world exists.
     std::env::set_var("TERRANE_FINE_WATER", "1");
-    for seed in [7u64, 2] {
+    for seed in [7u64, 3] {
         let w = World::new(seed, 768 << 20, None);
         for lod in 1..=4u8 {
             let cell = 1i32 << lod;

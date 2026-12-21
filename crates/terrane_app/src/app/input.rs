@@ -569,11 +569,13 @@ impl App {
         let (eye, dir) = self.aim();
         let expect = self.aimed.map(|a| a.block);
         let sweep = self.sweep_now();
+        let reap = self.reap_now();
         let _ = self.to_world.send(Cmd::Break {
             eye,
             dir,
             expect,
             sweep,
+            reap,
         });
     }
 
@@ -624,6 +626,10 @@ impl App {
         }
         // A button under the aim takes the click: it presses, and nothing is placed.
         if self.button_click() {
+            return;
+        }
+        // A spawn egg on a block puts its creature there.
+        if self.egg_use() {
             return;
         }
         // Shears on a sheep under the crosshair shear it.
