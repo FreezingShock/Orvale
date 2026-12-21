@@ -1,0 +1,18 @@
+# Drop storm GPU run: stand in the plaza while TERRANE_DROP_STORM drops items on the ground around the player, who
+# picks them up (see crates/terrane_app/src/hud/storm.rs). Run through scripts/drop_stress.ps1, which sets the storm,
+# TERRANE_DROP_LOD, TERRANE_GPU_PARTICLES, TERRANE_GPU_TIME=1 and TERRANE_FRAME_LOG. Survival mode, seed 7. The click starts the game from the title (1280x720), as sword_abilities.input does.
+wait_ms 4000
+click left 640 466
+wait_ms 15000
+hold
+nobody
+stand 0.5 70 0.5 0 -0.35
+wait_ms 6000
+shot storm_early
+wait_ms 9000
+shot storm_mid
+log mid
+wait_ms 16000
+shot storm_late
+log late
+quit

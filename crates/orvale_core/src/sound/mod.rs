@@ -30,19 +30,12 @@ use voices::Touch;
 
 pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround, WeatherScene};
 pub use creatures::Creature;
-pub use events::{sound_for, Event};
+pub use events::{craft_event, sound_for, Event};
 pub use steps::{Cue, Footsteps, Gait};
 pub use synth::RATE;
 pub use ui::Ui;
 
-/// Which volume slider a sound follows: the interface's, or the world's (blocks, feet and the body).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Category {
-    Ui,
-    World,
-    /// The place's own sound: wind, water, birds, night and caves.
-    Ambient,
-}
+pub use orvale_shell::sound_category::Category;
 
 /// The ground under a footstep or a landing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,11 +107,13 @@ pub enum Matter {
     Metal,
     Cloth,
     Water,
+    /// Sugarcane and reeds: hollow stalks that snap crisply and knock together.
+    Reed,
 }
 
 impl Matter {
     /// Every matter, in the order of their keys.
-    pub const ALL: [Matter; 14] = [
+    pub const ALL: [Matter; 15] = [
         Matter::Stone,
         Matter::Ore,
         Matter::Wood,
@@ -133,6 +128,7 @@ impl Matter {
         Matter::Metal,
         Matter::Cloth,
         Matter::Water,
+        Matter::Reed,
     ];
 
     /// The catalogue word for this matter, as in `break_stone`.
@@ -152,6 +148,7 @@ impl Matter {
             Matter::Metal => "metal",
             Matter::Cloth => "cloth",
             Matter::Water => "water",
+            Matter::Reed => "reed",
         }
     }
 }
@@ -179,6 +176,10 @@ pub enum Sound {
     Petals,
     /// A foot moving through shallow water.
     Wade,
+    /// Legs pushing through sugarcane or reeds: stiff stalks knocking hollowly, and their leaves.
+    Reeds,
+    /// A foot landing in a rain puddle: a light, flat slap and a few drops, smaller than wading.
+    Puddle,
     /// Flowing water landing after a drop: `force` 0 for a spill off a ledge, 1 for a tall fall.
     Splash { force: f32 },
     /// Worn armour moving with a step or a landing.
@@ -197,6 +198,8 @@ pub enum Sound {
     Ui(Ui),
     /// A creature's call, hurt or death, or a bow and arrow, from `creatures`. Played where the creature is.
     Creature(Creature),
+    /// A cut crop: its rustle and snap. `0..8` is the plant family times two, plus one when ripe (`crop_cut`).
+    Crop(u8),
 }
 
 /// The chime of each button, low to high along the line: a major pentatonic run from A4.
@@ -226,10 +229,22 @@ const K_WHOOSH: usize = 106;
 const K_SPLASH: usize = 107;
 const K_LITTER: usize = 108;
 const K_PETALS: usize = 109;
+const K_PUDDLE: usize = 110;
+const K_REEDS: usize = 111;
 const K_UI: usize = 112;
 const K_BED: usize = 160;
 const K_SPOT: usize = 172;
-const K_CREATURE: usize = 184;
+const K_CREATURE: usize = 188;
+/// The interface sounds past the 48 that fit before `K_BED` (the Thinway's, 14 Dec) continue after the creatures, so no
+/// older sound's key (and so its clip's seed) moves.
+const K_UI_MORE: usize = 216;
+/// The creature sounds added after the spear's (chickens and pigs, 15 Dec) continue past the interface's, for the same
+/// reason: no older key moves.
+const K_CREATURE_MORE: usize = 224;
+/// The cut-crop sounds (19 Dec): eight keys after the last of the above.
+const K_CROP: usize = 244;
+const CREATURE_FIRST_MORE: usize = Creature::SpearHit as usize + 1;
+const UI_FIRST: usize = K_BED - K_UI;
 
 impl Sound {
     /// Which sound this is. Two sounds with the same key are the same sound, for the limits in `limit`.
@@ -246,14 +261,23 @@ impl Sound {
             Sound::Brush => K_BRUSH,
             Sound::Litter => K_LITTER,
             Sound::Petals => K_PETALS,
+            Sound::Puddle => K_PUDDLE,
+            Sound::Reeds => K_REEDS,
             Sound::Wade => K_WADE,
             Sound::Jingle => K_JINGLE,
             Sound::Whoosh => K_WHOOSH,
             Sound::Splash { .. } => K_SPLASH,
-            Sound::Ui(u) => K_UI + u.index(),
+            Sound::Ui(u) => match u.index() {
+                i if i < UI_FIRST => K_UI + i,
+                i => K_UI_MORE + i - UI_FIRST,
+            },
             Sound::Bed(b) => K_BED + b as usize,
             Sound::Spot(sp) => K_SPOT + sp as usize,
+            Sound::Creature(c) if c as usize >= CREATURE_FIRST_MORE => {
+                K_CREATURE_MORE + c as usize - CREATURE_FIRST_MORE
+            }
             Sound::Creature(c) => K_CREATURE + c as usize,
+            Sound::Crop(i) => K_CROP + (i as usize).min(7),
         }
     }
 
@@ -315,9 +339,12 @@ impl Sound {
             Sound::Step { surface, .. } => voices::step(surface),
             Sound::Land { surface, force } => voices::land(surface, force),
             Sound::Slide(s) => voices::slide(s),
+            Sound::Crop(i) => voices::crop(i >> 1, i & 1 == 1),
             Sound::Brush => voices::brush(),
             Sound::Litter => voices::litter(),
             Sound::Petals => voices::petals(),
+            Sound::Puddle => voices::puddle(),
+            Sound::Reeds => voices::reeds(),
             Sound::Wade => voices::wade(),
             Sound::Splash { force } => voices::splash(force),
             Sound::Jingle => voices::jingle(),
@@ -402,6 +429,8 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Brush => (0.85, 1.0),
         Sound::Litter => (0.8, 1.0),
         Sound::Petals => (0.7, 1.0),
+        Sound::Puddle => (0.7, 1.0),
+        Sound::Reeds => (0.8, 1.0),
         Sound::Wade => (0.6, 1.0),
         Sound::Jingle => (0.7, 1.0),
         Sound::Whoosh => (0.7, 1.0),
@@ -411,6 +440,8 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Refused => (0.4, 1.0),
         Sound::Ui(_) => (0.9, 1.0),
         Sound::Creature(c) => (creatures::level_trim(c), 1.0),
+        // Softer than a block's break: a field is cut thousands of times, a ripe crop a little fuller.
+        Sound::Crop(i) => (if i & 1 == 1 { 1.0 } else { 0.8 }, 1.0),
     };
     render(&parts, &mut rng, gain, decay)
 }
@@ -428,6 +459,24 @@ pub fn hit(block: BlockId) -> Option<Sound> {
 /// The sound of breaking `block`, or None for air and for an id the table does not have.
 pub fn broke(block: BlockId) -> Option<Sound> {
     Some(Sound::Break(matter_of(block)?))
+}
+
+/// The sound of cutting the crop or cherry bush `block`: a rustle and a snap that differ by plant family (grain, root
+/// crop, tall corn, bush) and run fuller when ripe. None for any other block.
+pub fn crop_cut(block: BlockId) -> Option<Sound> {
+    use crate::crops::Crop;
+    let (family, ripe) = if let Some((crop, stage)) = crate::farming::crop_of(block) {
+        let family = match crop {
+            Crop::Wheat | Crop::Barley | Crop::Rice => 0,
+            Crop::Carrot | Crop::Potato => 1,
+            Crop::Corn => 2,
+        };
+        (family, stage >= crate::crops::RIPE)
+    } else {
+        let stage = crate::cherry_bush::stage_of(block)?;
+        (3, stage >= crate::cherry_bush::RIPE)
+    };
+    Some(Sound::Crop(family * 2 + u8::from(ripe)))
 }
 
 /// A footstep on `block` (the block under the feet), at `loud` from 0 (crouch) to 1 (sprint). None for air, water and
@@ -462,9 +511,22 @@ fn is_turf(name: &str) -> bool {
     name.contains("grass") || matches!(name, "forest_light" | "olive_light" | "pine_light")
 }
 
+/// True for sugarcane and reeds, by name.
+fn is_reed(name: &str) -> bool {
+    name.contains("cane") || name.contains("reed")
+}
+
+/// True when `block` is a sugarcane or reed stalk the legs push through: its step layer is `Reeds`, not `Brush`.
+pub fn is_reeds(block: BlockId) -> bool {
+    block != AIR && crate::blocks::def(block).is_some_and(|d| is_reed(base_name(d.name)))
+}
+
 /// True for wool, beds and carpet. Matched by name so the wool and bed blocks need no sound code of their own.
 fn is_cloth(name: &str) -> bool {
-    name.contains("wool") || name.contains("bed") || name.contains("carpet")
+    name.contains("wool")
+        || name.contains("bed")
+        || name.contains("carpet")
+        || name.contains("banner")
 }
 
 /// The surface a block gives under a foot. Named blocks take their own surface, and the rest follow their material.
@@ -513,6 +575,7 @@ pub fn matter_of(block: BlockId) -> Option<Matter> {
     }
     Some(match name {
         n if n.ends_with("_ore") => Matter::Ore,
+        n if is_reed(n) => Matter::Reed,
         n if n.contains("snow") => Matter::Snow,
         n if n.contains("gravel") || n == "pebble" => Matter::Gravel,
         "thatch" => Matter::Leaf,
@@ -566,7 +629,19 @@ const BUTTON_NAMES: [&str; 7] = [
 ];
 
 /// The body's own sounds, by catalogue name.
-const BODY_NAMES: [&str; 7] = [
+/// The cut-crop sounds by catalogue name: grain, root, tall and bush, each young then ripe.
+const CROP_NAMES: [&str; 8] = [
+    "crop_grain",
+    "crop_grain_ripe",
+    "crop_root",
+    "crop_root_ripe",
+    "crop_tall",
+    "crop_tall_ripe",
+    "crop_bush",
+    "crop_bush_ripe",
+];
+
+const BODY_NAMES: [&str; 9] = [
     "body_brush",
     "body_wade",
     "body_jingle",
@@ -574,10 +649,12 @@ const BODY_NAMES: [&str; 7] = [
     "water_splash",
     "body_litter",
     "body_petals",
+    "body_puddle",
+    "body_reeds",
 ];
 
 /// The ambience, by catalogue name: beds in `Bed::ALL` order, then spots in `Spot::ALL` order.
-const BED_NAMES: [&str; 10] = [
+const BED_NAMES: [&str; 11] = [
     "ambient_wind",
     "ambient_gale",
     "ambient_leaves",
@@ -588,8 +665,9 @@ const BED_NAMES: [&str; 10] = [
     "ambient_rain",
     "ambient_rain_roof",
     "ambient_rain_leaves",
+    "ambient_fog",
 ];
-const SPOT_NAMES: [&str; 11] = [
+const SPOT_NAMES: [&str; 12] = [
     "ambient_trill",
     "ambient_whistle",
     "ambient_song",
@@ -601,6 +679,7 @@ const SPOT_NAMES: [&str; 11] = [
     "ambient_drip",
     "ambient_eave_drip",
     "ambient_thunder",
+    "ambient_thunder_crack",
 ];
 
 /// Every catalogue name of a kind that is `prefix_` and a word, for each word.
@@ -649,6 +728,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         .chain(&n.slide)
         .chain(&BUTTON_NAMES)
         .chain(&BODY_NAMES)
+        .chain(&CROP_NAMES)
         .chain(&BED_NAMES)
         .chain(&SPOT_NAMES)
         .copied()
@@ -672,6 +752,8 @@ impl Sound {
             Sound::Brush => BODY_NAMES[0],
             Sound::Litter => BODY_NAMES[5],
             Sound::Petals => BODY_NAMES[6],
+            Sound::Puddle => BODY_NAMES[7],
+            Sound::Reeds => BODY_NAMES[8],
             Sound::Wade => BODY_NAMES[1],
             Sound::Jingle => BODY_NAMES[2],
             Sound::Whoosh => BODY_NAMES[3],
@@ -680,6 +762,7 @@ impl Sound {
             Sound::Spot(sp) => SPOT_NAMES[sp as usize],
             Sound::Ui(u) => u.name(),
             Sound::Creature(c) => c.name(),
+            Sound::Crop(i) => CROP_NAMES[(i as usize).min(7)],
         }
     }
 }
@@ -885,7 +968,7 @@ mod tests {
         assert_eq!(matter_of(id("thatch")), Some(Matter::Leaf));
         assert_eq!(matter_of(id("glass_pane")), Some(Matter::Glass));
         assert_eq!(matter_of(AIR), None);
-        assert!(brushes(id("tall_grass")) && brushes(id("wheat")) && !brushes(id("pebble")));
+        assert!(brushes(id("tall_grass")) && brushes(id("wheat_crop")) && !brushes(id("pebble")));
         assert!(is_water(id("flowing_water_2")) && !is_water(AIR));
     }
 
@@ -907,5 +990,28 @@ mod tests {
         assert_ne!(Sound::Litter.key(), Sound::Petals.key());
         assert_eq!(Sound::Litter.name(), "body_litter");
         assert_eq!(Sound::Petals.name(), "body_petals");
+    }
+}
+
+#[cfg(test)]
+mod crop_cut_tests {
+    use super::*;
+
+    fn rms(v: &[f32]) -> f32 {
+        (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn crops_make_their_own_cut_sound_and_ripe_is_fuller() {
+        let ripe =
+            crate::farming::crop_block(crate::crops::Crop::Wheat, crate::crops::RIPE).unwrap();
+        let young = crate::farming::crop_block(crate::crops::Crop::Wheat, 1).unwrap();
+        let (r, y) = (crop_cut(ripe).unwrap(), crop_cut(young).unwrap());
+        assert_ne!(r, y);
+        assert!(rms(&clip(r, 5)) > rms(&clip(y, 5)));
+        let corn =
+            crate::farming::crop_block(crate::crops::Crop::Corn, crate::crops::RIPE).unwrap();
+        assert_ne!(crop_cut(corn), Some(r));
+        assert_eq!(crop_cut(0), None);
     }
 }

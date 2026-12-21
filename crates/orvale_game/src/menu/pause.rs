@@ -372,6 +372,8 @@ pub fn show(
             Page::Updates => versions::page(ctx, menu, opacity, active),
             Page::Credits => credits::page(ctx, menu, opacity, active),
             Page::Options => options::page(ctx, menu, settings, opacity, active),
+            Page::Worlds => super::worlds::list_page(ctx, menu, opacity, active, acts),
+            Page::NewWorld => super::worlds::new_page(ctx, menu, opacity, active, acts),
             Page::Seed => seed_page(ctx, menu, opacity, active, acts),
             Page::Time => picker(ctx, menu, Picker::Time, opacity, active, acts),
             Page::Season => picker(ctx, menu, Picker::Season, opacity, active, acts),

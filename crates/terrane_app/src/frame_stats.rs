@@ -77,6 +77,7 @@ impl Lap {
         let now = Instant::now();
         self.ms[span] += (now - self.last).as_secs_f32() * 1e3;
         self.last = now;
+        crate::watchdog::span_done(span);
     }
 
     pub fn reset(&mut self) {

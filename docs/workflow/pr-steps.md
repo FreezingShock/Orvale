@@ -35,6 +35,7 @@ that is already clean.
   (items, blocks, armour, stats, glyphs, models, lore), run `tools/codex/update.sh /mnt/project-files/codex`. It checks
   the paths first and exits 3 in a second when nothing changed (no build); exit 0 means it rebuilt, so republish
   `/mnt/project-files/codex/index.html` to the Codex artifact (slug in `tools/codex/README.md`). No timed runs (Nathan, 11 Dec).
+- Website: the same changes, and new releases, reach `site/` through `tools/site/update.sh` (`tools/site/README.md`).
 - Run the retrospective (five questions, about five minutes): `docs/workflow/retro.md`. Lessons go in with `tools/lesson.sh`.
 - Hand back to the coordinator: PR link, one line on what to look at on which machine, the screenshots. Nathan's PC runs
   `scripts/update_and_run.bat`, then Nathan says what he saw.

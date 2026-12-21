@@ -1,0 +1,38 @@
+# Sack of Sacks button and the pickup flight (20 Dec): throw a dozen logs, let them land, and film them swinging into the sack
+# button (what a sack took) and the hotbar (what the Pack took). Logs are a sack material, so most go to the Wood sack.
+# Bugs this catches: no seventh HUD button, the button not opening the book on the Sack of Sacks, icons that never arrive
+# or never leave. Toggle for an A/B: TERRANE_PICKUP_FLY=off.
+wait_ms 8000
+click left 640 466
+wait_ms 4000
+expect menu closed
+shot sack_0_hud_row
+stand 0 75 0 0 -0.5
+wait_landed 20000
+give orvale:oak_log 16
+wait 5
+key tap KeyQ
+wait_ms 200
+key tap KeyQ
+wait_ms 200
+key tap KeyQ
+wait_ms 200
+key tap KeyQ
+wait_ms 200
+key tap KeyQ
+wait_ms 200
+key tap KeyQ
+wait_ms 200
+key tap KeyQ
+wait_ms 200
+key tap KeyQ
+wait_ms 1800
+shot sack_1_resting
+wait_ms 1600
+shot sack_2_flying
+wait_ms 250
+shot sack_3_flying
+wait_ms 250
+shot sack_4_flying
+wait_ms 1500
+shot sack_5_landed

@@ -3,34 +3,32 @@
 # a digit picks its hotbar slot, and Ctrl+digit does nothing.
 # Coordinates are for 1280x720: Options on the title screen, the Controls tab, then the list scrolled by its
 # scrollbar so the Walk forward row shows (the search box and the headings sit above it, so it starts off-screen).
-# Note: the Walk forward buttons are clicked at y 244, the middle of the button as the PC GPU run measured it (about
-# y 237 to 289 at 1280x720). A click at y 226 missed on the PC: 9 of 11 PASS there on main 94c91e2, with both bind
+# Note: the Walk forward buttons are clicked at y 314 after a 20-step wheel scroll (13 Dec; the old y 244 came from a shorter page). A click at y 226 missed on the PC: 9 of 11 PASS there on main 94c91e2, with both bind
 # clicks not taking. Headless 1280x800 passes 11 of 11 at y 244; a click at y 262 did not take headless.
 # The expect bind lines wait 400 ms first: on the PC (250+ fps) the shot showed Ctrl+P but the check read KeyW (12 Dec).
 # Bug this catches: a modifier bind firing without its modifier, a clash that moves the other bind, or a
 # reset or unbind that does not stick.
-wait_ms 3000
+wait_ms 12000
 expect menu open
 mouse move 640 537
 wait 30
 click left 640 537
 wait 40
-mouse move 326 263
+mouse move 326 319
 wait 30
-click left 326 263
+click left 326 319
 wait 30
 shot controls_default
-mouse move 1012 177
-wait 5
-drag 1012 177 1012 300 20
+# Wheel the list down 20 steps so the Walk forward row sits at y 314 (the scrollbar drag no longer lands: the page grew).
+mouse move 740 400
+wait 10
+scroll -10
+wait 10
+scroll -10
 wait 30
-mouse move 1012 262
-wait 5
-drag 1012 262 1012 250 20
+mouse move 686 314
 wait 30
-mouse move 731 244
-wait 30
-click left 731 244
+click left 686 314
 wait 10
 key down ControlLeft
 wait 3
@@ -41,9 +39,9 @@ wait 10
 wait_ms 400
 expect bind forward Ctrl+KeyP
 shot forward_ctrl_p
-mouse move 731 244
+mouse move 686 314
 wait 30
-click left 731 244
+click left 686 314
 wait 30
 key tap KeyD
 wait 10
@@ -54,16 +52,16 @@ expect bind right KeyD
 mouse move 200 690
 wait 20
 shot forward_clash_d
-mouse move 866 244
+mouse move 803 314
 wait 30
-click left 866 244
+click left 803 314
 wait 10
 wait_ms 400
 expect bind forward KeyW
 shot forward_reset
-mouse move 940 244
+mouse move 877 314
 wait 30
-click left 940 244
+click left 877 314
 wait 30
 wait 10
 wait_ms 400

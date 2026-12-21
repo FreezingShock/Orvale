@@ -71,7 +71,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # One cargo run for both crates: the two test sets compile and link side by side instead of one after the other.
       - name: Test terrane_core (no dependencies, no graphics) and orvale_core (settings file and version)
-        run: cargo test --release -p terrane_core -p orvale_core --locked
+        run: cargo test --release -p terrane_core -p orvale_core -p orvale_shell --locked
       - name: terrane_core has no dependencies
         run: |
           if cargo tree -p terrane_core --edges normal --depth 1 --prefix none | tail -n +2 | grep -q .; then
@@ -170,10 +170,10 @@ jobs:
       # One build of the binaries and the test binaries. The test step then runs without compiling again.
       - name: Build terrane_app and the test binaries (release)
         shell: powershell
-        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
+        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p orvale_shell -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
         shell: powershell
-        run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
+        run: cargo test --release -p orvale_core -p orvale_shell -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   app-macos:
     name: app-macos
@@ -191,9 +191,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # One build of the binaries and the test binaries. The test step then runs without compiling again.
       - name: Build terrane_app and the test binaries (release)
-        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p terrane_app --locked --bins --tests
+        run: cargo build --release -p orvale_game -p orvale_launcher -p orvale_core -p orvale_shell -p terrane_app --locked --bins --tests
       - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
-        run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
+        run: cargo test --release -p orvale_core -p orvale_shell -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   lint:
     name: lint

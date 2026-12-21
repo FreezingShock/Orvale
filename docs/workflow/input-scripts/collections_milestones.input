@@ -10,6 +10,8 @@ expect card open
 click left
 wait 3
 expect card closed
+# Let the Hearth Level-up banner (collecting gives Hearth XP) fade, so it does not sit over the book in the shots.
+wait_ms 8000
 key tap KeyM
 wait 8
 expect pack open

@@ -216,11 +216,7 @@ impl App {
         let written = if self.headless() || !self.save.writable() {
             Ok(())
         } else {
-            orvale_core::save::home::write(
-                std::path::Path::new(orvale_core::save::SAVES),
-                self.seed,
-                feet,
-            )
+            orvale_core::save::home::write(crate::seed::saves_dir(), self.seed, feet)
         };
         self.home = Some(feet);
         self.refresh_builtin_waypoints();
@@ -365,18 +361,51 @@ impl App {
                 Ok(line) => self.say(now, line),
                 Err(e) => self.chat.log.push(Kind::Error, e, now),
             },
+            Action::Structure { name, verb } => self.structure_command(&name, verb, now),
             Action::ClearEnchants => match self.enchant_held("", Some(0)) {
                 Ok(line) => self.say(now, line),
                 Err(e) => self.chat.log.push(Kind::Error, e, now),
             },
+            Action::Attribute { op, stat, amount } => {
+                let line = orvale_core::cheats::attribute(&mut self.profile, op, stat, amount);
+                self.say(now, line);
+            }
+            Action::AttributeList => {
+                for line in orvale_core::cheats::attribute_list(&self.profile) {
+                    self.say(now, line);
+                }
+            }
+            Action::Skill { op, skill, amount } => {
+                match orvale_core::cheats::skill(&mut self.profile, op, &skill, amount) {
+                    Ok(line) => self.say(now, line),
+                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                }
+            }
+            Action::Level { op, amount } => {
+                let line = orvale_core::cheats::level(&mut self.profile, op, amount);
+                self.say(now, line);
+            }
             Action::XpLevel(level) => {
                 self.profile.xp.total = orvale_core::gameplay::xp::total_for(level);
                 self.say(now, format!("XP level set to {level}."));
             }
-            Action::Summon { kind, count } => match self.summon_creatures(&kind, count) {
-                Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
-                Err(e) => self.chat.log.push(Kind::Error, e, now),
-            },
+            Action::SacksLevel(level) => {
+                self.profile.sacks.set_boost(level);
+                self.say(
+                    now,
+                    if level == 0 {
+                        "Sacks back to their earned levels.".to_string()
+                    } else {
+                        format!("Every sack is now at least level {level}.")
+                    },
+                );
+            }
+            Action::Summon { kind, count, level } => {
+                match self.summon_creatures(&kind, count, level) {
+                    Ok(n) => self.say(now, format!("Summoned {n} {kind}.")),
+                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                }
+            }
             Action::Speed(None) => {
                 let s = coord::tidy(f64::from(self.cheat_speed));
                 self.say(now, format!("Running speed is {s}x."));
@@ -386,8 +415,8 @@ impl App {
                 self.say(now, format!("Running speed set to {}x.", coord::tidy(m)));
             }
             Action::Clear => {
-                self.chat.log.clear();
-                self.say(now, "Chat cleared.");
+                let n = self.profile.inventory.clear_all();
+                self.say(now, format!("Cleared {n} items from your inventory."));
             }
             Action::ShowSeed => {
                 let seed = self.seed;
@@ -404,6 +433,19 @@ impl App {
                 for line in lines {
                     self.say(now, line);
                 }
+            }
+            Action::Highlight { crop, rgb } => {
+                let (on, _) = orvale_core::highlight::toggle(&crop, rgb);
+                crate::highlight::set(orvale_core::highlight::props(
+                    &orvale_core::highlight::combined(),
+                ));
+                let line = match on {
+                    None => format!("No crop called {crop}."),
+                    Some(_) if crop == "off" => "Highlights off.".to_string(),
+                    Some(true) => format!("Highlighting {crop}."),
+                    Some(false) => format!("{crop} highlight off."),
+                };
+                self.say(now, line);
             }
             Action::ShowTime => {
                 let r = self.time_reading();
@@ -462,7 +504,83 @@ impl App {
         ]));
     }
 
-    fn say(&mut self, now: f32, text: impl Into<String>) {
+    /// `/admin structure <name> [visit|save|reset]`.
+    fn structure_command(
+        &mut self,
+        name: &str,
+        verb: orvale_core::commands::StructureVerb,
+        now: f32,
+    ) {
+        use orvale_core::commands::StructureVerb;
+        use orvale_core::{character_hall as hall, structure};
+        if name != hall::NAME {
+            self.chat
+                .log
+                .push(Kind::Error, format!("No structure called {name}."), now);
+            return;
+        }
+        match verb {
+            StructureVerb::Visit => {
+                // Creative mode and flight: the structure is edited with the ordinary block tools.
+                self.set_mode(orvale_core::mode::GameMode::Creative);
+                if !self.player.flying() {
+                    self.player.toggle_fly();
+                }
+                let at = hall::visit_spot();
+                self.move_feet([f64::from(at[0]), f64::from(at[1]), f64::from(at[2])]);
+                self.say(
+                    now,
+                    "In the character hall (creative, flying). Build with the normal tools, then /admin structure character_select export. /back returns. Changes here are never kept in your world.",
+                );
+            }
+            StructureVerb::Export => {
+                let (extras, what) = structure::encode_extras(
+                    hall::bounds(),
+                    &self.sign_texts,
+                    &self.hud.banner_designs,
+                    &self.hud.containers,
+                );
+                let _ = self
+                    .to_world
+                    .send(crate::worker::Cmd::SaveStructure(name.to_string(), extras));
+                self.say(now, format!("Exporting the hall with {what}…"));
+            }
+            StructureVerb::Folder => {
+                if let Some(file) = structure::find(crate::seed::saves_dir(), name) {
+                    reveal(&file);
+                    self.say(now, "Showing the exported hall in your file manager.");
+                } else {
+                    self.chat.log.push(
+                        Kind::Error,
+                        "No exported hall yet. Run /admin structure character_select export first.",
+                        now,
+                    );
+                }
+            }
+            StructureVerb::Reset => {
+                // Both names go, so an old export cannot come back after the reset.
+                let _ =
+                    std::fs::remove_file(structure::legacy_path(crate::seed::saves_dir(), name));
+                let file = structure::path(crate::seed::saves_dir(), name);
+                match std::fs::remove_file(&file) {
+                    Ok(()) => self.say(
+                        now,
+                        "Deleted the exported hall. The built-in hall is used from the next launch.",
+                    ),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        self.say(now, "No exported hall; the built-in one is already in use.")
+                    }
+                    Err(e) => self.chat.log.push(
+                        Kind::Error,
+                        format!("Could not delete {}: {e}", file.display()),
+                        now,
+                    ),
+                }
+            }
+        }
+    }
+
+    pub(super) fn say(&mut self, now: f32, text: impl Into<String>) {
         self.chat.log.push(Kind::System, text, now);
     }
 
@@ -532,6 +650,7 @@ impl App {
     }
 
     pub(super) fn chat_frame(&mut self) {
+        let __pre = std::time::Instant::now();
         let now = self.wave_clock();
         // Mode changes from any source (/gamemode, the G switcher) become system lines, in order.
         for change in self.take_mode_events() {
@@ -581,9 +700,51 @@ impl App {
         let glass = gpu.glass_ok;
         // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
         let toasts = &self.toasts;
+        // Toasts never cover an open menu, the Pack or an unlock card: they wait out of sight (the chat keeps the
+        // details) and show again once the screen is clear.
+        let toasts_hidden = self.game.menu_open() || self.hud.pack_open;
+        // The gateway wheel, the walk-through wash and the snap's flash share this pass too.
+        let gate = &self.gateway;
+        let gate_slots = if gate.shown > 0.01 {
+            Self::gateway_slots(self.travel.inside.is_some())
+        } else {
+            Vec::new()
+        };
+        let gate_wash = gate
+            .wash
+            .map(|(_, rgb)| (rgb, gate.wash_alpha()))
+            .unwrap_or(([0; 3], 0.0));
+        let gate_flash = gate.flash();
+        let gate_look = crate::radial_wheel::Look {
+            plate: theme::NIGHT,
+            rule: theme::STROKE,
+            text: theme::CREAM,
+            muted: theme::MUTED,
+            accent: theme::EMBER,
+        };
         let fps = &self.fps;
         let layout = &self.readout_layout;
         let title = &self.item_title;
+        let gain_now = self.started.elapsed().as_secs_f32();
+        let gain_rows: Vec<(_, _, u32, f32, f32)> = self
+            .hud
+            .gains
+            .show(gain_now)
+            .into_iter()
+            .filter_map(|(g, strength)| {
+                let key = orvale_core::gameplay::sack::static_key(&g.key)?;
+                let stack = orvale_core::gameplay::inventory::Stack::Material { key, count: 1 };
+                let rarity = orvale_core::gameplay::rarity::of(&stack).colour();
+                Some((
+                    stack,
+                    rarity,
+                    g.shown(gain_now),
+                    strength,
+                    (1.0 - (gain_now - g.last) / 0.18).clamp(0.0, 1.0),
+                ))
+            })
+            .collect();
+        let gain_look = crate::hud::gain_feed::Look { size: 18.0 };
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
             accent: theme::GLOW,
@@ -613,6 +774,30 @@ impl App {
                 rain: self.weather.rain(),
                 snow: self.weather.snow(),
                 overcast: self.weather.overcast(),
+                wind: self.weather.wind().1,
+                // A dimension is no biome of the world: the row stays empty there.
+                biome: self
+                    .world_stats
+                    .biome
+                    .filter(|_| self.travel.inside.is_none()),
+                moon_phase: sky.time.moon_phase(&sky.cal) as f32,
+                season_days_left: sky
+                    .cal
+                    .season_days
+                    .saturating_sub(sky.time.day_of_season(&sky.cal)),
+                place: {
+                    let f = self.player.body.feet;
+                    self.waypoints
+                        .all()
+                        .iter()
+                        .map(|w| (w, (w.at[0] - f[0]).hypot(w.at[2] - f[2])))
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(w, _)| crate::game::HudPlace {
+                            name: w.name.clone(),
+                            dx: w.at[0] - f[0],
+                            dz: w.at[2] - f[2],
+                        })
+                },
                 bed_blocks: self.bed_spawn.map(|b| {
                     let f = self.player.body.feet;
                     let d = [b.feet[0] - f[0], b.feet[1] - f[1], b.feet[2] - f[2]];
@@ -630,6 +815,9 @@ impl App {
         let map_key = bind_text(crate::keys::Action::Map);
         let hub_key = bind_text(crate::keys::Action::Hub);
         let pack_key = bind_text(crate::keys::Action::Pack);
+        let mode_key = bind_text(crate::keys::Action::Mode);
+        let conjure_key = bind_text(crate::keys::Action::Gateway);
+        let mode_glyph = orvale_core::glyphs::mode_code(self.mode.mode().key());
         self.hud.hub_key.clone_from(&hub_key);
         self.hud.pack_key.clone_from(&pack_key);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
@@ -660,8 +848,9 @@ impl App {
         let game = &*self.game;
         let line = &self.buttons;
         let crowd_overlay = &self.crowd_overlay;
+        let villager_bubbles = &self.villager_bubbles;
         let sign_draws = &self.sign_draws;
-        let line_t = self.started.elapsed().as_secs_f32();
+        let line_t = crate::app::clock_at(self.started, self.sim_clock);
         let ui_shown = self.ui_shown.linear();
         let line_show = hud_on || self.capture.is_some();
         let mut hud_click = None;
@@ -695,10 +884,18 @@ impl App {
             f32::from(self.settings.minimap_span),
             self.settings.minimap_rotate,
         );
+        crate::gpu_ab::record_ui("p pre", __pre.elapsed().as_secs_f32() * 1e3);
         let hud_t = std::time::Instant::now();
+        let mut closure_ms = 0.0f32;
+        let mut chat_link: Option<String> = None;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
+            let __c = std::time::Instant::now();
             ctx.set_zoom_factor(scale);
-            map.pump(ctx);
+            {
+                let __t = std::time::Instant::now();
+                map.pump(ctx);
+                crate::gpu_ab::record_ui("p map pump", __t.elapsed().as_secs_f32() * 1e3);
+            }
             // The map's glass (the right-click menu) is recorded on its own and drawn with the other panels.
             crate::menu::liquid::begin(ctx, glass);
             crate::menu::liquid::clear_layer(ctx);
@@ -737,13 +934,45 @@ impl App {
                 );
                 side_col = crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
+                hud.map_rect = side_col.is_positive().then_some(side_col);
             } else {
                 map.hide(0);
+                hud.map_rect = None;
             }
             let map_panels = crate::menu::liquid::end(ctx);
-            crate::chat::show(ctx, chat, now, instant);
-            crate::toast::show(ctx, toasts, now);
-            game.biome_card_ui(ctx, now);
+            {
+                let __t = std::time::Instant::now();
+                chat_link = crate::chat::show(ctx, chat, now, instant);
+                crate::gpu_ab::record_ui("p chat", __t.elapsed().as_secs_f32() * 1e3);
+            }
+            {
+                let __t = std::time::Instant::now();
+                // The walk-through wash and the snap's flash sit under the toasts, so the Thinway's toast reads.
+                crate::radial_wheel::wash(ctx, [255, 246, 228], 0.3 * gate_flash);
+                crate::radial_wheel::wash(ctx, gate_wash.0, 0.8 * gate_wash.1);
+                if !toasts_hidden && !game.tier_card_showing(now) {
+                    crate::toast::show(ctx, toasts, now);
+                }
+                if !gate_slots.is_empty() {
+                    crate::radial_wheel::show(
+                        ctx,
+                        &crate::radial_wheel::View {
+                            slots: &gate_slots,
+                            shown: gate.shown,
+                            hover: gate.wheel.hover,
+                            pointer: gate.wheel.pointer,
+                            look: gate_look,
+                            radius: super::character::WHEEL_RADIUS,
+                        },
+                    );
+                }
+                crate::gpu_ab::record_ui("p toast", __t.elapsed().as_secs_f32() * 1e3);
+            }
+            {
+                let __t = std::time::Instant::now();
+                game.biome_card_ui(ctx, now);
+                crate::gpu_ab::record_ui("p biome card", __t.elapsed().as_secs_f32() * 1e3);
+            }
             if side_on && !map.full.open {
                 // Without the minimap the sidebar takes the minimap's corner.
                 let column = if side_col.is_positive() {
@@ -755,35 +984,75 @@ impl App {
                         egui::vec2(200.0, 0.0),
                     )
                 };
-                game.info_side_ui(ctx, profile, &side_feed, column, now);
+                {
+                    let __t = std::time::Instant::now();
+                    game.info_side_ui(ctx, profile, &side_feed, column, now);
+                    crate::gpu_ab::record_ui("p sidebar", __t.elapsed().as_secs_f32() * 1e3);
+                }
             }
-            game.block_info_ui(ctx, now);
-            game.tier_card_ui(ctx, now, &hub_key);
+            {
+                let __t = std::time::Instant::now();
+                game.block_info_ui(ctx, now);
+                crate::gpu_ab::record_ui("p block info", __t.elapsed().as_secs_f32() * 1e3);
+            }
+            if hud_on && hud.talk.is_some() {
+                game.talk_ui(ctx, &*hud);
+            }
+            {
+                let __t = std::time::Instant::now();
+                game.tier_card_ui(ctx, now, &hub_key, &*profile);
+                crate::gpu_ab::record_ui("p tier card", __t.elapsed().as_secs_f32() * 1e3);
+            }
             // The fullscreen map covers the screen, so the corner readouts and the date wait under it.
             let map_open = map.full.open;
             if fps_on && !map_open {
-                crate::hud::readout::show(ctx, fps, layout, &fps_look, readout);
+                {
+                    let __t = std::time::Instant::now();
+                    crate::hud::readout::show(ctx, fps, layout, &fps_look, readout);
+                    crate::gpu_ab::record_ui("p readout", __t.elapsed().as_secs_f32() * 1e3);
+                }
             } else {
                 crate::hud::readout::clear_bottom(ctx);
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             if !map_open {
-                App::sky_ui(ctx, sky);
+                {
+                    let __t = std::time::Instant::now();
+                    App::sky_ui(ctx, sky);
+                    crate::gpu_ab::record_ui("p sky ui", __t.elapsed().as_secs_f32() * 1e3);
+                }
             }
-            hud_click = game.hud_buttons(ctx, hud_on, [&map_key, &hub_key, &pack_key, "Esc"]);
+            hud_click = game.hud_buttons(
+                ctx,
+                hud_on,
+                [
+                    &map_key,
+                    &hub_key,
+                    &pack_key,
+                    "Esc",
+                    &mode_key,
+                    &conjure_key,
+                    "",
+                ],
+                mode_glyph,
+            );
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
-            crate::crowd::overlay_ui(ctx, line.view_proj, &crowd_overlay.0, &crowd_overlay.1);
-            crate::sign_view::world_ui(ctx, line.view_proj, sign_draws);
-            if let Some((lines, live)) = &sign_box {
-                crate::sign_view::editor_ui(
-                    ctx,
-                    lines,
-                    *live,
-                    orvale_core::signs_text::MAX_CHARS,
-                    line_t,
-                );
+            {
+                let __t = std::time::Instant::now();
+                crate::crowd::overlay_ui(ctx, line.view_proj, &crowd_overlay.0, &crowd_overlay.1);
+                crate::crowd::bubbles_ui(ctx, line.view_proj, villager_bubbles);
+                crate::gpu_ab::record_ui("p crowd", __t.elapsed().as_secs_f32() * 1e3);
+            }
+            {
+                let __t = std::time::Instant::now();
+                crate::sign_view::world_ui(ctx, line.view_proj, sign_draws);
+                crate::gpu_ab::record_ui("p signs", __t.elapsed().as_secs_f32() * 1e3);
+            }
+            let mut sign_panels = Vec::new();
+            if let Some((lines, live, title)) = &sign_box {
+                sign_panels = crate::sign_view::editor_ui(ctx, lines, *live, title, line_t, glass);
             }
             // A crit's or a level up's glow at the screen edges, shown even with the HUD hidden.
             if hud.edge_flash > 0.0 {
@@ -843,6 +1112,29 @@ impl App {
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
+                    let gain_lines: Vec<crate::hud::gain_feed::Line> = gain_rows
+                        .iter()
+                        .map(|(stack, rarity, count, strength, fresh)| {
+                            crate::hud::gain_feed::Line {
+                                icon: crate::hud::model::texture(ctx, stack),
+                                rarity: *rarity,
+                                count: *count,
+                                strength: *strength,
+                                fresh: *fresh,
+                            }
+                        })
+                        .collect();
+                    crate::hud::gain_feed::show(ctx, &gain_lines, &gain_look);
+                }
+                if crate::hud::fly_in::enabled() {
+                    let screen = ctx.content_rect();
+                    hud.fly.show(
+                        ctx,
+                        gain_now,
+                        screen.center(),
+                        crate::hud::hotbar_rect(screen),
+                        |ctx, stack| crate::hud::model::texture(ctx, stack),
+                    );
                 }
                 panels = crate::menu::liquid::end(ctx);
             } else if line_show {
@@ -855,8 +1147,31 @@ impl App {
             // The F1 hide move: the HUD pieces slide toward their own edges (see `hud::hide`).
             crate::hud::hide::apply(ctx, ui_shown);
             panels.extend(super::switcher::show(ctx, &switcher, glass));
+            panels.extend(sign_panels);
+            closure_ms = __c.elapsed().as_secs_f32() * 1e3;
             panels
         });
+        if let Some(path) = chat_link {
+            if let Some(key) = path.strip_prefix("recipe:") {
+                // A recipe link in a notice: close the chat and turn the Recipe Book to that item.
+                if let Some(r) = orvale_core::gameplay::recipe::by_key(key) {
+                    self.chat.open = false;
+                    self.hud.book_jump = Some(r.key);
+                    self.hud.set_book_open(true);
+                }
+            } else {
+                reveal(std::path::Path::new(&path));
+            }
+        }
+        crate::gpu_ab::record_ui("p closure", closure_ms);
+        if crate::gpu_ab::ui_timing() {
+            let t = gpu.ui.times();
+            crate::gpu_ab::record_ui("run input", t.input);
+            crate::gpu_ab::record_ui("run pass", t.pass);
+            crate::gpu_ab::record_ui("run platform", t.platform);
+            crate::gpu_ab::record_ui("run sense", t.sense);
+            crate::gpu_ab::record_ui("run tessellate", t.tessellate);
+        }
         crate::gpu_ab::record_ui(
             if self.hud.pack_open {
                 "hud run pack"
@@ -902,7 +1217,8 @@ impl App {
         let base = base.strip_prefix("hud_").unwrap_or(base);
         // Every pose starts with the box closed and an empty log, as a run of that pose alone would. Without this, a
         // chat pose (chat_box leaves the box open on /gamemode) leaks its box and lines into the poses after it.
-        const CHAT_POSES: [&str; 6] = [
+        const CHAT_POSES: [&str; 7] = [
+            "chat_notices",
             "chat_lines",
             "chat_box",
             "chat_tp",
@@ -918,6 +1234,24 @@ impl App {
         }
         let now = self.wave_clock();
         self.chat.log = Default::default();
+        if base == "chat_notices" {
+            // Every notice in the chat, rich: a skill level-up, a Hearth level-up and a collection tier.
+            use orvale_core::tier_card::Unlock;
+            let cards = [
+                Unlock::for_skill(orvale_core::hub::skills::HubSkill::Mining, 5),
+                Unlock::for_hearth(10),
+                Unlock::for_tier("cobble", 2),
+            ];
+            for u in cards.into_iter().flatten() {
+                self.chat
+                    .log
+                    .push(Kind::System, u.chat_lines().join("\n"), now - 1.0);
+            }
+            self.chat
+                .log
+                .push(Kind::System, "&aFirst cairn built", now - 1.0);
+            return;
+        }
         self.chat.log.push(
             Kind::System,
             "Welcome to the world. T chats, / starts a command.",
@@ -979,6 +1313,8 @@ use terrane_core::block::BlockId;
 
 /// Signs farther than this are not drawn on (blocks); the writing fades over the last 4.
 const SIGN_FAR: f32 = 14.0;
+/// Banners farther than this show a plain cloth.
+const BANNER_FAR: f32 = 40.0;
 
 impl App {
     /// A text box has the keyboard: the chat, or a sign being written.
@@ -1063,10 +1399,7 @@ impl App {
 
     /// Writes `signs.dat` when the writing changed since the last write.
     pub(super) fn save_signs(&mut self) {
-        let folder = orvale_core::save::store::world_dir(
-            std::path::Path::new(orvale_core::save::SAVES),
-            self.seed,
-        );
+        let folder = self.world_folder();
         if let Err(e) = self.sign_saver.save(&folder, &self.sign_texts) {
             eprintln!("signs not saved: {e}");
         }
@@ -1075,7 +1408,12 @@ impl App {
     /// The signs near the eye with something written (what is being typed shows live), for the HUD's egui pass. A sign
     /// is left out when the eye is behind its face, too far, or a block stands between.
     pub(super) fn sign_overlay(&self) -> Vec<crate::sign_view::SignDraw> {
-        if self.title_showing() || self.capture_clean() || self.hud.hidden {
+        // While the box is open the world is blurred behind it, so no board writing is drawn over the glass.
+        if self.title_showing()
+            || self.capture_clean()
+            || self.hud.hidden
+            || self.sign_edit.is_some()
+        {
             return Vec::new();
         }
         let eye = self.camera_eye();
@@ -1129,6 +1467,83 @@ impl App {
         out
     }
 
+    /// A right-click on block `id` at `cell`: a banner opens its menu, kept by its lower cell (the aim knows its
+    /// other half). `None` when it is no banner; otherwise what `Hud::use_block` returns.
+    pub(super) fn banner_menu(&mut self, id: BlockId, cell: [i32; 3]) -> Option<Option<bool>> {
+        if !orvale_core::banners::is_banner(id) {
+            return None;
+        }
+        let lower = self
+            .aimed
+            .and_then(|a| a.other)
+            .filter(|o| o[1] < cell[1])
+            .unwrap_or(cell);
+        Some(self.hud.open_banner(id, lower))
+    }
+
+    /// Creative pick of a painted banner: the stack's key carries the painting
+    /// (`orvale_core::banner_designs::item_key`). False when `aimed` is no painted banner.
+    pub(super) fn pick_painted(&mut self, aimed: crate::worker::Aimed) -> bool {
+        if !orvale_core::banners::is_banner(aimed.id) {
+            return false;
+        }
+        let lower = aimed
+            .other
+            .filter(|o| o[1] < aimed.block[1])
+            .unwrap_or(aimed.block);
+        let base = orvale_core::gameplay::inventory::pick_key(aimed.id);
+        let (Some(design), Some(base)) = (self.hud.banner_designs.get(&lower), base) else {
+            return false;
+        };
+        let key = orvale_core::banner_designs::item_key(base, design);
+        self.profile.pick_key(key)
+    }
+
+    /// The painted banners near the eye, for the HUD's egui pass: the glyph on each cloth that faces the eye with
+    /// nothing solid between. The banner whose menu is open shows its live design.
+    /// The paint is part of the world (drawn as depth-tested boxes, `sign_view::decal_boxes`), so it shows with the
+    /// HUD hidden too.
+    pub(super) fn banner_overlay(&self) -> Vec<crate::sign_view::DecalDraw> {
+        if self.title_showing() {
+            return Vec::new();
+        }
+        let eye = self.camera_eye();
+        let mut out = Vec::new();
+        for (cell, design) in &self.hud.banner_designs {
+            let centre = Vec3::new(
+                cell[0] as f32 + 0.5,
+                cell[1] as f32 + 1.0,
+                cell[2] as f32 + 0.5,
+            );
+            let dist = (centre - eye).length();
+            if dist > BANNER_FAR {
+                continue;
+            }
+            let banner = orvale_core::banners::Banner::from_index(design.state.min(7));
+            let corners = banner.glyph_face().map(|f| {
+                Vec3::new(
+                    cell[0] as f32 + f[0],
+                    cell[1] as f32 + f[1],
+                    cell[2] as f32 + f[2],
+                )
+            });
+            // Seen from behind, the cloth hides it; only skip what faces away, to keep the boxes few.
+            let step = banner.facing().step();
+            let normal = Vec3::new(step[0] as f32, 0.0, step[1] as f32);
+            if (eye - (corners[0] + corners[2]) * 0.5).dot(normal) < 0.0 {
+                continue;
+            }
+            out.push(crate::sign_view::DecalDraw {
+                corners,
+                rows: orvale_core::glyphs::glyph(design.glyph),
+                rgb: design.rgb(),
+                alpha: 1.0,
+                depth: orvale_core::banners::GLYPH_DEPTH,
+            });
+        }
+        out
+    }
+
     /// Whether a solid block (other than `own`, the sign's cell) stands on the line from `a` to `b`.
     fn blocked_between(&self, a: Vec3, b: Vec3, own: [i32; 3]) -> bool {
         let span = b - a;
@@ -1141,9 +1556,39 @@ impl App {
     }
 
     /// The box's lines and the live one, for the HUD's egui pass.
-    pub(super) fn sign_box(&self) -> Option<([String; 4], usize)> {
-        self.sign_edit
-            .as_ref()
-            .map(|e| (e.text.lines.clone(), e.line))
+    pub(super) fn sign_box(&self) -> Option<([String; 4], usize, String)> {
+        self.sign_edit.as_ref().map(|e| {
+            // "dark_oak_sign" reads "Dark Oak Sign" in the box's title.
+            let title = e
+                .text
+                .block
+                .split('_')
+                .filter(|w| !w.chars().all(|c| c.is_ascii_digit()))
+                .map(|w| {
+                    let mut c = w.chars();
+                    c.next().map_or(String::new(), |f| {
+                        f.to_uppercase().collect::<String>() + c.as_str()
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            (e.text.lines.clone(), e.line, title)
+        })
     }
+}
+
+/// Shows a file in the system's file manager, selected where the manager can: Explorer on Windows, Finder on Mac,
+/// the folder on other systems. A failure to start it is ignored: the chat line still shows the path.
+fn reveal(file: &std::path::Path) {
+    use std::process::Command;
+    #[cfg(target_os = "windows")]
+    let _ = Command::new("explorer")
+        .arg(format!("/select,{}", file.display()))
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg("-R").arg(file).spawn();
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let _ = Command::new("xdg-open")
+        .arg(file.parent().unwrap_or(file))
+        .spawn();
 }

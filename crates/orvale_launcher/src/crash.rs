@@ -1,12 +1,12 @@
 //! The crash card: when the game stopped with an error, say what happened in plain words, give likely fixes, and offer
-//! to copy the full log or open its folder. The words come from `orvale_core::crash_report`; the game's panic hook
-//! writes the files (`orvale_core::start_error`).
+//! to copy the full log or open its folder. The words come from `orvale_shell::crash_report`; the game's panic hook
+//! writes the files (`orvale_shell::start_error`).
 use super::{label, modal_panel};
 use crate::process::quiet;
 use crate::ui::{self, Style};
 use eframe::egui::{self, Id, Order, Rect, Sense, Vec2};
-use orvale_core::crash_report::{self, Explained};
-use orvale_core::{start_error, theme};
+use orvale_shell::crash_report::{self, Explained};
+use orvale_shell::{start_error, theme};
 use std::path::Path;
 use std::process::Command;
 

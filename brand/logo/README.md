@@ -27,7 +27,7 @@ Needs `fonttools`, `cairosvg` and `Pillow`. A rebuild with no script change leav
 | `../icon/orvale.ico` | Windows icon (16 to 256 px). Embedded in both executables by each crate's `build.rs`. |
 | `../icon/orvale.icns` | macOS icon. |
 
-The in-game window icon is `crates/orvale_core/assets/icon/orvale-icon-256.rgba`, written by the same script.
+The in-game window icon is `crates/orvale_shell/assets/icon/orvale-icon-256.rgba`, written by the same script.
 
 ## Rules
 

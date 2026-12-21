@@ -19,7 +19,10 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   than the jitter, change the jitter (per face or per region) rather than expecting the mesher to fix it.
 - **A hard shadow edge on the spawn centre line is not a shader fault.** The house east of the plaza throws its eave shadow onto x = 0 at the low sun angle. Check which casters cover the spot (disable shadow, then drop a chunk's quads) before changing `shadow()`. See `memory/sessions/archive/2026-12-03-plaza-seam.md`.
 - **Lantern light and occlusion were judged on a software renderer.** The lantern pools and the AO creases look
-  right in lavapipe captures; the PC GPU is the real check. Lanterns through walls have no occlusion yet.
+  right in lavapipe captures; the PC GPU is the real check.
+- **Greedy-merged faces hide baked light.** A merged floor carries light only at its four corners, so the first baked
+  pools (17 Dec) did not show at all on the lab's cobble. `mesh::split_lit` splits merged faces where the light varies;
+  any new per-vertex value that changes across a face needs the same.
 
 ## Menus and panels
 
@@ -47,7 +50,7 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
 - **The title camera is not the player's eye (#159).** It stands above the plaza cairn and turns slowly in place. A
   capture pins the yaw with `TERRANE_TITLE_YAW` (degrees) so two runs match.
 - **Check the `+` on the build label before blaming main.** The version label reads `<hash>+` when the tree had local
-  edits (`crates/orvale_core/build.rs`). The title-panorama report (6 Dec) came from a `ce5682a+` build; clean main did not
+  edits (`crates/orvale_shell/build.rs`). The title-panorama report (6 Dec) came from a `ce5682a+` build; clean main did not
   show it headless. Use `title_yaw_<deg>+title` presets (0, 90, 180, 270) to check every side of the panorama in one run.
 - **Compare captures against a baseline built from the same commit.** On 4 Dec an older binary made a pale ribbon
   across the meadow and a dither over the water and far hill look new. Both were already on main (b5250f9, and
@@ -107,3 +110,7 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   `Collision::water_top_at`), and check a new preset's picture, not its name.
 - **Keep the level of detail out of bytes other data shares.** Water once packed the level with the block light: far
   water read lantern-lit and took the wrong crossfade level. Give each field its own bits and test the decode.
+
+- **house_* capture presets miss the village.** On seed 7 the plaza is at (-95, 16), ground 57, but the presets assume the origin, so they frame empty land (21 Dec, seen in captures). Instead: Aim tools/snap.sh from village::plaza_centre.
+
+- **Count vertices before designing a repeated model.** Solid 3D flower heads looked good but cost twice the old vertices and had to be redrawn (#1801). Instead: Set the old model's mean vertex count as a test first; for plants use crossed cards (flower_models.rs).

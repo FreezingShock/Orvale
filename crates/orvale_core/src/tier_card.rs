@@ -4,9 +4,7 @@
 //! moment, and `spark` places a particle, so the drawing in `orvale_game` holds no timing of its own.
 //! The look is in `docs/game/TOASTS.md`. No graphics here.
 use crate::chat_palette::Chat;
-use crate::gameplay::collection::{
-    ladder_for, rewards_at, Reward, COLLECTION_TIERS, MINING_ITEMS, SKILL_ITEMS,
-};
+use crate::gameplay::collection::{ladder_for, rewards_at, Reward, MINING_ITEMS, SKILL_ITEMS};
 use crate::stats::Stat;
 use crate::theme::Rgb;
 
@@ -17,14 +15,17 @@ pub const UNFOLD: f32 = 0.34;
 /// Seconds the title and the pips take once the plate is open.
 pub const TITLE: f32 = 0.50;
 /// Seconds between one reward row and the next appearing.
-pub const STAGGER: f32 = 0.14;
-/// Seconds the card stays before it leaves on its own, counted from the start.
-pub const HOLD: f32 = 9.0;
-/// Seconds the card takes to leave, on its own or after a click.
-pub const EXIT: f32 = 0.40;
-/// A click or the Collections key is ignored this long after the start, so the click that was breaking a block
-/// when the tier landed does not close the card before it is seen.
-pub const ARM: f32 = 0.9;
+pub const STAGGER: f32 = 0.22;
+/// How long a card stays: `HOLD_BASE` plus `HOLD_PER_ROW` for every reward row, never past `HOLD_MAX`. A card leaves
+/// on its own; no click is needed. See `hold_for`.
+pub const HOLD_BASE: f32 = 4.2;
+pub const HOLD_PER_ROW: f32 = 0.7;
+pub const HOLD_MAX: f32 = 8.0;
+/// Seconds the card takes to leave on its own: the reverse of its entrance (rows fade, the plate folds back to the
+/// light line, the line draws in).
+pub const EXIT: f32 = 0.55;
+/// Seconds the same exit takes when a newer card replaces this one.
+pub const SWAP_EXIT: f32 = 0.30;
 /// Particles in the burst, and the seconds each lives.
 pub const SPARKS: usize = 26;
 pub const SPARK_LIFE: f32 = 1.1;
@@ -36,8 +37,21 @@ pub struct Buff {
     /// The icon's name in `glyphs`.
     pub icon: &'static str,
     pub colour: Rgb,
-    /// Whole percent.
+    /// What the row shows on the right. For a collection stat it is the total now (+15); for a Bestiary tier the
+    /// gain; for Hearth XP the amount. Whole percent, or flat when `percent` is false.
     pub amount: u32,
+    pub percent: bool,
+    /// The total before this milestone (+10 in "+10 up +15"). None shows `amount` alone.
+    pub before: Option<u32>,
+    /// The attribute glyph's code (`E010`), or empty to use `icon` by name.
+    pub code: &'static str,
+    /// The Hearth XP row: icon, name, "+" and amount all one colour (aqua).
+    pub xp: bool,
+    /// A row whose value is a word ("Title" then "Wayfarer"): drawn in `colour` on the right instead of `+amount`.
+    /// Empty for a number row.
+    pub text: &'static str,
+    /// A row that is only its name (a skill's "+4% Mining Wisdom", an unlock): no leader and no value.
+    pub line: bool,
 }
 
 /// One tier-up: what to show.
@@ -52,10 +66,25 @@ pub struct Unlock {
     pub buffs: Vec<Buff>,
     /// Recipe keys (see `recipe::by_key`).
     pub recipes: Vec<&'static str>,
+    /// A Bestiary tier instead of a collection: the creature, drawn as its glyph (`item` is empty).
+    pub beast: Option<crate::creatures::Kind>,
+    /// The header line (`COLLECTION MILESTONE`).
+    pub label: &'static str,
+    /// The card's colour. None is gold (a Bestiary card uses its family colour).
+    pub accent: Option<Rgb>,
+    /// The icon's glyph code (`E05A`) for a card with neither an item nor a creature.
+    pub glyph: &'static str,
+    /// How many the player has (a collection's lifetime count). The card reads the live count from the profile while
+    /// it shows; this is the fallback (captures set it).
+    pub count: Option<u32>,
+    /// A line on the name's row for a card with no ladder ("Level 12"). Empty for none.
+    pub sub: String,
+    /// The count at which the next tier starts, or None at the top of the ladder (or with no ladder).
+    pub next_at: Option<u32>,
 }
 
 /// The Mining stat keys' look. A stat the game has no attribute for yet gets its own icon and colour.
-fn buff(key: &'static str, amount: u32) -> Buff {
+fn buff(key: &'static str, amount: u32, before: Option<u32>) -> Buff {
     let (name, icon, stat) = match key {
         "mining_speed" => ("Mining Speed", "mining_speed", Some(Stat::MiningSpeed)),
         "breaking_power" => (
@@ -64,24 +93,29 @@ fn buff(key: &'static str, amount: u32) -> Buff {
             Some(Stat::BreakingPower),
         ),
         "mining_fortune" => ("Mining Fortune", "gem_spread", Some(Stat::MiningFortune)),
-        "ore_luck" => ("Ore Luck", "treasure_chance", None),
         "health" => ("Health", "spark", Some(Stat::Health)),
         "intelligence" => ("Intelligence", "spark", Some(Stat::Intelligence)),
-        "chop_power" => ("Chop Power", "spark", Some(Stat::ChopPower)),
-        "wood_yield" => ("Wood Yield", "spark", Some(Stat::ForagingFortune)),
-        "sapling_luck" => ("Sapling Luck", "spark", Some(Stat::ForagingFortune)),
-        "crop_yield" => ("Crop Yield", "spark", Some(Stat::FarmingFortune)),
-        "harvest_speed" => ("Harvest Speed", "spark", Some(Stat::FarmingFortune)),
-        "seed_luck" => ("Seed Luck", "spark", Some(Stat::FarmingFortune)),
-        "catch_luck" => ("Catch Luck", "spark", Some(Stat::FishingSpeed)),
+        "foraging_fortune" => ("Foraging Fortune", "spark", Some(Stat::ForagingFortune)),
+        "chop_power" => ("Sweep", "spark", Some(Stat::ChopPower)),
+        "farming_fortune" => ("Farming Fortune", "spark", Some(Stat::FarmingFortune)),
+        "fishing_speed" => ("Fishing Speed", "spark", Some(Stat::FishingSpeed)),
         _ => ("Bonus", "spark", None),
     };
     let colour = stat.map_or(Chat::LightPurple.rgb(), crate::stats::colour);
+    let code = stat
+        .and_then(crate::gameplay::tip_blocks::stat_glyph)
+        .unwrap_or("");
     Buff {
         name,
         icon,
         colour,
         amount,
+        percent: false,
+        before,
+        code,
+        xp: false,
+        text: "",
+        line: false,
     }
 }
 
@@ -94,34 +128,445 @@ impl Unlock {
             .map(|i| i.key)
             .chain(SKILL_ITEMS.iter().map(|i| i.key))
             .find(|k| *k == key)?;
-        if tier == 0 || tier as usize > COLLECTION_TIERS.len() {
+        if tier == 0 || tier as usize > crate::gameplay::collection::tiers_for(key).len() {
             return None;
         }
         let mut u = Unlock {
             item: key,
             name,
             tier,
-            of: COLLECTION_TIERS.len() as u32,
+            of: crate::gameplay::collection::tiers_for(key).len() as u32,
             buffs: Vec::new(),
             recipes: Vec::new(),
+            beast: None,
+            label: "COLLECTION MILESTONE",
+            accent: None,
+            glyph: "",
+            sub: String::new(),
+            count: None,
+            next_at: crate::gameplay::collection::tiers_for(key)
+                .get(tier as usize)
+                .copied(),
+        };
+        // The total a stat has from this item's milestones below `upto` (0-based, exclusive).
+        let total = |stat_key: &str, upto: usize| -> u32 {
+            (0..upto)
+                .flat_map(|i| rewards_at(key, i))
+                .map(|r| match r {
+                    Reward::Stat { stat, amount } if stat == stat_key => amount,
+                    _ => 0,
+                })
+                .sum()
         };
         for r in rewards_at(key, tier as usize - 1) {
             match r {
-                Reward::Stat { stat, amount } => u.buffs.push(buff(stat, amount)),
+                Reward::Stat { stat, .. } => {
+                    // One row per stat, showing the total before and after this milestone.
+                    if u.buffs.iter().any(|b| b.name == buff(stat, 0, None).name) {
+                        continue;
+                    }
+                    let now = total(stat, tier as usize);
+                    u.buffs
+                        .push(buff(stat, now, Some(total(stat, tier as usize - 1))));
+                }
                 Reward::Recipe(k) => u.recipes.push(k),
+                Reward::FarmingXp(n) => u.buffs.push(Buff {
+                    name: "Farming XP",
+                    icon: "xp",
+                    colour: Chat::Aqua.rgb(),
+                    amount: n,
+                    percent: false,
+                    before: None,
+                    code: "",
+                    xp: true,
+                    text: "",
+                    line: false,
+                }),
             }
+        }
+        u.buffs.push(Buff {
+            name: "Hearth XP",
+            icon: "xp",
+            colour: Chat::Aqua.rgb(),
+            amount: crate::gameplay::collection::hearth_xp_for(key),
+            percent: false,
+            before: None,
+            code: "E03D",
+            xp: true,
+            text: "",
+            line: false,
+        });
+        Some(u)
+    }
+
+    /// The card for a creature's Bestiary tier `tier` (1 to 10): what one tier adds against it. None past the top.
+    pub fn for_beast(kind: crate::creatures::Kind, tier: u32) -> Option<Unlock> {
+        use crate::gameplay::bestiary as b;
+        if tier == 0 || tier > u32::from(b::MAX_TIER) {
+            return None;
+        }
+        let flat = |name, icon, stat: Stat, amount, percent| Buff {
+            name,
+            icon,
+            colour: crate::stats::colour(stat),
+            amount,
+            percent,
+            before: None,
+            code: "",
+            xp: false,
+            text: "",
+            line: false,
+        };
+        Some(Unlock {
+            item: "",
+            name: kind.name(),
+            tier,
+            of: u32::from(b::MAX_TIER),
+            buffs: vec![
+                flat(
+                    "Magic Find",
+                    "magic_find",
+                    Stat::MagicFind,
+                    b::MAGIC_FIND_PER_TIER,
+                    false,
+                ),
+                flat(
+                    "Strength",
+                    "strength",
+                    Stat::Strength,
+                    b::STRENGTH_PER_TIER,
+                    false,
+                ),
+                Buff {
+                    name: "Combat XP",
+                    icon: "xp",
+                    colour: Chat::DarkAqua.rgb(),
+                    amount: b::XP_PERCENT_PER_TIER,
+                    percent: true,
+                    before: None,
+                    code: "",
+                    xp: false,
+                    text: "",
+                    line: false,
+                },
+            ],
+            recipes: Vec::new(),
+            beast: Some(kind),
+            label: "BESTIARY TIER UP",
+            accent: None,
+            glyph: "",
+            sub: String::new(),
+            count: None,
+            next_at: None,
+        })
+    }
+
+    /// A card for any other mechanic (a skill level, a quest, a festival): a header, a name and an icon glyph, then
+    /// rows added with `with_stat`, `with_xp`, `with_text` and `with_recipe`. `tier` and `of` draw the tier track
+    /// (give `of` 0 for no track). Push it with `Queue::push`.
+    pub fn custom(
+        label: &'static str,
+        name: &'static str,
+        glyph: &'static str,
+        tier: u32,
+        of: u32,
+    ) -> Unlock {
+        Unlock {
+            item: "",
+            name,
+            tier,
+            of,
+            buffs: Vec::new(),
+            recipes: Vec::new(),
+            beast: None,
+            label,
+            accent: None,
+            glyph,
+            sub: String::new(),
+            count: None,
+            next_at: None,
+        }
+    }
+
+    /// Sets the card's colour.
+    pub fn with_accent(mut self, accent: Rgb) -> Unlock {
+        self.accent = Some(accent);
+        self
+    }
+
+    /// Adds an attribute row: `+before` up `+now`, in the attribute's own glyph and colour (pass `None` for a plain
+    /// `+amount`).
+    pub fn with_stat(mut self, stat: Stat, amount: u32, before: Option<u32>) -> Unlock {
+        self.buffs.push(Buff {
+            name: stat.name(),
+            icon: "spark",
+            colour: crate::stats::colour(stat),
+            amount,
+            percent: false,
+            before,
+            code: crate::gameplay::tip_blocks::stat_glyph(stat).unwrap_or(""),
+            xp: false,
+            text: "",
+            line: false,
+        });
+        self
+    }
+
+    /// Adds a Hearth XP row (icon, name, "+" and amount all aqua).
+    pub fn with_xp(mut self, amount: u32) -> Unlock {
+        self.buffs.push(Buff {
+            name: "Hearth XP",
+            icon: "xp",
+            colour: Chat::Aqua.rgb(),
+            amount,
+            percent: false,
+            before: None,
+            code: "E03D",
+            xp: true,
+            text: "",
+            line: false,
+        });
+        self
+    }
+
+    /// Adds a row of your own: a name in `colour`, a glyph code and `+amount` (`percent` adds a `%`).
+    pub fn with_text(
+        mut self,
+        name: &'static str,
+        code: &'static str,
+        colour: Rgb,
+        amount: u32,
+        percent: bool,
+    ) -> Unlock {
+        self.buffs.push(Buff {
+            name,
+            icon: "spark",
+            colour,
+            amount,
+            percent,
+            before: None,
+            code,
+            xp: false,
+            text: "",
+            line: false,
+        });
+        self
+    }
+
+    /// Adds a row of a name and a word on the right ("Title" then "Wayfarer"), both in `colour`.
+    pub fn with_word(
+        mut self,
+        name: &'static str,
+        word: &'static str,
+        code: &'static str,
+        colour: Rgb,
+    ) -> Unlock {
+        self.buffs.push(Buff {
+            name,
+            icon: "spark",
+            colour,
+            amount: 0,
+            percent: false,
+            before: None,
+            code,
+            xp: false,
+            text: word,
+            line: false,
+        });
+        self
+    }
+
+    /// Adds a row that is only a line of text with a glyph ("+4% Mining Wisdom", "Gilded crops unlock").
+    pub fn with_line(mut self, text: &'static str, code: &'static str, colour: Rgb) -> Unlock {
+        self.buffs.push(Buff {
+            name: text,
+            icon: "spark",
+            colour,
+            amount: 0,
+            percent: false,
+            before: None,
+            code,
+            xp: false,
+            text: "",
+            line: true,
+        });
+        self
+    }
+
+    /// Adds a recipe row (a key `recipe::by_key` knows).
+    pub fn with_recipe(mut self, key: &'static str) -> Unlock {
+        self.recipes.push(key);
+        self
+    }
+
+    /// The card for a skill reaching `level`: the rows of its reward page (`hub::rewards`), in the skill's colour.
+    /// None for a skill without a pad button yet.
+    pub fn for_skill(skill: crate::hub::skills::HubSkill, level: u32) -> Option<Unlock> {
+        use crate::hub::rewards::{view, Of, Row};
+        let button = skill.button()?;
+        let page = view(
+            Of::Level(skill, level.min(255) as u8),
+            &crate::gameplay::profile::Profile::new(),
+        )?;
+        let mut u = Unlock::custom("SKILL LEVEL UP", skill.name(), skill_code(skill), 0, 0)
+            .with_accent(crate::buttons::look::colour(button));
+        u.sub = format!("Level {level}");
+        let colour = crate::buttons::look::colour(button);
+        for row in page.rows {
+            u = match row {
+                Row::Bonus(t) | Row::Unlock(t) => u.with_line(t, skill_code(skill), colour),
+                Row::HearthXp(n) | Row::HearthXpRow(n) => u.with_xp(n),
+                Row::HearthXpStep { to, .. } => u.with_xp(to),
+                Row::Stat { stat, amount, .. } | Row::StatGain { stat, amount, .. } => {
+                    u.with_stat(stat, amount, None)
+                }
+                Row::StatStep { stat, from, to, .. } => u.with_stat(stat, to, Some(from)),
+                Row::Recipe { key, .. } => u.with_recipe(key),
+                Row::Line { .. } => u,
+            };
         }
         Some(u)
     }
 
-    /// The card's accent: the colour of its first buff, or gold.
+    /// The card for the Hearth Level `level`: the stat totals before and after, then the title, emblem, mark, bag room
+    /// and bottles the level hands over, in the level's title colour.
+    pub fn for_hearth(level: u32) -> Option<Unlock> {
+        use crate::gameplay::hearth::{rewards_at, stat_total, title_of, Reward, EMBLEMS, TITLES};
+        if level == 0 || level > crate::gameplay::hearth::LEVEL_CAP {
+            return None;
+        }
+        let title = title_of(level);
+        let mut u =
+            Unlock::custom("HEARTH LEVEL UP", "Hearth Level", "E03D", 0, 0).with_accent(title.rgb);
+        u.sub = format!("Level {level}  ·  {}", title.name);
+        let (now, before) = (stat_total(level), stat_total(level - 1));
+        let total = |v: &[(Stat, f32)], s: Stat| -> u32 {
+            v.iter()
+                .find(|(t, _)| *t == s)
+                .map_or(0, |(_, x)| x.round() as u32)
+        };
+        let gold = Chat::Gold.rgb();
+        for r in rewards_at(level) {
+            u = match r {
+                Reward::Stat(s, _) => {
+                    let (a, b) = (total(&now, s), total(&before, s));
+                    u.with_stat(s, a, Some(b))
+                }
+                Reward::Title(i) => u.with_word(
+                    "Title",
+                    TITLES[i.min(TITLES.len() - 1)].name,
+                    "E03D",
+                    title.rgb,
+                ),
+                Reward::Emblem(i) => {
+                    u.with_word("Emblem", EMBLEMS[i.min(EMBLEMS.len() - 1)].0, "E03D", gold)
+                }
+                Reward::Mark(rank) => {
+                    u.with_text("Hearth Mark rank", "E03D", gold, u32::from(rank), false)
+                }
+                Reward::BagRoom(n) => {
+                    u.with_text("Talismans bag room", "E03D", gold, n as u32, false)
+                }
+                Reward::Bottles(n) => {
+                    u.with_text("Experience Bottle", "E03D", Chat::Green.rgb(), n, false)
+                }
+            };
+        }
+        Some(u)
+    }
+
+    /// The card's accent: its own colour, a creature's family colour, or gold.
     pub fn accent(&self) -> Rgb {
-        self.buffs.first().map_or(Chat::Gold.rgb(), |b| b.colour)
+        if let Some(c) = self.accent {
+            return c;
+        }
+        if let Some(k) = self.beast {
+            return crate::gameplay::bestiary::entry(k).colour.rgb();
+        }
+        Chat::Gold.rgb()
+    }
+
+    /// The card's record in the chat: one line each for the header and name, every reward row (glyph, name, pixel
+    /// amount, before and after) and every recipe it unlocks, so the chat says all the card did.
+    pub fn chat_lines(&self) -> Vec<String> {
+        use crate::chat_rich::{icon, num, recipe_link};
+        let accent = self.accent();
+        let code = |c: &str| {
+            if c.is_empty() {
+                "E03D".to_string()
+            } else {
+                c.to_string()
+            }
+        };
+        let mut head = format!(
+            "{} &6&l{} &f{}",
+            icon(&code(self.glyph), accent),
+            self.label,
+            self.name
+        );
+        if self.tier > 0 && self.of > 0 {
+            head = format!("{head} {}", roman(self.tier));
+        }
+        if !self.sub.is_empty() {
+            head = format!("{head} &7- {}", self.sub);
+        }
+        let mut out = vec![head];
+        for b in &self.buffs {
+            use crate::chat_rich::{tint, untint, FILL};
+            let g = icon(&code(b.code), b.colour);
+            let up = icon("E062", b.colour);
+            let unit = if b.percent { "%" } else { "" };
+            // Name left, dots, then the value right-aligned: all in the attribute's own colour.
+            let value = if !b.text.is_empty() {
+                b.text.to_string()
+            } else if b.line {
+                String::new()
+            } else {
+                match b.before {
+                    Some(before) => format!(
+                        "{} {up} {}",
+                        num(&format!("+{before}{unit}")),
+                        num(&format!("+{}{unit}", b.amount))
+                    ),
+                    None => num(&format!("+{}{unit}", b.amount)),
+                }
+            };
+            let fill = if b.line { "" } else { FILL };
+            out.push(format!(
+                "    {g}{} {}{fill}{value}{}",
+                tint(b.colour),
+                b.name,
+                untint()
+            ));
+        }
+        let book = icon("E03C", Chat::Yellow.rgb());
+        for key in &self.recipes {
+            if let Some(r) = crate::gameplay::recipe::by_key(key) {
+                out.push(format!(
+                    "    {book} &eRecipe unlocked   &b{}",
+                    recipe_link(r.key, r.name)
+                ));
+            }
+        }
+        out
     }
 
     /// Reward rows, buffs then recipes: the order they appear in.
     pub fn rows(&self) -> usize {
         self.buffs.len() + self.recipes.len()
+    }
+}
+
+/// A skill's glyph code (`glyphs::skill_glyph`'s table).
+fn skill_code(s: crate::hub::skills::HubSkill) -> &'static str {
+    use crate::hub::skills::HubSkill as H;
+    match s {
+        H::Combat => "E050",
+        H::Farming => "E051",
+        H::Fishing => "E052",
+        H::Mining => "E053",
+        H::Foraging => "E054",
+        _ => "E05A",
     }
 }
 
@@ -136,20 +581,27 @@ pub fn roman(n: u32) -> &'static str {
 /// How far each part of a card has come. Every value is 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timeline {
-    /// The whole card's opacity.
+    /// The whole card's opacity (the light line and the inside).
     pub alpha: f32,
-    /// The light line's reach during the wind-up (it then stays as the plate's top rule).
+    /// The plate fill's opacity: it fades in as the plate unfolds, so no empty dark panel pops up before its text.
+    pub plate: f32,
+    /// The inside's opacity: it fades first on the way out, and last in on the way in.
+    pub content: f32,
+    /// The light line's reach (it grows on entry, stays as the top rule, and draws in at the very end of the exit).
     pub line: f32,
-    /// How open the plate is, from a line (0) to full height (1). Overshoots a little on the way.
+    /// How open the plate is, from a line (0) to full height (1). Overshoots a little on the way in, folds back on
+    /// the way out.
     pub open: f32,
     /// The title and the item row.
     pub title: f32,
-    /// The pips: the new one lights last.
+    /// The tier track: the new node lights last.
     pub pips: f32,
     /// How far the card has lifted away while leaving (0 on screen).
     pub lift: f32,
     /// The glow around the plate: a flash as it opens, then a slow pulse.
     pub glow: f32,
+    /// How far through the exit it is (0 while it holds).
+    pub out: f32,
 }
 
 /// Ease-out cubic.
@@ -165,6 +617,16 @@ fn ease_back(t: f32) -> f32 {
     1.0 + (c + 1.0) * (t - 1.0).powi(3) + c * (t - 1.0).powi(2)
 }
 
+/// Ease-in cubic, for things leaving.
+pub fn ease_in(t: f32) -> f32 {
+    t.clamp(0.0, 1.0).powi(3)
+}
+
+/// How long a card with `rows` reward rows stays before it leaves on its own.
+pub fn hold_for(rows: usize) -> f32 {
+    (HOLD_BASE + HOLD_PER_ROW * rows as f32).min(HOLD_MAX)
+}
+
 /// When a reward row (`i`, counting buffs then recipes) starts to appear, in seconds from the start.
 pub fn row_start(i: usize) -> f32 {
     WINDUP + UNFOLD * 0.6 + TITLE * 0.6 + i as f32 * STAGGER
@@ -175,33 +637,54 @@ pub fn row_in(age: f32, i: usize) -> f32 {
     ease_out((age - row_start(i)) / 0.28)
 }
 
-/// The timeline of a card `age` seconds old that was dismissed at `dismissed` (seconds from the start). None
-/// once it is over.
-pub fn timeline(age: f32, dismissed: Option<f32>) -> Option<Timeline> {
+/// How a card leaves: at `at` seconds from its start, taking `len` seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leave {
+    pub at: f32,
+    pub len: f32,
+}
+
+/// The timeline of a card `age` seconds old that leaves as `leave` says. None once it is over. The exit is the
+/// entrance played backwards: the inside fades, the plate folds back to the light line, the line draws in.
+pub fn timeline(age: f32, leave: Leave) -> Option<Timeline> {
     if age < 0.0 || !age.is_finite() {
         return None;
     }
-    let leave_at = dismissed.map_or(HOLD, |d| d.min(HOLD));
-    let out = (age - leave_at) / EXIT;
+    let out = ((age - leave.at) / leave.len.max(0.01)).max(0.0);
     if out >= 1.0 {
         return None;
     }
-    let out = out.max(0.0);
-    let line = ease_out(age / WINDUP);
-    let open = ease_back((age - WINDUP) / UNFOLD);
-    let t0 = WINDUP + UNFOLD * 0.6;
-    let title = ease_out((age - t0) / TITLE);
+    let enter_line = ease_out(age / WINDUP);
+    // Exit phases: the inside fades over the first 40%, the plate folds over 20% to 85%, the line draws in over 75% to 100%.
+    let fade = ease_in(out / 0.4);
+    let fold = ease_in((out - 0.2) / 0.65);
+    let draw = ease_in((out - 0.75) / 0.25);
+    let t0 = WINDUP;
+    let enter_open = ease_back((age - WINDUP) / UNFOLD).max(0.0);
+    let title = ease_out((age - t0) / TITLE) * (1.0 - fade);
     let pips = ease_out((age - t0 - TITLE * 0.4) / (TITLE * 1.2));
     let flash = (1.0 - ((age - WINDUP) / 0.5).clamp(0.0, 1.0)).powi(2);
     let pulse = 0.5 + 0.5 * (age * 2.4).sin();
+    let open = if out > 0.0 {
+        enter_open.min(1.0) * (1.0 - fold)
+    } else {
+        enter_open
+    };
     Some(Timeline {
-        alpha: (1.0 - out * out).min((age / 0.08).clamp(0.0, 1.0)),
-        line,
-        open: open.max(0.0),
+        alpha: (age / 0.08).clamp(0.0, 1.0),
+        plate: if out > 0.0 {
+            1.0
+        } else {
+            ease_out((age - WINDUP) / 0.25)
+        },
+        content: 1.0 - fade,
+        line: enter_line * (1.0 - draw),
+        open,
         title,
         pips,
-        lift: out * out,
-        glow: (flash * 0.9 + pulse * 0.18).clamp(0.0, 1.0),
+        lift: 0.0,
+        glow: ((flash * 0.9 + pulse * 0.18) * (1.0 - fold)).clamp(0.0, 1.0),
+        out,
     })
 }
 
@@ -251,11 +734,14 @@ pub fn ember(i: usize, n: usize, age: f32) -> Option<(f32, f32, f32)> {
     Some((x, t * 46.0, (t * (1.0 - t) * 4.0).clamp(0.0, 1.0) * 0.8))
 }
 
-/// The cards waiting to show and the one showing.
+/// The cards waiting to show and the one showing. A newer card replaces the one showing: the old one folds away
+/// quickly (`SWAP_EXIT`) and the new one opens in its place. Only the newest waits, so a burst shows its last card.
 #[derive(Clone, Debug, Default)]
 pub struct Queue {
-    waiting: Vec<Unlock>,
+    waiting: Option<Unlock>,
     current: Option<Live>,
+    /// Chat lines for every card pushed (a burst shows only its last card, the chat keeps them all).
+    chat: Vec<String>,
 }
 
 /// The card on screen.
@@ -263,73 +749,104 @@ pub struct Queue {
 pub struct Live {
     pub unlock: Unlock,
     pub started: f32,
-    pub dismissed: Option<f32>,
+    pub leave: Leave,
+}
+
+impl Live {
+    fn new(unlock: Unlock, started: f32) -> Live {
+        let at = hold_for(unlock.rows());
+        Live {
+            unlock,
+            started,
+            leave: Leave { at, len: EXIT },
+        }
+    }
+
+    /// True once the card has begun to leave, on its own or because it was answered or replaced.
+    pub fn leaving(&self, now: f32) -> bool {
+        now - self.started >= self.leave.at
+    }
+
+    /// Starts the exit now, quicker than a natural one, unless it is already leaving sooner.
+    fn leave_now(&mut self, now: f32, len: f32) {
+        let age = (now - self.started).max(0.0);
+        if age < self.leave.at {
+            self.leave = Leave { at: age, len };
+        }
+    }
 }
 
 impl Queue {
-    /// Adds a card. It shows now, or after the ones before it.
+    /// Adds a card. It replaces the one showing (which folds away) and any card still waiting.
     pub fn push(&mut self, unlock: Unlock, now: f32) {
-        self.waiting.push(unlock);
+        self.chat.push(unlock.chat_lines().join("\n"));
+        self.waiting = Some(unlock);
+        if let Some(c) = self.current.as_mut() {
+            // A card that has barely opened goes at once; one that has been read folds away.
+            c.leave_now(now, SWAP_EXIT);
+        }
         self.step(now);
     }
 
-    /// Starts the next card when none shows or the last one is over.
+    /// The chat lines of the cards pushed since the last call.
+    pub fn take_chat(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.chat)
+    }
+
+    /// Starts the waiting card when none shows or the last one is over.
     pub fn step(&mut self, now: f32) {
-        let over = self
-            .current
-            .as_ref()
-            .is_some_and(|c| timeline(now - c.started, c.dismissed).is_none());
+        // A replaced card hands over once its plate has folded to the light line, so the new card's line grows from the
+        // old one's and the screen is never bare between them.
+        let handover = self.waiting.is_some();
+        let over = self.current.as_ref().is_some_and(|c| {
+            timeline(now - c.started, c.leave).is_none_or(|t| handover && t.out >= 0.8)
+        });
+        let replaced = over && self.current.is_some();
         if over {
             self.current = None;
         }
-        if self.current.is_none() && !self.waiting.is_empty() {
-            self.current = Some(Live {
-                unlock: self.waiting.remove(0),
-                started: now,
-                dismissed: None,
-            });
+        if self.current.is_none() {
+            if let Some(u) = self.waiting.take() {
+                // A card that takes over from another starts with its light line already drawn (the old card's line
+                // was still there), so no bare frame shows between them, however slow the frames.
+                let start = if replaced { now - WINDUP } else { now };
+                self.current = Some(Live::new(u, start));
+            }
         }
     }
 
     /// The card showing and its timeline at `now`.
     pub fn live(&self, now: f32) -> Option<(&Live, Timeline)> {
         let c = self.current.as_ref()?;
-        let t = timeline(now - c.started, c.dismissed)?;
+        let t = timeline(now - c.started, c.leave)?;
         Some((c, t))
     }
 
-    /// True while a card is on screen and armed, so a click or the Collections key can answer it.
+    /// True while a card is on screen and not yet leaving, so the Collections key can answer it.
     pub fn answerable(&self, now: f32) -> bool {
-        self.live(now).is_some_and(|(c, _)| {
-            let age = now - c.started;
-            c.dismissed.is_none() && age >= ARM
-        })
+        self.live(now).is_some_and(|(c, _)| !c.leaving(now))
     }
 
-    /// Dismisses the card showing. Returns true when there was an armed card to dismiss.
+    /// Answers the card showing (the book key): it folds away at once. Returns true when there was one.
     pub fn dismiss(&mut self, now: f32) -> bool {
         if !self.answerable(now) {
             return false;
         }
-        if let Some(c) = self.current.as_mut() {
-            c.dismissed = Some(now - c.started);
-        }
+        // The book opens over the card's place, so it goes at once: no fold, no empty plate left over the book.
+        self.current = None;
+        self.waiting = None;
         true
     }
 
-    /// Cards still waiting behind the one showing.
+    /// Cards still waiting behind the one showing (0 or 1).
     pub fn waiting(&self) -> usize {
-        self.waiting.len()
+        usize::from(self.waiting.is_some())
     }
 
     /// Sets the card showing by hand at `age` seconds in (capture presets).
     pub fn set_preset(&mut self, unlock: Unlock, now: f32, age: f32) {
-        self.waiting.clear();
-        self.current = Some(Live {
-            unlock,
-            started: now - age,
-            dismissed: None,
-        });
+        self.waiting = None;
+        self.current = Some(Live::new(unlock, now - age));
     }
 }
 
@@ -369,36 +886,102 @@ mod tests {
 
     #[test]
     fn the_card_winds_up_opens_holds_and_leaves() {
-        let at = |a| timeline(a, None);
+        let l = Leave { at: 5.0, len: EXIT };
+        let at = |a| timeline(a, l);
         let t0 = at(0.15).unwrap();
         assert!(t0.line > 0.3 && t0.open == 0.0);
         assert!(at(WINDUP + UNFOLD + TITLE + 0.5).unwrap().open > 0.99);
-        assert!(at(HOLD - 0.1).unwrap().alpha > 0.99);
-        assert!(at(HOLD + EXIT * 0.5).unwrap().alpha < 0.9);
-        assert!(at(HOLD + EXIT + 0.01).is_none());
+        assert!(at(4.9).unwrap().content > 0.99);
+        // The exit: the inside fades first, then the plate folds, then the line draws in.
+        let a = at(5.0 + EXIT * 0.35).unwrap();
+        assert!(a.content < 0.5 && a.open > 0.9);
+        let b = at(5.0 + EXIT * 0.7).unwrap();
+        assert!(b.open < 0.6 && b.line > 0.9);
+        let c = at(5.0 + EXIT * 0.95).unwrap();
+        assert!(c.open < 0.05 && c.line < 0.6);
+        assert!(at(5.0 + EXIT + 0.01).is_none());
         assert!(at(-1.0).is_none() && at(f32::NAN).is_none());
     }
 
     #[test]
-    fn a_dismissed_card_leaves_at_once_but_never_before_it_is_armed() {
-        let mut q = Queue::default();
-        q.push(Unlock::for_tier("cobble", 1).unwrap(), 10.0);
-        assert!(!q.dismiss(10.2), "a click in the first moments is ignored");
-        assert!(q.dismiss(11.0));
-        assert!(q.live(11.0 + EXIT + 0.05).is_none());
-        assert!(!q.dismiss(11.5), "nothing left to dismiss");
+    fn a_card_stays_longer_with_more_rows_but_never_past_the_cap() {
+        assert!(hold_for(5) > hold_for(1));
+        assert_eq!(hold_for(100), HOLD_MAX);
     }
 
     #[test]
-    fn cards_queue_and_show_one_at_a_time() {
+    fn a_new_card_replaces_the_one_showing_and_only_the_newest_waits() {
         let mut q = Queue::default();
         q.push(Unlock::for_tier("cobble", 1).unwrap(), 0.0);
-        q.push(Unlock::for_tier("cobble", 2).unwrap(), 0.1);
+        assert!(q.answerable(2.0));
+        q.push(Unlock::for_tier("cobble", 2).unwrap(), 2.0);
+        q.push(Unlock::for_tier("cobble", 3).unwrap(), 2.0);
         assert_eq!(q.waiting(), 1);
-        assert_eq!(q.live(1.0).unwrap().0.unlock.tier, 1);
-        q.step(HOLD + EXIT + 0.1);
-        assert_eq!(q.live(HOLD + EXIT + 0.2).unwrap().0.unlock.tier, 2);
+        assert_eq!(q.live(2.0).unwrap().0.unlock.tier, 1);
+        assert!(!q.answerable(2.0 + SWAP_EXIT * 0.5 + 0.01) || q.live(2.1).unwrap().0.leaving(2.1));
+        q.step(2.0 + SWAP_EXIT * 0.9);
+        assert_eq!(q.live(2.3).unwrap().0.unlock.tier, 3);
         assert_eq!(q.waiting(), 0);
+    }
+
+    #[test]
+    fn a_replacing_card_starts_with_its_line_drawn_and_the_book_key_clears_at_once() {
+        let mut q = Queue::default();
+        q.push(Unlock::for_tier("cobble", 1).unwrap(), 0.0);
+        q.push(Unlock::for_tier("cobble", 2).unwrap(), 3.0);
+        // A slow frame lands after the old plate has folded: the new card is already showing, line drawn.
+        q.step(3.0 + SWAP_EXIT * 0.9);
+        let (live, t) = q.live(3.0 + SWAP_EXIT * 0.9).unwrap();
+        assert_eq!(live.unlock.tier, 2);
+        assert!(t.line > 0.99, "no bare frame between cards");
+        assert!(q.dismiss(3.0 + SWAP_EXIT));
+        assert!(
+            q.live(3.0 + SWAP_EXIT).is_none(),
+            "gone the instant the book opens"
+        );
+    }
+
+    #[test]
+    fn a_card_leaves_on_its_own_and_the_book_key_answers_it_once() {
+        let mut q = Queue::default();
+        q.push(Unlock::for_tier("cobble", 1).unwrap(), 10.0);
+        assert!(q.dismiss(10.2), "the book key answers at once");
+        assert!(!q.dismiss(10.25), "a second press has nothing to answer");
+        assert!(q.live(10.2 + SWAP_EXIT + 0.05).is_none());
+        q.push(Unlock::for_tier("cobble", 2).unwrap(), 20.0);
+        let hold = hold_for(q.live(20.0).unwrap().0.unlock.rows());
+        assert!(q.live(20.0 + hold + EXIT + 0.05).is_none());
+    }
+
+    #[test]
+    fn a_custom_card_takes_rows_from_the_builder() {
+        let u = Unlock::custom("SKILL LEVEL", "Mining 12", "E05A", 0, 0)
+            .with_stat(Stat::MiningSpeed, 4, Some(2))
+            .with_xp(5)
+            .with_recipe("slate_helmet");
+        assert_eq!(u.rows(), 3);
+        assert_eq!(u.label, "SKILL LEVEL");
+        assert!(u.buffs[0].before == Some(2) && !u.buffs[0].code.is_empty());
+    }
+
+    #[test]
+    fn skill_and_hearth_levels_make_cards() {
+        use crate::hub::skills::HubSkill;
+        let u = Unlock::for_skill(HubSkill::Mining, 5).unwrap();
+        assert_eq!(u.sub, "Level 5");
+        assert!(u.rows() >= 2 && u.buffs.iter().any(|b| b.xp));
+        assert!(Unlock::for_skill(HubSkill::Enchanting, 5).is_none());
+        let h = Unlock::for_hearth(10).unwrap();
+        assert!(h.buffs.iter().any(|b| b.text == "Wayfarer"));
+        assert!(Unlock::for_hearth(0).is_none() && Unlock::for_hearth(1).is_some());
+    }
+
+    #[test]
+    fn a_collection_card_knows_the_next_milestone() {
+        let u = Unlock::for_tier("cobble", 1).unwrap();
+        assert!(u.next_at.is_some());
+        let top = Unlock::for_tier("cobble", u.of).unwrap();
+        assert!(top.next_at.is_none());
     }
 
     #[test]
@@ -417,5 +1000,32 @@ mod tests {
         assert!(row_start(1) > row_start(0));
         assert_eq!(row_in(0.0, 0), 0.0);
         assert!(row_in(5.0, 3) > 0.99);
+    }
+
+    #[test]
+    fn a_collection_card_shows_the_total_before_and_after_and_hearth_xp_last() {
+        let first = Unlock::for_tier("cobble", 1).unwrap();
+        let h = first.buffs.iter().find(|b| b.name == "Health").unwrap();
+        assert_eq!((h.before, h.amount), (Some(0), 5));
+        let third = Unlock::for_tier("cobble", 3).unwrap();
+        let ms = third
+            .buffs
+            .iter()
+            .find(|b| b.name == "Mining Speed")
+            .unwrap();
+        assert_eq!(ms.before, Some(2));
+        assert_eq!(ms.amount, 4);
+        let last = third.buffs.last().unwrap();
+        assert!(last.xp && last.before.is_none());
+        assert_eq!(
+            last.amount,
+            crate::gameplay::collection::HEARTH_XP_PER_MILESTONE
+        );
+        // Every stat row carries its attribute glyph.
+        assert!(third
+            .buffs
+            .iter()
+            .filter(|b| !b.xp)
+            .all(|b| !b.code.is_empty()));
     }
 }

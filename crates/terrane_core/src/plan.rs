@@ -4,7 +4,10 @@ use crate::{
     content::{SpawnContent, NO_SPAWN},
     noise::*,
     salt,
-    terrain::{base_height, coarse_height},
+    terrain::{
+        base_height, climate_biome, coarse_height, is_spawn_biome, spawn_biome_pick,
+        spawn_biome_rank, Biome,
+    },
     SEA,
 };
 use std::{
@@ -57,13 +60,12 @@ pub struct Landmark {
     /** height the ground is pulled to */
     pub ground: f32,
 }
-/// Furthest, in blocks, that the trail wander can move a point. Its noise is 0..=1 per axis, scaled by 60
-/// and centred, so each axis moves at most 30 and the diagonal at most 30 * sqrt(2), about 42.4.
-const WANDER_REACH: f32 = 44.0;
 pub struct WorldPlan {
     pub seed: u64,
     /// The spawn plaza's content (see `content`). `new` leaves it empty; `with_spawn` sets the game's.
     pub spawn: &'static dyn SpawnContent,
+    /// The biome of the spawn village (`spawn_choice`), read once so a column does not search for it.
+    pub spawn_biome: Biome,
     pub landmarks: Vec<Landmark>,
     /** pairs of landmark indices joined by a trail */
     pub routes: Vec<(usize, usize)>,
@@ -100,13 +102,15 @@ const TRAIL_QUERY: f32 = 16.0;
 const MASK_CELL: f32 = 16.0;
 /// A square is flagged when a trail comes within this many blocks of its centre. Larger than the terrain's reach
 /// (12 plus the wander, 56) and the half diagonal of a square, so a flag never misses a column that is near a trail.
-const MASK_REACH: f32 = 68.0;
+const MASK_REACH: f32 = 40.0;
 
 /// Blocks either side of a trail sample over which the terrain is averaged to make the trail's profile.
 const PROFILE_HALF: usize = 6;
-/// Steepest climb a trail's profile may take, in blocks of height per block along the trail. A trail climbs by a
-/// slab at each half block and by a full step where this allows, never up a wall.
-const PROFILE_GRADE: f32 = 0.25;
+/// Steepest climb a trail's profile may take, in blocks of height per block along the trail. 0.4 is a gentle
+/// staircase (a block of rise every 2.5 blocks); a trail climbs by a slab at each half block and by a full step where
+/// this allows, never up a wall. It was 0.25, which cut about half of the mountain trail once the profile followed
+/// the carved ground. 0.45 and up break the one-block adjacency rule (`tests/trail_profile.rs`).
+const PROFILE_GRADE: f32 = 0.4;
 /// How far the raw ground may sit from the profile before the trail is cut there. A bigger gap is a cliff or a bluff.
 const CUT_DEVIATION: f32 = 2.5;
 /// A run of walkable trail shorter than this many blocks is dropped, so a trail never stubs out on a slope.
@@ -169,12 +173,33 @@ fn resample(line: &[(f32, f32)], step: f32) -> Vec<(f32, f32)> {
     out
 }
 
+/// How far the old trail wander moves a point (blocks): the route is laid out in a warped space, and `unwarp` puts
+/// it where the ground really is. Each axis moves at most 30.
+fn warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
+    (
+        (fbm(seed ^ salt::TRAIL_WARP_X, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
+        (fbm(seed ^ salt::TRAIL_WARP_Z, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
+    )
+}
+
+/// The world point whose warped position is `q`: where a route point really is. The warp is smooth, so the fixed
+/// point `u = q - warp(u)` converges in a few passes. Baking it in here means the profile is measured on the ground
+/// the path actually crosses, not on ground up to 42 blocks away.
+fn unwarp(seed: u64, q: (f32, f32)) -> (f32, f32) {
+    let mut u = q;
+    for _ in 0..6 {
+        let d = warp(seed, u.0, u.1);
+        u = (q.0 - d.0, q.1 - d.1);
+    }
+    u
+}
+
 /// The walkable pieces of one trail, each a one-block segment carrying its profile height at both ends.
 ///
 /// The profile is the terrain averaged over `PROFILE_HALF` blocks either side, then limited to `PROFILE_GRADE` per
 /// block, so it climbs and falls smoothly. Where the raw ground sits too far from the profile, or under the sea, the
 /// trail is cut. Runs shorter than `MIN_RUN` are dropped. Depends only on the seed and the route.
-fn trail_profile(seed: u64, line: &[(f32, f32)]) -> TrailProfile {
+fn trail_profile(ground: &dyn Fn(f32, f32) -> f32, line: &[(f32, f32)]) -> TrailProfile {
     let pts = resample(line, 1.0);
     let n = pts.len();
     if n < 2 {
@@ -184,7 +209,7 @@ fn trail_profile(seed: u64, line: &[(f32, f32)]) -> TrailProfile {
             walk: Vec::new(),
         };
     }
-    let raw: Vec<f32> = pts.iter().map(|p| base_height(seed, p.0, p.1)).collect();
+    let raw: Vec<f32> = pts.iter().map(|p| ground(p.0, p.1)).collect();
     let mut p: Vec<f32> = (0..n)
         .map(|i| {
             let lo = i.saturating_sub(PROFILE_HALF);
@@ -747,9 +772,9 @@ const MAINLAND_SHARE: f32 = 0.75;
 /// about 58% land) keeps its spawn and its world, and only the origin in the sea moves.
 const ORIGIN_SHARE: f32 = 0.5;
 /// How far above sea level a searched spawn site's ground must stand, so the plaza needs no lift.
-const SPAWN_MIN_HEIGHT: f32 = 8.0;
+const SPAWN_MIN_HEIGHT: f32 = 4.0;
 /// How far from the origin the spawn may move, in blocks.
-const SPAWN_SEARCH_MAX: i32 = 640;
+const SPAWN_SEARCH_MAX: i32 = 1600;
 /// Spacing between the rings of spawn candidates searched outward from the origin.
 const SPAWN_SEARCH_STEP: i32 = 32;
 
@@ -773,34 +798,157 @@ fn land_share(seed: u64, x: i32, z: i32) -> f32 {
     land as f32 / total as f32
 }
 
-/// Where the spawn plaza stands. The origin when it is mainland (most seeds, and then nothing changes). Otherwise the
-/// nearest mainland site found by searching outward in rings from the origin, in a fixed order, so the answer is a
-/// pure function of the seed. Falls back to the origin when no mainland lies within `SPAWN_SEARCH_MAX`.
-pub fn spawn_site(seed: u64) -> (i32, i32) {
-    if land_share(seed, 0, 0) >= ORIGIN_SHARE {
-        return (0, 0);
+/// Radii, in blocks from a spawn candidate's centre, where the natural biome is sampled (8 bearings each, plus the
+/// centre). They reach the edge of the spawn zone (flat pad, `SPAWN_ZONE` and its feather), so the stamped biome
+/// only ever fills ground that already has it.
+const SPAWN_PROBE_RADII: [f32; 2] = [64.0, 120.0];
+/// Most the sampled ground may rise or fall inside the probe disc for a village to sit flush on it.
+const SPAWN_MAX_RELIEF: f32 = 40.0;
+/// Highest the spawn ground may stand over the sea: a village belongs on lowland, not in a mountain range.
+const SPAWN_MAX_HEIGHT: f32 = 46.0;
+/// Fewest probe points (of 17) that must share the centre's biome for a site to count as that biome's country.
+const SPAWN_MIN_SAME: usize = 12;
+
+/// Where the spawn plaza stands and what biome its village has.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct SpawnChoice {
+    pub x: i32,
+    pub z: i32,
+    pub biome: Biome,
+}
+
+/// The biome of the country at a spawn candidate, when it is one biome all round and flat enough for a village:
+/// the centre and the probe ring all give the same `climate_biome`, the ground stays within `SPAWN_MAX_RELIEF` and
+/// under `SPAWN_MAX_HEIGHT`, and the site passes the mainland test. `None` when any of that fails.
+fn site_biome(seed: u64, x: i32, z: i32, min_share: f32) -> Option<Biome> {
+    let ground = site_ground(seed, x, z, Kind::SpawnPlaza.radius());
+    if ground < SEA as f32 + SPAWN_MIN_HEIGHT || ground > SEA as f32 + SPAWN_MAX_HEIGHT {
+        return None;
     }
-    let mut r = SPAWN_SEARCH_STEP;
+    let at = |px: f32, pz: f32| {
+        let h = base_height(seed, px, pz);
+        (
+            h,
+            climate_biome(seed, px, pz, (h - SEA as f32).round() as i32),
+        )
+    };
+    let (h0, centre) = at(x as f32, z as f32);
+    if !is_spawn_biome(centre) && centre != Biome::Cherry && centre != Biome::OldGrowth {
+        return None;
+    }
+    if !is_spawn_biome(centre) {
+        return None;
+    }
+    let (mut lo, mut hi, mut same, mut n) = (h0, h0, 1usize, 1usize);
+    for r in SPAWN_PROBE_RADII {
+        for k in 0..8 {
+            let a = k as f32 * std::f32::consts::FRAC_PI_4;
+            let (h, b) = at(x as f32 + a.cos() * r, z as f32 + a.sin() * r);
+            lo = lo.min(h);
+            hi = hi.max(h);
+            n += 1;
+            if b == centre {
+                same += 1;
+            }
+        }
+    }
+    debug_assert_eq!(n, 17);
+    if same < SPAWN_MIN_SAME || hi - lo > SPAWN_MAX_RELIEF || lo < SEA as f32 - 1.0 {
+        return None;
+    }
+    (land_share(seed, x, z) >= min_share).then_some(centre)
+}
+
+/// The search runs this many blocks past the nearest suitable site and the seed picks among the biomes found in that
+/// band. Wide enough that most seeds have a few to pick from, narrow enough to keep the village near the origin.
+const SPAWN_PICK_BAND: i32 = 192;
+
+fn search_spawn(seed: u64) -> SpawnChoice {
+    // The nearest site of each biome class, in search order.
+    let mut found: Vec<SpawnChoice> = Vec::new();
+    let mut first_any: Option<SpawnChoice> = None;
+    let mut first_r: Option<i32> = None;
+    let mut r = 0;
     while r <= SPAWN_SEARCH_MAX {
-        let n = ((std::f32::consts::TAU * r as f32) / SPAWN_SEARCH_STEP as f32).ceil() as i32;
+        let n = if r == 0 {
+            1
+        } else {
+            ((std::f32::consts::TAU * r as f32) / SPAWN_SEARCH_STEP as f32).ceil() as i32
+        };
         for k in 0..n {
             let a = k as f32 / n as f32 * std::f32::consts::TAU;
             let (x, z) = (
                 (a.cos() * r as f32).round() as i32,
                 (a.sin() * r as f32).round() as i32,
             );
-            // The plaza must stand on its own ground, not be lifted up from the coast (`SEA + 6` is the floor for a
-            // site the sea has covered): a site that needs the lift is a low shore, not a spawn.
-            if land_share(seed, x, z) >= MAINLAND_SHARE
-                && site_ground(seed, x, z, Kind::SpawnPlaza.radius())
-                    >= SEA as f32 + SPAWN_MIN_HEIGHT
-            {
-                return (x, z);
+            // The origin may be a coast (`ORIGIN_SHARE`); any other site must be real mainland.
+            let share = if r == 0 { ORIGIN_SHARE } else { MAINLAND_SHARE };
+            let Some(b) = site_biome(seed, x, z, share) else {
+                continue;
+            };
+            let c = SpawnChoice { x, z, biome: b };
+            first_any.get_or_insert(c);
+            if !found.iter().any(|f| f.biome == b) {
+                found.push(c);
             }
+        }
+        if first_any.is_some() && first_r.is_none() {
+            first_r = Some(r);
+        }
+        if first_r.is_some_and(|f| r >= f + SPAWN_PICK_BAND) {
+            break;
         }
         r += SPAWN_SEARCH_STEP;
     }
-    (0, 0)
+    if found.is_empty() {
+        return first_any.unwrap_or(SpawnChoice {
+            x: 0,
+            z: 0,
+            biome: Biome::Meadow,
+        });
+    }
+    let mut options: Vec<SpawnChoice> = found;
+    let want = spawn_biome_pick(seed);
+    // A meadow hosts a marsh village only when the seed asks for one (the marsh is the village's own pond ground).
+    if want == Biome::Marsh {
+        if let Some(m) = options.iter().copied().find(|c| c.biome == Biome::Meadow) {
+            return SpawnChoice {
+                biome: Biome::Marsh,
+                ..m
+            };
+        }
+    }
+    // Fixed order (by the table, not by distance), so the seed's pick does not depend on which ring found a site first.
+    options.sort_by_key(|c| spawn_biome_rank(c.biome));
+    // The seed's own pick wins when it is on offer; else its hash chooses among what is.
+    if let Some(c) = options.iter().find(|c| c.biome == want) {
+        return *c;
+    }
+    let i = (rand(seed ^ salt::SPAWN_BIOME, 1, 0) * options.len() as f32) as usize;
+    options[i.min(options.len() - 1)]
+}
+
+thread_local! {
+    static SPAWN_MEMO: std::cell::RefCell<HashMap<u64, SpawnChoice>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Where the spawn plaza stands and the biome of its village, from the seed alone. The seed picks a biome
+/// (`spawn_biome_pick`); the search runs outward from the origin in rings, in a fixed order, and takes the nearest
+/// flat lowland whose natural biome is that pick, so the village stands in its biome's own country and the ground
+/// round it needs no stamped patch. A pure function of the seed, so load order cannot change it; cached per seed.
+pub fn spawn_choice(seed: u64) -> SpawnChoice {
+    if let Some(c) = SPAWN_MEMO.with(|m| m.borrow().get(&seed).copied()) {
+        return c;
+    }
+    let c = search_spawn(seed);
+    SPAWN_MEMO.with(|m| m.borrow_mut().insert(seed, c));
+    c
+}
+
+/// Where the spawn plaza stands (see `spawn_choice`).
+pub fn spawn_site(seed: u64) -> (i32, i32) {
+    let c = spawn_choice(seed);
+    (c.x, c.z)
 }
 
 /// Average land height over a landmark's footprint, so one bump under the centre cannot bury or strand it.
@@ -818,9 +966,27 @@ fn site_ground(seed: u64, x: i32, z: i32, radius: f32) -> f32 {
 }
 impl WorldPlan {
     pub fn new(seed: u64) -> Self {
-        // Spawn sits at the origin when that is mainland, else at the nearest large mainland site (`spawn_site`), so
-        // the plaza never raises a small islet out of the sea.
-        let (sx, sz) = spawn_site(seed);
+        // The plaza stands on flat lowland whose natural biome is the village's (`spawn_choice`).
+        Self::at(seed, spawn_choice(seed))
+    }
+    /// The plan with the plaza on the origin, whatever is there. For tests and tools of generic terrain code that
+    /// measure a fixed window round the origin (seams, water, shores): the game itself uses `new`.
+    pub fn new_at_origin(seed: u64) -> Self {
+        Self::at(
+            seed,
+            SpawnChoice {
+                x: 0,
+                z: 0,
+                biome: spawn_biome_pick(seed),
+            },
+        )
+    }
+    fn at(seed: u64, choice: SpawnChoice) -> Self {
+        let SpawnChoice {
+            x: sx,
+            z: sz,
+            biome: spawn_biome,
+        } = choice;
         let spawn_ground = site_ground(seed, sx, sz, Kind::SpawnPlaza.radius())
             .max(SEA as f32 + 6.0)
             .round();
@@ -916,12 +1082,33 @@ impl WorldPlan {
                 }
             })
             .collect();
-        let profiles: Vec<TrailProfile> = trails.iter().map(|l| trail_profile(seed, l)).collect();
+        // The routes were laid out in a warped space; put them where the ground really is, then level them on the
+        // ground there as it is carved (rivers, gullies, valleys, landmark pads): the profile must follow what
+        // the player walks on. The ground comes from a terrain over this plan without its trails.
+        let trails: Vec<Vec<(f32, f32)>> = trails
+            .iter()
+            .map(|l| l.iter().map(|&q| unwarp(seed, q)).collect())
+            .collect();
+        let bare = std::sync::Arc::new(Self {
+            seed,
+            spawn: &NO_SPAWN,
+            spawn_biome,
+            landmarks: landmarks.clone(),
+            routes: routes.clone(),
+            trails: Vec::new(),
+            steep: Vec::new(),
+            trail_index: TrailIndex::default(),
+        });
+        let terrain = crate::terrain::Terrain::new(bare);
+        let ground = |x: f32, z: f32| terrain.trail_ground_height(x, z);
+        let profiles: Vec<TrailProfile> =
+            trails.iter().map(|l| trail_profile(&ground, l)).collect();
         let segs = trail_segments(&profiles);
         let trail_index = TrailIndex::new(&trails, &segs);
         Self {
             seed,
             spawn: &NO_SPAWN,
+            spawn_biome,
             landmarks,
             routes,
             trails,
@@ -937,6 +1124,15 @@ impl WorldPlan {
                 !route_on_land(self.seed, &self.landmarks, a, b, f32::INFINITY).is_empty()
             })
             .count()
+    }
+    /// `with_spawn` with the plaza on the origin (`new_at_origin`), for tests that pin world coordinates.
+    pub fn with_spawn_at_origin(seed: u64, spawn: &'static dyn SpawnContent) -> Self {
+        let plan = Self {
+            spawn,
+            ..Self::new_at_origin(seed)
+        };
+        spawn.approaches(seed, &plan.trail_bearings(crate::content::APPROACH_RADIUS));
+        plan
     }
     /// The same plan with the game's spawn content. The plan itself does not depend on the content.
     pub fn with_spawn(seed: u64, spawn: &'static dyn SpawnContent) -> Self {
@@ -995,8 +1191,7 @@ impl WorldPlan {
         bearings
     }
     /// `trail_distance`, answered only where it can matter: the exact value when it is under `limit`,
-    /// and `f32::MAX` otherwise. The wander moves a point by at most `WANDER_REACH` blocks, so a point
-    /// farther than `limit + WANDER_REACH` from every trail is skipped before the wander noise is sampled.
+    /// and `f32::MAX` otherwise. A point farther than `limit` from every trail is skipped early.
     /// The terrain asks with `limit` = 12, where every answer it uses is a comparison against a value under 12.
     pub fn trail_distance_within(&self, x: f32, z: f32, limit: f32) -> f32 {
         self.trail_ground_within(x, z, limit)
@@ -1004,7 +1199,7 @@ impl WorldPlan {
     }
     /// `trail_ground`, answered only where it can matter (see `trail_distance_within`).
     pub fn trail_ground_within(&self, x: f32, z: f32, limit: f32) -> Option<(f32, f32)> {
-        let reach = limit + WANDER_REACH;
+        let reach = limit;
         if !self.trail_index.may_be_near(x, z) {
             return None;
         }
@@ -1022,10 +1217,7 @@ impl WorldPlan {
     /// profile height the trail's ground is pulled to at that nearest point. `None` when no walkable trail segment
     /// is within `TRAIL_QUERY` blocks. Cut sections of a trail are not in the index, so they give no answer.
     pub fn trail_ground(&self, x: f32, z: f32) -> Option<(f32, f32)> {
-        let (wx, wz) = (
-            x + (fbm(self.seed ^ salt::TRAIL_WARP_X, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
-            z + (fbm(self.seed ^ salt::TRAIL_WARP_Z, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
-        );
+        let (wx, wz) = (x, z);
         let near = self
             .trail_index
             .near(wx, wz, TRAIL_QUERY)
@@ -1047,6 +1239,35 @@ impl WorldPlan {
             }
         }
         Some((near, hsum / wsum))
+    }
+    /// How many blocks of trail are walkable (in the index) and how many the routes have in all (tests and tools).
+    #[doc(hidden)]
+    pub fn trail_coverage(&self) -> (usize, usize) {
+        let walk = self
+            .trail_index
+            .cells
+            .iter()
+            .flatten()
+            .map(|s| {
+                (
+                    s.a.0.to_bits(),
+                    s.a.1.to_bits(),
+                    s.b.0.to_bits(),
+                    s.b.1.to_bits(),
+                )
+            })
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+        let all: f32 = self
+            .trails
+            .iter()
+            .map(|l| {
+                l.windows(2)
+                    .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+                    .sum::<f32>()
+            })
+            .sum();
+        (walk, all.round() as usize)
     }
     /// Distance in blocks from (x, z) to the nearest walkable trail centre line (see `trail_ground`).
     /// Exact for distances under `TRAIL_QUERY` blocks; `f32::MAX` when no trail segment is that near.

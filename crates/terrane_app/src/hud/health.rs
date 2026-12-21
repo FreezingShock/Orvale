@@ -100,6 +100,20 @@ pub fn show(
         });
 }
 
+/// The breath bar: one bar panel of its own, at `panel` (`stack::breath`).
+pub fn show_breath(ctx: &Context, panel: Rect, bar: Bar, look: &Look) {
+    Area::new(Id::unique("hud_breath"))
+        .fixed_pos(panel.min)
+        .interactable(false)
+        .fade_in(false)
+        .show(ctx, |ui| {
+            let (_, _) = ui.allocate_exact_size(panel.size(), Sense::hover());
+            let p = ui.painter().clone();
+            hotbar::back_panel(ui.ctx(), &p, back_rect_inverse(panel), look);
+            paint_bar(&p, panel, &bar);
+        });
+}
+
 /// The bar rectangle whose back panel is `panel`: `panel` shrunk by the hotbar's padding, which `back_rect` adds.
 fn back_rect_inverse(panel: Rect) -> Rect {
     let zero = Rect::from_center_size(panel.center(), vec2(0.0, 0.0));

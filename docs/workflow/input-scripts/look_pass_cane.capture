@@ -1,0 +1,5 @@
+# Sugarcane on a river shore, seed 7, default time (Autumn Day 1, 8:30). Poses from the sugarcane thread (13 Dec).
+# Run by scripts/gpu_look_pass.ps1; shots land in captures/ and are copied to the look-pass folder.
+out captures
+shot cane_mid 120.5 53.0 -55.0 0.0 -0.2
+shot cane_near 118.5 49.6 -58.0 0.0 -0.25

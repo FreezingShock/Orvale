@@ -79,15 +79,117 @@ pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
     ),
     (
         "wheat",
+        Kind::Material,
+        Kind::Prop,
+        "the wheat item is a sheaf cut from the wheat prop the field and the steppe grow (the crop block is wheat_crop)",
+    ),
+    (
+        "hay_bale",
         Kind::Block,
         Kind::Prop,
-        "the wheat block is the plant the ground draws with the wheat prop (ground.rs)",
+        "the hay bale block packs nine wheat; the village's hay_bale prop is the loose stack it draws in yards",
+    ),
+    (
+        "barrel",
+        Kind::Block,
+        Kind::Prop,
+        "the barrel block is the container drawn by its own model (barrel.rs); the village's barrel prop is the loose cask it draws in yards",
+    ),
+    (
+        "red_shrub",
+        Kind::Block,
+        Kind::Prop,
+        "the red shrub block is what a wild red shrub picks as; the prop is its first model (grass_models)",
     ),
     (
         "rose",
         Kind::Block,
         Kind::Prop,
         "the rose block is the plant drawn with the rose prop (item_look::plant_sprite)",
+    ),
+    (
+        "aster",
+        Kind::Block,
+        Kind::Prop,
+        "the aster block is the flower drawn with the aster prop (item_look::plant_sprite)",
+    ),
+    (
+        "fern",
+        Kind::Block,
+        Kind::Prop,
+        "the fern block is the plant drawn with the fern prop (item_look::plant_sprite)",
+    ),
+    (
+        "bracken",
+        Kind::Block,
+        Kind::Prop,
+        "the bracken block is the plant drawn with the bracken prop (item_look::plant_sprite)",
+    ),
+    (
+        "bluebell",
+        Kind::Block,
+        Kind::Prop,
+        "the bluebell block is the flower drawn with the bluebell prop (item_look::plant_sprite)",
+    ),
+    (
+        "clover",
+        Kind::Block,
+        Kind::Prop,
+        "the clover block is the flower drawn with the clover prop (item_look::plant_sprite)",
+    ),
+    (
+        "daisy_pink",
+        Kind::Block,
+        Kind::Prop,
+        "the daisy pink block is the flower drawn with the daisy_pink prop (item_look::plant_sprite)",
+    ),
+    (
+        "daisy_white",
+        Kind::Block,
+        Kind::Prop,
+        "the daisy white block is the flower drawn with the daisy_white prop (item_look::plant_sprite)",
+    ),
+    (
+        "foxglove",
+        Kind::Block,
+        Kind::Prop,
+        "the foxglove block is the flower drawn with the foxglove prop (item_look::plant_sprite)",
+    ),
+    (
+        "heather",
+        Kind::Block,
+        Kind::Prop,
+        "the heather block is the flower drawn with the heather prop (item_look::plant_sprite)",
+    ),
+    (
+        "lavender",
+        Kind::Block,
+        Kind::Prop,
+        "the lavender block is the flower drawn with the lavender prop (item_look::plant_sprite)",
+    ),
+    (
+        "marigold",
+        Kind::Block,
+        Kind::Prop,
+        "the marigold block is the flower drawn with the marigold prop (item_look::plant_sprite)",
+    ),
+    (
+        "poppy_orange",
+        Kind::Block,
+        Kind::Prop,
+        "the poppy orange block is the flower drawn with the poppy_orange prop (item_look::plant_sprite)",
+    ),
+    (
+        "sunflower",
+        Kind::Block,
+        Kind::Prop,
+        "the sunflower block is the flower drawn with the sunflower prop (item_look::plant_sprite)",
+    ),
+    (
+        "yarrow",
+        Kind::Block,
+        Kind::Prop,
+        "the yarrow block is the flower drawn with the yarrow prop (item_look::plant_sprite)",
     ),
 ];
 
@@ -260,7 +362,7 @@ mod tests {
         );
         assert_eq!(
             describe("wheat").as_deref(),
-            Some("orvale:wheat (block), orvale:wheat (prop)")
+            Some("orvale:wheat (material), orvale:wheat (prop)")
         );
         assert_eq!(describe("nothing_here"), None);
     }

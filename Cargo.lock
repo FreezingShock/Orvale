@@ -2330,6 +2330,7 @@ dependencies = [
 name = "orvale_core"
 version = "0.20.0"
 dependencies = [
+ "orvale_shell",
  "rodio",
  "terrane_core",
 ]
@@ -2340,6 +2341,7 @@ version = "0.1.0"
 dependencies = [
  "dhat",
  "egui 0.38.0",
+ "glam",
  "orvale_core",
  "terrane_app",
  "terrane_core",
@@ -2352,11 +2354,18 @@ name = "orvale_launcher"
 version = "0.1.0"
 dependencies = [
  "eframe",
- "orvale_core",
+ "orvale_shell",
  "png",
  "sysinfo",
  "terrane_core",
  "winres",
+]
+
+[[package]]
+name = "orvale_shell"
+version = "0.20.0"
+dependencies = [
+ "terrane_core",
 ]
 
 [[package]]

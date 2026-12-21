@@ -1,6 +1,8 @@
+# env: TERRANE_FARM_LAB=1
 # Farming, part 3b: till with a hoe, sow wheat seeds, fertilize the sprout up to ripe wheat, then harvest it.
-# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
-# The same spawn and grass cell as farming_till.input. Hotbar: 1 hoe (given by /give), 2 seeds, 3 fertilizer.
+# Run: TERRANE_FARM_LAB=1 XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# In the farm lab (19 Dec): the old pose at -19 56 4 on seed 7 now stands inside a maple crown, so the script uses the lab's dry
+# tilled row at z = -6 (`farming::lab_cells`), which is already tilled (and wet from the lab pool by then). Hotbar: 1 hoe (given by /give), 2 seeds, 3 fertilizer.
 # Fertilizer moves a crop 1 to 3 stages at random: a shot after each use shows the stages in order, until it is ripe.
 # Bugs this catches: seeds that do not sow on tilled dirt, fertilizer that does nothing, a ripe crop that drops no seeds.
 wait_ms 3000
@@ -17,13 +19,13 @@ wait 20
 give orvale:wheat_seeds 4
 give orvale:fertilizer 20
 wait 10
-stand -19 56 4 0 -1.2
+stand 1531.5 181 1019.5 -1.5708 -0.95
 wait_ms 4000
 key tap Digit1
 wait 10
 click right
 wait_ms 1500
-expect aimed tilled_dirt
+expect aimed wet_tilled_dirt
 shot crops_0_tilled
 key tap Digit2
 wait 10

@@ -131,9 +131,75 @@ pub fn take_held() -> Vec<[i32; 3]> {
     HELD.with(|q| std::mem::take(&mut *q.borrow_mut()))
 }
 
-/// The swings left by toggles on this thread since the last call.
-pub fn take_swings() -> Vec<terrane_core::swing::Swing> {
-    SWINGS.with(|q| std::mem::take(&mut *q.borrow_mut()))
+/// The swings left by toggles on this thread since the last call, each with the sides of its cells that touch a solid
+/// block (`Swing::sides`), read from `world`, so a turning leaf is shaded at the walls as the standing one is.
+pub fn take_swings(world: &mut World) -> Vec<terrane_core::swing::Swing> {
+    let mut out = SWINGS.with(|q| std::mem::take(&mut *q.borrow_mut()));
+    for s in &mut out {
+        let rows = s
+            .boxes
+            .iter()
+            .map(|b| b.max[1])
+            .fold(1.0f32, f32::max)
+            .ceil() as i32;
+        s.sides = (0..rows)
+            .map(|r| {
+                let c = [s.cell[0], s.cell[1] + r, s.cell[2]];
+                if !terrane_core::block::is_prop_block(world.get_block(c[0], c[1], c[2])) {
+                    return 0;
+                }
+                let dirs = [
+                    [1, 0, 0],
+                    [-1, 0, 0],
+                    [0, 1, 0],
+                    [0, -1, 0],
+                    [0, 0, 1],
+                    [0, 0, -1],
+                ];
+                let mut m = 0u8;
+                for (i, d) in dirs.iter().enumerate() {
+                    if terrane_core::mesh::occludes(world.get_block(
+                        c[0] + d[0],
+                        c[1] + d[1],
+                        c[2] + d[2],
+                    )) {
+                        m |= 1 << i;
+                    }
+                }
+                m
+            })
+            .collect();
+        s.light = baked_light(world, s.cell, s.sides.len() as i32);
+    }
+    out
+}
+
+/// The baked block light (what the standing shape takes) at `rows` cells up from `cell`: a flood fill of the sources
+/// round it, the same fill the mesher runs (`terrane_core::light`), over a window wide enough for the brightest one.
+fn baked_light(world: &mut World, cell: [i32; 3], rows: i32) -> Vec<u8> {
+    use terrane_core::light::{flood_n, REACH};
+    let half = REACH as i32 + 2;
+    let n = (2 * half + 1) as usize;
+    let mut blocks = vec![0; n * n * n];
+    for y in 0..n {
+        for z in 0..n {
+            for x in 0..n {
+                blocks[x + z * n + y * n * n] = world.get_block(
+                    cell[0] + x as i32 - half,
+                    cell[1] + y as i32 - half,
+                    cell[2] + z as i32 - half,
+                );
+            }
+        }
+    }
+    let mut light = vec![0u8; n * n * n];
+    flood_n(&blocks, &mut light, n);
+    (0..rows)
+        .map(|r| {
+            let (x, z, y) = (half as usize, half as usize, (half + r) as usize);
+            light[x + z * n + y * n * n]
+        })
+        .collect()
 }
 
 /// Lets the mesh show the door cells again once its picture has turned, and re-meshes them.
@@ -214,4 +280,11 @@ fn seam_of(
         t1 = t1.min(u.max(v));
     }
     (t0 <= t1).then_some(bottoms[0].0)
+}
+
+/// Queues the picture of a gate turning (`fence_gates::toggle`): its swings, and the cell held back from the mesh.
+pub(crate) fn queue(swings: Vec<terrane_core::swing::Swing>, cell: [i32; 3]) {
+    SWINGS.with(|q| q.borrow_mut().extend(swings));
+    terrane_core::block::hold_prop(cell);
+    HELD.with(|q| q.borrow_mut().push(cell));
 }

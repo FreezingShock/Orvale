@@ -1,0 +1,21 @@
+# Your Profile page with the new attributes (17 Dec): opens the Hearthbook, then the profile page.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyM
+wait 40
+mouse move 640 145
+wait 120
+click left 640 145
+wait 400
+shot profile_page
+mouse move 784 211
+wait 120
+shot profile_general
+mouse move 829 211
+wait 120
+shot profile_combat
+mouse move 730 234
+wait 120
+shot profile_misc
+quit

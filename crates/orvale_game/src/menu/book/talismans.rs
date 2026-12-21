@@ -48,7 +48,8 @@ pub fn view(
     nav: &mut Nav,
     tips: &mut Tips,
 ) {
-    let spec = tile_spec(Tile::Talismans, profile);
+    let mut spec = tile_spec(Tile::Talismans, profile);
+    spec.title = "Talismans".into();
     let cas = Cascade::new(rp, 4, RISE);
     let h = head(
         ui,
@@ -67,10 +68,11 @@ pub fn view(
         }
     }
     profile.pouch = Pouch::Talismans;
+    profile.sync_talisman_room();
     let bag = &profile.talismans;
     capacity_pill(ui, inner, hud, "BAG", bag.len(), bag.capacity(), cas.at(0));
     body(ui, inner, hud, profile, &cas);
-    footer(ui, inner, BookPage::Main, nav, cas.at(3));
+    footer(ui, inner, BookPage::Tile(Tile::Talismans), nav, cas.at(3));
 }
 
 /// The pill at the right of the header: "BAG 10/12" and a gauge of one segment per place. It flashes red for a moment

@@ -126,6 +126,10 @@ pub fn tick_all(containers: &mut super::Containers, carry: &mut f32, dt: f32) ->
             if c.smelting.is_some() {
                 let before = (c.slots.clone(), c.smelting);
                 tick(c);
+                // A smoker runs twice as fast as a furnace.
+                if c.kind == super::Kind::Smoker {
+                    tick(c);
+                }
                 changed |= before != (c.slots.clone(), c.smelting);
             }
         }

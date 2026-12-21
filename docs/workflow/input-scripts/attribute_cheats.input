@@ -1,0 +1,38 @@
+# Attribute, skill and level cheats: the suggestion rows (icon + coloured name) and the confirmation lines.
+# Run: ORVALE_CONFIG_DIR=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_ms 3000
+click left 640 470
+wait_ms 5000
+chat open
+wait 5
+chat type /attribute give 
+wait 20
+shot attr_suggest_stats
+chat type crit_chance
+wait 20
+shot attr_suggest_one
+chat type  25
+chat send
+wait 20
+chat open
+chat type /attribute give strength -10
+chat send
+wait 10
+chat open
+chat type /skill set mining 12
+chat send
+wait 10
+chat open
+chat type /skill set 
+wait 20
+shot skill_suggest
+chat type enchanting 7
+chat send
+wait 10
+chat open
+chat type /attribute list
+chat send
+wait 5
+chat open
+wait 20
+shot confirmations

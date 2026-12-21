@@ -14,7 +14,6 @@ use orvale_core::gameplay::inventory::Stack;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe::{self, Recipe};
 use orvale_core::theme;
-use terrane_core::color::mix_rgb;
 use terrane_ui::motion;
 
 /// Slots across, the slot's side and the gap between slots (points).

@@ -1,15 +1,15 @@
 //! Running git, cargo and the helper scripts from the launcher, without ever showing a console window.
 //! The launcher is a windows-subsystem program, so any console child it starts would get a window of its
 //! own unless it is told not to. Every child goes through `quiet`.
-use orvale_core::history::{self, Commit};
-use orvale_core::patch_notes;
-use orvale_core::update::{self, Status};
-use std::io::{BufRead, BufReader};
+use orvale_shell::history::{self, Commit};
+use orvale_shell::patch_notes;
+use orvale_shell::update::{self, Status};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Stop a console child from opening its own window (Windows only; a no-op elsewhere).
 pub fn quiet(cmd: &mut Command) -> &mut Command {
@@ -28,8 +28,8 @@ pub enum Event {
     Checked(Status),
     /// The update feed: recent commits on origin/main, newest first.
     History(Vec<Commit>),
-    /// Player notes from the PR bodies of the same commits (`orvale_core::patch_notes`).
-    Notes(orvale_core::patch_notes::Notes),
+    /// Player notes from the PR bodies of the same commits (`orvale_shell::patch_notes`).
+    Notes(orvale_shell::patch_notes::Notes),
     /// A new stage started, with the overall progress (0 to 1) at its start.
     Stage { label: &'static str, progress: f32 },
     /// One line of output from git or cargo, shown under the bar.
@@ -37,7 +37,10 @@ pub enum Event {
     /// Progress estimate inside the current stage.
     Progress(f32),
     /// The update finished and the game is built.
-    Updated,
+    /// `true` when the launcher's own code changed, so the window must restart; `false` for a game-only update.
+    Updated(bool),
+    /// The pull showed the launcher's own code changed, so the restart step joins the list. Game-only updates never send it.
+    NeedsRestart,
     /// The update stopped; the message says where.
     Failed(String),
     /// A panorama bake finished: the new set's folder, or why it failed (the last good set stays).
@@ -80,8 +83,12 @@ fn fetch_and_count(root: &Path) -> (Status, Option<String>, Option<String>) {
     // An explicit refspec writes refs/remotes/origin/main even in a single-branch clone, where a bare `fetch origin main`
     // updates only FETCH_HEAD and origin/main is missing or stale (the badge then read "Up to date" 86 commits behind).
     let main = "+refs/heads/main:refs/remotes/origin/main";
-    if let Err(e) = git(root, &["fetch", "--quiet", "--tags", "origin", main]) {
-        return (Status::Offline(first_line(&e)), None, None);
+    if let Err(e) = git_with_deadline(
+        root,
+        &["fetch", "--quiet", "--tags", "origin", main],
+        Some(Duration::from_secs(25)),
+    ) {
+        return (Status::Offline(update::friendly_error(&e)), None, None);
     }
     let log = git(
         root,
@@ -155,19 +162,23 @@ fn search_dirs() -> Vec<PathBuf> {
 }
 
 /// The program to run for `name`: its full path when it is on PATH or in an install folder, so cargo is found when
-/// the launcher was started from Finder. Windows uses the bare name, as it always has.
-fn tool(name: &str) -> PathBuf {
+/// the launcher was started from Finder. Windows uses the bare name, as it always has. When it is nowhere to be
+/// found, the error lists the folders that were searched, so the player can see what the launcher could not reach.
+fn tool(name: &str) -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
-        PathBuf::from(name)
+        Ok(PathBuf::from(name))
     }
     #[cfg(not(windows))]
     {
-        search_dirs()
-            .into_iter()
+        let dirs = search_dirs();
+        dirs.iter()
             .map(|dir| dir.join(name))
             .find(|path| path.is_file())
-            .unwrap_or_else(|| PathBuf::from(name))
+            .ok_or_else(|| {
+                let looked: Vec<String> = dirs.iter().map(|d| d.display().to_string()).collect();
+                format!("{name} was not found. Looked in: {}", looked.join(", "))
+            })
     }
 }
 
@@ -186,7 +197,7 @@ mod tests {
             return;
         }
         std::env::set_var("PATH", "/usr/bin:/bin");
-        assert_eq!(tool("cargo"), cargo);
+        assert_eq!(tool("cargo").unwrap(), cargo);
         let path = child_path().expect("a PATH for children");
         assert!(std::env::split_paths(&path).any(|d| d.ends_with(".cargo/bin")));
     }
@@ -206,22 +217,122 @@ fn child_path() -> Option<std::ffi::OsString> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = Command::new(tool("git"));
+    git_with_deadline(root, args, None)
+}
+
+/// Like `git`, but a network command that makes no progress is killed. Git itself gives up when the transfer
+/// drops under 1 KB/s for 15 s (a Wi-Fi drop or a VPN switch leaves the socket open and silent); `deadline` is the
+/// hard cap on top of that, and the child is killed, not left running behind the window.
+fn git_with_deadline(
+    root: &Path,
+    args: &[&str],
+    deadline: Option<Duration>,
+) -> Result<String, String> {
+    let mut command = Command::new(tool("git")?);
     command
         .args(args)
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null());
+        .env("GIT_HTTP_LOW_SPEED_LIMIT", "1000")
+        .env("GIT_HTTP_LOW_SPEED_TIME", "15")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(path) = child_path() {
         command.env("PATH", path);
     }
-    let out = quiet(&mut command)
-        .output()
+    let mut child = quiet(&mut command)
+        .spawn()
         .map_err(|e| format!("git did not start: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    let read = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(mut p) = pipe {
+                let mut bytes = Vec::new();
+                let _ = p.read_to_end(&mut bytes);
+                text = String::from_utf8_lossy(&bytes).into_owned();
+            }
+            text
+        })
+    };
+    let out_t = read(child.stdout.take().map(|p| Box::new(p) as _));
+    let err_t = read(child.stderr.take().map(|p| Box::new(p) as _));
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) => {
+                if deadline.is_some_and(|d| started.elapsed() > d) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("timed out: the network stopped answering".into());
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(format!("git did not finish: {e}")),
+        }
+    };
+    let (out, err) = (
+        out_t.join().unwrap_or_default(),
+        err_t.join().unwrap_or_default(),
+    );
+    if status.success() {
+        Ok(out)
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        Err(err.trim().to_string())
+    }
+}
+
+/// Run a network git command, retrying with a short wait when the failure looks like the network (see
+/// `update::is_network_error`). Other failures (a diverged branch, a locked file) stop at once.
+fn git_net(
+    root: &Path,
+    args: &[&str],
+    tx: Option<&Sender<Event>>,
+    tries: u32,
+) -> Result<String, String> {
+    let mut last = String::new();
+    for attempt in 0..tries {
+        match git_with_deadline(root, args, Some(Duration::from_secs(120))) {
+            Ok(o) => return Ok(o),
+            Err(e) if update::is_network_error(&e) => {
+                last = e;
+                if attempt + 1 < tries {
+                    let wait = 2u64 << attempt;
+                    if let Some(tx) = tx {
+                        let _ = tx.send(Event::Line(format!(
+                            "Connection problem, trying again in {wait} s ({}/{})",
+                            attempt + 2,
+                            tries
+                        )));
+                    }
+                    thread::sleep(Duration::from_secs(wait));
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last)
+}
+
+/// A git lock file left by a git that was killed (the launcher closed mid-update) stops every later pull. Remove
+/// the lock only when it is old enough that no live git can own it.
+fn clear_stale_locks(root: &Path) {
+    for name in [
+        "index.lock",
+        "shallow.lock",
+        "HEAD.lock",
+        "refs/remotes/origin/main.lock",
+    ] {
+        let path = root.join(".git").join(name);
+        let old = std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(600));
+        if old {
+            let _ = std::fs::remove_file(&path);
+        }
     }
 }
 
@@ -237,6 +348,7 @@ fn first_line(text: &str) -> String {
 /// Windows does not let a running exe be overwritten.
 pub fn update(root: PathBuf, tx: Sender<Event>) {
     thread::spawn(move || {
+        let mut build_started = false;
         let result = (|| -> Result<bool, String> {
             stage(&tx, STEPS[0], 0.0);
             // Already on main is the usual case; skipping the switch saves a git start (about a second on Windows).
@@ -249,7 +361,23 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             // The commit the last good build was made from, read before the pull moves HEAD.
             let built_before = read_target(&root, update::BUILT_HEAD_FILE);
             stage(&tx, STEPS[1], 0.05);
-            run_streamed(&root, "git", &["pull", "--ff-only"], &tx, 0.05, 0.0)?;
+            let t_pull = Instant::now();
+            // The launcher's own check fetched origin/main moments ago. When that is fresh, fast-forward from it with
+            // no network round trip; otherwise a normal pull.
+            let fresh = std::fs::metadata(root.join(".git").join("FETCH_HEAD"))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age < Duration::from_secs(120));
+            clear_stale_locks(&root);
+            if !(fresh && git(&root, &["merge", "--ff-only", "--quiet", "origin/main"]).is_ok()) {
+                git_net(&root, &["pull", "--ff-only", "--quiet"], Some(&tx), 4)
+                    .map_err(|e| format!("Download stopped: {}", update::friendly_error(&e)))?;
+            }
+            let _ = tx.send(Event::Line(format!(
+                "Download took {:.1} s",
+                t_pull.elapsed().as_secs_f32()
+            )));
             let head = git(&root, &["rev-parse", "HEAD"])?.trim().to_string();
             // The version is read at run time, so it is written before the build decision: a docs-only pull shows
             // its new tag and hash with no rebuild.
@@ -264,8 +392,13 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                     return Ok(false);
                 }
             }
+            if launcher_changed {
+                let _ = tx.send(Event::NeedsRestart);
+            }
+            build_started = true;
             stage(&tx, STEPS[2], 0.1);
-            run_streamed(
+            let t_build = Instant::now();
+            let crates = run_streamed(
                 &root,
                 "cargo",
                 &["build", "--release", "-p", "orvale_game"],
@@ -273,6 +406,19 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                 0.1,
                 0.8,
             )?;
+            let _ = tx.send(Event::Line(format!(
+                "Build took {:.1} s",
+                t_build.elapsed().as_secs_f32()
+            )));
+            // Kept for the countdown: the next update's estimate comes from these.
+            crate::eta::History::record(
+                &root,
+                crate::eta::Run {
+                    download: t_pull.elapsed().as_secs_f32() - t_build.elapsed().as_secs_f32(),
+                    build: t_build.elapsed().as_secs_f32(),
+                    crates,
+                },
+            );
             Ok(launcher_changed)
         })();
         // Record the outcome against the commit now checked out, so a failed build keeps Play locked
@@ -295,24 +441,28 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
                     }
                     let _ = std::fs::remove_file(target.join(update::FAILED_HEAD_FILE));
                 }
-                Err(_) => {
+                // A download that dropped never touched the build, so the game on disk is still good:
+                // only a failed build locks Play.
+                Err(_) if build_started => {
                     let _ =
                         std::fs::write(target.join(update::FAILED_HEAD_FILE), format!("{head}\n"));
                 }
+                Err(_) => {}
             }
         }
         let _ = tx.send(match result {
-            Ok(_) => Event::Updated,
+            Ok(launcher_changed) => Event::Updated(launcher_changed),
             Err(e) => Event::Failed(e),
         });
     });
 }
 
-/// Whether a changed file is part of the launcher's own build: its crate, the shared core crate, the workspace
-/// manifests or the start scripts.
+/// Whether a changed file is part of the launcher's own build: its crate, the shared shell crate, the workspace
+/// manifests or the start scripts. Game content in `orvale_core` is not: the launcher does not depend on it, so most
+/// merges no longer rebuild and restart the launcher after an update.
 fn affects_launcher(path: &str) -> bool {
     path.starts_with("crates/orvale_launcher/")
-        || path.starts_with("crates/orvale_core/")
+        || path.starts_with("crates/orvale_shell/")
         || path.starts_with("scripts/")
         || path == "Cargo.toml"
         || path == "Cargo.lock"
@@ -344,14 +494,14 @@ fn write_history_file(root: &Path) -> Result<(), String> {
     let dir = root.join("target").join("release");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
     std::fs::write(
-        dir.join(orvale_core::history::HISTORY_FILE),
+        dir.join(orvale_shell::history::HISTORY_FILE),
         format!("{log}\n"),
     )
     .map_err(|e| format!("Could not write the update history: {e}"))
 }
 
 /// Write `target/release/version.txt`: the newest tag and the short hash of HEAD. The game and the launcher read it at
-/// run time (`orvale_core::version`), so the version they show follows the checkout without a rebuild.
+/// run time (`orvale_shell::version`), so the version they show follows the checkout without a rebuild.
 fn write_version_file(root: &Path) -> Result<(), String> {
     let tag = git(
         root,
@@ -365,8 +515,8 @@ fn write_version_file(root: &Path) -> Result<(), String> {
     let dir = root.join("target").join("release");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
     std::fs::write(
-        dir.join(orvale_core::version::VERSION_FILE),
-        orvale_core::version::file_text(&tag, &hash),
+        dir.join(orvale_shell::version::VERSION_FILE),
+        orvale_shell::version::file_text(&tag, &hash),
     )
     .map_err(|e| format!("Could not write the version file: {e}"))
 }
@@ -398,8 +548,8 @@ fn run_streamed(
     tx: &Sender<Event>,
     start: f32,
     span: f32,
-) -> Result<(), String> {
-    let mut command = Command::new(tool(program));
+) -> Result<u32, String> {
+    let mut command = Command::new(tool(program)?);
     command
         .args(args)
         .current_dir(root)
@@ -460,7 +610,7 @@ fn run_streamed(
         .map_err(|e| format!("{program} did not finish: {e}"))?;
     if status.success() {
         let _ = tx.send(Event::Progress(start + span));
-        Ok(())
+        Ok(compiled)
     } else {
         Err(format!(
             "{program} {} failed. The last lines:\n{}",
@@ -559,4 +709,73 @@ fn is_running(pid: u32) -> bool {
         .stderr(Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
+}
+
+/// Stress tests for a bad network, using real git against a local server that accepts a connection and never answers
+/// (what a Wi-Fi drop or a VPN switch looks like to git).
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    fn temp_repo(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("orvale-net-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_silent_server_is_cut_off_at_the_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let _hold = thread::spawn(move || {
+            let mut keep = Vec::new();
+            for s in listener.incoming().flatten() {
+                keep.push(s); // accept, then say nothing
+            }
+        });
+        let repo = temp_repo("silent");
+        let url = format!("http://127.0.0.1:{port}/x.git");
+        let t = Instant::now();
+        let r = git_with_deadline(&repo, &["fetch", &url], Some(Duration::from_secs(3)));
+        assert!(r.is_err());
+        assert!(
+            t.elapsed() < Duration::from_secs(10),
+            "took {:?}",
+            t.elapsed()
+        );
+        assert!(update::is_network_error(&r.unwrap_err()));
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn a_dead_address_fails_fast_and_reads_as_network() {
+        let repo = temp_repo("dead");
+        // Port 9 on loopback refuses at once, like an offline PC.
+        let r = git_net(&repo, &["fetch", "http://127.0.0.1:9/x.git"], None, 2);
+        let e = r.unwrap_err();
+        assert!(update::is_network_error(&e), "{e}");
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    #[test]
+    fn only_old_git_locks_are_cleared() {
+        let repo = temp_repo("lock");
+        let lock = repo.join(".git").join("index.lock");
+        std::fs::write(&lock, "").unwrap();
+        clear_stale_locks(&repo);
+        assert!(lock.exists(), "a fresh lock may belong to a live git");
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&lock)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        clear_stale_locks(&repo);
+        assert!(!lock.exists());
+        let _ = std::fs::remove_dir_all(repo);
+    }
 }

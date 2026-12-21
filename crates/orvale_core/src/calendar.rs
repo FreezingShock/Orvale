@@ -38,7 +38,7 @@ impl Kind {
     /// The sprite that stands for the kind on the page (names in `hub::sprites`).
     pub fn sprite(self, season: u32) -> &'static str {
         match self {
-            Kind::Festival => ["orvale:sapling", "comb", "log", "pearl"][season as usize % 4],
+            Kind::Festival => ["oak_sapling", "comb", "log", "pearl"][season as usize % 4],
             Kind::Market => "storage",
             Kind::FullMoon => "lantern",
             Kind::NewSeason => "level",
@@ -79,6 +79,18 @@ pub struct Event {
 fn cal() -> Calendar {
     seasons::calendar()
 }
+
+/// True on the Harvest Festival: the last day of autumn, whole day. The festival square in the Garden is built for it,
+/// and harvesting pays double Farming XP while it lasts (`FESTIVAL_FARMING_XP`).
+pub fn is_harvest_festival(t: &WorldTime) -> bool {
+    let c = cal();
+    t.season(&c) == HARVEST_SEASON && t.day_of_season(&c) == c.season_days - 1
+}
+
+/// The season of the Harvest Festival: autumn.
+pub const HARVEST_SEASON: u32 = 2;
+/// Farming XP from a harvest is multiplied by this on the Harvest Festival.
+pub const FESTIVAL_FARMING_XP: u64 = 2;
 
 /// The time at the start of `day`.
 fn at(day: u64) -> WorldTime {
@@ -126,7 +138,11 @@ pub fn events_on(day: u64) -> Vec<Event> {
         push(
             Kind::Festival,
             FESTIVALS[season as usize].into(),
-            "The season's last day: the village gathers in the square.",
+            if season == HARVEST_SEASON {
+                "The village gathers in the festival square, and every harvest pays double Farming XP."
+            } else {
+                "The season's last day: the village gathers in the square."
+            },
         );
     }
     if d == 0 && day > 0 {
@@ -136,7 +152,7 @@ pub fn events_on(day: u64) -> Vec<Event> {
             "The grass, the leaves and the weather turn with the season.",
         );
     }
-    if day % MARKET_EVERY == 0 {
+    if day.is_multiple_of(MARKET_EVERY) {
         push(
             Kind::Market,
             "Market Day".into(),
@@ -345,6 +361,19 @@ mod tests {
             days: d as f64 + 21.0 / 24.0,
         });
         assert_eq!(MOON_PHASES[i], "Full moon");
+    }
+
+    #[test]
+    fn the_harvest_festival_is_the_last_day_of_autumn() {
+        let c = cal();
+        let last = 2 * c.season_days as u64 + c.season_days as u64 - 1;
+        for day in 0..c.year_days() as u64 {
+            let t = WorldTime {
+                days: day as f64 + 0.5,
+            };
+            assert_eq!(is_harvest_festival(&t), day == last, "{day}");
+        }
+        assert!(events_on(last).iter().any(|e| e.name == "Harvest Festival"));
     }
 
     #[test]

@@ -34,12 +34,16 @@ pub(crate) struct Sky {
     /// Real seconds, wrapped, for twinkle, wind and aurora ripples.
     clock: f32,
     /// The quantised light direction the shadow map was last drawn for.
-    light_step: Option<[i32; 3]>,
+    pub(super) light_step: Option<[i32; 3]>,
     /// Capture runs hold a fixed time and a fixed wind, so a shot is the same picture on every run.
     pub(crate) frozen: bool,
     /// The seed whose saved time `time` belongs to, and real seconds since the time was last written.
     saved_for: Option<u64>,
     since_save: f32,
+    /// A place with a sky of its own (a dimension's cloud sea), or `None` for the world's day and night.
+    pub(crate) realm: Option<orvale_core::sky_look::RealmSky>,
+    /// The dimension the player is in (top bar tab), `None` at home.
+    pub(crate) dimension: Option<u32>,
 }
 
 /// How often the world time is written to its save, in real seconds.
@@ -47,7 +51,7 @@ const SAVE_EVERY: f32 = 10.0;
 
 /// The world time's save file, next to the world's region files.
 fn time_file(seed: u64) -> std::path::PathBuf {
-    std::path::PathBuf::from(format!("saves/seed_{seed}/time.txt"))
+    orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed).join("time.txt")
 }
 
 impl Sky {
@@ -111,6 +115,8 @@ impl Default for Sky {
             frozen: false,
             saved_for: None,
             since_save: 0.0,
+            realm: None,
+            dimension: None,
         }
     }
 }
@@ -120,11 +126,16 @@ pub(crate) struct SkyUniforms {
     /// Direction the shadows and direct light come from (normalised) and that light's strength.
     pub(crate) light: Vec3,
     pub(crate) light_strength: f32,
+    /// The moon's own light, 0 to 1: its phase (new 0.3, full 1) times how high it stands. Night ambient follows it.
+    pub(crate) moon_light: f32,
     pub(crate) sky_sun: [f32; 4],
     pub(crate) sky_time: [f32; 4],
     pub(crate) season: [f32; 4],
     pub(crate) moon: [f32; 4],
     pub(crate) tint: [f32; 4],
+    /// 1 inside a realm with its own sky (cloud sea), else 0; and the height of its cloud tops.
+    pub(crate) realm: f32,
+    pub(crate) cloud_top: f32,
     /// True when the light turned enough that the shadow map must be redrawn.
     pub(crate) light_moved: bool,
 }
@@ -147,6 +158,12 @@ impl Sky {
         }
     }
 
+    /// Puts the sky tint at `to` at once (a realm's sky is there on arrival, not eased in).
+    pub(crate) fn snap_tint(&mut self, to: [f32; 4]) {
+        self.tint = to;
+        self.tint_target = to;
+    }
+
     /// Looks at the biome under the camera now and then, and eases the sky tint toward it.
     /// Returns the biome it looked at, when it looked (every `BIOME_EVERY` seconds, or every frame when frozen).
     pub(crate) fn watch_biome(
@@ -158,7 +175,9 @@ impl Sky {
         if self.biome_in <= 0.0 || self.frozen {
             self.biome_in = BIOME_EVERY;
             let biome = at();
-            self.tint_target = orvale_core::sky_look::tint(biome);
+            self.tint_target = self
+                .realm
+                .map_or_else(|| orvale_core::sky_look::tint(biome), |r| r.tint);
             return Some(biome);
         }
         None
@@ -167,8 +186,21 @@ impl Sky {
     /// This frame's sky values. `quality` is the cloud quality, `seed` the world seed (the stars and the
     /// weather are placed from it).
     pub(crate) fn uniforms(&mut self, quality: u8, seed: u64) -> SkyUniforms {
-        let sun = Vec3::from_array(self.time.sun_dir(&self.cal));
+        // A realm holds a golden-hour sun by day: fixed in the sky while the world's sun is up, then sinking through
+        // the realm's own sunset as the world's sun sets, so night, the moon and the stars come as everywhere.
+        let real_sun = Vec3::from_array(self.time.sun_dir(&self.cal));
+        let real_hour = self.time.hour() as f32;
         let moon = Vec3::from_array(self.time.moon_dir(&self.cal));
+        let (sun, hour) = match self.realm {
+            Some(r) => {
+                let k = smooth(-0.15, 0.25, real_sun.y);
+                let e = -0.40 + (r.sun[1] + 0.40) * k;
+                let flat = Vec3::new(r.sun[0], 0.0, r.sun[2]).normalize_or(Vec3::X);
+                let sun = (flat * (1.0 - e * e).sqrt() + Vec3::Y * e).normalize();
+                (sun, if real_sun.y > 0.25 { r.hour } else { real_hour })
+            }
+            None => (real_sun, real_hour),
+        };
         let phase = self.time.moon_phase(&self.cal) as f32;
         let sun_light = smooth(-0.02, 0.10, sun.y);
         let moon_bright = 0.3 + 0.7 * (1.0 - (phase - 0.5).abs() * 2.0);
@@ -206,11 +238,14 @@ impl Sky {
         SkyUniforms {
             light,
             light_strength: strength,
+            moon_light: smooth(0.0, 0.25, moon.y) * moon_bright,
             sky_sun: [sun.x, sun.y, sun.z, quality.min(2) as f32],
-            sky_time: [self.time.hour() as f32, days, self.clock, seed_off],
+            sky_time: [hour, days, self.clock, seed_off],
             season: self.time.season_weights(&self.cal),
             moon: [moon.x, moon.y, moon.z, phase],
             tint: self.tint,
+            realm: if self.realm.is_some() { 1.0 } else { 0.0 },
+            cloud_top: self.realm.map_or(0.0, |r| r.cloud_top),
             light_moved,
         }
     }
@@ -262,6 +297,23 @@ impl App {
     /// The world clock's frame step: the game time stands still while the menus are open.
     pub(super) fn sky_step(&mut self, dt: f32) {
         let running = !self.game.menu_open();
+        // A dimension may have a sky of its own. It snaps on arrival and on the way home (the swap hides it).
+        self.sky.dimension = self.travel_dimension();
+        let tab = self
+            .sky
+            .dimension
+            .and_then(orvale_core::thinway::hold_of_dimension)
+            .is_some();
+        orvale_core::thinway::set_bar_extra(if tab { 18.0 } else { 0.0 });
+        let want = self
+            .travel_dimension()
+            .and_then(orvale_core::sky_look::realm);
+        if want != self.sky.realm {
+            self.sky.realm = want;
+            if let Some(r) = want {
+                self.sky.snap_tint(r.tint);
+            }
+        }
         // Capture runs set `frozen` before the first frame, so they never read or write the save.
         if self.capture.is_none() {
             self.sky.keep_saved(self.seed, dt);
@@ -273,10 +325,16 @@ impl App {
             .sky
             .watch_biome(dt, || terrain.column(p.x as i32, p.z as i32, 0).biome)
         {
-            self.weather.set_biome(biome);
-            self.observe_biome(biome);
+            // A dimension's ground is authored: the terrain's biome there means nothing, so no card and no change.
+            if self.travel_dimension().is_none() {
+                self.weather.set_biome(biome);
+                self.observe_biome(biome);
+            }
         }
         let sun_y = self.sky.time.sun_dir(&self.sky.cal)[1];
+        // A realm with a sky of its own has weather of its own: gentle showers that water the crops.
+        self.weather.set_realm(self.sky.realm.is_some());
+        orvale_core::garden_rules::set_showers(self.weather.realm_showers());
         self.weather
             .step(dt, &self.sky.cal, self.seed, self.sky.time, sun_y, running);
         // The weather drives the one wind field the plants, leaves and rain all read. A capture holds its own wind.
@@ -287,6 +345,20 @@ impl App {
             self.wind.set_strength(strength);
         }
         self.weather_fx(dt);
+        // Snow weather lays and thaws layer blocks near the player, a burst at a time.
+        if let Some((snow, cold, n)) = self.weather.snow_bursts(dt) {
+            let eye = self.player.pos;
+            for _ in 0..n {
+                let seed = self.weather.snow_seed();
+                let _ = self.to_world.send(crate::worker::Cmd::Snowfall {
+                    eye: [eye.x, eye.y, eye.z],
+                    snow,
+                    cold,
+                    local: self.weather.local_fn(),
+                    seed,
+                });
+            }
+        }
     }
 
     /// Capture presets for the sky. Each sets the clock before its shot; `+h=<hour>` and `+d=<day of year>`
@@ -317,10 +389,17 @@ impl App {
             "season_winter" | "plants_winter" => Some((3, 12, 13.0)),
             "plants_night" => Some((2, 4, 23.0)),
             "time_panel" => Some((2, 12, 16.8)),
+            // Ambient life: a summer morning, a summer night, and a summer forest morning.
+            "ambient_day" => Some((1, 12, 10.5)),
+            "ambient_night" => Some((1, 12, 22.0)),
+            "ambient_forest_day" => Some((1, 12, 10.0)),
             "weather_rain" | "weather_storm" | "weather_roof" | "weather_door" | "weather_tree"
             | "weather_wet" | "weather_cloudy" => Some((0, 12, 14.0)),
             "weather_snow" => Some((3, 12, 13.0)),
             "weather_rainbow" => Some((0, 12, 16.5)),
+            "weather_fog" | "weather_fog_low" => Some((2, 12, 7.0)),
+            "weather_puddles" => Some((0, 12, 10.0)),
+            "weather_bolt" => Some((1, 12, 19.6)),
             _ => None,
         };
         // Every capture holds its clock still; the default is the start of a new world. The weather holds clear
@@ -333,6 +412,9 @@ impl App {
             "weather_rainbow" => "rainbow",
             "weather_wet" => "wet",
             "weather_cloudy" => "cloudy",
+            "weather_fog" | "weather_fog_low" => "fog",
+            "weather_puddles" => "puddles",
+            "weather_bolt" => "bolt",
             _ => "clear",
         });
         self.sky.time = seasons::start();
@@ -361,7 +443,16 @@ impl App {
         self.wind_aim = false;
         let (mut strength, mut clock) = (self.wind.strength(), 12.0);
         let mut rattle = None;
+        // `+hl=<family>[_rrggbb]` highlights a family of props (orvale_core::highlight), e.g. `+hl=wheat`; several
+        // `+hl=` parts add up. A preset without one clears the highlight, so a batch does not carry it over.
+        let mut hl = Vec::new();
         for part in name.split('+').skip(1) {
+            if let Some(f) = part
+                .strip_prefix("hl=")
+                .and_then(orvale_core::highlight::parse_spec)
+            {
+                hl.push(f);
+            }
             let xyz = |v: &str| -> Option<[f32; 3]> {
                 let n: Vec<f32> = v.split('_').filter_map(|s| s.parse().ok()).collect();
                 (n.len() == 3).then(|| [n[0], n[1], n[2]])
@@ -385,11 +476,30 @@ impl App {
                 rattle = Some(p);
             }
         }
+        // The quests' crops stay lit through a preset: a script's shots must not clear them.
+        let mut all = orvale_core::highlight::combined();
+        all.extend(hl);
+        crate::highlight::set(orvale_core::highlight::props(&all));
         self.wind.freeze(strength, clock);
         if let Some(p) = rattle {
             self.wind.rattle(p, [74, 140, 52], 1.0);
         }
         self.sky.panel = base == "time_panel";
+        // `+face_sun` turns the camera toward the sun at the shot's hour (for god rays and backlit leaves at any time),
+        // with the sun a little above the middle of the picture; `+face_sun=<radians>` sets that lift.
+        for part in name.split('+').skip(1) {
+            let lift = match part.strip_prefix("face_sun") {
+                Some("") => Some(0.12),
+                Some(v) => v.strip_prefix('=').and_then(|v| v.parse::<f32>().ok()),
+                None => None,
+            };
+            if let Some(lift) = lift {
+                let sun = Vec3::from_array(self.sky.time.sun_dir(&self.sky.cal));
+                self.player.yaw = sun.z.atan2(sun.x);
+                self.player.pitch = sun.y.clamp(-1.0, 1.0).asin() - lift;
+                self.player.look = self.player.forward();
+            }
+        }
     }
 
     /// Lines for the chat after a time or season change.
@@ -459,6 +569,79 @@ fn hud(ctx: &Context, sky: &Sky) {
         ),
         rest_g,
         col(theme::CREAM),
+    );
+    if let Some(h) = sky
+        .dimension
+        .and_then(orvale_core::thinway::hold_of_dimension)
+    {
+        dimension_tab(&painter, r, h);
+    }
+}
+
+/// The tab that hangs under the pill inside a dimension: the Hold's glyph and name in its own colour, on the same
+/// bevelled plate and lined border as the pill, tinted toward the Hold. Drawn before the pill's seam is covered, so
+/// the two read as one piece.
+fn dimension_tab(painter: &egui::Painter, pill: Rect, h: &orvale_core::thinway::Hold) {
+    let font = FontId::new(14.0, FontFamily::Name("tip-bold".into()));
+    let g = painter.layout_no_wrap(h.name.to_string(), font, col(h.rim));
+    const H: f32 = 24.0;
+    const GLYPH: f32 = 14.0;
+    let w = 12.0 + GLYPH + 7.0 + g.size().x + 12.0;
+    let tab = Rect::from_min_size(
+        Pos2::new(pill.center().x - w * 0.5, pill.bottom() - 1.0),
+        Vec2::new(w, H),
+    );
+    let cut = 5.0;
+    // Trapezoid: full width at the seam, bevelled lower corners.
+    let pts = vec![
+        tab.left_top(),
+        tab.right_top(),
+        Pos2::new(tab.right(), tab.bottom() - cut),
+        Pos2::new(tab.right() - cut, tab.bottom()),
+        Pos2::new(tab.left() + cut, tab.bottom()),
+        Pos2::new(tab.left(), tab.bottom() - cut),
+    ];
+    let mix = |a: Rgb, b: Rgb, t: f32| -> Rgb {
+        [0, 1, 2].map(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t) as u8)
+    };
+    painter.add(Shape::convex_polygon(
+        pts.clone(),
+        col(mix(theme::PANEL, h.rim, 0.14)),
+        Stroke::NONE,
+    ));
+    // The lined border inside, in the Hold's colour at low strength, as the pill's inner rule.
+    let inner = tab.shrink2(Vec2::new(3.0, 3.0));
+    painter.line_segment(
+        [
+            Pos2::new(inner.left(), inner.bottom()),
+            Pos2::new(inner.right(), inner.bottom()),
+        ],
+        Stroke::new(1.0_f32, col(mix(theme::RULE, h.rim, 0.45))),
+    );
+    // The outline: down the sides and along the bottom, open at the seam so it joins the pill's edge.
+    let outline = col(mix(theme::STROKE, h.rim, 0.55));
+    painter.add(Shape::line(
+        pts[1..]
+            .iter()
+            .chain(&pts[..1])
+            .copied()
+            .take(5)
+            .collect::<Vec<_>>(),
+        Stroke::new(1.0_f32, outline),
+    ));
+    painter.line_segment([pts[5], pts[0]], Stroke::new(1.0_f32, outline));
+    let y = tab.center().y;
+    crate::menu::sprite::draw_mono_centred(
+        painter,
+        orvale_core::glyphs::glyph(h.glyph),
+        h.rim,
+        Pos2::new(tab.left() + 12.0 + GLYPH * 0.5, y),
+        1.0,
+    );
+    painter.galley(
+        Pos2::new(tab.left() + 12.0 + GLYPH + 7.0, y - g.size().y / 2.0),
+        g,
+        col(h.rim),
     );
 }
 
@@ -920,8 +1103,8 @@ mod tests {
         // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
         // then the lantern
         // occupancy: 256 vec4<u32> (4096), the grid corner (16), then the wind (16) and the touch bodies and shake
-        // (5 vec4, 80); the weather's three vec4 (48) and the rain grid's 288 vec4<u32> (4608).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 9616);
+        // (5 vec4, 80); the weather's four vec4 (64, with wx2), the rain grid's 288 vec4<u32> (4608) and the look (16).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 9648);
     }
 
     #[test]

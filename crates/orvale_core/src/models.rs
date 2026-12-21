@@ -138,11 +138,14 @@ impl Canvas {
     }
 }
 
-/// The lantern itself, from its base up: a 6 by 6 body on cells 5 to 10 and a handle loop, `oy` up and `oz` along.
+/// The lantern itself, from its base up, on Nate's Blockbench proportions (`template_lantern.json`, 17 Dec 2026): a 6
+/// by 6 body seven rows tall on cells 5 to 10 and a 4 by 4 cap two rows tall, `oy` up and `oz` along.
 ///
 /// - y 0: base plate. y 1 to 5: four copper corner bars round four panes of glass, orange at the rim and pale gold
-///   at the core. y 6: top frame. y 7: copper band. y 8 and 9: the stepped cap. y 10 to 13: the handle loop, two
-///   cells thick, with its hole open.
+///   at the core. y 6: top frame. y 7: copper band. y 8: the cap's lid.
+///
+/// What sits on the cap depends on the state: a knob turned 45 degrees (standing), a short turned chain (hanging), both
+/// drawn as their own props (`chains::more_props`), or a handle loop (on a wall bracket, `handle_loop`).
 fn body(c: &mut Canvas, oy: i32, oz: i32) {
     let (lo, hi) = (5, 10);
     let z = |v: i32| v + oz;
@@ -178,28 +181,39 @@ fn body(c: &mut Canvas, oy: i32, oz: i32) {
     c.fill((lo, hi), (oy + 6, oy + 6), (z(lo), z(hi)), FRAME);
     c.fill((6, 9), (oy + 7, oy + 7), (z(6), z(9)), COPPER);
     c.fill((6, 9), (oy + 8, oy + 8), (z(6), z(9)), FRAME);
+}
+
+/// The handle loop of a lantern on a wall bracket, on its cap (`body` at `oy`, `oz`), in the x-y plane: a boss, a
+/// bottom bar, two posts and a top bar, open in the middle so the bracket's arm passes through.
+fn handle_loop(c: &mut Canvas, oy: i32, oz: i32) {
+    let z = |v: i32| v + oz;
     c.fill((7, 8), (oy + 9, oy + 9), (z(7), z(8)), FRAME_L);
-    // The handle loop in the x-y plane: bottom bar, two posts, top bar.
     c.fill((6, 9), (oy + 10, oy + 10), (z(7), z(8)), FRAME_L);
     c.fill((6, 6), (oy + 11, oy + 12), (z(7), z(8)), FRAME_L);
     c.fill((9, 9), (oy + 11, oy + 12), (z(7), z(8)), FRAME_L);
     c.fill((6, 9), (oy + 13, oy + 13), (z(7), z(8)), FRAME_L);
 }
 
-/// The lantern standing on a block.
+/// The lantern standing on a block. Its knob is drawn turned, as its own prop.
 fn floor() -> Vec<Voxel> {
     let mut c = Canvas::default();
     body(&mut c, 0, 0);
     c.done()
 }
 
-/// The lantern hanging from the block above: lifted so its handle touches the top of the cell.
+/// The lantern hanging from the block above: one row up, so its turned chain (its own prop, rows 10 to 15) reaches the
+/// top of the cell, as in Nate's `template_hanging_lantern.json`.
 fn hanging() -> Vec<Voxel> {
     let mut c = Canvas::default();
-    body(&mut c, 2, 0);
-    // A small ring plate where the handle meets the ceiling.
-    c.fill((5, 10), (15, 15), (7, 8), FRAME);
+    body(&mut c, 1, 0);
     c.done()
+}
+
+/// A lantern as an item shows it: standing, with its knob (not turned, so it reads as a plus in the hand).
+pub fn item_voxels() -> Vec<Voxel> {
+    let mut v = floor();
+    v.extend(crate::chains::knob_voxels());
+    v
 }
 
 /// The lantern on a bracket arm, drawn against the wall at the low-z edge: a plate on the wall, an arm that reaches
@@ -207,6 +221,7 @@ fn hanging() -> Vec<Voxel> {
 fn wall_north() -> Canvas {
     let mut c = Canvas::default();
     body(&mut c, 0, 1);
+    handle_loop(&mut c, 0, 1);
     // The plate on the wall.
     c.fill((6, 9), (8, 15), (0, 1), FRAME);
     c.fill((7, 8), (9, 14), (0, 0), FRAME_D);
@@ -231,6 +246,18 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         "model_anvil_x" => anvil().done(),
         "model_anvil_z" => anvil().turned(1).done(),
         "model_enchanting_table" => crate::enchant_table::table().done(),
+        _ if sprite.starts_with("model_barrel") => return crate::barrel::voxels(sprite),
+        _ if sprite.starts_with("model_cutting_board") => return crate::cooking::voxels(sprite),
+        _ if crate::villagers::stations::SPRITES.contains(&sprite) => {
+            return crate::villagers::stations::voxels(sprite)
+        }
+        _ if sprite.starts_with("model_chain") => return crate::chains::voxels(sprite),
+        _ if sprite.starts_with("wax_") => return crate::candles::voxels(sprite),
+        _ if sprite.starts_with("cake_") => return crate::cake::voxels(sprite),
+        _ if sprite.starts_with("garden_") => return crate::garden_blocks::voxels(sprite),
+        _ if sprite.starts_with("plate_") => return crate::plates::voxels(sprite),
+        _ if sprite.starts_with("pot_") => return crate::flower_pots::voxels(sprite),
+        _ if sprite.starts_with("model_ladder") => return crate::ladder::voxels(sprite),
         _ if sprite.starts_with("model_chest") => {
             let (_, i) = CHEST
                 .iter()
@@ -341,6 +368,36 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                 .iter()
                 .map(|&(_, sprite)| (sprite, voxels_of(sprite).expect("chest sprite"))),
         )
+        .chain(
+            crate::barrel::BARREL
+                .iter()
+                .map(|&(_, sprite)| (sprite, voxels_of(sprite).expect("barrel sprite"))),
+        )
+        .chain(
+            crate::ladder::LADDER
+                .iter()
+                .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("ladder sprite"))),
+        )
+        .chain(
+            crate::chains::CHAIN
+                .iter()
+                .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("chain sprite"))),
+        )
+        .chain(crate::candles::sprites())
+        .chain(crate::cake::sprites())
+        .chain(crate::plates::sprites())
+        .chain(crate::garden_blocks::sprites())
+        .chain(crate::flower_pots::sprites())
+        .chain(
+            crate::cooking::BOARD_SPRITES
+                .iter()
+                .map(|&sprite| (sprite, voxels_of(sprite).expect("board sprite"))),
+        )
+        .chain(
+            crate::villagers::stations::SPRITES
+                .iter()
+                .map(|&sprite| (sprite, voxels_of(sprite).expect("job station sprite"))),
+        )
         .collect()
 }
 
@@ -368,11 +425,47 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                             .iter()
                             .find(|(n, _)| *n == def.name)
                             .map(|&(_, sprite)| sprite)
-                    });
+                    })
+                    .or_else(|| {
+                        crate::barrel::BARREL
+                            .iter()
+                            .find(|(n, _)| *n == def.name)
+                            .map(|&(_, sprite)| sprite)
+                    })
+                    .or_else(|| {
+                        crate::ladder::LADDER
+                            .iter()
+                            .find(|(n, _, _)| *n == def.name)
+                            .map(|&(_, _, sprite)| sprite)
+                    })
+                    .or_else(|| {
+                        crate::chains::CHAIN
+                            .iter()
+                            .find(|(n, _, _)| *n == def.name)
+                            .map(|&(_, _, sprite)| sprite)
+                    })
+                    .or_else(|| crate::candles::sprite(def.name))
+                    .or_else(|| crate::cake::sprite(def.name))
+                    .or_else(|| crate::plates::sprite(def.name))
+                    .or_else(|| crate::garden_blocks::sprite(def.name))
+                    .or_else(|| crate::flower_pots::sprite(def.name))
+                    .or_else(|| crate::cooking::board_sprite(def.name))
+                    .or_else(|| crate::villagers::stations::sprite(def.name));
             }
         }
         t
     })[block as usize]
+}
+
+/// The box of a sprite's voxels (tests).
+#[cfg(test)]
+pub(crate) fn bounds_of_sprite(sprite: &str) -> [f32; 6] {
+    bounds(&voxels_of(sprite).expect("sprite"))
+}
+
+/// `bounds` for the model modules (candles).
+pub(crate) fn bounds_pub(voxels: &[Voxel]) -> [f32; 6] {
+    bounds(voxels)
 }
 
 /// The box of a model's voxels in block units from the cell corner: what the aim hits.
@@ -412,25 +505,101 @@ pub fn register() {
     groups.push(&table);
     let chests = chest_groups();
     groups.extend(chests.iter().map(|g| g.as_slice()));
+    let barrels = barrel_groups();
+    groups.extend(barrels.iter().map(|g| g.as_slice()));
+    let ladders = ladder_groups();
+    groups.extend(ladders.iter().map(|g| g.as_slice()));
+    let chains = chain_groups();
+    groups.extend(chains.iter().map(|g| g.as_slice()));
+    let bars = crate::iron_bars::group();
+    if !bars.is_empty() {
+        groups.push(&bars);
+    }
+    let boards = board_groups();
+    groups.extend(boards.iter().map(|g| g.as_slice()));
+    let jobs = job_station_groups();
+    groups.extend(jobs.iter().map(|g| g.as_slice()));
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
     // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
     crate::stairs::register_shapes();
     crate::panes::register_shapes();
+    crate::iron_bars::register_shapes();
     groups.extend(doors.iter().map(|g| g.as_slice()));
     groups.extend(beds.iter().map(|g| g.as_slice()));
     let trapdoors = crate::trapdoors::groups();
     groups.extend(trapdoors.iter().map(|g| g.as_slice()));
+    let gates = crate::fence_gates::groups();
+    groups.extend(gates.iter().map(|g| g.as_slice()));
     let signs = crate::signs::groups();
     groups.extend(signs.iter().map(|g| g.as_slice()));
+    let banners = crate::banners::groups();
+    groups.extend(banners.iter().map(|g| g.as_slice()));
     let cactus = crate::cactus::groups();
     groups.extend(cactus.iter().map(|g| g.as_slice()));
+    let cane = crate::sugarcane::groups();
+    groups.extend(cane.iter().map(|g| g.as_slice()));
+    let bush = crate::cherry_bush::groups();
+    groups.extend(bush.iter().map(|g| g.as_slice()));
+    let saplings = crate::saplings::groups();
+    groups.extend(saplings.iter().map(|g| g.as_slice()));
+    let snow = crate::snow_layers::groups();
+    groups.extend(snow.iter().map(|g| g.as_slice()));
+    // The candles: one group per state, lit states marked as light sources (`candles::groups`).
+    let candles = crate::candles::groups();
+    groups.extend(candles.iter().map(|g| g.as_slice()));
+    // The carrot cake: four floor models, the whole one the base (`cake::groups`).
+    let cakes = crate::cake::groups();
+    groups.extend(cakes.iter().map(|g| g.as_slice()));
+    // The pressure plates: an up and a pressed state each, the pressed one breaking into the item (`plates::groups`).
+    let plates = crate::plates::groups();
+    groups.extend(plates.iter().map(|g| g.as_slice()));
+    // The Garden's fixtures: sprinkler, scarecrow, trellis, hedge, bridge, compost heap, seed bin, weeds, thornbush.
+    let garden = crate::garden_blocks::groups();
+    groups.extend(garden.iter().map(|g| g.as_slice()));
+    // The flower pots: the empty pot and each potted plant, floor models that collide with the pot (`flower_pots::groups`).
+    let pots = crate::flower_pots::groups();
+    groups.extend(pots.iter().map(|g| g.as_slice()));
     model::register(&groups);
-    for d in &lantern {
-        terrane_core::block::mark_lamp_block(d.id);
+    crate::crop_models::register_aim_boxes();
+    // Solid cuboids are aimed by their box, not their silhouette: the irrigation trough would otherwise be outlined
+    // with a notch cut from its top, and a chest or barrel with its lid line. Crops and plants keep the silhouette.
+    for id in 0..=terrane_core::block::BlockId::MAX {
+        if terrane_core::model::is_model(id)
+            && (crate::irrigation::is_channel(id)
+                || blocks::def(id).is_some_and(|d| CHEST.iter().any(|(n, _)| *n == d.name))
+                || crate::barrel::is_barrel(id)
+                || blocks::def(id).is_some_and(|d| {
+                    matches!(d.name, "compost_heap" | "seed_bin" | "shipping_crate")
+                        || crate::villagers::stations::FACING_NAMES.contains(&d.name)
+                        || d.name.starts_with(crate::cooking::BOARD_NAME)
+                }))
+        {
+            terrane_core::model::mark_box_outline(id);
+        }
     }
-    // A burning furnace is a light source too (a cube, not a model: only the light flood reads the mark).
-    if let Some(id) = blocks::REGISTRY.id_of("furnace_lit") {
-        terrane_core::block::mark_lamp_block(id);
+    terrane_core::flames::register(crate::candles::flames());
+    // Every block table entry with a `light` level is a light source at that level (lanterns, the burning furnace in
+    // every facing, glow stone, and any later source such as candles): one place, so a new source needs only its
+    // table line. The light flood (`terrane_core::light`) reads the level.
+    register_lights();
+    // Lantern states share the lantern's level: their table entries carry it, this only makes sure of it.
+    for d in &lantern {
+        let level = blocks::REGISTRY.get(d.id).map_or(0, |b| b.light);
+        terrane_core::block::mark_light(d.id, level.max(1));
+    }
+}
+
+/// Marks every block whose table entry gives off light (`BlockDef::light` above 0) as a light source at that level.
+pub fn register_lights() {
+    for id in 0..blocks::REGISTRY.len() {
+        let Ok(id) = terrane_core::block::BlockId::try_from(id) else {
+            break;
+        };
+        if let Some(d) = blocks::REGISTRY.get(id) {
+            if d.light > 0 {
+                terrane_core::block::mark_light(id, d.light);
+            }
+        }
     }
 }
 
@@ -495,12 +664,147 @@ fn chest_groups() -> Vec<Vec<StateDef>> {
         .collect()
 }
 
+/// The barrel's eight states: each its own group, like the chest's (the whole barrel is one model on the floor).
+fn barrel_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY
+        .id_of(crate::barrel::BARREL[0].0)
+        .expect("barrel block");
+    let b = bounds(&voxels_of(crate::barrel::BARREL[0].1).expect("barrel sprite"));
+    crate::barrel::BARREL
+        .iter()
+        .map(|&(name, _)| {
+            let id = blocks::REGISTRY.id_of(name).expect("barrel block");
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
+/// The villager job blocks (`villagers::stations`): each facing its own group, standing on any floor, solid to the
+/// body within its model's bounds.
+fn job_station_groups() -> Vec<Vec<StateDef>> {
+    use crate::villagers::stations::{FACING_NAMES, SPRITES, STATIONS};
+    FACING_NAMES
+        .iter()
+        .zip(SPRITES)
+        .enumerate()
+        .map(|(i, (name, sprite))| {
+            let id = blocks::REGISTRY.id_of(name).expect("job station block");
+            let base = blocks::REGISTRY
+                .id_of(STATIONS[i / 4].name)
+                .expect("job station block");
+            let b = bounds(&voxels_of(sprite).expect("job station sprite"));
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
+/// The cutting board's four facings: each its own group, like the barrel's, standing on any floor.
+fn board_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY
+        .id_of(crate::cooking::BOARD_NAME)
+        .expect("cutting board block");
+    let b = bounds(&voxels_of(crate::cooking::BOARD_SPRITES[0]).expect("board sprite"));
+    crate::cooking::BOARD_SPRITES
+        .iter()
+        .zip(["", "_w", "_n", "_e"])
+        .map(|(_, suffix)| {
+            let name = format!("{}{suffix}", crate::cooking::BOARD_NAME);
+            let id = blocks::REGISTRY.id_of(&name).expect("cutting board block");
+            vec![StateDef {
+                id,
+                attach: Attach::Floor,
+                bounds: b,
+                collide: Some(b),
+                free: true,
+                prop: true,
+                joins: false,
+                base_override: (id != base).then_some(base),
+            }]
+        })
+        .collect()
+}
+
+/// The ladder on each wall: a held wall model the body walks through. Its states are marked as climb blocks, so the
+/// body climbs in them (`terrane_core::player`).
+fn ladder_groups() -> Vec<Vec<StateDef>> {
+    // One group for all four walls: `model::choose` picks the wall the player clicks, as it does for the lantern.
+    let base = blocks::REGISTRY
+        .id_of(crate::ladder::LADDER[0].0)
+        .expect("ladder block");
+    let group = crate::ladder::LADDER
+        .iter()
+        .map(|&(name, attach, sprite)| {
+            let id = blocks::REGISTRY.id_of(name).expect("ladder block");
+            terrane_core::block::mark_climb_block(id);
+            StateDef {
+                base_override: (id != base).then_some(base),
+                ..StateDef::held(
+                    id,
+                    attach,
+                    bounds(&voxels_of(sprite).expect("ladder sprite")),
+                )
+            }
+        })
+        .collect();
+    vec![group]
+}
+
+/// The chain's six states as one group: `model::choose` takes the clicked face's state, so the top of a block asks for
+/// a chain standing on it, the underside for one hanging from it, and a side for a chain running out from that wall.
+fn chain_groups() -> Vec<Vec<StateDef>> {
+    let base = blocks::REGISTRY
+        .id_of(crate::chains::CHAIN[0].0)
+        .expect("chain block");
+    let group = crate::chains::CHAIN
+        .iter()
+        .map(|&(name, attach, sprite)| {
+            let id = blocks::REGISTRY.id_of(name).expect("chain block");
+            StateDef {
+                base_override: (id != base).then_some(base),
+                ..StateDef::held(
+                    id,
+                    attach,
+                    bounds(&voxels_of(sprite).expect("chain sprite")),
+                )
+            }
+        })
+        .collect();
+    vec![group]
+}
+
 /// Whether `id` is only a state of another block: a chest turned or open, the anvil's second orientation, a burning
 /// furnace. Such a block is what a placement or the app's swap makes, never an item of its own.
 pub fn is_variant(id: BlockId) -> bool {
     blocks::def(id).is_some_and(|d| {
         d.name == "anvil_z"
-            || d.name == "furnace_lit"
+            || (crate::furnace_face::is_furnace(id) && d.name != "furnace")
+            || (crate::barrel::is_barrel(id) && d.name != "barrel")
+            || (crate::ladder::is_ladder(id) && d.name != "ladder")
+            || (crate::chains::is_chain(id) && d.name != "chain")
+            || crate::cooking::is_variant(id)
+            || crate::irrigation::is_fall(id)
+            || (crate::irrigation::is_channel(id) && d.name != "irrigation_channel")
+            || crate::cake::base_name(d.name).is_some_and(|b| b != d.name)
+            || crate::plates::base_name(d.name).is_some()
+            || crate::flower_pots::is_potted(id)
             || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)
     })
 }
@@ -554,8 +858,24 @@ pub fn supports(support: BlockId, attach: Attach) -> bool {
                 | (Attach::Floor, crate::stairs::Half::Top)
         );
     }
+    // A chain holds what touches its ends: a lantern or another chain hangs from the underside of any chain (a
+    // horizontal one is drawn along the bottom of its cell, a standing one reaches the bottom of the cell above), a
+    // standing chain or lantern rests on the top of an upright one, and a chain runs on from the end of one that
+    // points the same way.
+    if let Some(a) = crate::chains::attach_of(support) {
+        let upright = matches!(a, Attach::Floor | Attach::Ceiling);
+        return match attach {
+            Attach::Ceiling => true,
+            Attach::Floor => upright,
+            Attach::Wall(d) => !upright && crate::chains::same_axis(a, d),
+        };
+    }
     // A cactus grows on a cactus: a stem stands on its own kind.
     if attach == Attach::Floor && crate::cactus::is_cactus(support) {
+        return true;
+    }
+    // Sugarcane grows on sugarcane too.
+    if attach == Attach::Floor && crate::sugarcane::is_cane(support) {
         return true;
     }
     blocks::def(support).is_some_and(|d| {
@@ -635,6 +955,96 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out
 }
 
+/// The light stress field (`TERRANE_LANTERN_LAB=stress`, light overhaul, 17 Dec 2026), beside the lab: hundreds of
+/// light sources at once. A 48 by 48 platform with a standing lantern every third block (256), a row of glow stone
+/// pillars, a packed block of 64 lanterns side by side (the worst crowd: their light must not add up past one), and a
+/// closed plank cabin with a doorway, two lanterns and a lit furnace for the cosy interior look.
+pub const STRESS_BASE: [i32; 3] = [560, 180, 512];
+
+pub fn stress_cells() -> Vec<([i32; 3], BlockId)> {
+    let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
+    let (cobble, glow, plank, trunk, furnace) = (
+        id("cobble"),
+        id("glow_stone"),
+        id("plank"),
+        id("trunk"),
+        id("furnace_lit"),
+    );
+    let floor = lantern_id(Attach::Floor);
+    let hang = lantern_id(Attach::Ceiling);
+    let [bx, by, bz] = STRESS_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out: Vec<([i32; 3], BlockId)> = Vec::new();
+    for x in -24..24 {
+        for z in -24..24 {
+            out.push((at(x, 0, z), cobble));
+        }
+    }
+    // The grid of standing lanterns over the south half.
+    for x in (-24..24).step_by(3) {
+        for z in (0..24).step_by(3) {
+            out.push((at(x, 1, z), floor));
+        }
+    }
+    // Glow stone pillars along the north edge, two blocks tall.
+    for x in (-22..24).step_by(4) {
+        out.push((at(x, 1, -23), glow));
+        out.push((at(x, 2, -23), glow));
+    }
+    // 64 lanterns packed into an 8 by 8 square.
+    for x in -20..-12 {
+        for z in -16..-8 {
+            out.push((at(x, 1, z), floor));
+        }
+    }
+    // The cabin: plank walls 9 by 9, three high, a doorway on its south side, a plank roof, trunk corners.
+    let (cx, cz): (i32, i32) = (8, -14);
+    for x in cx - 4..=cx + 4 {
+        for z in cz - 4..=cz + 4 {
+            let edge = (x - cx).abs() == 4 || (z - cz).abs() == 4;
+            let corner = (x - cx).abs() == 4 && (z - cz).abs() == 4;
+            for y in 1..=3 {
+                let door = z == cz + 4 && x == cx && y <= 2;
+                if edge && !door {
+                    out.push((at(x, y, z), if corner { trunk } else { plank }));
+                }
+            }
+            out.push((at(x, 4, z), plank));
+        }
+    }
+    out.push((at(cx - 2, 3, cz - 2), hang));
+    out.push((at(cx + 2, 3, cz + 1), hang));
+    out.push((at(cx, 1, cz - 3), furnace));
+    out
+}
+
+/// The stress field's capture views (`lantern_lab_stress`): the whole field from above, the packed block close up and
+/// the cabin from its doorway.
+pub fn stress_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = STRESS_BASE;
+    let p = |x: f32, y: f32, z: f32| [bx as f32 + x, by as f32 + y, bz as f32 + z];
+    vec![
+        (
+            "lantern_lab_stress_field",
+            p(0.0, 22.0, 40.0),
+            -std::f32::consts::FRAC_PI_2,
+            -0.55,
+        ),
+        (
+            "lantern_lab_stress_packed",
+            p(-16.0, 5.0, 0.0),
+            -std::f32::consts::FRAC_PI_2,
+            -0.35,
+        ),
+        (
+            "lantern_lab_stress_cabin",
+            p(8.5, 2.6, -11.0),
+            -std::f32::consts::FRAC_PI_2,
+            -0.12,
+        ),
+    ]
+}
+
 /// The lab's capture views: name, eye, yaw and pitch (`yaw = atan2(dz, dx)`), each looking at one group of lanterns.
 pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     let [bx, by, bz] = LAB_BASE;
@@ -704,6 +1114,10 @@ mod tests {
         }
         let mut seen: Vec<&Vec<Voxel>> = Vec::new();
         for (name, v) in &all {
+            // A chain looks the same hanging and standing, and lying east or west (Nate's one model, 17 Dec 2026).
+            if name.starts_with("model_chain") {
+                continue;
+            }
             assert!(!seen.contains(&v), "{name} repeats another state");
             seen.push(v);
         }
@@ -714,7 +1128,19 @@ mod tests {
         let top = |s: &str| voxels_of(s).unwrap().iter().map(|v| v.y).max().unwrap();
         let bottom = |s: &str| voxels_of(s).unwrap().iter().map(|v| v.y).min().unwrap();
         assert_eq!(bottom("model_lantern_floor"), 0);
-        assert_eq!(top("model_lantern_hanging"), 15);
+        // The body's cap ends at row 9, and its turned chain (`chains`) runs from row 10 to the top of the cell.
+        assert_eq!(top("model_lantern_hanging"), 9);
+        let chain = crate::chains::extra_sprites()
+            .into_iter()
+            .find(|(n, _)| *n == "model_lantern_chain")
+            .unwrap()
+            .1;
+        let (lo, hi) = (
+            chain.iter().map(|v| v.y).min().unwrap() as i32,
+            chain.iter().map(|v| v.y).max().unwrap() as i32,
+        );
+        assert_eq!(lo + crate::chains::LANTERN_CHAIN_LIFT, 10);
+        assert_eq!(hi + crate::chains::LANTERN_CHAIN_LIFT, 15);
     }
 
     #[test]

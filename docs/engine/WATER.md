@@ -27,8 +27,7 @@ How water is meshed and drawn. Code: `terrane_core/src/mesh.rs` (`water_quads`, 
   river carries the current's angle there (flat, `terrain::river_current` from the drainage network's segment
   direction), and each corner carries its strength in alpha's top two bits (1 on the channel, 0 at
   `landform::FLOW_FADE` = 6 blocks past its edge, and faded out inside a lake). The waves ride a two-phase flow map
-  (`FLOW_PERIOD` 4 s) so a current that weakens across space never shears the pattern; flecks thin out and swell crests
-  come in as it weakens, so a river runs into a lake or the sea with no line between flowing and still water.
+  (`FLOW_PERIOD` 4 s) so a current that weakens across space never shears the pattern; flecks thin out as it weakens, so a river runs into a lake or the sea with no line between flowing and still water.
 
 - **Current streaks.** Where the current is on (`fs` > 0) the surface shows thin lanes along the flow (an eighth of a block
   wide, texel-snapped along the flow), each a short dash of lighter water with a fading tail, its own speed, length and
@@ -61,6 +60,28 @@ How water is meshed and drawn. Code: `terrane_core/src/mesh.rs` (`water_quads`, 
 - Sound: `Msg::Splash` when falling water lands (`Sound::Splash`, by height), and an ambient `Bed::Falls` roar from the
   fall feet near the eye (`ambient::falls_level`).
 
+## Poured water and the flow field (13 Dec)
+
+- **Poured water** is a flowing cell, or a source with flowing water beside it (generated water is all sources, and the
+  coarse levels are never marked). `mesh::pour_water` runs on finest-level chunks that hold flow blocks and marks each such
+  quad (`POURED_BIT` 60 of the position word), clears its shore and depth data, and gives it its own shape: the ramp word
+  holds the cell's corner heights (Minecraft's way: mean of the four columns, a source counting ten, air zero, a column
+  with water over it full; amount 1 stands 0.2 high so a thin sheet shows). Nothing ramps to the water around it.
+- **Look.** Blue's top bit marks a poured vertex. In `water.wgsl` it gets no contact line and no cascade (the old white
+  streaks on a sloped top, and the contact line over a thin sheet, were what made a puddle read as a white, triangled blob),
+  and the body never shows less than about three blocks of water over the ground. Scooping takes sources only.
+- **Flow field.** Poured water's way is the downhill gradient of the water columns' own levels, per corner (depth word:
+  strength bits 6-7, angle bits 0-5). Generated rivers keep the drainage network's direction, but now per corner too.
+  The red byte is a per-corner angle, the vertex shader turns it into a vector (`flow_v`) and the GPU blends it, so the way
+  turns smoothly across faces and never jumps at an edge. The streaks snap to the nearest of 32 lane directions (at most
+  5.6 degrees off) and each direction's lanes are drawn in plain world coordinates: lanes of one direction are parallel and
+  never cross, and two neighbouring directions fade into each other. Where opposite ways meet (a spring's own cell) the
+  field cancels and the water is still; everywhere else on moving water the streaks run.
+- `TERRANE_WATER_FIELD=off` brings back the old look in both (flat angle per face, old bucket look; also read by the
+  mesher). `TERRANE_WATER_POUR=off` turns off only the poured shapes. `TERRANE_CAPTURE_POUR=x,z[;x,z]` sets a source on the
+  ground at those columns six seconds in (capture aid); presets `pour_beside`, `pour_above`, `pour_low` (use
+  `TERRANE_CAPTURE_POUR=9,12`, seed 7). Script: `docs/workflow/input-scripts/water_pour_field.input`.
+
 ## Beds
 
 River beds are troughs (`RiverCut::mid`): shallow at the banks, deepest on the middle line, with pools and riffles
@@ -77,12 +98,13 @@ The finished main pass is copied to `scene_tex`; the water pass binds the depth 
   front of the water.
 - Bed caustics: Voronoi edges on the 16-per-block texel grid, cut by the sun's shadow map at the bed.
 - Per-channel absorption over the path in water (red first, then green), body colour from shallow to deep.
-- Schlick Fresnel sky reflection, sun glare on quarter-block cells.
+- Schlick Fresnel sky reflection, sun glare on quarter-block cells. Screen-space reflections of the world (`ssr`, look bit
+  `LOOK_REFLECT`, `TERRANE_WATER_REFLECT=0` turns them off, 13 Dec 2026): banks and trees mirror at a glancing look.
 - Foam: shore and offshore lines from the corner shares (snapped to the texel grid), contact foam where the bed is
   close under the surface (posts, rocks, figures), rings where a body crosses the surface, cascade streaks on ramps.
   Rivers and lakes above the sea get a softer shore line.
 - Side faces (fall sheets, step faces) and ramps carry cascade streaks running down on the texel grid. Still water
-  shows slow swell crests.
+  has the glare cells and rain rings only (the swell-crest blobs were removed on 13 Dec: soft pale spots in a lattice).
 - `TERRANE_WATER=low` keeps the translucent sheet without the frame copy.
 
 ## Underwater

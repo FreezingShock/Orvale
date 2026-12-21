@@ -34,12 +34,10 @@ fn main() -> std::io::Result<()> {
     const N: usize = 1024;
     const STEP: i32 = 4;
     let t = Instant::now();
-    let terrain = Terrain {
-        plan: world.plan.clone(),
-    };
+    let terrain = Terrain::new(world.plan.clone());
     let mut px = vec![0u8; N * N * 3];
     let mut hs = vec![0i32; N * N];
-    let mut counts = [0usize; 11];
+    let mut counts = [0usize; 14];
     for j in 0..N {
         for i in 0..N {
             let (x, z) = (
@@ -120,6 +118,9 @@ fn main() -> std::io::Result<()> {
         "Highland",
         "Marsh",
         "Steppe",
+        "MapleSpruce",
+        "Cherry",
+        "OldGrowth",
     ];
     println!(
         "BIOMES  {}",

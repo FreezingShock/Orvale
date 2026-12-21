@@ -151,11 +151,13 @@ pub fn start(dir: Option<PathBuf>, pal: Palette) -> (Link, thread::JoinHandle<()
     let (img_tx, img_rx) = mpsc::channel();
     let explored = Arc::new(AtomicUsize::new(0));
     let count = explored.clone();
-    let worker = Worker::new(dir, pal, img_tx, count);
-    let store = worker.store.clone();
+    // The saved tiles are read on the map thread, not here: a world with a large explored map took up to 1.4 s to
+    // read on the menu frame that switches to it (PC, 16 Dec). Until it has loaded, the store is empty.
+    let store = Arc::new(Mutex::new(MapStore::default()));
+    let thread_store = store.clone();
     let handle = thread::Builder::new()
         .name("map".into())
-        .spawn(move || worker.run(rx))
+        .spawn(move || Worker::new(dir, pal, img_tx, count, thread_store).run(rx))
         .expect("start map thread");
     (
         Link {
@@ -368,11 +370,11 @@ impl Worker {
         pal: Palette,
         out: mpsc::Sender<Image>,
         explored: Arc<AtomicUsize>,
+        store: Arc<Mutex<MapStore>>,
     ) -> Self {
         let t = Instant::now();
-        let store = Arc::new(Mutex::new(
-            dir.as_deref().map(MapStore::load).unwrap_or_default(),
-        ));
+        *store.lock().unwrap_or_else(|e| e.into_inner()) =
+            dir.as_deref().map(MapStore::load).unwrap_or_default();
         let log = Log::new();
         if log.on {
             eprintln!(
@@ -967,7 +969,7 @@ impl MapView {
             }
         }
         // Every 2 s at 60 fps: how many textures were dropped, and how many are held, when `TERRANE_MAP_LOG` is set.
-        if self.log_on && self.frame % 120 == 0 {
+        if self.log_on && self.frame.is_multiple_of(120) {
             eprintln!(
                 "map view: {} textures held (cap {}), {} dropped since last report, upload budget {}",
                 self.textures.len(),

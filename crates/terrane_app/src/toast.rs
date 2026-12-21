@@ -5,7 +5,9 @@
 //! and the call is in `docs/game/TOASTS.md`.
 use crate::menu::look::{self, body_font, display_font};
 use crate::menu::plate;
-use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
+use crate::menu::sprite::draw_mono;
+use crate::menu::tooltip::AMOUNT_SIZE;
+use egui::{Align2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
 use orvale_core::theme::{self, Rgb};
 use terrane_core::toast::{Stack, Tone, View};
 
@@ -21,6 +23,9 @@ const DROP: f32 = 10.0;
 const PAD: f32 = 26.0;
 /// Gap either side of the gold diamond, in points. The mode toast's.
 const SEP: f32 = 14.0;
+/// A chip's icon width, and the gap before each chip.
+const CHIP_ICON: f32 = 14.0;
+const CHIP_GAP: f32 = 14.0;
 /// The line that says a longer breakdown is in the chat.
 const DETAIL: &str = "details in chat";
 
@@ -54,6 +59,9 @@ fn accent(tone: Tone) -> (Rgb, Rgb) {
         Tone::Plain => (theme::EMBER, theme::EMBER),
         Tone::Gain => (theme::GLOW, theme::GLOW),
         Tone::Warn => (theme::ROSE, theme::CREAM),
+        Tone::Tinted(c) => (c, c),
+        // A rare find wears the light purple of luck (chat code d).
+        Tone::Rare => ([0xFF, 0x55, 0xFF], [0xFF, 0x55, 0xFF]),
     }
 }
 
@@ -72,7 +80,14 @@ fn draw_one(p: &egui::Painter, screen: Rect, v: View) {
     } else {
         0.0
     };
-    let width = PAD + tag_w + SEP + text_w + detail_w + PAD;
+    let chip_font =
+        |t: &str| look::digit_runs_width(p, &[(t.to_string(), Color32::WHITE)], AMOUNT_SIZE);
+    let chips_w: f32 = t
+        .chips
+        .iter()
+        .map(|c| CHIP_GAP + CHIP_ICON + 3.0 + chip_font(&c.text))
+        .sum();
+    let width = PAD + tag_w + SEP + text_w + chips_w + detail_w + PAD;
     // The mode toast's entrance: it drops into place while it fades in.
     let top = screen.top() + TOP - v.slide * DROP + v.slot * (H + GAP);
     let r = Rect::from_min_size(
@@ -135,6 +150,43 @@ fn draw_one(p: &egui::Painter, screen: Rect, v: View) {
         theme::CREAM,
         a,
     );
+    let mut cx = x_tag + tag_w + SEP + text_w;
+    for c in &t.chips {
+        cx += CHIP_GAP;
+        // The icon fades into the plate as the toast does.
+        let night = theme::NIGHT;
+        let rgb = [0, 1, 2].map(|i| {
+            (night[i] as f32 + (c.icon_rgb[i] as f32 - night[i] as f32) * a).round() as u8
+        });
+        draw_mono(
+            p,
+            orvale_core::glyphs::glyph(&c.icon),
+            rgb,
+            Pos2::new(cx, cy - CHIP_ICON * 0.5),
+            1.0,
+        );
+        cx += CHIP_ICON + 3.0;
+        let col = Color32::from_rgba_unmultiplied(
+            c.text_rgb[0],
+            c.text_rgb[1],
+            c.text_rgb[2],
+            (255.0 * a) as u8,
+        );
+        let runs = [(c.text.clone(), col)];
+        let dark = [(
+            c.text.clone(),
+            Color32::from_rgba_unmultiplied(0, 0, 0, (160.0 * a) as u8),
+        )];
+        look::paint_digit_runs(
+            p,
+            Pos2::new(cx + 1.0, cy + 1.0 - 2.0),
+            &dark,
+            AMOUNT_SIZE,
+            None,
+        );
+        look::paint_digit_runs(p, Pos2::new(cx, cy - 2.0), &runs, AMOUNT_SIZE, None);
+        cx += chip_font(&c.text);
+    }
     if t.has_detail {
         plate::text(
             p,

@@ -11,6 +11,7 @@ Nate's picks (12 Dec 2026, thread "Build zombies, skeletons and sheep"). Sheep c
 | Coarse model for distance (2x2x2 voxels merged) | `terrane_core::anim::Rig::coarse` |
 | Drawing many figures: two levels of detail, culling, blob shadows, hit flash, health bars, damage numbers | `terrane_app::crowd` |
 | The creatures: herds, spawning, AI, hits, shears | `orvale_core::creatures` (`mod.rs`, `sheep.rs`, `spawn.rs`, `look.rs`, `damage.rs`) |
+| Hostile levels and what they scale; kill drop tables with level conditions | `orvale_core::creatures::level`, `orvale_core::creatures::drops` |
 | Glue: world view, strikes, abilities, wool, sounds, `/summon` | `app/frame.rs` (creature section), `character.rs`, `input.rs`, `chat_keys.rs` |
 
 Creatures are fine voxels (0.1 block) on the same rig and `actor::Frame` path as the dwarf. They think on a fixed
@@ -74,7 +75,9 @@ within 40 blocks.
   zombies and 4 skeletons. The cap counts every one alive, so it always holds within 48 blocks of the player.
 - **Sunrise:** under open sky while daylight is over 0.4, a hostile catches fire and burns away within 5 s. Shade
   (a roof, a tree crown) and water keep it alive.
-- **No drops.** Combat XP only.
+- **Drops (Nate, 13 Dec):** zombies 0-2 Rotting Flesh and Tattered Cloth (40%); skeletons 1-2 Bone and 0-2
+  Arrows; both a rare Ember (2%) from Lv. 10 up. Combat XP as before. Bestiary Magic Find can double each drop
+  (docs/game/BESTIARY.md).
 - **Crowds:** overlapping bodies push apart a little each tick.
 - `/summon zombie [n]`, `/summon skeleton [n]` (cheats).
 
@@ -121,3 +124,72 @@ Nate's picks: add hares and deer; drops are hide, antler and meat, and the meat 
   There is no eating yet, so cooked meat is an item only.
 - **Sounds:** hares are silent, deer reuse the sheep's call, hurt and death until the sound thread gives them a voice.
 - `/summon hare`, `/summon deer`; capture preset `mob_wild`.
+
+## Levels (13 Dec 2026, Nate's picks)
+
+Every creature has a level from Lv. 1 to Lv. 100, set once when it spawns: zombies and skeletons by the table below, sheep,
+hares, deer and foxes by the same distance rule with the passive table (15 Dec).
+
+- **Where it comes from.** The flat distance from the world origin (the spawn plaza). Inside 60 blocks it is Lv. 1;
+  past that the smooth level rises one per 30 blocks, so Lv. 10 is about 330 blocks out, Lv. 50 about 1,530 and Lv. 100
+  about 3,030. Each creature strays from that smooth level by up to about two levels either way (a triangular roll:
+  most land within one), hashed from the block it spawns on and the seed, so levels feel like a natural range and the
+  same spot always gives the same levels. Ground far past Lv. 100 always rolls 100.
+- **What it scales** (`level::Scale`, one table): health +4% a level (Lv. 100 zombie about 298 HP), damage +2.5% a
+  level (zombie blow and skeleton arrow; Lv. 100 zombie about 28, arrow about 35), Combat XP and the XP orbs +3% a
+  level, move speed up to +15% at Lv. 100, skeleton reload up to 20% shorter at Lv. 100. Burning in daylight takes the
+  same share of health at any level.
+- **Passive creatures (15 Dec).** `level::Scale::passive`: health +2% a level (Lv. 100 deer about 2.98 times its health),
+  Combat-style XP +3% a level (the same as hostiles), and drops +0.5% a level, Fortune-style: a drop count `n` becomes
+  `n * (1 + 0.005 * (Lv - 1))`, the whole part guaranteed and the fraction the chance of one more (`drops::fortune`,
+  `drops::fortune_count`; wool too). Lv. 100 averages about 1.5 of each drop. Speed, damage and the visual size do not
+  change for passives. Lv. 1 draws nothing extra, so old rolls are unchanged. Hostile drops are unchanged.
+- **Nameplate.** "Lv. 12 Zombie": the tag is in the pixel number font (Micro 5), coloured by band: cream 1-24, gold
+  25-49, orange 50-74, red 75-100 (`level::tag`). Passive nameplates show it too. The engine's `crowd::Bar` takes a
+  generic `tag` (text and colour).
+- **Testing.** `/summon <creature> [count] [level]` sets a level for every creature. Capture presets `mob_levels`
+  (hostiles, one of each band) and `mob_levels_passive` (sheep Lv. 1, hare Lv. 24, deer Lv. 51, fox Lv. 88).
+- **Spawn eggs.** None exist in the repo yet, so nothing to change there.
+
+## Drops
+
+`creatures::drops` holds one table of `Rule`s per kind: an item key, a count range, a chance, and a `When` (min and
+max level today; biome, time of day or weapon go there later with an always-true default). `Struck.loot` carries what a
+kill rolled; the app drops each entry as an item. Deer and hares moved onto the table unchanged; wool stays in the
+creature code (fleece colour, shorn). Hostiles drop Rotting Flesh, Tattered Cloth, Bone and Arrows, and Ember is the first level-gated row (Lv. 10+). A
+level-gated drop is one row, for example in `SKELETON`:
+
+```rust
+Rule::sometimes("orvale:some_talisman", 0.02).only(When::level(20)),
+```
+
+A rule whose conditions fail draws no random number, so adding a gated row never changes the other rows' rolls below
+its level. The tests in `drops.rs` prove the gate with a hidden test table.
+
+## Foxes (13 Dec)
+Fox: 16 HP, skittish 10, cap 6, herds of 1-2 in PineForest/Forest/Autumn (some Highland/Steppe). Calm foxes creep at hares within 9 blocks and pounce; the hare bolts unharmed. Drops 60% one hide (`drops::FOX`). Preset `mob_fox`. Code: `sheep::fox_hunt`, `look::fox`, `fox_share` in creatures/mod.rs.
+
+### Maple Spruce foxes (15 Dec)
+Same `Kind::Fox` (shared drops and Bestiary entry), a fox-only coat `Fleece::Maple`: deep russet with plum-purple stockings, not in `Fleece::ALL` so sheep never get it. Maple Spruce Forest holds 40% fox slots, and fox herds there are all Maple. Grassy biomes now include MapleSpruce, so sheep appear there too. Preset `mob_fox_maple` puts the red foxes on the left beside the maple ones. Not seen on a GPU. Code: `fox_coat`, `fox_share`, `look::fox`, `LookKey::index` (three fox models).
+
+## Chickens and pigs (15 Dec)
+Two passive farm kinds, built like the sheep, hare, deer and fox (same herd slots, AI, levels from #1413, Bestiary Wild family).
+- Chicken: 6 HP, skittish 6, cap 10, herds up to 4, fine voxels at 0.055 (about 0.6 blocks). Three hens (white, brown, speckled grey; `Fleece::Cream/Brown/Grey`). Wings beat when it flees. Drops 1 raw chicken, 1-2 feathers, 40% egg.
+- Pig: 20 HP, skittish 5, cap 8, herds up to 3, voxel 0.085 (about 1 block long). Drops 1-3 raw pork, 30% hide.
+- Spawns: after the fox roll, `farm_share(biome)` hands some of the remaining sheep slots to pigs and chickens (Meadow 20/25, Forest 20/10, Autumn 15/10, MapleSpruce 10/5, Steppe 5/15, PineForest 5/0 percent).
+- Items (items only, no eating): raw/cooked chicken, raw/cooked pork (furnace), egg. Glyphs E0A7 (chicken), E0A8 (pig). Sounds `chicken_*`, `pig_*` (keys continue at `K_CREATURE_MORE`, `limit::KEYS` 232). Preset `mob_farm`, `/summon chicken|pig`.
+- Not seen on a GPU; wing spread sign, pig leg stance and the sounds are unverified.
+
+## Farm animals and paddocks (21 Dec 2026)
+
+- **One table:** `creatures::livestock::LIVESTOCK` has a row per farm kind: what it eats and what it gives (`Fleece`,
+  an `Item` after a delay, or `Nothing`). Sheep, chickens and pigs are in it. A cow or a goat joins with a `Kind`, a row
+  here, and a name in `garden_layout::livestock::PADDOCKS`; the feeding and laying code does not name kinds.
+- **Feeding:** right-click a farm animal with wheat (one wheat used outside Creative). A fed sheep's fleece grows back at
+  once; a hen lays an egg five seconds later (`Event::Laid`); a pig leaves a Fertilizer 8 s later. An animal stays full 90 s.
+- **Pens:** `Creatures::set_pens` takes `PenSpec`s (middle, floor, radius, animals). Animals of a pen are stocked while
+  the player is near, keep to the pen's middle (`Creature::home`), and come back after being killed once the player
+  returns. The app sets the Garden's pens (`garden_layout::livestock::pens`) in the Garden and none elsewhere.
+- **Paddock:** `garden_layout::livestock` is a fenced 9 by 9 yard (`Kind::Paddock` site, r 6) with a gate, hay, a trough,
+  a pool with a lantern and a lean-to. It stands at (-60, 92), south of the west barn, on the barn's floor level.
+- **Capture:** a view named `pens...` in `tools/snap.sh` lets the pens stock and run.

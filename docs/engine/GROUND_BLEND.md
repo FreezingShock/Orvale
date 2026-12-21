@@ -82,3 +82,23 @@ rectangle reaches that edge. Stairs wear their base block's rank (`blocks::blend
 but never give a spill (`blend::face_fringe` skips prop blocks as spillers): their top is level with a neighbour on only part
 of the edge. `TERRANE_STAIR_BLEND=0` turns it off. Row G of the audit lab; capture `stairs_before_after_g_top.png`.
 Not done: a stair spilling onto a cube, and side faces of stairs.
+
+## Feathered edge (13 Dec 2026, Nate's dirt-on-stone report)
+
+The band kept its first rows almost solid and sprinkled sparse specks past them, so a spill read as a hard strip with
+loose dots in the stone beside it. Now the reach of the spill (`front`, shader `fringe_over`) is smooth value noise
+along the edge (about 3 texels per knot, seeded by the block row so neighbouring rows differ), plus up to 1.5 texels of
+per-texel grain. The border texel is always the spill's. The edge is grainy but contiguous, 1.6 to 4.6 texels deep, and
+no speck sits outside it. Shader only: the fringe word and the mesher are unchanged, so load and mesh cost are the same.
+Headless lavapipe capture only (row F, `audit_f_top`); not seen on a GPU. The "dirt on the wrong side of the seam" part of
+the report is not reproduced: row F shows each edge wearing its own neighbour.
+
+## Wrong-side dirt in mosaics (13 Dec 2026, Nate's second report)
+
+Cause: the fringe word holds two sources per face, and a face with three or four kinds of spiller (stone, gravel,
+cobble, dirt together) made the third kind borrow source B, so that edge drew the wrong block's colour. A stress test
+(`blend::tests::dense_mixed_ground_draws_each_edge_from_its_own_neighbour`, 40 random 7-block layers) found 27% of
+fringed faces had 3+ kinds. Fix in `face_fringe`: keep the two highest-ranked kinds and leave the other edges hard, so an
+edge is either right or plain, never wrong. The test now asserts every drawn edge and corner reads its own neighbour.
+Not exact: a third kind gets no fringe. Exact needs a wider per-quad word (4 sources); that costs table memory, so bench
+it before doing it. Lab: `blend_audit` now includes `audit_mosaic_top` and `audit_mosaic_close` (20 x 14 hashed mosaic).

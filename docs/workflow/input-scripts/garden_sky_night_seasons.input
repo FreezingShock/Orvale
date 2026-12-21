@@ -1,0 +1,58 @@
+# Garden sky at dusk and night in every season (walk in, then /season and /time at the outside-south view). Slow GPUs need the long waits.
+wait_ms 8000
+click left 640 466
+wait_ms 20000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+say /gamemode creative
+wait_settled 90000
+conjure 3
+wait_ms 8000
+key down KeyW
+wait_ms 30000
+key up KeyW
+wait 2
+expect dimension 1
+wait_settled 90000
+nobody
+hold
+stand 0.5 150 420 -1.5708 -0.1
+wait_settled 90000
+say /season winter
+say /time noon
+wait_ms 3000
+shot day_winter
+say /season winter
+say /time evening
+wait_ms 3000
+shot dusk_winter
+say /season winter
+say /time night
+wait_ms 3000
+shot night_winter
+say /season autumn
+say /time night
+wait_ms 3000
+shot night_autumn
+say /season summer
+say /time night
+wait_ms 3000
+shot night_summer
+say /season spring
+say /time night
+wait_ms 3000
+shot night_spring
+stand 0.5 140 170 -1.5708 -0.12
+wait_settled 90000
+say /season winter
+say /time night
+wait_ms 3000
+shot arrival_night_winter
+say /season spring
+say /time noon
+wait_ms 3000
+shot arrival_day_spring

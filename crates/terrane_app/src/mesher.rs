@@ -24,8 +24,11 @@ const MIN_BATCH: usize = 32;
 /// Chunks per thread in one batch. Keeps every thread busy when the thread count grows.
 const PER_THREAD: usize = 8;
 
-/// Most threads the batch uses, unless `TERRANE_MESH_THREADS` says otherwise.
-const MAX_THREADS: usize = 16;
+/// Most threads the batch uses, unless `TERRANE_MESH_THREADS` says otherwise. Measured on the 24-thread PC (14 Dec
+/// 2026, spawn preset, 1920x1080, seed 7, median of 3 round-robin, main 500cc870): view 10 all done 10.82 s (near 0.82 s)
+/// at 12 threads, 10.52 s (0.94) at 16, 11.34 s (0.69) at 8; view 12 15.32 s (0.86) at 12, 15.90 s (1.06) at 16,
+/// 16.0 s (0.76) at 8. Run spread is up to 2 s at view 12. 12 keeps full load close to 16 and the near view close to 8.
+const MAX_THREADS: usize = 12;
 
 /// Chunks in one batch for `threads` threads: at least `MIN_BATCH`, and `PER_THREAD` for each thread.
 pub(crate) fn batch_size(threads: usize) -> usize {
@@ -56,6 +59,37 @@ pub(crate) struct Built {
     /// Block light at each prop's cell, aligned with `props`: `None` when the prop's cell is outside the chunk or
     /// block light is off (then the prop is drawn as before).
     pub(crate) prop_light: Vec<u16>,
+    /// Finest lit chunks only: what of the chunk's blocks the light depends on (`light_sig`). The world thread
+    /// compares it with the last mesh to relight the neighbours only when the light can have changed.
+    pub(crate) light_sig: Option<Box<LightSig>>,
+}
+
+/// Sub-blocks a side in a light signature: the chunk is cut into `SIG_N`³ boxes of `SIG_EDGE` cells.
+pub(crate) const SIG_N: usize = 4;
+/// Cells a side of one signature box.
+pub(crate) const SIG_EDGE: usize = CS / SIG_N;
+/// One hash per box of what the light depends on: each cell's step cost (`light::cost`) and its emission.
+pub(crate) type LightSig = [u64; SIG_N * SIG_N * SIG_N];
+
+/// The light signature of a finest chunk, from its padded blocks. Two meshes of a chunk with the same signature
+/// let the same light through and emit the same light, so its neighbours' light is unchanged: a crop growing or a
+/// door changing colour costs nothing extra, a wall built or a lantern placed relights the boxes it is in.
+pub(crate) fn light_sig(padded: &[BlockId]) -> Box<LightSig> {
+    use terrane_core::mesh::pidx;
+    let mut sig = Box::new([0u64; SIG_N * SIG_N * SIG_N]);
+    for y in 0..CS {
+        for z in 0..CS {
+            for x in 0..CS {
+                let b = padded[pidx(x + 1, y + 1, z + 1)];
+                let cost = terrane_core::light::cost(b).unwrap_or(255) as u64;
+                let v = cost | (terrane_core::block::light_level(b) as u64) << 8;
+                let i = (x / SIG_EDGE) + (z / SIG_EDGE) * SIG_N + (y / SIG_EDGE) * SIG_N * SIG_N;
+                // Order-dependent mix: the same values in other cells give another hash.
+                sig[i] = (sig[i].rotate_left(5) ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            }
+        }
+    }
+    sig
 }
 
 /// Threads for a batch: the logical cores less two, between one and `MAX_THREADS`. The environment variable
@@ -89,8 +123,8 @@ pub(crate) fn start(
         .flat_map(|&(p, open)| World::padding_positions(p, open))
         .collect();
     // Block light reads the 26 neighbours of each finest chunk (`block_light`), so their edits must be in the view too.
-    if block_light_on() {
-        for &(p, _) in &jobs {
+    for &(p, _) in &jobs {
+        if lit_chunk(&world.gen, p) {
             if p.lod == 0 {
                 for dy in -1..=1 {
                     for dz in -1..=1 {
@@ -133,21 +167,38 @@ pub(crate) fn start(
 
 /// The padded block light of a chunk (`PADDED_LEN`, the mesher's layout). The finest level reads its 26 neighbours
 /// so a lantern across a border lights this chunk; coarser levels flood their own padding.
-fn block_light(world: &Shared, pos: ChunkPos, padded: &[BlockId]) -> Vec<u8> {
-    use terrane_core::light::{crop, flood, flood_n, REACH};
-    if pos.lod != 0 {
-        let mut l = vec![0u8; padded.len()];
-        flood(padded, &mut l);
-        return l;
+/// Whether a chunk bakes block light: always with `TERRANE_BLOCK_LIGHT=1`, and always inside an authored zone (the
+/// character hall), whose warm fire-lit look needs it.
+fn lit_chunk(gen: &terrane_core::gen::Generator, pos: ChunkPos) -> bool {
+    block_light_on() || gen.in_zone(pos)
+}
+
+fn block_light(world: &Shared, pos: ChunkPos, padded: &[BlockId]) -> Option<Vec<u8>> {
+    use terrane_core::light::{crop, flood_n, REACH};
+    // No light source in reach: no light array at all, so the expander and the props skip every light lookup and the
+    // chunk costs what it did before block light (`None` reads as dark everywhere). An all-air chunk (the sky over a
+    // town) has no face and no prop to light.
+    if padded.iter().all(|&b| b == terrane_core::block::AIR) {
+        return None;
     }
-    // No lantern in the 27 chunks: nothing to flood, and the light is dark.
-    let Some(wide) = world.wide_padded(pos) else {
-        return vec![0u8; padded.len()];
-    };
+    if pos.lod != 0 {
+        let marks = terrane_core::block::lamp_marks();
+        if !padded
+            .iter()
+            .any(|&b| marks[(b >> 6) as usize] & (1 << (b & 63)) != 0)
+        {
+            return None;
+        }
+        // A coarse cell is `cell()` blocks wide, so a step costs that many levels: the pool keeps its size in blocks.
+        let mut l = vec![0u8; padded.len()];
+        terrane_core::light::flood_step(padded, &mut l, terrane_core::mesh::P, pos.cell() as u8);
+        return Some(l);
+    }
+    let wide = world.wide_padded(pos)?;
     let n = terrane_core::CS + 2 * REACH;
     let mut l = vec![0u8; wide.len()];
     flood_n(&wide, &mut l, n);
-    crop(&l, terrane_core::CS, REACH)
+    Some(crop(&l, terrane_core::CS, REACH))
 }
 
 /// The block light at a prop's cell, if the cell is in the chunk or its padding.
@@ -165,7 +216,7 @@ fn prop_tags(pos: ChunkPos, props: &[Prop], padded: &[BlockId], light: Option<&[
     props
         .iter()
         .map(|q| {
-            let baked = light.and_then(|l| prop_level(l, pos, q));
+            let baked = light.and_then(|l| prop_level(l, padded, pos, q));
             let (x, y, z) = (q.x - ox, q.y - oy, q.z - oz);
             let cs = CS as i32;
             let mut sides = 0u8;
@@ -198,12 +249,29 @@ fn prop_tags(pos: ChunkPos, props: &[Prop], padded: &[BlockId], light: Option<&[
         .collect()
 }
 
-fn prop_level(light: &[u8], pos: ChunkPos, q: &Prop) -> Option<u8> {
+/// How many levels a light source's own model gives up of its own light, so a lantern's frame and bracket read as
+/// metal by the flame and not as a lump of glowing orange (its flame is the glow texels).
+const OWN_LIGHT_DROP: u8 = 5;
+/// A weak source keeps up to this level on its own model, so a candle's wax still glows by its flame (a lantern, 14,
+/// lands on 9 either way).
+const OWN_LIGHT_KEEP: u8 = 9;
+
+fn prop_level(light: &[u8], padded: &[BlockId], pos: ChunkPos, q: &Prop) -> Option<u8> {
     let (ox, oy, oz) = pos.origin();
     let (x, y, z) = (q.x - ox, q.y - oy, q.z - oz);
     let cs = CS as i32;
     let inside = |v: i32| (-1..=cs).contains(&v);
-    (inside(x) && inside(y) && inside(z)).then(|| terrane_core::light::local_level(light, x, y, z))
+    (inside(x) && inside(y) && inside(z)).then(|| {
+        let level = terrane_core::light::local_level(light, x, y, z);
+        let cell = terrane_core::mesh::pidx((x + 1) as usize, (y + 1) as usize, (z + 1) as usize);
+        if terrane_core::block::light_level(padded[cell]) > 0 {
+            level
+                .saturating_sub(OWN_LIGHT_DROP)
+                .max(level.min(OWN_LIGHT_KEEP))
+        } else {
+            level
+        }
+    })
 }
 
 fn build_one(
@@ -217,8 +285,17 @@ fn build_one(
 ) -> Built {
     // The padded blocks are read once: the mesh and, when block light is on, the flood fill both use them.
     let padded = world.padded(pos, open);
-    let light = block_light_on().then(|| block_light(world, pos, &padded));
-    let mesh = world.mesh_from(pos, open, &padded);
+    let light = if lit_chunk(world.gen(), pos) {
+        block_light(world, pos, &padded)
+    } else {
+        None
+    };
+    let light_sig = (light.is_some() && pos.lod == 0).then(|| light_sig(&padded));
+    let mut mesh = world.mesh_from(pos, open, &padded);
+    // A light's pool must show inside merged faces: split the ones whose light varies (mesh.rs `split_lit`).
+    if let Some(l) = light.as_deref() {
+        crate::mesh::split_lit(&mut mesh.quads, &mut mesh.fringe, l);
+    }
     let seed = world.gen().terrain.plan.seed;
     let river_flow = |x: f32, z: f32| terrane_core::terrain::river_current(seed, x, z);
     let extra = water::Extra {
@@ -247,7 +324,7 @@ fn build_one(
         },
     };
     let leafy = !mesh.cutout.is_empty();
-    let (mut verts, ranges, fringe) = expand(
+    let (mut verts, mut ranges, fringe) = expand(
         pos,
         &mesh,
         world.gen(),
@@ -258,6 +335,7 @@ fn build_one(
     );
     // Indexed leaf quads (default on, TERRANE_LEAF_INDEXED=0 turns them off): the leaf part keeps four vertices a quad. The pool tells the
     // layouts apart by the vertex count, so a chunk that cannot be expressed this way just stays as it was.
+    ranges.dry = dry_ground(world, pos);
     let fringe_slots = verts.len();
     if crate::leaf_index::enabled() {
         if let Some(c) = crate::leaf_index::compact(&verts, ranges.solid as usize) {
@@ -279,9 +357,14 @@ fn build_one(
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props, prop_light) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
+        let cs = CS as i32;
+        plants.chunk_built([pos.x * cs, pos.y * cs, pos.z * cs], &chunk);
         let mut props = ground_props(world, pos, &chunk, plants, &padded);
         // The seabed's rocks and seagrass are drawn by the prop layer too, after the plants.
-        props.extend(plants.seabed(&seabed::props(world.gen(), pos)));
+        // Nothing of the sea grows in an authored zone either.
+        if !world.gen().in_zone(pos) && world.gen().authored.is_none() {
+            props.extend(plants.seabed(&seabed::props(world.gen(), pos)));
+        }
         let prop_light = prop_tags(pos, &props, &padded, light.as_deref());
         (
             Some(player::Bits::from_chunk(&chunk)),
@@ -303,7 +386,28 @@ fn build_one(
         bits,
         props,
         prop_light,
+        light_sig,
     }
+}
+
+/// Which biomes never see snow, set once by the game (`app::new`). `None` until then, so nothing is dry.
+pub(crate) static NEVER_SNOW: std::sync::OnceLock<fn(terrane_core::terrain::Biome) -> bool> =
+    std::sync::OnceLock::new();
+
+/// Whether the ground of `pos` lies where it never snows, read from the biome of the column at the chunk's centre.
+/// The weather's settled snow is one number for the player's place, so without this a snowy winter whitens the
+/// tops of far desert too. `TERRANE_SNOW_BIOME=off` turns it off.
+fn dry_ground(world: &Shared, pos: ChunkPos) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("TERRANE_SNOW_BIOME").map_or(true, |v| v != "off")) {
+        return false;
+    }
+    let Some(never) = NEVER_SNOW.get() else {
+        return false;
+    };
+    let cols = world.gen().columns(pos.lod, pos.x, pos.z);
+    cols.get(CS / 2 * CS + CS / 2)
+        .is_some_and(|c| never(c.biome))
 }
 
 fn corners_on() -> bool {
@@ -332,7 +436,13 @@ fn ground_props(
     let cols = gen.columns(0, p.x, p.z);
     let (y0, y1) = (p.y * cs, p.y * cs + cs);
     let plan = &gen.terrain.plan;
-    let mut props = plants.candidates(plan, p, cols.as_slice(), y0, y1);
+    // An authored zone (the character hall) or authored world grows nothing: the world's plants are not its. Blocks the game draws as
+    // props (walls, lanterns, stairs) are still found by the scan below.
+    let mut props = if gen.in_zone(p) || gen.authored.is_some() {
+        Vec::new()
+    } else {
+        plants.candidates(plan, p, cols.as_slice(), y0, y1)
+    };
     props.retain(|pr| {
         let (lx, ly, lz) = (
             (pr.x - p.x * cs) as usize,
@@ -400,12 +510,17 @@ fn ground_props(
 }
 
 /// Connected ground log (TERRANE_BLEND=1): chunks meshed, solid quads and quads that carry a fringe. Printed every 64
-/// chunks, so a run shows whether the fringe reaches the GPU path at all.
+/// chunks, only with `TERRANE_FRINGE_LOG=1`, so a run shows whether the fringe reaches the GPU path at all.
 fn log_fringe(quads: usize, fringed: usize) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static CHUNKS: AtomicUsize = AtomicUsize::new(0);
     static QUADS: AtomicUsize = AtomicUsize::new(0);
     static FRINGED: AtomicUsize = AtomicUsize::new(0);
+    // Quiet unless asked: a long play run printed this about 2,500 times (audit 12 Dec).
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("TERRANE_FRINGE_LOG").as_deref() == Ok("1")) {
+        return;
+    }
     let n = CHUNKS.fetch_add(1, Ordering::Relaxed) + 1;
     let q = QUADS.fetch_add(quads, Ordering::Relaxed) + quads;
     let f = FRINGED.fetch_add(fringed, Ordering::Relaxed) + fringed;

@@ -1,9 +1,9 @@
 //! The launcher's drawn parts: the cairn mark, the round action button, the progress ring, the confirmation
-//! tick, and the small icons. Everything is drawn with egui's painter from `orvale_core::theme` colours.
+//! tick, and the small icons. Everything is drawn with egui's painter from `orvale_shell::theme` colours.
 use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Pos2, Rect, Response, Sense, Stroke, Vec2,
 };
-use orvale_core::theme;
+use orvale_shell::theme;
 use terrane_core::chamfer::chamfer_corners;
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -642,7 +642,7 @@ pub fn progress_button(
     progress: f32,
     stage: &str,
 ) -> Response {
-    let (face, response) = ui.allocate_exact_size(size, Sense::hover());
+    let (face, response) = ui.allocate_exact_size(size, Sense::click());
     // The bar eases toward the reported progress rather than jumping, so the build's steps read as motion. The
     // displayed value only ever moves toward the target and never passes it.
     let id = ui.scope_id().with(("progress_shown", salt));

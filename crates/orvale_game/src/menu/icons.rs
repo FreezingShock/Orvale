@@ -29,6 +29,33 @@ pub enum Icon {
     Panel,
     /// A die showing five: a random seed.
     Dice,
+    /// A five-point star outline: favourite a world.
+    Star,
+    /// A plus: a new world.
+    Plus,
+    /// A planet with a ring and a horizon line: a world.
+    World,
+    /// A left arrow: back.
+    Back,
+}
+
+/// A five-point star centred on `at`, `r` from the middle to a tip. `fill` 0 draws the outline only, 1 fills it; in
+/// between the fill grows from the middle, so a favourite star can be animated.
+pub fn star(painter: &egui::Painter, at: Pos2, r: f32, fill: f32, ink: theme::Rgb) {
+    let c = Color32::from_rgb(ink[0], ink[1], ink[2]);
+    let pts = |k: f32| -> Vec<Pos2> {
+        (0..10)
+            .map(|i| {
+                let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+                let d = if i % 2 == 0 { r } else { r * 0.45 } * k;
+                Pos2::new(at.x + a.cos() * d, at.y + a.sin() * d)
+            })
+            .collect()
+    };
+    if fill > 0.0 {
+        painter.add(egui::Shape::convex_polygon(pts(fill), c, Stroke::NONE));
+    }
+    painter.add(egui::Shape::closed_line(pts(1.0), Stroke::new(1.6, c)));
 }
 
 /// Where a title button's icon sits, from its left edge. The label rules stop `widgets::ICON_LEAD` in, so they clear it.
@@ -200,6 +227,41 @@ pub fn draw_icon(painter: &egui::Painter, at: Pos2, icon: Icon, ink: theme::Rgb,
             ] {
                 painter.circle_filled(Pos2::new(x + s(dx), y + s(dy)), s(1.5), c);
             }
+        }
+        Icon::Star => star(painter, at, s(9.5), 0.0, ink),
+        Icon::Plus => {
+            let r = s(7.5);
+            let stroke = Stroke::new(2.2 * scale, c);
+            painter.line_segment([Pos2::new(x - r, y), Pos2::new(x + r, y)], stroke);
+            painter.line_segment([Pos2::new(x, y - r), Pos2::new(x, y + r)], stroke);
+        }
+        Icon::World => {
+            let stroke = Stroke::new(1.7 * scale, c);
+            painter.circle_stroke(Pos2::new(x, y), s(8.0), stroke);
+            // A horizon curve and a meridian, so it reads as a globe and not a ring.
+            painter.line_segment([Pos2::new(x - s(8.0), y), Pos2::new(x + s(8.0), y)], stroke);
+            painter.add(egui::Shape::closed_line(
+                (0..16)
+                    .map(|i| {
+                        let a = i as f32 * std::f32::consts::TAU / 16.0;
+                        Pos2::new(x + a.cos() * s(3.8), y + a.sin() * s(8.0))
+                    })
+                    .collect(),
+                stroke,
+            ));
+        }
+        Icon::Back => {
+            let stroke = Stroke::new(2.0 * scale, c);
+            let r = s(7.5);
+            painter.line_segment([Pos2::new(x + r, y), Pos2::new(x - r, y)], stroke);
+            painter.line_segment(
+                [Pos2::new(x - r, y), Pos2::new(x - r * 0.1, y - r * 0.85)],
+                stroke,
+            );
+            painter.line_segment(
+                [Pos2::new(x - r, y), Pos2::new(x - r * 0.1, y + r * 0.85)],
+                stroke,
+            );
         }
         Icon::Cross => {
             let r = s(7.5);

@@ -453,7 +453,11 @@ fn graded_level(seed: u64, i: i32, j: i32, d: Down, below: f32) -> f32 {
     let a = acc(seed, i, j);
     let graded = (below + graded_slope(a) * dist).min(h - MIN_INCISION);
     let pinned = h - cap_at(seed, i, j, a);
-    let mut l = graded.max(pinned).min(sea_cap(seed, i, j)).max(below);
+    // Near the sea the river comes down to the sea's level, but never deeper under its land than the valley's cap: on
+    // a high coast it stays in a valley of the planned depth and comes down to the sea in falls, instead of cutting a
+    // trench 100 blocks deep through the plateau (13 Dec 2026).
+    let sea = sea_cap(seed, i, j).max(pinned);
+    let mut l = graded.max(pinned).min(sea).max(below);
     // A pit whose river cuts out through the rim of its hollow: where the cut would be deeper than `BREACH_MAX`, the
     // hollow fills to a lake instead, its water that far under the pass, and the river leaves it through a notch.
     if slope_down(seed, i, j) == Down::Pit {
@@ -467,7 +471,7 @@ fn graded_level(seed: u64, i: i32, j: i32, d: Down, below: f32) -> f32 {
             );
         }
         // Near the coast the river still comes down to the sea's level.
-        l = l.min(sea_cap(seed, i, j)).max(below);
+        l = l.min(sea).max(below);
     }
     l
 }
@@ -505,6 +509,17 @@ const WET_SLOPE: f32 = 0.8;
 const STEP_SLOPE: f32 = 0.12;
 /// The tallest single fall in a stepped stretch, in blocks. `gen::add_falls` draws falls up to 8 tall.
 pub const FALL_STEP: f32 = 6.0;
+/// Most channel half-width on a stepped stretch (pools and falls), unless half the river's own is wider.
+const STEEP_HALF: f32 = 2.5;
+
+/// Channel half-width where a spring's water begins (`segment`): about one block wide.
+const SPRING_HALF: f32 = 0.45;
+
+/// Whether `TERRANE_SPRING_TAPER=off` keeps stream heads full width (A/B for the look).
+fn spring_taper_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_SPRING_TAPER").is_none_or(|v| v != "off"))
+}
 
 /// Whether the segment from node (i, j) holds water: it drains enough land (`STREAM_ACC`), falls no steeper than
 /// `WET_SLOPE`, and the river below it is wet too (or it reaches the sea or a lake), so water never runs into a dry bed.
@@ -583,6 +598,8 @@ fn lake_here(seed: u64, i: i32, j: i32, acc: u16) -> bool {
 /// One stretch of river from a node to the node it drains into, bent into a soft curve.
 #[derive(Clone, Debug)]
 struct Seg {
+    /// The first wet segment below a dry gully: its water starts as a trickle (`Near::taper`).
+    spring: bool,
     pts: [(f32, f32); PTS],
     /// One over the squared length of each piece between two points (`seg_distance`).
     inv_l2: [f32; PTS - 1],
@@ -609,6 +626,11 @@ struct Seg {
     near_reach: f32,
     /// The lowest valley floor anywhere on the line: the lower end's bed plus its bank.
     floor_min: f32,
+    /// The deepest the valley may cut under the land (`cap_at` of the deeper end): `sample` keeps the floor within it.
+    cap: f32,
+    /// How far from the line the valley reaches: the margin round `core` in `bbox`. The depth allowed falls to nothing
+    /// there, so the valley side always meets the land inside the box instead of ending in a cliff at its edge.
+    reach: f32,
 }
 
 /// A lake in a pit.
@@ -747,6 +769,12 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
     }
     let a = acc(seed, i, j);
     let wet = wet(seed, i, j);
+    // A spring: the first wet segment below a dry gully starts as a trickle and widens to its own width, so the
+    // water does not begin as a full-width channel with a round end in open ground (13 Dec 2026, seed 9257 at
+    // -1522,2202). Only the water narrows (`Near`); the valley round it keeps its shape.
+    let head = wet
+        && spring_taper_on()
+        && main_upstream(seed, i, j).is_none_or(|(ui, uj)| !self::wet(seed, ui, uj));
     let half = if wet {
         (lerp(HALF.0, HALF.1, s0), lerp(HALF.0, HALF.1, s1))
     } else {
@@ -775,6 +803,7 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
         0
     };
     Seg {
+        spring: head,
         steps,
         len,
         inv_l2: std::array::from_fn(|k| {
@@ -783,13 +812,24 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
         }),
         pts,
         level: (level(seed, i, j), level(seed, ni, nj)),
-        half,
+        // A river coming down a steep stretch in pools and falls runs narrower (a real river's channel tightens
+        // where it steepens), so a big river's stepped reach is a cascade, not a staircase of wide flat terraces.
+        half: if steps > 0 {
+            (
+                half.0.min(STEEP_HALF.max(half.0 * 0.5)),
+                half.1.min(STEEP_HALF.max(half.1 * 0.5)),
+            )
+        } else {
+            half
+        },
         depth: (lerp(DEPTH.0, DEPTH.1, s0), lerp(DEPTH.0, DEPTH.1, s1)),
         valley,
         great: acc(seed, ni, nj) >= GREAT_ACC,
         wet,
         plain,
         wall,
+        cap,
+        reach,
         core: bbox,
         near_reach: (half.0 * 5.0 + valley.0 * VALLEY_WIDEN)
             .max(half.1 * 5.0 + valley.1 * VALLEY_WIDEN),
@@ -819,10 +859,16 @@ pub fn shapes_on() -> bool {
 const MEANDER: f32 = 0.2;
 /// How far past its node a side channel or a meander can take a segment's line (`cell` pads by it).
 const SHAPE_REACH: f32 = NODE;
-/// Distributaries leave a delta's main channel this far along its last segment.
-const DELTA_AT: f32 = 0.4;
+/// Distributaries leave a delta's main channel this many blocks inland of the coast (`delta_apex`).
+const DELTA_BACK: f32 = 80.0;
+/// A distributary runs on this far past the first point it finds under the sea, so it opens into the water.
+const DELTA_PAST: f32 = 10.0;
 /// A distributary's turn off the main channel, radians (seeded within the range).
-const DELTA_TURN: (f32, f32) = (0.45, 0.8);
+const DELTA_TURN: (f32, f32) = (0.22, 0.38);
+/// How far a distributary may search past the main channel's length for the sea, in 4-block steps.
+const DELTA_REACH_STEPS: usize = 18;
+/// The outer pair of distributaries turns this much further than the inner pair, so the channels fan out.
+const DELTA_FAN: f32 = 0.36;
 /// A delta forms only where the land one node up the river stands under this many blocks over the sea.
 const DELTA_FLAT: f32 = 8.0;
 /// Meanders and braids start only where the river stands this far over the sea (`meander`, `braids`).
@@ -887,6 +933,7 @@ fn side_seg(main: &Seg, pts: [(f32, f32); PTS], scale: f32, level: (f32, f32)) -
     // The other class from its river, so `sample` sees both and the ground between them merges (`MERGE_PAST`).
     s.great = !main.great;
     s.steps = 0;
+    s.spring = false;
     s.level = level;
     s.floor_min = level.0.min(level.1) + crate::landform::BANK;
     let mut core = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -901,6 +948,72 @@ fn side_seg(main: &Seg, pts: [(f32, f32); PTS], scale: f32, level: (f32, f32)) -
         core.3 + reach,
     );
     s
+}
+
+/// Where a delta's channels leave the main line: `DELTA_BACK` blocks inland of the first point along it whose land
+/// lies under the sea. Returns the point, its share along the segment, and the line's direction there.
+fn delta_apex(seed: u64, s: &Seg) -> Option<(f32, f32, f32, f32, f32)> {
+    let mut walked = 0.0;
+    let mut coast = None;
+    'find: for k in 0..PTS - 1 {
+        let (ax, az) = s.pts[k];
+        let (bx, bz) = s.pts[k + 1];
+        let l = s.inv_l2[k].powf(-0.5);
+        let steps = (l / 3.0).ceil().max(1.0) as usize;
+        for q in 0..steps {
+            let f = q as f32 / steps as f32;
+            let (x, z) = (ax + (bx - ax) * f, az + (bz - az) * f);
+            if crate::terrain::coarse_height(seed, x, z) < SEA as f32 - 1.0 {
+                coast = Some(walked + l * f);
+                break 'find;
+            }
+        }
+        walked += l;
+    }
+    // A line that never reaches the land's sea: the coast lies within reach past its end (`sea_within`).
+    let coast = coast.unwrap_or(s.len);
+    let target = (coast - DELTA_BACK).max(s.len * 0.1);
+    let mut walked = 0.0;
+    for k in 0..PTS - 1 {
+        let l = s.inv_l2[k].powf(-0.5);
+        if walked + l >= target || k == PTS - 2 {
+            let f = ((target - walked) / l).clamp(0.0, 1.0);
+            let (ax, az) = s.pts[k];
+            let (bx, bz) = s.pts[k + 1];
+            let t = (k as f32 + f) / (PTS - 1) as f32;
+            return Some((ax + (bx - ax) * f, az + (bz - az) * f, t, bx - ax, bz - az));
+        }
+        walked += l;
+    }
+    None
+}
+
+/// Whether the land's own coast lies within reach of a segment's end: its end, or a point up to
+/// `DELTA_REACH_STEPS` 4-block steps further along its last direction, is under the sea.
+fn sea_within(seed: u64, s: &Seg) -> bool {
+    let (ax, az) = s.pts[PTS - 2];
+    let (bx, bz) = s.pts[PTS - 1];
+    let l = ((bx - ax).powi(2) + (bz - az).powi(2)).sqrt().max(1e-3);
+    let (ux, uz) = ((bx - ax) / l, (bz - az) / l);
+    (0..=DELTA_REACH_STEPS).any(|k| open_sea(seed, bx, bz, ux, uz, k as f32 * 4.0))
+}
+
+/// How far past the first sea point a delta looks for more sea (`open_sea`).
+const DELTA_OPEN: f32 = 48.0;
+
+/// Whether the point `d` blocks along (ux, uz) from (x, z) is under the sea and the sea goes on `DELTA_OPEN` blocks
+/// further: open water, not a sea-level pond in low ground (13 Dec 2026: deltas at seed 7 near -581,940 fanned into a
+/// round pond and read as a lagoon with two outlets).
+fn open_sea(seed: u64, x: f32, z: f32, ux: f32, uz: f32, d: f32) -> bool {
+    let sea =
+        |d: f32| crate::terrain::coarse_height(seed, x + ux * d, z + uz * d) < SEA as f32 - 1.0;
+    sea(d) && (!delta_open_on() || (sea(d + DELTA_OPEN * 0.5) && sea(d + DELTA_OPEN)))
+}
+
+/// Whether `TERRANE_DELTA_OPEN=off` lets deltas fan into any sea, ponds included (A/B for the look).
+fn delta_open_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_DELTA_OPEN").is_none_or(|v| v != "off"))
 }
 
 /// The extra channels of the segment from node (i, j): where a great river reaches the sea over a flat coast it splits
@@ -918,25 +1031,38 @@ fn side_channels(seed: u64, i: i32, j: i32, ni: i32, nj: i32, main: &Seg) -> Vec
         main_upstream(seed, i, j)
             .is_some_and(|(ui, uj)| node(seed, ui, uj).2 < SEA as f32 + DELTA_FLAT)
     };
-    if acc(seed, i, j) >= GREAT_ACC && down(seed, ni, nj) == Down::Sea && flat_coast() {
-        // Delta: from DELTA_AT along the main line, two channels turn off to either side and run on to the sea.
-        let k0 = ((PTS - 1) as f32 * DELTA_AT).round() as usize;
-        let (px, pz) = main.pts[k0];
-        let (bx, bz) = main.pts[PTS - 1];
-        let (tx, tz) = (main.pts[k0 + 1].0 - px, main.pts[k0 + 1].1 - pz);
+    // The segment one node up from the coast's last node, so the fan has room to open: the last segment is often
+    // only 20-30 blocks from the sea, too short for distributaries that read as a delta.
+    let second_last =
+        matches!(down(seed, ni, nj), Down::To(ai, aj) if down(seed, ai, aj) == Down::Sea);
+    if acc(seed, i, j) >= GREAT_ACC && second_last && flat_coast() && sea_within(seed, main) {
+        // Delta: the main line splits a little inland of where it meets the sea (the drainage nodes sit well off the
+        // land's own coast, so the coast is found by walking the line), and four channels fan out from that apex (an
+        // inner and an outer one each side), each running on until it ends out in the water.
+        let Some((px, pz, t0, tx, tz)) = delta_apex(seed, main) else {
+            return out;
+        };
         let tl = (tx * tx + tz * tz).sqrt().max(1e-3);
-        let (dx, dz) = (bx - px, bz - pz);
-        let dl = (dx * dx + dz * dz).sqrt().max(1e-3);
-        let at = lerp(main.level.0, main.level.1, DELTA_AT);
-        for (n, side) in [(0u64, -1.0f32), (1, 1.0)] {
+        let (dx, dz) = (tx / tl, tz / tl);
+        let at = lerp(main.level.0, main.level.1, t0);
+        for (n, side, fan) in [
+            (0u64, -1.0f32, 0.0f32),
+            (1, 1.0, 0.0),
+            (2, -1.0, DELTA_FAN),
+            (3, 1.0, DELTA_FAN),
+        ] {
             let r = rand(seed ^ salt::RIVER_DELTA ^ n, i, j);
-            let a = side * lerp(DELTA_TURN.0, DELTA_TURN.1, r);
-            let reach = dl * (1.1 + 0.4 * r);
+            let a = side * (lerp(DELTA_TURN.0, DELTA_TURN.1, r) + fan);
             let (c, s) = (a.cos(), a.sin());
-            let (ex, ez) = (
-                px + (dx * c - dz * s) / dl * reach,
-                pz + (dx * s + dz * c) / dl * reach,
-            );
+            let (ux, uz) = (dx * c - dz * s, dx * s + dz * c);
+            let Some(reach) = (2..DELTA_REACH_STEPS)
+                .map(|k| k as f32 * 4.0)
+                .find(|&l| open_sea(seed, px, pz, ux, uz, l))
+                .map(|l| l + DELTA_PAST)
+            else {
+                continue;
+            };
+            let (ex, ez) = (px + ux * reach, pz + uz * reach);
             // A Hermite curve leaving along the main channel and arriving straight at its end.
             let (tax, taz) = (tx / tl * reach, tz / tl * reach);
             let (tbx, tbz) = (ex - px, ez - pz);
@@ -954,7 +1080,12 @@ fn side_channels(seed: u64, i: i32, j: i32, ni: i32, nj: i32, main: &Seg) -> Vec
                     h00 * pz + h10 * taz + h01 * ez + h11 * tbz,
                 )
             });
-            out.push(side_seg(main, pts, SIDE_HALF, (at, main.level.1)));
+            out.push(side_seg(
+                main,
+                pts,
+                SIDE_HALF * (0.85 - 0.25 * fan),
+                (at, main.level.1),
+            ));
         }
         return out;
     }
@@ -1076,6 +1207,9 @@ pub struct Near {
     pub lip: f32,
     /// The way the water runs at the nearest point of the middle line: a unit vector in x and z, downstream.
     pub dir: (f32, f32),
+    /// How far the channel's sloping edge reaches past its half-width, as a share of the usual: under 1 near a
+    /// spring, so the water there is a narrow trickle, not a round pool (`landform::river_under`).
+    pub taper: f32,
 }
 
 /// Blocks upstream the banks look for the water they must hold (`Near::lip`).
@@ -1132,6 +1266,22 @@ const SAMPLE_NEAR: f32 = 12.0;
 const GULLY_FLOOR: f32 = 1.0;
 /// Blocks over which the valley floor and the land round off into each other at the top of a valley wall.
 pub const VALLEY_ROUND: f32 = 5.0;
+/// How much a valley side's steepness varies along it (a share either way, `side_noise`), so the sides wander in and
+/// out in spurs and bays instead of standing as a perfect bowl round the line.
+const SIDE_NOISE: f32 = 0.35;
+
+/// Blocks a valley side's contours wander in or out (`side_noise`'s second value).
+const SIDE_JAG: f32 = 6.0;
+
+/// The valley-side variation at (x, z), each -1..=1: the steepness, slowly over the land, and the contours' wander,
+/// over spurs and hollows about 25 blocks apart.
+fn side_noise(seed: u64, x: f32, z: f32) -> (f32, f32) {
+    let slow =
+        ((fbm(seed ^ salt::VALLEY_SIDE, x * 0.022, z * 0.022, 2) - 0.5) * 3.0).clamp(-1.0, 1.0);
+    let jag =
+        ((fbm(seed ^ salt::VALLEY_SIDE ^ 1, x * 0.04, z * 0.04, 2) - 0.5) * 3.0).clamp(-1.0, 1.0);
+    (slow, jag)
+}
 
 /// The nearest great river and stream (as `nearest`), and the valley floor at warped point (x, z): the lowest of every
 /// river's and gully's valley profile there (flat floor at its bank, then walls rising at the site's slope), or
@@ -1142,6 +1292,9 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
     let c = cell(seed, ci, cj);
     let mut out: [Option<Near>; 2] = [None, None];
     let mut floor = cap;
+    // The land under the point, before valleys (`terrain::shape` passes it plus `VALLEY_ROUND`), when it is known.
+    let ground = (cap.is_finite() && cap < f32::MAX).then_some(cap - VALLEY_ROUND);
+    let mut wander: Option<(f32, f32)> = None;
     let t = |v: f32, o: f32| (((v - o) / TILE).floor() as i32).clamp(0, TILES as i32 - 1) as usize;
     let tile = &c.tiles[t(x, ci as f32 * side) + t(z, cj as f32 * side) * TILES];
     // The segments whose box holds the point, with a lower bound on their distance: the line lies inside `core`, so
@@ -1170,7 +1323,9 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
                 && lower <= s.near_reach
                 && out[slot].is_none_or(|o| lower - half_max < o.d - o.half);
             let plain_max = s.plain.0.max(s.plain.1);
-            let floor_ok = s.floor_min + s.wall * (lower - plain_max).max(0.0) < floor;
+            let floor_ok = s.floor_min
+                + s.wall * (1.0 - SIDE_NOISE) * (lower - SIDE_JAG - plain_max).max(0.0)
+                < floor;
             if !near_ok && !floor_ok {
                 continue;
             }
@@ -1182,7 +1337,20 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
                 } else {
                     GULLY_FLOOR
                 };
-            let f = bank + s.wall * (d - lerp(s.plain.0, s.plain.1, t)).max(0.0);
+            let plain = lerp(s.plain.0, s.plain.1, t);
+            let (n, jag) = *wander.get_or_insert_with(|| side_noise(seed, x, z));
+            // The side's contours wander in and out by up to `SIDE_JAG` blocks (none on the flat floor), so a valley
+            // head is a ragged hollow with spurs, not a round amphitheatre of even one-block rings.
+            let d = d + SIDE_JAG * jag * crate::noise::smoothstep(plain, plain + 12.0, d);
+            let mut f = bank + s.wall * (1.0 + SIDE_NOISE * n) * (d - plain).max(0.0);
+            // Never deeper under the land than the valley's cap, and less and less so out to the edge of the box,
+            // where it reaches nothing: the side meets the land before the box ends, never as a cliff at its edge.
+            if let Some(g) = ground {
+                let allowed = s.cap
+                    * (1.0 + 0.5 * SIDE_NOISE * n)
+                    * (1.0 - crate::noise::smoothstep(plain, s.reach, d));
+                f = f.max(g - allowed);
+            }
             floor = floor.min(f);
             if !s.wet {
                 continue;
@@ -1192,6 +1360,16 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
             if d > half * 5.0 + valley * VALLEY_WIDEN {
                 continue;
             }
+            // Near a spring the water narrows to a trickle (`Seg::spring`).
+            let (half, taper) = if s.spring {
+                let k = crate::noise::smoothstep(0.0, 0.6, t);
+                (
+                    half.min(SPRING_HALF + (half - SPRING_HALF) * k),
+                    0.2 + 0.8 * k,
+                )
+            } else {
+                (half, 1.0)
+            };
             let better = out[slot].is_none_or(|o| d - half < o.d - o.half);
             if better {
                 out[slot] = Some(Near {
@@ -1202,6 +1380,7 @@ pub fn sample(seed: u64, x: f32, z: f32, cap: f32) -> ([Option<Near>; 2], f32) {
                     level,
                     lip: seg_level(s, (t - LIP / s.len).max(0.0)),
                     dir,
+                    taper,
                 });
             }
         }

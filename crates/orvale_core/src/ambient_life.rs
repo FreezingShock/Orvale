@@ -83,13 +83,9 @@ pub enum Kind {
     Bird,
 }
 
-const KINDS: [Kind; 5] = [
-    Kind::Firefly,
-    Kind::Leaf,
-    Kind::Mote,
-    Kind::Butterfly,
-    Kind::Bird,
-];
+/// What spawns. Birds and the leaves that dropped from the sky are gone (Nate, 15 Dec): falling leaves now come from
+/// real canopy blocks (`leaf_fall`). The `Leaf` and `Bird` code below stays unreachable until it is deleted.
+const KINDS: [Kind; 3] = [Kind::Firefly, Kind::Mote, Kind::Butterfly];
 
 /// Most of each kind alive at once.
 pub const fn cap(k: Kind) -> usize {
@@ -125,6 +121,9 @@ const SCARE_RUN: f32 = 9.0;
 /// Ground speed that counts as running, blocks per second.
 const RUNNING: f32 = 4.4;
 
+/// Chance a bird that takes off in fright sheds a feather where it sat.
+const SHED_CHANCE: f32 = 0.125;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mood {
     /// Wandering, or (a bird) sitting on the ground.
@@ -133,6 +132,8 @@ enum Mood {
     Flee,
     /// A leaf on the ground.
     Landed,
+    /// A bird gliding in slow circles overhead (against the sky, where it is seen).
+    Glide,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -178,6 +179,8 @@ pub struct Life {
     last_eye: Option<V3>,
     /// Ground lookups made since `new`, for the bench.
     pub lookups: u64,
+    /// Where startled birds shed a feather since the last `take_shed`.
+    shed: Vec<V3>,
 }
 
 impl Default for Life {
@@ -239,8 +242,8 @@ pub fn want(k: Kind, s: &Scene) -> f32 {
             sun * cover * (1.0 - 0.8 * (s.rain as u32 as f32)) * (0.4 + 0.6 * s.open.max(s.leaves))
         }
         Kind::Butterfly => {
-            let season = [1.0, 1.0, 0.3, 0.0][(s.season % 4) as usize];
-            day(s.hour, 8.0, 18.0) * season * shy
+            let season = [1.0, 1.0, 0.6, 0.0][(s.season % 4) as usize];
+            day(s.hour, 7.0, 18.0) * season * shy
         }
         Kind::Bird => {
             let season = [1.0, 1.0, 0.8, 0.45][(s.season % 4) as usize];
@@ -288,6 +291,7 @@ impl Life {
             range: 1.0,
             last_eye: None,
             lookups: 0,
+            shed: Vec::new(),
         }
     }
 
@@ -313,6 +317,12 @@ impl Life {
         self.list.is_empty()
     }
 
+    /// The places birds startled since the last call shed a feather, for the game to leave on the ground. A bird sheds
+    /// at most one, and about one in eight does (so a flock rising leaves a feather or two, not a pillow).
+    pub fn take_shed(&mut self) -> Vec<V3> {
+        std::mem::take(&mut self.shed)
+    }
+
     pub fn clear(&mut self) {
         self.list.clear();
         self.out.clear();
@@ -335,11 +345,28 @@ impl Life {
         let mut s = *scene;
         s.dt = 0.1;
         let mut t = 0.0;
+        self.last_eye = Some(scene.eye);
         while t < secs {
             self.step(&s, ground);
             t += s.dt;
         }
         self.build(scene);
+    }
+
+    /// True when the eye is somewhere new (the first look, or a jump of over 40 blocks: a teleport, a seed switch, the
+    /// next capture pose). The crowd is cleared then. A capture run answers it with `prewarm`, so a shot taken a few
+    /// frames after the move already shows a full crowd (spawning takes seconds of game time, and a fast machine
+    /// has run only a few frames of it by then).
+    pub fn jumped(&mut self, eye: V3) -> bool {
+        let far = match self.last_eye {
+            None => true,
+            Some(e) => ((e[0] - eye[0]).powi(2) + (e[2] - eye[2]).powi(2)).sqrt() > 40.0,
+        };
+        if far {
+            self.list.clear();
+        }
+        self.last_eye = Some(eye);
+        far
     }
 
     /// Moves everything by `scene.dt`, spawns and removes, and rebuilds `pool()`.
@@ -466,6 +493,12 @@ impl Life {
                 c.pos[1] = g.top;
                 c.rgb = BIRD[((w * BIRD.len() as f32) as usize).min(BIRD.len() - 1)];
                 c.timer = 1.0 + 3.0 * u; // until its next hop
+                                         // Four in ten glide overhead in slow circles instead of sitting.
+                if self.rnd(16) < 0.4 {
+                    c.mood = Mood::Glide;
+                    c.pos[1] = g.top + 3.5 + 4.0 * v;
+                    c.timer = 0.0;
+                }
             }
         }
         self.list.push(c);
@@ -615,12 +648,26 @@ impl Life {
 
     fn move_bird(&mut self, c: &mut Critter, s: &Scene) {
         let dt = s.dt;
+        if c.mood == Mood::Glide {
+            // Slow circles: the heading turns steadily (one way or the other by bird), the height eases to a cruise
+            // between 3.5 and 7.5 blocks over the ground, and it never lands. A runner does not bother it.
+            let turn = if c.phase.sin() > 0.0 { 0.55 } else { -0.55 };
+            c.heading += turn * dt;
+            c.pos[0] += c.heading.cos() * 2.6 * dt;
+            c.pos[2] += c.heading.sin() * 2.6 * dt;
+            let cruise = c.ground + 5.5 + 2.0 * (c.phase * 2.0 + self.clock * 0.25).sin();
+            c.pos[1] += (cruise - c.pos[1]).clamp(-1.0, 1.0) * dt * 0.8;
+            return;
+        }
         if c.mood == Mood::Calm {
             if let Some(away) = self.scare(c, s) {
                 c.mood = Mood::Flee;
                 c.timer = 0.0;
                 c.heading = away + (self.rnd(13) - 0.5) * 0.9;
                 c.vel = [0.0, 3.2, 0.0];
+                if c.keep && self.rnd(16) < SHED_CHANCE && self.shed.len() < 4 {
+                    self.shed.push([c.pos[0], c.ground, c.pos[2]]);
+                }
             }
             // Sitting: hop now and then, and turn a little.
             c.timer -= dt;
@@ -849,7 +896,11 @@ fn bird_parts(out: &mut Pool, c: &Critter, t: f32, a: f32) {
         a,
         false,
     );
-    let ang = if flying {
+    let gliding = c.mood == Mood::Glide;
+    let ang = if gliding {
+        // A slow, shallow beat now and then, wings mostly out flat.
+        0.1 + 0.35 * (t * 4.0 + c.phase).sin().max(-0.3)
+    } else if flying {
         -0.5 + 1.6 * (t * 17.0 + c.phase).sin()
     } else {
         -1.15
@@ -975,30 +1026,21 @@ mod tests {
     }
 
     #[test]
-    fn leaves_fall_to_the_ground_and_autumn_leaves_are_orange() {
+    fn no_birds_or_sky_leaves_spawn() {
         let mut g = flat(Biome::Forest);
         let mut l = Life::new();
-        run(&mut l, &scene(13.0, 2), 10.0, &mut g);
-        assert!(l.count(Kind::Leaf) > 5);
-        for c in l.list.iter().filter(|c| c.kind == Kind::Leaf) {
-            assert!(c.pos[1] >= 60.0, "below ground {}", c.pos[1]);
-            assert!(c.rgb[0] > c.rgb[1], "autumn leaf {:?}", c.rgb);
-        }
-        // A spring leaf wears the grass colour.
-        let mut l = Life::new();
-        run(&mut l, &scene(13.0, 0), 10.0, &mut g);
-        assert!(l
-            .list
-            .iter()
-            .any(|c| c.kind == Kind::Leaf && c.rgb[1] > c.rgb[0]));
+        run(&mut l, &scene(13.0, 2), 20.0, &mut g);
+        assert_eq!(l.count(Kind::Leaf), 0);
+        assert_eq!(l.count(Kind::Bird), 0);
+        assert!(l.count(Kind::Butterfly) > 0);
     }
 
     #[test]
-    fn a_runner_scatters_birds_and_butterflies() {
+    fn a_runner_scatters_butterflies() {
         let mut g = flat(Biome::Meadow);
         let mut l = Life::new();
         run(&mut l, &scene(12.0, 1), 20.0, &mut g);
-        assert!(l.count(Kind::Bird) > 0 && l.count(Kind::Butterfly) > 0);
+        assert!(l.count(Kind::Butterfly) > 0);
         // Run in place: speed above the running mark, everything within the scare radius flees.
         let mut s = scene(12.0, 1);
         s.speed = 6.0;
@@ -1006,7 +1048,7 @@ mod tests {
         let near = l
             .list
             .iter()
-            .filter(|c| matches!(c.kind, Kind::Bird | Kind::Butterfly))
+            .filter(|c| c.kind == Kind::Butterfly && c.mood != Mood::Glide)
             .filter(|c| (c.pos[0].powi(2) + c.pos[2].powi(2)).sqrt() < SCARE_RUN)
             .count();
         l.update(&s, &mut g);
@@ -1023,6 +1065,19 @@ mod tests {
         l.density = 0.0;
         l.update(&scene(19.5, 1), &mut g);
         assert!(l.is_empty() && l.pool().is_empty());
+    }
+
+    #[test]
+    fn a_jump_asks_for_a_warm_start() {
+        let mut g = flat(Biome::Meadow);
+        let mut l = Life::new();
+        let s = scene(12.0, 1);
+        assert!(l.jumped(s.eye), "first look is a jump");
+        l.prewarm(&s, 14.0, &mut g);
+        assert!(l.count(Kind::Butterfly) >= 5);
+        assert!(!l.jumped(s.eye));
+        assert!(l.jumped([200.0, 62.0, 0.0]));
+        assert!(l.is_empty());
     }
 
     #[test]
@@ -1043,9 +1098,8 @@ mod tests {
     #[ignore]
     fn ambient_real_ground_bench() {
         use std::sync::Arc;
-        let terrain = terrane_core::terrain::Terrain {
-            plan: Arc::new(terrane_core::plan::WorldPlan::new(7)),
-        };
+        let terrain =
+            terrane_core::terrain::Terrain::new(Arc::new(terrane_core::plan::WorldPlan::new(7)));
         let calls = std::cell::Cell::new(0u32);
         let mut ground = |x: i32, z: i32| {
             calls.set(calls.get() + 1);

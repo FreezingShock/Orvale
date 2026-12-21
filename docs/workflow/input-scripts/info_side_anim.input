@@ -1,0 +1,20 @@
+# Info sidebar animation: the plate settling at the right middle, a section folding away and back (F1 hide), and the
+# plate sliding with F1. Run from an empty folder:
+#   TERRANE_INPUT=docs/workflow/input-scripts/info_side_anim.input TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Shots: ia_0_arrive, ia_0b_arrive, ia_0c_arrive (the plate sliding in, a few frames apart), ia_1_settled, ia_2_hide_mid, ia_3_hidden.
+wait_ms 3000
+click left 640 466
+wait_ms 12000
+click left 640 360
+shot ia_0_arrive
+wait 2
+shot ia_0b_arrive
+wait 2
+shot ia_0c_arrive
+wait 120
+shot ia_1_settled
+key tap F1
+wait 6
+shot ia_2_hide_mid
+wait 60
+shot ia_3_hidden

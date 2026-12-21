@@ -1,0 +1,45 @@
+# Cherry bushes: pick a fully fruiting bush in a seed 7 spruce forest, check the cherries land in the bag and the
+# bush is left grown, then plant a cherry on the ground as a young bush.
+# Run: XDG_CONFIG_HOME=<temp folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The patch at about (-457, 78, 583) in the Pine Forest north-west of spawn: a fruiting bush (stage 2) at (-458, 78, 583), a doubled one
+# (stage 3) behind it at (-457, 78, 583) (`orvale_core::cherry_bush`, `terrane_core::shrubs`). Third person with the figure hidden (`nobody`), facing east; the aim is from the eye.
+# Delete ./saves first: on 14 Dec a run kept the picked bush in saves/seed_7, and the next run found it bare.
+# Bugs this catches: a right click that places against the bush instead of picking it, a pick that gives nothing,
+# a bush that vanishes instead of going back to grown, a cherry that does not plant.
+wait_ms 6000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+nobody
+stand -459.5 79 583.5 0 -0.5
+wait_ms 22000
+shot cherry_0_patch
+log before
+expect count orvale:cherry 0
+click right
+wait_ms 1500
+shot cherry_1_picked
+# Step down beside the bush so its cherries fly to the bag.
+stand -458.5 79 584.6 0 -0.8
+wait_ms 2000
+stand -457.5 78 583.5 0 -0.8
+wait_ms 3000
+shot cherry_1b_collect
+log after_pick
+expect count_min orvale:cherry 1
+# The picked bush is grown now, so a second click there picks nothing more.
+stand -459.5 79 583.5 0 -0.5
+wait_ms 1000
+click right
+wait_ms 2000
+expect count_min orvale:cherry 1
+log after_second
+# Plant one cherry on the open grass west of the patch: it is a young bush.
+stand -462.5 79 586.5 3.1416 -1.0
+wait_ms 2000
+key tap Digit1
+click right
+wait_ms 1500
+shot cherry_2_planted
+log after_plant
