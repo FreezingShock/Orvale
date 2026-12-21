@@ -3,7 +3,7 @@
 //! Markers (all inside the line's text, with the usual `&` colour tags):
 //! - `\u{2}g:E010:RRGGBB\u{2}` draws the glyph with that code in that colour, in place.
 //! - `\u{2}a:key\u{2}` and `\u{2}s:key\u{2}` draw a stat's or a skill's glyph in its own colour (the older form).
-//! - `\u{3}` toggles the pixel number face (Micro 5) for the text between a pair of them.
+//! - `\u{3}` toggles the pixel number face (Jersey 10) for the text between a pair of them.
 //!
 //! The same line text feeds every notification (`Unlock::chat_lines`), so a toast, a card and the chat agree.
 use crate::chat_palette::{parse, Chat, Rgb};
