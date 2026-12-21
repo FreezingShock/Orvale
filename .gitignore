@@ -32,3 +32,9 @@ launcher_log.txt
 *.trn
 __pycache__/
 .DS_Store
+
+# The website's generated data (tools/site/update.sh writes it).
+/site/js/data.js
+/site/js/models.js
+/site/js/versions.js
+/site/assets/

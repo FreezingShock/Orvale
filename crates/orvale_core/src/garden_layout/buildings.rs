@@ -27,6 +27,8 @@ pub(super) enum Kind {
     Fletcher,
     /// The Growers' house, lean-to and kitchen garden (`grower_homestead`).
     GrowerHome,
+    /// A fenced animal paddock beside a farm barn (`livestock.rs`).
+    Paddock,
     /// The festival square: plaza, stage, lantern strings and harvest tables (`festival.rs`).
     Festival,
     /// The glass greenhouse (`greenhouse.rs`).
@@ -86,6 +88,8 @@ pub(super) const BUILDINGS: &[Building] = &[
     site_f(Kind::Cookhouse, -66, 188, 11.5, Facing::North),
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
+    // The animal paddock, south of the west barn at the same floor level (the barn's audit box reaches it).
+    site(Kind::Paddock, -60, 91, super::livestock::R),
     site_f(Kind::Market, market::X, market::Z, market::R, Facing::East),
     site(Kind::Festival, super::festival::X, super::festival::Z, super::festival::R),
     // The greenhouse and the orchard stand in their boxes of the site plan (`sites.rs`), both facing west.
@@ -147,6 +151,10 @@ pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option
             if b.kind == Kind::GrowerHome {
                 return Some(Cell::Block(grower_homestead::ground(dx, dz)));
             }
+            if b.kind == Kind::Paddock {
+                let (lx, lz) = b.face.to_local(dx, dz);
+                return Some(super::livestock::ground(lx, lz));
+            }
             if matches!(b.kind, Kind::Windmill | Kind::Shed | Kind::Well) {
                 let (lx, lz) = face.to_local(dx, dz);
                 return Some(Cell::Block(farmsteads::ground(b.kind, lx, lz)));
@@ -173,7 +181,8 @@ pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option
                 | Kind::Market
                 | Kind::Festival
                 | Kind::Greenhouse
-                | Kind::Orchard => false,
+                | Kind::Orchard
+                | Kind::Paddock => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -299,6 +308,7 @@ pub(super) fn cell_for(b: &Building, face: Facing, dx: i32, dy: i32, dz: i32) ->
         Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::Market => market::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::Festival => super::festival::cell(dx, dy, dz),
+        Kind::Paddock => super::livestock::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::Greenhouse => super::greenhouse::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::Orchard => super::orchard::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
     }
