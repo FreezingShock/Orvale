@@ -10,6 +10,7 @@
 //! `cache` in a few variants, and playback never picks the same variant twice running, so nothing repeats exactly.
 //! `events` maps game events to the interface sounds in `ui`, and `ambient` plays the place: wind, leaves, water and
 //! cave air under everything, with birds, crickets, frogs and drips by biome, hour and season.
+pub mod actions;
 pub mod ambient;
 pub mod cache;
 pub mod creatures;
@@ -28,6 +29,7 @@ use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 use voices::Touch;
 
+pub use actions::Act;
 pub use ambient::{scan, Ambience, Bed, Scene, Spot, Surround, WeatherScene};
 pub use creatures::Creature;
 pub use events::{craft_event, sound_for, Event};
@@ -200,6 +202,8 @@ pub enum Sound {
     Creature(Creature),
     /// A cut crop: its rustle and snap. `0..8` is the plant family times two, plus one when ripe (`crop_cut`).
     Crop(u8),
+    /// Something done by hand (farming, water, fire, eating, fishing, gates, plates, breath), from `actions`.
+    Act(Act),
 }
 
 /// The chime of each button, low to high along the line: a major pentatonic run from A4.
@@ -243,6 +247,8 @@ const K_UI_MORE: usize = 216;
 const K_CREATURE_MORE: usize = 224;
 /// The cut-crop sounds (19 Dec): eight keys after the last of the above.
 const K_CROP: usize = 244;
+/// The hand actions (21 Dec) follow the cut crops.
+const K_ACT: usize = K_CROP + 8;
 const CREATURE_FIRST_MORE: usize = Creature::SpearHit as usize + 1;
 const UI_FIRST: usize = K_BED - K_UI;
 
@@ -278,6 +284,7 @@ impl Sound {
             }
             Sound::Creature(c) => K_CREATURE + c as usize,
             Sound::Crop(i) => K_CROP + (i as usize).min(7),
+            Sound::Act(a) => K_ACT + a as usize,
         }
     }
 
@@ -353,6 +360,7 @@ impl Sound {
             Sound::Spot(sp) => ambient::spot_parts(sp),
             Sound::Ui(u) => u.parts(),
             Sound::Creature(c) => c.parts(),
+            Sound::Act(a) => a.parts(),
             Sound::Press(i) => {
                 let hz = PRESS_HZ[(i as usize).min(5)];
                 vec![
@@ -440,6 +448,7 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Refused => (0.4, 1.0),
         Sound::Ui(_) => (0.9, 1.0),
         Sound::Creature(c) => (creatures::level_trim(c), 1.0),
+        Sound::Act(a) => (a.level(), 1.0),
         // Softer than a block's break: a field is cut thousands of times, a ripe crop a little fuller.
         Sound::Crop(i) => (if i & 1 == 1 { 1.0 } else { 0.8 }, 1.0),
     };
@@ -667,7 +676,7 @@ const BED_NAMES: [&str; 11] = [
     "ambient_rain_leaves",
     "ambient_fog",
 ];
-const SPOT_NAMES: [&str; 12] = [
+const SPOT_NAMES: [&str; 16] = [
     "ambient_trill",
     "ambient_whistle",
     "ambient_song",
@@ -680,6 +689,10 @@ const SPOT_NAMES: [&str; 12] = [
     "ambient_eave_drip",
     "ambient_thunder",
     "ambient_thunder_crack",
+    "ambient_hawk",
+    "ambient_surf",
+    "ambient_cicada",
+    "ambient_ice",
 ];
 
 /// Every catalogue name of a kind that is `prefix_` and a word, for each word.
@@ -734,6 +747,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         .copied()
         .chain(Ui::ALL.iter().map(|u| u.name()))
         .chain(Creature::ALL.iter().map(|c| c.name()))
+        .chain(Act::ALL.iter().map(|a| a.name()))
 }
 
 impl Sound {
@@ -762,6 +776,7 @@ impl Sound {
             Sound::Spot(sp) => SPOT_NAMES[sp as usize],
             Sound::Ui(u) => u.name(),
             Sound::Creature(c) => c.name(),
+            Sound::Act(a) => a.name(),
             Sound::Crop(i) => CROP_NAMES[(i as usize).min(7)],
         }
     }
