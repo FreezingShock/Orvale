@@ -33,6 +33,79 @@ pub fn window(
     (ly == h).then_some(Piece::Block(lintel))
 }
 
+/// What a full window set adds around the glass (see [`window_set`]).
+#[derive(Clone, Copy, Debug)]
+pub struct WindowStyle {
+    /// Stair material of the sloping sill (`blocks::STAIR_BASES`).
+    pub sill_base: &'static str,
+    /// The lintel block above the glass.
+    pub lintel: &'static str,
+    /// A frame block on each side of the glass (and the lintel across it), such as a log post.
+    pub frame: Option<&'static str>,
+    /// Plank base of open trapdoor shutters hung outside beside the glass (`blocks::TRAPDOORS` key, e.g. `"plank"`).
+    pub shutters: Option<&'static str>,
+    /// A flower box outside under the glass: a full plank block with this potted plant on it (`"potted_poppy"`).
+    pub pot: Option<&'static str>,
+}
+
+/// The open trapdoor of plank base `base` hinged on the `side` of its cell (bottom half).
+fn shutter(base: &str, side: Dir) -> Option<&'static str> {
+    let row = crate::blocks::TRAPDOORS.iter().find(|(b, _)| *b == base)?;
+    Some(
+        row.1[crate::trapdoors::Trap {
+            open: true,
+            top: false,
+            side,
+        }
+        .index()],
+    )
+}
+
+/// A whole window in one part: glass, frame, sloping sill, lintel, and optionally shutters and a flower box. `lx` runs
+/// along the wall from the glass's left edge, `ly` up from its bottom row, and `ld` out from the wall: 0 is the wall
+/// plane, 1 the cell just outside it. `out` is the side the wall faces, so the same call builds the window in every
+/// facing (a trapdoor's hinge is always the wall side, `out.opposite()`). The parts outside the wall (`ld == 1`) are
+/// off by default because each must stand on something; the audit in `garden_layout` still insists the lowest block of
+/// every column touches the ground, so use them where a plinth or a porch gives them a column.
+pub fn window_set(
+    lx: i32,
+    ly: i32,
+    ld: i32,
+    w: i32,
+    h: i32,
+    out: Dir,
+    st: &WindowStyle,
+) -> Option<Piece> {
+    match ld {
+        0 => {
+            if let Some(frame) = st.frame {
+                if (lx == -1 || lx == w) && (0..h).contains(&ly) {
+                    return Some(Piece::Block(frame));
+                }
+                if (-1..=w).contains(&lx) && ly == h {
+                    return Some(Piece::Block(frame));
+                }
+            }
+            window(lx, ly, w, h, out, st.sill_base, st.lintel)
+        }
+        1 => {
+            if (lx == -1 || lx == w) && (0..h).contains(&ly) {
+                return shutter(st.shutters?, out.opposite()).map(Piece::Block);
+            }
+            if (0..w).contains(&lx) {
+                if ly == -1 && st.pot.is_some() {
+                    return Some(Piece::Block("plank"));
+                }
+                if ly == 0 {
+                    return st.pot.map(Piece::Block);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
 /// The door block of a wood (`oak`, `spruce`, `dark_oak`, `birch`) for the shape `0..8` (BUILDING.md section 2).
 pub fn door_name(wood: &str, shape: u8) -> Option<&'static str> {
     macro_rules! doors {

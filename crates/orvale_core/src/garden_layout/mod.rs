@@ -32,6 +32,8 @@ use crate::crops::{self, Crop};
 mod audit;
 #[cfg(test)]
 mod audit_buildings;
+#[cfg(test)]
+mod audit_rotate;
 mod barns;
 mod buildings;
 mod connectors;
