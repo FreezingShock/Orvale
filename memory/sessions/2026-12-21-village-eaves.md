@@ -17,3 +17,11 @@
   Four tests that asserted drip-row twins now assert the new rule.
 - Before and after close-ups: `/mnt/project-files/kit-everywhere/gable_bracket_before_after.png`.
 - Audit covers kit gables only, not hand-built roofs.
+
+## Hand-built roof audit (same PR)
+
+- Made: the thatch ridge ends on the Garden sheds and the well now stand on an upside-down stair (`farmsteads.rs`).
+- Verified: scanned every Garden and seed 7 village structure for full blocks with air below and at most one side
+  neighbour; before and after software captures of one shed and the well. Windmill sails, hoist beams and rafter
+  ends are meant to stick out.
+- Not verified: GPU look of these two brackets.
