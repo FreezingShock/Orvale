@@ -23,13 +23,14 @@ key tap Digit1
 click right
 wait_ms 800
 key tap Digit2
-stand 511.5 181 506.5 1.5708 -0.9
+stand 512.5 181 506.5 1.5708 -0.9
 wait_ms 800
 click right
 wait_ms 1500
-stand 510.5 181 505.6 1.5708 -0.6
+stand 511.5 181 504.8 1.5708 -0.5
 wait_ms 2500
 shot trapdoor_light_1_rest_closed
+log framing_check_trapdoor_at_510_180_507_lantern_at_512
 # 2. Open it and shoot while it turns (the turn is short: shoot at once, twice).
 key tap Digit1
 click right
