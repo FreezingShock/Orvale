@@ -19,7 +19,7 @@ pub const BED_FOOT: (i32, i32) = (3, -1);
 
 /// The world column the Weaver's post stands at.
 pub const fn post_column() -> [i32; 2] {
-    [X + POST.0, Z + POST.1]
+    super::world_col(X, Z, POST.0, POST.1)
 }
 
 fn b(name: &'static str) -> Option<Cell> {
