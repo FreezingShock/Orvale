@@ -66,14 +66,16 @@ pack() {
   case "$OS" in
     windows)
       # The shortcut carries the same taskbar id as the running window (orvale_shell::taskbar).
-      vpk "${args[@]}" --noPortable --mainExe orvale_launcher.exe --icon "$ROOT/brand/icon/orvale.ico" --aumid Orvale.Orvale
+      vpk "${args[@]}" --noPortable --mainExe orvale_launcher.exe --icon "$ROOT/brand/icon/orvale.ico" --aumid Orvale.Orvale \
+        --splashImage "$HERE/splash.png" --splashProgressColor "#F7B45A"
       mv "$out/Orvale-win-Setup.exe" "$out/Orvale-Windows-Setup.exe"
       ;;
     mac)
       sed "s/@VERSION@/${version%%-*}/g" "$HERE/Info.plist" > "$out/Info.plist"
       # "-" is the free ad hoc signature: Apple Silicon refuses to run a program with none.
       vpk "${args[@]}" --noPortable --mainExe orvale_launcher --icon "$ROOT/brand/icon/orvale.icns" \
-        --plist "$out/Info.plist" --signAppIdentity - --signEntitlements "$HERE/entitlements.plist"
+        --plist "$out/Info.plist" --instWelcome "$HERE/welcome.html" --instConclusion "$HERE/conclusion.html" \
+        --signAppIdentity - --signEntitlements "$HERE/entitlements.plist"
       rm "$out/Info.plist"
       mv "$out/Orvale-osx-Setup.pkg" "$out/Orvale-Mac.pkg"
       ;;

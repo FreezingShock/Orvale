@@ -123,6 +123,59 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Linux'
+        with:
+          name: newer-${{ matrix.name }}
+          path: ${{ runner.temp }}/newer
+          compression-level: 0
+          retention-days: 1
+
+  # Pictures of every screen a player meets, to look at before a publish. A separate job with nothing to publish, and it
+  # never fails the run. Linux has no installer window; its launcher is the same as the others.
+  screens:
+    needs: build
+    name: screens-${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest }
+          - { name: mac, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: orvale-${{ matrix.name }}
+          path: ${{ runner.temp }}/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: newer-${{ matrix.name }}
+          path: ${{ runner.temp }}/newer
+      - name: Software OpenGL for the pictures (never shipped)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo pal1000/mesa-dist-win --pattern 'mesa3d-*-release-msvc.7z' --dir "$RUNNER_TEMP"
+          7z x -y -o"$RUNNER_TEMP/mesa" "$RUNNER_TEMP"/mesa3d-*.7z > /dev/null
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: tools/installer/shots/windows.ps1 "$env:RUNNER_TEMP\out" "$env:RUNNER_TEMP\newer" "$env:RUNNER_TEMP\pics"
+      - name: Mac
+        if: runner.os == 'macOS'
+        run: bash tools/installer/shots/mac.sh "$RUNNER_TEMP/out" "$RUNNER_TEMP/newer" "$RUNNER_TEMP/pics"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.name }}
+          path: ${{ runner.temp }}/pics
+          retention-days: 14
 
   publish:
     needs: [version, build]
@@ -139,6 +192,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: orvale-*
           path: out
           merge-multiple: true
       - name: Put the files on the players release
