@@ -13,3 +13,6 @@
 
 ## Next
 - PC check: mid-swing shots match rest shots at night beside a lantern; doors and gates too.
+
+## Follow-up (script)
+- The lab script now stands the lantern 2 cells from the trapdoor (x 510 and 512) and views both from (511.5, 181, 504.8), pitch -0.5. The PC retry with pitch -1.2 saw only sky; a pose copied from lantern_place.input places on the floor. Not run yet: confirm `trapdoor_light_1_rest_closed` shows both on the platform floor before reading the swing shots.
