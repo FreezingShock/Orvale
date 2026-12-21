@@ -1016,7 +1016,14 @@ pub fn is_spawn_biome(b: Biome) -> bool {
 pub fn climate_biome(seed: u64, x: f32, z: f32, above: i32) -> Biome {
     let clim = landform::climate(seed, x, z);
     let temp = clim.temp - above.max(0) as f32 / ALTITUDE_COOLING;
-    land_biome(seed, x, z, temp, clim.moist, above, 0, false)
+    let site = BiomeSite {
+        temp,
+        moist: clim.moist,
+        above,
+        slope: 0,
+        pond: false,
+    };
+    land_biome(seed, x, z, site)
 }
 
 /// Where wet, flat lowland is open meadow: patches (clearings) among its woods, so the lowlands are not one grass
@@ -1026,21 +1033,29 @@ const GLADE_AT: f32 = 0.44;
 /// Blocks of height that cool the air by 1.0 on the temperature scale (so 0.1 cooler per 50 blocks up).
 const ALTITUDE_COOLING: f32 = 500.0;
 
-/// The land biome of a dry column from climate and ground: the one place that chooses it, read by both
-/// `Terrane::column_full` and `climate_biome`. `temp` already has the altitude cooling taken off. `pond` is true where
-/// river, lake or pond water stands over the ground above the sea. Roughly Whittaker's diagram: cold gives snow
-/// (high ground and the cold belts), hot and dry gives desert with steppe at its edge, wet ground is wooded, and
-/// meadow is the temperate dry grassland between them plus the clearings in the wet lowland.
-fn land_biome(
-    seed: u64,
-    x: f32,
-    z: f32,
+/// What `land_biome` reads about one point: its climate, its height over the sea, how steep it is, and whether
+/// water stands over it.
+struct BiomeSite {
     temp: f32,
     moist: f32,
     above: i32,
     slope: i32,
     pond: bool,
-) -> Biome {
+}
+
+/// The land biome of a dry column from climate and ground: the one place that chooses it, read by both
+/// `Terrane::column_full` and `climate_biome`. `temp` already has the altitude cooling taken off. `pond` is true where
+/// river, lake or pond water stands over the ground above the sea. Roughly Whittaker's diagram: cold gives snow
+/// (high ground and the cold belts), hot and dry gives desert with steppe at its edge, wet ground is wooded, and
+/// meadow is the temperate dry grassland between them plus the clearings in the wet lowland.
+fn land_biome(seed: u64, x: f32, z: f32, site: BiomeSite) -> Biome {
+    let BiomeSite {
+        temp,
+        moist,
+        above,
+        slope,
+        pond,
+    } = site;
     let wet_flat = above < 12 && moist > 0.52 && slope < 2;
     if temp < 0.26 {
         Biome::Snow
@@ -1773,7 +1788,14 @@ impl Terrain {
             // (10 Dec 2026): the flat inland plain near spawn was labelled beach by its height alone.
             Biome::Beach
         } else {
-            land_biome(seed, xf, zf, temp, moist, above, slope, water > SEA)
+            let site = BiomeSite {
+                temp,
+                moist,
+                above,
+                slope,
+                pond: water > SEA,
+            };
+            land_biome(seed, xf, zf, site)
         };
         // The spawn biome: the seed's pick covers the village and the ground round it. Shore and sea keep their own
         // biome. Past the full zone a dither, from the seed and the column, gives the feather its edge.
