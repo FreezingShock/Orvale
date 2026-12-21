@@ -679,7 +679,8 @@ impl Network {
             }
         }
         let _ = window;
-        self.window_fall(&s[..n], i0, level_at(n / 2), ground);
+        let lv: Vec<i32> = (0..n).map(level_at).collect();
+        self.window_fall(&s[..n], i0, &lv, ground);
     }
 
     /// The window: a one-wide branch leaves the channel through the mountain's south wall and drops onto the face
@@ -688,21 +689,22 @@ impl Network {
         &mut self,
         s: &[(f64, f64)],
         i0: usize,
-        l: i32,
+        lv: &[i32],
         ground: &dyn Fn(i32, i32) -> Option<GroundCol>,
     ) {
         let mut pick: Option<(usize, usize, i32, i32)> = None; // (run, sample, dx, dz) dx,dz unit step as (i32 sign)
         for i in (i0 + 30..s.len().saturating_sub(30)).step_by(2) {
+            let l = lv[i];
             let t = tangent(s, i);
             // South side: the normal with the larger +z.
             let nrm = if t.0 >= 0.0 { (-t.1, t.0) } else { (t.1, -t.0) };
             let mut buried_all = true;
-            for r in 3..=30usize {
+            for r in 3..=44usize {
                 let x = (s[i].0 + nrm.0 * r as f64).round() as i32;
                 let z = (s[i].1 + nrm.1 * r as f64).round() as i32;
                 let Some(g) = ground(x, z) else { break };
                 if g.0 < l - 3 {
-                    if buried_all && (6..=30).contains(&r) && pick.map_or(true, |p| r < p.0) {
+                    if buried_all && (6..=44).contains(&r) && pick.map_or(true, |p| r < p.0) {
                         pick = Some((r, i, (nrm.0 * 1000.0) as i32, (nrm.1 * 1000.0) as i32));
                     }
                     break;
@@ -713,6 +715,7 @@ impl Network {
             }
         }
         let Some((run, i, nx, nz)) = pick else { return };
+        let l = lv[i];
         let nrm = (nx as f64 / 1000.0, nz as f64 / 1000.0);
         let plain = Cell::Block("stone_brick");
         // The branch: water through a small bore, run blocks long, then over the lip.
@@ -737,38 +740,31 @@ impl Network {
             });
             c.e = -1.0;
             c.span = true;
-        }
-        // The plunge pool, one more step out and down the face.
-        let (px, pz) = (
-            (s[i].0 + nrm.0 * (run + 1) as f64).round() as i32,
-            (s[i].1 + nrm.1 * (run + 1) as f64).round() as i32,
-        );
-        let Some(g) = ground(px, pz) else { return };
-        let surf = g.0.min(l - 3);
-        for dz in -1..=1 {
-            for dx in -1..=1 {
-                let (x, z) = (px + dx, pz + dz);
-                let Some(c) = self.col_mut(x, z, ground) else {
-                    continue;
-                };
-                c.land = None;
-                c.stamps.push((surf - 3, surf - 2, Cell::Block("stone")));
-                c.water = Some(Water {
-                    surf,
-                    bed: surf - 2,
-                });
-                c.e = -1.0;
-                c.span = false;
+            // Rock walls either side, so a bore near the face does not leak out sideways.
+            for side in [-1.0f64, 1.0] {
+                let wx = (s[i].0 + nrm.0 * r as f64 - nrm.1 * side).round() as i32;
+                let wz = (s[i].1 + nrm.1 * r as f64 + nrm.0 * side).round() as i32;
+                if let Some(wg) = ground(wx, wz) {
+                    if let Some(wc) = self.col_mut(wx, wz, ground) {
+                        if wc.water.is_none() {
+                            wc.stamps.push(((wg.0 - 6).min(l - 4), l + 2, Cell::Block("stone")));
+                        }
+                    }
+                }
             }
         }
-        // Seat the pool in the face: a rough rock lip round it, and rock down to the ground below on the open sides,
-        // so it reads as a basin in the mountain and not a plinth.
-        for dz in -2..=2i32 {
-            for dx in -2..=2i32 {
-                if dx.abs() < 2 && dz.abs() < 2 {
-                    continue;
-                }
+        // The plunge pool: a round basin, three across each way and three deep, cut into the foot of the fall. The water
+        // drops eight blocks into it. Rock walls it in and runs down the face under it, so it is a pond in the mountain.
+        let (px, pz) = (
+            (s[i].0 + nrm.0 * (run + 3) as f64).round() as i32,
+            (s[i].1 + nrm.1 * (run + 3) as f64).round() as i32,
+        );
+        let surf = l - 8;
+        let rad = 3.2f64;
+        for dz in -5..=5i32 {
+            for dx in -5..=5i32 {
                 let (x, z) = (px + dx, pz + dz);
+                let r = ((dx * dx + dz * dz) as f64).sqrt();
                 let Some(g) = ground(x, z) else { continue };
                 let Some(c) = self.col_mut(x, z, ground) else {
                     continue;
@@ -776,25 +772,29 @@ impl Network {
                 if c.water.is_some() {
                     continue;
                 }
-                let rock = Cell::Block(if rnd(x, z, 98) < 0.4 {
-                    "andesite"
-                } else {
-                    "stone"
-                });
-                let from = (g.0 - 6).max(surf - 12);
-                c.stamps.push((from, surf + 1, rock));
+                let rock = Cell::Block(if rnd(x, z, 98) < 0.35 { "andesite" } else { "stone" });
+                let from = (g.0 - 8).max(surf - 14);
+                if r <= rad {
+                    c.land = None;
+                    c.stamps.push((from, surf - 3, rock));
+                    c.water = Some(Water { surf, bed: surf - 3 });
+                    c.e = -1.0;
+                    c.span = false;
+                } else if r <= rad + 1.6 {
+                    // The rim, rough: it holds the water and reads as the pond's rock shore.
+                    let top = surf + 1 + (rnd(x, z, 99) * 2.0) as i32;
+                    c.stamps.push((from, top, rock));
+                }
             }
         }
-        // Under the pool itself, rock down the face.
-        for dz in -1..=1i32 {
-            for dx in -1..=1i32 {
-                let (x, z) = (px + dx, pz + dz);
-                let Some(g) = ground(x, z) else { continue };
-                let Some(c) = self.col_mut(x, z, ground) else {
-                    continue;
-                };
-                c.stamps
-                    .push(((g.0 - 8).max(surf - 12), surf - 4, Cell::Block("stone")));
+        // The shaft the water falls down, clear from the bore's mouth to the pool.
+        for r in 0..=3i32 {
+            let x = (s[i].0 + nrm.0 * (run as i32 + r) as f64).round() as i32;
+            let z = (s[i].1 + nrm.1 * (run as i32 + r) as f64).round() as i32;
+            if let Some(c) = self.col_mut(x, z, ground) {
+                if c.water.is_none() {
+                    c.stamps.push((surf + 1, l + 2, Cell::Air));
+                }
             }
         }
         eprintln!("window: from sample {i} run {run} last {last:?} pool {px},{pz} surf {surf}");
