@@ -251,6 +251,10 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     if crate::cake::is_eaten(block) {
         return None;
     }
+    // A potted plant gives its plant (the pot stays; `flower_pots::peel`).
+    if let Some(p) = crate::flower_pots::plant_of(block) {
+        return Some(p.plant);
+    }
     let def = blocks::def(block)?;
     if def.material == Material::Leaf {
         return leaf_sapling_of(Some(block), cell);
@@ -392,6 +396,8 @@ mod tests {
                     "chest"
                 };
                 assert_eq!(drop, Some(plain), "{} drops the plain block", def.name);
+            } else if let Some(p) = crate::flower_pots::plant_of(id) {
+                assert_eq!(drop, Some(p.plant), "{} gives its plant", def.name);
             } else if crate::cake::is_eaten(id) {
                 assert_eq!(drop, None, "{} is eaten, so it gives nothing", def.name);
             } else if item_block(def.name).is_some() {

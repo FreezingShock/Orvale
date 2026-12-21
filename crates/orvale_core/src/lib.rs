@@ -52,6 +52,7 @@ pub mod container_fx;
 pub mod container_lab;
 pub mod containers;
 pub mod cooking;
+pub mod flower_pots;
 pub mod furnace_face;
 pub mod garden_blocks;
 pub mod iron_bars;

@@ -166,7 +166,7 @@ impl PlantContent for GroundPlants {
 
     fn placed_more(
         &self,
-        _plan: &WorldPlan,
+        plan: &WorldPlan,
         x: i32,
         y: i32,
         z: i32,
@@ -183,6 +183,10 @@ impl PlantContent for GroundPlants {
         );
         // A lantern's turned knob or chain, and a lying chain's hook for what hangs under it.
         crate::chains::more_props(block, x, y, z, near, out);
+        // A potted plant: the plant's own model, shrunk, in its pot (`flower_pots`).
+        if let Some(plant) = crate::flower_pots::plant_prop(block, x, y, z, plan.seed) {
+            out.push(plant);
+        }
         // An enchanting table's book is drawn live; the registry says where the tables are (`enchant_table`).
         crate::enchant_table::Registry::note(block, [x, y, z]);
     }

@@ -551,6 +551,8 @@ fn worker(
     let plate_lab = std::env::var_os("TERRANE_PLATE_LAB").is_some();
     // The cake lab (TERRANE_CAKE_LAB): the carrot cake whole and with each slice eaten (`orvale_core::cake::lab_cells`).
     let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
+    // The pot lab (TERRANE_POT_LAB): every flower pot, empty and potted (`orvale_core::flower_pots::lab_cells`).
+    let pot_lab = std::env::var_os("TERRANE_POT_LAB").is_some();
     // The garden lab (TERRANE_GARDEN_LAB): the Garden's blocks in a row, hedges, a bridge and soils (`orvale_core::garden_blocks::lab_cells`).
     let garden_lab = std::env::var_os("TERRANE_GARDEN_LAB").is_some();
     // The drop lab: the `hud_drops*` captures stand on a plate of their own (`orvale_core::drop_lab`), not on terrain.
@@ -560,6 +562,7 @@ fn worker(
         || candle_lab
         || garden_lab
         || cake_lab
+        || pot_lab
         || lab
         || carpentry
         || door_lab
@@ -782,6 +785,11 @@ fn worker(
     }
     if cake_lab {
         for ([x, y, z], id) in orvale_core::cake::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if pot_lab {
+        for ([x, y, z], id) in orvale_core::flower_pots::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -2269,6 +2277,12 @@ fn break_block(
         remesh(sent, hit.block);
         return Some((was, hit.block));
     }
+    // A potted plant lifts its plant out and leaves the empty pot; the plant is what drops.
+    if let Some((pot, plant)) = orvale_core::flower_pots::peel(was) {
+        world.set_block(x, y, z, pot);
+        remesh(sent, hit.block);
+        return Some((plant, hit.block));
+    }
     // A cell of several candles loses one and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::candles::peel(was) {
         world.set_block(x, y, z, left);
@@ -2578,6 +2592,12 @@ fn place_block_in(
     // A candle used on a candle of its wax adds one more, up to four, keeping the flame.
     if let Some(more) = orvale_core::candles::thicken(hit.id, block) {
         world.set_block(hit.block[0], hit.block[1], hit.block[2], more);
+        remesh(sent, hit.block);
+        return Some(hit.block);
+    }
+    // A plant used on an empty flower pot goes into it (`flower_pots::fill`).
+    if let Some(potted) = orvale_core::flower_pots::fill(hit.id, block) {
+        world.set_block(hit.block[0], hit.block[1], hit.block[2], potted);
         remesh(sent, hit.block);
         return Some(hit.block);
     }

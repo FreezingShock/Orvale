@@ -2031,6 +2031,7 @@ mod tests {
                 + crate::cooking::BOARD_SPRITES.len() // the cutting board's four facings
                 + crate::cake::SPRITES.len() // the carrot cake's four states
                 + crate::garden_blocks::SPRITES.len() // the Garden's models
+                + crate::flower_pots::SPRITES.len() // the flower pots' shapes
                 + crate::plates::COUNT // the pressure plates, up and pressed
                 + crate::villagers::stations::SPRITES.len() // the villager job blocks' facings
                 // The crop models (`crop_models`) replace the seven old wheat stage sprites.
