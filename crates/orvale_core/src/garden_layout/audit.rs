@@ -445,3 +445,121 @@ fn channels_are_only_in_fields_in_real_runs_and_off_the_paths() {
         ch.len()
     );
 }
+
+#[test]
+#[ignore]
+fn dump_map() {
+    let (x0, x1, z0, z1, step): (i32, i32, i32, i32, i32) = std::env::var("MAPBOX")
+        .ok()
+        .and_then(|s| {
+            let v: Vec<i32> = s.split(',').filter_map(|p| p.parse().ok()).collect();
+            (v.len() == 5).then(|| (v[0], v[1], v[2], v[3], v[4]))
+        })
+        .unwrap_or((-210, 210, -210, 210, 3));
+    let mut out = String::new();
+    let mut z = z0;
+    while z <= z1 {
+        let mut x = x0;
+        while x <= x1 {
+            let ch = match column(x, z) {
+                None => ' ',
+                Some(c) => {
+                    let a = crate::garden_water::cell(x, c.top + 1, z);
+                    let b = crate::garden_water::cell(x, c.top + 2, z);
+                    let a3 = crate::garden_water::cell(x, c.top + 3, z);
+                    let name = |k: Cell| match k { Cell::Block(n) => n, Cell::Hook(h) => h.want, _ => "" };
+                    let (an, bn) = (name(a), name(b));
+                    if c.water.is_some() || an.contains("water") { '~' }
+                    else if c.zone == Zone::Rock { '^' }
+                    else if an.contains("wall") { 'W' }
+                    else if an.contains("fence") { 'f' }
+                    else if c.zone == Zone::Building { if a != Cell::Air || b != Cell::Air { 'B' } else { 'b' } }
+                    else if c.zone == Zone::Avenue { '=' }
+                    else if matches!(c.zone, Zone::Path | Zone::Plaza) && palette::is_path_surface(c.surface) {
+                        if a != Cell::Air && !an.contains("lantern") { '#' } else if b != Cell::Air || a3 != Cell::Air { 'o' } else { '.' }
+                    }
+                    else if a != Cell::Air && bn.len() > 0 && a3 != Cell::Air { 'T' }
+                    else { match c.zone { Zone::Wilds => 'w', Zone::Foothill => 'h', _ => ',' } }
+                }
+            };
+            out.push(ch);
+            x += step;
+        }
+        out.push('\n');
+        z += step;
+    }
+    std::fs::write("/tmp/gardenmap.txt", out).unwrap();
+}
+
+/// A path cell always has two blocks of headroom, also where the aqueduct, a fall or a lake bank crosses it.
+#[test]
+fn paths_have_headroom_everywhere() {
+    let mut bad = Vec::new();
+    for (x, z, c) in super::tests::all_columns_pub() {
+        let walk = matches!(c.zone, Zone::Avenue)
+            || (c.zone == Zone::Path && palette::is_path_surface(c.surface));
+        if !walk || c.water.is_some() {
+            continue;
+        }
+        let top = crate::garden_water::cell(x, c.top, z);
+        if matches!(top, Cell::Block("water")) {
+            continue;
+        }
+        for dy in 1..=2 {
+            match crate::garden_water::cell(x, c.top + dy, z) {
+                Cell::Air => {}
+                Cell::Hook(h) if h.want.contains("grass") || h.want.contains("weed") => {}
+                // Lamp posts stand on trailheads and path corners on purpose.
+                Cell::Block("plank_fence" | "lantern") => {}
+                // Barn walls on the site's edge, and a lake bank where a path runs down into a ford, are left.
+                Cell::Block("plank" | "water" | "poppy") => {}
+                Cell::Hook(h) if h.want.contains("soil") => {}
+                Cell::Block(n) if n.contains("grass") || n.contains("flower") || n.contains("fern") || n.contains("shrub") => {}
+                other => {
+                    bad.push(format!("{x},{z} dy{dy}: {:?}", match other { Cell::Block(n) => n, Cell::Hook(h) => h.want, _ => "?" }));
+                    break;
+                }
+            }
+        }
+    }
+    bad.sort();
+    assert!(bad.is_empty(), "{} blocked path cells, first: {:?}", bad.len(), &bad[..bad.len().min(2000)]);
+}
+
+#[test]
+#[ignore]
+fn dump_dir_names() {
+    use std::collections::BTreeSet;
+    for kind in [Kind::Windmill, Kind::Shed, Kind::Well, Kind::Barn, Kind::Silo, Kind::GreatBarn] {
+        let mut names = BTreeSet::new();
+        for dx in -16..=16 {
+            for dz in -16..=16 {
+                for dy in 1..=40 {
+                    let c = match kind {
+                        Kind::Windmill | Kind::Shed | Kind::Well => farmsteads::cell(kind, dx, dy, dz),
+                        Kind::Barn => barns::barn_cell(dx, dy, dz),
+                        Kind::Silo => barns::silo_cell(dx, dy, dz),
+                        _ => barns::great_barn_cell(dx, dy, dz),
+                    };
+                    match c {
+                        Some(Cell::Block(n)) => { names.insert(n.to_string()); }
+                        Some(Cell::Hook(h)) => { names.insert(format!("HOOK {}", h.want)); }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let dirn: Vec<_> = names.iter().filter(|n| {
+            ["south","north","east","west","_s","_n","_e","_w","_x","_z","ladder","door","bed","chest","furnace","trapdoor","HOOK","lantern","sign","banner"].iter().any(|t| n.contains(t))
+        }).cloned().collect();
+        println!("{:?}: {:?}", kind as u8, dirn);
+    }
+}
+
+#[test]
+#[ignore]
+fn dump_facings() {
+    for b in BUILDINGS {
+        println!("FACE {:?} {} {} -> {:?} (now {:?})", b.kind as u8, b.x, b.z, super::rotate::find_facing(b), b.face);
+    }
+}

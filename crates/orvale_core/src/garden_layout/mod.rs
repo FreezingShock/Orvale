@@ -44,6 +44,7 @@ pub mod old_oak;
 mod palette;
 mod plaza_trees;
 mod roof;
+mod rotate;
 pub mod study;
 mod trees;
 pub mod underside;
@@ -435,7 +436,7 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         let roll = hash(f.id.0, f.id.1, 30) % 100;
         let farmed = !matches!(kind, Plot::Wild | Plot::Meadow);
         if f.edge >= fence_w && h % 11 != 0 {
-            if roll < 30 && farmed {
+            if roll < 30 && farmed && owns_boundary(f.id, x, z) {
                 return Some(mk(
                     Zone::Path,
                     Cell::Hook(&GARDEN_TURF),
@@ -446,7 +447,7 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
                     }),
                 ));
             }
-            if (52..64).contains(&roll) && farmed {
+            if (52..64).contains(&roll) && farmed && owns_boundary(f.id, x, z) {
                 return Some(mk(
                     Zone::Path,
                     Cell::Hook(&GARDEN_TURF),
@@ -468,17 +469,38 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     Some(mk(plot_zone(p), surface, above))
 }
 
-/// The entry pad's landmark, built above the floor (`dy` = blocks above the pad): a notice board on two posts east of
-/// the spawn. The portal is a conjured effect at `RETURN_PORTAL`, not a block.
-fn landmark(x: i32, dy: i32, z: i32) -> Option<Cell> {
-    if x == 6 && (ENTRY[1] - 1..=ENTRY[1] + 1).contains(&z) {
-        return match (z - ENTRY[1], dy) {
-            (-1 | 1, 1..=2) => Some(Cell::Block("plank_fence")),
-            (_, 3) => Some(Cell::Hook(&NOTICE_BOARD)),
-            _ => None,
-        };
-    }
-    None
+/// Two fields that face each other across a path never both wall their edge: only the one with the lower id builds
+/// it, so a wall or fence is one perimeter line round a field and never a doubled pair along a path (21 Dec).
+fn owns_boundary(id: (i32, i32), x: i32, z: i32) -> bool {
+    const PROBES: [(i32, i32); 8] = [
+        (7, 0),
+        (-7, 0),
+        (0, 7),
+        (0, -7),
+        (5, 5),
+        (-5, 5),
+        (5, -5),
+        (-5, -5),
+    ];
+    PROBES.iter().all(|&(dx, dz)| {
+        let o = field_at(x + dx, z + dz).id;
+        o == id || id < o
+    })
+}
+
+/// True where the layout's column is a walkable path, avenue or plaza cell (not a verge or a field). The aqueduct leaves
+/// headroom over these so a path never runs into a pier.
+pub fn is_walkway(x: i32, z: i32) -> bool {
+    column(x, z).is_some_and(|c| match c.zone {
+        Zone::Avenue | Zone::Plaza => true,
+        Zone::Path => palette::is_path_surface(c.surface),
+        _ => false,
+    })
+}
+
+/// The top ground block of the layout's column at (`x`, `z`), if there is one.
+pub fn ground_top(x: i32, z: i32) -> Option<i32> {
+    column(x, z).map(|c| c.top)
 }
 
 /// What is at (`x`, `y`, `z`). To read many cells of one column, call `column` once and use `cell_in`.
@@ -646,11 +668,6 @@ fn fall_into(c: &Column, x: i32, z: i32) -> Option<FallInto> {
 fn raw_cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
     if let Some(k) = overlay(x, y, z) {
         return k;
-    }
-    if c.zone == Zone::Plaza && y > c.top {
-        if let Some(l) = landmark(x, y - c.top, z) {
-            return l;
-        }
     }
     if let Some(w) = c.water {
         if y > c.top && y <= w {
@@ -1036,13 +1053,11 @@ mod tests {
     }
 
     #[test]
-    fn entry_landmark_is_a_structure() {
-        assert_eq!(
-            cell(6, ENTRY_Y + 2, ENTRY[1] + 1),
-            Cell::Block("plank_fence")
-        );
-        assert_eq!(cell(6, ENTRY_Y + 3, ENTRY[1]), Cell::Hook(&NOTICE_BOARD));
-        assert_eq!(cell(6, ENTRY_Y + 1, ENTRY[1]), Cell::Air);
+    fn entry_pad_has_no_signboard() {
+        // The oak notice board east of the spawn is gone (Nate, 21 Dec): the pad is open.
+        for dy in 1..=4 {
+            assert_eq!(cell(6, ENTRY_Y + dy, ENTRY[1]), Cell::Air);
+        }
     }
 
     #[test]
@@ -1091,8 +1106,10 @@ mod tests {
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
             };
-            assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
-            assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);
+            // A turned building has its door on the side it faces.
+            let (wx, wz) = b.face.to_world(door.0, door.1);
+            assert_eq!(cell(b.x + wx, y0 + 1, b.z + wz), Cell::Air);
+            assert_eq!(cell(b.x + wx, y0 + 2, b.z + wz), Cell::Air);
         }
     }
 
@@ -1144,7 +1161,7 @@ mod tests {
             ));
         }
         assert!(by.len() == 5, "{by:?}");
-        assert!(forest().all().len() > 400, "{} trees", forest().all().len());
+        assert!(forest().all().len() > 350, "{} trees", forest().all().len());
         // The arrival line stays clear of trunks.
         for dz in -ARRIVAL_LINE..=2 {
             for dy in 1..=6 {

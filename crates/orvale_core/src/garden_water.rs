@@ -1199,7 +1199,7 @@ impl Network {
                 let pier = free < 4 || m < 2;
                 // Airy: a pier is two pillars under the walkways with the middle left open, tied by a crossbeam
                 // three blocks under the floor.
-                let open = if pier && free >= 6 && d <= 1.5 {
+                let mut open = if pier && free >= 6 && d <= 1.5 {
                     free - 3
                 } else if pier {
                     0
@@ -1208,6 +1208,10 @@ impl Network {
                     let drop = [2, 1, 0, 0, 0, 1, 2][(m - 2) as usize];
                     (free - 1 - drop).max(0)
                 };
+                // A path under the aqueduct keeps three blocks of headroom, even through a pier.
+                if free >= 3 && crate::garden_layout::is_walkway(x, z) {
+                    open = open.max(3.min(free - 1));
+                }
                 let fill_lo = top + 1 + open;
                 if fill_lo <= surf - 5 {
                     if open > 0 && !pier {
@@ -1692,7 +1696,33 @@ pub fn network() -> &'static Network {
 
 /// `Some(cell)` where the water module replaces the layout's cell at (`x`, `y`, `z`); `None` to leave it.
 pub fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
-    network().overlay(x, y, z)
+    let o = network().overlay(x, y, z);
+    // A path keeps two blocks of headroom where a bank, fill or pier would bury it: the water module never walls a
+    // walkway in (21 Dec). Water itself is left alone (a ford is a path cell with water over it).
+    let solid = match o {
+        Some(Cell::Block(n)) => n != "water",
+        Some(Cell::Hook(h)) => !h.want.contains("water") && !h.want.contains("flow"),
+        _ => false,
+    };
+    // Never next to water: a carved bank would let it creep (the settle test).
+    let wet = |o: Option<Cell>| match o {
+        Some(Cell::Block(n)) => n == "water",
+        Some(Cell::Hook(h)) => h.want.contains("water") || h.want.contains("flow"),
+        _ => false,
+    };
+    if solid
+        && garden_layout::is_walkway(x, z)
+        && ![(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .any(|&(dx, dz)| wet(network().overlay(x + dx, y, z + dz)))
+    {
+        if let Some(g) = garden_layout::ground_top(x, z) {
+            if y == g + 1 || y == g + 2 {
+                return Some(Cell::Air);
+            }
+        }
+    }
+    o
 }
 
 /// The Garden's cell with the water applied: what the world should be built from.
