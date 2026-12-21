@@ -350,16 +350,17 @@ pub fn dimension_blocks(id: u32) -> Option<terrane_core::gen::BlockFn> {
     }))
 }
 
-/// Blocks from the way home that arrivals stand, so a walk-in never lands in the return portal.
-pub const ARRIVE_BACK: f32 = 5.0;
-/// Where a scripted walk home starts: far enough from the portal that it is not open yet.
+/// Blocks from the way home that arrivals stand: they step out of it (Nate, 21 Dec: walk in, pop out the other side).
+pub const ARRIVE_BACK: f32 = terrane_core::gateway::EXIT;
+/// Where a scripted walk home starts: close enough that the world behind the portal is loading.
 pub const APPROACH_BACK: f32 = 14.0;
 /// The home portal's colours inside a dimension (Nate, 18 Dec: gray), for the fixed one and a conjured one.
 pub const HOME_RIM: Rgb = [0xA4, 0xA4, 0xAC];
 pub const HOME_HEART: Rgb = [0x6C, 0x6C, 0x76];
-/// The return portal opens when the player comes this close (blocks, level) and closes past `RETURN_FAR`.
-pub const RETURN_NEAR: f32 = 8.0;
-pub const RETURN_FAR: f32 = 11.0;
+/// The return portal always stands open (Nate, 21 Dec). The world behind it is loaded when the player comes this close
+/// (blocks, level), about three seconds at a sprint, and let go past `RETURN_FAR`.
+pub const RETURN_NEAR: f32 = 20.0;
+pub const RETURN_FAR: f32 = 30.0;
 
 /// The Garden's return portal cell, which is also where arrivals come in (Nate, 18 Dec: one spot on the island's
 /// edge).
@@ -377,8 +378,7 @@ fn inward(x: f32, z: f32) -> [f32; 2] {
     }
 }
 
-/// The way home in a dimension (Nate, 18 Dec): a fixed portal that opens as the player comes near and closes as they
-/// leave, and sends them to the world spawn. Its feet centre and the way it faces (inward, over the island).
+/// The way home in a dimension (Nate, 18 Dec): a fixed portal that always stands open and sends them to the world spawn. Its feet centre and the way it faces (inward, over the island).
 pub fn dimension_return(id: u32) -> Option<([f32; 3], [f32; 3])> {
     (id == 1).then(|| {
         let [x, y, z] = garden_portal();
@@ -436,7 +436,7 @@ mod dimension_tests {
             "ground under the arrival"
         );
         assert_eq!(f(ax, ay, az), terrane_core::block::AIR);
-        assert!(APPROACH_BACK > RETURN_FAR);
+        assert!(APPROACH_BACK < RETURN_NEAR);
         assert_ne!(
             f(x, y - 1, z),
             terrane_core::block::AIR,

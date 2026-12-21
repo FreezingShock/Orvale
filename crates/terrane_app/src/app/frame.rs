@@ -357,7 +357,7 @@ impl App {
         }
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
-        self.travel.hold();
+        self.travel.stage(gpu);
         let replaying = !self.travel.held.is_empty();
         crate::startup::mark("chunks_in");
         let t_recv = Instant::now();

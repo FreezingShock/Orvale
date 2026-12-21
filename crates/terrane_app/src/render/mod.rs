@@ -435,6 +435,16 @@ impl Gpu {
         self.shadow_dirty = true;
     }
 
+    /// Shows a world that was loaded beside this one (`app/travel.rs`), in one step: its chunks are already on the GPU.
+    /// The old world's go into `pool` and `water`.
+    pub(crate) fn swap_world(&mut self, pool: &mut pool::Pool, water: &mut water::Parked) {
+        self.pool.swap(pool);
+        self.water.swap(water);
+        self.props.clear();
+        self.sea_props.clear();
+        self.shadow_dirty = true;
+    }
+
     /// A level 0 or 1 chunk arrived or left. The depth map needs a redraw only if that chunk lies in the box it was
     /// last drawn for: a chunk outside draws nothing into it. If the box moves later, the key changes and the map is
     /// drawn again anyway, so the picture is the same as redrawing every time (TERRANE_SHADOW_ALWAYS=1 restores that).
