@@ -562,10 +562,10 @@ impl Network {
         let mut best: BTreeMap<(i32, i32), (f64, usize)> = BTreeMap::new();
         for (i, &p) in s[..n].iter().enumerate().skip(i0) {
             let (cx, cz) = (p.0.floor() as i32, p.1.floor() as i32);
-            for z in cz - 4..=cz + 4 {
-                for x in cx - 4..=cx + 4 {
+            for z in cz - 5..=cz + 5 {
+                for x in cx - 5..=cx + 5 {
                     let d = dist((x as f64, z as f64), p);
-                    if d <= 3.3 {
+                    if d <= 4.1 {
                         let e = best.entry((x, z)).or_insert((f64::MAX, 0));
                         if d < e.0 {
                             *e = (d, i);
@@ -633,14 +633,14 @@ impl Network {
                 if buried && i % 8 == 4 && d <= 0.5 {
                     buried_run += 1;
                 }
-            } else if d <= 2.3 {
+            } else if d <= 3.0 {
                 c.stamps.push((lo, l + ledge_up, brick));
                 c.span = true;
                 c.stamps.push((l + ledge_up + 1, l + 3.max(ledge_up + 1), Cell::Air));
                 if roofed {
                     c.stamps.push((l + 4, l + 4, brick));
                 }
-                if d > 1.8 && i % 8 == 0 {
+                if d > 2.4 && i % 8 == 0 {
                     // Chain and lantern hang from the roof in the tunnel, a post and lantern in the open.
                     if buried {
                         c.stamps.push((l + 3, l + 3, Cell::Block("chain")));
@@ -672,7 +672,7 @@ impl Network {
             } else if !buried {
                 // Bridge parapet.
                 c.stamps.push((lo, l + 1, brick));
-                if d <= 3.0 && i % 7 == 0 {
+                if d <= 3.8 && i % 7 == 0 {
                     c.stamps
                         .push((l + 2, l + 2, Cell::Block("stone_brick_wall")));
                 }
