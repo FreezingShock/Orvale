@@ -276,6 +276,10 @@ struct Highlight {
     // other slot, so those passes ignore them.
     cell_a: vec4<f32>,
     cell_b: vec4<f32>,
+    // The aimed block's outline only (`vs_hl_target`): xy is how far this copy of the model is shifted on the screen
+    // (in clip units); z is 0 for a line that hides behind what stands in front, 1 for one seen through it, and 2 for
+    // a copy that only widens the mark.
+    shift: vec4<f32>,
 };
 @group(2) @binding(0) var<uniform> hl: Highlight;
 
@@ -340,16 +344,17 @@ fn vs_hl_rim(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @locat
     return hl_vertex(vi, pos, origin4, xf, HL_RIM, HL_RIM_PER_BLOCK, HL_RIM_BACK, false);
 }
 
-// The aimed block's outline: the rim pass thin and white, for the instances whose cell is one of the two target cells.
-const HL_TARGET = 0.005;
-const HL_TARGET_PER_BLOCK = 0.0004;
-
 fn in_cell(o: vec3<f32>, c: vec4<f32>) -> bool {
     return c.w > 0.5 && abs(o.x - c.x) < 0.5 && abs(o.z - c.z) < 0.5 && abs(o.y - c.y) < 0.75;
 }
 
-// The aimed model drawn again over everything (after its outline ring), so the outline round the whole model shows
-// even where other things stand in front of part of it. The same placement and light as `vs_prop`.
+// The aimed block's outline is one line round the model's silhouette, however the model is built (solid, or flat
+// crossed cards that intersect). First the aimed model is drawn again with its depth squeezed to the near plane
+// (`vs_prop_target`), which marks every pixel it covers, and the mark is widened a line's width by eight shifted
+// copies with no colour, so slivers between the cards close up. Then white copies, shifted twice as far (both
+// `vs_hl_target`), show only where the mark is not.
+
+// The same placement and light as `vs_prop`, for the instances of the two target cells.
 @vertex
 fn vs_prop_target(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> VOut {
     var out = prop_vertex(pos, color, origin4, xf, light);
@@ -363,30 +368,28 @@ fn vs_prop_target(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @l
     return out;
 }
 
-@vertex
-fn vs_hl_target(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
-    if (!in_cell(origin4.xyz, hl.cell_a) && !in_cell(origin4.xyz, hl.cell_b)) {
-        var out: HOut;
-        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-        out.world = origin4.xyz;
-        return out;
-    }
-    return hl_vertex(vi, pos, origin4, xf, HL_TARGET, HL_TARGET_PER_BLOCK, HL_RIM_BACK, false);
-}
-
-// The same outline for a model that hides behind what stands in front of it: pushed back only a hair, so it still
-// sits behind its own model's front faces, and the depth test against the world does the rest.
-const HL_TARGET_BACK = 0.08;
+// How far the copies are pulled toward the eye, so the ground a plant stands on does not eat the line round its foot.
+const HL_TARGET_PULL = 0.04;
 
 @vertex
-fn vs_hl_target_depth(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
-    if (!in_cell(origin4.xyz, hl.cell_a) && !in_cell(origin4.xyz, hl.cell_b)) {
-        var out: HOut;
+fn vs_hl_target(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> HOut {
+    var out: HOut;
+    let prop = prop_vertex(pos, color, origin4, xf, light);
+    out.world = prop.world;
+    if (prop.clip.w <= 0.0 || (!in_cell(origin4.xyz, hl.cell_a) && !in_cell(origin4.xyz, hl.cell_b))) {
         out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-        out.world = origin4.xyz;
         return out;
     }
-    return hl_vertex(vi, pos, origin4, xf, HL_TARGET, HL_TARGET_PER_BLOCK, HL_TARGET_BACK, false);
+    let dist = max(distance(prop.world, g.cam.xyz), 0.5);
+    out.clip = g.view_proj * vec4<f32>(g.cam.xyz + (prop.world - g.cam.xyz) * (1.0 - HL_TARGET_PULL / dist), 1.0);
+    out.clip = vec4<f32>(out.clip.xy + hl.shift.xy * out.clip.w, out.clip.z, out.clip.w);
+    if (hl.shift.z > 1.5) {
+        out.clip.z = 0.001 * out.clip.w;
+    } else if (hl.shift.z > 0.5) {
+        // Just behind every marked pixel and in front of the whole world.
+        out.clip.z = 0.0015 * out.clip.w;
+    }
+    return out;
 }
 
 const HL_GLINT_PULL = 0.05;

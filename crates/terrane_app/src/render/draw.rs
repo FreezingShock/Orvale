@@ -326,16 +326,6 @@ impl Gpu {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            // The aimed model block's thin white outline (set in `set_outline`), over the water, before the figures. Not tied to the highlight switch.
-            // It writes the aimed model's depth (squeezed to the near plane), so it comes after everything that reads depth.
-            self.props.draw_target(
-                &mut pass,
-                [g.cam[0], g.cam[1], g.cam[2]],
-                crate::render::PROP_LOD,
-                &self.shadow_bind,
-            );
-            pass.set_bind_group(0, &self.bind, &[]);
-            pass.set_bind_group(1, &self.shadow_bind, &[]);
             // Figures and particles after the water, then falling snow, then the HUD's flat shapes on top.
             self.actors.draw(&mut pass);
             pass.set_bind_group(0, &self.bind, &[]);
@@ -358,6 +348,10 @@ impl Gpu {
                 pass.set_vertex_buffer(0, self.crack_buf.slice(..));
                 pass.draw(0..self.crack_count, 0..1);
             }
+            // The aimed model block's thin white outline (set in `set_outline`). Not tied to the highlight switch.
+            // It marks the aimed model's pixels in the depth buffer at the near plane, so it comes after everything in
+            // this pass that reads depth: a figure or the rain drawn later would be cut out to the model's shape.
+            self.props.draw_target(&mut pass, &self.shadow_bind);
         }
         lap.end(crate::frame_stats::WATER);
         // Screen-space god rays over the water (godrays.rs). The pass reads the depth buffer and has none of its own,

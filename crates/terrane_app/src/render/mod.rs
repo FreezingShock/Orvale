@@ -466,6 +466,7 @@ impl Gpu {
             model.is_none_or(|(_, id)| {
                 terrane_core::block::aim_box(id).is_some() || !terrane_core::model::is_model(id)
             }),
+            [self.config.width, self.config.height],
         );
         let block = if model.is_some() { None } else { block };
         self.outline_block = block;
