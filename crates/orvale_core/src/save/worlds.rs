@@ -54,6 +54,26 @@ impl Size {
     }
 }
 
+/// The palette a world's glyph can wear: the seven skill accents (Combat, Mining, Foraging, Farming, Fishing,
+/// Enchanting, Carpentry), the same colours the launcher and Hearthbook use.
+pub const HUES: [([u8; 3], &str); 7] = [
+    ([196, 96, 64], "Combat red"),
+    ([124, 114, 166], "Mining violet"),
+    ([126, 150, 86], "Foraging green"),
+    ([222, 180, 92], "Farming gold"),
+    ([86, 160, 158], "Fishing teal"),
+    ([170, 112, 150], "Enchanting plum"),
+    ([152, 108, 88], "Carpentry brown"),
+];
+
+/// The hue a world gets when none was chosen: a fixed hash of its id, so it never changes.
+pub fn default_hue(id: u64) -> u8 {
+    let mut z = id.wrapping_add(0x7F4A_7C15_9E37_79B9);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) % HUES.len() as u64) as u8
+}
+
 /// One saved world.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
@@ -71,6 +91,8 @@ pub struct World {
     pub playtime: u64,
     /// The folder name inside the saves folder.
     pub folder: String,
+    /// Index into `HUES`: the colour of this world's glyph.
+    pub hue: u8,
 }
 
 fn now() -> u64 {
@@ -97,7 +119,7 @@ pub fn clean_name(raw: &str) -> String {
 
 fn encode(w: &World) -> String {
     format!(
-        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
         w.id,
         w.seed,
         w.size.key(),
@@ -106,13 +128,14 @@ fn encode(w: &World) -> String {
         w.played,
         w.playtime,
         w.folder,
-        w.name
+        w.name,
+        w.hue
     )
 }
 
 fn decode(line: &str) -> Option<World> {
-    let mut f = line.splitn(9, '\t');
-    Some(World {
+    let mut f = line.splitn(10, '\t');
+    let mut w = World {
         id: f.next()?.parse().ok()?,
         seed: f.next()?.parse().ok()?,
         size: Size::from_key(f.next()?)?,
@@ -122,7 +145,15 @@ fn decode(line: &str) -> Option<World> {
         playtime: f.next()?.parse().ok()?,
         folder: f.next()?.to_owned(),
         name: clean_name(f.next()?),
-    })
+        hue: 0,
+    };
+    // Older lines have no hue column: they get the one their id always implied.
+    w.hue = f
+        .next()
+        .and_then(|h| h.trim().parse::<u8>().ok())
+        .filter(|h| (*h as usize) < HUES.len())
+        .unwrap_or_else(|| default_hue(w.id));
+    Some(w)
 }
 
 /// Every world: the list file, then any `seed_<n>` folder not yet in it (adopted, not copied). Sorted favourites
@@ -161,6 +192,7 @@ pub fn load(root: &Path) -> Vec<World> {
                 played: t,
                 playtime: 0,
                 folder,
+                hue: default_hue(id),
             });
         }
     }
@@ -182,6 +214,17 @@ pub fn save(root: &Path, worlds: &[World]) -> io::Result<()> {
 
 /// Adds a world and writes the list. Returns it.
 pub fn create(root: &Path, name: &str, seed: u64, size: Size) -> io::Result<World> {
+    create_hued(root, name, seed, size, None)
+}
+
+/// Like `create`, with a chosen glyph hue (an index into `HUES`); `None` auto-picks from the new id.
+pub fn create_hued(
+    root: &Path,
+    name: &str,
+    seed: u64,
+    size: Size,
+    hue: Option<u8>,
+) -> io::Result<World> {
     let mut list = load(root);
     let id = list.iter().map(|w| w.id).max().unwrap_or(0) + 1;
     let w = World {
@@ -194,6 +237,9 @@ pub fn create(root: &Path, name: &str, seed: u64, size: Size) -> io::Result<Worl
         played: 0,
         playtime: 0,
         folder: format!("world_{id}"),
+        hue: hue
+            .filter(|h| (*h as usize) < HUES.len())
+            .unwrap_or_else(|| default_hue(id)),
     };
     list.push(w.clone());
     save(root, &list)?;
@@ -211,6 +257,20 @@ pub fn toggle_favorite(root: &Path, id: u64) -> io::Result<Option<bool>> {
     let now_fav = w.favorite;
     save(root, &list)?;
     Ok(Some(now_fav))
+}
+
+/// Sets the glyph hue of world `id` (an index into `HUES`). Returns false if there is no such world or hue.
+pub fn set_hue(root: &Path, id: u64, hue: u8) -> io::Result<bool> {
+    if hue as usize >= HUES.len() {
+        return Ok(false);
+    }
+    let mut list = load(root);
+    let Some(w) = list.iter_mut().find(|w| w.id == id) else {
+        return Ok(false);
+    };
+    w.hue = hue;
+    save(root, &list)?;
+    Ok(true)
 }
 
 /// Marks world `id` as played now.
@@ -303,6 +363,21 @@ mod tests {
         add_playtime(&d, a.id, 30).unwrap();
         assert_eq!(load(&d)[0].playtime, 120);
         assert!(load(&d)[0].played > 0);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn hue_is_chosen_changed_and_defaults_for_old_lines() {
+        let d = scratch("hue");
+        let a = create_hued(&d, "A", 1, Size::Small, Some(4)).unwrap();
+        let b = create(&d, "B", 2, Size::Small).unwrap();
+        assert_eq!(b.hue, default_hue(b.id));
+        assert!(set_hue(&d, a.id, 2).unwrap());
+        assert!(!set_hue(&d, a.id, 99).unwrap());
+        let l = load(&d);
+        assert_eq!(l.iter().find(|w| w.id == a.id).unwrap().hue, 2);
+        let old = "1\t5\tsmall\t0\t0\t0\t0\tworld_1\tOld";
+        assert_eq!(decode(old).unwrap().hue, default_hue(1));
         let _ = fs::remove_dir_all(&d);
     }
 
