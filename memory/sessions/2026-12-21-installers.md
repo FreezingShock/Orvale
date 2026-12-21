@@ -12,12 +12,18 @@
 - Linux, cloud container: install, update and world kept (`test.sh`); then the real launcher window under Xvfb: it offered
   the new version, downloaded it, closed, reopened on it and started the game. The game wrote only to the player's folder.
 - `cargo test` for orvale_shell, orvale_launcher and the boundary guard.
-- Windows, Mac and Linux on GitHub's machines: the Installers run on the pull request.
+- Windows, Mac and Linux on GitHub's machines: install, update from a pretend newer version, world kept; Windows also
+  uninstalls (Installers run 50926332087).
 
 ## Not verified
 - The game on a real screen from an installed copy, on any system. GitHub's machines have no graphics card.
+- The pictures of the Windows and Mac installer windows: taken by the run, not looked at yet.
 - The SmartScreen and Gatekeeper steps as a person sees them.
 - An update downloaded from the real `players` release, which does not exist until the first publish.
 
 ## Next
 - Nathan tries the installers, then runs the first publish; then set `RELEASE` in `site/js/content.js`.
+
+## Lessons
+- A Mac app installed for all users asks for a password at every update: added to `docs/pitfalls/launcher.md`.
+- A pull request with a merge conflict starts no checks: added to `docs/pitfalls/prs-and-ci.md`.

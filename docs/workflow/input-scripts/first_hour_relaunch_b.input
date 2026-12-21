@@ -1,0 +1,20 @@
+# Part B: the same saves folder. The seven steps are still done.
+# env: TERRANE_SAVES_DIR=<a new empty folder, the same for both parts> TERRANE_GARDEN_LOCK=1
+wait_ms 3000
+click left 640 470
+wait_ms 20000
+wait_near 60000
+wait_settled 90000
+shot fhr_in
+wait 12
+expect guide 7
+shot fhr_b_start
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhr_b_elder
+expect guide 7
+quit

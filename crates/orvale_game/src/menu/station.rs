@@ -228,7 +228,7 @@ fn anvil(
             col,
             y,
             "Pick a piece of gear.",
-            "Or add a book or its twin to merge.",
+            "Add a book or a twin to merge.",
             a,
         );
         action_button(ui, p, button_rect(col), "Reforge", false, a, live);

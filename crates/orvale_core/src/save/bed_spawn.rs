@@ -1,8 +1,8 @@
 //! A world's respawn bed: the bed last slept in (or used by day), set by using a bed. One small text file in the
 //! world's folder beside the player save, so the save format does not change. It holds the bed's two cells, so a break
 //! of either half can clear it, and the feet's place beside the bed, so a respawn needs no world access.
-use super::store::{world_dir, write_atomic};
-use std::{fs, io, path::Path};
+use super::store::{read_backed, remove_backed, world_dir, write_atomic};
+use std::{io, path::Path};
 
 /// The file in each world's folder that holds the respawn bed.
 pub const BED_FILE: &str = "bed.txt";
@@ -24,7 +24,11 @@ impl BedSpawn {
 
 /// The saved respawn bed for `seed`, or `None` when none is set or the file does not read back.
 pub fn read(root: &Path, seed: u64) -> Option<BedSpawn> {
-    parse(&fs::read_to_string(world_dir(root, seed).join(BED_FILE)).ok()?)
+    let path = world_dir(root, seed).join(BED_FILE);
+    read_backed(&path, "Your bed", |t| {
+        parse(t).ok_or_else(|| "not a bed".to_owned())
+    })
+    .value
 }
 
 /// Writes the respawn bed for `seed`, replacing any earlier one.
@@ -39,10 +43,7 @@ pub fn write(root: &Path, seed: u64, bed: &BedSpawn) -> io::Result<()> {
 
 /// Forgets the respawn bed for `seed` (its bed was broken). A missing file is not an error.
 pub fn clear(root: &Path, seed: u64) -> io::Result<()> {
-    match fs::remove_file(world_dir(root, seed).join(BED_FILE)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
+    remove_backed(&world_dir(root, seed).join(BED_FILE))
 }
 
 fn parse(text: &str) -> Option<BedSpawn> {
@@ -62,6 +63,7 @@ fn parse(text: &str) -> Option<BedSpawn> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("orvale_bed_{name}_{}", std::process::id()));

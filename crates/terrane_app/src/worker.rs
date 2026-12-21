@@ -240,8 +240,10 @@ pub(crate) enum Cmd {
 
 /// Most mesh, solid and prop messages the world may have sent that the app has not yet taken. While the count is above
 /// this, the world starts no new batch: meshes are built only as fast as they are uploaded, so a slow frame does not
-/// let expanded vertex data pile up in the channel (see `send_batch`). Each mesh is a few hundred kilobytes.
-pub(crate) const MESH_BACKLOG: usize = 256;
+/// let expanded vertex data pile up in the channel (see `send_batch`). 2048 lets the world build on while no frames
+/// are drawn (start-up, a slow title), for about 40 MB of vertices nearest first (a whole view is 155 MB). It was
+/// 256 until 21 Dec 2026, and the PC's load finished 0.47 s later for it.
+pub(crate) const MESH_BACKLOG: usize = 2048;
 
 /// `MESH_BACKLOG`, or `TERRANE_MESH_BACKLOG` for timing loads.
 fn mesh_backlog() -> usize {
@@ -251,6 +253,20 @@ fn mesh_backlog() -> usize {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(MESH_BACKLOG)
+    })
+}
+
+/// How near (in blocks) the next queued chunk must be for `TERRANE_NEAR_THREADS` to apply.
+const NEAR_THREADS_BLOCKS: f32 = 128.0;
+
+/// `TERRANE_NEAR_THREADS`: threads for batches near the player, for timing loads. Unset: the same as the rest.
+fn near_threads() -> Option<usize> {
+    static N: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("TERRANE_NEAR_THREADS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n| n >= 1)
     })
 }
 
@@ -320,6 +336,8 @@ pub(crate) enum Msg {
     SaveFailed(String),
     /// A save that had failed has now written. The app says so once.
     SaveRecovered,
+    /// A save file was damaged or left alone. The app tells the player.
+    SaveNote(String),
 }
 
 /// Write the blocks now standing in a structure's box, with the edits made there, to its file under the saves.
@@ -1797,6 +1815,9 @@ fn worker(
                 return;
             }
         }
+        for note in world.take_save_notes() {
+            let _ = tx.send(Msg::SaveNote(note));
+        }
         if last_save.elapsed() >= Duration::from_secs(30) {
             last_save = Instant::now();
             let _ = save_world(&mut world, &tx, &mut failing);
@@ -1971,7 +1992,17 @@ fn worker(
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
         // Back-pressure: no new batch while the app is far behind (see `MESH_BACKLOG`). The in-flight batch still goes.
         let behind = backlog.load(Ordering::Relaxed) > mesh_backlog();
-        while !behind && batch.len() < mesher::batch_size(threads) {
+        let batch_threads = match near_threads() {
+            Some(n)
+                if queue
+                    .last()
+                    .is_some_and(|p| chunk_dist(*p, cam) < NEAR_THREADS_BLOCKS) =>
+            {
+                n
+            }
+            _ => threads,
+        };
+        while !behind && batch.len() < mesher::batch_size(batch_threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
@@ -2082,7 +2113,7 @@ fn worker(
                 jobs,
                 near,
                 leaf,
-                threads,
+                batch_threads,
                 &orvale_core::ground::PLANTS,
                 orvale_core::blocks::color,
             )

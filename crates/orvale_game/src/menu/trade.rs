@@ -42,14 +42,14 @@ const NARROW_COLS: usize = 3;
 /// Gap between the catalogue and the detail panel.
 const SPLIT_GAP: f32 = 14.0;
 /// The slide's length in seconds, and the cards' glide.
-const SLIDE_SECS: f32 = 0.32;
+const SLIDE_SECS: f32 = 0.24;
 /// The docked detail panel: width, the least width worth docking, its height cap, and the gap from the Pack.
 const DOCK_W: f32 = 280.0;
 const DOCK_MIN_H: f32 = 200.0;
 const DOCK_MIN: f32 = 240.0;
 const DOCK_H: f32 = 480.0;
 const DOCK_GAP: f32 = 14.0;
-const GLIDE_SECS: f32 = 0.26;
+const GLIDE_SECS: f32 = 0.18;
 const CUT: f32 = 5.0;
 const GREEN: [u8; 3] = [0x7B, 0xD3, 0x88];
 const RED: [u8; 3] = [0xD9, 0x5F, 0x4F];

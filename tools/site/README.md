@@ -14,6 +14,10 @@
 - **Copy it elsewhere:** `tools/site/update.sh <folder>`.
 - **Add a page, biome or Codex volume:** edit `site/js/content.js` only. Its first lines explain the format. Link with
   `[[page-id]]`, show an item with `{{orvale:item_id}}` and an attribute with `{{stat:Key}}`; tooltips come with them.
+- **Biome and creature pages are measured, not typed.** `wikidump` (in `orvale_core`) grows four real worlds and counts the
+  trees, plants, blocks and herds of each biome, and reads creatures, drops, fish and weather from the game's tables.
+  `content.js` holds only the words (`BIOMES`, and articles with `mob:`). A new biome or creature needs a page there, or
+  `crates/orvale_core/tests/wiki_pages.rs` and `build.py` stop. A change in `terrane_core` alone shows up with the daily run.
 - **Turn on the real download:** set `RELEASE.win`, `RELEASE.mac` and `RELEASE.linux` in `content.js` to the
   `players` files in `docs/kb/tooling/installers.md`, once they are published. Until then the button shows the build steps.
 - **Change how a control looks:** `site/css/controls.css`, which loads last. The stroke is the element's own background, so set

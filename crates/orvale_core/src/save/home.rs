@@ -1,7 +1,7 @@
 //! A world's home point: the place `/home` goes to, set with `/sethome`. One small text file in the world's
 //! folder, beside the player save. It is kept apart from the player save so the save format does not change.
-use super::store::{world_dir, write_atomic};
-use std::{fs, io, path::Path};
+use super::store::{read_backed, world_dir, write_atomic};
+use std::{io, path::Path};
 
 /// The file in each world's folder that holds the home point.
 pub const HOME_FILE: &str = "home.txt";
@@ -9,8 +9,11 @@ pub const HOME_FILE: &str = "home.txt";
 /// The saved home point for `seed`: the feet's position as three numbers. None when none is set, or the file
 /// does not read back as three numbers.
 pub fn read(root: &Path, seed: u64) -> Option<[f32; 3]> {
-    let text = fs::read_to_string(world_dir(root, seed).join(HOME_FILE)).ok()?;
-    parse(&text)
+    let path = world_dir(root, seed).join(HOME_FILE);
+    read_backed(&path, "Your home point", |t| {
+        parse(t).ok_or_else(|| "not three numbers".to_owned())
+    })
+    .value
 }
 
 /// Writes the home point for `seed`, replacing any earlier one.
@@ -35,6 +38,7 @@ fn parse(text: &str) -> Option<[f32; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("orvale_home_{name}_{}", std::process::id()));

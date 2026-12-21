@@ -32,6 +32,13 @@ const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','De
 const date=d=>{const[y,m,k]=d.split('-');return`${+k} ${MON[m-1]} ${y}`};
 const STAT={live:['In the game','#55FF55','You can use this in the current version.'],part:['Partly in','#FFFF55','Some of this works today. The page says which part.'],plan:['Planned','#9FB4FF','Not in the game yet. Details may change.']};
 
+/* the game's own survey of each biome and table of creatures (wikidump) */
+const W=D.world,WB=by(W.biomes,'name'),MOB=by(W.creatures,'key');
+B.forEach(b=>{b.w=WB[b.n];b.c=b.w.hex});
+A.forEach(a=>{const m=a.mob&&MOB[a.mob];if(m){a.w=m;a.g=m.glyph;a.c=m.hex}});
+const pc=v=>v>=.1||!v?Math.round(v*100)+'%':v>=.01?Math.round(v*1000)/10+'%':'&lt;1%';
+const biomeOf=w=>B.find(b=>b.w==w);
+
 /* ---------- 2. the game's own tooltip, ported from the Codex ---------- */
 const dv=t=>`<div class="dv"><i></i><b></b>${t?`<span>${t}</span><b></b>`:''}<i></i></div>`;
 function statRow(key,val,parts,pre=''){const s=ST[key];if(!s)return'';const c=tx(s.hex);
@@ -111,16 +118,25 @@ const AUTO={
  recipes:()=>['crafting_table','furnace','oak_bow','iron_sword','lantern','fishing_rod'].map(k=>D.recipes.find(r=>item(r[0])==item(k))).filter(Boolean).map(recipe).join(''),
  alloys:()=>D.alloys.map(a=>`<div class="rec">${a[0].map(ing).join('')}<span class="arrow" aria-label="makes"></span>${slot(item(a[1]),1,'out')}<small>${a[2]/20} seconds${a[3]?`<br>Fuel: ${it(a[3])}`:''}</small></div>`).join(''),
  smelts:()=>table(['Put in','Get','Time'],D.smelts.map(s=>[it(s[0]),it(s[1]),s[2]/20+' s'])),
- fish:()=>table(['Water','Fish'],B.filter(b=>b.fish).map(b=>[lk(b.id),b.fish.split(', ').map(fishLink).join(' ')])),
+ fish:()=>table(['Water','Fish','Pearl'],B.map(b=>[lk(b.id),b.w.fish.map(f=>it(f[1],f[0])).join(' '),pc(b.w.pearl)])),
+ land:()=>bars([...B].filter(b=>b.w.land).sort((a,b)=>b.w.land-a.w.land).map(b=>[lk(b.id),b.w.land,b.c]))+SURVEY,
+ creatures:()=>table(['Creature','Health','Damage','Combat XP','Most at home in'],A.filter(a=>a.mob).map(a=>[`${gi(a.g,tx(a.c))} ${lk(a.id)}`,a.w.health,a.w.damage||'None',a.w.xp,a.w.hostile?'Any, at night':list(homes(a.w).slice(0,1).map(x=>lk(x[0].id)))])),
+ tiers:()=>`<p>Tiers come at ${list(W.tiers.map(num))} kills.</p>`,
+ milestones:()=>`<p>Every five tiers in total adds +2 ${stl('Health')} and 10 Hearth XP. There are ${W.milestones}.</p>`,
  biomes:()=>`<div class="bgrid">${B.map(b=>`<a class="bcard" style="--c:${b.c}" href="#${b.id}" data-wk="${b.id}">${img(b.id,b.n)}<span>${b.n}</span></a>`).join('')}</div>`,
  seasons:()=>`<div class="quad">${[['spring','Spring','#F2A8C8'],['summer','Summer','#A3CC5E'],['autumn','Autumn','#E0843E'],['winter','Winter','#CFEAF8']].map(([k,n,c])=>`<figure class="bcard" style="--c:${c};margin:0">${img('season-'+k,'The same view in '+k)}<span>${n}</span></figure>`).join('')}</div>`,
  holds:()=>table(['Hold','Built around','Status'],window.HOLDS.slice(1).map(h=>[`<span style="color:${tx(h.c)}">${gi(h.g,h.c)} ${lk(h.a,h.n)}</span>`,h.s,h.st])),
 };
-const fishLink=n=>{const i=D.items.find(x=>x.n==n||x.n=='Raw '+n);return i?it(i.id):esc(n)};
+/* bars of shares: [label, share, colour, words instead of the percentage] */
+const bars=(l,top=Math.max(...l.map(x=>x[1])))=>`<div class="bars shr">${l.map(([t,v,c,w])=>`<div class="br" style="--c:${c}"><span>${t}</span><span class="tr"><span class="fl" data-w="${Math.max(2,v/top*100)}"></span></span><span class="v" style="color:${tx(c)}">${w||pc(v)}</span></div>`).join('')}</div>`;
+const SURVEY=`<p class="src">Measured by the game itself: it grows ${W.seeds.length} worlds, walks ${num(W.reach)} blocks out from spawn in each, and counts what is there. Your seed will differ a little.</p>`;
+/* a block or plant from the survey: the item when there is one, else its name */
+const thing=(n,k)=>item(k)?it(k):item(k.replace('_crop',''))?it(k.replace('_crop',''),'Wild '+n.replace(' Crop','').toLowerCase()):esc(n);
+const homes=m=>B.map(b=>[b,(b.w.herds.find(h=>h[0]==m.name)||[0,0])[1]]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
 const autos=h=>h.replace(/<div data-auto="(\w+)"><\/div>/g,(m,k)=>AUTO[k]?AUTO[k]():m);
 
 /* release notes that mention a subject, so every page writes its own history */
-const HIST={'first-hour':'first quest|spawn village','controls':'keybind|rebind','commands':'command','game-modes':'creative|spectator|game mode','races':'race|dwar(f|ves)|character select','skills':'skill','attributes':'attribute','rarity':'rarity','armour':'armou?r','hearth-level':'hearth level','magic-find':'magic find','swordplay':'sword|combo|swing','sword-abilities':'ability|abilities','bows':'\\bbows?\\b|arrow','enemy-levels':'enemy level|nameplate','smelting':'furnace|smelt|alloy','crops':'crop|wheat|barley|carrot|potato|corn','stations':'station|furnace|anvil|workbench','building':'stairs|slab|door|glass|candle|banner|sign','biomes':'biome','spawn-village':'village|plaza','water':'river|water|sea\\b','weather':'weather|rain|storm|snow','villagers':'villager|trade','beds':'\\bbeds?\\b','deer':'deer|hare','fox':'\\bfox','farm-animals':'\\bpigs?\\b|chicken','thinways':'portal|hemwheel|thinway|dimension','ondras-garden':'garden','reforging':'reforg|prefix','experience':'\\bxp\\b|experience'};
+const HIST={'first-hour':'first quest|spawn village','controls':'keybind|rebind','commands':'command','game-modes':'creative|spectator|game mode','races':'race|dwar(f|ves)|character select','skills':'skill','attributes':'attribute','rarity':'rarity','armour':'armou?r','hearth-level':'hearth level','magic-find':'magic find','swordplay':'sword|combo|swing','sword-abilities':'ability|abilities','bows':'\\bbows?\\b|arrow','enemy-levels':'enemy level|nameplate','smelting':'furnace|smelt|alloy','crops':'crop|wheat|barley|carrot|potato|corn','stations':'station|furnace|anvil|workbench','building':'stairs|slab|door|glass|candle|banner|sign','biomes':'biome','spawn-village':'village|plaza','water':'river|water|sea\\b','weather':'weather|rain|storm|snow','villagers':'villager|trade','beds':'\\bbeds?\\b','deer':'\\bdeer','fox':'\\bfox','pig':'\\bpigs?\\b','chicken':'chicken','hare':'\\bhares?\\b','thinways':'portal|hemwheel|thinway|dimension','ondras-garden':'garden','reforging':'reforg|prefix','experience':'\\bxp\\b|experience'};
 function history(re,max=8){const o=[];for(const v of V)for(const c of v.ch)if(re.test(c[0])&&o.length<max)o.push([v,c]);return o}
 const histHTML=l=>l.length?`<h2>History</h2><ul class="hist">${l.map(([v,c])=>`<li><b><a href="#${v.v}">${v.v}</a></b><span>${esc(c[0])}</span></li>`).join('')}</ul>`:'';
 const rex=s=>new RegExp(s,'i');
@@ -195,13 +211,14 @@ function itemPage(i){const rec=D.recipes.filter(r=>item(r[0])==i),sm=D.smelts.fi
  const tal=D.talismans.find(t=>t.key==i.id),fam=tal?D.talismans.filter(t=>t.fam==tal.fam).map(t=>item(t.key)):i.tip&&i.tip.set?D.items.filter(x=>x.tip&&x.tip.set==i.tip.set):null;
  const peers=fam||D.items.filter(x=>x.cat==i.cat&&kind(x)==kind(i)&&x!=i).slice(0,24),word=i.n.replace(/[^\w\s]/g,'').toLowerCase();
  const best=k=>Math.max(...D.items.filter(x=>x.cat==i.cat&&kind(x)==kind(i)&&x.tip&&x.tip.stats).map(x=>(x.tip.stats.find(s=>s[0]==k)||[0,0])[1]));
- return{t:i.n,h:wk('',"items",`${crumb(['items','Items'])}<div class="art-h"><h1 style="color:${tx(rc(i.r))}">${esc(i.n)}</h1>${st('live')}</div><p class="sum">${i.r} ${kind(i).toLowerCase()}. ${rec.length?`Made from ${rec[0][2].map(k=>(item(k[0])||{}).n||D.recipeNames[k[0]]||k[0]).join(', ').replace(/, ([^,]*)$/,' and $1').toLowerCase()}.`:sm.length||al.length?'Made in a furnace.':''}</p>
+ return{t:i.n,h:wk('',"items",`${crumb(['items','Items'])}<div class="art-h"><h1 style="color:${tx(rc(i.r))}">${esc(i.n)}</h1>${st('live')}</div><p class="sum">${i.r} ${kind(i).toLowerCase()}. ${rec.length?`Made from ${rec[0][2].map(k=>(item(k[0])||{}).n||D.recipeNames[k[0]]||k[0]).join(', ').replace(/, ([^,]*)$/,' and $1').toLowerCase()}.`:sm.length||al.length?'Made in a furnace.':FOUND[i.id]?cap(foundLine(i))+'.':''}</p>
 <div class="item"><div>${tipHTML(i)}</div><div><div class="stage" style="--c:${rc(i.r)}">${ico(i)}<small></small></div></div></div><div class="body">
 ${sts.length?`<h2>Attributes</h2><div class="bars">${sts.map(([k,v])=>{const s=ST[k];return s?`<div class="br" style="--c:${s.hex}"><span>${stl(k)}</span><span class="tr"><span class="fl" data-w="${Math.max(3,v/best(k)*100)}"></span></span><span class="v" style="color:${tx(s.hex)}">${fmt(v)}</span></div>`:''}).join('')}</div><p style="color:var(--faint);font-size:15px;margin-top:8px">Measured against the best ${kind(i).toLowerCase()} in the game.</p>`:''}
 ${rec.length||sm.length||al.length?`<h2>How to make it</h2>${rec.map(recipe).join('')}${sm.map(smelt).join('')}${al.map(a=>`<div class="rec">${a[0].map(ing).join('')}<span class="arrow"></span>${slot(i,1,'out')}<small>${a[2]/20} seconds in a furnace${a[3]?`<br>Fuel: ${it(a[3])}`:''}</small></div>`).join('')}`:''}
 ${burn.length||mix.length?`<h2>Smelts into</h2>${burn.map(smelt).join('')}${mix.map(a=>`<div class="rec">${a[0].map(ing).join('')}<span class="arrow"></span>${slot(item(a[1]),1,'out')}<small>${a[2]/20} seconds</small></div>`).join('')}`:''}
 ${used.length?`<h2>Used in</h2><div class="slots">${used.slice(0,60).map(x=>slot(x)).join('')}</div>${used.length>60?`<p>and ${used.length-60} more</p>`:''}`:''}
-${rec.length||sm.length||al.length||used.length?'':'<h2>Getting it</h2><p>There is no recipe for this one, so it is found, traded for or dropped. Exact sources are not on the wiki yet.</p>'}
+${foundHTML(i)}
+${rec.length||sm.length||al.length||used.length||FOUND[i.id]?'':'<h2>Getting it</h2><p>There is no recipe for this one, so it is found, traded for or dropped. Exact sources are not on the wiki yet.</p>'}
 ${word.length>4?histHTML(history(rex('\\b'+word+'s?\\b'))):''}</div>
 ${peers.length>1?`<div class="nbox"><h2>${fam?'Same family':cap(kind(i).toLowerCase())}</h2><div><div class="slots" style="line-height:1">${peers.map(x=>slot(x)).join('')}</div></div></div>`:''}`),go:()=>stage(i)}}
 
@@ -220,10 +237,37 @@ ${pets.length?`<h2>Companions</h2><div class="slots" style="max-width:300px">${p
 ${tal.length?`<h2>Its crest</h2><div class="slots" style="max-width:300px">${tal.map(t=>slot(item(t.key))).join('')}</div>`:''}
 ${histHTML(history(rex('\\b'+s.n)))}</div>${nbox('Skills',S.map(x=>[x.id,x.n]),s.id)}`)}}
 
-function biomePage(b){const p=page(b.id),i=B.indexOf(b);return{t:b.n,h:hue(head(b.n,b.d,b.id))+wk('world',b.id,`${crumb(['cat-world','World'],['biomes','Biomes'])}<div class="body">${box(b.c,b.n,[['Fish',b.fish||'None listed yet'],['Animals',b.mobs||'None listed yet']],img(b.id,b.n,'class="im"'))}<p>${esc(b.d)} If your <span data-term="seed">seed</span> puts the spawn here, the village takes its colours from it.</p>${b.fish?`<h2>In the water</h2><p>${b.fish.split(', ').map(fishLink).join(' ')}</p>`:''}${b.mobs?`<h2>On the ground</h2><p>${esc(b.mobs)}. See the ${lk('bestiary')}.</p>`:''}${histHTML(history(rex(b.n.split(' ').slice(0,2).join(' ')),6))}</div>${nbox('Biomes',B.map(x=>[x.id,x.n]),b.id)}<div class="pr2">${[B[i-1],B[i+1]].map((x,k)=>x?`<a href="#${x.id}"${k?' style="margin-left:auto"':''}><small>${k?'Next':'Previous'}</small>${x.n}</a>`:'').join('')}</div>`).replace('class="wrap wk"','class="wrap wk" style="padding-top:10px"')}}
+const TREE={Spruce:'spruce_log',Oak:'trunk',Birch:'birch',Maple:'maple_log',Acacia:'acacia_log',Willow:'willow_log',Palm:'palm_log','Giant Spruce':'spruce_log',Cherry:'cherry_log'};
+const SKY=['Clear','Cloudy','Rain','Storm'];
+function biomePage(b){const w=b.w,i=B.indexOf(b),name=esc(b.n),mob=n=>A.find(a=>a.w&&a.w.name==n),big=(l,m)=>l.filter(x=>x[2]>=m),wet=w.key=='Ocean';
+ const near=l=>l.map(([n,k])=>item(k)?slot(item(k)):'').join('');
+ const falls=s=>w.snow=='always'||w.snow=='winter'&&W.cold[s]>=.5?'snow':'rain';
+ return{t:b.n,h:hue(head(b.n,b.d,b.id))+wk('world',b.id,`${crumb(['cat-world','World'],['biomes','Biomes'])}<div class="body">${box(b.c,b.n,[...(w.land?[['Share of land',pc(w.land)]]:[]),['Nearest to spawn',`About ${num(Math.round(w.near/10)*10)} blocks`],[wet?'Sea bed':'Ground height',`${w.low} to ${w.high}`],...(wet?[]:[['Ground with plants',pc(w.plantCover)]]),['Snow',{never:'Never',always:'All year',winter:'In winter'}[w.snow]],['Village can start here',w.spawn?'Yes':'No']],img(b.id,b.n,'class="im"'))}<p>${esc(b.p)}</p>${w.spawn?`<p>If your <span data-term="seed">seed</span> puts the spawn here, the village takes its trees and colours from it.</p>`:''}
+${w.trees.length?`<h2>Trees</h2>${bars(w.trees.map(([n,v])=>[TREE[n]?it(TREE[n],n):n,v,b.c]))}`:''}
+${big(w.plants,.01).length?`<h2>Plants</h2>${bars(big(w.plants,.01).slice(0,10).map(([n,k,v])=>[thing(n,k),v,b.c]))}`:''}
+<h2>Blocks</h2><p>${wet?'On the sea bed':'Underfoot'}: ${list(big(w.top,.02).map(([n,k])=>thing(n,k)))}. Dig down and you reach ${list(big(w.under,.03).map(([n,k])=>thing(n,k)))}.</p>
+<h2>Animals</h2>${w.herds.length?bars(w.herds.map(([n,v])=>[mob(n)?lk(mob(n).id,n):n,v,mob(n)?mob(n).c:b.c]))+`<p class="src">Out of every herd that lives here.</p>`:'<p>No herds live here.</p>'}<p>${w.small.length?`${cap(list(w.small).toLowerCase())} live here too. `:''}${wet?'':`After dark, a ${lk('zombie')} or a ${lk('skeleton')} can appear in any biome.`}</p>
+<h2>In the water</h2>${bars([...w.fish.map(([n,k,v])=>[it(k,n),v*(1-w.pearl),b.c]),[it('pearl'),w.pearl,'#F2E6FF']])}
+<h2>Weather</h2>${table(['Season',...SKY.slice(0,2),'Rain or snow','Storm'],W.seasons.map((s,k)=>[s,...W.climate[k].map((v,j)=>j==2?`${pc(v)} ${falls(k)}`:j==3&&falls(k)=='snow'?`${pc(v)} snowstorm`:pc(v))]))}${w.wet<1?`<p>What falls here is lighter than elsewhere, at ${pc(w.wet)} of the usual strength.</p>`:''}
+${SURVEY}${histHTML(history(rex(b.n.split(' ').slice(0,2).join(' ')),6))}</div>${nbox('Biomes',B.map(x=>[x.id,x.n]),b.id)}<div class="pr2">${[B[i-1],B[i+1]].map((x,k)=>x?`<a href="#${x.id}"${k?' style="margin-left:auto"':''}><small>${k?'Next':'Previous'}</small>${x.n}</a>`:'').join('')}</div>`).replace('class="wrap wk"','class="wrap wk" style="padding-top:10px"')}}
+/* the part of a creature's page that the game fills in */
+const mobInfo=m=>[['Health',m.health],...(m.damage?[[m.key=='skeleton'?'Arrow damage':'Damage',m.damage]]:[]),['Combat XP',m.xp],['Top speed',m.run+' blocks a second'],...(m.skittish?[['Bolts at',m.skittish+' blocks']]:[]),...(m.hostile?[['Appears',`At night, ${W.clear} blocks or more from spawn`]]:[['Herd',W.herd.join(' to ')]]),['Most near you',m.cap]];
+const many=(a,b)=>a==b?a:`${a} to ${b}`;
+function mobBody(m){const h=homes(m);return`<h2>Where it lives</h2>${m.hostile?`<p>Any biome, on the surface, once it is dark. Daylight burns it. It gets stronger the further you are from spawn: see ${lk('enemy-levels')}.</p>`:bars(h.map(([b,v])=>[lk(b.id),v,b.c]))+'<p class="src">Its share of the herds in each biome.</p>'}
+<h2>Drops</h2>${table(['Item','How many','Chance'],m.drops.map(([k,a,b,c,l,x])=>[it(k),many(a,b),`<span style="color:${tx(x)}">${pc(c)}</span>${l>1?`, from level ${l}`:''}`]))}
+${m.fleeces.length?`<h2>Fleeces</h2>${bars(m.fleeces.map(([n,v])=>[n,v,{Cream:'#F4EBD0',Grey:'#AAAAAA',Brown:'#B07A4E',Dusk:'#8C7AE0'}[n]||'#FFFFFF']))}`:''}
+${m.farm?`<h2>On the farm</h2><p>Feed it ${it(m.farm.feed)} and ${m.farm.gives=='fleece'?'its fleece grows back at once':`it leaves ${it(m.farm.gives)} behind`}. It eats again after ${m.farm.every} seconds.</p>`:''}
+<h2>Bestiary</h2><p>Every kill counts toward ten tiers in the ${lk('bestiary')}. The first comes at ${W.tiers[0]} kills and the last at ${num(W.tiers[9])}.</p>`}
+/* where each item turns up: grown or dug in a biome, fished from its water, dropped or given by a creature */
+const FOUND={};{const put=(k,v)=>{const i=item(k)||item(k.replace('_crop',''));if(i)(FOUND[i.id]??=[]).push(v)};
+ B.forEach(b=>{const w=b.w,seen=new Set;[[w.top,.02,'On the ground'],[w.plants,.005,'Growing'],[w.over,.03,'In the trees'],[w.under,.03,'Underground']].forEach(([l,m,how])=>l.forEach(([,k,v])=>{if(v>=m&&!seen.has(k)){seen.add(k);put(k,[b.id,how,v])}}));w.fish.forEach(([,k,v])=>put(k,[b.id,'Fishing',v*(1-w.pearl)]));put('pearl',[b.id,'Fishing',w.pearl])});
+ A.filter(a=>a.w).forEach(a=>{a.w.drops.forEach(d=>put(d[0],[a.id,'Dropped',d[3],d[4]]));const f=a.w.farm;if(f&&f.gives!='fleece')put(f.gives,[a.id,'From feeding it'])})}
+const foundLine=i=>{const l=FOUND[i.id],m=l.filter(x=>ART[x[0]]),n=l.filter(x=>BIO[x[0]]),nm=x=>x.map(y=>page(y[0]).t);return m.length&&(!n.length||m.length<=n.length)?`dropped by the ${list([...new Set(nm(m))].slice(0,3)).toLowerCase()}`:n.length>8?'found in most biomes':`found in the ${list([...n].sort((a,b)=>(b[2]||0)-(a[2]||0)).slice(0,3).map(y=>page(y[0]).t))}`};
+const HOW={Fishing:'of bites',Dropped:'of kills','On the ground':'of the ground',Growing:'of its plants'};
+const foundHTML=i=>{const l=FOUND[i.id];return l?`<h2>Where to find it</h2>${table(['Where','How','How often'],l.map(([id,how,v,lv])=>[lk(id),how,v==null||!HOW[how]?'':`${pc(v)} ${HOW[how]}${lv>1?`, from level ${lv}`:''}`]))}`:''};
 
 function article(a){const p=page(a.id),same=A.filter(x=>x.cat==a.cat),i=A.indexOf(a),re=HIST[a.id]||'\\b'+a.t.split(' ')[0].replace(/s$/,'');
- return{t:a.t,h:wk(a.cat,a.id,artHead(p,crumb(['cat-'+a.cat,CATS[a.cat].t]))+`<div class="body">${box(p.c,a.t,(a.info||[]).map(r=>r.map(esc)),a.img?img(a.img,a.t,'class="im"'):'')}${autos(md(a.body))}${a.st=='plan'?'':histHTML(history(rex(re)))}</div>${nbox(CATS[a.cat].t,same.map(x=>[x.id,x.t]),a.id)}<div class="pr2">${[A[i-1],A[i+1]].map((x,k)=>x?`<a href="#${x.id}"><small>${k?'Next':'Previous'}</small>${x.t}</a>`:'').join('')}</div>`)}}
+ return{t:a.t,h:wk(a.cat,a.id,artHead(p,crumb(['cat-'+a.cat,CATS[a.cat].t]))+`<div class="body">${box(p.c,a.t,a.w?mobInfo(a.w):(a.info||[]).map(r=>r.map(esc)),a.img?img(a.img,a.t,'class="im"'):'')}${autos(md(a.body))}${a.w?mobBody(a.w):''}${a.st=='plan'?'':histHTML(history(rex(re)))}</div>${nbox(CATS[a.cat].t,same.map(x=>[x.id,x.t]),a.id)}<div class="pr2">${[A[i-1],A[i+1]].map((x,k)=>x?`<a href="#${x.id}"><small>${k?'Next':'Previous'}</small>${x.t}</a>`:'').join('')}</div>`)}}
 
 P.codex=()=>({t:'Codex',h:head('The Codex','What the world remembers about itself, one Fold at a time. Sealed volumes open as the game reaches them.','hero-night')+`<div class="wrap" style="padding:20px max(3vw,16px) 120px"><div class="shelf">${window.CODEX.map(c=>`<button class="vol" style="--c:${tx(c.c)}" ${c.open?`data-go="${c.id}"`:'disabled'} aria-label="Volume ${c.v}, ${c.t}${c.open?'':', sealed'}">${c.open?'':gi('E066',tx(c.c))}<b>${c.v}</b><h3>${c.t}</h3><small>${c.open?c.s:'Sealed'}</small></button>`).join('')}</div></div>`});
 function tome(c){const i=window.CODEX.indexOf(c),o=window.CODEX;const nx=o[i+1],pv=o[i-1];if(!c.open)return{t:c.t,h:`<div class="wrap" style="padding-top:190px;padding-bottom:140px"><div class="tome" style="--c:${tx(c.c)}">${gi('E066',tx(c.c))}<h1 class="big" style="margin:14px 0">${c.t}</h1><p style="text-align:center">This volume is sealed. It opens when the game gets there.</p><a class="more" href="#codex">Back to the shelf</a></div></div>`};
@@ -258,7 +302,9 @@ const main=$('#main'),NAV=[['world','World'],['ondras-garden','Holds','cat-folds
 $('.nav').innerHTML=NAV.map(n=>`<a href="#${n[0]}" data-n="${n[0]}">${n[1]}</a>`).join('');
 $('.foot').innerHTML=`<div class="wrap"><div><a class="brand" href="#home">${$('.brand img').outerHTML}</a><p style="margin-top:12px">Runs on Terrane, a voxel engine written from scratch in Rust. Every screenshot here was taken in the game.</p></div>${[['Play',[['download','Download'],['versions','Versions'],['first-hour','Your first hour'],['controls','Controls']]],['Wiki',[['wiki','Wiki home'],['index','Mechanics A to Z'],['items','Items'],['attributes','Attributes']]],['World',[['world','Biomes and seasons'],['cat-folds','Holds and Thinways'],['bestiary','Bestiary'],['codex','The Codex']]]].map(([t,l])=>`<div><h4>${t}</h4>${l.map(x=>`<a href="#${x[0]}">${x[1]}</a>`).join('')}</div>`).join('')}</div>`;
 const HOME_TITLE=document.title;let onscroll2=null,cleanup=[];const memo={};let here=null;
+const MOVED={'farm-animals':'pig'};
 function find(id){
+ id=MOVED[id]||id;
  if(P[id])return P[id]();if(/^v\d/.test(id))return P.versions(id);
  if(id.startsWith('item-')){const i=item(id.slice(5));return i?itemPage(i):missing(id)}
  if(id.startsWith('stat-')&&ST[id.slice(5)])return statPage(id.slice(5));
@@ -314,7 +360,7 @@ scrim.onclick=e=>{if(e.target==scrim||e.target.closest('.res a')||e.target.close
 const plain=s=>s.replace(/&[0-9a-fl-or]/gi,'');
 let MADE=null;function about(i){if(!MADE){MADE=new Map;D.recipes.forEach(r=>{const m=item(r[0]);if(m&&!MADE.has(m))MADE.set(m,'Made from '+list([...new Set(r[2].map(k=>((item(k[0])||{}).n||D.recipeNames[k[0]]||k[0]).toLowerCase()))]))});D.smelts.forEach(s=>{const m=item(s[1]);if(m&&!MADE.has(m))MADE.set(m,`Smelted from ${(item(s[0])||{n:s[0]}).n.toLowerCase()}`)})}
  const t=i.tip||{},o=[];if(t.stats&&t.stats.length)o.push(t.stats.slice(0,3).map(([k,v])=>`${sign(v)} ${(ST[k]||{name:k}).name}`).join(', '));if(t.ab)o.push('Ability: '+t.ab.name);
- if(MADE.has(i))o.push(MADE.get(i));const u=USED[i.id];if(o.length<2&&u)o.push(`Used in ${u.size} recipe${u.size>1?'s':''}`);if(!o.length&&t.lines&&t.lines[0])o.push(plain(t.lines[0]).replace(/\.$/,''));
+ if(MADE.has(i))o.push(MADE.get(i));const u=USED[i.id];if(o.length<2&&FOUND[i.id])o.push(cap(foundLine(i)));if(o.length<2&&u)o.push(`Used in ${u.size} recipe${u.size>1?'s':''}`);if(!o.length&&t.lines&&t.lines[0])o.push(plain(t.lines[0]).replace(/\.$/,''));
  return(o.length?o.slice(0,2).join('. '):'Found, traded for or dropped, with no recipe')+'.'}
 const list=l=>l.length<2?l.join(''):l.slice(0,-1).join(', ')+' and '+l[l.length-1];
 /* groups in the order they show when scores tie: key, name, colour */

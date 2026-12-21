@@ -14,8 +14,8 @@
 //! Only non-empty lines are written, and a sign with nothing written is not kept. Reading is strict: a bad line is an
 //! error, and the caller keeps the damaged file rather than dropping its writing.
 
-use crate::save::store::write_atomic;
-use std::{collections::BTreeMap, fs, io, path::Path};
+use crate::save::store::{read_backed, write_atomic};
+use std::{collections::BTreeMap, io, path::Path};
 
 /// Lines on a sign.
 pub const LINES: usize = 4;
@@ -182,13 +182,11 @@ pub fn decode(text: &str) -> Result<SignTexts, String> {
     Ok(out)
 }
 
-/// Reads the file in `world_folder`. A missing file is no writing.
-pub fn read(world_folder: &Path) -> Result<SignTexts, String> {
-    match fs::read_to_string(world_folder.join(FILE)) {
-        Ok(text) => decode(&text),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(SignTexts::new()),
-        Err(e) => Err(format!("could not be read ({e})")),
-    }
+/// Reads the file in `world_folder`, falling back to its backup. A missing file is empty. The flag is false when
+/// the file must not be written over.
+pub fn load(world_folder: &Path) -> (SignTexts, bool) {
+    let l = read_backed(&world_folder.join(FILE), "Your signs", decode);
+    (l.value.unwrap_or_default(), l.writable)
 }
 
 /// Writes a world's signs only when they changed since the last write. A world that must not be written (a capture
@@ -328,6 +326,7 @@ mod edit_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn text(lines: [&str; 4]) -> SignText {
         let id = crate::signs::base_of(0);
@@ -356,7 +355,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         // Missing file = no writing, not an error.
-        assert_eq!(read(&dir).unwrap(), SignTexts::new());
+        assert_eq!(load(&dir).0, SignTexts::new());
         // An empty world encodes to a valid file that decodes empty.
         assert_eq!(
             decode(&encode(&SignTexts::new())).unwrap(),
@@ -365,7 +364,7 @@ mod tests {
         let mut s = SignTexts::new();
         set(&mut s, [5, 70, -9], text(["Hello", "", "", "bye"]));
         fs::write(dir.join(FILE), encode(&s)).unwrap();
-        assert_eq!(read(&dir).unwrap(), s);
+        assert_eq!(load(&dir).0, s);
         // A cut-short file is reported, not silently loaded.
         let cut = encode(&s).replace("end\n", "");
         assert!(decode(&cut).is_err());
