@@ -1,0 +1,255 @@
+# The guided first hour from step 1 to the Garden, with cheats for the grinding (21 Dec 2026). Each step is checked
+# with `expect guide <steps done>`; the shots are the text the player sees. Run with a new saves folder.
+# env: TERRANE_GARDEN_LOCK=1
+wait_ms 3000
+click left 640 470
+wait_ms 20000
+expect guide 0
+shot fhf_01_start
+# 1. Talk to the elder.
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_01_elder
+expect guide 1
+key tap Escape
+wait 6
+# 2. Ten oak logs.
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_02_elder
+key tap Escape
+wait 6
+give orvale:oak_log 4
+collect orvale:oak_log 10
+wait 8
+expect guide 2
+# 3. A crafting table.
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_03_elder
+key tap Escape
+wait 6
+craft plank
+craft plank
+craft crafting_table
+wait 8
+expect guide 3
+# 4. The Quests page.
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_04_elder
+key tap Escape
+wait 6
+key tap KeyM
+wait 8
+quest open first_book
+wait 12
+shot fhf_04_quests
+key tap Escape
+wait 6
+expect guide 4
+# 5. Twenty cobblestone.
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_05_elder
+key tap Escape
+wait 6
+collect cobble 20
+wait 8
+expect guide 5
+# 6. Eight wheat.
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_06_elder
+key tap Escape
+wait 6
+collect orvale:wheat 8
+wait 8
+expect guide 6
+# 7. A trade with the marks already handed over.
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_07_elder
+key tap Escape
+wait 6
+face_crowd 3 job
+wait_ms 5000
+trade buy
+wait 8
+expect guide 7
+# 8. A sword and a zombie. Dying first must not lose anything.
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_08_elder_before_sword
+key tap Escape
+wait 6
+craft plank
+craft orvale:stick
+craft orvale:wood_sword
+wait 8
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_08_elder
+key tap Digit2
+wait_ms 4000
+shot fhf_08_zombie
+die
+wait_ms 30000
+expect guide 7
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_08_elder_again
+key tap Digit2
+wait_ms 5000
+shot fhf_08_zombie_up
+wield orvale:wood_sword
+wait 4
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+strike Zombie
+wait_ms 1500
+expect kills Zombie 1
+wait 8
+expect guide 8
+# 9. The Garden stays shut until Farming 5.
+wait_ms 3000
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+key tap ShiftLeft
+wait 6
+shot fhf_09_elder
+key tap Escape
+wait 6
+conjure 3
+wait_ms 2000
+shot fhf_09_locked
+expect dimension none
+farm_xp 100000
+wait_ms 3000
+expect guide 9
+# 10. Through the Thinway and take an errand.
+face_crowd 3 Rowan
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+shot fhf_10_elder
+key tap Escape
+wait 6
+stand -115 62 -85 0 0
+wait 10
+conjure 3
+wait_ms 4000
+key down KeyW
+wait_ms 1500
+wait 20
+key up KeyW
+wait 4
+expect dimension 1
+wait_settled 60000
+face_crowd 3 Hallie
+wait_ms 6000
+click right 640 400
+wait_ms 4000
+shot fhf_10_hallie
+key tap Digit1
+wait_ms 4000
+expect guide 10
+shot fhf_10_done

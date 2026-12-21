@@ -4601,6 +4601,9 @@ impl App {
         self.player.act_strike = true;
         if let Some(line) = self.character.fishing.line.as_mut() {
             line.reel();
+            self.play_event(orvale_core::sound::Event::Act(
+                orvale_core::sound::Act::Reel,
+            ));
             return true;
         }
         let (eye, dir) = self.aim();
@@ -4628,6 +4631,9 @@ impl App {
         }
         self.character.fishing.line = Some(line);
         self.character.fishing.ring = 0.0;
+        self.play_event(orvale_core::sound::Event::Act(
+            orvale_core::sound::Act::Cast,
+        ));
         true
     }
 
@@ -4672,6 +4678,10 @@ impl App {
                     orvale_core::fishing_fx::ring(&mut self.character.particles, at, 0.2);
                     orvale_core::fishing_fx::bubbles(&mut self.character.particles, at);
                     self.splashes.push((at, 0.1));
+                    self.spot_sounds.push((
+                        orvale_core::sound::Sound::Act(orvale_core::sound::Act::Nibble),
+                        at,
+                    ));
                 }
                 FishEvent::Bite(at) => {
                     orvale_core::fishing_fx::splash(&mut self.character.particles, at, 0.8);
@@ -4682,6 +4692,10 @@ impl App {
                         self.fishing_notice("Bite!");
                     }
                     self.splashes.push((at, 0.7));
+                    // Heard at full level: it is the moment to click.
+                    self.play_event(orvale_core::sound::Event::Act(
+                        orvale_core::sound::Act::Strike,
+                    ));
                     self.character.hand.strike();
                 }
                 FishEvent::Escaped(at) => {
@@ -5392,7 +5406,11 @@ impl App {
             &palette,
             n,
         );
-        self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
+        use orvale_core::sound::{Act, Event};
+        self.hud.cues.push(Event::Act(Act::Bite));
+        if last {
+            self.hud.cues.push(Event::Act(Act::Gulp));
+        }
     }
 
     /// The Pack right-clicked a food slot (`Hud::eat_request`): eat it at once.
@@ -5420,7 +5438,9 @@ impl App {
     pub(super) fn eat_slice(&mut self, key: &'static str) {
         if self.profile.meals.eat(key).is_ok() {
             self.meal_toast(key);
-            self.hud.cues.push(orvale_core::sound::Event::ItemPickup);
+            self.hud.cues.push(orvale_core::sound::Event::Act(
+                orvale_core::sound::Act::Bite,
+            ));
         }
     }
 

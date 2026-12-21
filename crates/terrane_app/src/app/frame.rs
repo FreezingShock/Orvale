@@ -551,6 +551,20 @@ impl App {
                 // A bed's answer needs the whole app: it is taken up with the save news, next frame.
                 Ok(m @ Msg::Rest(_)) => self.save_news.push(m),
                 Ok(m @ Msg::Ate(_)) => self.save_news.push(m),
+                Ok(Msg::Plate(pressed, cell)) => {
+                    let at = [
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.1,
+                        cell[2] as f32 + 0.5,
+                    ];
+                    let act = if pressed {
+                        orvale_core::sound::Act::PlateDown
+                    } else {
+                        orvale_core::sound::Act::PlateUp
+                    };
+                    self.spot_sounds
+                        .push((orvale_core::sound::Sound::Act(act), at));
+                }
                 Ok(Msg::Flap(open, cell)) => {
                     let at = [
                         cell[0] as f32 + 0.5,
@@ -579,10 +593,19 @@ impl App {
                             cell[1] as f32 + 1.0,
                             cell[2] as f32 + 0.5,
                         ];
-                        let sound = if opening {
-                            orvale_core::sound::Event::DoorOpen
-                        } else {
-                            orvale_core::sound::Event::DoorClose
+                        // A fence gate is lighter than a door: its own creak and latch.
+                        let block = terrane_core::player::Blocks::block(
+                            &mut self.collision,
+                            cell[0],
+                            cell[1],
+                            cell[2],
+                        );
+                        use orvale_core::sound::{Act, Event};
+                        let sound = match (orvale_core::fence_gates::is_gate(block), opening) {
+                            (true, true) => Event::Act(Act::GateOpen),
+                            (true, false) => Event::Act(Act::GateClose),
+                            (false, true) => Event::DoorOpen,
+                            (false, false) => Event::DoorClose,
                         };
                         self.spot_sounds
                             .push((orvale_core::sound::sound_for(sound), at));
@@ -628,15 +651,37 @@ impl App {
                             let _ = self.profile.inventory.take_one(slot);
                         }
                     }
-                    // A struck flame throws sparks; a pinched one a puff of smoke. The click and the fizz are
-                    // stand-in sounds until fire has its own.
+                    // Soil, water and seeds are heard where they are worked.
+                    let worked = match kind {
+                        UseKind::Till | UseKind::TillDamp => Some(orvale_core::sound::Act::Till),
+                        UseKind::Plant(_) => Some(orvale_core::sound::Act::Sow),
+                        UseKind::Scoop => Some(orvale_core::sound::Act::Scoop),
+                        UseKind::Pour => Some(orvale_core::sound::Act::Pour),
+                        _ => None,
+                    };
+                    if let Some(act) = worked {
+                        let at = [
+                            cell[0] as f32 + 0.5,
+                            cell[1] as f32 + 0.8,
+                            cell[2] as f32 + 0.5,
+                        ];
+                        self.spot_sounds
+                            .push((orvale_core::sound::Sound::Act(act), at));
+                    }
+                    // A struck flame throws sparks; a pinched one a puff of smoke.
                     if matches!(kind, UseKind::Ignite | UseKind::Snuff) {
                         let (sound, at) = if kind == UseKind::Ignite {
                             self.flame_fx.strike(cell);
-                            (orvale_core::sound::Event::SlotClick, cell)
+                            (
+                                orvale_core::sound::Event::Act(orvale_core::sound::Act::Ignite),
+                                cell,
+                            )
                         } else {
                             self.flame_fx.snuff(cell);
-                            (orvale_core::sound::Event::Fizzle, cell)
+                            (
+                                orvale_core::sound::Event::Act(orvale_core::sound::Act::Snuff),
+                                cell,
+                            )
                         };
                         let at = [at[0] as f32 + 0.5, at[1] as f32 + 0.5, at[2] as f32 + 0.5];
                         self.spot_sounds
@@ -2928,9 +2973,24 @@ impl App {
         // Breath is held still while a menu or the title holds the body.
         if !settling {
             let under = self.player.body.submerged;
+            let most = health::max_breath(&t);
+            let before = self.vitals.air(most);
             if let Some(hit) = self.vitals.breathe(dt, under, self.mode.mode(), &t) {
                 self.hurt(hit, 0.0, max);
             }
+            // Bubbles every other second in the last third of the air, and a gasp on coming up short of breath.
+            let left = self.vitals.air(most);
+            if under && left < most / 3.0 && (left / 2.0).floor() != (before / 2.0).floor() {
+                self.play_event(orvale_core::sound::Event::Act(
+                    orvale_core::sound::Act::LowAir,
+                ));
+            }
+            if !under && self.was_under && left < most * 0.6 && !self.vitals.dead {
+                self.play_event(orvale_core::sound::Event::Act(
+                    orvale_core::sound::Act::Gasp,
+                ));
+            }
+            self.was_under = under;
         }
         // `hud_breath` pins the breath bar part-empty, since a capture never ticks it.
         if self
@@ -2986,7 +3046,7 @@ impl App {
 
 impl App {
     /// A hit: the health loss, the hurt sound, and the screen shake that goes with it.
-    fn hurt(&mut self, amount: f32, defense: f32, max: f32) {
+    pub(super) fn hurt(&mut self, amount: f32, defense: f32, max: f32) {
         if self.vitals.hurt(amount, defense, max) > 0.0 {
             self.play_event(orvale_core::sound::Event::Hurt);
             self.player.act_hurt = true;
@@ -5270,16 +5330,16 @@ impl App {
 
     /// The elder's practice zombie: level 1, a few blocks ahead of the player.
     fn practice_zombie(&mut self) {
-        use orvale_core::creatures::{Fleece, Kind};
         let f = self.player.forward();
         let flat = Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::X);
         let at = self.camera_eye() + flat * 5.0;
         let feet = floor_of(&self.collision, at);
-        if let Some(id) = self
-            .creatures
-            .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
-        {
-            self.creatures.set_level(id, 1);
+        if self.creatures.summon_practice(feet.to_array()).is_none() {
+            self.notify(
+                orvale_core::notice::Kind::CantDo,
+                "Too many creatures about. Ask again in a moment.",
+                None,
+            );
         }
     }
 
@@ -5602,6 +5662,77 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// For scripts: how many steps of the guide are done.
+    pub(super) fn guide_done(&self) -> usize {
+        orvale_core::hub::first_hour::done_count(&self.profile)
+    }
+
+    /// For scripts: a hit far over the health bar. True when it killed.
+    pub(super) fn script_die(&mut self) -> bool {
+        let max = orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Health);
+        self.hurt(1.0e9, 0.0, max as f32);
+        self.vitals.dead
+    }
+
+    /// For scripts: one of `key`'s recipe from the bag, counted as the pack's crafting counts it.
+    pub(super) fn script_craft(&mut self, key: &str) -> bool {
+        use orvale_core::gameplay::{hearth::Find, recipe};
+        let Some(r) = recipe::by_key(key) else {
+            return false;
+        };
+        if recipe::craft(&r, &mut self.profile.inventory).is_err() {
+            return false;
+        }
+        recipe::sync_unlocks(&mut self.profile, &[]);
+        self.profile.hearth.record(Find::Craft, r.key);
+        true
+    }
+
+    /// For scripts: one purchase with Hearth Marks from the nearest villager who will sell, through the trade itself.
+    pub(super) fn script_trade_buy(&mut self) -> bool {
+        use orvale_core::villagers::trade;
+        let me = self.player.body.feet;
+        let mut ids: Vec<(f32, u32)> = self
+            .villagers
+            .list
+            .iter()
+            .map(|v| {
+                let (dx, dz) = (v.body.feet[0] - me[0], v.body.feet[2] - me[2]);
+                (dx * dx + dz * dz, v.id)
+            })
+            .collect();
+        ids.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, id) in ids {
+            let Some(job) = self.villagers.job_of(id) else {
+                continue;
+            };
+            let offers = trade::offers_for(job, self.villagers.is_stall(id));
+            for (i, o) in offers.iter().enumerate() {
+                if o.give.0 == "orvale:hearth_mark" && self.trade_once(id, i).is_ok() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// For scripts: one blow on the nearest creature called `name`.
+    pub(super) fn script_strike(&mut self, name: &str) -> Option<f32> {
+        let me = self.player.body.feet;
+        let near = self
+            .creatures
+            .iter()
+            .filter(|c| c.alive() && c.kind.def().name.eq_ignore_ascii_case(name))
+            .min_by(|a, b| {
+                let d = |f: [f32; 3]| (f[0] - me[0]).powi(2) + (f[2] - me[2]).powi(2);
+                d(a.body.feet).total_cmp(&d(b.body.feet))
+            })
+            .map(|c| c.id);
+        let id = near?;
+        self.strike_one(id, me);
+        Some(self.creatures.get(id).map_or(0.0, |c| c.health))
     }
 
     /// For scripts: the villager called `name` takes the player's errand (the quest and its crop highlight turn on).
