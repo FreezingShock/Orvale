@@ -18,8 +18,12 @@
 - Follow-up: `pickup_streak.input` throws and picks up 64 real chests; seen on lavapipe: +64, shake, 64-icon burst, flight to key 9 and the
   bag button, no items lost. The streak now reads the app clock, so `TERRANE_FIXED_CLOCK=1` works for it.
 
+- PC (RTX 3060 Ti, real GPU, stills): count, shake, burst, flight and landing look right and sharp. Streak code 0.001 ms a frame; bench 0.0029 ms.
+- The village moved (#1843) and put trees on the scripts' spot, so both scripts and the preset now use the drop lab plate.
+
 ## Not verified
-- Never seen moving on a real GPU. GPU check pending.
+- Whole-frame time of a burst on the PC: `pickup_streak_time.input` prints it; not run there yet.
+- Never watched live; judged from stills.
 
 ## Next
 - Ctrl+Q never throws a stack: `mods_match` in `keys.rs` wants Ctrl to match the bind exactly, and Drop is bound to plain Q. Not fixed here.
