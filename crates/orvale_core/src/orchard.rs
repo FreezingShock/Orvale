@@ -152,9 +152,7 @@ fn hanging(item: Vec<Voxel>) -> Vec<Voxel> {
 /// What a picked fruit leaves: the stalk hanging from the leaves.
 fn stalk(rgb: Rgb) -> Vec<Voxel> {
     (10..GRID)
-        .flat_map(|y| {
-            [(7, 7), (7, 8), (8, 7), (8, 8)].map(|(x, z)| Voxel { x, y, z, rgb })
-        })
+        .flat_map(|y| [(7, 7), (7, 8), (8, 7), (8, 8)].map(|(x, z)| Voxel { x, y, z, rgb }))
         .collect()
 }
 

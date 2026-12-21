@@ -18,7 +18,7 @@ fn b(n: &'static str) -> Option<Cell> {
 const AIR: Option<Cell> = Some(Cell::Air);
 
 /// The frame: posts, glazing bars and ridge.
-const FRAME: &str = "birch_plank";
+const FRAME: &str = "polished_diorite";
 /// Half-width and half-depth of the walls.
 const WX: i32 = 7;
 const WZ: i32 = 5;
@@ -133,9 +133,9 @@ fn wall(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         // The top row stays glazed between the posts, so the glass runs from the stone foot to the eave.
         5 => b(if post { FRAME } else { "glass_pane" }),
         6 if az == WZ && ax < WX => b(if dz > 0 {
-            "birch_plank_stair_south"
+            "polished_diorite_stair_south"
         } else {
-            "birch_plank_stair_north"
+            "polished_diorite_stair_north"
         }),
         6.. => {
             // The gable ends rise to the ridge in glass between posts; the long walls end at the eave.
@@ -161,9 +161,9 @@ fn roof(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dy == top {
         if dz.abs() == WZ {
             return b(if dz > 0 {
-                "birch_plank_stair_south"
+                "polished_diorite_stair_south"
             } else {
-                "birch_plank_stair_north"
+                "polished_diorite_stair_north"
             });
         }
         // Glazing bars run up the slopes over each post.
@@ -269,8 +269,8 @@ mod tests {
         assert_eq!(cell(0, 1, WZ), Some(Cell::Air));
         assert_eq!(cell(0, 2, WZ), Some(Cell::Air));
         // The roof's low edge faces outward on both long sides.
-        assert_eq!(cell(2, 6, WZ), b("birch_plank_stair_south"));
-        assert_eq!(cell(2, 6, -WZ), b("birch_plank_stair_north"));
+        assert_eq!(cell(2, 6, WZ), b("polished_diorite_stair_south"));
+        assert_eq!(cell(2, 6, -WZ), b("polished_diorite_stair_north"));
         // The ridge runs the length of the house.
         assert_eq!(cell(2, 9, 0), b(FRAME));
     }
