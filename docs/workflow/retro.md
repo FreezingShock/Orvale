@@ -1,8 +1,8 @@
 # Post-merge retrospective: the loop that makes the next PR cheaper
 
 Every merge to `main` should leave the repo a little better for the next thread. This page is the step that does it.
-It runs once per PR, in the same thread, after the PR is merged or after its GPU check reports. It takes five minutes and
-ends in one of four outputs. Most merges need only the first question.
+Lessons go into the PR that found them (`CLAUDE.md`, "Every PR teaches the guide"; `tools/check_lessons.sh` enforces the
+log section). The five questions run again after the merge and the GPU check, for what only showed then.
 
 ## The five questions
 
@@ -11,18 +11,29 @@ ends in one of four outputs. Most merges need only the first question.
 2. **What went wrong, or nearly did?** Record it with `tools/lesson.sh` (below). One line each.
 3. **Did I write something a second time that already exists?** A second painter, a second helper, a copied table.
    Point the next thread at the shared piece in `docs/kb/PATTERNS.md`, and add the piece there if it is missing.
-4. **Did a rule have to be said twice to be followed?** If a line in `CLAUDE.md` or `PITFALLS.md` was missed in a PR that
+4. **Did a rule have to be said twice to be followed?** If a line in `CLAUDE.md` or a pitfall file was missed in a PR that
    broke it, the rule is too weak to rely on. Make it a check in `tools/check_drift.sh` or in CI, or leave a note that
    the rule is enforced by hand.
 5. **Is the decision still true?** If this PR changed a rule, write a new decision file and set the old one to
    `Status: Superseded`. Do not edit the old file's body.
+
+## Fold and retire (so the files do not bloat)
+
+| When | Do |
+| --- | --- |
+| `lesson.sh` shows a near-copy and it is the same trap | Edit that line. It has bitten twice: turn it into a check, or move it into `CLAUDE.md` and delete the area line |
+| A test or check now catches the trap | Delete the line in the PR that adds the check |
+| The code or tool it names is gone | Delete the line |
+| `lesson.sh` says the file is full (9,000 bytes) | Merge lines that share a fix into one, then add. Still full: split the file and add the row to `CLAUDE.md` |
+
+Git keeps every deleted line, so retiring one loses nothing.
 
 ## Keeping the system itself healthy
 
 The rules above are only as good as the files that hold them. `sh tools/check_drift.sh --strict` runs in CI and guards them:
 
 - A new doc with no row in its folder's index fails, so indexes stay complete.
-- A start file (`CLAUDE.md`, `PITFALLS.md`, `docs/INDEX.md`, `docs/WORKFLOW.md`) or a pitfall file over its size budget
+- `CLAUDE.md`, a pitfall file or another guide page over its size limit (the numbers are in the script)
   fails. Condense it: merge lines that say the same thing, move detail to the page that owns it, turn a rule into a check.
 - A committed save, map dump or cache file fails.
 
@@ -33,16 +44,14 @@ sentence the check replaces. A check that raises false alarms gets fixed or remo
 
 | The lesson is | Put it in | Command or file |
 | --- | --- | --- |
-| A trap in one area of the code | That area's pitfall file | `sh tools/lesson.sh <area> "<title>" "<what>" "<do instead>"` |
-| A trap with PRs, branches, CI or docs | `docs/pitfalls/prs-and-ci.md` | `sh tools/lesson.sh repo ...` |
-| A trap with egui, menus or input scripts | `docs/pitfalls/menus-and-input.md` | `sh tools/lesson.sh ui ...` |
-| A rule broken in two PRs | `PITFALLS.md` core, by hand, replacing the area lines | Question 4; keep the core short (about 8 KB) |
+| A trap in one kind of work | That file in `docs/pitfalls/` | `sh tools/lesson.sh <area> "<title>" "<what>" "<do instead>"`; areas are in `CLAUDE.md` |
+| A rule broken in two PRs | `CLAUDE.md`, by hand, replacing the area line | Question 4; the page stays under 6,000 bytes |
 | A reusable piece that now exists twice | `docs/kb/PATTERNS.md`, plus a drift check | Edit the file, then add a check to `tools/check_drift.sh` |
 | A doc path that moved | The doc itself | Fix the path in the same PR |
 | A choice that changed | `memory/decisions/<date>-<slug>.md` with a `Status:` line | See `docs/WORKFLOW.md`, section 6 |
 | What the next thread on this area must do | The session log's **Next** section | `memory/sessions/<date>-<slug>.md` |
 
-Lessons go in the PR that found them, not in a later sweep. A PR that is already merged is not reopened: a fix goes in a
+A lesson goes in the PR that found it, not in a later sweep. A PR that is already merged is not reopened: a fix goes in a
 follow-up PR from a fresh `origin/main` (`docs/WORKFLOW.md`, section 5).
 
 ## How a lesson is written

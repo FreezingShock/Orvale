@@ -15,7 +15,7 @@ Older plans in `docs/plans/` still write `orvale/src/...`; read that as `crates/
 | Village and spawn | `crates/orvale_core/src/village.rs`, `sea_props.rs`, `seasons.rs`, `ground.rs` | none |
 | Sound | `crates/orvale_core/src/sound/` | `settings.rs` |
 | Launcher and updater | `crates/orvale_launcher/`, `crates/orvale_shell/src/update.rs`, `scripts/update_and_run.*`, `scripts/run.bat` | none |
-| Tooling, CI, docs | `.github/`, `tools/`, `docs/`, `memory/`, `PITFALLS.md`, `CLAUDE.md` | `ci.yml`, `CLAUDE.md`, `PITFALLS.md` |
+| Tooling, CI, docs | `.github/`, `tools/`, `docs/`, `memory/`, `docs/pitfalls/`, `CLAUDE.md` | `ci.yml`, `CLAUDE.md`, `docs/pitfalls/` |
 
 The module-level map (key files and entry points per area) is `docs/kb/MODULE_MAP.md`.
 

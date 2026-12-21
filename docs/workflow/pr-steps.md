@@ -45,7 +45,7 @@ that is already clean.
 
 Each PR adds its own files. Nothing shared is appended to, except through the helpers.
 
-- **Session:** `memory/sessions/<YYYY-MM-DD>-<slug>.md`: **Made**, **Verified** (and how), **Not verified**, **Next**.
+- **Session:** `memory/sessions/<YYYY-MM-DD>-<slug>.md`: **Made**, **Verified** (and how), **Not verified**, **Next**, **Lessons**.
   Next is what the next thread for this area reads.
 - **Decision:** `memory/decisions/<YYYY-MM-DD>-<slug>.md` with a title and a `Status:` line (Decided, Temporary, Planned or
   Superseded). Change an old decision by writing a new file and setting the old file's status to Superseded.
