@@ -36,3 +36,8 @@ permanent Garden portal; near and far looks; walk in and pop out the other side 
 ## Next
 - PC: `dimension_stress.input` with `TERRANE_DIM_LOG=1`, default against `TERRANE_DIM_PARK_MS=0`; read `dim: swap`, `dim: full`,
   `dim: veil` and the slowest frame.
+
+## Lessons
+- Fixed coordinates in a script break when the terrain changes: `docs/pitfalls/input-scripts.md`.
+- `click` can miss a title button on a slow renderer: `docs/pitfalls/input-scripts.md`.
+- Particles fade near the eye, so never build a solid thing from them: `docs/pitfalls/look-and-rendering.md`.
