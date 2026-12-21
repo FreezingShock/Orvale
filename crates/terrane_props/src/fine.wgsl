@@ -7,8 +7,7 @@
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
 const SHADOW_GRID = 4.0;
 // Per-pixel lantern light where nothing is baked, as in the block shader (shader.wgsl `lamp_light`; keep them in
-// step): a lantern's level, one step less per block, and walls stop it (the occupancy cube is light_grid.rs).
-const LAMP_LEVEL = 14.0;
+// step): each source's own level, one step less per block, and walls stop it (the occupancy cube is light_grid.rs).
 const LAMP_SAMPLES = 8u;
 const OCC_SIDE = 32;
 
@@ -54,7 +53,7 @@ fn prop_shadow(world: vec3<f32>) -> f32 {
 
 // Lantern light at the prop's cell centre, where no light was baked (TERRANE_BLOCK_LIGHT=0). As the block shader's
 // `lamp_light`: one level less per block from the lantern, the brightest lantern wins, walls stop it. Filled slots
-// come first, so the first empty slot ends the list. l.w is each lantern's fade (render/mod.rs `LampFade`).
+// come first, so the first empty slot ends the list. l.w is twice the source's level plus its fade (render/mod.rs `LampFade`).
 fn prop_lamps(world: vec3<f32>) -> vec3<f32> {
     if (g.lamps[0].w <= 0.0) { return vec3<f32>(0.0); }
     var best = 0.0;
@@ -62,9 +61,10 @@ fn prop_lamps(world: vec3<f32>) -> vec3<f32> {
     for (var i = 0u; i < 16u; i = i + 1u) {
         let l = g.lamps[i];
         if (l.w <= 0.0) { break; }
-        let level = (LAMP_LEVEL - distance(l.xyz, world)) / 15.0;
+        let source = floor((l.w - 0.00001) * 0.5);
+        let level = (source - distance(l.xyz, world)) / 15.0;
         if (level <= 0.0) { continue; }
-        let k = block_light_k(level) * l.w;
+        let k = block_light_k(level) * (l.w - 2.0 * source);
         if (k <= best) { continue; }
         let lit = k * lamp_visible(floor(world) + vec3<f32>(0.5), l.xyz);
         if (lit > best) {

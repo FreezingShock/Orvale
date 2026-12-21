@@ -365,8 +365,8 @@ fn sky_color_world(d: vec3<f32>) -> vec3<f32> {
     col = mix(col, base, day);
     // Overcast and rain: the sky flattens toward a soft slate lavender, a little darker the harder it rains.
     let ov = overcast();
-    let slate = mix(vec3<f32>(0.16, 0.17, 0.30), vec3<f32>(0.58, 0.60, 0.72), day) * (1.0 - 0.18 * g.weather.x - 0.2 * g.wx.w);
-    col = mix(col, mix(slate, slate * vec3<f32>(1.08, 1.0, 0.95), 1.0 - t), ov * 0.72);
+    let slate = mix(vec3<f32>(0.16, 0.17, 0.30), vec3<f32>(0.67, 0.60, 0.76), day) * (1.0 - 0.18 * g.weather.x - 0.2 * g.wx.w);
+    col = mix(col, mix(slate, slate * vec3<f32>(1.16, 1.0, 0.90), 1.0 - t), ov * 0.72);
     col += vec3<f32>(0.50, 0.52, 0.78) * g.wx.z * (0.5 + 0.5 * t);
     return min(col * g.tint.xyz, vec3<f32>(1.0));
 }
@@ -421,7 +421,7 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
         fogc = mix(fogc, vec3<f32>(0.92, 0.72, 0.72), sub * 0.55);
         amount = 1.0 - (1.0 - amount) * (1.0 - 0.85 * sub);
     }
-    var fogged = mix(lit, fogc, amount);
+    var fogged = mix(lit, sky_shown(fogc), amount);
     // Morning fog banks (weather.rs `fog`): a few steps along the ray through low, patchy cloud-of-mist.
     if (g.wx2.z > 0.001) {
         let b = fog_bank(g.cam.xyz, world, v / dist, dist);
@@ -485,7 +485,7 @@ fn realm_deck(d: vec3<f32>, jitter: f32) -> vec4<f32> {
     dd = normalize(dd);
     let t0 = max((g.cam.y - top) / -dd.y, 0.0);
     let t1 = (g.cam.y - base) / -dd.y;
-    let hazec = sky_color(normalize(vec3<f32>(dd.x, 0.0, dd.z)));
+    let hazec = sky_shown(sky_color(normalize(vec3<f32>(dd.x, 0.0, dd.z))));
     if (t0 > 3200.0) { return vec4<f32>(hazec * fade, fade); }
     let len = min(t1 - t0, 70.0 + t0 * 0.55);
     if (len <= 0.0) { return vec4<f32>(0.0); }
@@ -875,7 +875,7 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
 }
 // Below the horizon the world covers the sky; any gap shows the horizon colour, a little darker.
 fn sky_below(d: vec3<f32>) -> vec3<f32> {
-    return sky_color(normalize(vec3<f32>(d.x, 0.0, d.z))) * mix(1.0, 0.9, smoothstep(0.0, -0.3, d.y));
+    return sky_shown(sky_color(normalize(vec3<f32>(d.x, 0.0, d.z)))) * mix(1.0, 0.9, smoothstep(0.0, -0.3, d.y));
 }
 // The sky under the clouds: gradient, stars, aurora, moon and sun (sharp, per pixel).
 fn sky_base(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
@@ -939,12 +939,17 @@ fn sky_finish(c0: vec3<f32>, d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     var col = c0;
     col += rainbow(d);
     if (g.wx2.y > 0.0) { col += lightning_bolt(d, px); }
-    // A gentle shoulder so bright cores do not clip, then a floor that keeps the darkest sky off black.
-    col = col / (1.0 + col * 0.18) * 1.1;
+    col = sky_curve(col);
     // Half a step of 8-bit dither, so the long smooth gradients of the galaxy and aurora do not band.
     col += vec3<f32>((jitter - 0.5) / 255.0);
-    return max(col, vec3<f32>(0.05, 0.055, 0.12));
+    return max(col, SKY_FLOOR);
 }
+// A gentle shoulder so bright cores do not clip, then a floor that keeps the darkest sky off black. Everything that
+// stands for the sky takes it (the sky above, below the horizon, and the colour far things fog into): when only the
+// upper sky did, a hard line showed at the horizon and far hills were paler than the sky behind them.
+const SKY_FLOOR = vec3<f32>(0.05, 0.055, 0.12);
+fn sky_curve(c: vec3<f32>) -> vec3<f32> { return c / (1.0 + c * 0.18) * 1.1; }
+fn sky_shown(c: vec3<f32>) -> vec3<f32> { return max(sky_curve(c), SKY_FLOOR); }
 
 // ---------------------------------------------------------------- water light
 // Shared by the world, the water, the figures and the props (one copy, as for the sky).

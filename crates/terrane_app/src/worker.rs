@@ -216,7 +216,7 @@ pub(crate) enum Msg {
     /// A Grower villager (id) cut this ripe crop block at the cell: the app rolls its loot for the villager's hands.
     Reaped(u32, BlockId, [i32; 3]),
     /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
-    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
+    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 4]>),
     Drop(ChunkPos),
     /// The distance in blocks from the camera to the nearest chunk still queued to mesh (infinite when none is). Sent
     /// after each batch is taken, so the main thread can hold farther chunks back until the nearer ones reveal.

@@ -634,7 +634,7 @@ pub struct Entry {
     pub pad: u32,
     pub ranges: Ranges,
     /// World positions of the chunk's lanterns (finest level only). The frame picks the nearest for the light.
-    pub lamps: Vec<[f32; 3]>,
+    pub lamps: Vec<[f32; 4]>,
     /// Record slots of the opaque and leaf parts, when each part is not empty.
     slots: [Option<u32>; 2],
     /// When this chunk's reveal starts (see `reveal_delay`), the record counts of its opaque and leaf parts,
@@ -1441,7 +1441,7 @@ impl Pool {
         pos: ChunkPos,
         vertices: &[u8],
         ranges: Ranges,
-        lamps: Vec<[f32; 3]>,
+        lamps: Vec<[f32; 4]>,
         fringe: &[u32],
     ) {
         if skip_lod(pos.lod) {

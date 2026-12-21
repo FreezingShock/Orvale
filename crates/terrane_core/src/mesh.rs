@@ -66,7 +66,7 @@ pub struct Mesh {
     pub water_corners: Vec<u32>,
     /// Lanterns in this chunk: chunk-local cell coordinates (0 to CS - 1), for the warm light the renderer adds
     /// around them. Only the chunk's own cells count, never the padding.
-    pub lamps: Vec<[u8; 3]>,
+    pub lamps: Vec<[u8; 4]>,
     /// One u32 per water quad, same order as `water`: the depth in blocks at each of the four corners, a byte
     /// per corner (corner c in bits 8c..8c+7, with c = dx + 2 dz). The corners are grid points, so each level
     /// reads the same depth where two levels meet.
@@ -419,8 +419,10 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
         for i in 0..CS {
             for b in 0..CS {
                 for a in 0..CS {
-                    if is_lamp(p[pidx(i + 1, a + 1, b + 1)]) {
-                        lamps.push([i as u8, a as u8, b as u8]);
+                    let block = p[pidx(i + 1, a + 1, b + 1)];
+                    if is_lamp(block) {
+                        let level = crate::block::light_level(block);
+                        lamps.push([i as u8, a as u8, b as u8, level]);
                     }
                 }
             }
@@ -1986,7 +1988,7 @@ mod ao_tests {
         p[pidx(3, 4, 5)] = LANTERN; // chunk-local (2, 3, 4)
         p[pidx(20, 1, 20)] = LANTERN; // chunk-local (19, 0, 19)
         let m = mesh_padded(&p);
-        assert_eq!(m.lamps, vec![[2, 3, 4], [19, 0, 19]]);
+        assert_eq!(m.lamps, vec![[2, 3, 4, 14], [19, 0, 19, 14]]);
     }
 
     #[test]

@@ -51,7 +51,7 @@ pub(crate) struct Built {
     pub(crate) ranges: Ranges,
     pub(crate) extra: water::Extra,
     /// World positions of the chunk's lanterns (finest level only).
-    pub(crate) lamps: Vec<[f32; 3]>,
+    pub(crate) lamps: Vec<[f32; 4]>,
     /// Finest chunks only: the solid and water bits, for the player's collision.
     pub(crate) bits: Option<Box<player::Bits>>,
     /// Finest chunks only: the ground plants, from the game's `PlantContent` checked against the chunk's blocks.
