@@ -250,9 +250,9 @@ pub fn axis_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
 
 /// Natural logs lying sideways in the seed 7 world, each with a view that puts it in frame: two of the nearest found by
 /// the search in this file's tests (`the_world_grows_logs_that_lie_sideways`), picked again on 12 Dec 2026 after the
-/// graded valleys moved the land, and on 18 Dec 2026 after the shore relief. The coordinates are the world's own, and the test checks that each one still holds a
+/// graded valleys moved the land, on 18 Dec 2026 after the shore relief, and on 21 Dec 2026 after the climate bands. The coordinates are the world's own, and the test checks that each one still holds a
 /// sideways log, so a change to generation says so.
 pub const NATURAL_LOGS: [([i32; 3], [f32; 3]); 2] = [
-    ([4, 65, 112], [-2.0, 67.0, 118.0]),
-    ([-117, 63, -6], [-123.0, 65.0, 0.0]),
+    ([10, 56, 50], [4.0, 58.0, 56.0]),
+    ([-61, 56, 0], [-67.0, 58.0, 6.0]),
 ];

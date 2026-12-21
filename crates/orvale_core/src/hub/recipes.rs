@@ -46,6 +46,8 @@ pub fn category(r: &Recipe) -> Cat {
             | "orvale:rice_seeds"
             | "orvale:corn"
             | "orvale:corn_seeds"
+            | "orvale:onion"
+            | "orvale:onion_seeds"
             | "orvale:carrot"
             | "orvale:potato"
             | "orvale:wheat_flour"
@@ -173,6 +175,9 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:bone" => "Defeat skeletons",
         "orvale:ember" => "Rare drop from zombies and skeletons, Lv. 10 and up",
         "orvale:fox_tail" => "Hunt foxes",
+        k if crate::creatures::egg::kind_of(k).is_some() => {
+            "Creative menu only: right-click a block"
+        }
         "orvale:feather" => "Startle a bird, or hunt chickens",
         "orvale:flint" => "Break gravel (about one in four)",
         "orvale:bone_meal" => "Grind bones into meal",
@@ -218,6 +223,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:barley" => "Harvest ripe barley",
         "orvale:rice" => "Harvest ripe rice",
         "orvale:corn" => "Harvest ripe corn",
+        "orvale:onion" => "Pull ripe onions from the row",
         "orvale:carrot" => "Pull carrots from the field",
         "orvale:potato" => "Dig potatoes from the field",
         "orvale:baked_potato" => "Bake a potato in a furnace or smoker",

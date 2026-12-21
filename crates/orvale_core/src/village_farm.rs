@@ -159,8 +159,8 @@ pub struct RingBlocks {
     pub gate: [BlockId; 2],
 }
 
-/// The block at a cell of a plot's ring and the posts' tops: a fence all round, a two-high log post at each corner
-/// with a lantern on top. The gate's cell is a fence gate (`gate_cell`). `None` anywhere else.
+/// The block at a cell of a plot's ring and the posts' tops: a fence all round, a log post with a fence post on it at each
+/// corner, and a lantern on top. The gate's cell is a fence gate (`gate_cell`). `None` anywhere else.
 pub fn ring(
     p: &Plot,
     gate: (i32, i32),
@@ -181,7 +181,10 @@ pub fn ring(
     }
     if on_x && on_z {
         return match dy {
-            1 | 2 => Some(b.log),
+            1 => Some(b.log),
+            // A fence post under the lantern: a floor lantern never stands on a log, and in an oak village the
+            // log is the plain trunk that rule (`no_lantern_sits_on_top_of_a_log`) looks for.
+            2 => Some(b.fence),
             _ => Some(b.lantern),
         };
     }

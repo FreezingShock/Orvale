@@ -1012,7 +1012,13 @@ impl WorldPlan {
                 let dist = dist0 * (0.8 + 0.4 * r2);
                 let (x, z) = ((angle.cos() * dist) as i32, (angle.sin() * dist) as i32);
                 let ground = site_ground(seed, x, z, kind.radius());
-                let s = kind.score(ground);
+                // The rings are laid round the world's origin, but the spawn can stand a few hundred blocks from it
+                // (it is searched for), so a site can land on the plaza and its ramp. Such a site loses to any other.
+                let spawn_gap = ((x - sx) as f32).hypot((z - sz) as f32);
+                let too_close = spawn_gap
+                    < Kind::SpawnPlaza.radius() * Kind::SpawnPlaza.blend_outer()
+                        + kind.radius() * 3.0;
+                let s = kind.score(ground) - if too_close { 1000.0 } else { 0.0 };
                 if best.as_ref().is_none_or(|b| s > b.0) {
                     best = Some((
                         s,

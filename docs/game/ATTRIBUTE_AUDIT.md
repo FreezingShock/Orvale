@@ -14,6 +14,7 @@ and since this audit skill levels for Combat, Foraging and Fishing).
 | Jump Height | frame.rs | live |
 | Pickup Range | hud pick_up, XP orbs | live |
 | Mining / Foraging / Farming Fortune | block drops (frame.rs) | live |
+| Reap | ripe crops joined to a broken ripe crop (worker.rs, `orvale_core::reaping`) | live |
 | Mining Speed, Breaking Power | mining.rs | live: skill and collections via `mining_mods`; gear, talismans, enchants and food added in this audit |
 | Chop Power (Sweep) | breaking.rs | live |
 | Fishing Speed, Treasure Chance | character.rs | live |
