@@ -1,0 +1,39 @@
+# Orchard (Garden): pick a hanging fruit by right click and by a hit, see the stalk stay, skip past the regrowth and see
+# the fruit back. Run with TERRANE_CAPTURE_DIM=garden on seed 7.
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 9000
+hold
+stand 57.53 133 81.53 3.14159 1.5
+wait_ms 8000
+shot orchard_0_start
+expect aimed pear_hang
+shot orchard_1_hanging
+mouse down right
+wait_ms 1200
+mouse up right
+wait_ms 1500
+expect aimed pear_stem
+# The pear goes to its sack; the +1 by the crosshair in the shot shows it.
+shot orchard_2_picked
+# 40 000 ticks is past the longest regrow period (30 000).
+tick skip 40000
+wait_ms 3000
+expect aimed pear_hang
+shot orchard_3_regrown
+# A hit picks it too, and the stalk cannot be broken.
+mouse down left
+wait_ms 1200
+mouse up left
+wait_ms 1500
+expect aimed pear_stem
+mouse down left
+wait_ms 1200
+mouse up left
+wait_ms 1500
+expect aimed pear_stem
+shot orchard_4_hit
+quit

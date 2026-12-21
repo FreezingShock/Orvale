@@ -224,7 +224,8 @@ mod tests {
                 let b = terrane_core::block::unvariant(id);
                 terrane_core::block::is_tree(b) && !terrane_core::block::is_leaf(b)
             };
-            let want = if crop || log || crate::cherry_bush::is_bush(id) {
+            let fruit = crate::orchard::is_fruiting(id) || crate::orchard::is_stem(id);
+            let want = if crop || log || fruit || crate::cherry_bush::is_bush(id) {
                 Respawn::Never
             } else {
                 Respawn::Instant

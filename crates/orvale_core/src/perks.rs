@@ -12,6 +12,13 @@ pub enum Perk {
     Parry,
     Shockwave,
     ReturnToSender,
+    KeenEye,
+    QuickRecast,
+    LiveBait,
+    GrappleLine,
+    SunkenTreasure,
+    WideSow,
+    RichSpread,
 }
 
 /// Seconds after the guard goes up in which a blow is parried.
@@ -28,17 +35,28 @@ pub const SHOCK_STUN: f32 = 1.2;
 pub const SHOCK_REACH: f32 = 2.0;
 /// How much harder the shockwave throws than a plain slam.
 pub const SHOCK_KNOCK: f32 = 1.8;
+/// How much longer a bite lasts with Keen Eye.
+pub const KEEN_WINDOW: f32 = 1.8;
+/// Blocks round the flying bobber in which Grapple Line catches a creature or a dropped item.
+pub const GRAPPLE_REACH: f32 = 1.2;
 /// The share of a blow and its push a guard lets through, plain and with Steady Guard.
 pub const GUARD_SHARE: f32 = 0.5;
 pub const STEADY_SHARE: f32 = 0.25;
 
 impl Perk {
-    pub const ALL: [Perk; 5] = [
+    pub const ALL: [Perk; 12] = [
         Perk::SteadyGuard,
         Perk::CleavingFinisher,
         Perk::Parry,
         Perk::Shockwave,
         Perk::ReturnToSender,
+        Perk::KeenEye,
+        Perk::QuickRecast,
+        Perk::LiveBait,
+        Perk::GrappleLine,
+        Perk::SunkenTreasure,
+        Perk::WideSow,
+        Perk::RichSpread,
     ];
 
     pub const fn skill(self) -> HubSkill {
@@ -48,17 +66,23 @@ impl Perk {
             | Perk::Parry
             | Perk::Shockwave
             | Perk::ReturnToSender => HubSkill::Combat,
+            Perk::KeenEye
+            | Perk::QuickRecast
+            | Perk::LiveBait
+            | Perk::GrappleLine
+            | Perk::SunkenTreasure => HubSkill::Fishing,
+            Perk::WideSow | Perk::RichSpread => HubSkill::Farming,
         }
     }
 
     /// The skill level that opens it.
     pub const fn level(self) -> u32 {
         match self {
-            Perk::SteadyGuard => 3,
-            Perk::CleavingFinisher => 6,
-            Perk::Parry => 9,
-            Perk::Shockwave => 12,
-            Perk::ReturnToSender => 15,
+            Perk::SteadyGuard | Perk::KeenEye => 3,
+            Perk::CleavingFinisher | Perk::QuickRecast => 6,
+            Perk::Parry | Perk::LiveBait | Perk::WideSow => 9,
+            Perk::Shockwave | Perk::GrappleLine => 12,
+            Perk::ReturnToSender | Perk::SunkenTreasure | Perk::RichSpread => 15,
         }
     }
 
@@ -74,6 +98,17 @@ impl Perk {
             Perk::Parry => "Parry: guard just before a blow to take nothing and stun the attacker",
             Perk::Shockwave => "Shockwave: your air slam reaches farther, throws and stuns",
             Perk::ReturnToSender => "Return to Sender: a parried arrow flies back at the archer",
+            Perk::KeenEye => "Keen Eye: a bite is called out and lasts longer",
+            Perk::QuickRecast => "Quick Recast: landing a fish casts again to the same spot",
+            Perk::LiveBait => "Live Bait: cast crouched to spend a common fish on rarer ones",
+            Perk::GrappleLine => {
+                "Grapple Line: the flying bobber yanks creatures and dropped items to you"
+            }
+            Perk::SunkenTreasure => "Sunken Treasure: some catches bring up something extra",
+            Perk::WideSow => "Wide Sow: till and plant three in a row",
+            Perk::RichSpread => {
+                "Rich Spread: fertilizer feeds the crops all round the one you use it on"
+            }
         }
     }
 }
@@ -100,6 +135,27 @@ pub fn guarded(p: &Profile, guarding: bool, fresh: bool) -> Guarded {
         taken(GUARD_SHARE, GUARD_SHARE)
     }
 }
+
+/// The two cells beside the aimed one that Wide Sow also works, as `[x, z]` steps across the way the player faces.
+pub fn sow_steps(dir: [f32; 3]) -> [[i32; 2]; 2] {
+    if dir[0].abs() > dir[2].abs() {
+        [[0, -1], [0, 1]]
+    } else {
+        [[-1, 0], [1, 0]]
+    }
+}
+
+/// The eight cells round a crop that Rich Spread also feeds.
+pub const SPREAD_STEPS: [[i32; 2]; 8] = [
+    [-1, -1],
+    [0, -1],
+    [1, -1],
+    [-1, 0],
+    [1, 0],
+    [-1, 1],
+    [0, 1],
+    [1, 1],
+];
 
 /// Whether the player's skill has reached the perk.
 pub fn has(p: &Profile, perk: Perk) -> bool {
@@ -142,6 +198,12 @@ mod tests {
             push: 1.0,
         };
         assert_eq!(guarded(&p, false, false), open);
+    }
+
+    #[test]
+    fn wide_sow_works_across_the_facing() {
+        assert_eq!(sow_steps([0.9, 0.0, 0.1]), [[0, -1], [0, 1]]);
+        assert_eq!(sow_steps([0.1, 0.0, -0.9]), [[-1, 0], [1, 0]]);
     }
 
     #[test]

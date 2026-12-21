@@ -2,7 +2,7 @@
 
 Status: as of `main` at c7b50cf (10 Dec 2026). Facts checked by reading the code. Not seen on a GPU or a Mac.
 
-This covers three things that every menu and tooltip now shares: Nate's pixel icon set, the Micro 5 number font, and the
+This covers three things that every menu and tooltip now shares: Nate's pixel icon set, the Jersey 10 number font, and the
 16-colour chat palette that colours text. Use these; do not draw your own icon, number font or hex colour.
 
 ## 1. The icon set (14 by 14 glyphs)
@@ -45,18 +45,18 @@ This covers three things that every menu and tooltip now shares: Nate's pixel ic
 gear slots on the profile) and the item icons baked from world art (`crates/terrane_app/src/icon_bake.rs`). A glyph is
 never a sprite and an icon is never a glyph.
 
-## 2. Micro 5 for numbers
+## 2. Jersey 10 for numbers
 
-- **Font:** `crates/orvale_shell/assets/fonts/Micro5-Regular.ttf` (SIL Open Font License, `OFL-Micro5.txt` beside it).
-  Loaded as `FONT_NUMBERS` in `crates/orvale_shell/src/theme.rs`, registered as the family `micro5` in
-  `crates/terrane_app/src/menu/look.rs`, with Spectral as the fallback for any glyph Micro 5 lacks.
-- **Use it for numbers only:** hotbar counts, the health and mana bar values, and tooltip stat amounts
-  (`AMOUNT_SIZE` = 15 in `menu/tooltip.rs`). Names stay in Spectral. Titles stay in Marcellus.
-- **Size rule:** Micro 5 is drawn on an 11 pixel em. It is crisp only when each font pixel covers whole screen pixels, so
-  `look::number_font` (`menu/look.rs` around line 46) picks the size. Do not pick a random size for a number.
-- **No tabular figures:** Micro 5 has none, so a number's width changes with its value (`menu/look.rs` around line 59).
-  Right-align a column of numbers by measuring each one.
-- **Not checked:** whether the whole-pixel rule holds on a Retina Mac screen. Check it on the Mac before you trust it there.
+- **Font:** `crates/orvale_shell/assets/fonts/Jersey10-Regular.ttf` (SIL Open Font License, `OFL-Jersey10.txt` beside it).
+  Nate's pick, 21 Dec 2026, in place of Micro 5. Loaded as `FONT_NUMBERS` in `crates/orvale_shell/src/theme.rs`,
+  registered as the family `jersey10` in `crates/terrane_app/src/menu/look.rs`, with Spectral as the fallback.
+- **Use it for:** hotbar counts, health and mana values, tooltip stat amounts and the info sidebar's values. Names stay
+  in Spectral (the sidebar's biome name is Spectral SemiBold). Titles stay in Marcellus.
+- **Size rule:** the font sits on a grid of 75 units in a 1400 unit em, so it is crisp at multiples of
+  `look::NUMBER_PIXEL_EM` (18.67 points; capitals are 10 font pixels). `look::number_font` gives one step below 28 points
+  and two from 28 up. Do not pick a random size for a number.
+- **No tabular figures:** a number's width changes with its value. Right-align a column by measuring each one.
+- **Not checked:** the whole-pixel rule on a Retina Mac screen and at Windows 125 % or 150 % scaling.
 
 ## 3. The 16-colour chat palette
 
@@ -76,5 +76,5 @@ never a sprite and an icon is never a glyph.
 - Confirm the profile slot size (2 pt in code, 3 pt in the PR text) on the PC. Then fix the stale comment at
   `menu/tooltip.rs` line 19 in a small code PR.
 - Nate has not yet confirmed the glyph names. If he wants other names, change the `NAME` column, not the codes.
-- Check the Micro 5 pixel rule on the Mac's Retina screen.
+- Check the number font pixel rule on the Mac's Retina screen.
 - Any new glyph set (weather, mobs) needs its codes checked against the `E0xx` ranges above before it is added.

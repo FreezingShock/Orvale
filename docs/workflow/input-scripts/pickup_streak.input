@@ -1,0 +1,156 @@
+# Pickup streak and burst, through the real pickup path (21 Dec 2026). Keys 1 to 8 are filled with chests (99 a stack, no sack takes
+# them) and key 9 holds 64, thrown one by one at the feet with Q; 75 more then go in key 9. As the 64 come back they fill key 9 and the
+# rest go in the bag, so the count climbs to +64 and the burst is the full 64 icons, split between key 9 and the bag button (E).
+# Run with TERRANE_FIXED_CLOCK=1 (every frame is 1/60 s), so the shots hit the same moments on any machine. The thrown chests merge as they
+# rest, so the count goes +1 (shot 13), +64 (15 to 19), shake (20), burst (21), flight (22 to 28), last landings (29 to end).
+# Exact single moments, any machine: TERRANE_CAPTURE=preset:hud_pickup_t<ms>. Frame cost: TERRANE_AB_UI_TIMING=1, "pickup streaks".
+# Bugs this catches: no count, a burst that never comes, icons going to the wrong place, items lost on the way.
+wait_ms 8000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 4000
+expect menu closed
+stand -96 75 0 0 -1.5
+wait_landed 60000
+key tap Digit9
+wait 5
+expect held none
+give chest 856
+wait 5
+expect held chest
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+give chest 75
+wait 6
+shot streak_01
+wait 11
+shot streak_02
+wait 11
+shot streak_03
+wait 11
+shot streak_04
+wait 11
+shot streak_05
+wait 11
+shot streak_06
+wait 11
+shot streak_07
+wait 11
+shot streak_08
+wait 11
+shot streak_09
+wait 11
+shot streak_10
+wait 11
+shot streak_11
+wait 11
+shot streak_12
+wait 11
+shot streak_13
+wait 11
+shot streak_14
+wait 11
+shot streak_15
+wait 11
+shot streak_16
+wait 11
+shot streak_17
+wait 11
+shot streak_18
+wait 11
+shot streak_19
+wait 11
+shot streak_20
+wait 11
+shot streak_21
+wait 11
+shot streak_22
+wait 11
+shot streak_23
+wait 11
+shot streak_24
+wait 11
+shot streak_25
+wait 11
+shot streak_26
+wait 11
+shot streak_27
+wait 11
+shot streak_28
+wait 11
+shot streak_29
+wait 11
+shot streak_30
+wait 11
+shot streak_31
+wait 11
+shot streak_32
+wait 11
+shot streak_end
+expect count chest 931
+expect held chest
+quit

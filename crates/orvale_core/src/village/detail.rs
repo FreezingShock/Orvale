@@ -776,10 +776,9 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
     // The roof's underside: upside-down stairs under the roof's own stairs, so the attic reads as a vaulted ceiling.
     // Each faces the opposite way to the stair above it (BUILDING.md section 3).
     if let Some(g) = gable_of(h, seed) {
-        // Not in the end walls' triangle, and not over the door, where the house's lantern hangs.
-        let end_wall = (lx == 0 || lx == w - 1) && (0..d).contains(&lz);
-        let lamp = !h.smithy && lz == -1 && lx == w / 2;
-        if !end_wall && !lamp {
+        // Not in the end walls' triangle. The kit puts nothing under the drip edge, and a bracket under each end of
+        // the ridge.
+        if lx != 0 && lx != w - 1 {
             if let Some(KitPiece::Stair {
                 facing, top: true, ..
             }) = g.at(lx, dy, lz)

@@ -333,6 +333,9 @@ pub fn encode_body(s: &Snapshot) -> String {
         let _ = writeln!(o, "meal {} {:.1}", a.key, a.left);
     }
     // Pinned quests. Older builds skip the unknown first word, so no version bump.
+    if s.profile.guide != 0 || s.profile.guide_paid != 0 {
+        let _ = writeln!(o, "guide {} {}", s.profile.guide, s.profile.guide_paid);
+    }
     for k in &s.profile.quest_tracks {
         let _ = writeln!(o, "qtrack {k}");
     }
@@ -822,6 +825,11 @@ impl Reader {
                     (None, Ok(_), Ok(_)) => true,
                     _ => false,
                 }
+            }
+            ["guide", flags, paid] => {
+                self.profile.guide = flags.parse().unwrap_or(0);
+                self.profile.guide_paid = paid.parse().unwrap_or(0);
+                true
             }
             ["qtrack", key] => {
                 // A quest this build does not have is dropped.

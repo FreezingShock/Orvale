@@ -384,8 +384,7 @@ impl App {
             if is(Action::Pack) && interact {
                 self.toggle_pack();
             }
-            if is(Action::Drop) && interact {
-                let whole = Mods::from_keys(&self.input.keys).ctrl;
+            if let Some(whole) = self.input.map.drop_press(code, mods).filter(|_| interact) {
                 self.drop_selected(whole);
             }
             if is(Action::SwordAbility) && !self.hud.pack_open && !self.chat.open {
@@ -762,6 +761,7 @@ impl App {
                 kind,
                 slot,
             });
+            self.wide_sow(eye, dir, kind, slot);
             return;
         }
         let Some((slot, block)) = self.profile.hotbar.held_block(&self.profile.inventory) else {

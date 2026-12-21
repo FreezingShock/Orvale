@@ -104,6 +104,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `wait_vitals <min> <max> <health> <ms>` | Waits until the breath left is in min to max and health is at most `health`, or fails at the timeout. |
 | `expect mana <min> <max>` | The mana left is between min and max (inclusive). |
 | `expect holes <max>` | At most `max` chunks were dropped so far while the ground they covered was still wanted and nothing else drew it (a hole opened by an unload). Should stay 0. A teleport's deliberate clear is not counted. |
+| `tick skip <n>` | Jumps the growth clock (crops, bushes, orchard fruit) ahead n game ticks, 20 a second. |
 | `quit` | Ends the run here. |
 
 Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a
@@ -138,6 +139,7 @@ before, and each checks what it can:
 | `sword_abilities.input` | Sword abilities: Wildstep dashes, Arclight Cleave casts, Frostfall is refused for low mana | Five checks: moved at least 4 blocks, then mana after each cast in its band (Survival, mana starts full). Shots abil_*. |
 | `talisman_pouch.input` | Talismans pouch: shift-click a talisman in from the hotbar, drag one in, shift-click one out | Eight checks on the pouch count and the hotbar cells. Shots of the flight, the carry over the pouch and the sorted landing. |
 | `breath_drown.input` | Breath: Creative does not drown; Survival under the sea runs out, takes damage, and refills on land | Breath and health at each step. Needs `cheats = true`. |
+| `garden_drops.input` | Garden drops: blocks that are no resource give nothing and stay, resources drop and grow back, a placed plank breaks as usual | 46 checks on the aimed block and the bag. Needs `cheats = true`. |
 | `quick_equip.input` | Right-click equip: talisman into the bag, swap within a family, refusal of a lower rank, a companion to your side | Eight checks on the bag counts and the hand. Shots of each toast. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots

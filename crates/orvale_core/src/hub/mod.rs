@@ -9,6 +9,7 @@ pub mod accent;
 pub mod bags;
 pub mod bestiary;
 pub mod collections;
+pub mod first_hour;
 pub mod hearth;
 pub mod quests;
 pub mod recipes;

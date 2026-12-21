@@ -582,6 +582,22 @@ impl Map {
         self.best(held, |b| b.input == Input::Key(code))
     }
 
+    /// Whether a key press throws the item in hand: `Some(false)` for one unit (the Drop bind), `Some(true)` for the
+    /// whole stack (the Drop bind with Ctrl added). A bind of its own on that Ctrl combo wins over the whole throw.
+    pub fn drop_press(&self, code: KeyCode, held: Mods) -> Option<bool> {
+        match self.key_action(code, held) {
+            Some(Action::Drop) => Some(false),
+            None if held.ctrl => {
+                let bare = Mods {
+                    ctrl: false,
+                    ..held
+                };
+                (self.key_action(code, bare) == Some(Action::Drop)).then_some(true)
+            }
+            _ => None,
+        }
+    }
+
     /// The action a mouse button press means, given the modifiers held.
     pub fn mouse_action(&self, button: MouseKey, held: Mods) -> Option<Action> {
         self.best(held, |b| b.input == Input::Mouse(button))
@@ -719,6 +735,27 @@ mod tests {
         let m = map(&[(Action::Hotbar1.index(), "Ctrl+Digit1")]);
         assert_eq!(m.key_action(KeyCode::Digit1, none()), None);
         assert_eq!(m.key_action(KeyCode::Digit1, ctrl()), Some(Action::Hotbar1));
+    }
+
+    #[test]
+    fn ctrl_with_the_drop_key_throws_the_whole_stack() {
+        let m = Map::default();
+        assert_eq!(m.drop_press(KeyCode::KeyQ, none()), Some(false));
+        assert_eq!(m.drop_press(KeyCode::KeyQ, ctrl()), Some(true));
+        assert_eq!(m.drop_press(KeyCode::KeyE, ctrl()), None);
+        // Nothing else starts on Ctrl and the Drop key.
+        assert_eq!(m.key_action(KeyCode::KeyQ, ctrl()), None);
+        // It follows a rebound key.
+        let m = map(&[(Action::Drop.index(), "KeyJ")]);
+        assert_eq!(m.drop_press(KeyCode::KeyJ, none()), Some(false));
+        assert_eq!(m.drop_press(KeyCode::KeyJ, ctrl()), Some(true));
+        assert_eq!(m.drop_press(KeyCode::KeyQ, ctrl()), None);
+        // A player's own bind on the combo wins, and a Drop bind that has Ctrl in it throws one.
+        let m = map(&[(Action::Chat.index(), "Ctrl+KeyQ")]);
+        assert_eq!(m.drop_press(KeyCode::KeyQ, ctrl()), None);
+        let m = map(&[(Action::Drop.index(), "Ctrl+KeyQ")]);
+        assert_eq!(m.drop_press(KeyCode::KeyQ, ctrl()), Some(false));
+        assert_eq!(m.drop_press(KeyCode::KeyQ, none()), None);
     }
 
     #[test]

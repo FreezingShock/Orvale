@@ -13,6 +13,7 @@ use orvale_core::graphics_preset;
 use orvale_core::settings::{Settings, DEFAULT_KEYS};
 use orvale_core::theme;
 use std::cell::Cell;
+use terrane_app::hud::streak::ICON_CHOICES;
 use terrane_app::keys::{Action, Map, Section};
 use terrane_app::map::draw::Frame;
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
@@ -592,6 +593,19 @@ const DEFS: &[Def] = &[
         draw: |ui, s| {
             if let Some(i) = choice(ui, "Shift bar", &["Stack", "Beside"], usize::from(s.shift_bar)) {
                 s.shift_bar = i as u8;
+            }
+        },
+    },
+    Def {
+        tab: Tab::Interface,
+        group: "Screen",
+        label: "Pickup burst icons",
+        words: "items collect streak explode fly hotbar sack particles performance",
+        tip: "When you stop collecting, the item bursts into tiny icons that fly to where it went. This is the most on screen at once.",
+        draw: |ui, s| {
+            let now = ICON_CHOICES.iter().position(|&n| n >= s.pickup_icons).unwrap_or(ICON_CHOICES.len() - 1);
+            if let Some(i) = choice(ui, "Pickup burst icons", &["Off", "16", "32", "48", "64"], now) {
+                s.pickup_icons = ICON_CHOICES[i];
             }
         },
     },

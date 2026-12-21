@@ -297,6 +297,8 @@ struct App {
     villagers: orvale_core::villagers::sim::Villagers,
     /// Villager quest progress and friendship, kept in the world's save folder (`villagers/keeper.rs`).
     bond_keeper: orvale_core::villagers::keeper::BondKeeper,
+    /// The guide has said its step once this session.
+    guide_said: bool,
     villager_crowd: Option<crate::crowd::Crowd>,
     villager_crowd_job: crate::crowd::Job,
     villager_bubbles: Vec<crate::crowd::Bubble>,
@@ -342,6 +344,8 @@ struct App {
     sign_edit: Option<orvale_core::signs_text::SignEdit>,
     sign_saver: orvale_core::signs_text::SignSaver,
     banner_saver: orvale_core::banner_designs::DesignSaver,
+    /// Blocks the player put down here, which train no skill when broken (`orvale_core::placed`).
+    placed: orvale_core::placed::Placed,
     banner_draws: Vec<crate::sign_view::DecalDraw>,
     /// The signs to draw on this frame, and the box's lines (rebuilt every frame).
     sign_draws: Vec<crate::sign_view::SignDraw>,
@@ -410,11 +414,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     // TERRANE_CAPTURE_DIM picks a dimension to shoot in (see `capture_dimension`).
     let direct = std::env::var_os("TERRANE_CAPTURE").is_some()
         && std::env::var_os("TERRANE_CAPTURE_DIRECT").is_some();
-    // TERRANE_CAPTURE_DIM works in any capture, direct or not (a script on the PC does not set DIRECT).
-    let cap_dim = std::env::var_os("TERRANE_CAPTURE")
-        .is_some()
-        .then(capture_dimension)
-        .flatten();
+    // TERRANE_CAPTURE_DIM works in any capture or scripted-input run, direct or not (a script on the PC does not set DIRECT).
+    let cap_dim = (std::env::var_os("TERRANE_CAPTURE").is_some()
+        || std::env::var_os("TERRANE_INPUT").is_some())
+    .then(capture_dimension)
+    .flatten();
     if std::env::var_os("TERRANE_CAPTURE").is_some() {
         // One line so a capture log says which world it shot in (the PC reads it).
         eprintln!(
@@ -427,7 +431,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     }
     let plan = match &cap_dim {
         Some(d) => worker::plan_for(d.seed),
-        None => Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
+        // Through the plan cache: opening the world the title already shows then finds its plan built.
+        None => worker::plan_for(seed),
     };
     let ground = plan.landmarks[0].ground;
     let settings = Settings::load();
@@ -635,6 +640,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         crowd_overlay: Default::default(),
         villagers: orvale_core::villagers::sim::Villagers::new(0),
         bond_keeper: Default::default(),
+        guide_said: false,
         villager_crowd: None,
         villager_crowd_job: crate::crowd::start(frame::build_villager_crowd),
         villager_bubbles: Vec::new(),
@@ -668,6 +674,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sign_edit: None,
         sign_saver: Default::default(),
         banner_saver: Default::default(),
+        placed: Default::default(),
         banner_draws: Vec::new(),
         sign_draws: Vec::new(),
         sign_to_open: None,
@@ -898,7 +905,7 @@ impl App {
                 return false;
             }
             self.notify(
-                Kind::Announcement,
+                Kind::Warning,
                 "Closing without saving",
                 Some(&format!(
                     "The world could not be saved ({e}), and you chose to quit again. Edits since the last good save \
@@ -946,13 +953,13 @@ impl App {
         let detail = format!(
             "Saving this world failed ({why}). {next} Check that the saves folder is writable and has free space."
         );
-        self.notify(Kind::Announcement, "World not saved", Some(&detail));
+        self.notify(Kind::Warning, "World not saved", Some(&detail));
     }
 
     /// The world saves again after a failure. Clears the flag and says so once.
     pub(super) fn world_saved_again(&mut self) {
         if std::mem::take(&mut self.world_save_failing) {
-            self.notify(Kind::Announcement, "World saved again", None);
+            self.notify(Kind::Saved, "World saved again", None);
         }
     }
 
@@ -1714,6 +1721,7 @@ impl App {
         self.sign_edit = None;
         self.sign_saver.open(false);
         self.banner_saver.open(false);
+        self.placed = Default::default();
         self.waypoints = orvale_core::save::waypoints::read(crate::seed::saves_dir(), seed);
         self.refresh_builtin_waypoints();
         // The door lab's banners come painted, so a capture shows the glyphs.
@@ -1752,6 +1760,7 @@ impl App {
             Err(e) => eprintln!("banners not loaded: {e}"),
         }
         self.add_village_banners(seed);
+        self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
         match orvale_core::signs_text::read(&folder) {
             Ok(found) => {
                 self.sign_texts = found;
@@ -1783,7 +1792,7 @@ impl App {
                      Progress made here is not saved until you update Orvale."
                 );
                 self.notify(
-                    Kind::Announcement,
+                    Kind::Warning,
                     "This world was saved by a newer Orvale",
                     Some(&detail),
                 );
@@ -1799,7 +1808,7 @@ impl App {
                     None => detail.push_str(" A new player was started."),
                 }
                 self.notify(
-                    Kind::Announcement,
+                    Kind::Warning,
                     "Your player save could not be read",
                     Some(&detail),
                 );
@@ -1919,7 +1928,7 @@ impl App {
                      saves folder is writable and has free space."
                 );
                 self.notify(
-                    Kind::Announcement,
+                    Kind::Warning,
                     "Your progress could not be saved",
                     Some(&detail),
                 );
@@ -1932,6 +1941,9 @@ impl App {
         let folder = self.world_folder();
         if let Err(e) = self.banner_saver.save(&folder, &self.hud.banner_designs) {
             eprintln!("banners not saved: {e}");
+        }
+        if let Err(e) = self.placed.save(&folder) {
+            eprintln!("placed blocks not saved: {e}");
         }
     }
 
@@ -2116,6 +2128,7 @@ impl App {
         self.hud.container_at = None;
         self.hud.banner_designs = orvale_core::banner_designs::read(&folder).unwrap_or_default();
         self.hud.banner_at = None;
+        self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
         self.sign_texts = orvale_core::signs_text::read(&folder).unwrap_or_default();
         self.sign_edit = None;
         self.waypoints = if self.travel_dimension().is_some() {

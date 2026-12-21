@@ -253,6 +253,7 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         }
         _ if sprite.starts_with("model_chain") => return crate::chains::voxels(sprite),
         _ if sprite.starts_with("wax_") => return crate::candles::voxels(sprite),
+        _ if sprite.starts_with("model_torch") => return crate::torch::voxels_of(sprite),
         _ if sprite.starts_with("cake_") => return crate::cake::voxels(sprite),
         _ if sprite.starts_with("garden_") => return crate::garden_blocks::voxels(sprite),
         _ if sprite.starts_with("plate_") => return crate::plates::voxels(sprite),
@@ -384,8 +385,10 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
                 .map(|&(_, _, sprite)| (sprite, voxels_of(sprite).expect("chain sprite"))),
         )
         .chain(crate::candles::sprites())
+        .chain(crate::torch::sprites())
         .chain(crate::cake::sprites())
         .chain(crate::plates::sprites())
+        .chain(crate::orchard::sprites())
         .chain(crate::garden_blocks::sprites())
         .chain(crate::flower_pots::sprites())
         .chain(
@@ -447,8 +450,10 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                     .or_else(|| crate::candles::sprite(def.name))
                     .or_else(|| crate::cake::sprite(def.name))
                     .or_else(|| crate::plates::sprite(def.name))
+                    .or_else(|| crate::orchard::sprite(def.name))
                     .or_else(|| crate::garden_blocks::sprite(def.name))
                     .or_else(|| crate::flower_pots::sprite(def.name))
+                    .or_else(|| crate::torch::sprite_of(id))
                     .or_else(|| crate::cooking::board_sprite(def.name))
                     .or_else(|| crate::villagers::stations::sprite(def.name));
             }
@@ -469,7 +474,7 @@ pub(crate) fn bounds_pub(voxels: &[Voxel]) -> [f32; 6] {
 }
 
 /// The box of a model's voxels in block units from the cell corner: what the aim hits.
-fn bounds(voxels: &[Voxel]) -> [f32; 6] {
+pub(crate) fn bounds(voxels: &[Voxel]) -> [f32; 6] {
     let mut b = [f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN];
     for v in voxels {
         for (a, p) in [v.x, v.y, v.z].into_iter().enumerate() {
@@ -503,6 +508,8 @@ pub fn register() {
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
     groups.extend(anvils.iter().map(|g| g.as_slice()));
     groups.push(&table);
+    let torch = crate::torch::group();
+    groups.push(&torch);
     let chests = chest_groups();
     groups.extend(chests.iter().map(|g| g.as_slice()));
     let barrels = barrel_groups();
@@ -559,6 +566,9 @@ pub fn register() {
     // The flower pots: the empty pot and each potted plant, floor models that collide with the pot (`flower_pots::groups`).
     let pots = crate::flower_pots::groups();
     groups.extend(pots.iter().map(|g| g.as_slice()));
+    // The orchard's hanging fruit and the stalks picked fruit leave (`orchard::groups`).
+    let orchard = crate::orchard::groups();
+    groups.extend(orchard.iter().map(|g| g.as_slice()));
     model::register(&groups);
     crate::crop_models::register_aim_boxes();
     // Solid cuboids are aimed by their box, not their silhouette: the irrigation trough would otherwise be outlined
@@ -952,6 +962,13 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
     out.push((at(-5, 4, 5), l(Attach::Ceiling)));
     out.push((at(-7, 3, 6), l(Attach::Wall(Dir::South))));
     out.push((at(-3, 3, 6), l(Attach::Wall(Dir::South))));
+    // Torches (`torch`): floor ones in a row on the platform, wall ones on the stone wall beside the lanterns.
+    for x in [-6, -4, -2] {
+        out.push((at(x, 1, 3), id("torch")));
+        out.push((at(x, 2, 6), id("torch_wall_s")));
+    }
+    out.push((at(2, 3, 0), id("torch_wall_w")));
+    out.push((at(0, 3, 1), id("torch_wall_n")));
     out
 }
 
@@ -1064,6 +1081,12 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             p(4.6, 4.4, -1.2),
             std::f32::consts::FRAC_PI_2,
             -0.05,
+        ),
+        (
+            "torch_lab",
+            p(-4.0, 2.4, -1.0),
+            std::f32::consts::FRAC_PI_2,
+            -0.12,
         ),
         (
             "lantern_lab_house",

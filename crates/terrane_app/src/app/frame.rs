@@ -315,6 +315,7 @@ impl App {
         self.award_skill_xp(orvale_core::buttons::Skill::Mining, mining);
         let foraging = std::mem::take(&mut self.hud.pending_foraging_xp);
         self.award_skill_xp(orvale_core::buttons::Skill::Foraging, foraging);
+        self.guide_frame();
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
         {
@@ -510,7 +511,8 @@ impl App {
                         self.hud.banner_designs.insert(cell, d);
                     }
                 }
-                Ok(Msg::Placed(block, _cell, slot)) => {
+                Ok(Msg::Placed(block, cell, slot)) => {
+                    self.placed.put(block, cell);
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
                     if let Some(slot) = slot {
@@ -633,6 +635,18 @@ impl App {
                         self.spot_sounds
                             .push((orvale_core::sound::sound_for(sound), at));
                     }
+                    // Rich Spread: fertilizer that took also feeds the crops all round that one.
+                    if kind == UseKind::Fertilize
+                        && orvale_core::perks::has(
+                            &self.profile,
+                            orvale_core::perks::Perk::RichSpread,
+                        )
+                    {
+                        for [dx, dz] in orvale_core::perks::SPREAD_STEPS {
+                            let at = [cell[0] + dx, cell[1], cell[2] + dz];
+                            let _ = self.to_world.send(Cmd::Feed(at));
+                        }
+                    }
                     if matches!(kind, UseKind::Fertilize | UseKind::BoneMeal) {
                         let at = Vec3::new(
                             cell[0] as f32 + 0.5,
@@ -715,12 +729,16 @@ impl App {
                             orvale_core::gameplay::loot::fortune_extra(block, rolled, f)
                         });
                     // Stone, ore and logs train their skill, felled ones included (each sends its own break).
-                    match orvale_core::gameplay::loot::break_xp_skill(block) {
+                    let trains = orvale_core::gameplay::loot::break_xp_skill(block)
+                        .filter(|_| !self.placed.take(cell));
+                    match trains {
                         Some(orvale_core::buttons::Skill::Mining) => {
-                            self.hud.pending_mining_xp += orvale_core::gameplay::loot::BREAK_XP;
+                            self.hud.pending_mining_xp +=
+                                orvale_core::gameplay::loot::MINING_BREAK_XP;
                         }
                         Some(orvale_core::buttons::Skill::Foraging) => {
-                            self.hud.pending_foraging_xp += orvale_core::gameplay::loot::BREAK_XP;
+                            self.hud.pending_foraging_xp +=
+                                orvale_core::gameplay::loot::FORAGING_BREAK_XP;
                         }
                         _ => {}
                     }
@@ -753,7 +771,8 @@ impl App {
                     };
                     // Collections count what the break gives, the same drops the world spawns.
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
-                    if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
+                    if let Some(key) =
+                        orvale_core::gameplay::loot::material_for_block(block, rolled)
                     {
                         let n = orvale_core::gameplay::loot::main_drop_count(block, rolled, count);
                         let n = orvale_core::garden_rules::after_replant(
@@ -766,7 +785,7 @@ impl App {
                         }
                     }
                     if let Some(key) =
-                        orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
+                        orvale_core::gameplay::loot::bonus_drop(block, rolled, mods.ore_luck)
                     {
                         tiers.push((key, self.profile.collections.record(key, 1)));
                     }
@@ -882,6 +901,20 @@ impl App {
                         if let Some(sound) = cut.or_else(|| orvale_core::sound::broke(block)) {
                             self.audio.play(sound, self.settings.world_gain());
                         }
+                    }
+                }
+                Ok(Msg::Barren(block, cell)) => {
+                    let centre = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.5,
+                        cell[2] as f32 + 0.5,
+                    );
+                    self.character
+                        .break_burst(centre, orvale_core::blocks::color(block));
+                    if let Some(sound) =
+                        orvale_core::sound::broke(block).filter(|_| self.capture.is_none())
+                    {
+                        self.audio.play(sound, self.settings.world_gain());
                     }
                 }
                 Ok(Msg::LeafFell(block, cell)) => {
@@ -1768,6 +1801,7 @@ impl App {
                         orvale_core::gameplay::sack::demo_fill(&mut self.profile);
                     }
                     crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
+                    crate::hud::pickup_capture(&mut self.hud, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,
                         &mut self.profile,
@@ -2288,6 +2322,7 @@ impl App {
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         lap.mark("hud effects");
         self.audio.tick();
+        self.audio.warm_up(crate::startup::reached(&["near_done"]) == 1);
         lap.mark("audio.tick");
         self.sync_stream_centre();
     }
@@ -2847,8 +2882,8 @@ impl App {
         }
         if self.vitals.dead && self.vitals.dead_for == 0.0 {
             self.notify(
-                orvale_core::notice::Kind::Announcement,
-                "You were knocked out.",
+                orvale_core::notice::Kind::Defeat,
+                "You were knocked out",
                 Some("Back at the plaza, with full health. Nothing was lost."),
             );
         }
@@ -3222,9 +3257,8 @@ impl App {
         }
         // The world stands still while the menus are open, on the title, and in a capture (a "pens" view runs on).
         let pens_shot = shot.as_deref().is_some_and(|n| n.starts_with("pens"));
-        let frozen = self.game.menu_open()
-            || (self.capture.is_some() && !pens_shot)
-            || self.title_showing();
+        let frozen =
+            self.game.menu_open() || (self.capture.is_some() && !pens_shot) || self.title_showing();
         let senses = Senses {
             player: self.player.body.feet,
             lure: self.held_material() == Some("orvale:wheat"),
@@ -4367,6 +4401,37 @@ impl App {
         self.audio.play_panned(sound, gain, pan);
     }
 
+    /// Wide Sow: a till or a sowing also works the cell on each side, as the same aim moved one block over. A seed is
+    /// only sent where the stack has one for it.
+    pub(super) fn wide_sow(
+        &mut self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        kind: crate::worker::UseKind,
+        slot: Option<usize>,
+    ) {
+        use crate::worker::UseKind;
+        use orvale_core::gameplay::inventory::Stack;
+        use orvale_core::perks;
+        if !matches!(kind, UseKind::Till | UseKind::Plant(_))
+            || !perks::has(&self.profile, Perk::WideSow)
+        {
+            return;
+        }
+        let spare = match slot.and_then(|s| self.profile.inventory.get(s)) {
+            Some(Stack::Material { count, .. }) => count.saturating_sub(1) as usize,
+            _ => 2,
+        };
+        for [dx, dz] in perks::sow_steps(dir).into_iter().take(spare) {
+            let _ = self.to_world.send(Cmd::Use {
+                eye: [eye[0] + dx as f32, eye[1], eye[2] + dz as f32],
+                dir,
+                kind,
+                slot,
+            });
+        }
+    }
+
     /// A blow or arrow turned aside: the attacker is stunned, and with Return to Sender an arrow goes back to it.
     /// Zombies only swing and skeletons only shoot, so the kind says which this was.
     fn parry(&mut self, kind: orvale_core::creatures::Kind, amount: f32, from: [f32; 3]) {
@@ -4841,6 +4906,11 @@ impl App {
                 terrain: &self.terrain,
                 opens_doors: true,
             };
+            if !garden {
+                let at = orvale_core::villagers::garden::ELDER.at;
+                self.villagers
+                    .ensure_elder(&mut w, [plaza[0] as i32 + at[0], plaza[1] as i32 + at[1]]);
+            }
             self.villagers
                 .update(&mut w, &senses, if frozen { 0.0 } else { dt })
         };
@@ -5043,6 +5113,18 @@ impl App {
             .post
             .and_then(|p| self.villagers.posts.get(p))
             .map(|p| p.role);
+        let elder = v.elder;
+        let role = if elder {
+            Some(orvale_core::villagers::garden::Role::Elder)
+        } else {
+            role
+        };
+        if elder {
+            self.profile.guide |= orvale_core::hub::first_hour::MET_ELDER;
+        }
+        let Some(v) = self.villagers.list.iter().find(|v| v.id == id) else {
+            return false;
+        };
         let (name, job) = (v.name.clone(), v.key.job);
         let facts = self.talk_facts(id);
         let story = v.story;
@@ -5052,6 +5134,54 @@ impl App {
         talk.set_story(story, facts);
         self.hud.talk = Some(talk);
         true
+    }
+
+    /// Hands over each finished guide step's gift and says what the next one asks, with the player's own keys.
+    fn guide_frame(&mut self) {
+        use orvale_core::hub::first_hour::{self, STEPS};
+        if self.capture.is_some() || self.title_showing() {
+            return;
+        }
+        // The first notice of a session is said even with nothing new done.
+        if !first_hour::claim_gifts(&mut self.profile) && self.guide_said {
+            return;
+        }
+        self.guide_said = true;
+        let Some(i) = first_hour::current(&self.profile) else {
+            return;
+        };
+        let key = |a: crate::keys::Action| {
+            self.input
+                .map
+                .bind(a)
+                .map_or_else(|| "no key".to_string(), |b| b.label())
+        };
+        let text = STEPS[i]
+            .hint
+            .replace("{talk}", &key(crate::keys::Action::Place))
+            .replace("{pack}", &key(crate::keys::Action::Pack))
+            .replace("{book}", &key(crate::keys::Action::Hub))
+            .replace("{wheel}", &key(crate::keys::Action::Gateway));
+        self.notify(
+            orvale_core::notice::Kind::Guide,
+            &format!("{}/{}  {text}", i + 1, STEPS.len()),
+            None,
+        );
+    }
+
+    /// The elder's practice zombie: level 1, a few blocks ahead of the player.
+    fn practice_zombie(&mut self) {
+        use orvale_core::creatures::{Fleece, Kind};
+        let f = self.player.forward();
+        let flat = Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::X);
+        let at = self.camera_eye() + flat * 5.0;
+        let feet = floor_of(&self.collision, at);
+        if let Some(id) = self
+            .creatures
+            .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
+        {
+            self.creatures.set_level(id, 1);
+        }
     }
 
     /// What a conversation with villager `id` needs to know: its quest state, the bag's count of its crop, whether
@@ -5084,6 +5214,8 @@ impl App {
             },
             points: v.map_or(0, |v| v.quests_done * 3 + v.trades_done),
             chapter: orvale_core::hub::quests::garden_progress(&self.profile),
+            step: orvale_core::hub::first_hour::current(&self.profile),
+            skipped: self.profile.guide & orvale_core::hub::first_hour::SKIPPED != 0,
         }
     }
 
@@ -5196,6 +5328,17 @@ impl App {
                     .map_or((false, 0), |v| (v.quest_taken, v.quests_done));
                 self.villagers.set_progress(id, taken, done, t.story_at());
             }
+        }
+        if let Some(skip) = out.skip_guide {
+            use orvale_core::hub::first_hour::SKIPPED;
+            if skip {
+                self.profile.guide |= SKIPPED;
+            } else {
+                self.profile.guide &= !SKIPPED;
+            }
+        }
+        if out.zombie {
+            self.practice_zombie();
         }
         if out.shop {
             if let Some(view) = self.villagers.trade_view(id, &self.profile.inventory) {
@@ -5325,6 +5468,20 @@ impl App {
             }
         }
         self.villagers.trade(id, i, &mut self.profile.inventory)?;
+        let (key, n) = o.get;
+        if trade::counts_for_collection(key) {
+            let now = crate::app::clock_at(self.started, self.sim_clock);
+            for tier in self.profile.collections.record(key, n) {
+                super::notify::tier_up_effects(
+                    &mut self.profile.collections,
+                    &mut *self.game,
+                    key,
+                    tier,
+                    now,
+                    self.capture.is_none(),
+                );
+            }
+        }
         if let Some(b) = barrel {
             if sells {
                 if let Some(c) = self.hud.containers.get_mut(&b) {
@@ -5502,6 +5659,9 @@ impl App {
                     name: if d > far { String::new() } else { v.name },
                     role: if d > far {
                         String::new()
+                    } else if self.villagers.is_stall(v.id) {
+                        // The same words as his talk box and trade header.
+                        "Market stall".to_string()
                     } else {
                         v.job.name().to_string()
                     },
@@ -5551,6 +5711,12 @@ impl App {
             ];
         }
         let mut out = Vec::new();
+        // The elder wears the quest mark until the player has met them.
+        if orvale_core::hub::first_hour::current(&self.profile) == Some(0) {
+            if let Some(v) = self.villagers.list.iter().find(|v| v.elder) {
+                out.push((v.id, mark(quest_glyph, gold, false)));
+            }
+        }
         for v in &self.villagers.list {
             let Some(post) = v.post.and_then(|p| self.villagers.posts.get(p)) else {
                 continue;

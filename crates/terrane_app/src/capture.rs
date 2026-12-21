@@ -843,6 +843,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "chat_notices"
             | "toast_stack"
             | "toast_burst"
+            | "toast_cards"
+            | "toast_more"
+            | "toast_motion"
             | "biome_card"
             | "biome_card_enter"
             | "block_info"
@@ -1589,6 +1592,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
+            ),
+            // The pickup streak, `ms` after the last gain (`hud::pickup_capture`): high over the plaza, clear of trees.
+            fx if fx.starts_with("hud_pickup_t") => (
+                Vec3::new(0.0, ground + 34.0, -60.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.2,
             ),
             fx if fx.starts_with("hud_iconfx_pack") => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
