@@ -2781,6 +2781,12 @@ pub(super) fn swap_bucket_in(
 }
 
 impl App {
+    /// Seconds of breath left, for the scripted checks.
+    pub(super) fn breath_left(&self) -> f32 {
+        let t = orvale_core::stats::totals(&self.profile);
+        self.vitals.air(orvale_core::health::max_breath(&t))
+    }
+
     /// Health for this frame: a landing hurts (survival only), regeneration and the hit timers run, and a body
     /// that has been dead for the death screen's time respawns at the plaza with full health.
     fn update_health(&mut self, dt: f32) {
@@ -2823,6 +2829,21 @@ impl App {
                 t.get(Stat::Defense),
                 max,
             );
+        }
+        // Breath is held still while a menu or the title holds the body.
+        if !settling {
+            let under = self.player.body.submerged;
+            if let Some(hit) = self.vitals.breathe(dt, under, self.mode.mode(), &t) {
+                self.hurt(hit, 0.0, max);
+            }
+        }
+        // `hud_breath` pins the breath bar part-empty, since a capture never ticks it.
+        if self
+            .capture
+            .as_ref()
+            .is_some_and(|c| !c.done && c.current().name.split('+').next() == Some("hud_breath"))
+        {
+            self.vitals.air_used = health::max_breath(&t) * 0.6;
         }
         if self.vitals.dead && self.vitals.dead_for == 0.0 {
             self.notify(

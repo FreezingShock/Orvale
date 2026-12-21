@@ -955,7 +955,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
             // Moved up the slope (14 Dec): the deeper sea since #1126 left the old spot over bare deep bed; the seagrass
             // now grows on the shallower terraces ahead.
-            "underwater" => (Vec3::new(385.0, 45.0, 100.0), 0.0, -0.2),
+            "underwater" | "hud_breath" => (Vec3::new(385.0, 45.0, 100.0), 0.0, -0.2),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(366.0, 40.0, 100.0), 0.0, 0.7),
             // Under the sea, looking up and a little ahead, where the light shafts reach down from the surface (seed 7).
