@@ -125,6 +125,7 @@ pub mod talisman_forge;
 pub use orvale_shell::taskbar;
 pub use orvale_shell::theme;
 pub mod fence_gates;
+pub mod building_kit;
 pub mod garden_layout;
 pub mod garden_water;
 pub use garden_layout::underside as garden_underside;

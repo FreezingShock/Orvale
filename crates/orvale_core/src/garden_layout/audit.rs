@@ -541,6 +541,7 @@ fn paths_have_headroom_everywhere() {
                 Cell::Block("plank_fence" | "lantern") => {}
                 // Barn walls on the site's edge, and a lake bank where a path runs down into a ford, are left.
                 Cell::Block("plank" | "water" | "poppy" | "path_slab") => {}
+                Cell::Block(n) if n.starts_with("potted_") => {}
                 Cell::Hook(h) if h.want.contains("soil") => {}
                 Cell::Block(n)
                     if n.contains("grass")
@@ -594,6 +595,7 @@ fn dump_dir_names() {
                         Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
                         Kind::Greenhouse => greenhouse::cell(dx, dy, dz),
                         Kind::Orchard => orchard::cell(dx, dy, dz),
+                        Kind::Festival => festival::cell(dx, dy, dz),
                         _ => fletcher::cell(dx, dy, dz),
                     };
                     match c {

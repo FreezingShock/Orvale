@@ -28,6 +28,8 @@ pub(super) enum Kind {
     Greenhouse,
     /// The fruit orchard (`orchard.rs`).
     Orchard,
+    /// The festival square: plaza, stage, lantern strings and harvest tables (`festival.rs`).
+    Festival,
 }
 
 pub(super) struct Building {
@@ -82,6 +84,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
     // The greenhouse (`greenhouse.rs`) is built and tested but not placed: its site comes from the Garden site plan.
+    site(Kind::Festival, super::festival::X, super::festival::Z, super::festival::R),
     site_f(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R, Facing::West),
 ];
 
@@ -108,6 +111,9 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
             }
             if b.kind == Kind::Orchard {
                 return Some(super::orchard::ground(dx, dz));
+            }
+            if b.kind == Kind::Festival {
+                return Some(super::festival::ground(dx, dz));
             }
             if b.kind == Kind::Weaver {
                 return Some(Cell::Block(weaver::ground(dx, dz)));
@@ -139,7 +145,11 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
                 Kind::Study => false,
                 Kind::Cookhouse => false,
-                Kind::GrowerHome | Kind::Fletcher | Kind::Greenhouse | Kind::Orchard => false,
+                Kind::GrowerHome
+                | Kind::Fletcher
+                | Kind::Festival
+                | Kind::Greenhouse
+                | Kind::Orchard => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -243,6 +253,7 @@ fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
             Kind::Greenhouse => super::greenhouse::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
             Kind::Orchard => super::orchard::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
+            Kind::Festival => super::festival::cell(dx, dy, dz),
         };
         if found.is_some() {
             // An eave or beam that reaches over a path is cut so the path keeps its headroom.
