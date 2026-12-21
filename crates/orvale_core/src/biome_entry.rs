@@ -85,6 +85,88 @@ pub struct Card {
     pub shown_at: f32,
 }
 
+/// Seconds a card takes to get out of the way when something else needs the top middle.
+pub const YIELD: f32 = 0.2;
+/// A card cut off before it was this old has not been read, so it shows again once the top middle is free.
+pub const SEEN: f32 = FADE_IN + 1.2;
+
+/// The biome card's turn at the top middle of the screen. Level-up cards and popups go first: the biome card waits
+/// for them, gets out of their way if one arrives, and is dropped if the player has moved on to another biome.
+#[derive(Clone, Debug, Default)]
+pub struct Turn {
+    entry: BiomeEntry,
+    /// The biome of the latest sample.
+    here: Option<Biome>,
+    waiting: Option<Biome>,
+    card: Option<Card>,
+    /// When the card showing was told to leave early.
+    cut: Option<f32>,
+}
+
+impl Turn {
+    /// One biome sample (see `BiomeEntry::observe`).
+    pub fn sampled(&mut self, biome: Biome, now: f32) {
+        self.here = Some(biome);
+        if let Some(b) = self.entry.observe(biome, now) {
+            self.waiting = Some(b);
+        }
+    }
+
+    /// Once a frame. `busy` is true while anything else holds the top middle.
+    pub fn step(&mut self, now: f32, busy: bool) {
+        if self.waiting.is_some() && self.waiting != self.entry.current {
+            self.waiting = None;
+        }
+        if let Some(c) = self.card {
+            let gone = self.cut.is_some_and(|at| now - at >= YIELD);
+            if gone || timeline(now - c.shown_at).is_none() {
+                self.card = None;
+                self.cut = None;
+            } else if busy && self.cut.is_none() {
+                self.cut = Some(now);
+                if now - c.shown_at < SEEN && self.waiting.is_none() {
+                    self.waiting = Some(c.biome);
+                }
+            }
+        }
+        if busy || self.waiting.is_none() || self.waiting != self.here {
+            return;
+        }
+        // The card already up (a different biome) is replaced at once, as before.
+        if let Some(biome) = self.waiting.take() {
+            self.card = Some(Card {
+                biome,
+                shown_at: now,
+            });
+            self.cut = None;
+        }
+    }
+
+    /// The card to draw at `now` and how far it has come.
+    pub fn live(&self, now: f32) -> Option<(Card, Timeline)> {
+        let c = self.card?;
+        let mut t = timeline(now - c.shown_at)?;
+        if let Some(at) = self.cut {
+            t.alpha *= 1.0 - ((now - at) / YIELD).clamp(0.0, 1.0);
+        }
+        Some((c, t))
+    }
+
+    /// Puts `biome` in line, as if the player had just walked into it (capture presets).
+    pub fn queue(&mut self, biome: Biome) {
+        self.card = None;
+        self.entry.current = Some(biome);
+        self.here = Some(biome);
+        self.waiting = Some(biome);
+    }
+
+    /// Puts a card up by hand (capture presets).
+    pub fn set(&mut self, card: Card) {
+        self.card = Some(card);
+        self.cut = None;
+    }
+}
+
 /// How far each part of a card has come at one moment. Every value is 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timeline {
@@ -222,6 +304,54 @@ mod tests {
         let got = run(&mut e, &s);
         let forests = got.iter().filter(|g| g.0 == Biome::Forest).count();
         assert_eq!(forests, 1, "{got:?}");
+    }
+
+    /// Samples `biome` until it counts, stepping with the top middle `busy`.
+    fn enter(t: &mut Turn, biome: Biome, from: f32, busy: bool) {
+        for s in walk(biome, from, from + DWELL) {
+            t.sampled(s.0, s.1);
+            t.step(s.1, busy);
+        }
+    }
+
+    fn started() -> Turn {
+        let mut t = Turn::default();
+        t.sampled(Biome::Meadow, 0.0);
+        t
+    }
+
+    #[test]
+    fn a_card_waits_for_the_top_middle_and_then_shows() {
+        let mut t = started();
+        enter(&mut t, Biome::Forest, 1.0, true);
+        assert!(t.live(3.0).is_none());
+        t.step(9.0, false);
+        assert_eq!(t.live(9.0).map(|c| c.0.biome), Some(Biome::Forest));
+    }
+
+    #[test]
+    fn a_waiting_card_is_dropped_once_the_player_has_moved_on() {
+        let mut t = started();
+        enter(&mut t, Biome::Forest, 1.0, true);
+        enter(&mut t, Biome::Meadow, 4.0, true);
+        enter(&mut t, Biome::Forest, 7.0, true); // inside the cooldown: no new card
+        t.step(10.0, false);
+        assert!(t.live(10.0).is_none());
+    }
+
+    #[test]
+    fn a_card_yields_and_comes_back_only_if_it_was_not_read() {
+        let mut t = started();
+        enter(&mut t, Biome::Forest, 1.0, false); // shows at 3.0
+        t.step(3.5, true);
+        assert!(t.live(3.5 + YIELD * 0.5).is_some_and(|c| c.1.alpha < 1.0));
+        t.step(3.5 + YIELD, true);
+        assert!(t.live(3.5 + YIELD).is_none());
+        t.step(6.0, false);
+        assert!(t.live(6.0).is_some());
+        t.step(6.1 + SEEN, true);
+        t.step(20.0, false);
+        assert!(t.live(20.0).is_none());
     }
 
     #[test]
