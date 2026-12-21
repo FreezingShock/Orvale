@@ -4367,7 +4367,7 @@ impl App {
 
     /// Adds the creatures to this frame's figures. Their models are meshed on first use.
     pub(super) fn draw_creatures(&mut self, frame: &mut crate::actor::Frame) {
-        use orvale_core::creatures::look::{rig, LookKey};
+        use orvale_core::creatures::look::LookKey;
         if self.creatures.is_empty()
             && self.creatures.arrow_count() == 0
             && self.character.fishing.line.is_none()
@@ -4379,13 +4379,13 @@ impl App {
         // Every look, then the arrow last.
         let arrow_model = LookKey::all().len();
         let fishing = self.fishing_figures(arrow_model + 1, arrow_model + 2);
-        let crowd = self.crowd.get_or_insert_with(|| {
-            let mut rigs: Vec<_> = LookKey::all().into_iter().map(rig).collect();
-            rigs.push(orvale_core::creatures::humanoid::arrow());
-            rigs.push(orvale_core::creatures::humanoid::bobber());
-            rigs.push(orvale_core::creatures::humanoid::line_segment());
-            crate::crowd::Crowd::new(&rigs, &orvale_core::creatures::look::glow())
-        });
+        if self.crowd.is_none() {
+            let wait = self.capture.is_some();
+            self.crowd = crate::crowd::collect(&mut self.crowd_job, wait, build_creature_crowd);
+        }
+        let Some(crowd) = self.crowd.as_ref() else {
+            return;
+        };
         let shown = self.creatures.shown();
         let mut figures: Vec<crate::crowd::Figure> = shown
             .iter()
@@ -4794,13 +4794,14 @@ impl App {
             .filter(|m| m.1.pulse)
             .map(|m| (m.0, m.1.rgb))
             .collect();
-        let crowd = self.villager_crowd.get_or_insert_with(|| {
-            let rigs: Vec<_> = keys
-                .iter()
-                .map(|&k| orvale_core::villagers::look::rig(k))
-                .collect();
-            crate::crowd::Crowd::new(&rigs, &[])
-        });
+        if self.villager_crowd.is_none() {
+            let wait = self.capture.is_some();
+            self.villager_crowd =
+                crate::crowd::collect(&mut self.villager_crowd_job, wait, build_villager_crowd);
+        }
+        let Some(crowd) = self.villager_crowd.as_ref() else {
+            return;
+        };
         let shown = staged.unwrap_or_else(|| self.villagers.shown());
         let figures: Vec<crate::crowd::Figure> = shown
             .into_iter()
@@ -5548,4 +5549,24 @@ fn play_marks(
             note(&crate::startup::line());
         }
     }
+}
+
+/// The creatures' crowd: every creature look, then the arrow, the bobber and the fishing line.
+pub(super) fn build_creature_crowd() -> crate::crowd::Crowd {
+    use orvale_core::creatures::{humanoid, look};
+    let mut rigs: Vec<_> = look::LookKey::all().into_iter().map(look::rig).collect();
+    rigs.push(humanoid::arrow());
+    rigs.push(humanoid::bobber());
+    rigs.push(humanoid::line_segment());
+    crate::crowd::Crowd::new(&rigs, &look::glow())
+}
+
+/// The villagers' crowd: every villager look, in `VillagerKey::all` order.
+pub(super) fn build_villager_crowd() -> crate::crowd::Crowd {
+    use orvale_core::villagers::look;
+    let rigs: Vec<_> = look::VillagerKey::all()
+        .iter()
+        .map(|&k| look::rig(k))
+        .collect();
+    crate::crowd::Crowd::new(&rigs, &[])
 }
