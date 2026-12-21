@@ -17,11 +17,12 @@
 
 ## Not verified
 - Never seen in a capture: the site is not placed on the map, so nothing renders it yet.
-- Orchard and greenhouse not placed on the map; the shake action and item art never seen running. Fruit does not regrow.
+- Orchard and greenhouse not placed on the map; the shake action and item art never seen running. 
 - `cargo test -p orvale_core --lib` 1458 passed; `cargo check -p terrane_app` ok.
 
 ## Next
 - The Garden has no field-free flat ground left (probe found none), so the site comes from the site plan
   (docs/game/GARDEN_SITE_PLAN.md): add `site(Kind::Greenhouse, X, Z, R)` to `BUILDINGS`, then capture three views.
-- Give the orchard a site too (R 16 in `orchard.rs`); regrow shaken leaves; collection entry and sack slot for apple and pear.
+- Place both from `garden_layout/sites.rs` once PR 1789 merges (greenhouse (54,110) west, orchard (64,84) west); capture with tools/snap_site.sh.
+- Shaken leaves become `*_leaf_bare` and bear again after about 20 minutes (`orchard::regrow`, `worker::regrow_fruit`); apple and pear have collection entries and sack slots.
 - Switch the greenhouse roof to PR 1782's Gable helper once it merges.
