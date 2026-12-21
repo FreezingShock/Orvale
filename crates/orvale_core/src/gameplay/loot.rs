@@ -128,7 +128,7 @@ pub fn fortune_skill(block: BlockId) -> Option<crate::buttons::Skill> {
     use crate::buttons::Skill;
     if is_mining_block(block) {
         Some(Skill::Mining)
-    } else if block == Block::Trunk as BlockId {
+    } else if block == Block::Trunk as BlockId || is_log(block) {
         Some(Skill::Foraging)
     } else if crate::farming::crop_stage(block).is_some() {
         Some(Skill::Farming)
@@ -541,6 +541,19 @@ mod tests {
             }
         }
         assert_eq!(break_xp_skill(Block::Plank as BlockId), None);
+    }
+
+    #[test]
+    fn foraging_fortune_covers_every_log_whichever_way_it_lies() {
+        use crate::buttons::Skill;
+        for (base, x, z) in blocks::AXIS_LOGS.iter().filter(|l| l.0 != "stripped_trunk") {
+            for name in [base, x, z] {
+                if let Some(log) = blocks::REGISTRY.id_of(name) {
+                    assert_eq!(fortune_skill(log), Some(Skill::Foraging), "{name}");
+                    assert_eq!(fortune_extra(log, [1, 2, 3], 200.0), 1, "{name}");
+                }
+            }
+        }
     }
 
     #[test]
