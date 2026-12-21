@@ -177,6 +177,52 @@ pub fn catch(biome: Biome, roll: f32, pick: f32, luck: f32) -> &'static str {
     FISH[pool[0].0].raw
 }
 
+/// `catch` with live bait: a pearl is twice as likely and the uncommon fish of the water bite three times as often.
+pub fn catch_baited(biome: Biome, roll: f32, pick: f32, luck: f32) -> &'static str {
+    if roll < (pearl_chance(biome, luck) * 2.0).min(0.25) {
+        return PEARL;
+    }
+    let weighted: Vec<(usize, u32)> = pool(biome)
+        .iter()
+        .map(|&(i, w)| (i, if FISH[i].uncommon { w * 3 } else { w }))
+        .collect();
+    let total: u32 = weighted.iter().map(|(_, w)| w).sum();
+    let mut at = (pick.clamp(0.0, 0.9999) * total as f32) as u32;
+    for (i, w) in weighted {
+        if at < w {
+            return FISH[i].raw;
+        }
+        at -= w;
+    }
+    FISH[pool(biome)[0].0].raw
+}
+
+/// The common raw fish that serve as bait.
+pub fn bait_keys() -> impl Iterator<Item = &'static str> {
+    FISH.iter().filter(|f| !f.uncommon).map(|f| f.raw)
+}
+
+/// What Sunken Treasure brings up beside the fish, from two rolls in `[0, 1)`: an item and a count, or nothing.
+pub fn treasure(roll: f32, pick: f32) -> Option<(&'static str, u32)> {
+    const CHANCE: f32 = 0.08;
+    const LOOT: [(&str, u32, f32); 4] = [
+        ("orvale:gem_dust", 2, 0.45),
+        ("orvale:lapis_lazuli", 3, 0.30),
+        ("orvale:iron_ingot", 1, 0.20),
+        ("orvale:diamond", 1, 0.05),
+    ];
+    if roll >= CHANCE {
+        return None;
+    }
+    let mut at = 0.0;
+    LOOT.iter()
+        .find(|l| {
+            at += l.2;
+            pick < at
+        })
+        .map(|l| (l.0, l.1))
+}
+
 /// The fish whose raw or cooked key is `key`.
 pub fn fish_of(key: &str) -> Option<&'static Fish> {
     FISH.iter().find(|f| f.raw == key || f.cooked == key)
@@ -289,10 +335,16 @@ pub struct Line {
     /// The water's surface where it floats.
     rest_y: f32,
     from: [f32; 3],
+    /// Where the bobber was when it was reeled in.
+    struck: [f32; 3],
     /// Fishing Speed as a multiplier on the wait (1 is none).
     speed: f32,
     rng: u64,
     clock: f32,
+    /// Seconds a bite lasts.
+    pub window: f32,
+    /// Whether live bait is on the hook.
+    pub baited: bool,
     /// A capture holds the line in its phase: no timers run.
     frozen: bool,
 }
@@ -318,9 +370,12 @@ impl Line {
             wait: 0.0,
             rest_y: 0.0,
             from: eye,
+            struck: eye,
             speed: speed.max(0.25),
             rng: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
             clock: 0.0,
+            window: BITE_WINDOW,
+            baited: false,
             frozen: false,
         };
         l.wait = l.next_wait();
@@ -347,6 +402,15 @@ impl Line {
             Phase::Nibble => 0.3,
             _ => 0.0,
         };
+        l
+    }
+
+    /// A new line already floating where this one's fish was struck: the same speed and window, a fresh wait, no bait.
+    pub fn recast(&self) -> Line {
+        let mut l = Line::floating(self.struck, self.rest_y, self.rng);
+        l.speed = self.speed;
+        l.window = self.window;
+        l.wait = l.next_wait();
         l
     }
 
@@ -386,6 +450,7 @@ impl Line {
         }
         let catch = self.phase == Phase::Bite;
         self.from = self.pos;
+        self.struck = [self.pos[0], self.rest_y, self.pos[2]];
         self.phase = Phase::Reeling { catch };
         self.t = 0.0;
         self.dip = 0.0;
@@ -437,7 +502,7 @@ impl Line {
                 // The bobber is dragged under and tugged.
                 self.dip = 0.85 + 0.15 * (self.t * 30.0).sin();
                 self.bob(0.0);
-                if self.t >= BITE_WINDOW {
+                if self.t >= self.window {
                     self.phase = Phase::Floating;
                     self.t = 0.0;
                     self.dip = 0.0;
@@ -698,5 +763,20 @@ mod tests {
         assert_eq!(p[10], [10.0, 2.0, 0.0]);
         assert!((p[5][1] - 1.0).abs() < 1e-5);
         assert!(slack_for(20.0, Phase::Bite) < slack_for(20.0, Phase::Floating));
+    }
+
+    #[test]
+    fn bait_draws_the_uncommon_fish_and_treasure_is_rare() {
+        let rare = |f: fn(Biome, f32, f32, f32) -> &'static str| {
+            (0..100)
+                .filter(|&i| {
+                    let key = f(Biome::Marsh, 0.9, i as f32 / 100.0, 0.0);
+                    fish_of(key).is_some_and(|x| x.uncommon)
+                })
+                .count()
+        };
+        assert!(rare(catch_baited) > rare(catch));
+        assert!(treasure(0.5, 0.1).is_none());
+        assert_eq!(treasure(0.01, 0.99), Some(("orvale:diamond", 1)));
     }
 }

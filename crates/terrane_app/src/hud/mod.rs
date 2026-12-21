@@ -1447,6 +1447,25 @@ impl Hud {
 
     /// Moves the drops near the player into the bag. A drop within `ATTRACT_RANGE` flies to the player's centre
     /// along a curve and is taken when it arrives. A full bag turns it away, and it lands again.
+    /// Starts every resting drop within `radius` of `at` flying to the player. Returns how many.
+    pub fn yank_drops(&mut self, at: Vec3, radius: f32, feet: Vec3, now: f32) -> usize {
+        let to = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
+        let mut n = 0;
+        for d in &mut self.drops {
+            let resting = d.flight.is_none() && d.ghost.is_none() && d.toss.is_none();
+            if resting && now >= d.pickup_at && d.ground.distance(at) <= radius {
+                d.flight = Some(Flight {
+                    from: d.ground + Vec3::Y * HOVER,
+                    to,
+                    start: now,
+                    bend: 0.0,
+                });
+                n += 1;
+            }
+        }
+        n
+    }
+
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
         self.merge_drops(now);

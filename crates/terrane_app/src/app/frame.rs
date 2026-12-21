@@ -3201,9 +3201,8 @@ impl App {
         }
         // The world stands still while the menus are open, on the title, and in a capture (a "pens" view runs on).
         let pens_shot = shot.as_deref().is_some_and(|n| n.starts_with("pens"));
-        let frozen = self.game.menu_open()
-            || (self.capture.is_some() && !pens_shot)
-            || self.title_showing();
+        let frozen =
+            self.game.menu_open() || (self.capture.is_some() && !pens_shot) || self.title_showing();
         let senses = Senses {
             player: self.player.body.feet,
             lure: self.held_material() == Some("orvale:wheat"),
