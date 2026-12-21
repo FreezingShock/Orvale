@@ -1678,6 +1678,27 @@ impl Creatures {
         hits.into_iter().map(|h| h.0).collect()
     }
 
+    /// Stops creature `id` thinking, walking and striking for `secs`: its swing or draw is lost.
+    pub fn stun(&mut self, id: u32, secs: f32) {
+        if let Some(c) = self.list.iter_mut().find(|c| c.id == id && c.alive()) {
+            c.stagger = c.stagger.max(secs);
+            c.mind = Mind::Idle { t: 0.0 };
+            c.draw = 0.0;
+            c.reload = c.reload.max(secs);
+        }
+    }
+
+    /// The living creature of `kind` nearest `at`, within `radius`.
+    pub fn nearest(&self, kind: Kind, at: [f32; 3], radius: f32) -> Option<u32> {
+        self.list
+            .iter()
+            .filter(|c| c.kind == kind && c.alive())
+            .map(|c| (c.id, c.level_dist(at)))
+            .filter(|c| c.1 <= radius)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|c| c.0)
+    }
+
     /// A hit of `amount` on creature `id` from a point `from` (the attacker's feet), pushing it `knock` blocks a
     /// second. Ignored (None) inside the creature's hit cooldown or when it is already dying.
     pub fn hit(

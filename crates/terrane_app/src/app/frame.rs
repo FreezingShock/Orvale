@@ -9,6 +9,7 @@ use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
 use glam::Vec3;
 use orvale_core::mode::GameMode;
+use orvale_core::perks::Perk;
 use std::time::Instant;
 
 /// The Garden's dimension id (`thinway`), and the middle of its arrival green where its people stand.
@@ -3841,6 +3842,41 @@ impl App {
         let Some(id) = target else {
             return;
         };
+        // Cleaving Finisher: the combo's third strike takes everything in front, not only the one aimed at.
+        let cleave =
+            orvale_core::perks::has(&self.profile, Perk::CleavingFinisher)
+                && self.sword_held()
+                && self.character.attack.share().is_some_and(|(m, _)| {
+                    std::ptr::eq(m, &orvale_core::combat_moves::SWORD_COMBO[2])
+                });
+        let mut ids = vec![id];
+        if cleave {
+            let look = self.player.forward();
+            let chest = [feet[0], feet[1] + 1.0, feet[2]];
+            ids.extend(
+                self.creatures
+                    .around(
+                        chest,
+                        [look.x, look.z],
+                        damage::SWEEP_REACH,
+                        damage::SWEEP_CONE,
+                    )
+                    .into_iter()
+                    .filter(|&o| o != id),
+            );
+        }
+        for id in ids {
+            self.strike_one(id, feet);
+            if cleave {
+                self.creatures.stun(id, orvale_core::perks::CLEAVE_STUN);
+            }
+        }
+    }
+
+    /// The held weapon's blow on creature `id`.
+    fn strike_one(&mut self, id: u32, feet: [f32; 3]) {
+        use orvale_core::combat_feel as feel;
+        use orvale_core::creatures::damage;
         let t = orvale_core::stats::totals(&self.profile);
         let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
         let roll = self.creatures.roll();
@@ -3890,6 +3926,7 @@ impl App {
     pub(super) fn creature_slam_hits(&mut self) {
         use orvale_core::combat_feel as feel;
         use orvale_core::creatures::damage;
+        use orvale_core::perks;
         if !creatures_enabled() || self.creatures.is_empty() {
             return;
         }
@@ -3897,10 +3934,11 @@ impl App {
         let t = orvale_core::stats::totals(&self.profile);
         let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
         let hit = damage::melee(damage::weapon_power(held), &t, 1.0);
+        let shock = perks::has(&self.profile, Perk::Shockwave);
         let ids = self.creatures.around(
             [feet[0], feet[1] + 0.9, feet[2]],
             [1.0, 0.0],
-            damage::SLAM_REACH,
+            damage::SLAM_REACH + if shock { perks::SHOCK_REACH } else { 0.0 },
             std::f32::consts::PI,
         );
         let on = self.settings.combat_feel;
@@ -3915,7 +3953,11 @@ impl App {
                 )
             });
             let amount = self.beast_strength(id, hit.amount);
+            let knock = knock * if shock { perks::SHOCK_KNOCK } else { 1.0 };
             if let Some(s) = self.creatures.hit(id, amount, feet, false, knock) {
+                if shock {
+                    self.creatures.stun(id, perks::SHOCK_STUN);
+                }
                 if on {
                     self.character.attack.hit_stop(feel::STOP_SLAM_HIT);
                 }
@@ -4276,6 +4318,29 @@ impl App {
         self.audio.play_panned(sound, gain, pan);
     }
 
+    /// A blow or arrow turned aside: the attacker is stunned, and with Return to Sender an arrow goes back to it.
+    /// Zombies only swing and skeletons only shoot, so the kind says which this was.
+    fn parry(&mut self, kind: orvale_core::creatures::Kind, amount: f32, from: [f32; 3]) {
+        use orvale_core::creatures::{arrow::Arrow, Kind};
+        use orvale_core::perks;
+        let feet = self.player.body.feet;
+        let chest = [feet[0], feet[1] + 1.2, feet[2]];
+        let reach = if kind == Kind::Skeleton { 48.0 } else { 6.0 };
+        // An arrow's `from` is a point on its path, so the archer is looked for round the player.
+        let at = if kind == Kind::Skeleton { feet } else { from };
+        if let Some(id) = self.creatures.nearest(kind, at, reach) {
+            self.creatures.stun(id, perks::PARRY_STUN);
+            if kind == Kind::Skeleton && perks::has(&self.profile, Perk::ReturnToSender) {
+                let target = self.creatures.get(id).map(|c| c.body.centre());
+                if let Some(a) = target.and_then(|t| Arrow::returned(chest, t, amount * 2.0)) {
+                    self.creatures.shoot(a);
+                }
+            }
+        }
+        orvale_core::creatures::fx::nock_glint(&mut self.character.particles, chest);
+        self.creature_sound(orvale_core::sound::Creature::ArrowHit, chest);
+    }
+
     /// A hostile's blow or arrow on the player: Ward, then Defense (in `hurt`), and a push away from where it came
     /// from. A push off a ledge is a fall like any other, so Fall Guard applies when the body lands.
     fn hostile_hit(
@@ -4292,13 +4357,17 @@ impl App {
         }
         let t = totals(&self.profile);
         let max = health::max_health(&t);
-        // A raised sword guard takes half the blow and half the push.
-        let guard = if self.character.attack.guarding() && self.sword_held() {
-            0.5
-        } else {
-            1.0
+        // A raised sword guard takes part of the blow and the push; raised just in time (Parry), all of both.
+        use orvale_core::perks::{self, Guarded};
+        let guarding = self.character.attack.guarding() && self.sword_held();
+        let fresh = self
+            .character
+            .attack
+            .fresh_guard(perks::PARRY_WINDOW, perks::PARRY_REST);
+        let (amount, knock) = match perks::guarded(&self.profile, guarding, fresh) {
+            Guarded::Parried => return self.parry(kind, amount, from),
+            Guarded::Taken { damage, push } => (amount * damage, knock * push),
         };
-        let (amount, knock) = (amount * guard, knock * guard);
         self.hurt(health::warded(amount, &t), t.get(Stat::Defense), max);
         // A knock-out by a creature counts in its Bestiary entry.
         if self.vitals.dead {
