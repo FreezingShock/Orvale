@@ -87,16 +87,19 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return if dz == 0 {
             b("thatch")
         } else if dz > 0 {
-            b("thatch_stair_south")
+            // The drip edge (|dz| 4) is a dark spruce course under the thatch.
+            b(if dz == 4 { "spruce_plank_stair_south" } else { "thatch_stair_south" })
         } else {
-            b("thatch_stair_north")
+            b(if dz == -4 { "spruce_plank_stair_north" } else { "thatch_stair_north" })
         };
     }
     if dy == rd - 1 && dz != 0 {
-        let under = if dz > 0 {
-            "thatch_stair_south_top"
-        } else {
-            "thatch_stair_north_top"
+        // The opposite-facing twin (BUILDING.md section 3).
+        let under = match (dz > 0, dz.abs() == 4) {
+            (true, false) => "thatch_stair_north_top",
+            (true, true) => "spruce_plank_stair_north_top",
+            (false, false) => "thatch_stair_south_top",
+            (false, true) => "spruce_plank_stair_south_top",
         };
         // Over the wall plate at the eaves (dy 4) and in the porch lane the wall or the open air stays as it is.
         let porch_lane = dz == 4 && dx.abs() <= 1;
@@ -255,10 +258,11 @@ mod tests {
                     continue; // the dormer
                 }
                 let rd = roof_dy(dz);
-                let want = if dz > 0 {
-                    "thatch_stair_south"
-                } else {
-                    "thatch_stair_north"
+                let want = match (dz > 0, dz.abs() == 4) {
+                    (true, false) => "thatch_stair_south",
+                    (true, true) => "spruce_plank_stair_south",
+                    (false, false) => "thatch_stair_north",
+                    (false, true) => "spruce_plank_stair_north",
                 };
                 assert_eq!(cell(dx, rd, dz), Some(Cell::Block(want)), "{dx},{dz}");
             }

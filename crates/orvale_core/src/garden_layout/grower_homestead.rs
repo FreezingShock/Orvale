@@ -136,6 +136,9 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dy == roof_dy && dz.abs() <= 3 {
         return if dz == 0 {
             b("thatch")
+        } else if dz.abs() == 3 {
+            // The drip edge is a dark spruce course under the thatch.
+            b(if dz > 0 { "spruce_plank_stair_south" } else { "spruce_plank_stair_north" })
         } else {
             b(stair(0, dz.signum()))
         };

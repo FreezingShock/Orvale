@@ -84,20 +84,21 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if ax <= 5 && az <= 4 {
         let h = roof(dz);
         if dy == h {
+            // The drip edge is a dark spruce course, the thatch above it; the ridge is plain thatch.
             return if dz == 0 {
                 b("thatch")
             } else if dz > 0 {
-                b("thatch_stair_south")
+                b(if dz == 4 { "spruce_plank_stair_south" } else { "thatch_stair_south" })
             } else {
-                b("thatch_stair_north")
+                b(if dz == -4 { "spruce_plank_stair_north" } else { "thatch_stair_north" })
             };
         }
         let in_wall = ax <= 4 && az <= 3 && (dy <= 4 || ax == 4);
         if dy == h - 1 && dz != 0 && !in_wall {
             return if dz > 0 {
-                b("thatch_stair_south_top")
+                b(if dz == 4 { "spruce_plank_stair_north_top" } else { "thatch_stair_north_top" })
             } else {
-                b("thatch_stair_north_top")
+                b(if dz == -4 { "spruce_plank_stair_south_top" } else { "thatch_stair_south_top" })
             };
         }
     }
@@ -269,19 +270,22 @@ mod tests {
         for dz in -4..=4i32 {
             for dx in -5..=5i32 {
                 let h = 8 - dz.abs();
+                let eave = dz.abs() == 4;
                 let want = match dz.signum() {
-                    1 => Some("thatch_stair_south"),
-                    -1 => Some("thatch_stair_north"),
+                    1 => Some(if eave { "spruce_plank_stair_south" } else { "thatch_stair_south" }),
+                    -1 => Some(if eave { "spruce_plank_stair_north" } else { "thatch_stair_north" }),
                     _ => None,
                 };
                 let dormer = dz >= 2 && dx.abs() <= 1;
                 if let (Some(w), false) = (want, dormer) {
                     assert_eq!(name(dx, h, dz), Some(w), "roof at {dx},{dz}");
                     let under = name(dx, h - 1, dz);
-                    let top = if dz > 0 {
-                        "thatch_stair_south_top"
-                    } else {
-                        "thatch_stair_north_top"
+                    // The opposite-facing twin (BUILDING.md section 3).
+                    let top = match (dz > 0, eave) {
+                        (true, false) => "thatch_stair_north_top",
+                        (true, true) => "spruce_plank_stair_north_top",
+                        (false, false) => "thatch_stair_south_top",
+                        (false, true) => "spruce_plank_stair_south_top",
                     };
                     let walled = dx.abs() <= 4 && dz.abs() <= 3 && (h - 1 <= 4 || dx.abs() == 4);
                     assert!(

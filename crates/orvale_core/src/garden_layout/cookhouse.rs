@@ -108,13 +108,19 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return if az == 0 {
                 b("trunk_x")
             } else {
-                b(thatch(if dz > 0 { 's' } else { 'n' }, false))
+                if az == 4 {
+                    // The drip edge is a dark spruce course under the thatch.
+                    b(if dz > 0 { "spruce_plank_stair_south" } else { "spruce_plank_stair_north" })
+                } else {
+                    b(thatch(if dz > 0 { 's' } else { 'n' }, false))
+                }
             };
         }
         // The underside of each stair, so the roof reads as a solid slope from inside (stair rows 1 and 2 only; the
         // row at the wall has the wall under it and the drip row sits beside the wall).
         if (1..=2).contains(&az) && dy == h - 1 {
-            return b(thatch(if dz > 0 { 's' } else { 'n' }, true));
+            // The opposite-facing twin (BUILDING.md section 3).
+            return b(thatch(if dz > 0 { 'n' } else { 's' }, true));
         }
         if az == 0 && dy == h - 1 {
             return b("plank"); // ceiling under the ridge

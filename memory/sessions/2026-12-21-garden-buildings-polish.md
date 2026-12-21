@@ -19,3 +19,11 @@
 ## Next
 - Interiors of the three new hearths from the door. Dormer niche from inside the Weaver. Great barn rear and roof captures.
 - Shutters were tried and removed (see BUILDING.md section 10).
+
+## Pass 2 (audit, same day)
+Audit captures: /mnt/project-files/garden-buildings-polish/audit/ and pass2/.
+- Bland: thatch roofs were one flat brown slab (Weaver, Fletcher, Grower, Cook, small barns). Fixed for the first four with a dark spruce drip-edge course. Small barns and silos left as they are.
+- Wrong: Weaver, Fletcher and Cook roof undersides used the same-facing `_top` stair (BUILDING.md mistake 2, a sawtooth ceiling). Now the opposite-facing twin; tests updated.
+- Misplaced / cluttered: interiors read clean, no clutter found. Study front and its yard are buried under tree crowns (trees.rs keeps only the Fletcher's yard clear); trees.rs belongs to the grounds thread, so not touched. Asked the coordinator.
+- Not fixed: small barn roof still a plain slab; silo is a plain tower; interior walls are bare plank.
+- Seen now: Study interior (bookshelves, lectern, enchanting table, rug), Weaver, Cook (hearth, smoker) interiors, silo and small barn exteriors, great barn side.
