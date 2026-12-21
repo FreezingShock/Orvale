@@ -10,3 +10,7 @@
 - Wall pots on curved walls rely on the lamp arc rule; spacing there is unchecked by eye.
 ## Next
 - PC capture of seed 7 plaza and houses; bench load before/after.
+
+## Update (captures)
+- Headless captures of seed 7 plaza and houses in /mnt/project-files/village-pots/: wall-top pots sit one between each lantern pair, tidy; window pots look right. Curved walls looked fine from above.
+- Perf: window check no longer builds a Vec per yard cell (`is_window_col`). No load bench: orvale has no village-load bench in the cloud; added cost is a few hash lookups per yard/wall cell. PC bench still open.

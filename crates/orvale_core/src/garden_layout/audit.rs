@@ -467,19 +467,47 @@ fn dump_map() {
                     let a = crate::garden_water::cell(x, c.top + 1, z);
                     let b = crate::garden_water::cell(x, c.top + 2, z);
                     let a3 = crate::garden_water::cell(x, c.top + 3, z);
-                    let name = |k: Cell| match k { Cell::Block(n) => n, Cell::Hook(h) => h.want, _ => "" };
+                    let name = |k: Cell| match k {
+                        Cell::Block(n) => n,
+                        Cell::Hook(h) => h.want,
+                        _ => "",
+                    };
                     let (an, bn) = (name(a), name(b));
-                    if c.water.is_some() || an.contains("water") { '~' }
-                    else if c.zone == Zone::Rock { '^' }
-                    else if an.contains("wall") { 'W' }
-                    else if an.contains("fence") { 'f' }
-                    else if c.zone == Zone::Building { if a != Cell::Air || b != Cell::Air { 'B' } else { 'b' } }
-                    else if c.zone == Zone::Avenue { '=' }
-                    else if matches!(c.zone, Zone::Path | Zone::Plaza) && palette::is_path_surface(c.surface) {
-                        if a != Cell::Air && !an.contains("lantern") { '#' } else if b != Cell::Air || a3 != Cell::Air { 'o' } else { '.' }
+                    if c.water.is_some() || an.contains("water") {
+                        '~'
+                    } else if c.zone == Zone::Rock {
+                        '^'
+                    } else if an.contains("wall") {
+                        'W'
+                    } else if an.contains("fence") {
+                        'f'
+                    } else if c.zone == Zone::Building {
+                        if a != Cell::Air || b != Cell::Air {
+                            'B'
+                        } else {
+                            'b'
+                        }
+                    } else if c.zone == Zone::Avenue {
+                        '='
+                    } else if matches!(c.zone, Zone::Path | Zone::Plaza)
+                        && palette::is_path_surface(c.surface)
+                    {
+                        if a != Cell::Air && !an.contains("lantern") {
+                            '#'
+                        } else if b != Cell::Air || a3 != Cell::Air {
+                            'o'
+                        } else {
+                            '.'
+                        }
+                    } else if a != Cell::Air && bn.len() > 0 && a3 != Cell::Air {
+                        'T'
+                    } else {
+                        match c.zone {
+                            Zone::Wilds => 'w',
+                            Zone::Foothill => 'h',
+                            _ => ',',
+                        }
                     }
-                    else if a != Cell::Air && bn.len() > 0 && a3 != Cell::Air { 'T' }
-                    else { match c.zone { Zone::Wilds => 'w', Zone::Foothill => 'h', _ => ',' } }
                 }
             };
             out.push(ch);
@@ -514,23 +542,45 @@ fn paths_have_headroom_everywhere() {
                 // Barn walls on the site's edge, and a lake bank where a path runs down into a ford, are left.
                 Cell::Block("plank" | "water" | "poppy") => {}
                 Cell::Hook(h) if h.want.contains("soil") => {}
-                Cell::Block(n) if n.contains("grass") || n.contains("flower") || n.contains("fern") || n.contains("shrub") => {}
+                Cell::Block(n)
+                    if n.contains("grass")
+                        || n.contains("flower")
+                        || n.contains("fern")
+                        || n.contains("shrub") => {}
                 other => {
-                    bad.push(format!("{x},{z} dy{dy}: {:?}", match other { Cell::Block(n) => n, Cell::Hook(h) => h.want, _ => "?" }));
+                    bad.push(format!(
+                        "{x},{z} dy{dy}: {:?}",
+                        match other {
+                            Cell::Block(n) => n,
+                            Cell::Hook(h) => h.want,
+                            _ => "?",
+                        }
+                    ));
                     break;
                 }
             }
         }
     }
     bad.sort();
-    assert!(bad.is_empty(), "{} blocked path cells, first: {:?}", bad.len(), &bad[..bad.len().min(2000)]);
+    assert!(
+        bad.is_empty(),
+        "{} blocked path cells, first: {:?}",
+        bad.len(),
+        &bad[..bad.len().min(2000)]
+    );
 }
 
 #[test]
 #[ignore]
 fn dump_dir_names() {
     use std::collections::BTreeSet;
-    for kind in [Kind::Study, Kind::Cookhouse, Kind::Weaver, Kind::GrowerHome, Kind::Fletcher] {
+    for kind in [
+        Kind::Study,
+        Kind::Cookhouse,
+        Kind::Weaver,
+        Kind::GrowerHome,
+        Kind::Fletcher,
+    ] {
         let mut names = BTreeSet::new();
         for dx in -16..=16 {
             for dz in -16..=16 {
@@ -543,16 +593,30 @@ fn dump_dir_names() {
                         _ => fletcher::cell(dx, dy, dz),
                     };
                     match c {
-                        Some(Cell::Block(n)) => { names.insert(n.to_string()); }
-                        Some(Cell::Hook(h)) => { names.insert(format!("HOOK {}", h.want)); }
+                        Some(Cell::Block(n)) => {
+                            names.insert(n.to_string());
+                        }
+                        Some(Cell::Hook(h)) => {
+                            names.insert(format!("HOOK {}", h.want));
+                        }
                         _ => {}
                     }
                 }
             }
         }
-        let dirn: Vec<_> = names.iter().filter(|n| {
-            ["south","north","east","west","_s","_n","_e","_w","_x","_z","ladder","door","bed","chest","furnace","trapdoor","HOOK","lantern","sign","banner"].iter().any(|t| n.contains(t))
-        }).cloned().collect();
+        let dirn: Vec<_> = names
+            .iter()
+            .filter(|n| {
+                [
+                    "south", "north", "east", "west", "_s", "_n", "_e", "_w", "_x", "_z", "ladder",
+                    "door", "bed", "chest", "furnace", "trapdoor", "HOOK", "lantern", "sign",
+                    "banner",
+                ]
+                .iter()
+                .any(|t| n.contains(t))
+            })
+            .cloned()
+            .collect();
         println!("{:?}: {:?}", kind as u8, dirn);
     }
 }
@@ -561,6 +625,13 @@ fn dump_dir_names() {
 #[ignore]
 fn dump_facings() {
     for b in BUILDINGS {
-        println!("FACE {:?} {} {} -> {:?} (now {:?})", b.kind as u8, b.x, b.z, super::rotate::find_facing(b), b.face);
+        println!(
+            "FACE {:?} {} {} -> {:?} (now {:?})",
+            b.kind as u8,
+            b.x,
+            b.z,
+            super::rotate::find_facing(b),
+            b.face
+        );
     }
 }

@@ -725,9 +725,11 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
     // its barrel or hay bale does not take.
     if lz == -1 && dy == 1 && !h.tower && !h.smithy && !matches!(use_of(h), Use::Barn) {
         let door = h.w / 2;
-        let under_window = window_cols(h).contains(&lx);
-        let by_door = matches!(use_of(h), Use::Cottage) && lx - door == if i % 2 == 0 { -2 } else { 2 };
-        if (under_window && rand(seed ^ salt::VILLAGE_ROCK, h.cx + lx, h.cz + 3) < 0.75) || by_door {
+        let under_window = is_window_col(h, lx);
+        let by_door =
+            matches!(use_of(h), Use::Cottage) && lx - door == if i % 2 == 0 { -2 } else { 2 };
+        if (under_window && rand(seed ^ salt::VILLAGE_ROCK, h.cx + lx, h.cz + 3) < 0.75) || by_door
+        {
             return Some(super::pots::pick(seed, h.cx + lx, h.cz));
         }
     }

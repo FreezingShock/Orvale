@@ -461,7 +461,12 @@ pub fn state(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
 
 /// Wall tops that carry a pot: two cells past a wall lamp along the wall, never on a lamp or post cell.
 fn wall_pot(dx: i32, dz: i32) -> bool {
-    !wall_lamp(dx, dz) && !court_post(dx, dz) && wall_lamp(dx + 2, dz) | wall_lamp(dx - 2, dz) | wall_lamp(dx, dz + 2) | wall_lamp(dx, dz - 2)
+    !wall_lamp(dx, dz)
+        && !court_post(dx, dz)
+        && wall_lamp(dx + 2, dz)
+            | wall_lamp(dx - 2, dz)
+            | wall_lamp(dx, dz + 2)
+            | wall_lamp(dx, dz - 2)
 }
 
 fn lamp(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
