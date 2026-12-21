@@ -15,8 +15,11 @@ wait 2
 wait_near 60000
 conjure 3
 wait 55
+# In real time too: a fast PC runs 55 frames before the Garden can load.
+wait_ms 1500
 # Walked into from the spawn point: fixed coordinates break when the terrain changes.
 key down KeyW
+wait_ms 900
 wait 14
 key up KeyW
 expect dimension 1
