@@ -17,16 +17,16 @@ pub(super) fn foot(dx: i32, dy: i32, dz: i32) -> &'static str {
     }
 }
 
-/// A flower box: a full plank block (`dy` of the box) with a flower on top (`dy + 1`). `seed` picks the flower.
+/// A window sill: a full plank block (`dy` of the box) with a potted plant on top (`dy + 1`). `seed` picks the pot.
 pub(super) fn flower_box(dy: i32, box_dy: i32, seed: i32) -> Option<Cell> {
     if dy == box_dy {
         return Some(Cell::Block("plank"));
     }
     if dy == box_dy + 1 {
         return Some(Cell::Block(match seed.rem_euclid(3) {
-            0 => "poppy",
-            1 => "flower_yellow",
-            _ => "poppy",
+            0 => "potted_poppy",
+            1 => "potted_buttercup",
+            _ => "potted_cornflower",
         }));
     }
     None
