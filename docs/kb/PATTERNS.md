@@ -46,6 +46,7 @@ Hearthbook hub tip). It is built on the shared plate, `follow_pos` and `timed_re
 | Recipe (any craft, grid, book, viewer) | `crates/orvale_core/src/gameplay/recipe.rs` `all()`; families in `gameplay/recipe_sets.rs` | A second recipe list the book and grid can disagree on |
 | Container menu (chest, furnace, any new block menu) | `crates/orvale_core/src/containers/mod.rs` `Kind` and `Layout` | A new shift-click or slot rule per block |
 | Collection reward card (unlock card) | `crates/orvale_core/src/tier_card.rs` (timeline, queue) and `crates/orvale_game/src/tier_card.rs` (drawing) | A second timing list in the drawing |
+| Flat crossed pixel-art plant (cheap, two-sided) | `crates/orvale_core/src/flower_models.rs` (`meshes`), swapped in by `Library::replace` | Solid voxel heads for a plant drawn in large numbers |
 | Calendar events (festivals, market, moon) | `crates/orvale_core/src/calendar.rs` | A date rule written in the menu |
 
 ## Engine, world and tests
