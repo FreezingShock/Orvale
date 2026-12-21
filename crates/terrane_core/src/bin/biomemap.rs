@@ -50,6 +50,7 @@ fn main() -> std::io::Result<()> {
     let terrain = Terrain::new(std::sync::Arc::new(WorldPlan::new(seed)));
     let mut px = vec![0u8; n * n * 3];
     let mut hs = vec![0i32; n * n];
+    let mut kind = vec![0usize; n * n];
     let mut count = [0usize; 14];
     let mut nearest = [(i64::MAX, 0, 0); 14];
     for j in 0..n {
@@ -62,6 +63,7 @@ fn main() -> std::io::Result<()> {
             hs[i + j * n] = c.height.max(SEA);
             let k = NAMES.iter().position(|e| e.0 == c.biome).unwrap();
             count[k] += 1;
+            kind[i + j * n] = k;
             let d = x as i64 * x as i64 + z as i64 * z as i64;
             if d < nearest[k].0 {
                 nearest[k] = (d, x, z);
@@ -105,6 +107,35 @@ fn main() -> std::io::Result<()> {
             }
         );
     }
+    // Which land biomes touch: neighbouring map cells with different biomes, as a share of all land borders. Hot
+    // desert beside snow is what a realistic map must not show, so those two are printed on their own line.
+    let mut pairs = std::collections::BTreeMap::<(usize, usize), usize>::new();
+    for j in 0..n {
+        for i in 0..n {
+            for (di, dj) in [(1, 0), (0, 1)] {
+                if i + di < n && j + dj < n {
+                    let (a, b) = (kind[i + j * n], kind[i + di + (j + dj) * n]);
+                    if a != b && a != 0 && b != 0 {
+                        *pairs.entry((a.min(b), a.max(b))).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+    let total: usize = pairs.values().sum();
+    let idx = |b: Biome| NAMES.iter().position(|e| e.0 == b).unwrap();
+    let share = |a: Biome, b: Biome| {
+        let key = (idx(a).min(idx(b)), idx(a).max(idx(b)));
+        100.0 * pairs.get(&key).copied().unwrap_or(0) as f32 / total.max(1) as f32
+    };
+    println!(
+        "  borders: desert|snow {:.2}%  desert|pine {:.2}%  desert|steppe {:.1}%  snow|pine {:.1}%  snow|highland {:.1}%",
+        share(Biome::Desert, Biome::Snow),
+        share(Biome::Desert, Biome::PineForest),
+        share(Biome::Desert, Biome::Steppe),
+        share(Biome::Snow, Biome::PineForest),
+        share(Biome::Snow, Biome::Highland)
+    );
     let path = out.join(format!("biomes_{seed}_{cx}_{cz}_{step}.ppm"));
     let mut f = std::fs::File::create(&path)?;
     use std::io::Write;
