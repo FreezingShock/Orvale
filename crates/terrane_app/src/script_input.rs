@@ -149,6 +149,10 @@ pub enum Check {
     Card(bool),
     /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
     Debug(String),
+    /// The weather being held is this `/weather` word, or `natural` while the climate decides.
+    Weather(String),
+    /// The time choice nearest the clock (or the hour it is sweeping to), such as `Night`.
+    Time(String),
     Selected(usize),
     /// The creative window's selected tab: 0 is All, then the categories in order.
     CreativeTab(usize),
@@ -742,6 +746,8 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             health: num(health)?,
             ms: num(ms)?,
         }),
+        ["expect", "weather", w] => ops.push(Op::Act(Act::Expect(Check::Weather(w.to_string())))),
+        ["expect", "time", t] => ops.push(Op::Act(Act::Expect(Check::Time(t.to_string())))),
         ["expect", "breath", min, max] => ops.push(Op::Act(Act::Expect(Check::Breath {
             min: num(min)?,
             max: num(max)?,
