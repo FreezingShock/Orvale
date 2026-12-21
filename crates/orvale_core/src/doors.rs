@@ -347,6 +347,25 @@ pub fn prop(block: BlockId, x: i32, y: i32, z: i32, below: BlockId) -> Option<Pr
     Some(Prop::at(x, y, z, id))
 }
 
+/// How thick a door is to a walking body, in blocks: thinner than it is drawn (`terrane_core::door::THICK`), or a body
+/// 0.6 wide walking down the middle of an open doorway would stop dead on the edge of the leaf.
+const COLLIDE_THICK: f32 = 2.0 / 16.0;
+
+/// The box a walking body meets: the drawn slab, thinned from its inner face so it stays flush with its cell edge.
+fn collider(door: Door) -> [f32; 6] {
+    let mut b = door.bounds();
+    let [x, z] = door.edge.step();
+    let trim = terrane_core::door::THICK - COLLIDE_THICK;
+    for (axis, way) in [(0, x), (2, z)] {
+        match way {
+            1 => b[axis] += trim,
+            -1 => b[axis + 3] -= trim,
+            _ => {}
+        }
+    }
+    b
+}
+
 /// The model groups of the doors, for `model::register`: each shape is its own group whose base is its wood's door.
 pub fn groups() -> Vec<Vec<StateDef>> {
     let mut out = Vec::new();
@@ -357,7 +376,7 @@ pub fn groups() -> Vec<Vec<StateDef>> {
                 id: door_id(w, s),
                 attach: Attach::Floor,
                 bounds,
-                collide: Some(bounds),
+                collide: Some(collider(Door::from_index(s).unwrap())),
                 free: true,
                 prop: true,
                 joins: false,

@@ -315,6 +315,12 @@ fn save_structure(world: &mut World, name: &str, extras: &str) -> Result<(String
     Ok((format!("{} KB", text.len() / 1024), shown))
 }
 
+/// When a swinging cell shows in the mesh again: as its turn ends. The picture stays up a little longer
+/// (`app::swings`), so the mesh is in before it goes; any sooner and the two would show at different angles.
+fn swing_rests_at() -> Instant {
+    Instant::now() + Duration::from_secs_f32(terrane_core::swing::secs())
+}
+
 /// Write the world's changed chunks. A failure goes to the app as `Msg::SaveFailed`, on every attempt. The app
 /// decides what to show. Success after a failure goes as `Msg::SaveRecovered`, once. `failing` tracks which.
 fn save_world(world: &mut World, tx: &mpsc::Sender<Msg>, failing: &mut bool) -> Result<(), String> {
@@ -1236,6 +1242,20 @@ fn worker(
                     let _ = reply.send(save_world(&mut world, &tx, &mut failing));
                 }
                 Cmd::Quit => {
+                    // Let go of every pressed plate, so the world is not saved with one stuck down and its door open.
+                    plates.step(
+                        f32::MAX,
+                        &[],
+                        &mut orvale_core::plates::Live {
+                            world: &mut world,
+                            remesh: &mut |c| remesh(&mut sent, c),
+                        },
+                    );
+                    // Nothing draws these turns: let the mesh show the cells again, here and in the next world.
+                    let mut cells = orvale_core::door_edits::take_held();
+                    cells.extend(held.iter().map(|&(_, c)| c));
+                    orvale_core::door_edits::release(&mut |_| {}, &cells);
+                    orvale_core::door_edits::take_swings(&mut world);
                     let _ = save_world(&mut world, &tx, &mut failing);
                     return;
                 }
@@ -1385,8 +1405,7 @@ fn worker(
                         aim_moved = true;
                         if kind == UseKind::Door {
                             let swings = orvale_core::door_edits::take_swings(&mut world);
-                            let at = Instant::now()
-                                + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
+                            let at = swing_rests_at();
                             for c in orvale_core::door_edits::take_held() {
                                 held.retain(|(_, h)| *h != c);
                                 held.push((at, c));
@@ -1515,8 +1534,7 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         let swings = orvale_core::door_edits::take_swings(&mut world);
-                        let at = Instant::now()
-                            + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
+                        let at = swing_rests_at();
                         for c in orvale_core::door_edits::take_held() {
                             held.retain(|(_, h)| *h != c);
                             held.push((at, c));
@@ -1544,8 +1562,7 @@ fn worker(
                         aim_moved = true;
                         // The doors a plate swung turn like a used one: their pictures, and the cells held back.
                         let swings = orvale_core::door_edits::take_swings(&mut world);
-                        let at = Instant::now()
-                            + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
+                        let at = swing_rests_at();
                         for c in orvale_core::door_edits::take_held() {
                             held.retain(|(_, h)| *h != c);
                             held.push((at, c));
