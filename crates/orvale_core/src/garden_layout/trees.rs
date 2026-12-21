@@ -146,6 +146,15 @@ fn build_forest() -> Forest {
         {
             return;
         }
+        // The same open yard round the other trade houses, so no crown buries them (buildings thread, 21 Dec).
+        if BUILDINGS.iter().any(|b| {
+            matches!(
+                b.kind,
+                Kind::Study | Kind::Weaver | Kind::Cookhouse | Kind::GrowerHome
+            ) && dist(x - b.x, z - b.z) < b.r + 9.0
+        }) {
+            return;
+        }
         if species == Species::OldOak && !old_oak_site_ok(x, z) {
             return;
         }
