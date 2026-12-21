@@ -28,9 +28,11 @@ the installer does the same. The addresses never change:
   programs in one cargo run**, or the game misses the feature and saves into its own program folder. The Velopack
   version in `crates/orvale_launcher/Cargo.toml` and `VPK` in `build.sh` must match.
 - Programs and player files are apart: Windows `%LOCALAPPDATA%\Orvale` and `%APPDATA%\Orvale`; Mac
-  `/Applications/Orvale.app` and `~/Library/Application Support/Orvale`; Linux the AppImage and `~/.config/orvale`. An update
+  `~/Applications/Orvale.app` and `~/Library/Application Support/Orvale`; Linux the AppImage and `~/.config/orvale`. An update
   replaces the first and never the second. **Any new file the game writes must be a relative path or under `config_dir`,
   never beside the program.**
+- The Mac package installs for one user only (`build.sh` edits its Distribution file). In the shared `/Applications` the
+  app belongs to root, and the updater asks for an administrator password every time.
 - A version that was tried and is still on offer shows "didn't install" with Play open, so a broken updater locks nobody out.
 - To try an update before publishing, set `ORVALE_UPDATE_FEED` to a folder made by `build.sh pack`.
 - An installed copy and a checkout on one computer share `settings.txt` and the one-launcher lock, and have separate worlds.

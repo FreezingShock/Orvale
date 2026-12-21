@@ -86,7 +86,14 @@ PY
         --plist "$out/Info.plist" --instWelcome "$out/welcome.html" --instConclusion "$out/conclusion.html" \
         --signAppIdentity - --signEntitlements "$HERE/orvale.entitlements"
       rm "$out/Info.plist" "$out/welcome.html" "$out/conclusion.html"
-      mv "$out/Orvale-osx-Setup.pkg" "$out/Orvale-Mac.pkg"
+      # Install into the player's own Applications folder only. In the shared one the app belongs to the system, and both
+      # the install and every update after it would ask for an administrator password.
+      pkgutil --expand "$out/Orvale-osx-Setup.pkg" "$out/pkg"
+      sed -i '' -e 's/enable_localSystem="true"/enable_localSystem="false"/' "$out/pkg/Distribution"
+      grep -q 'enable_currentUserHome="true" enable_localSystem="false"' "$out/pkg/Distribution" \
+        || { cat "$out/pkg/Distribution"; echo "The Mac package's install places are not as expected."; exit 1; }
+      pkgutil --flatten "$out/pkg" "$out/Orvale-Mac.pkg"
+      rm -r "$out/pkg" "$out/Orvale-osx-Setup.pkg"
       ;;
     linux)
       vpk "${args[@]}" --mainExe orvale_launcher --icon "$ROOT/brand/icon/png/orvale-icon-256.png" --categories Game

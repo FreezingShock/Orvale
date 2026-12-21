@@ -10,5 +10,6 @@ Status: Decided (Nathan, 21 Dec 2026)
   its `saves/` and its git updates, unchanged.
 - Velopack is an optional dependency, so a checkout never compiles it.
 - An installed copy that fails to update leaves Play open. The checkout rule "behind means update first" is not for players.
+- The Mac installer uses the player's own `~/Applications`, so neither the install nor an update needs a password.
 
 How it works: `docs/kb/tooling/installers.md`.

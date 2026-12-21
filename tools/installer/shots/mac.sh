@@ -1,13 +1,13 @@
 #!/bin/bash
 # Photographs every screen a player meets on a Mac, on GitHub's machine: mac.sh <installer> <newer> <pictures>.
-# It changes that machine's security settings to get past the password question, so never run it on a real Mac.
+# It changes that machine's security settings to show the block a player meets, so never run it on a real Mac.
 [ -n "${CI:-}" ] || { echo "Only for GitHub's machines."; exit 1; }
 OUT="$1"; NEWER="$2"; PICS="$3"; mkdir -p "$PICS"
 shot() { screencapture -x "$PICS/$1.png"; }
 burst() { for n in $(seq -w 0 "$2"); do shot "$1_$n"; sleep "$3"; done; }
 ui() { osascript -e "$1" 2>&1 | head -3; }
 press() { ui "tell application \"System Events\" to tell process \"Installer\" to click button \"$1\" of window 1"; sleep 2; }
-APP=/Applications/Orvale.app
+APP="$HOME/Applications/Orvale.app"
 stop() { pkill -f orvale_launcher; pkill -f terrane_app; sleep 2; }
 start() { ORVALE_UPDATE_FEED="$1" "$APP/Contents/MacOS/orvale_launcher" >/dev/null 2>&1 & sleep 10; }
 
@@ -24,19 +24,13 @@ ui 'tell application "System Events" to key code 36'; sleep 1
 open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 8; shot 3_open_anyway
 ui 'quit app "System Settings"'; pkill -x CoreServicesUIAgent; sleep 1
 
-# 3. The installer, page by page. The password question is photographed, then switched off so the install can finish.
+# 3. The installer, page by page. It installs for this user only, so it asks for no password.
 xattr -d com.apple.quarantine "$PKG"
 open "$PKG"; sleep 7; shot 4_welcome
 press Continue; shot 5_next
 press Continue; shot 5_next2
-press Install; sleep 3; shot 6_password
-pkill -x SecurityAgent; sleep 2; pkill -x Installer; sleep 2
-sudo security authorizationdb write system.install.root.user allow
-sudo security authorizationdb write system.install.software allow
-open "$PKG"; sleep 6; press Continue; press Continue
-ui 'tell application "System Events" to tell process "Installer" to click button "Install" of window 1'
-burst 7_installing 14 0.6; sleep 6; shot 8_finished
-[ -d "$APP" ] || { echo "installing by command instead"; sudo installer -pkg "$PKG" -target /; sleep 5; }
+press Install; burst 7_installing 14 0.6; sleep 6; shot 8_finished
+[ -d "$APP" ] || { echo "installing by command instead"; installer -pkg "$PKG" -target CurrentUserHomeDirectory; sleep 5; }
 pkill -x Installer; stop
 
 # 4. Applications, first launch, an update waiting, updating, updated.

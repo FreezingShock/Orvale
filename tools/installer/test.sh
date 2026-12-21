@@ -26,11 +26,11 @@ FEED="$B"
 case "$(uname -s)" in
   Darwin)
     HOME_DIR="$HOME/Library/Application Support/Orvale"
-    sudo installer -pkg "$A/Orvale-Mac.pkg" -target /
-    APP="/Applications/Orvale.app/Contents/MacOS/orvale_launcher"
-    codesign --verify --deep --strict --verbose=2 /Applications/Orvale.app
+    installer -pkg "$A/Orvale-Mac.pkg" -target CurrentUserHomeDirectory   # no password: it is this user's own folder
+    APP="$HOME/Applications/Orvale.app/Contents/MacOS/orvale_launcher"
+    codesign --verify --deep --strict --verbose=2 "$HOME/Applications/Orvale.app"
     lipo -archs "$APP"
-    ls -ld /Applications/Orvale.app
+    ls -ld "$HOME/Applications/Orvale.app"
     ;;
   Linux)
     HOME_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/orvale"
