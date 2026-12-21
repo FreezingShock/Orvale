@@ -150,9 +150,13 @@ fn build_forest() -> Forest {
         if BUILDINGS.iter().any(|b| {
             matches!(
                 b.kind,
-                Kind::Study | Kind::Weaver | Kind::Cookhouse | Kind::GrowerHome
+                Kind::Study | Kind::Weaver | Kind::Cookhouse | Kind::GrowerHome | Kind::Festival
             ) && dist(x - b.x, z - b.z) < b.r + 9.0
         }) {
+            return;
+        }
+        // Reserved feature sites stay clear (`sites`), with room for crowns.
+        if sites::site_at(x, z, 4).is_some() {
             return;
         }
         // A trunk, its roots and a low crown never stand on a path (Nate, 21 Dec: paths must stay walkable).

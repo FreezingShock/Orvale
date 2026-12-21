@@ -268,11 +268,23 @@ impl App {
         let mine_ms = t_mine.elapsed().as_secs_f32() * 1e3;
         lap.end(crate::frame_stats::AIM);
         let aim_split = (aim_ms, mine_ms);
+        let t_view = Instant::now();
         let (fwd, right, up) = self.frame_view();
         let (fwd, right, up) = self.shaken(fwd, right, up);
+        let view_ms = t_view.elapsed().as_secs_f32() * 1e3;
+        let t_char = Instant::now();
         self.build_character_frame();
+        let char_ms = t_char.elapsed().as_secs_f32() * 1e3;
         let clock = self.wave_clock();
+        let t_eye = Instant::now();
         let eye = self.camera_eye();
+        let eye_ms = t_eye.elapsed().as_secs_f32() * 1e3;
+        // A slow character span names its part in the chunk log (TERRANE_CHUNK_LOG), for the launch audit.
+        if view_ms + char_ms + eye_ms > 20.0 {
+            crate::pool::log_mark(&format!(
+                "slow character span: frame_view {view_ms:.1} ms, build_character_frame {char_ms:.1} ms, camera_eye {eye_ms:.1} ms"
+            ));
+        }
         lap.end(crate::frame_stats::CHARACTER);
         // Save news from the world thread, which the loop below queues. Notices need the whole app, so they are
         // said here, before the GPU is borrowed. A bed's answer and a broken respawn bed ride along.
@@ -1347,6 +1359,21 @@ impl App {
                 crate::test_fault::fire(&gpu.device);
                 fs.note(&crate::startup::line());
             }
+            let cam = [self.player.pos.x, self.player.pos.y, self.player.pos.z];
+            let r2 = super::splash::NEAR_BLOCKS * super::splash::NEAR_BLOCKS;
+            let near = gpu
+                .pool
+                .chunks
+                .keys()
+                .filter(|p| p.lod == 0 && crate::pool::chunk_dist2(p, cam) <= r2)
+                .count();
+            play_marks(
+                &mut self.play_chunks,
+                self.game.menu_open(),
+                gpu.pool.chunks.len(),
+                near,
+                |line| fs.note(line),
+            );
         }
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
@@ -5536,4 +5563,44 @@ fn preload_on() -> bool {
 /// `TERRANE_POOL_DUMP=1` turns on the periodic coarse-chunk dump (see `dump_uncovered`).
 fn pool_dump_on() -> bool {
     crate::pool::pool_dump_on()
+}
+
+/// The Play-to-playable marks of the launch timeline, written as `startup` lines once each: `play_frame` (the first
+/// frame with the menus closed after Play), `play_near` (the chunks around the player have loaded, the splash's own
+/// measure) and `play_quiet` (the chunk count has not moved for 60 frames after that). Read them next to `play`, which
+/// is the click. Nothing is marked before Play.
+fn play_marks(
+    held: &mut (usize, u32),
+    menu_open: bool,
+    chunks: usize,
+    near: usize,
+    mut note: impl FnMut(&str),
+) {
+    use crate::startup::{mark, reached};
+    if reached(&["play"]) == 0 || menu_open {
+        return;
+    }
+    if reached(&["play_frame"]) == 0 {
+        mark("play_frame");
+        note(&crate::startup::line());
+    }
+    let need = (super::splash::NEAR_TARGET as f32 * 0.9).ceil() as usize;
+    if reached(&["play_near"]) == 0 {
+        if near >= need {
+            mark("play_near");
+            note(&crate::startup::line());
+        }
+        return;
+    }
+    if reached(&["play_quiet"]) == 0 {
+        if chunks == held.0 {
+            held.1 += 1;
+        } else {
+            *held = (chunks, 0);
+        }
+        if held.1 >= 60 {
+            mark("play_quiet");
+            note(&crate::startup::line());
+        }
+    }
 }

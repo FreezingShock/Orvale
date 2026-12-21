@@ -4,6 +4,18 @@ How to build a house, barn or tower in Orvale so it looks hand-made, not boxed. 
 
 Reference images (SkyBlock, Wynncraft, our own captures) live in the project files at `/mnt/project-files/build-refs/` and `/mnt/project-files/<slug>/`. Look at them, link them from your session log, **never commit them** (public repo, and the @cezoram_ frames never).
 
+## 0. The Brief (write it first, put it in the session log)
+
+No blocks until the Brief exists. It is five lines at the top of the session log (template: `docs/workflow/session-log.md`), and a reviewer checks the finished building against it:
+
+1. **History line**: one sentence on who built it and why it looks the way it does (section 8, rule 2).
+2. **Palette**: 3 wall, 2 roof, 2 trim, 1 accent, by block name (rule 1). Six or more is noise.
+3. **Silhouette**: roof shape, two or three things that break the outline (dormer, chimney, overhang, ridge), and the one deliberate asymmetry.
+4. **Interior**: the room's job and 4 to 6 named pieces, each with a facing and a reason (section 4).
+5. **Approach**: which way it faces, the path to its door, and the tree-free yard (radius + 9 or more).
+
+For a Garden trade house also name its job block, bed and `HOMES` line (`villagers::garden`). The Brief is not a design essay; if a line has no answer yet, that is the thing to decide before you build.
+
 ## 1. How a building is code
 
 A building is a pure function `fn(dx, dy, dz) -> Option<Cell>` from the site centre, with `dy` 1 on the first block above the natural ground (`buildings.rs::building_cell`). `None` = leave the terrain; `Some(Cell::Air)` = carve air; `b("name")` = a registry block. No state, no world calls: the same inputs give the same block on every machine.
@@ -89,9 +101,11 @@ From the Garden builds of 18-20 Dec. Each is something Nate rejected.
 
 ## 7. Build workflow and checks
 
+0. Write the Brief (section 0). Post the first contact sheet (step 3) to Nate before you polish, not after.
+
 1. Read the references in `/mnt/project-files/build-refs/` for the style you target, and the captured result of the last similar building (`/mnt/project-files/great-barn2/`, `fletcher-lodge/`, `lorekeeper-study/`).
-2. Write the cell function with helpers; run `cargo test --release -p orvale_core garden_layout` (the audit tests cover grounding, water and registry names).
-3. Capture three views: the approach (exterior from the path), a side elevation (overhang and ridge), and an interior from the door looking in and one looking up. `DIM=garden VIEW=3 tools/snap.sh views.txt`; garden ground is about y 131; interior eye about y 132.6. Save under `/mnt/project-files/<slug>/`.
+2. Write the cell function with helpers; run `cargo test --release -p orvale_core garden_layout`. The audit tests cover grounding, water and registry names (`audit.rs`) and the repeat complaints of section 6 (`audit_buildings.rs`: roof undersides and their facing, hovering plants, ceilings in bottom slabs, clutter, doors buried in trees, overlapping sites). A failure names the mistake; fix the building rather than add to a test's `KNOWN` list.
+3. **Use `tools/snap_site.sh <kind>`**: it takes front, left, right and back approaches plus an inside and a look-up view, with every eye checked to stand in open air (no more cameras inside a tree crown), and writes a contact sheet. Skipped views are a finding: a site with no clear approach is buried in trees. By hand, capture three views: the approach (exterior from the path), a side elevation (overhang and ridge), and an interior from the door looking in and one looking up. `DIM=garden VIEW=3 tools/snap.sh views.txt`; garden ground is about y 131; interior eye about y 132.6. Save under `/mnt/project-files/<slug>/`.
 4. Check the mistakes list above against the shots. Fix, re-capture.
 5. Log the session; add any new lesson to section 6 and a rule to PLACEMENT/DETAIL.
 
@@ -126,9 +140,10 @@ Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved
 
 ## 9. Ideas to try
 
-- A shared `roof::gable(...)` helper that emits stairs, ridge, overhang and undersides from a rectangle and a material.
+- (Done 21 Dec: `building_kit::Gable`, section 11.)
 - An audit test: every roof stair has a solid or `_top` stair under it; every flower has a full block under it.
-- A building "kit" of tested pieces (window, door frame, chimney, dormer, flower box) so new houses reuse them.
+- (Done 21 Dec: `building_kit::parts`, section 11.)
+- (Done 21 Dec: the audit tests in `audit_buildings.rs`.)
 
 ## 10. Lessons from the Garden polish pass (21 Dec)
 
@@ -136,3 +151,18 @@ Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved
 - **Do not stack open trapdoor shutters down a wall.** The audit forces the lowest block of a column to touch the ground, so a shutter beside a window needs a full column of trapdoors, which reads as a stack of perforated boards (and as a second door beside the real one). Flower boxes (full plank + flower) under the window read better. Shutters only where a support block already stands under them.
 - **A chimney breaks a big thatch roof.** A lit furnace on the gable wall with a stone stack through the ridge (as on the cookhouse) turned the Fletcher, Grower and Weaver roofs from a flat slab into a silhouette.
 - Aqueduct piers are banded with a dressed `stone` course every fifth block and mossy near the ground.
+
+## 11. The shared kit (`building_kit`, 21 Dec)
+
+Roofs, windows, door frames, chimneys and dormers live once in `crates/orvale_core/src/building_kit/`. The kit is geometry only: it answers "what piece is in this cell" with a `Piece` (`Air`, `Block(name)` or `Stair { base, facing, top }`), so the Garden and the home-world village both use it. The Garden turns a piece into a cell with `garden_layout::kit::cell`; the village turns a stair into `stairs::stair_id` and a block with its own name lookup.
+
+- **Gable roof:** `Gable { footprint, ridge, eave_dy, eave_over, end_over, roof, drip, ridge_block }`. `gable.at(dx, dy, dz)` gives the stair, drip edge, ridge block and the opposite-facing `_top` undersides (under the drip edge and the gable overhang too). `gable.gable_end(..)` is true for the end-wall cells that fill the triangle under the roof. `gable.reach()` is the box to size the site radius from. **Walls win:** ask the wall first, then the gable.
+- **Parts** (`building_kit::parts`): `window` (panes, sloping stair sill, lintel), `door_frame` (door shape from the facing, posts, lintel), `chimney` (weathered stack, stone slab cap, hearth whose mouth faces the room), `dormer` (glass face, stair cap, air niche behind). All are tested in all four facings, and every name they can emit is checked against the block registry.
+- Odd widths (across the ridge) get a ridge block; even widths meet in a two-stair peak. Prefer odd.
+- Keep a hand-built roof only where the design needs one the kit cannot make, and say why in the session log.
+
+## 13. Workflow tools (21 Dec)
+
+- `tools/snap_site.sh <kind>` for views that never sit in a tree; the helper is the ignored test `site_views`.
+- `audit_buildings.rs` turns mistakes 1, 2, 4, 5, 6, 7 and 8 into tests. Known offenders are listed in each test's `KNOWN` with a reason, and the list only shrinks. Mistakes 3, 9, 10, 11 and 12 still need eyes.
+- The Study's roof undersides faced the same way as the stair above (mistake 2) until this audit found it; its own unit test had the wrong answer baked in. A test written to match what the code does will not catch a wrong rule.

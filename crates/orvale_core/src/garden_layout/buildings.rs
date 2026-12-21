@@ -26,6 +26,8 @@ pub(super) enum Kind {
     GrowerHome,
     /// A fenced animal paddock beside a farm barn (`livestock.rs`).
     Paddock,
+    /// The festival square: plaza, stage, lantern strings and harvest tables (`festival.rs`).
+    Festival,
 }
 
 pub(super) struct Building {
@@ -80,25 +82,38 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
     // The animal paddock, south of the west barn at the same floor level (the barn's audit box reaches it).
-    site(Kind::Paddock, -60, 92, super::livestock::R),
+    site(Kind::Paddock, -60, 91, super::livestock::R),
+    site(Kind::Festival, super::festival::X, super::festival::Z, super::festival::R),
     site_f(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R, Facing::West),
 ];
 
 /// The floor block of a building site: stone inside a mill, planks inside a barn, packed path around.
 pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
-    for b in BUILDINGS {
-        let (dx, dz) = (x - b.x, z - b.z);
+    BUILDINGS
+        .iter()
+        .find_map(|b| ground_for(b, b.face, x - b.x, z - b.z))
+}
+
+/// `building_ground` for one site, turned to `face` (the offset `dx`, `dz` is the world's). Tests turn every site
+/// all four ways through this.
+pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option<Cell> {
+    {
         // The great barn's front yard (kitchen garden, hay yard) reaches past its circle.
         let yard = b.kind == Kind::GreatBarn && (-13..=12).contains(&dx) && (6..=13).contains(&dz);
         if dist(dx, dz) <= b.r || yard {
-            let (dx, dz) = if matches!(b.kind, Kind::Fletcher | Kind::GrowerHome | Kind::Cookhouse)
-            {
-                b.face.to_local(dx, dz)
+            let (dx, dz) = if matches!(
+                b.kind,
+                Kind::Fletcher | Kind::GrowerHome | Kind::Cookhouse | Kind::Study | Kind::Weaver
+            ) {
+                face.to_local(dx, dz)
             } else {
                 (dx, dz)
             };
             if b.kind == Kind::Fletcher {
                 return Some(super::fletcher::ground(dx, dz));
+            }
+            if b.kind == Kind::Festival {
+                return Some(super::festival::ground(dx, dz));
             }
             if b.kind == Kind::Weaver {
                 return Some(Cell::Block(weaver::ground(dx, dz)));
@@ -114,14 +129,14 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 return Some(super::livestock::ground(lx, lz));
             }
             if matches!(b.kind, Kind::Windmill | Kind::Shed | Kind::Well) {
-                let (lx, lz) = b.face.to_local(dx, dz);
+                let (lx, lz) = face.to_local(dx, dz);
                 return Some(Cell::Block(farmsteads::ground(b.kind, lx, lz)));
             }
             if b.kind == Kind::Cookhouse {
                 return Some(Cell::Block(super::cookhouse::ground(dx, dz)));
             }
             let (dx, dz) = if b.kind == Kind::Barn {
-                b.face.to_local(dx, dz)
+                face.to_local(dx, dz)
             } else {
                 (dx, dz)
             };
@@ -134,7 +149,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
                 Kind::Study => false,
                 Kind::Cookhouse => false,
-                Kind::GrowerHome | Kind::Fletcher | Kind::Paddock => false,
+                Kind::GrowerHome | Kind::Fletcher | Kind::Festival | Kind::Paddock => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -196,11 +211,17 @@ fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
             return None;
         }
         let top = column(x, z)?.top;
-        if y != top + 1 || top != ground_natural(b.x, b.z) {
+        let dy = y - top;
+        // Two courses high with a lantern on a post every fifth cell, so the yard reads from a distance.
+        let post = (x * 3 + z * 5).rem_euclid(5) == 0;
+        if !(1..=2).contains(&dy) && !(post && dy == 3) || top != ground_natural(b.x, b.z) {
             return None;
         }
         if (-2..=2).any(|ax| (-2..=2).any(|az| is_walkway(x + ax, z + az))) {
             return None;
+        }
+        if dy == 3 {
+            return Some(Cell::Block("lantern"));
         }
         return Some(Cell::Block(if hash(x, z, 77) % 3 == 0 {
             "mossy_cobble_wall"
@@ -222,21 +243,7 @@ fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
             return None;
         }
         // A neighbouring site's box may overlap this one's (the lodge and the windmill): keep looking on `None`.
-        let (lx, lz) = b.face.to_local(dx, dz);
-        let found = match b.kind {
-            Kind::Windmill | Kind::Shed | Kind::Well => {
-                farmsteads::cell(b.kind, lx, dy, lz).map(|c| turn_cell(c, b.face))
-            }
-            Kind::Barn => barns::barn_cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
-            Kind::Silo => barns::silo_cell(dx, dy, dz),
-            Kind::GreatBarn => barns::great_barn_cell(dx, dy, dz),
-            Kind::Study => study::cell(dx, dy, dz),
-            Kind::Cookhouse => super::cookhouse::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
-            Kind::Weaver => weaver::cell(dx, dy, dz),
-            Kind::GrowerHome => grower_homestead::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
-            Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
-            Kind::Paddock => super::livestock::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
-        };
+        let found = cell_for(b, b.face, dx, dy, dz);
         if found.is_some() {
             // An eave or beam that reaches over a path is cut so the path keeps its headroom.
             if (dy == 1 || dy == 2) && is_walkway(x, z) {
@@ -246,4 +253,24 @@ fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
         }
     }
     None
+}
+
+/// One block of a site above its floor, turned to `face` (the offset `dx`, `dz` is the world's).
+pub(super) fn cell_for(b: &Building, face: Facing, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
+    let (lx, lz) = face.to_local(dx, dz);
+    match b.kind {
+        Kind::Windmill | Kind::Shed | Kind::Well => {
+            farmsteads::cell(b.kind, lx, dy, lz).map(|c| turn_cell(c, face))
+        }
+        Kind::Barn => barns::barn_cell(lx, dy, lz).map(|c| turn_cell(c, face)),
+        Kind::Silo => barns::silo_cell(dx, dy, dz),
+        Kind::GreatBarn => barns::great_barn_cell(dx, dy, dz),
+        Kind::Study => study::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
+        Kind::Cookhouse => super::cookhouse::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
+        Kind::Weaver => weaver::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
+        Kind::GrowerHome => grower_homestead::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
+        Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
+        Kind::Festival => super::festival::cell(dx, dy, dz),
+        Kind::Paddock => super::livestock::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
+    }
 }

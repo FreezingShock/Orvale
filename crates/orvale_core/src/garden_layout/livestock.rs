@@ -62,7 +62,7 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if dz == HALF && dx == 0 {
             return (dy == 1).then_some(Cell::Block("oak_fence_gate"));
         }
-        if dy == 1 {
+        if dy == 1 || (dy == 2 && ax == HALF && az == HALF) {
             return b("plank_fence");
         }
         return None;
@@ -90,7 +90,7 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             None
         }
         2 if (dx, dz) == (-3, -3) || (dx, dz) == (-1, -3) => b("plank_fence"),
-        3 if (-3..=-1).contains(&dx) && dz == -3 => b("thatch_slab"),
+        3 if (-3..=-1).contains(&dx) && (-3..=-2).contains(&dz) => b("thatch_slab"),
         _ => None,
     }
 }

@@ -30,12 +30,15 @@ use crate::crops::{self, Crop};
 
 #[cfg(test)]
 mod audit;
+#[cfg(test)]
+mod audit_buildings;
 mod barns;
 mod buildings;
 mod connectors;
 mod cookhouse;
 mod details;
 mod farmsteads;
+pub mod festival;
 mod fields;
 pub mod fletcher;
 pub mod grower_homestead;
@@ -46,6 +49,7 @@ pub mod old_oak;
 mod palette;
 mod plaza_trees;
 mod roof;
+pub mod sites;
 mod rotate;
 pub use rotate::{world_col, world_step};
 pub mod study;
@@ -350,7 +354,21 @@ fn ground_h(x: i32, z: i32) -> i32 {
 
 /// The column at (`x`, `z`), or `None` for open void.
 pub fn column(x: i32, z: i32) -> Option<Column> {
-    column_impl(x, z, true)
+    let mut c = column_impl(x, z, true)?;
+    // A reserved feature site (`sites`) has its crops, verge walls and hedges cleared to turf for its owner to fill;
+    // paths, channels and water stay, so nothing upstream is cut off.
+    if sites::site_at(x, z, 0).is_some() {
+        let farm = matches!(
+            c.zone,
+            Zone::HearthRows | Zone::OrchardTerrace | Zone::RareBeds | Zone::Fallow
+        ) || (c.zone == Zone::Path && !palette::is_path_surface(c.surface));
+        let channel = matches!(c.surface, Cell::Hook(h) if h.want.contains("irrigation"));
+        if farm && !channel && c.water.is_none() {
+            c.surface = Cell::Hook(&GARDEN_TURF);
+            c.above = Cell::Air;
+        }
+    }
+    Some(c)
 }
 
 /// `column` without the door paths (the door paths are found by walking `column_bare`).
@@ -409,6 +427,8 @@ fn column_impl(x: i32, z: i32, with_doors: bool) -> Option<Column> {
     if d2(ex, ez) <= PAD_R * PAD_R {
         let above = if palette::LANTERNS.contains(&(ex, ez)) {
             Cell::Block("lantern")
+        } else if let Some((_, pot)) = palette::POTS.iter().find(|(c, _)| *c == (ex, ez)) {
+            Cell::Block(pot)
         } else {
             Cell::Air
         };
@@ -1132,6 +1152,7 @@ mod tests {
                 Kind::Fletcher => (0, 3),
                 // The gate itself stands at 4; the cell before it must be open.
                 Kind::Paddock => (0, 5),
+                Kind::Festival => (0, 3),
             };
             // A turned building has its door on the side it faces.
             let (wx, wz) = b.face.to_world(door.0, door.1);

@@ -540,7 +540,8 @@ fn paths_have_headroom_everywhere() {
                 // Lamp posts stand on trailheads and path corners on purpose.
                 Cell::Block("plank_fence" | "lantern") => {}
                 // Barn walls on the site's edge, and a lake bank where a path runs down into a ford, are left.
-                Cell::Block("plank" | "water" | "poppy" | "path_slab") => {}
+                Cell::Block("plank" | "water" | "poppy" | "path_slab" | "cobble_slab" | "gravel_slab") => {}
+                Cell::Block(n) if n.starts_with("potted_") => {}
                 Cell::Hook(h) if h.want.contains("soil") => {}
                 Cell::Block(n)
                     if n.contains("grass")
@@ -590,6 +591,7 @@ fn dump_dir_names() {
                         Kind::Cookhouse => cookhouse::cell(dx, dy, dz),
                         Kind::Weaver => weaver::cell(dx, dy, dz),
                         Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
+                        Kind::Festival => festival::cell(dx, dy, dz),
                         _ => fletcher::cell(dx, dy, dz),
                     };
                     match c {

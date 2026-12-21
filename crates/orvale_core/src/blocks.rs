@@ -634,7 +634,7 @@ pub const STAIR_BASES: [&str; 44] = [
     "red_sandstone_bricks",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 352] = [
+pub(crate) const STAIR_NAMES: [&str; 352] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",

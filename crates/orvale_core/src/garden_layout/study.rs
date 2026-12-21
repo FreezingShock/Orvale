@@ -41,13 +41,14 @@ fn stair(dir: char) -> &'static str {
     }
 }
 
-/// The same stair upside down, for the underside of a roof stair.
+/// The underside of a roof stair facing `dir`: the upside-down stair facing the OPPOSITE way (BUILDING.md section 3;
+/// the same facing makes a sawtooth ceiling).
 fn stair_under(dir: char) -> &'static str {
     match dir {
-        's' => "plank_stair_south_top",
-        'n' => "plank_stair_north_top",
-        'e' => "plank_stair_east_top",
-        _ => "plank_stair_west_top",
+        's' => "plank_stair_north_top",
+        'n' => "plank_stair_south_top",
+        'e' => "plank_stair_west_top",
+        _ => "plank_stair_east_top",
     }
 }
 
@@ -255,6 +256,8 @@ fn yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             (3, 6 | 7) => b(stair('w')),
             // The sundial by the east bench.
             (5, 7) => b("sundial"),
+            // Potted plants on the corners of the front bed.
+            (-5 | 5, 5) => b(if dx < 0 { "potted_lavender" } else { "potted_marigold" }),
             // Flower beds along the front of the house, and a patch at each side.
             (-5..=-3 | 3..=5, 5) => {
                 b(["lavender", "marigold", "bluebell"][hash(dx, dz) as usize % 3])
@@ -377,9 +380,9 @@ mod tests {
                     assert_eq!(
                         under,
                         Some(if dz > 0 {
-                            "plank_stair_south_top"
-                        } else {
                             "plank_stair_north_top"
+                        } else {
+                            "plank_stair_south_top"
                         })
                     );
                 }
