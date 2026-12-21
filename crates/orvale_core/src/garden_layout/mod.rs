@@ -385,6 +385,8 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     if d2(ex, ez) <= PAD_R * PAD_R {
         let above = if palette::LANTERNS.contains(&(ex, ez)) {
             Cell::Block("lantern")
+        } else if let Some((_, pot)) = palette::POTS.iter().find(|(c, _)| *c == (ex, ez)) {
+            Cell::Block(pot)
         } else {
             Cell::Air
         };
