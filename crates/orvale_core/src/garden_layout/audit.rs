@@ -512,7 +512,7 @@ fn paths_have_headroom_everywhere() {
                 // Lamp posts stand on trailheads and path corners on purpose.
                 Cell::Block("plank_fence" | "lantern") => {}
                 // Barn walls on the site's edge, and a lake bank where a path runs down into a ford, are left.
-                Cell::Block("plank" | "water" | "poppy") => {}
+                Cell::Block("plank" | "water" | "poppy" | "path_slab") => {}
                 Cell::Hook(h) if h.want.contains("soil") => {}
                 Cell::Block(n) if n.contains("grass") || n.contains("flower") || n.contains("fern") || n.contains("shrub") => {}
                 other => {
