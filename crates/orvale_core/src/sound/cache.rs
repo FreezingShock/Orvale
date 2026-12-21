@@ -150,6 +150,7 @@ pub fn every() -> Vec<Sound> {
             .iter()
             .map(|&c| Sound::Creature(c)),
     );
+    out.extend(super::Act::ALL.iter().map(|&a| Sound::Act(a)));
     out
 }
 

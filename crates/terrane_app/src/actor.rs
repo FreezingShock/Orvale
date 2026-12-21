@@ -821,6 +821,20 @@ impl Frame {
         }
     }
 
+    /// A gateway's voxels, on the axes of its `place`. They are solid at any distance: nothing fades as the eye comes
+    /// close, unlike `particles`.
+    pub fn gateway(
+        &mut self,
+        place: &terrane_core::particles::Place,
+        voxels: &[terrane_core::gateway::Voxel],
+    ) {
+        let [r, u, f] = [place.right(), place.up, place.forward].map(Vec3::from_array);
+        for v in voxels {
+            let axes = [r * v.half[0], u * v.half[1], f * v.half[2]];
+            self.boxed(Vec3::from_array(v.at), axes, v.rgb, 255, v.glow);
+        }
+    }
+
     /// A box `length` long along unit `dir` and `width` square across it, centred on `c`: a spark's streak.
     #[allow(clippy::too_many_arguments)]
     pub fn streak(

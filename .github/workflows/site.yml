@@ -11,6 +11,7 @@ on:
     paths:
       - "site/**"
       - "tools/site/**"
+      - "brand/**"
       - "tools/codex/**"
       - "crates/orvale_core/**"
       - ".github/workflows/site.yml"

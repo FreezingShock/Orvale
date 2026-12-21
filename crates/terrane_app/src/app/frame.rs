@@ -357,7 +357,7 @@ impl App {
         }
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
-        self.travel.hold();
+        self.travel.stage(gpu);
         let replaying = !self.travel.held.is_empty();
         crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
@@ -551,6 +551,20 @@ impl App {
                 // A bed's answer needs the whole app: it is taken up with the save news, next frame.
                 Ok(m @ Msg::Rest(_)) => self.save_news.push(m),
                 Ok(m @ Msg::Ate(_)) => self.save_news.push(m),
+                Ok(Msg::Plate(pressed, cell)) => {
+                    let at = [
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.1,
+                        cell[2] as f32 + 0.5,
+                    ];
+                    let act = if pressed {
+                        orvale_core::sound::Act::PlateDown
+                    } else {
+                        orvale_core::sound::Act::PlateUp
+                    };
+                    self.spot_sounds
+                        .push((orvale_core::sound::Sound::Act(act), at));
+                }
                 Ok(Msg::Flap(open, cell)) => {
                     let at = [
                         cell[0] as f32 + 0.5,
@@ -579,10 +593,19 @@ impl App {
                             cell[1] as f32 + 1.0,
                             cell[2] as f32 + 0.5,
                         ];
-                        let sound = if opening {
-                            orvale_core::sound::Event::DoorOpen
-                        } else {
-                            orvale_core::sound::Event::DoorClose
+                        // A fence gate is lighter than a door: its own creak and latch.
+                        let block = terrane_core::player::Blocks::block(
+                            &mut self.collision,
+                            cell[0],
+                            cell[1],
+                            cell[2],
+                        );
+                        use orvale_core::sound::{Act, Event};
+                        let sound = match (orvale_core::fence_gates::is_gate(block), opening) {
+                            (true, true) => Event::Act(Act::GateOpen),
+                            (true, false) => Event::Act(Act::GateClose),
+                            (false, true) => Event::DoorOpen,
+                            (false, false) => Event::DoorClose,
                         };
                         self.spot_sounds
                             .push((orvale_core::sound::sound_for(sound), at));
@@ -628,15 +651,37 @@ impl App {
                             let _ = self.profile.inventory.take_one(slot);
                         }
                     }
-                    // A struck flame throws sparks; a pinched one a puff of smoke. The click and the fizz are
-                    // stand-in sounds until fire has its own.
+                    // Soil, water and seeds are heard where they are worked.
+                    let worked = match kind {
+                        UseKind::Till | UseKind::TillDamp => Some(orvale_core::sound::Act::Till),
+                        UseKind::Plant(_) => Some(orvale_core::sound::Act::Sow),
+                        UseKind::Scoop => Some(orvale_core::sound::Act::Scoop),
+                        UseKind::Pour => Some(orvale_core::sound::Act::Pour),
+                        _ => None,
+                    };
+                    if let Some(act) = worked {
+                        let at = [
+                            cell[0] as f32 + 0.5,
+                            cell[1] as f32 + 0.8,
+                            cell[2] as f32 + 0.5,
+                        ];
+                        self.spot_sounds
+                            .push((orvale_core::sound::Sound::Act(act), at));
+                    }
+                    // A struck flame throws sparks; a pinched one a puff of smoke.
                     if matches!(kind, UseKind::Ignite | UseKind::Snuff) {
                         let (sound, at) = if kind == UseKind::Ignite {
                             self.flame_fx.strike(cell);
-                            (orvale_core::sound::Event::SlotClick, cell)
+                            (
+                                orvale_core::sound::Event::Act(orvale_core::sound::Act::Ignite),
+                                cell,
+                            )
                         } else {
                             self.flame_fx.snuff(cell);
-                            (orvale_core::sound::Event::Fizzle, cell)
+                            (
+                                orvale_core::sound::Event::Act(orvale_core::sound::Act::Snuff),
+                                cell,
+                            )
                         };
                         let at = [at[0] as f32 + 0.5, at[1] as f32 + 0.5, at[2] as f32 + 0.5];
                         self.spot_sounds
@@ -2928,9 +2973,24 @@ impl App {
         // Breath is held still while a menu or the title holds the body.
         if !settling {
             let under = self.player.body.submerged;
+            let most = health::max_breath(&t);
+            let before = self.vitals.air(most);
             if let Some(hit) = self.vitals.breathe(dt, under, self.mode.mode(), &t) {
                 self.hurt(hit, 0.0, max);
             }
+            // Bubbles every other second in the last third of the air, and a gasp on coming up short of breath.
+            let left = self.vitals.air(most);
+            if under && left < most / 3.0 && (left / 2.0).floor() != (before / 2.0).floor() {
+                self.play_event(orvale_core::sound::Event::Act(
+                    orvale_core::sound::Act::LowAir,
+                ));
+            }
+            if !under && self.was_under && left < most * 0.6 && !self.vitals.dead {
+                self.play_event(orvale_core::sound::Event::Act(
+                    orvale_core::sound::Act::Gasp,
+                ));
+            }
+            self.was_under = under;
         }
         // `hud_breath` pins the breath bar part-empty, since a capture never ticks it.
         if self
