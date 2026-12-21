@@ -1,6 +1,6 @@
 # The guided first hour from step 1 to the Garden, with cheats for the grinding (21 Dec 2026). Each step is checked
 # with `expect guide <steps done>`; the shots are the text the player sees. Run with a new saves folder.
-# env: TERRANE_GARDEN_LOCK=1
+# env: TERRANE_GARDEN_LOCK=1 TERRANE_GATEWAY_STEP=0.0333
 wait_ms 3000
 click left 640 470
 wait_ms 20000
@@ -233,23 +233,25 @@ wait_ms 4000
 shot fhf_10_elder
 key tap Escape
 wait 6
-stand -115 62 -85 0 0
-wait 10
+# Back to the spawn point (the gateway needs open ground), then walk in. Waits are in frames for slow renderers.
+die
+wait_ms 30000
 conjure 3
-wait_ms 4000
+wait 55
 key down KeyW
-wait_ms 1500
-wait 20
+wait 14
 key up KeyW
-wait 4
 expect dimension 1
-wait_settled 60000
+wait_near 60000
 face_crowd 3 Hallie
 wait_ms 6000
 click right 640 400
-wait_ms 4000
+wait_ms 5000
 shot fhf_10_hallie
 key tap Digit1
-wait_ms 4000
+wait_ms 5000
+shot fhf_10_offer
+key tap Digit1
+wait_ms 5000
 expect guide 10
 shot fhf_10_done
