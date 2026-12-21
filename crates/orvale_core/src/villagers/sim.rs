@@ -266,6 +266,8 @@ pub struct TradeView {
     pub name: String,
     pub key: VillagerKey,
     pub trades_done: u32,
+    /// The villager keeps the Garden market stall: the menu shows "Market stall", not the job's name.
+    pub stall: bool,
     pub offers: Vec<super::trade::Shown>,
 }
 
@@ -1042,6 +1044,7 @@ impl Villagers {
             name: v.name.clone(),
             key: v.key,
             trades_done: v.trades_done,
+            stall: self.keeps_stall(v),
             offers: offers
                 .iter()
                 .enumerate()
