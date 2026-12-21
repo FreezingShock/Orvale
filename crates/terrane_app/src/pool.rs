@@ -813,6 +813,26 @@ impl Pool {
         p
     }
 
+    /// An empty pool of the same kind, for a world that is loaded before it is shown: its chunks play no reveal.
+    pub(crate) fn parked(&self, origin: [f32; 3]) -> Pool {
+        let layout = self
+            .fringe_layout
+            .clone()
+            .expect("Pool::configured sets the fringe layout");
+        let mut p = Pool::configured(layout, self.blend);
+        p.begin_plain(origin);
+        p
+    }
+
+    /// Puts a parked pool on screen; the one that was there goes into `other`. The epoch moves past both, so the culler
+    /// remakes its bind groups on the new pages.
+    pub(crate) fn swap(&mut self, other: &mut Pool) {
+        let epoch = self.page_epoch.max(other.page_epoch).wrapping_add(1);
+        other.instant = self.instant;
+        std::mem::swap(self, other);
+        self.page_epoch = epoch;
+    }
+
     pub fn new() -> Pool {
         Pool {
             blend: false,

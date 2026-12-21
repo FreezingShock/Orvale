@@ -120,3 +120,5 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
 - **Count vertices before designing a repeated model.** Solid 3D flower heads looked good but cost twice the old vertices and had to be redrawn (#1801). Instead: Set the old model's mean vertex count as a test first; for plants use crossed cards (flower_models.rs).
 
 - **A flat card vanishes seen edge-on.** Side heads drawn on the two main crossed cards were single cards and thinned to a line (#1824). Instead: Give every bloom off the middle its own crossed card; look from eight yaws (spritesheet <dir> angles).
+
+- **Particles fade within 2.2 blocks of the eye and vanish within 0.7** (`actor.rs` `NEAR_FADE`, `NEAR_CUT`). The first portal was made of particles, so it could be seen through from close up. Instead: draw anything solid the player walks up to with `Frame::boxed` (a gateway: `Frame::gateway`).

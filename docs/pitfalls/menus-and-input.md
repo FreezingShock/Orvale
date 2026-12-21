@@ -60,3 +60,5 @@ Read when you touch egui widgets, Hearthbook or HUD layout, or write a `TERRANE_
 - **A covered toast waits.** Toasts raised under a menu, the Pack or an unlock card used to expire unseen; a sample player's Hearth Level card can still hide them in scripts. Instead: The stack's wait() holds them; in scripts, wait about 20 s after start before raising popups.
 
 - **Captures freeze the animation clock.** A preset put a card up and expected it to fold away; with the clock frozen the 0.2 s never passed, so the shot showed the old overlap (#1849). Instead: Pose the end state in the preset (queue it, or back-date its start), and test transitions in a core test.
+
+- **`click` can hover a title button without pressing it on a slow renderer.** At 1 fps the press is held over 0.8 s and egui drops it, so a script films the title for minutes. Instead: `mouse move`, `wait 2`, then `mouse down left` and `mouse up left` with no wait between (seen on lavapipe, 21 Dec).
