@@ -1072,7 +1072,9 @@ fn worker(
             if !ripe_crop(world.get_block(cell[0], cell[1], cell[2])) {
                 continue;
             }
-            let (block, cell) = take_cell(&mut world, &mut sent, cell, &respawn);
+            let Some((block, cell)) = take_cell(&mut world, &mut sent, cell, &respawn) else {
+                continue;
+            };
             fluid.touch(cell);
             dirty = true;
             aim_moved = true;
@@ -2312,17 +2314,17 @@ fn break_block(
     if !orvale_core::breaking::breakable(hit.id) {
         return None;
     }
-    Some(take_cell(world, sent, hit.block, respawn))
+    take_cell(world, sent, hit.block, respawn)
 }
 
 /// Takes the block at `cell` as a finished break does: peels, replants, clears or keeps it, and returns what broke
-/// (for its drops) with the cell. A broken target and a reaped crop both go through here.
+/// (for its drops) with the cell, or `None` when the block cannot be taken. A broken target and a reaped crop both go through here.
 fn take_cell(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
     cell: [i32; 3],
     respawn: &terrane_core::dimension::RespawnTable,
-) -> (BlockId, [i32; 3]) {
+) -> Option<(BlockId, [i32; 3])> {
     let [x, y, z] = cell;
     let was = world.get_block(x, y, z);
     // A block the designers marked to respawn (`thinway::respawn_table`) drops as a break but stays: the cell is
@@ -2332,7 +2334,7 @@ fn take_cell(
         && respawn_enabled()
         && !world.is_edited(x, y, z)
     {
-        return (was, cell);
+        return Some((was, cell));
     }
     // In the Garden a broken crop is replanted at stage 0 at once (Nate, 18 Dec: every crop respawns as its smallest
     // stage). It is a player's farming, so the new sprout is a normal saved edit, and the drop is the crop's own.
@@ -2340,14 +2342,14 @@ fn take_cell(
         if let Some(sprout) = orvale_core::farming::crop_at_stage(was, 0) {
             world.set_block(x, y, z, sprout);
             remesh(sent, cell);
-            return (was, cell);
+            return Some((was, cell));
         }
     }
     // A cherry bush is replanted the same way, as a young bush, whatever stage it was at.
     if !respawn.is_empty() && orvale_core::cherry_bush::is_bush(was) {
         world.set_block(x, y, z, orvale_core::cherry_bush::stage_id(0));
         remesh(sent, cell);
-        return (was, cell);
+        return Some((was, cell));
     }
     // An orchard fruit hit in the Garden is picked: its stalk stays to bear again, and a stalk cannot be broken.
     if !respawn.is_empty() && orvale_core::orchard::is_stem(was) {
@@ -2356,39 +2358,39 @@ fn take_cell(
     if !respawn.is_empty() {
         if let Some(stem) = orvale_core::orchard::spent_of(was) {
             world.set_block(x, y, z, stem);
-            remesh(sent, hit.block);
-            return Some((was, hit.block));
+            remesh(sent, cell);
+            return Some((was, cell));
         }
     }
     // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
     if let Some((left, drop)) = orvale_core::carpets::peel(was) {
         world.set_block(x, y, z, left);
         remesh(sent, cell);
-        return (drop, cell);
+        return Some((drop, cell));
     }
     // A carrot cake with a slice gone breaks into nothing (the state itself is reported, and it drops no item).
     if orvale_core::cake::is_eaten(was) {
         world.set_block(x, y, z, AIR);
         remesh(sent, cell);
-        return (was, cell);
+        return Some((was, cell));
     }
     // A potted plant lifts its plant out and leaves the empty pot; the plant is what drops.
     if let Some((pot, plant)) = orvale_core::flower_pots::peel(was) {
         world.set_block(x, y, z, pot);
         remesh(sent, cell);
-        return (plant, cell);
+        return Some((plant, cell));
     }
     // A cell of several candles loses one and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::candles::peel(was) {
         world.set_block(x, y, z, left);
         remesh(sent, cell);
-        return (drop, cell);
+        return Some((drop, cell));
     }
     // A snow layer thicker than one loses a layer and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::snow_layers::peel(was) {
         world.set_block(x, y, z, left);
         remesh(sent, cell);
-        return (drop, cell);
+        return Some((drop, cell));
     }
     // A door, a bed or a banner takes its other half with it, and drops once.
     let other = if orvale_core::doors::is_door(was) {
@@ -2416,7 +2418,7 @@ fn take_cell(
     }
     // A model block (a lantern in any state) breaks as its base item, whichever state it was in. A log lying along an
     // axis breaks as the upright log it is a copy of.
-    (model::base(terrane_core::block::unvariant(was)), cell)
+    Some((model::base(terrane_core::block::unvariant(was)), cell))
 }
 
 /// Milliseconds per block of distance from the last log to a falling leaf.
@@ -5706,7 +5708,7 @@ mod leaf_fall_tests {
         let none = terrane_core::dimension::RespawnTable::default();
         let t = Instant::now();
         for &(cell, _) in &found {
-            let (block, at) = take_cell(&mut world, &mut sent, cell, &none);
+            let (block, at) = take_cell(&mut world, &mut sent, cell, &none).expect("taken");
             assert_eq!((block, at), (ripe, cell));
             assert_eq!(world.get_block(cell[0], cell[1], cell[2]), AIR);
         }
