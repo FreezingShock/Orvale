@@ -1220,8 +1220,16 @@ impl Network {
                         // The crossbeam between the pillars.
                         c.stamps.push((fill_lo, surf - 5, Cell::Block("stone")));
                     } else {
-                        // A pier stands on a two-course plinth of grey stone.
+                        // A pier stands on a two-course plinth of grey stone, banded with a dressed course every
+                        // fifth block and mossy near the ground, so the shaft is never one flat grey.
                         c.stamps.push((top + 1, surf - 5, brick));
+                        for y in top + 3..=surf - 5 {
+                            if (y - top) % 5 == 0 {
+                                c.stamps.push((y, y, Cell::Block("stone")));
+                            } else if y <= top + 5 && rnd(x + y * 31, z, 96) < 0.4 {
+                                c.stamps.push((y, y, Cell::Block("mossy_stone_brick")));
+                            }
+                        }
                         c.stamps.push((top + 1, top + 2, Cell::Block("stone")));
                     }
                 }

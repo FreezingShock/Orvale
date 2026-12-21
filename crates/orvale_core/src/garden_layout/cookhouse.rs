@@ -9,6 +9,7 @@
 //!
 //! Directions: stairs name the way their low side faces. `furnace_lit`, `smoker`, `cutting_board` and `chest` face south
 //! when unsuffixed; `_w`, `_n`, `_e` turn them. A bed's facing is the step from its foot to its head.
+use super::kit;
 use super::Cell;
 use crate::crops::{self, Crop};
 
@@ -107,13 +108,19 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return if az == 0 {
                 b("trunk_x")
             } else {
-                b(thatch(if dz > 0 { 's' } else { 'n' }, false))
+                if az == 4 {
+                    // The drip edge is a dark spruce course under the thatch.
+                    b(if dz > 0 { "spruce_plank_stair_south" } else { "spruce_plank_stair_north" })
+                } else {
+                    b(thatch(if dz > 0 { 's' } else { 'n' }, false))
+                }
             };
         }
         // The underside of each stair, so the roof reads as a solid slope from inside (stair rows 1 and 2 only; the
         // row at the wall has the wall under it and the drip row sits beside the wall).
         if (1..=2).contains(&az) && dy == h - 1 {
-            return b(thatch(if dz > 0 { 's' } else { 'n' }, true));
+            // The opposite-facing twin (BUILDING.md section 3).
+            return b(thatch(if dz > 0 { 'n' } else { 's' }, true));
         }
         if az == 0 && dy == h - 1 {
             return b("plank"); // ceiling under the ridge
@@ -158,16 +165,14 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if corner || (az == 3 && ax == 4) {
             return b("trunk");
         }
-        if dz == 3 && ax == 2 && dy == 1 {
-            return b("stone_brick"); // sill under the south windows
-        }
         if dy == 1 {
-            return b("stone_brick");
+            return b(kit::foot(dx, dy, dz)); // the weathered footing, sill included
         }
-        if dy == 3 && mix(dx, dz) < 5 {
-            return b("trunk_x");
+        if dy == 3 {
+            // A dark band under the eaves, now and then a beam end.
+            return b(if mix(dx, dz) < 12 { "trunk_x" } else { "spruce_plank" });
         }
-        return b("plank");
+        return b("birch_plank"); // plaster between the posts
     }
     // ---- Inside (|dx| <= 3, |dz| <= 2).
     inside(dx, dy, dz)
@@ -193,6 +198,10 @@ fn outside_of_walls(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
     }
     let _ = az;
+    // A flower box under each south window (the windows are at |dx| 2).
+    if dz == 4 && ax == 2 && dy <= 2 {
+        return kit::flower_box(dy, 1, dx);
+    }
     None
 }
 
