@@ -1031,6 +1031,7 @@ const ALTITUDE_COOLING: f32 = 500.0;
 /// river, lake or pond water stands over the ground above the sea. Roughly Whittaker's diagram: cold gives snow
 /// (high ground and the cold belts), hot and dry gives desert with steppe at its edge, wet ground is wooded, and
 /// meadow is the temperate dry grassland between them plus the clearings in the wet lowland.
+#[allow(clippy::too_many_arguments)]
 fn land_biome(
     seed: u64,
     x: f32,
