@@ -101,6 +101,14 @@ pub const FAMILIES: &[Family] = &[
 /// One flat drawing: `px[y][x]`, y up.
 struct Art {
     px: [[Option<Rgb>; N as usize]; N as usize],
+    /// The heads and buds off the middle column: each gets a card of its own across the drawing (`cross`).
+    crosses: Vec<Cross>,
+}
+
+/// A piece of the drawing that is stood up a second time, at right angles, through its own column `x`.
+struct Cross {
+    x: i32,
+    cells: Vec<(i32, i32, Rgb)>,
 }
 
 impl Art {
@@ -149,9 +157,40 @@ impl Art {
         }
     }
 
+    /// Gives the head or bud drawn round column `x` (and `x - 1`, `x + 1`), rows `from` to `to`, depth from the
+    /// side: without this it is a single card there and thins to a line seen edge-on.
+    fn cross(&mut self, x: i32, from: i32, to: i32) {
+        let mut cells = Vec::new();
+        for y in from.max(0)..=to.min(N - 1) {
+            // Stems and leaves stay flat: only the bloom needs the depth, and green cells cost vertices.
+            let row: Vec<(i32, Rgb)> = ((x - 1).max(0)..=(x + 1).min(N - 1))
+                .filter_map(|i| self.px[y as usize][i as usize].map(|col| (i, col)))
+                .filter(|(_, col)| ![STEM, LEAF, LEAF_L].contains(col))
+                .collect();
+            // Each row of the extra card is one solid run in the row's main colour: one quad, and no holes to see
+            // through edge-on.
+            let Some(&(_, col)) = row
+                .iter()
+                .max_by_key(|a| row.iter().filter(|b| b.1 == a.1).count())
+            else {
+                continue;
+            };
+            for i in row[0].0..=row[row.len() - 1].0 {
+                cells.push((i, y, col));
+            }
+        }
+        self.crosses.push(Cross { x, cells });
+    }
+
     fn mirror(&mut self) {
         for row in &mut self.px {
             row.reverse();
+        }
+        for c in &mut self.crosses {
+            c.x = N - 1 - c.x;
+            for cell in &mut c.cells {
+                cell.0 = N - 1 - cell.0;
+            }
         }
     }
 }
@@ -170,6 +209,7 @@ fn daisy(a: &mut Art, v: i32, petal: Rgb, shade: Rgb) {
     );
     a.branch(3, M + 4, 5);
     a.stamp(M + 4, 7, &[".p.", "pgp"], &pal);
+    a.cross(M + 4, 3, 7);
 }
 
 fn marigold(a: &mut Art, v: i32) {
@@ -186,6 +226,7 @@ fn marigold(a: &mut Art, v: i32) {
     );
     a.branch(1, M + 5 - v.min(1), 2);
     a.stamp(M + 5 - v.min(1), 4, &["ggg", "ooo"], &pal);
+    a.cross(M + 5 - v.min(1), 1, 4);
 }
 
 fn aster(a: &mut Art, v: i32) {
@@ -202,6 +243,7 @@ fn aster(a: &mut Art, v: i32) {
     );
     a.branch(4, M - 4, 6);
     a.stamp(M - 4, 8, &["lvl", "vgv"], &pal);
+    a.cross(M - 4, 4, 8);
 }
 
 fn poppy(a: &mut Art, v: i32, petal: Rgb, lit: Rgb, deep: Rgb) {
@@ -218,7 +260,13 @@ fn poppy(a: &mut Art, v: i32, petal: Rgb, lit: Rgb, deep: Rgb) {
     );
     // A nodding bud.
     a.branch(4, M + 4, 5);
-    a.stamp(M + 5, 5, &["g", "p"], &[('g', STEM), ('p', petal)]);
+    a.stamp(
+        M + 5,
+        5,
+        &[".g.", "ppp", "ppp"],
+        &[('g', STEM), ('p', petal)],
+    );
+    a.cross(M + 5, 3, 5);
 }
 
 fn spike(a: &mut Art, x: i32, top: i32, tall: i32, col: [Rgb; 3]) {
@@ -230,6 +278,9 @@ fn spike(a: &mut Art, x: i32, top: i32, tall: i32, col: [Rgb; 3]) {
             let side = if (i / 2) % 2 == 0 { -1 } else { 1 };
             a.put(x + side, y, col[if i % 4 < 2 { 0 } else { 2 }]);
         }
+    }
+    if x != M {
+        a.cross(x, top - tall - 1, top);
     }
 }
 
@@ -279,6 +330,7 @@ fn cornflower(a: &mut Art, v: i32) {
     );
     a.branch(3, M - 5, 5);
     a.stamp(M - 5, 7, &["l.l", "bbb"], &pal);
+    a.cross(M - 5, 3, 7);
 }
 
 fn buttercup(a: &mut Art, v: i32) {
@@ -288,8 +340,10 @@ fn buttercup(a: &mut Art, v: i32) {
     a.stamp(M, 8 + v % 2, &cup, &pal);
     a.branch(2, M - 4, 3 + v % 2);
     a.stamp(M - 4, 5 + v % 2, &cup, &pal);
+    a.cross(M - 4, 2, 5 + v % 2);
     a.branch(1, M + 4, 4 - v);
     a.stamp(M + 4, 6 - v, &cup, &pal);
+    a.cross(M + 4, 1, 6 - v);
     a.leaf(0, 1, 3);
     a.leaf(0, -1, 3);
 }
@@ -328,6 +382,7 @@ fn rose(a: &mut Art, v: i32) {
     );
     a.branch(1, M + 4, 3);
     a.stamp(M + 4, 5, &["pp", "dd"], &pal);
+    a.cross(M + 4, 1, 5);
 }
 
 fn clover(a: &mut Art, v: i32) {
@@ -340,6 +395,9 @@ fn clover(a: &mut Art, v: i32) {
         a.stem(x, 0, h - 4);
         let pal = if (i == 0) != (v == 1) { &pink } else { &white };
         a.stamp(x, h, &head, pal);
+        if x != M {
+            a.cross(x, h - 4, h);
+        }
     }
     // Three-lobed leaves between the stalks.
     for x in [1, 5, 9, 13] {
@@ -357,6 +415,7 @@ fn yarrow(a: &mut Art, v: i32) {
     for (x, y) in [(3, top - 3), (11, top - 2)] {
         a.branch(y - 3, x, y - 2);
         a.stamp(x, y, &["w.w", "www", ".c."], &pal);
+        a.cross(x, y - 3, y);
     }
 }
 
@@ -372,6 +431,9 @@ fn bluebell(a: &mut Art, v: i32) {
     }
     a.stamp(8, top - 5, &[".d.", "mmm", "l.l"], &pal);
     a.stem(8, top - 4, top - 1);
+    a.cross(7, top - 3, top);
+    a.cross(11, top - 4, top - 1);
+    a.cross(8, top - 7, top - 5);
     for i in 1..=3 {
         a.put(4 - i, i, LEAF);
         a.put(4 + i, i - 1, if i == 3 { LEAF_L } else { LEAF });
@@ -382,6 +444,7 @@ fn bluebell(a: &mut Art, v: i32) {
 fn draw(species: &str, v: i32) -> Art {
     let mut a = Art {
         px: [[None; N as usize]; N as usize],
+        crosses: Vec::new(),
     };
     match species {
         "daisy_white" => daisy(&mut a, v, WHITE, SHADE_W),
@@ -435,20 +498,44 @@ fn voxels(a: &Art) -> Vec<Voxel> {
     first
 }
 
-/// The faces of a card of cells that look along `axis`, both moved to the card's middle: a sheet with no thickness.
-fn sheet(cells: &[Voxel], grid: u8, axis: usize) -> impl Iterator<Item = Vert> {
+/// The faces of a card of cells that look along `axis`, both moved to the middle of cell `at`: a sheet with no
+/// thickness.
+fn sheet(cells: &[Voxel], grid: u8, axis: usize, at: i32) -> impl Iterator<Item = Vert> {
+    let middle = (at as f32 + 0.5) / GRID as f32;
     mesh_greedy_box(cells, grid, grid)
         .into_iter()
         .filter(move |v| v.face as usize / 2 == axis)
         .map(move |mut v| {
-            v.pos[axis] = 0.5;
+            v.pos[axis] = middle;
             // Lit as a top face on both sides, so petals keep their own colour whichever way the card is turned.
             v.face = 2;
             v
         })
 }
 
-/// The world meshes of a flower model, full and half detail, or `None` when the name is not a flower's.
+/// The cards standing across the drawing for one `Cross`: one through each of the two main cards' copies of it.
+fn across(c: &Cross) -> [(usize, Vec<Voxel>); 2] {
+    let (mut on_x, mut on_z) = (Vec::new(), Vec::new());
+    for &(i, y, rgb) in &c.cells {
+        let (side, at, y) = ((M + i - c.x) as u8, c.x as u8, y as u8);
+        on_x.push(Voxel {
+            x: at,
+            y,
+            z: side,
+            rgb,
+        });
+        on_z.push(Voxel {
+            x: side,
+            y,
+            z: at,
+            rgb,
+        });
+    }
+    [(0, on_x), (2, on_z)]
+}
+
+/// The world meshes of a flower model, full and half detail, or `None` when the name is not a flower's. The half
+/// mesh is only seen far away, where the extra cards of `across` would not show, so it leaves them out.
 pub fn meshes(model: &str) -> Option<(Vec<Vert>, Vec<Vert>)> {
     let family = FAMILIES
         .iter()
@@ -457,8 +544,14 @@ pub fn meshes(model: &str) -> Option<(Vec<Vert>, Vec<Vert>)> {
     let art = draw(family.name, v as i32);
     let (mut full, mut half) = (Vec::new(), Vec::new());
     for (axis, cells) in planes(&art) {
-        full.extend(sheet(&cells, GRID, axis));
-        half.extend(sheet(&coarse(&cells), GRID.div_ceil(2), axis));
+        full.extend(sheet(&cells, GRID, axis, M));
+        // The half grid's middle cell is not quite the block's middle, so its cards are moved there.
+        half.extend(sheet(&coarse(&cells), GRID.div_ceil(2), axis, M));
+    }
+    for c in &art.crosses {
+        for (axis, cells) in across(c) {
+            full.extend(sheet(&cells, GRID, axis, c.x));
+        }
     }
     Some((full, half))
 }
@@ -501,6 +594,55 @@ mod tests {
         }
     }
 
+    /// A patch of petal colour that keeps clear of the middle (the middle cards cross there) must have a card across
+    /// it, or it is a line seen from one side.
+    #[test]
+    fn no_head_or_bud_is_a_single_card() {
+        let green = [STEM, LEAF, LEAF_L];
+        for f in FAMILIES {
+            for v in 0..3 {
+                let a = draw(f.name, v);
+                let bloom = |x: i32, y: i32| {
+                    (0..N).contains(&x)
+                        && (0..N).contains(&y)
+                        && a.px[y as usize][x as usize].is_some_and(|c| !green.contains(&c))
+                };
+                let mut seen = std::collections::HashSet::new();
+                for y in 0..N {
+                    for x in 0..N {
+                        if !bloom(x, y) || !seen.insert((x, y)) {
+                            continue;
+                        }
+                        let mut patch = vec![(x, y)];
+                        let mut i = 0;
+                        while i < patch.len() {
+                            let (px, py) = patch[i];
+                            for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
+                            {
+                                let n = (px + dx, py + dy);
+                                if bloom(n.0, n.1) && seen.insert(n) {
+                                    patch.push(n);
+                                }
+                            }
+                            i += 1;
+                        }
+                        if patch.iter().all(|p| (p.0 - M).abs() > 2) {
+                            for p in patch {
+                                assert!(
+                                    a.crosses
+                                        .iter()
+                                        .any(|c| c.cells.iter().any(|q| (q.0, q.1) == p)),
+                                    "{} model {v}: {p:?} is a single card",
+                                    f.name
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The old solid flowers averaged 646 greedy vertices a model; the cards must stay under that.
     #[test]
     fn flowers_cost_no_more_than_the_old_solid_models() {
@@ -514,7 +656,7 @@ mod tests {
                 n += 1;
             }
         }
-        assert!(full / n <= 560, "mean full {}", full / n);
+        assert!(full / n <= 646, "mean full {}", full / n);
         assert!(half / n <= 280, "mean half {}", half / n);
     }
 }

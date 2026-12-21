@@ -30,6 +30,9 @@ fn main() -> std::io::Result<()> {
     if std::env::args().nth(2).as_deref() == Some("flowers") {
         return flower_sheet(&out);
     }
+    if std::env::args().nth(2).as_deref() == Some("angles") {
+        return angle_sheet(&out);
+    }
     let sprites = all();
     let rows = sprites.len().div_ceil(COLS);
     let (w, h) = (COLS * CELL, rows * CELL);
@@ -83,8 +86,8 @@ fn main() -> std::io::Result<()> {
 }
 
 /// Orthographic view from the +x/+z side, 30 degrees up. Block units in, pixels out.
-fn project(p: [f32; 3], scale: f32) -> (f32, f32, f32) {
-    let (yaw, pitch) = (0.6f32, 0.5f32);
+fn project(p: [f32; 3], scale: f32, yaw: f32) -> (f32, f32, f32) {
+    let pitch = 0.5f32;
     let (x, z) = (p[0] - 0.5, p[2] - 0.5);
     let rx = x * yaw.cos() - z * yaw.sin();
     let rz = x * yaw.sin() + z * yaw.cos();
@@ -98,6 +101,19 @@ fn project(p: [f32; 3], scale: f32) -> (f32, f32, f32) {
 }
 
 fn render(img: &mut [u8], w: usize, ox: usize, oy: usize, verts: &[Vert], scale: f32) {
+    render_from(img, w, ox, oy, verts, scale, 0.6);
+}
+
+/// `render` seen from the compass angle `yaw`.
+fn render_from(
+    img: &mut [u8],
+    w: usize,
+    ox: usize,
+    oy: usize,
+    verts: &[Vert],
+    scale: f32,
+    yaw: f32,
+) {
     let mut z = vec![f32::MIN; CELL * CELL];
     // a ground square under the block cell
     let ground = [
@@ -113,7 +129,7 @@ fn render(img: &mut [u8], w: usize, ox: usize, oy: usize, verts: &[Vert], scale:
             ox,
             oy,
             &mut z,
-            t.map(|i| project(ground[i], scale)),
+            t.map(|i| project(ground[i], scale, yaw)),
             GROUND,
             -1.0,
         );
@@ -127,9 +143,9 @@ fn render(img: &mut [u8], w: usize, ox: usize, oy: usize, verts: &[Vert], scale:
             oy,
             &mut z,
             [
-                project(t[0].pos, scale),
-                project(t[1].pos, scale),
-                project(t[2].pos, scale),
+                project(t[0].pos, scale, yaw),
+                project(t[1].pos, scale, yaw),
+                project(t[2].pos, scale, yaw),
             ],
             col,
             0.0,
@@ -260,4 +276,26 @@ fn flower_sheet(out: &std::path::Path) -> std::io::Result<()> {
         }
     }
     png::write_rgb(&out.join("flowers.png"), w, h, &img)
+}
+
+/// Every flower model from eight angles round it (0 to 315 degrees), a row per model: `angles_<model number>.png`.
+fn angle_sheet(out: &std::path::Path) -> std::io::Result<()> {
+    use orvale_core::flower_models::FAMILIES;
+    for v in 0..3 {
+        let (w, h) = (8 * CELL, FAMILIES.len() * CELL);
+        let mut img = vec![0u8; w * h * 3];
+        for px in img.chunks_mut(3) {
+            px.copy_from_slice(&SKY);
+        }
+        for (row, f) in FAMILIES.iter().enumerate() {
+            if let Some((verts, _)) = orvale_core::flower_models::meshes(f.variants[v].0) {
+                for k in 0..8 {
+                    let yaw = k as f32 * std::f32::consts::FRAC_PI_4;
+                    render_from(&mut img, w, k * CELL, row * CELL, &verts, 118.0, yaw);
+                }
+            }
+        }
+        png::write_rgb(&out.join(format!("angles_{v}.png")), w, h, &img)?;
+    }
+    Ok(())
 }
