@@ -307,6 +307,8 @@ pub(crate) enum Msg {
     Swung(Vec<terrane_core::swing::Swing>),
     /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
     Flap(bool, [i32; 3]),
+    /// A pressure plate at this cell sank (true) or sprang back.
+    Plate(bool, [i32; 3]),
     /// A slice of a carrot cake was eaten off the cake at this cell (`UseKind::Door` on a cake): the app starts the meal.
     Ate(&'static str),
     /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
@@ -1582,15 +1584,28 @@ fn worker(
                     if who.is_empty() && plates.is_empty() {
                         continue;
                     }
+                    let mut touched = Vec::new();
                     let changed = plates.step(
                         plates_start.elapsed().as_secs_f32(),
                         &who,
                         &mut orvale_core::plates::Live {
                             world: &mut world,
-                            remesh: &mut |c| remesh(&mut sent, c),
+                            remesh: &mut |c| {
+                                touched.push(c);
+                                remesh(&mut sent, c)
+                            },
                         },
                     );
                     if changed {
+                        // The plates among the changed cells say whether they sank or rose, for their click.
+                        touched.sort_unstable();
+                        touched.dedup();
+                        for c in touched {
+                            let id = world.get_block(c[0], c[1], c[2]);
+                            if let Some((_, pressed)) = orvale_core::plates::plate_of(id) {
+                                let _ = tx.send(Msg::Plate(pressed, c));
+                            }
+                        }
                         dirty = true;
                         aim_moved = true;
                         // The doors a plate swung turn like a used one: their pictures, and the cells held back.

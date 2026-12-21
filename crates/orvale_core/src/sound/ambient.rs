@@ -97,10 +97,18 @@ pub enum Spot {
     Thunder,
     /// Thunder close by (under a second's delay): a sharp tearing crack, then a heavy roll. Played by the weather.
     ThunderCrack,
+    /// A hawk's thin falling cry over high and dry country.
+    Hawk,
+    /// A wave running up the shore and drawing back.
+    Surf,
+    /// A cicada's rising buzz in the midday heat.
+    Cicada,
+    /// Snow settling and old ice ticking in the cold.
+    Ice,
 }
 
 impl Spot {
-    pub const ALL: [Spot; 12] = [
+    pub const ALL: [Spot; 16] = [
         Spot::Trill,
         Spot::Whistle,
         Spot::Song,
@@ -113,6 +121,10 @@ impl Spot {
         Spot::EaveDrip,
         Spot::Thunder,
         Spot::ThunderCrack,
+        Spot::Hawk,
+        Spot::Surf,
+        Spot::Cicada,
+        Spot::Ice,
     ];
 
     pub fn word(self) -> &'static str {
@@ -129,6 +141,10 @@ impl Spot {
             Spot::EaveDrip => "eave_drip",
             Spot::Thunder => "thunder",
             Spot::ThunderCrack => "thunder_crack",
+            Spot::Hawk => "hawk",
+            Spot::Surf => "surf",
+            Spot::Cicada => "cicada",
+            Spot::Ice => "ice",
         }
     }
 }
@@ -319,6 +335,67 @@ pub fn bed_parts(b: Bed) -> Vec<Part> {
 /// What a spot sound is made of.
 pub fn spot_parts(s: Spot) -> Vec<Part> {
     match s {
+        Spot::Hawk => vec![
+            warble(0.0, 2900.0, 2100.0, 0.5, 22.0, 0.03, 0.045, 0.14),
+            warble(0.0, 5800.0, 4200.0, 0.5, 22.0, 0.03, 0.008, 0.1),
+        ],
+        // The wash swells up, breaks into foam, then hisses back out.
+        Spot::Surf => vec![
+            Part::Band {
+                at: 0.0,
+                hz: 420.0,
+                q: 0.5,
+                gain: 0.06,
+                rise: 0.9,
+                decay: 0.35,
+            },
+            Part::Band {
+                at: 0.7,
+                hz: 1800.0,
+                q: 0.6,
+                gain: 0.03,
+                rise: 0.35,
+                decay: 0.45,
+            },
+            Part::Crackle {
+                at: 1.0,
+                count: 40,
+                hz: 3000.0,
+                q: 2.0,
+                gain: 0.006,
+                decay: 0.008,
+                window: 0.9,
+            },
+        ],
+        Spot::Cicada => vec![
+            Part::Band {
+                at: 0.0,
+                hz: 5200.0,
+                q: 9.0,
+                gain: 0.05,
+                rise: 0.5,
+                decay: 0.25,
+            },
+            pulses(0.1, 5200.0, 0.012, 0.004, 90, 70.0, 0.5),
+        ],
+        Spot::Ice => vec![
+            Part::Crackle {
+                at: 0.0,
+                count: 5,
+                hz: 3400.0,
+                q: 7.0,
+                gain: 0.07,
+                decay: 0.006,
+                window: 0.3,
+            },
+            Part::Thump {
+                at: 0.12,
+                from: 220.0,
+                to: 130.0,
+                gain: 0.05,
+                decay: 0.05,
+            },
+        ],
         Spot::Trill => (0..4)
             .map(|k| {
                 warble(
@@ -536,7 +613,7 @@ pub struct Ambience {
     primed: bool,
     rng: Rng,
     /// Seconds since the last spot of each kind, so one kind never stacks.
-    since: [f32; 12],
+    since: [f32; 16],
 }
 
 impl Default for Ambience {
@@ -559,7 +636,7 @@ impl Ambience {
             left: false,
             primed: false,
             rng: Rng::new(0xA3B1_E7C0),
-            since: [100.0; 12],
+            since: [100.0; 16],
         }
     }
 
@@ -631,9 +708,9 @@ impl Ambience {
     }
 
     /// How often each spot comes, a second, in `Spot::ALL` order. Zero where it does not belong.
-    pub fn rates(s: &Scene) -> [f32; 12] {
+    pub fn rates(s: &Scene) -> [f32; 16] {
         if s.underwater {
-            return [0.0; 12];
+            return [0.0; 16];
         }
         let h = s.hour;
         let day = smooth(5.0, 7.0, h) * (1.0 - smooth(18.5, 20.5, h));
@@ -673,8 +750,24 @@ impl Ambience {
             0.25 * w.leaves.clamp(0.0, 1.0)
         };
         let drips = edge * (0.9 * w.rain.clamp(0.0, 1.0) + 0.5 * smooth(0.3, 1.0, w.wet));
-        let woods =
-            matches!(s.biome, Biome::Forest | Biome::PineForest | Biome::Autumn) as u8 as f32;
+        let woods = matches!(
+            s.biome,
+            Biome::Forest
+                | Biome::PineForest
+                | Biome::Autumn
+                | Biome::MapleSpruce
+                | Biome::OldGrowth
+        ) as u8 as f32;
+        // High and dry country has a hawk; the hot flats have cicadas around midday in the warm seasons.
+        let raptor = match s.biome {
+            Biome::Highland => 1.0,
+            Biome::Desert => 0.7,
+            Biome::Steppe => 0.5,
+            _ => 0.0,
+        };
+        let hot = matches!(s.biome, Biome::Desert | Biome::Steppe) && s.season < 3;
+        let noon = smooth(9.0, 12.0, h) * (1.0 - smooth(15.0, 18.0, h));
+        let snowy = (s.biome == Biome::Snow) as u8 as f32;
         let marsh = (s.biome == Biome::Marsh) as u8 as f32;
         let shore = matches!(s.biome, Biome::Beach | Biome::Ocean) as u8 as f32;
         [
@@ -702,6 +795,10 @@ impl Ambience {
             // Thunder comes from the weather (`thunder`, `thunder_crack`), never at random.
             0.0,
             0.0,
+            0.03 * day * raptor * open * hush,
+            0.16 * shore * open,
+            if hot { 0.07 * noon * open * hush } else { 0.0 },
+            0.05 * snowy * open,
         ]
     }
 
@@ -1019,6 +1116,31 @@ mod tests {
         for c in run(scene(Biome::Forest, 20.0), 60.0) {
             assert!(c.gain <= LEVEL + 1e-6, "{c:?}");
         }
+    }
+
+    #[test]
+    fn bare_biomes_have_a_voice_of_their_own() {
+        for (biome, hour, spot) in [
+            (Biome::Desert, 12.0, Spot::Cicada),
+            (Biome::Highland, 12.0, Spot::Hawk),
+            (Biome::Beach, 0.0, Spot::Surf),
+            (Biome::Snow, 0.0, Spot::Ice),
+            (Biome::OldGrowth, 0.0, Spot::Owl),
+        ] {
+            let cues = run(scene(biome, hour), 600.0);
+            assert!(
+                count(&cues, |s| s == Sound::Spot(spot)) > 0,
+                "{biome:?} {spot:?}"
+            );
+        }
+        let meadow = run(scene(Biome::Meadow, 12.0), 600.0);
+        assert_eq!(
+            count(&meadow, |s| matches!(
+                s,
+                Sound::Spot(Spot::Surf | Spot::Ice)
+            )),
+            0
+        );
     }
 
     #[test]
