@@ -362,6 +362,9 @@ pub struct Hud {
     pub break_nonce: u32,
     /// Farming XP earned by crop breaks this frame; the app pays it out before it borrows the GPU (`farming_xp`).
     pub pending_farming_xp: u64,
+    /// Mining and Foraging XP earned by breaks this frame, paid out the same way.
+    pub pending_mining_xp: u64,
+    pub pending_foraging_xp: u64,
     /// Whether broken crops give seeds where the player is (false in the Garden, `garden_rules::drops_seeds`). Set by
     /// the app each frame.
     pub no_seed_drops: bool,
