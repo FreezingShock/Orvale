@@ -11,7 +11,7 @@ disagrees with the code, the code is right: fix this file in your PR.
 | --- | --- |
 | Default view distance (6 chunks) and detail levels (5) | `Settings::default` in `crates/orvale_shell/src/settings.rs`. Ranges: view 2 to 12, levels 3 to 6 |
 | Shadow map size (4096), reach (300 blocks), sun direction | `crates/terrane_app/src/render/shadow.rs` (`SHADOW_SIZE`, `SHADOW_REACH`, `SUN`) |
-| Shadow grid (4 blocks) | `SHADOW_GRID` in `crates/terrane_app/src/shader.wgsl` and `water.wgsl` (the shade is duplicated; see PITFALLS) |
+| Shadow grid (4 blocks) | `SHADOW_GRID` in `crates/terrane_app/src/shader.wgsl` and `water.wgsl` (the shade is duplicated; see docs/pitfalls/look-and-rendering.md) |
 | Sky, fog and atmosphere | `crates/terrane_app/src/atmosphere.wgsl` (`FOG_DENSITY` and the sky terms). Shared by `shader.wgsl`, `water.wgsl` and the actor shader |
 | Lantern reach | `LAMP_REACH` in `crates/terrane_app/src/shader.wgsl` |
 | Land shape | `base_height` in `crates/terrane_core/src/terrain.rs` |

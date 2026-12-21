@@ -64,6 +64,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The lesson check compares a pull request's merge commit with its first parent.
+          fetch-depth: 2
+      - name: A code PR records what it learned (CLAUDE.md, "Every PR teaches the guide")
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/')
+        run: sh tools/check_lessons.sh HEAD^1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
