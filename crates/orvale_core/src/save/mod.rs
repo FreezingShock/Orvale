@@ -78,6 +78,8 @@ pub enum Start {
     },
     /// Saved by a newer Orvale. Nothing is loaded and nothing is written for this world, so no progress is lost.
     Newer { version: u32 },
+    /// The save is there but could not be opened. As with `Newer`, nothing is written for this world.
+    Locked { why: String },
     /// The save could not be read and no backup could be used. A new player starts. The damaged file is kept at
     /// `kept` when it could be moved aside.
     Damaged {
@@ -98,6 +100,7 @@ pub fn start(root: &Path, seed: u64) -> Start {
         store::Read::Good(d) => return restored(*d, seed, notes),
         store::Read::Newer(version) => return Start::Newer { version },
         store::Read::Missing => {}
+        store::Read::Locked(why) => return Start::Locked { why },
         store::Read::Bad(why) => {
             notes.push(format!("Your saved player could not be read ({why})."));
             kept = store::set_aside(&main);
@@ -111,6 +114,7 @@ pub fn start(root: &Path, seed: u64) -> Start {
         store::Read::Newer(version) => Start::Newer { version },
         store::Read::Missing if notes.is_empty() => Start::New,
         store::Read::Missing => Start::Damaged { kept, notes },
+        store::Read::Locked(why) => Start::Locked { why },
         store::Read::Bad(why) => {
             notes.push(format!("The backup could not be read either ({why})."));
             let backup_kept = store::set_aside(&backup);

@@ -18,8 +18,8 @@
 //! A design also rides on an item: creative pick-block (ctrl + middle click) keys the stack `red_banner@E05A.gold`, so
 //! it stacks only with the same design, shows the design in its tooltip, and paints it again when placed
 //! (`item_key`, `split_key`).
-use crate::save::store::write_atomic;
-use std::{collections::BTreeMap, fs, io, path::Path};
+use crate::save::store::{read_backed, write_atomic};
+use std::{collections::BTreeMap, io, path::Path};
 
 /// A block cell (the banner's lower cell).
 pub type Pos = [i32; 3];
@@ -149,13 +149,11 @@ pub fn decode(text: &str) -> Result<Designs, String> {
     Err("no end line".into())
 }
 
-/// Reads the file in `world_folder`. A missing file is no designs.
-pub fn read(world_folder: &Path) -> Result<Designs, String> {
-    match fs::read_to_string(world_folder.join(FILE)) {
-        Ok(text) => decode(&text),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Designs::new()),
-        Err(e) => Err(format!("could not be read ({e})")),
-    }
+/// Reads the file in `world_folder`, falling back to its backup. A missing file is empty. The flag is false when
+/// the file must not be written over.
+pub fn load(world_folder: &Path) -> (Designs, bool) {
+    let l = read_backed(&world_folder.join(FILE), "Your banners", decode);
+    (l.value.unwrap_or_default(), l.writable)
 }
 
 /// Writes a world's designs only when they changed since the last write (`writable` false: never).

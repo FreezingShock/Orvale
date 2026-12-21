@@ -729,7 +729,10 @@ impl Settings {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        fs::write(path, self.to_text())
+        // Written whole or not at all: a crash mid-write must not reset every setting.
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, self.to_text())?;
+        fs::rename(tmp, path)
     }
 }
 

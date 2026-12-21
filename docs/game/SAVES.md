@@ -82,6 +82,21 @@ The full list of lines is in the doc comment at the top of `crates/orvale_core/s
 A rename is retried a few times, because Windows can refuse one while a scanner holds the file. An unchanged player
 is not written again. A failed write is shown once in a toast and tried again at the next autosave.
 
+## One bad file
+
+| What happens | What the game does |
+| --- | --- |
+| Killed or disk full mid-write | The old file stays (temporary file, then rename). A region's half-added batch is skipped. |
+| `player.sav` damaged | Loads `player.sav.bak`; the damaged file is kept. |
+| A chest, sign, banner, waypoint, home, bed, placed-block, villager, world list or character file damaged | Kept as `<name>.damaged-<unix>`, replaced by `<name>.bak` (the version before the last write). |
+| A region file damaged or gone | `d.x.y.z.trn.bak` (as it was before the last session's first write) fills in what no longer reads. |
+| Written by a newer version | Left alone, never written over. |
+| Held by another program | Retried, then left alone; nothing is written over it. |
+| World list lost | Rebuilt from each folder's `world.txt` (or its player save). A new world never reuses a folder. |
+
+The player is told in a notice and the chat once they are in the world. Not covered: a flipped bit inside a region
+record (region files have no checksum), and `time.txt` (a damaged clock restarts the calendar).
+
 ## Changing the format
 
 1. Bump `VERSION` in `codec.rs` by one.
