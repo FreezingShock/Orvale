@@ -4,7 +4,6 @@
 //! stall's own frame (`dx` across the front, `dz` toward the customer, `dy` above the floor), built facing south like
 //! the rest of the Garden and turned by the site's facing (`buildings.rs`). The site's origin comes from the Garden
 //! site plan (`docs/game/GARDEN_SITE_PLAN.md`); only `X`, `Z` and the site's `Facing` move when the plan does.
-use super::kit;
 use super::Cell;
 
 /// The site's centre in the world.
@@ -67,8 +66,8 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             1 => b(if ax == 3 { "spruce_plank" } else { "plank" }),
             2 => match dx {
                 -2 => b("hay_bale"),
-                -1 => b("flower_pot"),
-                1 => b("flower_pot"),
+                -1 => b("potted_lavender"),
+                1 => b("potted_poppy"),
                 2 => b("barley_bale"),
                 _ => None,
             },
@@ -87,9 +86,13 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dy == 3 && dz == 0 && ax == 2 {
         return b("lantern_hanging");
     }
-    // A flower box on each front post's foot, full plank under a poppy.
+    // A planter on each front post's foot: a full plank block under a potted flower (never a bare flower on a plank).
     if ax == 3 && dz == 3 {
-        return kit::flower_box(dy, 1, dx);
+        return match dy {
+            1 => b("plank"),
+            2 => b(if dx > 0 { "potted_poppy" } else { "potted_buttercup" }),
+            _ => None,
+        };
     }
     None
 }

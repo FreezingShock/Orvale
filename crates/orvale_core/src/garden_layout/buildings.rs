@@ -27,6 +27,8 @@ pub(super) enum Kind {
     Fletcher,
     /// The Growers' house, lean-to and kitchen garden (`grower_homestead`).
     GrowerHome,
+    /// The festival square: plaza, stage, lantern strings and harvest tables (`festival.rs`).
+    Festival,
 }
 
 pub(super) struct Building {
@@ -81,6 +83,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
     site_f(Kind::Market, market::X, market::Z, market::R, Facing::East),
+    site(Kind::Festival, super::festival::X, super::festival::Z, super::festival::R),
     site_f(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R, Facing::West),
 ];
 
@@ -104,6 +107,9 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
             }
             if b.kind == Kind::Market {
                 return Some(market::ground(dx, dz));
+            }
+            if b.kind == Kind::Festival {
+                return Some(super::festival::ground(dx, dz));
             }
             if b.kind == Kind::Weaver {
                 return Some(Cell::Block(weaver::ground(dx, dz)));
@@ -135,7 +141,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
                 Kind::Study => false,
                 Kind::Cookhouse => false,
-                Kind::GrowerHome | Kind::Fletcher | Kind::Market => false,
+                Kind::GrowerHome | Kind::Fletcher | Kind::Market | Kind::Festival => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -197,11 +203,17 @@ fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
             return None;
         }
         let top = column(x, z)?.top;
-        if y != top + 1 || top != ground_natural(b.x, b.z) {
+        let dy = y - top;
+        // Two courses high with a lantern on a post every fifth cell, so the yard reads from a distance.
+        let post = (x * 3 + z * 5).rem_euclid(5) == 0;
+        if !(1..=2).contains(&dy) && !(post && dy == 3) || top != ground_natural(b.x, b.z) {
             return None;
         }
         if (-2..=2).any(|ax| (-2..=2).any(|az| is_walkway(x + ax, z + az))) {
             return None;
+        }
+        if dy == 3 {
+            return Some(Cell::Block("lantern"));
         }
         return Some(Cell::Block(if hash(x, z, 77) % 3 == 0 {
             "mossy_cobble_wall"
@@ -219,8 +231,9 @@ fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
             continue;
         }
         let dy = y - ground_natural(b.x, b.z);
+        // Below this site's floor: not its cell, but a neighbour's floor may be lower (the market and the windmill).
         if dy < 1 {
-            return None;
+            continue;
         }
         // A neighbouring site's box may overlap this one's (the lodge and the windmill): keep looking on `None`.
         let (lx, lz) = b.face.to_local(dx, dz);
@@ -237,6 +250,7 @@ fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::GrowerHome => grower_homestead::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
             Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
             Kind::Market => market::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
+            Kind::Festival => super::festival::cell(dx, dy, dz),
         };
         if found.is_some() {
             // An eave or beam that reaches over a path is cut so the path keeps its headroom.

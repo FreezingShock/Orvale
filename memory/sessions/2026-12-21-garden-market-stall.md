@@ -9,3 +9,10 @@
 - The trade menu on the stall was not opened in play; GPU check pending; prices are my guesses.
 ## Next
 - Move to the site-plan origin; menu check with TERRANE_TRADE_HIRE-style script; later crop quality hooks.
+
+## Brief (site plan follow-up)
+- Story: Tobin runs the town's one stall by the avenue, a short walk north of the plaza; growers sell him the harvest.
+- Palette: spruce log posts, plank counter, red and white wool awning, cobble apron, potted flowers on full plank planters, lanterns.
+- Interior: keeper's cell (0,-1) clear, counter row at dz 1, bales and pots on the counter, back shelf with two lanterns.
+- Moved to the site plan's box (-14, 170) facing east. Two fixes it forced: `building_cell_inner` returned `None` for the whole loop when one site's floor was above the cell (now `continue`), and the audit judges each column against the nearest site's floor only. Flowers are potted, per the brief.
+- `tools/snap_site.sh` was not in my tree; checked with `tools/snap.sh` views in /mnt/project-files/garden-market/ (front, ang, top, back).

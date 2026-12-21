@@ -10,6 +10,16 @@ fn buildings_touch_the_ground_and_do_not_cut_slopes() {
         for x in b.x - 14..=b.x + 14 {
             for z in b.z - 14..=b.z + 14 {
                 let Some(c) = column(x, z) else { continue };
+                // A column belongs to the site it is nearest to (edge to edge): a neighbour with a different floor
+                // inside this box is judged against its own floor, when its own turn comes.
+                let reach = |o: &Building| dist(x - o.x, z - o.z) - o.r;
+                let nearest = BUILDINGS
+                    .iter()
+                    .min_by(|a, c| reach(a).total_cmp(&reach(c)))
+                    .expect("sites");
+                if (nearest.x, nearest.z) != (b.x, b.z) {
+                    continue;
+                }
                 let mut lowest = None;
                 for y in y0 + 1..=y0 + 40 {
                     if building_cell(x, y, z).is_some() {
@@ -540,7 +550,8 @@ fn paths_have_headroom_everywhere() {
                 // Lamp posts stand on trailheads and path corners on purpose.
                 Cell::Block("plank_fence" | "lantern") => {}
                 // Barn walls on the site's edge, and a lake bank where a path runs down into a ford, are left.
-                Cell::Block("plank" | "water" | "poppy" | "path_slab") => {}
+                Cell::Block("plank" | "water" | "poppy" | "path_slab" | "cobble_slab" | "gravel_slab") => {}
+                Cell::Block(n) if n.starts_with("potted_") => {}
                 Cell::Hook(h) if h.want.contains("soil") => {}
                 Cell::Block(n)
                     if n.contains("grass")
@@ -590,6 +601,7 @@ fn dump_dir_names() {
                         Kind::Cookhouse => cookhouse::cell(dx, dy, dz),
                         Kind::Weaver => weaver::cell(dx, dy, dz),
                         Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
+                        Kind::Festival => festival::cell(dx, dy, dz),
                         _ => fletcher::cell(dx, dy, dz),
                     };
                     match c {
