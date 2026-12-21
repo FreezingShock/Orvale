@@ -149,7 +149,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/orvale_shell/src/patch_notes.rs` | Patch notes in player language, built from merged pull requests. The update feed (`history`) carries each merge |
 | `crates/orvale_core/src/save/home.rs` | A world's home point: the place `/home` goes to, set with `/sethome`. One small text file in the world's |
 | `crates/orvale_core/src/save/waypoints.rs` | A world's waypoints on disk: `saves/seed_<n>/waypoints.txt`, beside the player save and `home.txt`. The format and the |
-| `crates/orvale_core/src/crop_fx.rs` | Crop break feel: `burst` (leaf and seed bits, 14 particles at most), `ripe_glint` and `sample` (the ripe tell, worker `Cmd::Ripe`), `Gains` (the stacked "+N Item" counter, drawn by `hud/gain_feed.rs`). Hand freeze: `app/hand.rs` `hit_stop`. Toggle `TERRANE_CROP_FX`. |
+| `crates/orvale_core/src/crop_fx.rs` | Crop break feel: `burst` (leaf and seed bits, 14 particles at most), `ripe_glint` and `sample` (the ripe tell, worker `Cmd::Ripe`). Hand freeze: `app/hand.rs` `hit_stop`. Toggle `TERRANE_CROP_FX`. |
 | `crates/orvale_core/src/leaf_fall.rs` | Leaves that drop from dense canopy blocks: `sample` (worker, `Cmd::Fall`) and `flake` (the particle, drifting on the wind). Toggle `TERRANE_LEAF_FALL`. |
 | `crates/orvale_core/src/ambient_life.rs` | Ambient life: fireflies, sun motes and butterflies as particles (birds and sky leaves removed 15 Dec). `Life::update(&Scene, ground)` each frame; `pool()` is drawn with the other particles. Glue: `app/character.rs` `ambient_life`. Toggle `TERRANE_AMBIENT`. |
 | `crates/orvale_core/src/sound/events.rs` | The event table: which game event makes which sound. This is the one place to add a sound for an event. The app |
@@ -173,6 +173,7 @@ Found by listing every `src` file and checking its name against this map; the su
 | `crates/terrane_app/src/hud/hotbar.rs` | The hotbar's motion and cell drawing, in terms that name no game. |
 | `crates/terrane_app/src/hud/icons.rs` | Small icons drawn from shapes on a 12 by 12 grid, the same each time: a flame, the inventory's bag and the creative grid. |
 | `crates/terrane_app/src/hud/stack.rs` | The strip above the hotbar, in one place: the vitals row (health, defence, mana), the shift bar (sprint stamina), |
+| `crates/terrane_app/src/hud/streak.rs` | Pickup streaks: the icon and "+N" beside the crosshair, its burst, and the tiny icons flying to the hotbar slot, bag or sack button that took the items. Glue: `Hud::pick_up`, `Hud::show_streaks`. |
 | `crates/terrane_app/src/load_log.rs` | The load timeline: when the world finished the nearby chunks and then every chunk in view, in milliseconds from |
 | `crates/terrane_app/src/map/render_cache.rs` | The map's rendered tile cache: each drawn tile (256 px RGBA) kept on disk, LZ4-compressed, so a reopen does not |
 | `crates/terrane_app/src/map/stress.rs` | Stress test for the map thread, without a window or a GPU. It starts the real map thread on a saved store, then |
