@@ -1,0 +1,37 @@
+# 21 Dec: breath and drowning, played through on seed 7. Under the sea at (385, 43, 100), first in Creative (breath
+# stays full), then in Survival (breath falls, then health), then back on the plaza (breath refills). The waits watch
+# the values themselves, because game time runs slower than the clock on a software GPU. Needs `cheats = true` in the
+# settings file for /gamemode (see docs/workflow/scripted-input.md).
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 2500
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+stand 385 43 100 0 -0.2
+wait_settled 180000
+wait_ms 20000
+shot creative_under
+expect breath 15 15
+expect health 100 1000
+chat open
+chat type /gamemode survival
+chat send
+# Breath falls. The bar shows.
+wait_vitals 4 10 1000 120000
+shot breath_falling
+# Empty, and drowning has taken health below the 100 the run started with.
+# (Full health is about 173 and it starts at 100, climbing while unhurt.)
+wait_vitals 0 0 99 180000
+shot drowning
+# Out of the water: the bar refills and goes away.
+stand 0.5 54 -14.5 1.5708 -0.2
+wait_vitals 15 15 1000 120000
+wait 3
+shot surfaced
+expect breath 15 15
+expect health 1 110

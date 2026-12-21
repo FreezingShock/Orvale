@@ -9,6 +9,7 @@ use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
 use glam::Vec3;
 use orvale_core::mode::GameMode;
+use orvale_core::perks::Perk;
 use std::time::Instant;
 
 /// The Garden's dimension id (`thinway`), and the middle of its arrival green where its people stand.
@@ -510,7 +511,8 @@ impl App {
                         self.hud.banner_designs.insert(cell, d);
                     }
                 }
-                Ok(Msg::Placed(block, _cell, slot)) => {
+                Ok(Msg::Placed(block, cell, slot)) => {
+                    self.placed.put(block, cell);
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
                     if let Some(slot) = slot {
@@ -715,12 +717,16 @@ impl App {
                             orvale_core::gameplay::loot::fortune_extra(block, rolled, f)
                         });
                     // Stone, ore and logs train their skill, felled ones included (each sends its own break).
-                    match orvale_core::gameplay::loot::break_xp_skill(block) {
+                    let trains = orvale_core::gameplay::loot::break_xp_skill(block)
+                        .filter(|_| !self.placed.take(cell));
+                    match trains {
                         Some(orvale_core::buttons::Skill::Mining) => {
-                            self.hud.pending_mining_xp += orvale_core::gameplay::loot::BREAK_XP;
+                            self.hud.pending_mining_xp +=
+                                orvale_core::gameplay::loot::MINING_BREAK_XP;
                         }
                         Some(orvale_core::buttons::Skill::Foraging) => {
-                            self.hud.pending_foraging_xp += orvale_core::gameplay::loot::BREAK_XP;
+                            self.hud.pending_foraging_xp +=
+                                orvale_core::gameplay::loot::FORAGING_BREAK_XP;
                         }
                         _ => {}
                     }
@@ -2781,6 +2787,12 @@ pub(super) fn swap_bucket_in(
 }
 
 impl App {
+    /// Seconds of breath left, for the scripted checks.
+    pub(super) fn breath_left(&self) -> f32 {
+        let t = orvale_core::stats::totals(&self.profile);
+        self.vitals.air(orvale_core::health::max_breath(&t))
+    }
+
     /// Health for this frame: a landing hurts (survival only), regeneration and the hit timers run, and a body
     /// that has been dead for the death screen's time respawns at the plaza with full health.
     fn update_health(&mut self, dt: f32) {
@@ -2823,6 +2835,21 @@ impl App {
                 t.get(Stat::Defense),
                 max,
             );
+        }
+        // Breath is held still while a menu or the title holds the body.
+        if !settling {
+            let under = self.player.body.submerged;
+            if let Some(hit) = self.vitals.breathe(dt, under, self.mode.mode(), &t) {
+                self.hurt(hit, 0.0, max);
+            }
+        }
+        // `hud_breath` pins the breath bar part-empty, since a capture never ticks it.
+        if self
+            .capture
+            .as_ref()
+            .is_some_and(|c| !c.done && c.current().name.split('+').next() == Some("hud_breath"))
+        {
+            self.vitals.air_used = health::max_breath(&t) * 0.6;
         }
         if self.vitals.dead && self.vitals.dead_for == 0.0 {
             self.notify(
@@ -3870,6 +3897,41 @@ impl App {
         let Some(id) = target else {
             return;
         };
+        // Cleaving Finisher: the combo's third strike takes everything in front, not only the one aimed at.
+        let cleave =
+            orvale_core::perks::has(&self.profile, Perk::CleavingFinisher)
+                && self.sword_held()
+                && self.character.attack.share().is_some_and(|(m, _)| {
+                    std::ptr::eq(m, &orvale_core::combat_moves::SWORD_COMBO[2])
+                });
+        let mut ids = vec![id];
+        if cleave {
+            let look = self.player.forward();
+            let chest = [feet[0], feet[1] + 1.0, feet[2]];
+            ids.extend(
+                self.creatures
+                    .around(
+                        chest,
+                        [look.x, look.z],
+                        damage::SWEEP_REACH,
+                        damage::SWEEP_CONE,
+                    )
+                    .into_iter()
+                    .filter(|&o| o != id),
+            );
+        }
+        for id in ids {
+            self.strike_one(id, feet);
+            if cleave {
+                self.creatures.stun(id, orvale_core::perks::CLEAVE_STUN);
+            }
+        }
+    }
+
+    /// The held weapon's blow on creature `id`.
+    fn strike_one(&mut self, id: u32, feet: [f32; 3]) {
+        use orvale_core::combat_feel as feel;
+        use orvale_core::creatures::damage;
         let t = orvale_core::stats::totals(&self.profile);
         let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
         let roll = self.creatures.roll();
@@ -3919,6 +3981,7 @@ impl App {
     pub(super) fn creature_slam_hits(&mut self) {
         use orvale_core::combat_feel as feel;
         use orvale_core::creatures::damage;
+        use orvale_core::perks;
         if !creatures_enabled() || self.creatures.is_empty() {
             return;
         }
@@ -3926,10 +3989,11 @@ impl App {
         let t = orvale_core::stats::totals(&self.profile);
         let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
         let hit = damage::melee(damage::weapon_power(held), &t, 1.0);
+        let shock = perks::has(&self.profile, Perk::Shockwave);
         let ids = self.creatures.around(
             [feet[0], feet[1] + 0.9, feet[2]],
             [1.0, 0.0],
-            damage::SLAM_REACH,
+            damage::SLAM_REACH + if shock { perks::SHOCK_REACH } else { 0.0 },
             std::f32::consts::PI,
         );
         let on = self.settings.combat_feel;
@@ -3944,7 +4008,11 @@ impl App {
                 )
             });
             let amount = self.beast_strength(id, hit.amount);
+            let knock = knock * if shock { perks::SHOCK_KNOCK } else { 1.0 };
             if let Some(s) = self.creatures.hit(id, amount, feet, false, knock) {
+                if shock {
+                    self.creatures.stun(id, perks::SHOCK_STUN);
+                }
                 if on {
                     self.character.attack.hit_stop(feel::STOP_SLAM_HIT);
                 }
@@ -4305,6 +4373,29 @@ impl App {
         self.audio.play_panned(sound, gain, pan);
     }
 
+    /// A blow or arrow turned aside: the attacker is stunned, and with Return to Sender an arrow goes back to it.
+    /// Zombies only swing and skeletons only shoot, so the kind says which this was.
+    fn parry(&mut self, kind: orvale_core::creatures::Kind, amount: f32, from: [f32; 3]) {
+        use orvale_core::creatures::{arrow::Arrow, Kind};
+        use orvale_core::perks;
+        let feet = self.player.body.feet;
+        let chest = [feet[0], feet[1] + 1.2, feet[2]];
+        let reach = if kind == Kind::Skeleton { 48.0 } else { 6.0 };
+        // An arrow's `from` is a point on its path, so the archer is looked for round the player.
+        let at = if kind == Kind::Skeleton { feet } else { from };
+        if let Some(id) = self.creatures.nearest(kind, at, reach) {
+            self.creatures.stun(id, perks::PARRY_STUN);
+            if kind == Kind::Skeleton && perks::has(&self.profile, Perk::ReturnToSender) {
+                let target = self.creatures.get(id).map(|c| c.body.centre());
+                if let Some(a) = target.and_then(|t| Arrow::returned(chest, t, amount * 2.0)) {
+                    self.creatures.shoot(a);
+                }
+            }
+        }
+        orvale_core::creatures::fx::nock_glint(&mut self.character.particles, chest);
+        self.creature_sound(orvale_core::sound::Creature::ArrowHit, chest);
+    }
+
     /// A hostile's blow or arrow on the player: Ward, then Defense (in `hurt`), and a push away from where it came
     /// from. A push off a ledge is a fall like any other, so Fall Guard applies when the body lands.
     fn hostile_hit(
@@ -4321,13 +4412,17 @@ impl App {
         }
         let t = totals(&self.profile);
         let max = health::max_health(&t);
-        // A raised sword guard takes half the blow and half the push.
-        let guard = if self.character.attack.guarding() && self.sword_held() {
-            0.5
-        } else {
-            1.0
+        // A raised sword guard takes part of the blow and the push; raised just in time (Parry), all of both.
+        use orvale_core::perks::{self, Guarded};
+        let guarding = self.character.attack.guarding() && self.sword_held();
+        let fresh = self
+            .character
+            .attack
+            .fresh_guard(perks::PARRY_WINDOW, perks::PARRY_REST);
+        let (amount, knock) = match perks::guarded(&self.profile, guarding, fresh) {
+            Guarded::Parried => return self.parry(kind, amount, from),
+            Guarded::Taken { damage, push } => (amount * damage, knock * push),
         };
-        let (amount, knock) = (amount * guard, knock * guard);
         self.hurt(health::warded(amount, &t), t.get(Stat::Defense), max);
         // A knock-out by a creature counts in its Bestiary entry.
         if self.vitals.dead {
@@ -4438,7 +4533,7 @@ impl App {
 
     /// Adds the creatures to this frame's figures. Their models are meshed on first use.
     pub(super) fn draw_creatures(&mut self, frame: &mut crate::actor::Frame) {
-        use orvale_core::creatures::look::{rig, LookKey};
+        use orvale_core::creatures::look::LookKey;
         if self.creatures.is_empty()
             && self.creatures.arrow_count() == 0
             && self.character.fishing.line.is_none()
@@ -4450,13 +4545,13 @@ impl App {
         // Every look, then the arrow last.
         let arrow_model = LookKey::all().len();
         let fishing = self.fishing_figures(arrow_model + 1, arrow_model + 2);
-        let crowd = self.crowd.get_or_insert_with(|| {
-            let mut rigs: Vec<_> = LookKey::all().into_iter().map(rig).collect();
-            rigs.push(orvale_core::creatures::humanoid::arrow());
-            rigs.push(orvale_core::creatures::humanoid::bobber());
-            rigs.push(orvale_core::creatures::humanoid::line_segment());
-            crate::crowd::Crowd::new(&rigs, &orvale_core::creatures::look::glow())
-        });
+        if self.crowd.is_none() {
+            let wait = self.capture.is_some();
+            self.crowd = crate::crowd::collect(&mut self.crowd_job, wait, build_creature_crowd);
+        }
+        let Some(crowd) = self.crowd.as_ref() else {
+            return;
+        };
         let shown = self.creatures.shown();
         let mut figures: Vec<crate::crowd::Figure> = shown
             .iter()
@@ -4870,13 +4965,14 @@ impl App {
             .filter(|m| m.1.pulse)
             .map(|m| (m.0, m.1.rgb))
             .collect();
-        let crowd = self.villager_crowd.get_or_insert_with(|| {
-            let rigs: Vec<_> = keys
-                .iter()
-                .map(|&k| orvale_core::villagers::look::rig(k))
-                .collect();
-            crate::crowd::Crowd::new(&rigs, &[])
-        });
+        if self.villager_crowd.is_none() {
+            let wait = self.capture.is_some();
+            self.villager_crowd =
+                crate::crowd::collect(&mut self.villager_crowd_job, wait, build_villager_crowd);
+        }
+        let Some(crowd) = self.villager_crowd.as_ref() else {
+            return;
+        };
         let shown = staged.unwrap_or_else(|| self.villagers.shown());
         let figures: Vec<crate::crowd::Figure> = shown
             .into_iter()
@@ -5706,4 +5802,24 @@ fn play_marks(
             note(&crate::startup::line());
         }
     }
+}
+
+/// The creatures' crowd: every creature look, then the arrow, the bobber and the fishing line.
+pub(super) fn build_creature_crowd() -> crate::crowd::Crowd {
+    use orvale_core::creatures::{humanoid, look};
+    let mut rigs: Vec<_> = look::LookKey::all().into_iter().map(look::rig).collect();
+    rigs.push(humanoid::arrow());
+    rigs.push(humanoid::bobber());
+    rigs.push(humanoid::line_segment());
+    crate::crowd::Crowd::new(&rigs, &look::glow())
+}
+
+/// The villagers' crowd: every villager look, in `VillagerKey::all` order.
+pub(super) fn build_villager_crowd() -> crate::crowd::Crowd {
+    use orvale_core::villagers::look;
+    let rigs: Vec<_> = look::VillagerKey::all()
+        .iter()
+        .map(|&k| look::rig(k))
+        .collect();
+    crate::crowd::Crowd::new(&rigs, &[])
 }

@@ -79,6 +79,17 @@ pub fn vitals(hotbar: Rect) -> [Rect; 3] {
     health::row_rects(hotbar)
 }
 
+/// The breath panel: above the mana panel, at the hotbar's right edge, starting just past the shift bar's slot so
+/// the two never cross.
+pub fn breath(hotbar: Rect) -> Rect {
+    let bottom = vitals_top(hotbar) - GAP;
+    let left = hotbar.center().x + (STACK_LEN + 24.0) * 0.5 + GAP;
+    Rect::from_min_max(
+        pos2(left, bottom - health::PANEL_H),
+        pos2(hotbar.right(), bottom),
+    )
+}
+
 /// The shift bar's slot in the stack, as a rectangle. Only `Stack` reserves one.
 pub fn stack_slot(hotbar: Rect, p: Placement) -> Option<Rect> {
     if p != Placement::Stack {
@@ -196,6 +207,18 @@ mod tests {
             assert!(!r.intersects(t), "the title overlaps the vitals row");
         }
         assert!(!t.intersects(slot));
+    }
+
+    #[test]
+    fn the_breath_panel_clears_the_vitals_row_and_the_shift_bar() {
+        let hb = hotbar720();
+        let b = breath(hb);
+        let slot = stack_slot(hb, Placement::Stack).expect("the stack reserves a slot");
+        assert!(!b.intersects(slot));
+        for r in vitals(hb) {
+            assert!(!b.intersects(r));
+        }
+        assert!(b.width() > 120.0, "room for the icon, bar and number");
     }
 
     #[test]

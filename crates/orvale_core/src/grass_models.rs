@@ -142,7 +142,7 @@ pub const DOUBLE_FAMILIES: [&str; 3] = ["grass_double", "fern_double", "fern_map
 /// The family a model belongs to (`grass_tall_3` is `grass_tall`). A name that is no model of a family is its own
 /// family, so every other sprite passes through unchanged.
 pub fn family_of(model: &str) -> &str {
-    for f in FAMILIES {
+    for f in FAMILIES.iter().chain(crate::flower_models::FAMILIES) {
         if f.variants.iter().any(|v| v.0 == model) {
             return f.name;
         }
@@ -154,6 +154,7 @@ pub fn family_of(model: &str) -> &str {
 pub fn variants_of(family: &str) -> Option<&'static [(&'static str, u32)]> {
     FAMILIES
         .iter()
+        .chain(crate::flower_models::FAMILIES)
         .find(|f| f.name == family)
         .map(|f| f.variants)
 }
@@ -585,7 +586,7 @@ mod tests {
                 assert!(!m.1.is_empty(), "{name} is empty");
             }
         }
-        assert_eq!(family_of("daisy_white"), "daisy_white");
+        assert_eq!(family_of("daisy_white_3"), "daisy_white");
     }
 
     #[test]
