@@ -590,6 +590,7 @@ fn dump_dir_names() {
                         Kind::Cookhouse => cookhouse::cell(dx, dy, dz),
                         Kind::Weaver => weaver::cell(dx, dy, dz),
                         Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
+                        Kind::Festival => festival::cell(dx, dy, dz),
                         _ => fletcher::cell(dx, dy, dz),
                     };
                     match c {

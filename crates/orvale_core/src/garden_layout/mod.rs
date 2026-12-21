@@ -36,6 +36,7 @@ mod connectors;
 mod cookhouse;
 mod details;
 mod farmsteads;
+pub mod festival;
 mod fields;
 pub mod fletcher;
 pub mod grower_homestead;
@@ -1129,6 +1130,7 @@ mod tests {
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
+                Kind::Festival => (0, 3),
             };
             // A turned building has its door on the side it faces.
             let (wx, wz) = b.face.to_world(door.0, door.1);
