@@ -1,12 +1,14 @@
 //! Small shared pieces for the Garden's hand-built houses (docs/world/BUILDING.md section 4): a weathered stone foot,
 //! flower boxes. Pure functions of the offset, so every machine builds the same house.
 use super::Cell;
+use crate::building_kit::Piece;
 
-/// A stable hash of a cell in 0..100 (weathering and variation).
-pub(super) fn mix(x: i32, y: i32, z: i32) -> i32 {
-    (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(83_492_791) ^ z.wrapping_mul(19_349_663))
-        .rem_euclid(100)
+/// A kit piece as a Garden cell: air carves, a block or stair is the registry block of that name.
+pub(super) fn cell(p: Piece) -> Cell {
+    p.name().map_or(Cell::Air, Cell::Block)
 }
+
+pub(super) use crate::building_kit::mix;
 
 /// One block of a stone foot: mostly stone brick, with mossy and cobble patches so the plinth is never one flat grey.
 pub(super) fn foot(dx: i32, dy: i32, dz: i32) -> &'static str {
