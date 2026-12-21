@@ -144,6 +144,7 @@ pub fn show(ctx: &Context, t: &Talk) {
     let role = match t.role {
         Some(orvale_core::villagers::garden::Role::Quest(_)) => "Quest giver",
         Some(orvale_core::villagers::garden::Role::Story) => "Keeper of the Garden",
+        Some(orvale_core::villagers::garden::Role::Stall) => "Market stall",
         _ => t.job.name(),
     };
     p.text(

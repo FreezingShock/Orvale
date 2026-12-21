@@ -27,6 +27,8 @@ fn kind_name(k: Kind) -> &'static str {
         Kind::GrowerHome => "growerhome",
         Kind::Festival => "festival",
         Kind::Paddock => "paddock",
+        Kind::Greenhouse => "greenhouse",
+        Kind::Orchard => "orchard",
     }
 }
 

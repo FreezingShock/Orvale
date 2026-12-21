@@ -591,6 +591,8 @@ fn dump_dir_names() {
         Kind::Weaver,
         Kind::GrowerHome,
         Kind::Fletcher,
+        Kind::Greenhouse,
+        Kind::Orchard,
     ] {
         let mut names = BTreeSet::new();
         for dx in -16..=16 {
@@ -601,6 +603,8 @@ fn dump_dir_names() {
                         Kind::Cookhouse => cookhouse::cell(dx, dy, dz),
                         Kind::Weaver => weaver::cell(dx, dy, dz),
                         Kind::GrowerHome => grower_homestead::cell(dx, dy, dz),
+                        Kind::Greenhouse => greenhouse::cell(dx, dy, dz),
+                        Kind::Orchard => orchard::cell(dx, dy, dz),
                         Kind::Festival => festival::cell(dx, dy, dz),
                         _ => fletcher::cell(dx, dy, dz),
                     };
@@ -645,5 +649,31 @@ fn dump_facings() {
             super::rotate::find_facing(b),
             b.face
         );
+    }
+}
+
+/// Each villager house has a near-whole yard ring: at least 80% of its ring cells are wall, gate or a path crossing.
+#[test]
+fn house_yard_rings_are_whole() {
+    for b in BUILDINGS {
+        if !matches!(b.kind, Kind::Study | Kind::Cookhouse | Kind::Weaver | Kind::Fletcher | Kind::GrowerHome) {
+            continue;
+        }
+        let g = ground_natural(b.x, b.z);
+        let (mut ring, mut ok) = (0, 0);
+        for x in b.x - 14..=b.x + 14 {
+            for z in b.z - 14..=b.z + 14 {
+                let d = dist(x - b.x, z - b.z);
+                if d <= b.r - 0.2 && d >= b.r - 1.2 {
+                    ring += 1;
+                    let (lx, lz) = b.face.to_local(x - b.x, z - b.z);
+                    let wall = matches!(cell(x, g + 1, z), Cell::Block(n) if n.contains("cobble_wall"));
+                    if wall || is_walkway(x, z) || (lz > 0 && lx.abs() <= 2) {
+                        ok += 1;
+                    }
+                }
+            }
+        }
+        assert!(ok * 10 >= ring * 8, "{:?} ring {ok}/{ring}", b.kind as u8);
     }
 }
