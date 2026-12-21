@@ -66,6 +66,8 @@ pub enum Role {
     Market,
     /// The Weaver at her loom: small talk about cloth, and a shop.
     Weave,
+    /// The plaza market stall (`garden_layout::market`): buys crops for Marks, sells seeds and decor.
+    Stall,
 }
 
 /// One villager's fixed place in the Garden.
@@ -114,7 +116,7 @@ const TO_PORTAL: f32 = std::f32::consts::FRAC_PI_2;
 
 /// The five posts: two on the arrival plaza by the portal (`garden_layout::SPAWN` = (0, 198)), three on the paths
 /// either side of the avenue going in.
-pub const POSTS: [Post; 7] = [
+pub const POSTS: [Post; 8] = [
     Post {
         at: crate::garden_layout::world_col(
             crate::garden_layout::grower_homestead::X,
@@ -194,6 +196,20 @@ pub const POSTS: [Post; 7] = [
         temper: Temper::Potter,
         role: Role::Market,
         name: "Corin",
+    },
+    // The market stall's keeper stands behind its counter (`garden_layout::market`), facing the plaza.
+    Post {
+        at: crate::garden_layout::world_col(
+            crate::garden_layout::market::X,
+            crate::garden_layout::market::Z,
+            crate::garden_layout::market::KEEPER.0,
+            crate::garden_layout::market::KEEPER.1,
+        ),
+        facing: std::f32::consts::PI,
+        job: Job::Cook,
+        temper: Temper::Still,
+        role: Role::Stall,
+        name: "Tobin",
     },
 ];
 
@@ -329,6 +345,9 @@ pub fn greeting(role: Role, name: &str, taken: bool, done: u32) -> String {
         ),
         Role::Weave => format!(
             "Mind the thread, it's wet from the vat. I'm {name}. Every cloth in the Garden passed through this loom."
+        ),
+        Role::Stall => format!(
+            "Bring me your harvest and I'll pay in Marks, fair weight. Seeds and a little colour for the plaza too. I'm {name}."
         ),
         Role::Market => format!(
             "Fresh bread, warm pies, the odd jar of something. I'm {name}, and this is the best stall in the Garden."

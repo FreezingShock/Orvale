@@ -1,4 +1,5 @@
 //! Hand-placed buildings: windmills, barns, silos and sheds, with their levelled sites.
+use super::market;
 use super::rotate::{turn_cell, Facing};
 use super::weaver;
 use super::*;
@@ -20,6 +21,8 @@ pub(super) enum Kind {
     Cookhouse,
     /// The Weaver's cottage: loom, wool, bed and a drying line.
     Weaver,
+    /// The plaza market stall: counter, awning and the keeper's shelf.
+    Market,
     /// The Fletcher's Lodge and archery yard (`fletcher.rs`).
     Fletcher,
     /// The Growers' house, lean-to and kitchen garden (`grower_homestead`).
@@ -77,6 +80,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site_f(Kind::Cookhouse, -66, 188, 11.5, Facing::North),
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
+    site_f(Kind::Market, market::X, market::Z, market::R, Facing::West),
     site_f(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R, Facing::West),
 ];
 
@@ -87,14 +91,19 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
         // The great barn's front yard (kitchen garden, hay yard) reaches past its circle.
         let yard = b.kind == Kind::GreatBarn && (-13..=12).contains(&dx) && (6..=13).contains(&dz);
         if dist(dx, dz) <= b.r || yard {
-            let (dx, dz) = if matches!(b.kind, Kind::Fletcher | Kind::GrowerHome | Kind::Cookhouse)
-            {
+            let (dx, dz) = if matches!(
+                b.kind,
+                Kind::Fletcher | Kind::GrowerHome | Kind::Cookhouse | Kind::Market
+            ) {
                 b.face.to_local(dx, dz)
             } else {
                 (dx, dz)
             };
             if b.kind == Kind::Fletcher {
                 return Some(super::fletcher::ground(dx, dz));
+            }
+            if b.kind == Kind::Market {
+                return Some(market::ground(dx, dz));
             }
             if b.kind == Kind::Weaver {
                 return Some(Cell::Block(weaver::ground(dx, dz)));
@@ -126,7 +135,7 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
                 Kind::Study => false,
                 Kind::Cookhouse => false,
-                Kind::GrowerHome | Kind::Fletcher => false,
+                Kind::GrowerHome | Kind::Fletcher | Kind::Market => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -227,6 +236,7 @@ fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Weaver => weaver::cell(dx, dy, dz),
             Kind::GrowerHome => grower_homestead::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
             Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
+            Kind::Market => market::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
         };
         if found.is_some() {
             // An eave or beam that reaches over a path is cut so the path keeps its headroom.

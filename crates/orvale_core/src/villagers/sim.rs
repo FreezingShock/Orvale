@@ -967,6 +967,21 @@ impl Villagers {
     }
 
     /// The trade villager `id` holds.
+    /// Whether villager `v` keeps the plaza market stall (its post's role), so it shows the stall's offers.
+    pub fn keeps_stall(&self, v: &Villager) -> bool {
+        v.post
+            .and_then(|p| self.posts.get(p))
+            .is_some_and(|p| p.role == super::garden::Role::Stall)
+    }
+
+    /// Whether villager `id` keeps the market stall.
+    pub fn is_stall(&self, id: u32) -> bool {
+        self.list
+            .iter()
+            .find(|v| v.id == id)
+            .is_some_and(|v| self.keeps_stall(v))
+    }
+
     pub fn job_of(&self, id: u32) -> Option<Job> {
         self.list.iter().find(|v| v.id == id).map(|v| v.key.job)
     }
@@ -1017,7 +1032,7 @@ impl Villagers {
     ) -> Option<TradeView> {
         use super::trade;
         let v = self.list.iter().find(|v| v.id == id)?;
-        let offers = trade::offers(v.key.job);
+        let offers = trade::offers_for(v.key.job, self.keeps_stall(v));
         if offers.is_empty() {
             return None;
         }
@@ -1048,12 +1063,17 @@ impl Villagers {
         bag: &mut crate::gameplay::inventory::Inventory,
     ) -> Result<(), super::trade::Refused> {
         use super::trade::{self, Refused};
+        let stall = self
+            .list
+            .iter()
+            .find(|v| v.id == id)
+            .is_some_and(|v| self.keeps_stall(v));
         let v = self
             .list
             .iter_mut()
             .find(|v| v.id == id)
             .ok_or(Refused::NoSuchOffer)?;
-        let offers = trade::offers(v.key.job);
+        let offers = trade::offers_for(v.key.job, stall);
         let o = offers.get(index).ok_or(Refused::NoSuchOffer)?;
         if o.deep && !v.familiar() {
             return Err(Refused::Locked);

@@ -5103,7 +5103,8 @@ impl App {
         use orvale_core::containers::{Container, Kind};
         use orvale_core::villagers::trade::{self, Refused};
         let job = self.villagers.job_of(id);
-        let offer = job.and_then(|j| trade::offers(j).get(i).copied());
+        let stall = self.villagers.is_stall(id);
+        let offer = job.and_then(|j| trade::offers_for(j, stall).get(i).copied());
         let (Some(job), Some(o)) = (job, offer) else {
             return self.villagers.trade(id, i, &mut self.profile.inventory);
         };
