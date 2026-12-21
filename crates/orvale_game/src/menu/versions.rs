@@ -1,11 +1,12 @@
 //! The Updates screen: every milestone from `orvale_core::updates`, newest first. Each milestone is a themed block with
 //! its own accent colour and a code-drawn motif in its header, then its patch tags, each with the changes it carries.
 //! The launcher draws the same groups with the same theme (see `orvale_core::updates`), so the two screens match.
-use super::look::{self, color, display};
+use super::icons::{self, Icon};
+use super::look::{self, alpha, color, display};
 use super::pause;
-use super::widgets::{self, Tone};
+use super::widgets::Tone;
 use super::Menu;
-use egui::{Color32, Context, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
+use egui::{Align2, Color32, Context, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
 use orvale_core::patch_notes;
 use orvale_core::theme;
 use orvale_core::updates::{self, Group};
@@ -13,6 +14,8 @@ use terrane_ui::reveal::{self, Cascade, RISE};
 
 /// The width of the Updates panel.
 const PANEL_WIDTH: f32 = 560.0;
+/// The height of a milestone's header row.
+const HEADER_H: f32 = 62.0;
 /// The side of a milestone's motif.
 const MOTIF: f32 = 42.0;
 
@@ -25,19 +28,21 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
     pause::panel(ctx, "updates_panel", PANEL_WIDTH, opacity, active, |ui| {
         reveal::element(ui, cas.at(0), |ui| {
             ui.vertical_centered(|ui| {
-                ui.label(display("Updates", theme::SIZE_HEADING, theme::CREAM));
+                ui.label(display("Updates", theme::SIZE_HEADING + 4.0, theme::CREAM));
             });
         });
-        look::rule(ui, theme::RULE);
-        ui.add_space(theme::SPACE_XS);
         reveal::element(ui, cas.at(1), |ui| {
-            ui.label(
-                RichText::new(latest_line(groups))
-                    .size(theme::SIZE_CAPTION)
-                    .color(color(theme::FAINT)),
-            );
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    RichText::new(latest_line(groups))
+                        .size(theme::SIZE_CAPTION)
+                        .color(color(theme::MUTED)),
+                );
+            });
         });
-        ui.add_space(theme::SPACE_XS);
+        ui.add_space(theme::SPACE_S);
+        look::rule(ui, theme::RULE);
+        ui.add_space(theme::SPACE_S);
         terrane_app::menu::scroll::area(
             ui,
             egui::Id::unique("versions_list"),
@@ -54,7 +59,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
         ui.add_space(theme::SPACE_S);
         let w = ui.available_width();
         if reveal::element(ui, cas.at(2), |ui| {
-            widgets::button(ui, "Back", Tone::Stone, w, true, None).clicked()
+            icons::lead_button(ui, "Back", Tone::Stone, w, Icon::Back, None).clicked()
         }) {
             menu.escape();
         }
@@ -63,44 +68,100 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
 
 /// One milestone: a header that folds its patches away, then each patch with its changes. The newest milestone opens
 /// by default, the rest start folded. Same behaviour as the launcher's Update log.
+///
+/// It is a flat block with its accent down the left, not a glass sheet: a sheet is not clipped by the scroll area, so a
+/// long milestone ran out under the panel and Back.
 fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
     let accent = color(group.theme.accent);
     let id = ui.make_persistent_id(("milestone", group.milestone.clone()));
-    let w = ui.available_width();
-    look::panel_frame(ui, w, 12.0, |ui| {
-        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
-            .show_header(ui, |ui| header(ui, group))
-            .body(|ui| patches(ui, group, accent));
-    });
-    ui.add_space(theme::SPACE_XS);
-    look::rule(ui, theme::RULE);
+    let mut state =
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
+    let slot = ui.painter().add(Shape::Noop);
+    let block = ui
+        .scope(|ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if header(ui, group, state.openness(ui.ctx())) {
+                // Stored here: the body only stores a state that is part way.
+                state.toggle(ui);
+                state.store(ui.ctx());
+            }
+            state.show_body_unindented(ui, |ui| {
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin {
+                        left: 18,
+                        right: 14,
+                        top: 2,
+                        bottom: 8,
+                    })
+                    .show(ui, |ui| patches(ui, group, accent));
+            });
+        })
+        .response
+        .rect;
+    let edge = Rect::from_min_size(block.min, Vec2::new(3.0, block.height()));
+    ui.painter().set(
+        slot,
+        Shape::Vec(vec![
+            Shape::rect_filled(block, theme::CONTROL_RADIUS, alpha(theme::SHADE, 0.38)),
+            Shape::rect_filled(edge, 0.0, accent),
+        ]),
+    );
 }
 
-fn header(ui: &mut egui::Ui, group: &Group) {
-    let accent = color(group.theme.accent);
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(MOTIF), Sense::hover());
-        paint_glyph(ui.painter(), rect, group.theme.glyph, accent);
-        ui.add_space(theme::SPACE_S);
-        ui.vertical(|ui| {
-            let name = match &group.milestone {
-                Some(v) => format!("v{v}"),
-                None => "Unreleased".to_string(),
-            };
-            ui.label(display(&name, theme::SIZE_HEADING, group.theme.accent));
-            let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
-            ui.label(
-                RichText::new(format!(
-                    "{} · {} {}",
-                    updates::pretty_date(&group.date),
-                    changes,
-                    if changes == 1 { "change" } else { "changes" }
-                ))
-                .size(theme::SIZE_CAPTION)
-                .color(color(theme::FAINT)),
-            );
-        });
-    });
+/// The milestone's header row. The whole row folds and unfolds it. Returns the click.
+fn header(ui: &mut egui::Ui, group: &Group, openness: f32) -> bool {
+    let (row, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), HEADER_H), Sense::click());
+    let hot = ui
+        .ctx()
+        .animate_bool_with_time(resp.id.with("hot"), resp.hovered(), 0.12);
+    let p = ui.painter();
+    p.rect_filled(row, theme::CONTROL_RADIUS, alpha(theme::HAZE, 0.45 * hot));
+    let motif = Rect::from_center_size(
+        row.left_center() + Vec2::new(18.0 + MOTIF * 0.5, 0.0),
+        Vec2::splat(MOTIF),
+    );
+    paint_glyph(p, motif, group.theme.glyph, color(group.theme.accent));
+    let name = match &group.milestone {
+        Some(v) => format!("v{v}"),
+        None => "Unreleased".to_string(),
+    };
+    let x = motif.right() + 14.0;
+    p.text(
+        Pos2::new(x, row.center().y - 11.0),
+        Align2::LEFT_CENTER,
+        name,
+        look::display_font(theme::SIZE_HEADING),
+        color(group.theme.accent),
+    );
+    let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
+    p.text(
+        Pos2::new(x, row.center().y + 14.0),
+        Align2::LEFT_CENTER,
+        format!(
+            "{} · {} {}",
+            updates::pretty_date(&group.date),
+            changes,
+            if changes == 1 { "change" } else { "changes" }
+        ),
+        look::body_font(theme::SIZE_CAPTION),
+        color(theme::MUTED),
+    );
+    // A chevron that turns from right to down as the block opens.
+    let at = row.right_center() - Vec2::new(24.0, 0.0);
+    let turn = egui::emath::Rot2::from_angle(openness * std::f32::consts::FRAC_PI_2);
+    let points = [(-3.0, -6.0), (3.0, 0.0), (-3.0, 6.0)]
+        .map(|(x, y)| at + turn * Vec2::new(x, y))
+        .to_vec();
+    p.add(Shape::line(
+        points,
+        Stroke::new(2.0_f32, look::mix(theme::MUTED, theme::EMBER, hot)),
+    ));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.clicked()
 }
 
 fn patches(ui: &mut egui::Ui, group: &Group, accent: Color32) {
