@@ -38,7 +38,9 @@ fn lattice(crop: Crop) -> &'static [i32] {
     match crop {
         Crop::Wheat => &WHEAT_LATTICE,
         // Root crops are one plant in the middle of the cell (`root_model`); the cereal lattice is never asked for.
-        Crop::Barley | Crop::Carrot | Crop::Potato | Crop::Rice | Crop::Corn => &LATTICE,
+        Crop::Barley | Crop::Carrot | Crop::Potato | Crop::Rice | Crop::Corn | Crop::Onion => {
+            &LATTICE
+        }
     }
 }
 /// How far the lower rank of short tillers stands from the tall stalks, on both axes.
@@ -174,61 +176,63 @@ fn tones(crop: Crop, stage: u8) -> Tones {
                 awn: [0xFF, 0xE6, 0xA0],
             },
         },
-        Crop::Barley | Crop::Carrot | Crop::Potato | Crop::Rice | Crop::Corn => match stage {
-            0..=3 => Tones {
-                foot: BLEAF_D,
-                stalk: BLEAF,
-                leaf: BLEAF,
-                leaf_l: BLEAF_L,
-                ear_d: BLEAF,
-                ear: BLEAF_L,
-                ear_l: BLEAF_L,
-                awn: BLEAF_L,
-            },
-            4 => Tones {
-                foot: BLEAF_D,
-                stalk: BLEAF,
-                leaf: BLEAF,
-                leaf_l: BLEAF_L,
-                ear_d: [0x7C, 0xA0, 0x5C],
-                ear: [0x98, 0xB8, 0x6A],
-                ear_l: [0xB8, 0xCE, 0x86],
-                awn: [0xB8, 0xCE, 0x86],
-            },
-            5 => Tones {
-                foot: BLEAF_D,
-                stalk: [0x84, 0xA0, 0x5E],
-                leaf: BLEAF,
-                leaf_l: BLEAF_L,
-                ear_d: [0x9C, 0xAC, 0x5A],
-                ear: [0xBC, 0xC0, 0x6C],
-                ear_l: [0xD6, 0xD2, 0x8A],
-                awn: [0xD6, 0xD6, 0x9A],
-            },
-            6 => Tones {
-                foot: [0x5C, 0x86, 0x4E],
-                stalk: [0x8E, 0xAA, 0x5E],
-                leaf: [0x88, 0x9C, 0x5C],
-                leaf_l: [0xAE, 0xB6, 0x72],
-                ear_d: [0xC0, 0x9C, 0x4A],
-                ear: [0xDA, 0xB8, 0x5E],
-                ear_l: [0xEC, 0xD6, 0x88],
-                awn: [0xEE, 0xE2, 0xAA],
-            },
-            // Ripe barley: tan-gold heads chequered with kernels, sage-green stems (greener at the foot) like a field just
-            // turning,
-            // and pale awns.
-            _ => Tones {
-                foot: [0x5E, 0x86, 0x4C],
-                stalk: [0x94, 0xAC, 0x5C],
-                leaf: [0xA8, 0x92, 0x58],
-                leaf_l: [0xC8, 0xB2, 0x70],
-                ear_d: [0xB0, 0x8E, 0x46],
-                ear: [0xD8, 0xBA, 0x68],
-                ear_l: [0xF0, 0xDA, 0x94],
-                awn: [0xEA, 0xDE, 0xA8],
-            },
-        },
+        Crop::Barley | Crop::Carrot | Crop::Potato | Crop::Rice | Crop::Corn | Crop::Onion => {
+            match stage {
+                0..=3 => Tones {
+                    foot: BLEAF_D,
+                    stalk: BLEAF,
+                    leaf: BLEAF,
+                    leaf_l: BLEAF_L,
+                    ear_d: BLEAF,
+                    ear: BLEAF_L,
+                    ear_l: BLEAF_L,
+                    awn: BLEAF_L,
+                },
+                4 => Tones {
+                    foot: BLEAF_D,
+                    stalk: BLEAF,
+                    leaf: BLEAF,
+                    leaf_l: BLEAF_L,
+                    ear_d: [0x7C, 0xA0, 0x5C],
+                    ear: [0x98, 0xB8, 0x6A],
+                    ear_l: [0xB8, 0xCE, 0x86],
+                    awn: [0xB8, 0xCE, 0x86],
+                },
+                5 => Tones {
+                    foot: BLEAF_D,
+                    stalk: [0x84, 0xA0, 0x5E],
+                    leaf: BLEAF,
+                    leaf_l: BLEAF_L,
+                    ear_d: [0x9C, 0xAC, 0x5A],
+                    ear: [0xBC, 0xC0, 0x6C],
+                    ear_l: [0xD6, 0xD2, 0x8A],
+                    awn: [0xD6, 0xD6, 0x9A],
+                },
+                6 => Tones {
+                    foot: [0x5C, 0x86, 0x4E],
+                    stalk: [0x8E, 0xAA, 0x5E],
+                    leaf: [0x88, 0x9C, 0x5C],
+                    leaf_l: [0xAE, 0xB6, 0x72],
+                    ear_d: [0xC0, 0x9C, 0x4A],
+                    ear: [0xDA, 0xB8, 0x5E],
+                    ear_l: [0xEC, 0xD6, 0x88],
+                    awn: [0xEE, 0xE2, 0xAA],
+                },
+                // Ripe barley: tan-gold heads chequered with kernels, sage-green stems (greener at the foot) like a field just
+                // turning,
+                // and pale awns.
+                _ => Tones {
+                    foot: [0x5E, 0x86, 0x4C],
+                    stalk: [0x94, 0xAC, 0x5C],
+                    leaf: [0xA8, 0x92, 0x58],
+                    leaf_l: [0xC8, 0xB2, 0x70],
+                    ear_d: [0xB0, 0x8E, 0x46],
+                    ear: [0xD8, 0xBA, 0x68],
+                    ear_l: [0xF0, 0xDA, 0x94],
+                    awn: [0xEA, 0xDE, 0xA8],
+                },
+            }
+        }
     }
 }
 
@@ -438,6 +442,9 @@ pub fn model(crop: Crop, stage: u8, v: u8) -> Vec<Voxel> {
     }
     if crop == Crop::Rice {
         return crate::rice_models::model(stage, v);
+    }
+    if crop == Crop::Onion {
+        return crate::onion_models::model(stage, v);
     }
     if crop == Crop::Corn {
         return crate::corn_models::model(stage, v);
@@ -673,6 +680,29 @@ pub const CORN_SPRITES: [[&str; 8]; 2] = [
     ],
 ];
 
+pub const ONION_SPRITES: [[&str; 8]; 2] = [
+    [
+        "crop_onion_0",
+        "crop_onion_1",
+        "crop_onion_2",
+        "crop_onion_3",
+        "crop_onion_4",
+        "crop_onion_5",
+        "crop_onion_6",
+        "crop_onion_7",
+    ],
+    [
+        "crop_onion_0_b",
+        "crop_onion_1_b",
+        "crop_onion_2_b",
+        "crop_onion_3_b",
+        "crop_onion_4_b",
+        "crop_onion_5_b",
+        "crop_onion_6_b",
+        "crop_onion_7_b",
+    ],
+];
+
 /// The sprite name of `crop` at `stage`, variant `v`.
 pub fn sprite_name(crop: Crop, stage: u8, v: u8) -> &'static str {
     let table = match crop {
@@ -682,6 +712,7 @@ pub fn sprite_name(crop: Crop, stage: u8, v: u8) -> &'static str {
         Crop::Potato => &POTATO_SPRITES,
         Crop::Rice => &RICE_SPRITES,
         Crop::Corn => &CORN_SPRITES,
+        Crop::Onion => &ONION_SPRITES,
     };
     table[usize::from(v.min(VARIANTS - 1))][usize::from(stage.min(crate::crops::RIPE))]
 }
@@ -695,6 +726,7 @@ pub fn is_crop_sprite(name: &str) -> bool {
         "crop_potato_",
         "crop_rice_",
         "crop_corn_",
+        "crop_onion_",
     ]
     .iter()
     .any(|p| name.starts_with(p))
