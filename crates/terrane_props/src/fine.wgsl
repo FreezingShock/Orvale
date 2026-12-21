@@ -383,9 +383,14 @@ fn vs_hl_target_depth(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32
     return hl_vertex(vi, pos, origin4, xf, HL_TARGET, HL_TARGET_PER_BLOCK, HL_TARGET_BACK, false);
 }
 
+const HL_GLINT_PULL = 0.05;
+
 @vertex
 fn vs_hl_glint(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
-    return hl_vertex(vi, pos, origin4, xf, HL_GLINT, HL_GLINT_PER_BLOCK, 0.0, true);
+    // Pulled toward the eye along the view ray by HL_GLINT_PULL blocks (the screen position is unchanged): the shell is
+    // only a hair outside the model, and a real GPU's depth rounding (unlike the software rasteriser) can drop it
+    // behind the model's own faces, so the fill never showed on the PC (20 Dec).
+    return hl_vertex(vi, pos, origin4, xf, HL_GLINT, HL_GLINT_PER_BLOCK, -HL_GLINT_PULL, true);
 }
 
 @fragment
