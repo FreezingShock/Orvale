@@ -2293,6 +2293,17 @@ fn break_block(
         remesh(sent, hit.block);
         return Some((was, hit.block));
     }
+    // An orchard fruit hit in the Garden is picked: its stalk stays to bear again, and a stalk cannot be broken.
+    if !respawn.is_empty() && orvale_core::orchard::is_stem(was) {
+        return None;
+    }
+    if !respawn.is_empty() {
+        if let Some(stem) = orvale_core::orchard::spent_of(was) {
+            world.set_block(x, y, z, stem);
+            remesh(sent, hit.block);
+            return Some((was, hit.block));
+        }
+    }
     // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
     if let Some((left, drop)) = orvale_core::carpets::peel(was) {
         world.set_block(x, y, z, left);
@@ -3062,7 +3073,7 @@ fn use_on(
                     PICKED.with(|p| p.set(Some((h.id, h.block))));
                     return Some(h.block);
                 }
-                // A fruiting leaf is shaken: the fruit comes down (the world reports it as a break) and a plain leaf stays.
+                // A hanging fruit is shaken loose: it comes down (the world reports it as a break) and its stalk stays.
                 Some(h) if orvale_core::orchard::is_fruiting(h.id) => {
                     world.set_block(
                         h.block[0],
@@ -3136,8 +3147,12 @@ fn landed_after_fall(world: &mut World, c: [i32; 3]) -> Option<u8> {
 
 /// The clock a use or a growth check reads: game ticks (20 a second) since the world started.
 fn now_tick(clock: Instant) -> u64 {
-    clock.elapsed().as_millis() as u64 / 50
+    clock.elapsed().as_millis() as u64 / 50 + SKIPPED_TICKS.load(Ordering::Relaxed)
 }
+
+/// Game ticks a scripted run has jumped ahead (`tick skip`), so growth that takes minutes can be checked in seconds.
+pub(crate) static SKIPPED_TICKS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
 /// Bone meal or fertilizer on the cherry bush the aim meets (`cherry_bush::feed`). A use on a bush that is not yet
 /// ripe takes the meal even when the roll moves it nowhere, as bone meal does; a ripe bush refuses it.
@@ -3322,8 +3337,8 @@ fn grow_bushes(
     changed
 }
 
-/// A shaken orchard leaf bears fruit again (`orchard::regrow`): one look over the loaded full-detail chunks near `cam`,
-/// skipping every chunk with no bare leaf in its palette. Returns whether any leaf changed.
+/// A picked orchard fruit grows back (`orchard::regrow`): one look over the loaded full-detail chunks near `cam`,
+/// skipping every chunk with no stalk in its palette. Returns whether any fruit grew.
 fn regrow_fruit(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
@@ -3332,7 +3347,7 @@ fn regrow_fruit(
     to: u64,
 ) -> bool {
     let cs = terrane_core::CS as i32;
-    let bare = orvale_core::orchard::bare_leaves();
+    let stem = orvale_core::orchard::stems();
     let (ccx, ccz) = (cam[0].div_euclid(cs), cam[2].div_euclid(cs));
     let mut found: Vec<([i32; 3], BlockId)> = Vec::new();
     for p in world.loaded_positions() {
@@ -3344,7 +3359,7 @@ fn regrow_fruit(
         if !chunk
             .palette
             .iter()
-            .any(|&b| bare.iter().any(|&(k, _)| k == b))
+            .any(|&b| stem.iter().any(|&(k, _)| k == b))
         {
             continue;
         }
@@ -3356,7 +3371,7 @@ fn regrow_fruit(
                         ly as usize,
                         lz as usize,
                     ));
-                    if let Some(&(_, fruit)) = bare.iter().find(|&&(k, _)| k == b) {
+                    if let Some(&(_, fruit)) = stem.iter().find(|&&(k, _)| k == b) {
                         found.push(([p.x * cs + lx, p.y * cs + ly, p.z * cs + lz], fruit));
                     }
                 }

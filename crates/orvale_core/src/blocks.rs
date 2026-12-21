@@ -2315,13 +2315,11 @@ pub const NATURE_DEFS: [BlockDef; 16] = [
     plant("maple_leaf_litter_2", [208, 74, 52]),
     plant("maple_leaf_litter_3", [208, 74, 52]),
     plant("maple_leaf_litter_4", [208, 74, 52]),
-    // The orchard's fruiting leaves (`orchard.rs`): a leaf block warmed red (apple) or gold-green (pear) where the
-    // fruit hangs. Right click shakes the fruit down and leaves a plain leaf.
-    BlockDef::cube("apple_leaf_fruit", [214, 52, 56], 0.6, Material::Leaf),
-    BlockDef::cube("pear_leaf_fruit", [228, 206, 72], 0.6, Material::Leaf),
-    // A shaken leaf, plain green until its fruit grows back (`orchard::regrow`).
-    BlockDef::cube("apple_leaf_bare", [63, 154, 52], 0.6, Material::Leaf),
-    BlockDef::cube("pear_leaf_bare", [63, 154, 52], 0.6, Material::Leaf),
+    // The orchard's fruit (`orchard.rs`): a fruit hanging under the crown, and the bare stalk it leaves when picked.
+    bush_def("apple_hang"),
+    bush_def("pear_hang"),
+    bush_def("apple_stem"),
+    bush_def("pear_stem"),
 ];
 
 /// One state of a bed: a model the body stands on (its box is `beds::HEIGHT` tall), coloured as its wool, quick to break.
