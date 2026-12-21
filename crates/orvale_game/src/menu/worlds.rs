@@ -681,7 +681,7 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
                     let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
                     let on = menu.worlds.hue as usize == i;
                     let p = ui.painter();
-                    p.rect_filled(r.shrink(if on { 3.0 } else { 5.0 }), 2.0, color_of(c));
+                    p.rect_filled(r.shrink(if on { 2.0 } else { 3.0 }), 2.0, color_of(c));
                     if on {
                         p.rect_stroke(
                             r,
