@@ -209,7 +209,8 @@ fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
         if !(1..=2).contains(&dy) && !(post && dy == 3) || top != ground_natural(b.x, b.z) {
             return None;
         }
-        if (-2..=2).any(|ax| (-2..=2).any(|az| is_walkway(x + ax, z + az))) {
+        // Only the path's own cells are left open, so the ring stays whole with a gap the width of each path.
+        if is_walkway(x, z) {
             return None;
         }
         if dy == 3 {
