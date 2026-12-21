@@ -6,6 +6,8 @@
   gold) and the held clock never faded it, so the whole hall showed gold until the world preloading behind it finished,
   then cleared in about a second. The earlier fix (neutral sky tint in a scene, 19 Dec) was not the cause.
 
+- app/frame.rs: `pool.instant` is also on while a scene is up, so the hall's chunks show at once with no rim glow.
+
 ## Verified (and how)
 - Headless (Xvfb + lavapipe, seed 7, scripted world list -> select): mean colour of a shot per second. Before: 137,103,75
   (gold) for 8 s (11 s with TERRANE_PRELOAD=0), then 61,44,52. After: 62,45,53 from the first full second.
@@ -17,5 +19,6 @@
 - Bench of select entry time; preload, button and transition polish not started in this PR.
 
 ## Next
-- Zone chunks could skip the arrival glow entirely (a per-chunk flag in pool.rs insert).
+- Preloaded world chunks inserted during the select now also show at once (no reveal at Play): look at Play on a GPU.
 - Time from "world chosen" to first lit hall frame, and preload cost on the 8 GB Mac.
+- Headless fine shots (150 ms apart) after the change: black, then the lit hall (62,45,53) by the third shot, no gold at any point.

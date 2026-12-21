@@ -1182,7 +1182,8 @@ impl App {
         // Reveals run for every chunk, timed from the player. Captures show their chunks at once.
         gpu.pool
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
-        gpu.pool.instant = self.capture.is_some();
+        // A staged scene (the character hall) shows its chunks at once: no rim glow or rise on a room that stands alone.
+        gpu.pool.instant = self.capture.is_some() || self.game.scene().is_some();
         // The reveal clock waits (up to 8 s) while the spawn loads. A staged scene (the character hall) is not the
         // spawn: held, its chunks kept their arrival glow and the whole hall showed gold until the world behind it had
         // loaded. The clock runs while a scene is up, so the hall's rim glow fades in 0.45 s, under the black cover.
