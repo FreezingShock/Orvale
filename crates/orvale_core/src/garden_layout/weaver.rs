@@ -3,6 +3,7 @@
 //! with dyed cloth, a dye barrel and a lamp by the door. Everything is a pure function of the offset from the site's
 //! centre (`dx` east, `dz` south in blocks, `dy` above the levelled floor), all facing south (+z) like the rest of
 //! the Garden. Every stair, bed and loom below names its facing on purpose (see `docs/world/PLACEMENT.md`, rule 32).
+use super::kit;
 use super::Cell;
 
 /// The site's centre.
@@ -57,8 +58,29 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if ax > 7 || az > 7 {
         return None;
     }
+    // ---- The hearth on the east wall and its stone stack through the ridge, a block proud of the thatch.
+    if dx == 3 && dz == 0 {
+        match dy {
+            1 => return b("furnace_lit_w"),
+            2..=10 => return b("stone_brick"),
+            11 => return b("stone_brick_slab"),
+            _ => {}
+        }
+    }
     // ---- The roof: thatch stairs, low edge outward, a ridge of thatch; an inverted stair under every one so the
     // roof is closed from below (Nate, 20 Dec).
+    // The dormer over the door: a glazed birch face in the south slope under a little thatch cap, with a niche cut
+    // through the roof's underside behind it so the window opens into the room.
+    if dz == 3 && ax <= 1 {
+        match dy {
+            5 => return b(if dx == 0 { "glass" } else { "birch_plank" }),
+            6 => return b("thatch_stair_south"),
+            _ => {}
+        }
+    }
+    if dz == 2 && ax <= 1 && dy == 5 {
+        return Some(Cell::Air);
+    }
     if ax <= 5 && az <= 4 {
         let h = roof(dz);
         if dy == h {
@@ -88,7 +110,7 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return None;
         }
         if dy == 1 {
-            return b(if post { "trunk" } else { "stone_brick" });
+            return b(if post { "trunk" } else { kit::foot(dx, dy, dz) });
         }
         if dy <= 4 {
             if post {
@@ -101,7 +123,14 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             let window = (ax == 4 && dz == 0 && dy <= 3)
                 || (az == 3 && ax == 2 && dy == 2)
                 || (dz == -3 && ax == 2 && dy == 3);
-            return b(if window { "glass" } else { "plank" });
+            // Birch plaster between dark posts, with a spruce band under the top plate.
+            return b(if window {
+                "glass"
+            } else if dy == 3 && !(az == 3 && ax <= 1) {
+                "spruce_plank"
+            } else {
+                "birch_plank"
+            });
         }
         // The gable fill above the eaves on the end walls, with a round window in the peak.
         if ax == 4 && az <= 2 && dy < roof(dz) {
@@ -153,6 +182,12 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         return None;
     }
+    // ---- A flower box in front of each south window.
+    if dz == 4 && ax == 2 {
+        if let Some(c) = kit::flower_box(dy, 1, dx) {
+            return Some(c);
+        }
+    }
     // ---- Outside: the drying line before the door, a dye barrel and a lamp.
     if dz == 5 && (ax == 4) && dy <= 3 {
         return b("plank_fence"); // the line's posts
@@ -167,7 +202,7 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             _ => None,
         };
     }
-    if (dx, dz) == (2, 4) {
+    if (dx, dz) == (4, 4) {
         return match dy {
             1 | 2 => b("plank_fence"),
             3 => b("lantern"),
@@ -239,7 +274,8 @@ mod tests {
                     -1 => Some("thatch_stair_north"),
                     _ => None,
                 };
-                if let Some(w) = want {
+                let dormer = dz >= 2 && dx.abs() <= 1;
+                if let (Some(w), false) = (want, dormer) {
                     assert_eq!(name(dx, h, dz), Some(w), "roof at {dx},{dz}");
                     let under = name(dx, h - 1, dz);
                     let top = if dz > 0 {

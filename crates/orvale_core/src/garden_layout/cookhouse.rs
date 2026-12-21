@@ -9,6 +9,7 @@
 //!
 //! Directions: stairs name the way their low side faces. `furnace_lit`, `smoker`, `cutting_board` and `chest` face south
 //! when unsuffixed; `_w`, `_n`, `_e` turn them. A bed's facing is the step from its foot to its head.
+use super::kit;
 use super::Cell;
 use crate::crops::{self, Crop};
 
@@ -158,16 +159,14 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if corner || (az == 3 && ax == 4) {
             return b("trunk");
         }
-        if dz == 3 && ax == 2 && dy == 1 {
-            return b("stone_brick"); // sill under the south windows
-        }
         if dy == 1 {
-            return b("stone_brick");
+            return b(kit::foot(dx, dy, dz)); // the weathered footing, sill included
         }
-        if dy == 3 && mix(dx, dz) < 5 {
-            return b("trunk_x");
+        if dy == 3 {
+            // A dark band under the eaves, now and then a beam end.
+            return b(if mix(dx, dz) < 12 { "trunk_x" } else { "spruce_plank" });
         }
-        return b("plank");
+        return b("birch_plank"); // plaster between the posts
     }
     // ---- Inside (|dx| <= 3, |dz| <= 2).
     inside(dx, dy, dz)
@@ -193,6 +192,10 @@ fn outside_of_walls(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
     }
     let _ = az;
+    // A flower box under each south window (the windows are at |dx| 2).
+    if dz == 4 && ax == 2 && dy <= 2 {
+        return kit::flower_box(dy, 1, dx);
+    }
     None
 }
 

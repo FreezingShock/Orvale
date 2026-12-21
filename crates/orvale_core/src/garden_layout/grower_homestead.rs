@@ -6,6 +6,7 @@
 //!
 //! The villagers' homes (`villagers::garden::HOMES`) name cells of this building by the constants below, and the test
 //! `homes_match_the_building` checks they agree.
+use super::kit;
 use super::{Cell, Crop};
 use crate::crops;
 
@@ -122,6 +123,15 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if dx.abs() > 5 || dz.abs() > 4 {
         return None;
     }
+    // The bunkhouse hearth on the west wall and its stack through the thatch.
+    if dx == -3 && dz == 0 {
+        match dy {
+            1 => return b("furnace_lit_e"),
+            2..=9 => return b("stone_brick"),
+            10 => return b("stone_brick_slab"),
+            _ => {}
+        }
+    }
     let roof_dy = 4 + (3 - dz.abs());
     if dy == roof_dy && dz.abs() <= 3 {
         return if dz == 0 {
@@ -152,7 +162,7 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return b("spruce_log");
         }
         if dy == 1 {
-            return b("stone_brick");
+            return b(kit::foot(dx, dy, dz));
         }
         let window = dy == 2
             && ((gable && dz == 0)
@@ -164,6 +174,10 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         if dy == 4 && !gable {
             return b("trunk_x"); // top plate
+        }
+        // A dark band under the top plate, plaster between the posts.
+        if dy == 3 && !gable {
+            return b("spruce_plank");
         }
         return b("birch_plank");
     }

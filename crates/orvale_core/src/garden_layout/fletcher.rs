@@ -4,6 +4,7 @@
 //!
 //! The Fletcher villager lives here (`villagers::garden_fletcher`): he works at [`BENCH`] by day, idles about the yard
 //! and sleeps in the bed at night. Every directional block below is audited by `fletcher_blocks_face_the_right_way`.
+use super::kit;
 use super::*;
 
 fn b(n: &'static str) -> Option<Cell> {
@@ -58,6 +59,15 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return yard(dx, dy, dz);
     }
     let rd = roof_dy(dz);
+    // The hearth on the west wall, its stack through the thatch ridge.
+    if dx == -3 && dz == 0 {
+        match dy {
+            1 => return b("furnace_lit_e"),
+            2..=10 => return b("stone_brick"),
+            11 => return b("stone_brick_slab"),
+            _ => {}
+        }
+    }
     // ---- The dormer over the door: a plank face with a glass pane in the south slope, a thatch cap, and a niche
     // cut through the roof's underside behind it so the window opens into the room.
     if dz == 3 && dx.abs() <= 1 && dy >= 6 {
@@ -132,7 +142,7 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return b("spruce_log");
         }
         if dy == 1 {
-            return b("stone_brick"); // the plinth
+            return b(kit::foot(dx, dy, dz)); // the plinth
         }
         let window = (gable && dz == 0 && dy == 3)
             || (back && dx.abs() == 2 && dy == 3)

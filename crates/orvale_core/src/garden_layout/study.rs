@@ -11,6 +11,7 @@
 //! Outside: a cobbled path to the door, a porch with lantern posts, two benches facing the path, a sundial, flower beds
 //! and low hedges. Nothing here is directional by accident: every stair, chest, furnace, lectern and bed is named for
 //! the way it faces, and `tests` below read those names back.
+use super::kit;
 use super::*;
 
 fn b(n: &'static str) -> Option<Cell> {
@@ -161,11 +162,14 @@ fn walls_and_room(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if dz == 0 && matches!(dy, 3 | 4 | 6 | 7) {
             return b("glass");
         }
-        return b(if dy == 1 {
-            "stone_brick"
-        } else {
-            "spruce_plank"
-        });
+        if dy == 1 {
+            return b(kit::foot(dx, dy, dz));
+        }
+        // Timber studs at the gable's quarter points, birch plaster between them, dark planks up in the gable.
+        if az == 2 && dy <= 4 {
+            return b("spruce_log");
+        }
+        return b(if dy <= 4 { "birch_plank" } else { "spruce_plank" });
     }
     if long {
         if dy > 4 {
@@ -183,9 +187,10 @@ fn walls_and_room(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return b("glass");
         }
         return match dy {
-            1 => b("stone_brick"),
+            1 => b(kit::foot(dx, dy, dz)),
             4 => b("trunk_x"), // the top plate
-            _ => b("spruce_plank"),
+            2 | 3 if ax == 1 || ax == 4 => b("spruce_plank"), // a dark band beside the windows
+            _ => b("birch_plank"),
         };
     }
     // Tie beams across the room at dx -2 and 2, with a hanging lantern at the middle of each.

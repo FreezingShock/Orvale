@@ -36,6 +36,7 @@ mod cookhouse;
 mod details;
 mod farmsteads;
 mod fields;
+mod kit;
 pub mod fletcher;
 pub mod grower_homestead;
 mod mountains;
