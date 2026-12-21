@@ -54,6 +54,8 @@ pub struct World {
     pub playtime: u64,
     /// The glyph code the game gives this world (see `glyph_code`).
     pub glyph: &'static str,
+    /// Index into `SKILLS`: the colour of the glyph (the game's `worlds::HUES`, same order).
+    pub hue: usize,
     pub peek: Peek,
 }
 
@@ -86,6 +88,14 @@ fn glyph_code(id: u64) -> &'static str {
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     pool[((z ^ (z >> 31)) % pool.len() as u64) as usize]
+}
+
+/// The hue an unchosen world gets; the same hash as `orvale_core::save::worlds::default_hue`.
+fn default_hue(id: u64) -> usize {
+    let mut z = id.wrapping_add(0x7F4A_7C15_9E37_79B9);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) % SKILLS.len() as u64) as usize
 }
 
 /// What the lines of one `player.sav` say that the launcher shows.
@@ -128,9 +138,9 @@ pub fn load() -> Saves {
     // id, seed, size, favourite, created, played, [playtime,] folder, name. The playtime column is newer, so a
     // line with eight fields is the older layout.
     for line in list.lines() {
-        let f: Vec<&str> = line.splitn(9, '\t').collect();
+        let f: Vec<&str> = line.splitn(10, '\t').collect();
         let (playtime, folder, name) = match f.len() {
-            9 => (f[6].parse().unwrap_or(0), f[7], f[8]),
+            9 | 10 => (f[6].parse().unwrap_or(0), f[7], f[8]),
             8 => (0, f[6], f[7]),
             _ => continue,
         };
@@ -170,6 +180,11 @@ pub fn load() -> Saves {
             played: f[5].parse().unwrap_or(0),
             playtime,
             glyph: glyph_code(id),
+            hue: f
+                .get(9)
+                .and_then(|h| h.trim().parse::<usize>().ok())
+                .filter(|h| *h < SKILLS.len())
+                .unwrap_or_else(|| default_hue(id)),
             peek,
         });
     }
@@ -201,6 +216,7 @@ pub fn load() -> Saves {
                 played,
                 playtime: 0,
                 glyph: glyph_code(seed),
+                hue: default_hue(seed),
                 peek,
             });
         }

@@ -1780,7 +1780,7 @@ fn thin_bar(ui: &mut egui::Ui, width: f32, fill: f32, c: theme::Rgb) {
 /// its Hearth Level with the fill toward the next.
 fn world_row(ui: &mut egui::Ui, world: &worlds::World) {
     ui.horizontal(|ui| {
-        glyph_tile(ui, world.glyph, theme::EMBER);
+        glyph_tile(ui, world.glyph, worlds::SKILLS[world.hue].2);
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 let star = if world.favorite { "* " } else { "" };
