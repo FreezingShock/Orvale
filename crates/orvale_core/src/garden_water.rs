@@ -791,10 +791,14 @@ impl Network {
                     c.water = Some(Water { surf, bed: surf - 3 });
                     c.e = -1.0;
                     c.span = false;
-                } else if r <= rad + 1.6 {
-                    // The rim, rough: it holds the water and reads as the pond's rock shore.
-                    let top = surf + (rnd(x, z, 99) * 2.0) as i32;
+                } else if r <= rad + 1.5 {
+                    // The rim: a smooth ring of rock one block over the water, with only a few stones standing a block
+                    // higher, so the outline is round and the pool reads as a bowl.
+                    let top = surf + 1 + i32::from(rnd(x, z, 99) < 0.2);
                     c.stamps.push((from, top, rock));
+                } else if r <= rad + 4.5 && g.0 > surf + 2 && (dx as f64 * nrm.0 + dz as f64 * nrm.1) > -1.0 {
+                    // Cut back the rock shoulders on the open side so the pool can be seen from the side.
+                    c.stamps.push((surf + 3, g.0 + 1, Cell::Air));
                 }
             }
         }
