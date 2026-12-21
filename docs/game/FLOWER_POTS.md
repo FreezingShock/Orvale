@@ -27,3 +27,8 @@ must have a prop (`item_look::plant_sprite`), be a sapling sprout, or be the cac
 - Nether-only plants of the pack (crimson, warped, eyeblossom, torchflower, wither rose, azalea, mangrove, bamboo) have no
   plant in Orvale yet. Pot shapes for them are in his files (`nether_flower_pot`, `big_flower_pot_azalea`).
 - No pot dye or wall pot. Villages do not use the new pot (their `flower_pot` prop is the older loose one).
+
+## Performance audit (21 Dec 2026)
+- Cost per placed pot is two prop instances (pot + plant), the same as any model block; no per-pot meshing.
+- The six pot sprites total 1660 voxels (184-536 each) and build in about 0.3 ms (`cargo test -p orvale_core --release flower_pots::tests::cost -- --ignored --nocapture`, 4-core cloud box). Plant sprites are shared with the loose plants.
+- The shader change (`fine.wgsl`, sway divided by scale) is one branch taken only for shrunk props. Not measured on a GPU: needs the PC A/B (many pots in view, wind on and off).

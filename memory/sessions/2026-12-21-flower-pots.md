@@ -13,3 +13,8 @@
 - Nate's nether-only plants (azalea, bamboo, mangrove, crimson/warped, eyeblossom, torchflower, wither rose) have no plant in Orvale, so no block.
 ## Next
 - PC/Mac look at the scales (`PLANTS`), the saplings and the sunflower; maybe let villages use the new pot.
+
+## Follow-up (same day)
+- Removed the unused old `flower_pot` prop sprite and its catalog entry (never placed anywhere).
+- Perf audit: 1660 voxels in six sprites, built in 0.3 ms; per pot two instances. GPU A/B not run (no GPU here).
+- Not verified: the lifted plant landing in the bag (headless run showed no drop count; same code path as carpet peel).

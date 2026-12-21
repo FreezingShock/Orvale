@@ -576,4 +576,21 @@ mod tests {
             assert!(voxels(s).unwrap().len() < 600, "{s}");
         }
     }
+
+    #[test]
+    #[ignore = "measurement: cargo test -p orvale_core --release flower_pots::tests::cost -- --ignored --nocapture"]
+    fn cost() {
+        let t = std::time::Instant::now();
+        let mut total = 0;
+        for s in SPRITES {
+            let n = voxels(s).unwrap().len();
+            total += n;
+            println!("{s}: {n} voxels");
+        }
+        println!(
+            "all {} pot sprites: {total} voxels, built in {:?}",
+            SPRITES.len(),
+            t.elapsed()
+        );
+    }
 }
