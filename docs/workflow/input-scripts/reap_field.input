@@ -1,0 +1,55 @@
+# env: TERRANE_FARM_LAB=1
+# Reap: breaking one ripe wheat takes ripe neighbours with it. In the farm lab's 6 by 6 ripe field (x 8..13, z -7..-2
+# from LAB_BASE): the base 10 Reap takes 1 extra, then /attribute raises Reap past the field's size and takes the rest.
+# Run: TERRANE_FARM_LAB=1 XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The bag is not counted (crops go to the sack), so the checks read the field: what the aim meets where a crop stood.
+# Bugs this catches: Reap not reaching the world thread (the neighbour stays), more than 1 extra at base, the barley
+# field across the path cut too.
+wait_ms 8000
+# Press and release on one frame, so a slow software renderer still counts it as a click.
+mouse move 640 470
+wait 3
+mouse down left
+mouse up left
+wait_ms 15000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+
+hold
+nobody
+# Base 10 Reap: the crop hit and one neighbour (+x first) go; the one on the other side stays.
+stand 1546.5 182.6 1019.5 -1.5708 -1.5708
+wait_ms 5000
+expect aimed wheat_crop
+click left
+wait_ms 2500
+expect aimed tilled_dirt
+stand 1547.5 182.6 1019.5 -1.5708 -1.5708
+wait_ms 1500
+expect aimed tilled_dirt
+stand 1545.5 182.6 1019.5 -1.5708 -1.5708
+wait_ms 1500
+expect aimed wheat_crop
+shot reap_1_base
+# 1000 Reap takes 100 extra: the rest of the 6 by 6 field from one break, ring by ring.
+chat open
+chat type /attribute give reap 1000
+chat send
+wait 20
+stand 1544.5 182.6 1017.5 -1.5708 -1.5708
+wait_ms 1500
+expect aimed wheat_crop
+click left
+wait_ms 4000
+stand 1549.5 182.6 1022.5 -1.5708 -1.5708
+wait_ms 1500
+expect aimed tilled_dirt
+stand 1546.5 182.6 1028.5 -1.5708 -1.5708
+wait_ms 1500
+expect aimed barley_crop
+stand 1546.5 187 1031 -1.5708 -0.6
+wait_ms 3000
+shot reap_2_after
+quit

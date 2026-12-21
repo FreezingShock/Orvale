@@ -360,6 +360,8 @@ pub struct Hud {
     overflow_at: f32,
     /// Fresh per break: salts the crop-drop rolls so the same plant gives different drops each time.
     pub break_nonce: u32,
+    /// When the last crop-cut sound played: a Reap cuts dozens in one frame, and one sound stands for them.
+    pub cut_sound_at: Option<f32>,
     /// Farming XP earned by crop breaks this frame; the app pays it out before it borrows the GPU (`farming_xp`).
     pub pending_farming_xp: u64,
     /// Whether broken crops give seeds where the player is (false in the Garden, `garden_rules::drops_seeds`). Set by

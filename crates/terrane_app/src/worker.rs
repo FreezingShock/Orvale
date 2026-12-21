@@ -4,7 +4,7 @@
 use crate::mesh::Vertex;
 use crate::pool::Ranges;
 use crate::{memory, mesher, water};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -112,6 +112,8 @@ pub(crate) enum Cmd {
         expect: Option<[i32; 3]>,
         /// The player's Sweep: a broken log takes up to this many connected logs of its tree with it.
         sweep: f32,
+        /// The player's Reap: a broken ripe crop takes ripe crops joined to it with it (`orvale_core::reaping`).
+        reap: f32,
     },
     /// Place a block on the face the eye's ray meets. `block` is the block id to put down. `slot` is the bag slot
     /// to take one unit from once the block is down (survival); `None` builds without using up a stack.
@@ -913,6 +915,8 @@ fn worker(
     let mut sweep_q: Vec<(Instant, [i32; 3], BlockId)> = Vec::new();
     // Logs that just came down, to check whether their tree is gone, and the leaves still to fall with it.
     let mut felled: Vec<[i32; 3]> = Vec::new();
+    // Reap: joined ripe crops still to cut, each with its due time, in the order they fall.
+    let mut reap_q: VecDeque<(Instant, [i32; 3])> = VecDeque::new();
     let mut leaf_q: Vec<(Instant, [i32; 3])> = Vec::new();
     loop {
         let first = if queue.is_empty()
@@ -922,6 +926,7 @@ fn worker(
             && wet_jobs.is_empty()
             && held.is_empty()
             && sweep_q.is_empty()
+            && reap_q.is_empty()
             && leaf_q.is_empty()
         {
             // Between two waves of flowing water, wake for the next one.
@@ -944,6 +949,7 @@ fn worker(
                 && (!wet_jobs.is_empty()
                     || !held.is_empty()
                     || !sweep_q.is_empty()
+                    || !reap_q.is_empty()
                     || !leaf_q.is_empty())
             {
                 std::thread::sleep(Duration::from_millis(4));
@@ -1035,6 +1041,26 @@ fn worker(
                 let _ = tx.send(Msg::Broke(block, at));
                 felled.push(at);
             }
+        }
+        // Reaped crops whose ring has come are cut now, each as a break of its own (the app gives it the same drops,
+        // Fortune, XP and replanting). A pass takes at most `REAP_PER_PASS`, so a huge Reap cannot flood a frame.
+        for _ in 0..REAP_PER_PASS {
+            let Some(&(at, cell)) = reap_q.front() else {
+                break;
+            };
+            if at > Instant::now() {
+                break;
+            }
+            reap_q.pop_front();
+            // It may have changed since the search (trampled, or another break got there first).
+            if !ripe_crop(world.get_block(cell[0], cell[1], cell[2])) {
+                continue;
+            }
+            let (block, cell) = take_cell(&mut world, &mut sent, cell, &respawn);
+            fluid.touch(cell);
+            dirty = true;
+            aim_moved = true;
+            let _ = tx.send(Msg::Broke(block, cell));
         }
         // Once the swept logs are down, a tree with no log left lets go of its leaves (each a beat after the last,
         // outward from the last log).
@@ -1196,6 +1222,7 @@ fn worker(
                     dir,
                     expect,
                     sweep,
+                    reap,
                 } => {
                     if let Some((block, cell)) =
                         break_block(&mut world, &mut sent, eye, dir, expect, reach, &respawn)
@@ -1212,6 +1239,18 @@ fn worker(
                             felled.push(cell);
                         }
                         let now = Instant::now();
+                        if ripe_crop(block) {
+                            let extra = orvale_core::reaping::extra_crops(reap, fresh_roll(cell));
+                            for (at, ring) in orvale_core::reaping::spread(cell, extra, |c| {
+                                !reap_q.iter().any(|&(_, q)| q == c)
+                                    && ripe_crop(world.get_block(c[0], c[1], c[2]))
+                            }) {
+                                let due = now + Duration::from_millis(REAP_BEAT_MS * ring as u64);
+                                reap_q.push_back((due, at));
+                            }
+                            // A new harvest may start before the last has finished: keep the queue in due order.
+                            reap_q.make_contiguous().sort_by_key(|&(due, _)| due);
+                        }
                         for (i, at) in sweep_logs(&mut world, cell, if log { sweep } else { 1.0 })
                             .into_iter()
                             .enumerate()
@@ -2239,7 +2278,18 @@ fn break_block(
     if !orvale_core::breaking::breakable(hit.id) {
         return None;
     }
-    let [x, y, z] = hit.block;
+    Some(take_cell(world, sent, hit.block, respawn))
+}
+
+/// Takes the block at `cell` as a finished break does: peels, replants, clears or keeps it, and returns what broke
+/// (for its drops) with the cell. A broken target and a reaped crop both go through here.
+fn take_cell(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cell: [i32; 3],
+    respawn: &terrane_core::dimension::RespawnTable,
+) -> (BlockId, [i32; 3]) {
+    let [x, y, z] = cell;
     let was = world.get_block(x, y, z);
     // A block the designers marked to respawn (`thinway::respawn_table`) drops as a break but stays: the cell is
     // never edited, so nothing is saved. Cells the player placed or changed break as usual and never regrow.
@@ -2248,60 +2298,60 @@ fn break_block(
         && respawn_enabled()
         && !world.is_edited(x, y, z)
     {
-        return Some((was, hit.block));
+        return (was, cell);
     }
     // In the Garden a broken crop is replanted at stage 0 at once (Nate, 18 Dec: every crop respawns as its smallest
     // stage). It is a player's farming, so the new sprout is a normal saved edit, and the drop is the crop's own.
     if !respawn.is_empty() {
         if let Some(sprout) = orvale_core::farming::crop_at_stage(was, 0) {
             world.set_block(x, y, z, sprout);
-            remesh(sent, hit.block);
-            return Some((was, hit.block));
+            remesh(sent, cell);
+            return (was, cell);
         }
     }
     // A cherry bush is replanted the same way, as a young bush, whatever stage it was at.
     if !respawn.is_empty() && orvale_core::cherry_bush::is_bush(was) {
         world.set_block(x, y, z, orvale_core::cherry_bush::stage_id(0));
-        remesh(sent, hit.block);
-        return Some((was, hit.block));
+        remesh(sent, cell);
+        return (was, cell);
     }
     // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
     if let Some((left, drop)) = orvale_core::carpets::peel(was) {
         world.set_block(x, y, z, left);
-        remesh(sent, hit.block);
-        return Some((drop, hit.block));
+        remesh(sent, cell);
+        return (drop, cell);
     }
     // A carrot cake with a slice gone breaks into nothing (the state itself is reported, and it drops no item).
     if orvale_core::cake::is_eaten(was) {
         world.set_block(x, y, z, AIR);
-        remesh(sent, hit.block);
-        return Some((was, hit.block));
+        remesh(sent, cell);
+        return (was, cell);
     }
     // A potted plant lifts its plant out and leaves the empty pot; the plant is what drops.
     if let Some((pot, plant)) = orvale_core::flower_pots::peel(was) {
         world.set_block(x, y, z, pot);
-        remesh(sent, hit.block);
-        return Some((plant, hit.block));
+        remesh(sent, cell);
+        return (plant, cell);
     }
     // A cell of several candles loses one and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::candles::peel(was) {
         world.set_block(x, y, z, left);
-        remesh(sent, hit.block);
-        return Some((drop, hit.block));
+        remesh(sent, cell);
+        return (drop, cell);
     }
     // A snow layer thicker than one loses a layer and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::snow_layers::peel(was) {
         world.set_block(x, y, z, left);
-        remesh(sent, hit.block);
-        return Some((drop, hit.block));
+        remesh(sent, cell);
+        return (drop, cell);
     }
     // A door, a bed or a banner takes its other half with it, and drops once.
     let other = if orvale_core::doors::is_door(was) {
-        orvale_core::door_edits::partner_of(world, hit.block)
+        orvale_core::door_edits::partner_of(world, cell)
     } else if orvale_core::beds::is_bed(was) {
-        orvale_core::bed_edits::partner_of(world, hit.block)
+        orvale_core::bed_edits::partner_of(world, cell)
     } else if orvale_core::banners::is_banner(was) {
-        banner_partner(world, hit.block)
+        banner_partner(world, cell)
     } else {
         None
     };
@@ -2315,13 +2365,13 @@ fn break_block(
             world.set_block(x, y, z, s);
         }
     }
-    remesh(sent, hit.block);
+    remesh(sent, cell);
     if let Some(o) = other {
         orvale_core::door_edits::clear(world, &mut |c| remesh(sent, c), o);
     }
     // A model block (a lantern in any state) breaks as its base item, whichever state it was in. A log lying along an
     // axis breaks as the upright log it is a copy of.
-    Some((model::base(terrane_core::block::unvariant(was)), hit.block))
+    (model::base(terrane_core::block::unvariant(was)), cell)
 }
 
 /// Milliseconds per block of distance from the last log to a falling leaf.
@@ -2423,14 +2473,22 @@ fn orphan_leaves(world: &mut World, from: [i32; 3]) -> Vec<([i32; 3], i32)> {
         .collect()
 }
 
+/// Whether `id` is a fully grown crop (what Reap starts from and spreads through; a cherry bush is not a crop).
+fn ripe_crop(id: BlockId) -> bool {
+    orvale_core::farming::crop_of(id).is_some_and(|(_, stage)| stage >= orvale_core::crops::RIPE)
+}
+
+/// Milliseconds between one ring of reaped crops and the next.
+const REAP_BEAT_MS: u64 = 30;
+/// The most reaped crops cut in one pass of the world thread.
+const REAP_PER_PASS: usize = 32;
+
 /// Milliseconds between one swept log and the next.
 const SWEEP_BEAT_MS: u64 = 70;
 
-/// Sweep: after a log at `cell` broke, picks more connected logs (they come down one by one, `sweep_q`) (the nearest first, any of the 26 neighbours so a
-/// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
-/// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
-fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
-    // A fresh roll every chop (the clock's nanoseconds, mixed with the cell), so 1.5 varies from chop to chop.
+/// A fresh number in [0, 1) for one break (the clock's nanoseconds mixed with the cell), so a fractional Sweep or
+/// Reap varies from break to break.
+fn fresh_roll(cell: [i32; 3]) -> f32 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| {
@@ -2442,7 +2500,14 @@ fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
         ^ (cell[2] as u32).wrapping_mul(83492791);
     h = (h ^ (h >> 16)).wrapping_mul(0x45d9f3b);
     h ^= h >> 16;
-    let roll = (h & 0xffff) as f32 / 65536.0;
+    (h & 0xffff) as f32 / 65536.0
+}
+
+/// Sweep: after a log at `cell` broke, picks more connected logs (they come down one by one, `sweep_q`) (the nearest first, any of the 26 neighbours so a
+/// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
+/// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
+fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
+    let roll = fresh_roll(cell);
     let extra = orvale_core::stats::logs_broken(sweep, roll).saturating_sub(1) as usize;
     let mut out = Vec::new();
     if extra == 0 {
@@ -5502,6 +5567,42 @@ mod leaf_fall_tests {
         }
         world.set_block(0, 250, 0, terrane_core::block::Block::Leaf as BlockId);
         assert!(orphan_leaves(&mut world, [0, 249, 0]).is_empty());
+    }
+
+    /// Reap on a ripe field: every found crop breaks the way an aimed one does. `--nocapture` shows the times.
+    #[test]
+    fn reaped_crops_break_like_aimed_ones() {
+        let mut world = World::new(5, 1 << 28, None);
+        let ripe = orvale_core::farming::crop_block(
+            orvale_core::crops::Crop::Wheat,
+            orvale_core::crops::RIPE,
+        )
+        .expect("ripe wheat");
+        for x in -16..=16 {
+            for z in -16..=16 {
+                world.set_block(x, 250, z, ripe);
+            }
+        }
+        let t = Instant::now();
+        let found =
+            orvale_core::reaping::spread([0, 250, 0], orvale_core::reaping::MAX_EXTRA, |c| {
+                ripe_crop(world.get_block(c[0], c[1], c[2]))
+            });
+        let search = t.elapsed();
+        let mut sent = HashSet::new();
+        let none = terrane_core::dimension::RespawnTable::default();
+        let t = Instant::now();
+        for &(cell, _) in &found {
+            let (block, at) = take_cell(&mut world, &mut sent, cell, &none);
+            assert_eq!((block, at), (ripe, cell));
+            assert_eq!(world.get_block(cell[0], cell[1], cell[2]), AIR);
+        }
+        println!(
+            "reap {} crops: search {search:?}, break {:?}",
+            found.len(),
+            t.elapsed()
+        );
+        assert_eq!(found.len() as u32, orvale_core::reaping::MAX_EXTRA);
     }
 
     #[test]

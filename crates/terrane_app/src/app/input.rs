@@ -570,11 +570,13 @@ impl App {
         let (eye, dir) = self.aim();
         let expect = self.aimed.map(|a| a.block);
         let sweep = self.sweep_now();
+        let reap = self.reap_now();
         let _ = self.to_world.send(Cmd::Break {
             eye,
             dir,
             expect,
             sweep,
+            reap,
         });
     }
 
