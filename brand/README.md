@@ -2,43 +2,38 @@
 
 Brand assets for the game Orvale. Engine code and engine docs do not use this folder (see `docs/engine/BOUNDARY.md`).
 
+The look of the brand is **Oathblade** (Nate, 21 December 2026). Read `STYLE.md` before drawing anything with it.
+
 ## Folders
 
 | Folder | What is in it |
 | --- | --- |
-| `logo/` | The cairn mark, wordmark and the two lockups, as SVG sources and PNG exports. `build_logo.py` makes them all. Rules: `logo/README.md`. |
-| `icon/` | The app icon (Glow Steel, picked 8 Dec 2026), its PNG sizes, the Windows `.ico` and the macOS `.icns`. |
-| `boards/` | The brand boards: `Orvale-look.dc.html` (the look), `Terrane.dc.html` (the engine's own board, kept here for reference only), and the before and after and rustic PNGs. |
-| `ui-mockups/` | Four UI mockups (title, HUD, map and journal, settings) on a canvas. Open the `.dc.html` files through that canvas. |
+| `STYLE.md` | Colours, metal, strokes, corners, ornament, and which file goes where. |
+| `logo/` | Titles, emblem, icon and cairn as SVG, with PNG exports. `build_logo.py` and `art.py` draw them all. |
+| `icon/` | The app icon (O and sword), its PNG sizes, the Windows `.ico` and the macOS `.icns`. |
+| `banner/` | The mountain banner without lettering. |
+| `fonts/` | Cinzel Decorative Black (SIL OFL), used only to build the titles. |
+| `boards/` | Earlier brand boards: `Orvale-look.dc.html` (the in-game look), `Terrane.dc.html` (the engine's board) and the older PNGs. |
+| `ui-mockups/` | Four UI mockups on a canvas. |
 
 ## Where each logo goes
 
-- Title screen: the stacked lockup.
-- Pause menu and launcher: the horizontal lockup.
+- Title screen: the stacked title.
+- Pause menu and launcher: the wide title.
 - The app icon goes on the Windows executable, the shortcut, the taskbar and the Mac dock.
 
-These placements are Nate's (3 Dec 2026). Change them only on his word.
-
-## The look
-
-The look is the "Orvale look" (it was called Farcairn until 30 Nov 2026; do not use the old name in new text). The
-colours, type sizes, control rules and motion values are in `docs/game/ORVALE_LOOK.md`, and the values live in
-`crates/orvale_shell/src/theme.rs`. If the two disagree, fix both.
-
-- Sunset palette. Blue-purple shade, never black.
-- Type: Marcellus for titles, buttons and labels; Spectral for body text. Both are bundled under the SIL OFL.
-- Flat colour. No image textures. Block faces in the world are pixel art made in code.
-- Reference clips from other games are for mood and technique only. Never copy their assets, and never commit them.
+These placements are Nate's (3 December 2026). Change them only on his word.
 
 ## Rebuild
 
     python3 brand/logo/build_logo.py
 
-This rewrites the logo and icon files, the in-game icon bytes and the review sheet. Run it, then check `git status`.
+Needs `fonttools`, `skia-pathops`, `cairosvg` and `Pillow`. It rewrites the logo and icon files and the in-game
+icon bytes. A rebuild with no script change leaves `git status` clean. Run it, then check `git status`.
 
 ## Used by code
 
-- `crates/orvale_shell/src/theme.rs` and `crates/terrane_app/src/menu/look.rs`: the cairn drawn in code (the in-game mark).
+- `crates/orvale_shell/src/theme.rs` and `crates/terrane_app/src/menu/look.rs`: the old cairn drawn in code, until the title and pause screens move to the new titles.
 - `crates/orvale_shell/src/icon.rs` and `crates/orvale_shell/assets/icon/`: the in-game window icon.
 - `crates/orvale_game/build.rs` and `crates/orvale_launcher/build.rs`: embed `brand/icon/orvale.ico` in the Windows executables.
 - `tools/make_shortcut.ps1`: the shortcut icon, `brand/icon/orvale.ico`.

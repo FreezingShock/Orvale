@@ -1,327 +1,192 @@
 #!/usr/bin/env python3
-"""Builds the Orvale logo family: SVG sources and PNG, ICO and ICNS exports.
+"""Builds the Orvale brand kit (Oathblade): SVG sources and PNG, ICO, ICNS and in-game icon exports.
 
 Run from the repository root:  python3 brand/logo/build_logo.py
-Needs: fonttools, cairosvg, Pillow. The wordmark is drawn from the bundled Marcellus font as outlines,
-so every SVG renders the same with no font installed.
-
-Outputs:
-  brand/logo/*.svg            mark, wordmark and the two lockups (sources)
-  brand/logo/png/             PNG exports of each of them
-  brand/icon/png/orvale-icon-1024.png  the app icon master, Glow Steel (source for every icon size; not drawn here)
-  brand/icon/png/             icon PNGs from 16 to 1024 px
-  brand/icon/orvale.ico       Windows icon (16 to 256 px)
-  brand/icon/orvale.icns      macOS icon
-  brand/logo/logo-options.png review sheet: before and after, both lockups, the icon at sizes
+Needs: fonttools, skia-pathops, cairosvg, Pillow. The letters are outlined from the Cinzel Decorative font in
+brand/fonts/, so every SVG renders the same with no font installed. The drawing code is art.py.
 """
 import io
 import os
 
 import cairosvg
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-BRAND = os.path.dirname(HERE)
+import art
+from art import (CAP, GEM, GOLD, INK, NIGHT_BOTTOM, NIGHT_TOP, advance, cairn, chisel, f, glow, glyph_box,
+                 glyph_d, lin, poly, scale, swash_r, sword, threaded)
+
+LOGO_DIR = os.path.dirname(os.path.abspath(__file__))
+BRAND = os.path.dirname(LOGO_DIR)
 REPO = os.path.dirname(BRAND)
-FONT = os.path.join(REPO, "crates", "orvale_core", "assets", "fonts", "Marcellus-Regular.ttf")
-LOGO_DIR = os.path.join(BRAND, "logo")
 LOGO_PNG = os.path.join(LOGO_DIR, "png")
 ICON_DIR = os.path.join(BRAND, "icon")
 ICON_PNG = os.path.join(ICON_DIR, "png")
+GAME_ICON = os.path.join(REPO, "crates", "orvale_shell", "assets", "icon", "orvale-icon-256.rgba")
 
-# Orvale look tokens (crates/orvale_shell/src/theme.rs). Kept as literals so this script has no Rust dependency.
-NIGHT = "#1E2233"
-PANEL = "#2A2F43"
-RULE = "#4A4F68"
-STROKE = "#7D82A8"
-SLATE = "#6B5A6E"
-STONE = "#8E889C"
-STONE_LIGHT = "#B9B3C4"
-CREAM = "#F4EBD0"
-EMBER = "#F7B45A"
-GLOW = "#FBD58A"
-FAINT = "#B9B3C4"
-MUTED = "#C9C3D2"
-
-# The mark on a 16 by 16 grid: (x, y, width, height, colour), y counted from the top.
-# Refined from theme::CAIRN_DETAILED: every stone is now centred on x = 8 (the top stone was half a unit
-# off), the top stone is 6 wide to match the step, and the carved sun sits one unit in from the edge.
-MARK16 = [
-    # Bottom stone: body, lit edge, dark underside.
-    (1, 12, 14, 3, STONE), (2, 12, 12, 1, STONE_LIGHT), (1, 14, 14, 1, SLATE),
-    # Second stone.
-    (3, 9, 10, 3, STONE_LIGHT), (4, 9, 8, 1, CREAM), (3, 11, 10, 1, SLATE),
-    # Third stone.
-    (4, 6, 8, 3, STONE), (5, 6, 6, 1, STONE_LIGHT), (4, 8, 8, 1, SLATE),
-    # Top stone.
-    (5, 3, 6, 3, STONE_LIGHT), (6, 3, 4, 1, CREAM), (5, 5, 6, 1, SLATE),
-    # Carved sun, one unit clear of the stack, with a warm core.
-    (12, 0, 4, 4, EMBER), (13, 1, 2, 2, GLOW),
-    # Ground line.
-    (0, 15, 16, 1, RULE),
-]
-
-# The version before this change, for the before and after sheet.
-MARK16_BEFORE = [
-    (1, 12, 14, 3, STONE), (2, 12, 12, 1, STONE_LIGHT), (1, 14, 14, 1, SLATE),
-    (3, 9, 10, 3, STONE_LIGHT), (4, 9, 8, 1, CREAM), (3, 11, 10, 1, SLATE),
-    (4, 6, 8, 3, STONE), (5, 6, 6, 1, STONE_LIGHT), (4, 8, 8, 1, SLATE),
-    (6, 3, 5, 3, STONE_LIGHT), (7, 3, 3, 1, CREAM), (6, 5, 5, 1, SLATE),
-    (11, 0, 4, 4, EMBER), (12, 1, 2, 2, GLOW), (0, 15, 16, 1, RULE),
-]
-
-# The simple mark for sizes under 48 px (theme::CAIRN), on an 8 by 8 grid.
-MARK8 = [
-    (0, 6, 6, 2, STONE_LIGHT), (1, 4, 4, 2, STONE), (1, 2, 3, 2, STONE_LIGHT),
-    (2, 0, 2, 2, CREAM), (5, 0, 3, 3, EMBER),
-]
-
-WORD = "ORVALE"
-WORD_TRACKING = 0.16  # em of letter spacing, the same as the label style
-
-_font = TTFont(FONT)
+SMALL_UP_TO = 48  # icon sizes up to this use the thick, simple drawing
 
 
-def text_outline(text, size, tracking=WORD_TRACKING):
-    """Marcellus outlines for `text` at `size` px, baseline at y = 0, text running right.
-
-    Returns (path data, advance width in px, cap height in px)."""
-    upm = _font["head"].unitsPerEm
-    s = size / upm
-    cmap = _font.getBestCmap()
-    glyphs = _font.getGlyphSet()
-    hmtx = _font["hmtx"]
-    x = 0.0
-    parts = []
-    for i, ch in enumerate(text):
-        name = cmap[ord(ch)]
-        pen = SVGPathPen(glyphs)
-        glyphs[name].draw(TransformPen(pen, (s, 0, 0, -s, x, 0)))
-        d = pen.getCommands()
-        if d:
-            parts.append(d)
-        x += hmtx[name][0] * s
-        if i < len(text) - 1:
-            x += tracking * size
-    cap = _font["OS/2"].sCapHeight * s
-    return " ".join(parts), x, cap
+def svg(w, h, body, vb=None):
+    vb = vb or f"0 0 {w:g} {h:g}"
+    return ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+            f'width="{w:g}" height="{h:g}" viewBox="{vb}">{body}</svg>\n')
 
 
-def mark_rects(x0, y0, size, grid, stones):
-    u = size / grid
-    out = []
-    for x, y, w, h, c in stones:
-        out.append(
-            f'<rect x="{x0 + x * u:.3f}" y="{y0 + y * u:.3f}" '
-            f'width="{w * u:.3f}" height="{h * u:.3f}" fill="{c}"/>'
-        )
-    return "\n".join(out)
+# ---- Letters ----
+
+def word_width(rest, size, track):
+    return sum(advance(c) * scale(size) + track * size for c in rest) - track * size
 
 
-def svg_doc(w, h, body, bg=None):
-    bg_el = f'<rect width="{w:g}" height="{h:g}" fill="{bg}"/>\n' if bg else ""
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:g} {h:g}" '
-        f'width="{w:g}" height="{h:g}">\n{bg_el}{body}\n</svg>\n'
-    )
+def underlined(x, base, size, lead, track=0.032):
+    """`lead` (letters before the R), then R with its underline tail, then VALE. Returns SVG and the end x."""
+    shapes, cx = [], x
+    for c in lead:
+        shapes.append((glyph_d(c), cx, base))
+        cx += advance(c) * scale(size) + track * size
+    rx = cx
+    cx += advance("R") * scale(size) + track * size
+    for c in "vale":
+        shapes.append((glyph_d(c), cx, base))
+        cx += advance(c) * scale(size) + track * size
+    end = cx - track * size - 8 * scale(size)
+    shapes.insert(len(lead), (swash_r((end - rx) / scale(size)), rx, base))
+    body = chisel(shapes, size, edge_w=size * 0.042, bev=size * 0.0135, drop=size * 0.028)
+    # the gem that closes the underline
+    gy, r = base + 0.169 * size, size * 0.052
+    body += poly([(end, gy - r), (end + r, gy), (end, gy + r), (end - r, gy)], GEM, INK, size * 0.016)
+    body += poly([(end, gy - r * 0.55), (end - r * 0.5, gy), (end, gy)], "#e8ffff")
+    return body, end + r
 
 
-def wordmark_path(x, baseline, size, fill=CREAM):
-    d, width, cap = text_outline(WORD, size)
-    el = f'<path transform="translate({x:.2f} {baseline:.2f})" d="{d}" fill="{fill}"/>'
-    return el, width, cap
+def plain(x, base, size, text, track=0.032):
+    shapes, cx = [], x
+    for c in text:
+        shapes.append((glyph_d(c), cx, base))
+        cx += advance(c) * scale(size) + track * size
+    return chisel(shapes, size, edge_w=size * 0.07, bev=size * 0.014, rim=None, drop=size * 0.04)
 
 
-# ---- Marks ----
+# ---- Emblem: the O with the sword through it ----
 
-def mark_svg(stones, grid, bg=None):
-    return svg_doc(grid, grid, mark_rects(0, 0, grid, grid, stones), bg)
-
-
-def wordmark_svg(size=160, pad=32):
-    d, width, cap = text_outline(WORD, size)
-    w = width + 2 * pad
-    h = cap + 2 * pad
-    el, _, _ = wordmark_path(pad, pad + cap, size)
-    return svg_doc(w, h, el)
+def ring(cx, cy, size, small):
+    x0, y0, x1, y1 = glyph_box("O")
+    s = scale(size)
+    x, base = cx - (x0 + x1) / 2 * s, cy + (y0 + y1) / 2 * s
+    return chisel([(glyph_d("O"), x, base)], size, edge_w=size * (0.075 if small else 0.030), bev=size * 0.006,
+                  rim=None if small else GOLD, drop=size * 0.02)
 
 
-def lockup_stacked_svg():
-    pad, mark, gap, size = 64, 192, 56, 112
-    d, width, cap = text_outline(WORD, size)
-    w = max(mark, width) + 2 * pad
-    h = pad + mark + gap + cap + pad
-    body = mark_rects((w - mark) / 2, pad, mark, 16, MARK16)
-    el, _, _ = wordmark_path((w - width) / 2, pad + mark + gap + cap, size)
-    return svg_doc(w, h, body + "\n" + el)
+def emblem(cx, cy, size, small=False):
+    ang = 45 if small else 0
+    return threaded(cx, cy, size / 2, ring(cx, cy, size, small),
+                    lambda: sword(cx, cy, size * 1.22, ang, art.SWORD, w=1.9 if small else 1.05, simple=small), ang)
 
 
-def lockup_horizontal_svg():
-    pad, mark, gap, size = 48, 104, 36, 96
-    d, width, cap = text_outline(WORD, size)
-    h = mark + 2 * pad
-    w = pad + mark + gap + width + pad
-    cy = h / 2
-    body = mark_rects(pad, cy - mark / 2, mark, 16, MARK16)
-    el, _, _ = wordmark_path(pad + mark + gap, cy + cap / 2, size)
-    return svg_doc(w, h, body + "\n" + el)
+# ---- Titles ----
+
+def title_wide():
+    w, h, size, mark = 1000, 360, 182, 252
+    rest = word_width("Rvale", size, 0.032)
+    x0 = (w - (mark * 0.90 + rest)) / 2
+    base = h / 2 + 56
+    letters, _ = underlined(x0 + mark * 0.90, base, size, "")
+    return svg(w, h, letters + emblem(x0 + mark * 0.43, base - 66, mark))
 
 
-# ---- App icon ----
-
-ICON_MASTER = os.path.join(ICON_PNG, "orvale-icon-1024.png")
-
-
-def icon_png_for(px):
-    """The app icon at px, resized from the committed 1024 px master (Glow Steel concept)."""
-    im = Image.open(ICON_MASTER).convert("RGBA")
-    buf = io.BytesIO()
-    im.resize((px, px), Image.LANCZOS).save(buf, format="PNG")
-    return buf.getvalue()
+def title_stacked():
+    w, h, size = 600, 600, 118
+    x = (w - word_width("orvale", size, 0.032)) / 2
+    letters, _ = underlined(x, 522, size, "o")
+    return svg(w, h, emblem(w / 2, 230, 300) + letters)
 
 
-def render_png(svg_text, px, path=None):
-    """A square PNG of `px` pixels (the mark and the icon)."""
-    data = cairosvg.svg2png(bytestring=svg_text.encode("utf-8"), output_width=px, output_height=px)
-    if path:
-        with open(path, "wb") as f:
-            f.write(data)
-    return data
+def wordmark():
+    w, h, size = 640, 190, 130
+    x = (w - word_width("orvale", size, 0.032)) / 2
+    letters, _ = underlined(x, 135, size, "o")
+    return svg(w, h, letters)
 
 
-def render_width(svg_text, width, path=None):
-    """A PNG `width` pixels wide with the SVG's own aspect ratio (the wordmark and the lockups)."""
-    data = cairosvg.svg2png(bytestring=svg_text.encode("utf-8"), output_width=width)
-    if path:
-        with open(path, "wb") as f:
-            f.write(data)
-    return data
+def title_small():
+    """For rows under about 200 px wide: no underline or gold rim, heavier outline."""
+    size = 110
+    wd = word_width("orvale", size, 0.032)
+    return svg(round(wd + 24), 104, plain(12, 90, size, "orvale"))
 
 
-def write_text(path, text):
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+# ---- Icon ----
+
+def icon(small):
+    grad, fill = lin([(0, NIGHT_TOP), (1, NIGHT_BOTTOM)])
+    body = grad + (f'<rect x="12" y="12" width="1000" height="1000" rx="220" fill="{fill}" stroke="{GOLD}" '
+                   f'stroke-width="{10 if small else 22}"/>')
+    if small:
+        body += f'<g transform="translate(512,512) scale(1.12) translate(-512,-512)">{emblem(512, 512, 740, True)}</g>'
+    else:
+        body += (f'<rect x="48" y="48" width="928" height="928" rx="188" fill="none" stroke="{GOLD}" '
+                 'stroke-width="6" opacity="0.7"/>' + glow(512, 512, 430, "#5f7bd6", 0.55) + emblem(512, 512, 660))
+    return svg(1024, 1024, body)
 
 
-def write_files():
-    for d in (LOGO_DIR, LOGO_PNG, ICON_DIR, ICON_PNG):
-        os.makedirs(d, exist_ok=True)
-
-    # Sources.
-    write_text(os.path.join(LOGO_DIR, "orvale-mark.svg"), mark_svg(MARK16, 16))
-    write_text(os.path.join(LOGO_DIR, "orvale-mark-small.svg"), mark_svg(MARK8, 8))
-    write_text(os.path.join(LOGO_DIR, "orvale-wordmark.svg"), wordmark_svg())
-    write_text(os.path.join(LOGO_DIR, "orvale-lockup-stacked.svg"), lockup_stacked_svg())
-    write_text(os.path.join(LOGO_DIR, "orvale-lockup-horizontal.svg"), lockup_horizontal_svg())
-
-    # PNG exports: the mark at the sizes the game and launcher draw it, lockups at 1600 px wide.
-    for px in (64, 128, 256, 512, 1024):
-        render_png(mark_svg(MARK16, 16), px, os.path.join(LOGO_PNG, f"orvale-mark-{px}.png"))
-    render_png(mark_svg(MARK8, 8), 32, os.path.join(LOGO_PNG, "orvale-mark-small-32.png"))
-    render_png(mark_svg(MARK8, 8), 64, os.path.join(LOGO_PNG, "orvale-mark-small-64.png"))
-    render_width(wordmark_svg(), 1200, os.path.join(LOGO_PNG, "orvale-wordmark-1200.png"))
-    render_width(lockup_stacked_svg(), 1600, os.path.join(LOGO_PNG, "orvale-lockup-stacked-1600.png"))
-    render_width(lockup_horizontal_svg(), 1600, os.path.join(LOGO_PNG, "orvale-lockup-horizontal-1600.png"))
-
-    # Icon PNGs, each size drawn for its own pixel size.
-    # The 1024 px master is the source; only the sizes are rebuilt from it.
-    icon_sizes = (16, 24, 32, 48, 64, 128, 256, 512)
-    for px in icon_sizes:
-        with open(os.path.join(ICON_PNG, f"orvale-icon-{px}.png"), "wb") as f:
-            f.write(icon_png_for(px))
-    Image.open(ICON_MASTER).convert("RGBA").save(
-        os.path.join(ICON_DIR, "orvale.icns"), format="ICNS"
-    )
-    Image.open(ICON_MASTER).convert("RGBA").save(
-        os.path.join(ICON_DIR, "orvale.ico"), format="ICO",
-        sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)],
-    )
-    # The in-game icon: straight RGBA bytes at 256 px, read by crates/orvale_shell/src/icon.rs.
-    rgba_path = os.path.join(REPO, "crates", "orvale_core", "assets", "icon", "orvale-icon-256.rgba")
-    with open(rgba_path, "wb") as f:
-        f.write(Image.open(ICON_MASTER).convert("RGBA").resize((256, 256), Image.LANCZOS).tobytes())
+def mark(small):
+    """The cairn with the sword planted in it."""
+    return svg(1000, 1000, cairn(art.COOL_STONE, art.COOL_MOSS, simple=small, rune=None if small else GEM))
 
 
-# ---- Review sheet ----
+# ---- Export ----
 
-def paste_png(canvas, png_bytes, width, xy):
-    im = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
-    if im.size[0] != width:
-        im = im.resize((width, width), Image.LANCZOS)
-    canvas.alpha_composite(im, xy)
-    return im.size
+def render(text, width, height=None):
+    return cairosvg.svg2png(bytestring=text.encode("utf-8"), output_width=width, output_height=height)
 
 
-def paste_svg(canvas, svg_text, width, xy):
-    im = Image.open(io.BytesIO(render_width(svg_text, width))).convert("RGBA")
-    canvas.alpha_composite(im, xy)
-    return im.size
+def write(path, data):
+    with open(path, "wb") as out:
+        out.write(data.encode("utf-8") if isinstance(data, str) else data)
 
 
-def build_sheet(path):
-    W = 1600
-    font_big = ImageFont.truetype(FONT, 44)
-    font_mid = ImageFont.truetype(FONT, 26)
-    font_small = ImageFont.truetype(FONT, 18)
-    bg = Image.new("RGBA", (W, 1560), NIGHT)
-    draw = ImageDraw.Draw(bg)
+def drawn(name, fn, *args):
+    art.ids(name)
+    text = fn(*args)
+    write(os.path.join(LOGO_DIR, f"orvale-{name}.svg"), text)
+    return text
 
-    def rgb(h):
-        return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 
-    draw.text((60, 40), "ORVALE LOGO", font=font_big, fill=rgb(CREAM))
-    draw.text((60, 100), "Before and after, two lockup options, and the icon at sizes.", font=font_small, fill=rgb(FAINT))
-
-    # 1. Mark, before and after.
-    draw.text((60, 150), "1. MARK: BEFORE AND AFTER", font=font_mid, fill=rgb(EMBER))
-    for i, (label, stones) in enumerate((("Before: the in-game cairn", MARK16_BEFORE), ("After: refined", MARK16))):
-        x = 60 + i * 380
-        tile = Image.new("RGBA", (340, 340), rgb(PANEL) + (255,))
-        bg.alpha_composite(tile, (x, 200))
-        paste_svg(bg, mark_svg(stones, 16), 260, (x + 40, 240))
-        draw.text((x, 556), label, font=font_small, fill=rgb(MUTED))
-    # Small-size check: the simple mark at 32 and 64 px, beside the fine one at 64.
-    sx = 860
-    draw.text((sx, 200), "Small sizes (under 48 px use the 8 by 8 mark)", font=font_small, fill=rgb(MUTED))
-    tile = Image.new("RGBA", (680, 300), rgb(PANEL) + (255,))
-    bg.alpha_composite(tile, (sx, 230))
-    paste_svg(bg, mark_svg(MARK16, 16), 128, (sx + 40, 260))
-    paste_svg(bg, mark_svg(MARK8, 8), 64, (sx + 220, 260))
-    paste_svg(bg, mark_svg(MARK8, 8), 32, (sx + 220, 350))
-    paste_svg(bg, mark_svg(MARK8, 8), 16, (sx + 220, 410))
-    draw.text((sx + 320, 262), "16-grid mark, 128 px", font=font_small, fill=rgb(FAINT))
-    draw.text((sx + 320, 300), "8-grid mark, 64 px / 32 px / 16 px", font=font_small, fill=rgb(FAINT))
-
-    # 2. Option A: stacked lockup.
-    draw.text((60, 620), "2. OPTION A: STACKED (mark over wordmark)", font=font_mid, fill=rgb(EMBER))
-    tile = Image.new("RGBA", (700, 480), rgb(PANEL) + (255,))
-    bg.alpha_composite(tile, (60, 670))
-    paste_svg(bg, lockup_stacked_svg(), 600, (110, 730))
-
-    # 3. Option B: horizontal lockup.
-    draw.text((800, 620), "3. OPTION B: HORIZONTAL (mark beside wordmark)", font=font_mid, fill=rgb(EMBER))
-    tile = Image.new("RGBA", (740, 480), rgb(PANEL) + (255,))
-    bg.alpha_composite(tile, (800, 670))
-    paste_svg(bg, lockup_horizontal_svg(), 640, (850, 790))
-
-    # 4. App icon at sizes.
-    draw.text((60, 1190), "4. APP ICON (Glow Steel, picked 8 Dec)", font=font_mid, fill=rgb(EMBER))
-    paste_png(bg, icon_png_for(512), 260, (60, 1240))
-    x = 380
-    for px in (128, 64, 48, 32, 24, 16):
-        paste_png(bg, icon_png_for(px), px, (x, 1240 + (256 - px)))
-        x += px + 24
-    draw.text((380, 1250), "Shown at 128, 64, 48, 32, 24 and 16 px. Under 48 px the simple mark is used.", font=font_small, fill=rgb(FAINT))
-    bg.convert("RGB").save(path)
+def image(png):
+    return Image.open(io.BytesIO(png)).convert("RGBA")
 
 
 def main():
-    write_files()
-    build_sheet(os.path.join(LOGO_DIR, "logo-options.png"))
-    print("Wrote the logo family under", LOGO_DIR, "and", ICON_DIR)
+    for d in (LOGO_PNG, ICON_PNG, os.path.dirname(GAME_ICON)):
+        os.makedirs(d, exist_ok=True)
+
+    wide = drawn("lockup-horizontal", title_wide)
+    stacked = drawn("lockup-stacked", title_stacked)
+    words = drawn("wordmark", wordmark)
+    drawn("title-small", title_small)
+    drawn("emblem", lambda: svg(400, 400, emblem(200, 200, 300)))
+    big, small = drawn("icon", icon, False), drawn("icon-small", icon, True)
+    cairn_big, cairn_small = drawn("mark", mark, False), drawn("mark-small", mark, True)
+
+    write(os.path.join(LOGO_PNG, "orvale-lockup-horizontal-1600.png"), render(wide, 1600))
+    write(os.path.join(LOGO_PNG, "orvale-lockup-stacked-1600.png"), render(stacked, 1600))
+    write(os.path.join(LOGO_PNG, "orvale-wordmark-1200.png"), render(words, 1200))
+    for px in (64, 128, 256, 512, 1024):
+        write(os.path.join(LOGO_PNG, f"orvale-mark-{px}.png"), render(cairn_big if px > 64 else cairn_small, px, px))
+    for px in (32, 64):
+        write(os.path.join(LOGO_PNG, f"orvale-mark-small-{px}.png"), render(cairn_small, px, px))
+
+    sizes = {}
+    for px in (16, 24, 32, 48, 64, 128, 256, 512, 1024):
+        sizes[px] = render(small if px <= SMALL_UP_TO else big, px, px)
+        write(os.path.join(ICON_PNG, f"orvale-icon-{px}.png"), sizes[px])
+    ico = [16, 24, 32, 48, 64, 128, 256]
+    image(sizes[256]).save(os.path.join(ICON_DIR, "orvale.ico"), format="ICO", sizes=[(p, p) for p in ico],
+                           append_images=[image(sizes[p]) for p in ico[:-1]])
+    image(sizes[1024]).save(os.path.join(ICON_DIR, "orvale.icns"), format="ICNS",
+                            append_images=[image(sizes[p]) for p in (16, 32, 64, 128, 256, 512)])
+    write(GAME_ICON, image(sizes[256]).tobytes())
+    print("brand kit written")
 
 
 if __name__ == "__main__":
