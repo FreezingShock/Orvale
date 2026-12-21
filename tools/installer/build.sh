@@ -67,16 +67,25 @@ pack() {
     windows)
       # The shortcut carries the same taskbar id as the running window (orvale_shell::taskbar).
       vpk "${args[@]}" --noPortable --mainExe orvale_launcher.exe --icon "$ROOT/brand/icon/orvale.ico" --aumid Orvale.Orvale \
-        --splashImage "$HERE/splash.png" --splashProgressColor "#F7B45A"
+        --splashImage "$HERE/splash.png" --splashProgressColor "#D9A94F"
       mv "$out/Orvale-win-Setup.exe" "$out/Orvale-Windows-Setup.exe"
       ;;
     mac)
       sed "s/@VERSION@/${version%%-*}/g" "$HERE/Info.plist" > "$out/Info.plist"
+      # Apple's installer window shows each page on its own, so the title is written into the page.
+      for page in welcome conclusion; do
+        python3 - "$HERE/$page.html" "$ROOT/brand/logo/png/orvale-lockup-horizontal-1600.png" "$out/$page.html" <<'PY'
+import base64, sys
+page, title, out = sys.argv[1:]
+data = "data:image/png;base64," + base64.b64encode(open(title, "rb").read()).decode()
+open(out, "w", encoding="utf-8").write(open(page, encoding="utf-8").read().replace("@TITLE@", data))
+PY
+      done
       # "-" is the free ad hoc signature: Apple Silicon refuses to run a program with none.
       vpk "${args[@]}" --noPortable --mainExe orvale_launcher --icon "$ROOT/brand/icon/orvale.icns" \
-        --plist "$out/Info.plist" --instWelcome "$HERE/welcome.html" --instConclusion "$HERE/conclusion.html" \
+        --plist "$out/Info.plist" --instWelcome "$out/welcome.html" --instConclusion "$out/conclusion.html" \
         --signAppIdentity - --signEntitlements "$HERE/orvale.entitlements"
-      rm "$out/Info.plist"
+      rm "$out/Info.plist" "$out/welcome.html" "$out/conclusion.html"
       mv "$out/Orvale-osx-Setup.pkg" "$out/Orvale-Mac.pkg"
       ;;
     linux)
