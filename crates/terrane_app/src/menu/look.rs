@@ -403,6 +403,35 @@ pub fn section(ui: &mut egui::Ui, text: &str) {
     );
 }
 
+/// The divider under a page's title: a gold hairline `width` long that fades out at both ends, with a small diamond at
+/// its middle, `at`.
+pub fn divider(p: &Painter, at: Pos2, width: f32) {
+    let half = width * 0.5;
+    if half < 1.0 {
+        return;
+    }
+    let (solid, clear) = (alpha(theme::EMBER, 0.75), alpha(theme::EMBER, 0.0));
+    let mut mesh = egui::Mesh::default();
+    for (x, c) in [(-half, clear), (0.0, solid), (half, clear)] {
+        mesh.colored_vertex(Pos2::new(at.x + x, at.y - 0.5), c);
+        mesh.colored_vertex(Pos2::new(at.x + x, at.y + 0.5), c);
+    }
+    for i in [0, 2] {
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i + 1, i + 2, i + 3);
+    }
+    p.add(Shape::mesh(mesh));
+    super::plate::diamond(p, at, 4.5, color(theme::SHADE));
+    super::plate::diamond(p, at, 3.0, color(theme::GLOW));
+}
+
+/// A `divider` across the whole of `ui`, taking its own thin row.
+pub fn divider_row(ui: &mut egui::Ui) {
+    let size = Vec2::new(ui.available_width(), 9.0);
+    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    divider(ui.painter(), r.center(), r.width());
+}
+
 /// THE HORIZONTAL LOCKUP: the mark beside the wordmark "ORVALE" in cream display type. `rect` is the row it sits
 /// in, and `centred` puts the pair in the middle of it (else it sits on the left). The wordmark is live Marcellus
 /// text, so it matches the outlined brand wordmark closely but is not pixel-identical.

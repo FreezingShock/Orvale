@@ -411,7 +411,7 @@ pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, act
             });
         });
         ui.add_space(theme::SPACE_S);
-        look::rule(ui, theme::RULE);
+        look::divider_row(ui);
         ui.add_space(theme::SPACE_S);
         reveal::element(ui, cas.at(1), |ui| {
             if n == 0 {
@@ -623,7 +623,7 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
             });
         });
         ui.add_space(theme::SPACE_S);
-        look::rule(ui, theme::RULE);
+        look::divider_row(ui);
         ui.add_space(theme::SPACE_M);
         let full = ui.available_width();
         let name_id = Id::new("new_world_name");
