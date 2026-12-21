@@ -15,3 +15,6 @@
 
 ## Next
 - Launcher brand row and colours, after the installer PR (#1848) merges.
+
+## Lessons
+- Paths in docs need the full `crates/...` prefix or the drift check fails; run `sh tools/check_drift.sh --strict` after any docs edit (CLAUDE.md already says so).
