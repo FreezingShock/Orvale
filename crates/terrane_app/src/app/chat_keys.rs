@@ -726,7 +726,7 @@ impl App {
         let layout = &self.readout_layout;
         let title = &self.item_title;
         self.hud.pickup_icons = self.settings.pickup_icons;
-        let streak_now = self.started.elapsed().as_secs_f32();
+        let streak_now = crate::app::clock_at(self.started, self.sim_clock);
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
             accent: theme::GLOW,
