@@ -137,6 +137,8 @@ jobs:
   # never fails the run. Linux has no installer window; its launcher is the same as the others.
   screens:
     needs: build
+    # One system's failed build must not cost the other its pictures.
+    if: ${{ !cancelled() }}
     name: screens-${{ matrix.name }}
     strategy:
       fail-fast: false
