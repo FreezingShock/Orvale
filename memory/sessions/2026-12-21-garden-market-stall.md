@@ -19,3 +19,6 @@
 
 ## Trade script (coordinator ask)
 - `docs/workflow/input-scripts/garden_market_trade.input`: entry as the barn script, stand at the counter, talk to Tobin (choice 2), sell 24 wheat for 2 Marks, buy 8 wheat seeds for 1 Mark. Headless run: all 6 count checks PASS (screens in /mnt/project-files/garden-market/). Talk box now labels him "Market stall" (was "Cook"); the Trade menu header still says the job name "Cook". Offer pixel positions (583,335) assume the 1280x720 headless layout; the PC run should confirm.
+
+## Follow-up (PR after 1785 merged)
+- #1785 squash-merged before my last push, so the trade script and the talk-box label went into a second PR. Trade menu header now says "Market stall" (`TradeView.stall`). Headless run of garden_market_trade.input: 11 PASS, 0 FAIL.
