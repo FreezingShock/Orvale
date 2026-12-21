@@ -1,6 +1,7 @@
 //! The code-drawn icons. Each one is drawn with lines, polygons and circles in the caller's colour, so the title buttons,
 //! the icon-only buttons and the pause screen share one set of shapes.
 use super::look::{alpha, bevel, chamfer_fill, mix};
+use super::widgets::{self, State, Tone};
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use orvale_core::theme;
 
@@ -270,6 +271,42 @@ pub fn draw_icon(painter: &egui::Painter, at: Pos2, icon: Icon, ink: theme::Rgb,
             painter.line_segment([Pos2::new(x - r, y + r), Pos2::new(x + r, y - r)], stroke);
         }
     }
+}
+
+/// A full menu button with `icon` at the left of its face: dark on the gold tone, ember with a hard shadow on stone.
+pub fn lead_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    tone: Tone,
+    width: f32,
+    icon: Icon,
+    force: Option<State>,
+) -> egui::Response {
+    let resp = widgets::button_lead(ui, label, tone, width, true, force, widgets::ICON_LEAD);
+    let at = widgets::face_rect(&resp).left_center() + Vec2::new(ICON_X, 0.0);
+    if matches!(tone, Tone::Primary) {
+        draw_icon(ui.painter(), at, icon, theme::SHADE, 1.0);
+    } else {
+        draw_icon(ui.painter(), at + Vec2::splat(1.5), icon, theme::SHADE, 1.0);
+        draw_icon(ui.painter(), at, icon, theme::EMBER, 1.0);
+    }
+    resp
+}
+
+/// Two `lead_button`s sharing the row: the way back on the left, the way on at the right.
+pub fn lead_pair(
+    ui: &mut egui::Ui,
+    left: (&str, Tone, Icon, Option<State>),
+    right: (&str, Tone, Icon, Option<State>),
+) -> (bool, bool) {
+    let half = (ui.available_width() - theme::SPACE_S) * 0.5;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+        let a = lead_button(ui, left.0, left.1, half, left.2, left.3).clicked();
+        let b = lead_button(ui, right.0, right.1, half, right.2, right.3).clicked();
+        (a, b)
+    })
+    .inner
 }
 
 /// An icon-only button: a square stone face with its icon, no label. It lifts on hover and sinks on press, as the

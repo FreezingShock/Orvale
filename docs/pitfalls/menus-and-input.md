@@ -60,3 +60,7 @@ Read when you touch egui widgets, Hearthbook or HUD layout, or write a `TERRANE_
 - **A covered toast waits.** Toasts raised under a menu, the Pack or an unlock card used to expire unseen; a sample player's Hearth Level card can still hide them in scripts. Instead: The stack's wait() holds them; in scripts, wait about 20 s after start before raising popups.
 
 - **Captures freeze the animation clock.** A preset put a card up and expected it to fold away; with the clock frozen the 0.2 s never passed, so the shot showed the old overlap (#1849). Instead: Pose the end state in the preset (queue it, or back-date its start), and test transitions in a core test.
+
+- **Glass is not clipped by a scroll area.** Milestones drawn with panel_frame in the Updates list ran out under the panel and Back, because a glass sheet ignores the ui clip rect (21 Dec). Instead: Inside a scroll area draw flat fills, or intersect the sheet with ui.clip_rect().
+
+- **Store a CollapsingState after toggle.** egui 0.38 show_body_unindented only stores a state that is part way, so toggle() on an open one was lost and the header did nothing. Instead: Call state.store(ctx) right after state.toggle(ui).

@@ -832,6 +832,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "seed"
             | "worlds"
             | "new_world"
+            | "credits"
             | "gallery"
             | "gallery_sliders"
             | "chat_lines"
