@@ -251,11 +251,7 @@ fn barn_yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     // Pots by the doors.
     if dz == 5 && dy == 1 && dx.abs() == 5 {
-        return b(if dx > 0 {
-            "potted_sunflower"
-        } else {
-            "potted_lavender"
-        });
+        return b(if dx > 0 { "potted_sunflower" } else { "potted_lavender" });
     }
     // Hay stacks under the hoist, and a hay cart by the south-west corner.
     if dx >= 7 && dx <= 8 && dz >= -1 && dz <= 1 {
@@ -607,13 +603,7 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if az == 6 && ax % 4 == 2 && ax >= 2 && !(dz > 0 && ax <= 4) {
         match dy {
             1 => return b("plank"), // window sill: a full block so the pot stands on it
-            2 => {
-                return b(if dx > 0 {
-                    "potted_poppy"
-                } else {
-                    "potted_buttercup"
-                })
-            }
+            2 => return b(if dx > 0 { "potted_poppy" } else { "potted_buttercup" }),
             _ => {}
         }
     }

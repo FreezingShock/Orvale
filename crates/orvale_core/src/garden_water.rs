@@ -752,8 +752,7 @@ impl Network {
                 if let Some(wg) = ground(wx, wz) {
                     if let Some(wc) = self.col_mut(wx, wz, ground) {
                         if wc.water.is_none() {
-                            wc.stamps
-                                .push(((wg.0 - 6).min(l - 4), l + 2, Cell::Block("stone")));
+                            wc.stamps.push(((wg.0 - 6).min(l - 4), l + 2, Cell::Block("stone")));
                         }
                     }
                 }
@@ -778,11 +777,7 @@ impl Network {
                 if c.water.is_some() {
                     continue;
                 }
-                let rock = Cell::Block(if rnd(x, z, 98) < 0.35 {
-                    "andesite"
-                } else {
-                    "stone"
-                });
+                let rock = Cell::Block(if rnd(x, z, 98) < 0.35 { "andesite" } else { "stone" });
                 let from = (g.0 - 8).max(surf - 14);
                 if r <= rad {
                     c.land = None;
@@ -793,10 +788,7 @@ impl Network {
                     if (lx * lx + lz * lz).sqrt() > 1.6 {
                         c.stamps.push((surf + 1, surf + 5, Cell::Air));
                     }
-                    c.water = Some(Water {
-                        surf,
-                        bed: surf - 3,
-                    });
+                    c.water = Some(Water { surf, bed: surf - 3 });
                     c.e = -1.0;
                     c.span = false;
                 } else if r <= rad + 1.5 {
