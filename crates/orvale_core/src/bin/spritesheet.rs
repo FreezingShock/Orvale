@@ -27,6 +27,9 @@ fn main() -> std::io::Result<()> {
     if std::env::args().nth(2).as_deref() == Some("grass") {
         return grass_sheet(&out);
     }
+    if std::env::args().nth(2).as_deref() == Some("flowers") {
+        return flower_sheet(&out);
+    }
     let sprites = all();
     let rows = sprites.len().div_ceil(COLS);
     let (w, h) = (COLS * CELL, rows * CELL);
@@ -236,4 +239,27 @@ fn grass_sheet(out: &std::path::Path) -> std::io::Result<()> {
     png::write_rgb(&out.join("grass_models.png"), w, h, &img)?;
     println!("wrote {} families to {}", FAMILIES.len(), out.display());
     Ok(())
+}
+
+/// Every flower's three models, a row per species, large.
+fn flower_sheet(out: &std::path::Path) -> std::io::Result<()> {
+    use orvale_core::flower_models::{FAMILIES, GRID};
+    let sprites = all();
+    let cols = 9;
+    let rows = FAMILIES.len().div_ceil(3);
+    let (w, h) = (cols * CELL, rows * CELL);
+    let mut img = vec![0u8; w * h * 3];
+    for px in img.chunks_mut(3) {
+        px.copy_from_slice(&SKY);
+    }
+    for (i, f) in FAMILIES.iter().enumerate() {
+        for (v, &(name, _)) in f.variants.iter().enumerate() {
+            if let Some(s) = sprites.iter().find(|s| s.name == name) {
+                let verts = mesh_greedy_box(&s.voxels, GRID, GRID);
+                let (ox, oy) = (((i % 3) * 3 + v) * CELL, (i / 3) * CELL);
+                render(&mut img, w, ox, oy, &verts, 118.0);
+            }
+        }
+    }
+    png::write_rgb(&out.join("flowers.png"), w, h, &img)
 }

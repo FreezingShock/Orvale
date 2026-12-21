@@ -41,16 +41,29 @@ fn every_cell(g: &Gable, f: &mut dyn FnMut(i32, i32, i32)) {
 fn every_roof_stair_has_the_opposite_top_twin_below() {
     for g in gables() {
         every_cell(&g, &mut |dx, dy, dz| {
-            if let Some(Piece::Stair { base, facing, top: false }) = g.at(dx, dy, dz) {
+            if let Some(Piece::Stair {
+                base,
+                facing,
+                top: false,
+            }) = g.at(dx, dy, dz)
+            {
                 let [x0, x1, z0, z1] = g.footprint;
                 let inside_walls = (x0..=x1).contains(&dx) && (z0..=z1).contains(&dz);
                 let eave_on_wall = dy == g.eave_dy && inside_walls;
                 match g.at(dx, dy - 1, dz) {
-                    Some(Piece::Stair { facing: f, top: true, base: b }) => {
+                    Some(Piece::Stair {
+                        facing: f,
+                        top: true,
+                        base: b,
+                    }) => {
                         assert_eq!(f, facing.opposite(), "{} at {dx},{dy},{dz}", g.describe());
                         assert_eq!(b, base);
                     }
-                    other => assert!(eave_on_wall, "{}: no twin under {dx},{dy},{dz}: {other:?}", g.describe()),
+                    other => assert!(
+                        eave_on_wall,
+                        "{}: no twin under {dx},{dy},{dz}: {other:?}",
+                        g.describe()
+                    ),
                 }
             }
         });
@@ -66,7 +79,11 @@ fn the_roof_climbs_one_block_per_row_to_one_ridge() {
                 let here = g.roof_dy(dx, dz).expect("inside reach");
                 for (nx, nz) in [(dx + 1, dz), (dx, dz + 1)] {
                     if let Some(there) = g.roof_dy(nx, nz) {
-                        assert!((here - there).abs() <= 1, "{}: jump at {dx},{dz}", g.describe());
+                        assert!(
+                            (here - there).abs() <= 1,
+                            "{}: jump at {dx},{dz}",
+                            g.describe()
+                        );
                     }
                 }
                 assert!(here <= g.peak_dy());
@@ -88,15 +105,26 @@ fn the_roof_climbs_one_block_per_row_to_one_ridge() {
 fn stairs_face_away_from_the_ridge() {
     for g in gables() {
         every_cell(&g, &mut |dx, dy, dz| {
-            if let Some(Piece::Stair { facing, top: false, .. }) = g.at(dx, dy, dz) {
+            if let Some(Piece::Stair {
+                facing, top: false, ..
+            }) = g.at(dx, dy, dz)
+            {
                 let [sx, sz] = facing.step();
                 // One step the way the low side faces drops the roof (or leaves it).
                 let here = g.roof_dy(dx, dz).unwrap();
                 let next = g.roof_dy(dx + sx, dz + sz);
-                assert!(next.map_or(true, |n| n < here), "{} {dx},{dy},{dz}", g.describe());
+                assert!(
+                    next.map_or(true, |n| n < here),
+                    "{} {dx},{dy},{dz}",
+                    g.describe()
+                );
                 // And the other way up the slope never drops (an even width meets in a two-stair peak), so the low side is the outer side.
                 let back = g.roof_dy(dx - sx, dz - sz);
-                assert!(back.map_or(true, |n| n >= here), "{} {dx},{dy},{dz}", g.describe());
+                assert!(
+                    back.map_or(true, |n| n >= here),
+                    "{} {dx},{dy},{dz}",
+                    g.describe()
+                );
             }
         });
     }
@@ -171,38 +199,76 @@ fn a_door_frame_turns_with_the_wall() {
     assert_eq!(door_shape(Dir::South), 4);
     for out in Dir::ALL {
         let d = door_frame(0, 0, out, "oak", "trunk", "trunk");
-        assert_eq!(d, door_frame(0, 1, out, "oak", "trunk", "trunk"), "both halves match");
-        assert_eq!(door_frame(0, 2, out, "oak", "trunk", "lintel"), Some(Piece::Block("lintel")));
-        assert_eq!(door_frame(1, 1, out, "oak", "post", "x"), Some(Piece::Block("post")));
+        assert_eq!(
+            d,
+            door_frame(0, 1, out, "oak", "trunk", "trunk"),
+            "both halves match"
+        );
+        assert_eq!(
+            door_frame(0, 2, out, "oak", "trunk", "lintel"),
+            Some(Piece::Block("lintel"))
+        );
+        assert_eq!(
+            door_frame(1, 1, out, "oak", "post", "x"),
+            Some(Piece::Block("post"))
+        );
         assert_eq!(door_frame(2, 0, out, "oak", "post", "x"), None);
     }
 }
 
 #[test]
 fn a_hearth_faces_into_the_room_and_a_chimney_is_capped() {
-    assert_eq!(chimney(0, 1, 0, 1, 9, Some(Dir::East)), Some(Piece::Block("furnace_lit_e")));
-    assert_eq!(chimney(0, 9, 0, 1, 9, None), Some(Piece::Block("stone_brick_slab")));
+    assert_eq!(
+        chimney(0, 1, 0, 1, 9, Some(Dir::East)),
+        Some(Piece::Block("furnace_lit_e"))
+    );
+    assert_eq!(
+        chimney(0, 9, 0, 1, 9, None),
+        Some(Piece::Block("stone_brick_slab"))
+    );
     assert_eq!(chimney(0, 10, 0, 1, 9, None), None);
-    assert!(matches!(chimney(0, 4, 0, 1, 9, None), Some(Piece::Block("stone_brick" | "mossy_stone_brick"))));
+    assert!(matches!(
+        chimney(0, 4, 0, 1, 9, None),
+        Some(Piece::Block("stone_brick" | "mossy_stone_brick"))
+    ));
 }
 
 #[test]
 fn a_window_has_glass_a_sill_and_a_lintel_in_every_facing() {
     for out in Dir::ALL {
-        assert_eq!(window(1, 1, 2, 2, out, "plank", "trunk"), Some(Piece::Block("glass_pane")));
+        assert_eq!(
+            window(1, 1, 2, 2, out, "plank", "trunk"),
+            Some(Piece::Block("glass_pane"))
+        );
         assert_eq!(
             window(0, -1, 2, 2, out, "plank", "trunk"),
-            Some(Piece::Stair { base: "plank", facing: out, top: false })
+            Some(Piece::Stair {
+                base: "plank",
+                facing: out,
+                top: false
+            })
         );
-        assert_eq!(window(0, 2, 2, 2, out, "plank", "trunk"), Some(Piece::Block("trunk")));
+        assert_eq!(
+            window(0, 2, 2, 2, out, "plank", "trunk"),
+            Some(Piece::Block("trunk"))
+        );
         assert_eq!(window(2, 0, 2, 2, out, "plank", "trunk"), None);
     }
 }
 
 #[test]
 fn a_dormer_has_glass_in_the_middle_and_opens_into_the_room() {
-    assert_eq!(dormer(0, 0, 0, Dir::South, "plank", "thatch"), Some(Piece::Block("glass")));
-    assert_eq!(dormer(1, 0, 0, Dir::South, "plank", "thatch"), Some(Piece::Block("plank")));
-    assert_eq!(dormer(0, 0, -1, Dir::South, "plank", "thatch"), Some(Piece::Air));
+    assert_eq!(
+        dormer(0, 0, 0, Dir::South, "plank", "thatch"),
+        Some(Piece::Block("glass"))
+    );
+    assert_eq!(
+        dormer(1, 0, 0, Dir::South, "plank", "thatch"),
+        Some(Piece::Block("plank"))
+    );
+    assert_eq!(
+        dormer(0, 0, -1, Dir::South, "plank", "thatch"),
+        Some(Piece::Air)
+    );
     assert_eq!(dormer(2, 0, 0, Dir::South, "plank", "thatch"), None);
 }

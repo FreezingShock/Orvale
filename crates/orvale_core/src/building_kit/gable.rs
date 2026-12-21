@@ -9,7 +9,7 @@
 //! The roof answers [`Gable::at`] for the cells that are roof or under it; **walls win**: a building asks its own wall
 //! first and falls back to the gable (`wall(..).or_else(|| gable.at(..))`). [`Gable::gable_end`] says which cells of
 //! the two end walls fill the triangle under the roof, so a building does not hand-write its gable wall.
-use super::{Piece, dir_name};
+use super::{dir_name, Piece};
 use terrane_core::model::Dir;
 
 /// The way the ridge runs.

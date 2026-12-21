@@ -74,7 +74,12 @@ fn cells() -> &'static std::collections::HashMap<(i32, i32), Spot> {
                 for w in -half..=half {
                     // across = the step turned a quarter.
                     let (x, z) = (r.x + sx * i - sz * w, r.z + sz * i + sx * w);
-                    let spot = Spot { step: r.step, i, len: r.len, w };
+                    let spot = Spot {
+                        step: r.step,
+                        i,
+                        len: r.len,
+                        w,
+                    };
                     m.entry((x, z)).or_insert(spot);
                 }
             }
@@ -124,6 +129,10 @@ pub(super) fn at(x: i32, z: i32, top: i32) -> Option<(Cell, Cell)> {
     let slab = higher(sx, sz) || higher(-sx, -sz);
     Some((
         Cell::Block(name),
-        if slab { Cell::Block(slab_for(name)) } else { Cell::Air },
+        if slab {
+            Cell::Block(slab_for(name))
+        } else {
+            Cell::Air
+        },
     ))
 }
