@@ -125,3 +125,12 @@ their accent colour and no ornaments. Shots: `/mnt/project-files/collection-mile
 - Opening: the plate fades in as it unfolds (no empty dark panel), and a replaced card hands over once its plate has
   folded to the light line, so the new line grows from the old one.
 - Presets: `tier_card_skill`, `tier_card_hearth`; shots `/mnt/project-files/collection-milestone/v3_*.png`.
+
+### Restyle to match the popups (21 Dec)
+
+Same layout, words and wind-up. Added: frame, row and skill colours snapped to the 16 chat colours; a quiet glow and
+edge studs (`plate::glow`, `plate::studs`, shared with the toasts); colour falling behind the header; each reward row
+in a band with its glyph in a well, centred by its ink; `REWARDS` and `UNLOCKED` headings; on collection cards the
+count each tier starts at and a thin fill towards the next one; the plate widens as it unfolds; one soft light sweep.
+The spark burst went from 26 to 12.
+
