@@ -17,6 +17,18 @@ ends in one of four outputs. Most merges need only the first question.
 5. **Is the decision still true?** If this PR changed a rule, write a new decision file and set the old one to
    `Status: Superseded`. Do not edit the old file's body.
 
+## Keeping the system itself healthy
+
+The rules above are only as good as the files that hold them. `sh tools/check_drift.sh --strict` runs in CI and guards them:
+
+- A new doc with no row in its folder's index fails, so indexes stay complete.
+- A start file (`CLAUDE.md`, `PITFALLS.md`, `docs/INDEX.md`, `docs/WORKFLOW.md`) or a pitfall file over its size budget
+  fails. Condense it: merge lines that say the same thing, move detail to the page that owns it, turn a rule into a check.
+- A committed save, map dump or cache file fails.
+
+When a mistake gets past this loop twice, change the loop, not only the doc: add or tighten a check, and delete the
+sentence the check replaces. A check that raises false alarms gets fixed or removed in the same way.
+
 ## Where each lesson goes
 
 | The lesson is | Put it in | Command or file |

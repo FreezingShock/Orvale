@@ -555,6 +555,8 @@ fn worker(
     let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
     // The pot lab (TERRANE_POT_LAB): every flower pot, empty and potted (`orvale_core::flower_pots::lab_cells`).
     let pot_lab = std::env::var_os("TERRANE_POT_LAB").is_some();
+    // The flower lab (TERRANE_FLOWER_LAB): every wild flower in clumps (`orvale_core::flower_models::lab_cells`).
+    let flower_lab = std::env::var_os("TERRANE_FLOWER_LAB").is_some();
     // The garden lab (TERRANE_GARDEN_LAB): the Garden's blocks in a row, hedges, a bridge and soils (`orvale_core::garden_blocks::lab_cells`).
     let garden_lab = std::env::var_os("TERRANE_GARDEN_LAB").is_some();
     // The drop lab: the `hud_drops*` captures stand on a plate of their own (`orvale_core::drop_lab`), not on terrain.
@@ -565,6 +567,7 @@ fn worker(
         || garden_lab
         || cake_lab
         || pot_lab
+        || flower_lab
         || lab
         || carpentry
         || door_lab
@@ -787,6 +790,11 @@ fn worker(
     }
     if cake_lab {
         for ([x, y, z], id) in orvale_core::cake::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if flower_lab {
+        for ([x, y, z], id) in orvale_core::flower_models::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }

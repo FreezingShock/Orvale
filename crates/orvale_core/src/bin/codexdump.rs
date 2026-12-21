@@ -8,9 +8,10 @@ use orvale_core::gameplay::inventory::Stack;
 use orvale_core::gameplay::item::{self, Armour, Layer};
 use orvale_core::gameplay::tip_blocks::{self, Block};
 use orvale_core::gameplay::{
-    companion, creative, enchant, equipment, rarity, reforge, sets, talisman, tip,
+    companion, creative, enchant, equipment, rarity, recipe, reforge, sets, smelting, talisman, tip,
 };
 use orvale_core::glyphs::{self, GLYPHS};
+use orvale_core::hub::viewer;
 use orvale_core::item_look;
 use orvale_core::stats::{self, REGISTRY};
 use terrane_core::registry::Tool;
@@ -558,6 +559,33 @@ fn main() {
             s(&l.id), s(&l.name), l.category, s(r.name()), look.form, hex(look.glow), pieces, tipj
         ));
     }
+    // Recipes, smelts and alloys, for the website's item pages (tools/site).
+    let recipes = recipe::list().iter().map(|r| {
+        let (key, count) = match r.makes {
+            recipe::Makes::Gear(key) => (key, 1),
+            recipe::Makes::Items { key, count } => (key, count),
+        };
+        let inputs = r
+            .ingredients
+            .iter()
+            .map(|(k, n)| format!("[{},{},{}]", s(k), n, s(&viewer::name_of(k))))
+            .collect();
+        let pack = recipe::fits_pack(r);
+        format!("[{},{count},{},{pack},{}]", s(key), arr(inputs), s(r.name))
+    });
+    out.push(format!("\"recipes\":{}", arr(recipes.collect())));
+    let smelts = smelting::SMELTS
+        .iter()
+        .map(|m| format!("[{},{},{}]", s(m.input), s(m.output), m.ticks));
+    out.push(format!("\"smelts\":{}", arr(smelts.collect())));
+    let alloys = smelting::ALLOYS
+        .iter()
+        .chain(smelting::TOP_ALLOYS)
+        .map(|a| {
+            let fuel = a.fuel.map_or("null".into(), s);
+            format!("[{},{},{},{fuel}]", costs(a.inputs), s(a.output), a.ticks)
+        });
+    out.push(format!("\"alloys\":{}", arr(alloys.collect())));
     out.push(format!("\"items\":[{}]", items.join(",\n")));
     println!("{{{}}}", out.join(",\n"));
 }

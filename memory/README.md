@@ -11,7 +11,7 @@ reading are in `docs/INDEX.md`. The overview of the project is in `CLAUDE.md`.
 | `decisions/<year>/` | Live. One file per decision, `<YYYY-MM-DD>-<slug>.md`, with a `Status:` line | What was decided, and why | Find them with `tools/memory_index.sh decisions <keyword>`, then read those |
 | `sessions/` | Live. One file per session, `<YYYY-MM-DD>-<slug>.md` (Made, Verified, Not verified, Next) | What a session changed and what it left open | Find them with `tools/memory_index.sh sessions <keyword>` |
 | `sessions/archive/` | Live history. Sessions before 4 Dec 2026 | Older session logs, moved here, not edited | Only when the index points there |
-| `PROJECT_INSTRUCTIONS.md` | Copy of `CLAUDE.md`, kept identical | The text to paste into the Claude project's instructions | Only to update the Claude project |
+| `PROJECT_INSTRUCTIONS.md` | Pointer only | Says the live instructions are in the Claude project settings. Do not copy them here | Never |
 | `archive/DECISIONS.md` | **Frozen.** Do not append | Decisions before one-file-per-decision | History only |
 | `archive/SESSION_LOG.md` | **Frozen.** Do not append | Session logs before one-file-per-session | History only |
 
