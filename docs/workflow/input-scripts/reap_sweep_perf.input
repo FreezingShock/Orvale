@@ -3,6 +3,9 @@
 # Reap high enough to take all of it. No shots, so TERRANE_FRAME_LOG frame times are not spoiled by screenshot stalls:
 # the long waits leave quiet windows before and after the one window that holds the sweep.
 # Run: TERRANE_FARM_LAB=1 TERRANE_FRAME_LOG=<file> XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The last two 15 s windows stand at the field's centre: first with the drops lying, then with all of them picked up.
+# Run reap_sweep_control.input too (same stops, no sweep), and this file once with TERRANE_DROP_CROWD=0 (no crowd
+# merging). TERRANE_GPU_TIME=1 and TERRANE_CHAR_PROFILE=1 say where a slow frame goes.
 # Add `chat type /attribute give farming_fortune 1000` (open, send) before the click to load the pickup streak too.
 wait_ms 8000
 # Press and release on one frame, so a slow software renderer still counts it as a click.
@@ -37,4 +40,14 @@ expect aimed_not wheat_crop
 stand 1572.5 182.6 1033.5 -1.5708 -1.5708
 wait_ms 1500
 expect aimed_not wheat_crop
+stand 1563.5 182.6 1024.5 -1.5708 -1.5708
+wait_ms 3000
+log drops_lying
+wait_ms 15000
+chat open
+chat type /attribute give pickup_range 60
+chat send
+wait_ms 10000
+log drops_picked_up
+wait_ms 15000
 quit
