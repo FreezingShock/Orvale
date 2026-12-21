@@ -4769,6 +4769,40 @@ mod tests {
     }
 
     #[test]
+    fn throwing_a_whole_stack_loses_and_doubles_nothing() {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        profile.inventory.add_material("chest", 40).unwrap();
+        let mut throw = |hud: &mut Hud, profile: &mut Profile| {
+            hud.throw_slot_all(
+                profile,
+                0,
+                Vec3::new(0.0, 2.0, 0.0),
+                Vec3::new(0.0, -1.0, 0.1),
+                3.0,
+                |_, y, _| y <= 0,
+                |spot| spot,
+            );
+        };
+        throw(&mut hud, &mut profile);
+        assert_eq!((profile.inventory.count("chest"), hud.drops.len()), (0, 1));
+        assert!(matches!(
+            hud.drops[0].stack,
+            Stack::Material { count: 40, .. }
+        ));
+        // The slot is empty now, so another press throws nothing.
+        throw(&mut hud, &mut profile);
+        assert_eq!(hud.drops.len(), 1);
+        for i in 0..60 {
+            let now = 6.0 + i as f32 / 20.0;
+            hud.step_tosses(now, |_, y, _| y <= 0);
+            let feet = hud.drops.first().map_or(Vec3::Y, |d| d.ground);
+            hud.pick_up(&mut profile, feet, now);
+        }
+        assert_eq!((profile.inventory.count("chest"), hud.drops.len()), (40, 0));
+    }
+
+    #[test]
     fn throwing_a_slot_takes_one_unit_and_launches_it_along_the_look() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();

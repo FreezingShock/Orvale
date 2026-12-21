@@ -152,14 +152,7 @@ fn draw_one(p: &egui::Painter, screen: Rect, v: View, y: f32) {
 
     // A soft glow of the accent around the frame, brightest as it lands.
     let glow = 0.10 + 0.35 * (1.0 - part(v.since, 0.2, 0.8));
-    for (grow, a) in [(2.0_f32, 1.0_f32), (4.0, 0.55), (7.0, 0.25)] {
-        look::chamfer_line(
-            &p,
-            r.expand(grow),
-            BEVEL + grow,
-            Stroke::new(2.0_f32, look::alpha(accent, glow * a)),
-        );
-    }
+    plate::glow(&p, r, accent, glow);
     plate::tooltip_plate(&p, r, 1.0, accent, accent);
     // Colour washing in from the mark's side.
     wash(&p, r.shrink(5.0), deep, 0.55);
@@ -168,14 +161,7 @@ fn draw_one(p: &egui::Painter, screen: Rect, v: View, y: f32) {
     if flash > 0.0 {
         plate::stroke_bevel(&p, r, BEVEL, look::alpha(white, 0.9 * flash));
     }
-    // Diamonds where the frame's top and bottom edges meet the middle, and at the two sides.
-    for at in [r.center_top(), r.center_bottom()] {
-        plate::diamond(&p, at, 5.0, look::color(theme::NIGHT));
-        plate::diamond(&p, at, 3.5, look::color(accent));
-    }
-    for at in [r.left_center(), r.right_center()] {
-        plate::diamond(&p, at, 4.0, look::color(accent));
-    }
+    plate::studs(&p, r, accent, 1.0);
 
     let mut q = p.with_clip_rect(r.shrink(2.0));
     q.multiply_opacity(inner_fade);
@@ -297,19 +283,7 @@ fn draw_one(p: &egui::Painter, screen: Rect, v: View, y: f32) {
     }
 
     // A light that sweeps across once, just after the card lands.
-    let sweep = part(v.age, 0.3, 0.75);
-    if sweep > 0.0 && sweep < 1.0 {
-        let sx = r.left() - 40.0 + (r.width() + 80.0) * sweep;
-        for (dx, a) in [(0.0_f32, 0.16_f32), (9.0, 0.08), (-9.0, 0.08)] {
-            q.line_segment(
-                [
-                    Pos2::new(sx + dx + 14.0, r.top()),
-                    Pos2::new(sx + dx - 14.0, r.bottom()),
-                ],
-                Stroke::new(9.0_f32, look::alpha(white, a)),
-            );
-        }
-    }
+    plate::sweep(&q, r, part(v.age, 0.3, 0.75), 0.16);
 
     // Time left: a line along the bottom that drains towards the middle.
     let half = (r.width() * 0.5 - BEVEL - 6.0).max(0.0) * v.left;

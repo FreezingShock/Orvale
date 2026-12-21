@@ -280,6 +280,15 @@ fn yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
 // Shed
 // ---------------------------------------------------------------------------------------------------------------
 
+/// The upside-down stair under a thatch ridge's end, its back toward the middle of the roof.
+fn ridge_bracket(dx: i32) -> &'static str {
+    if dx > 0 {
+        "thatch_stair_east_top"
+    } else {
+        "thatch_stair_west_top"
+    }
+}
+
 /// A timber shed, 9 by 7 on a plank floor: stone plinth, spruce walls with trunk posts, glass windows, an open front
 /// bay, and a stair-stepped thatch gable roof with an overhanging porch.
 fn shed(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
@@ -297,6 +306,10 @@ fn shed(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         } else {
             "thatch_stair_north"
         });
+    }
+    // A bracket under each overhanging end of the ridge, so it does not read as floating.
+    if dz == 0 && dx.abs() == 5 && dy == roof_dy - 1 {
+        return b(ridge_bracket(dx));
     }
     if dx.abs() > 4 || dz.abs() > 3 || dy > roof_dy.max(4) {
         // The porch posts hold the south eave.
@@ -379,6 +392,9 @@ fn well(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         } else {
             "thatch_stair_north"
         });
+    }
+    if dz == 0 && dx.abs() == 3 && dy == roof_dy - 1 {
+        return b(ridge_bracket(dx)); // under each end of the ridge
     }
     if dx.abs() <= 1 && dz.abs() <= 1 {
         return match dy {

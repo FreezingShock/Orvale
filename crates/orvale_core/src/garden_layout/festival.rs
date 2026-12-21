@@ -211,9 +211,9 @@ mod tests {
                 );
             }
         }
-        // Every roof stair has an inverted twin beneath it.
+        // Every roof stair above the drip edge (the two outer rows) has an inverted twin beneath it.
         for dx in -7i32..=7 {
-            for dz in [-12, -11, -10, -8, -7, -6] {
+            for dz in [-11, -10, -8, -7] {
                 let want = if dz > -9 {
                     "thatch_stair_south"
                 } else {

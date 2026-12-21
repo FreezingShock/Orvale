@@ -1,0 +1,34 @@
+# Ctrl+Q throws the whole held stack, once a press, and nothing is lost or doubled (21 Dec 2026: it did nothing, because a bind with no
+# modifier needs Ctrl up). Run with TERRANE_FIXED_CLOCK=1 so a slow machine does not pick the stack up again before the checks.
+# Holds 40 chests: Q leaves 39, Ctrl+Q leaves 0 with Ctrl and Q still down, and all 40 come back when picked up.
+wait_ms 8000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 4000
+expect menu closed
+stand -96 75 0 0 -1.5
+wait_landed 60000
+key tap Digit1
+wait 5
+expect held none
+give chest 40
+wait 3
+key tap KeyQ
+wait 3
+expect count chest 39
+key down ControlLeft
+wait 2
+key down KeyQ
+wait 3
+expect count chest 0
+expect held none
+give chest 5
+wait 5
+expect count chest 5
+key up KeyQ
+key up ControlLeft
+wait 170
+expect count chest 45
+quit

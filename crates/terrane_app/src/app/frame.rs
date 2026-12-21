@@ -635,6 +635,18 @@ impl App {
                         self.spot_sounds
                             .push((orvale_core::sound::sound_for(sound), at));
                     }
+                    // Rich Spread: fertilizer that took also feeds the crops all round that one.
+                    if kind == UseKind::Fertilize
+                        && orvale_core::perks::has(
+                            &self.profile,
+                            orvale_core::perks::Perk::RichSpread,
+                        )
+                    {
+                        for [dx, dz] in orvale_core::perks::SPREAD_STEPS {
+                            let at = [cell[0] + dx, cell[1], cell[2] + dz];
+                            let _ = self.to_world.send(Cmd::Feed(at));
+                        }
+                    }
                     if matches!(kind, UseKind::Fertilize | UseKind::BoneMeal) {
                         let at = Vec3::new(
                             cell[0] as f32 + 0.5,
@@ -4387,6 +4399,37 @@ impl App {
         let falloff = 1.0 / (1.0 + dist / 8.0) * (1.0 - dist / 40.0);
         let gain = self.settings.gain_for(sound.category()) * falloff;
         self.audio.play_panned(sound, gain, pan);
+    }
+
+    /// Wide Sow: a till or a sowing also works the cell on each side, as the same aim moved one block over. A seed is
+    /// only sent where the stack has one for it.
+    pub(super) fn wide_sow(
+        &mut self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        kind: crate::worker::UseKind,
+        slot: Option<usize>,
+    ) {
+        use crate::worker::UseKind;
+        use orvale_core::gameplay::inventory::Stack;
+        use orvale_core::perks;
+        if !matches!(kind, UseKind::Till | UseKind::Plant(_))
+            || !perks::has(&self.profile, Perk::WideSow)
+        {
+            return;
+        }
+        let spare = match slot.and_then(|s| self.profile.inventory.get(s)) {
+            Some(Stack::Material { count, .. }) => count.saturating_sub(1) as usize,
+            _ => 2,
+        };
+        for [dx, dz] in perks::sow_steps(dir).into_iter().take(spare) {
+            let _ = self.to_world.send(Cmd::Use {
+                eye: [eye[0] + dx as f32, eye[1], eye[2] + dz as f32],
+                dir,
+                kind,
+                slot,
+            });
+        }
     }
 
     /// A blow or arrow turned aside: the attacker is stunned, and with Return to Sender an arrow goes back to it.

@@ -1,0 +1,162 @@
+# Garden drops (21 Dec): only resources give anything where the Garden grows blocks back, and player-placed blocks
+# break as usual. Each pose stands right over one generated block of the Garden (seed 7) and looks straight down.
+# Run: XDG_CONFIG_HOME=<folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder>
+#      target/release/terrane_app 7
+# Bugs this catches: a fern that is removed or drops itself, planks or glass that drop in the Garden, a resource block
+# that stops dropping or does not grow back, a placed block that drops nothing or grows back.
+wait_ms 8000
+mouse move 640 470
+wait 3
+mouse down left
+mouse up left
+wait_ms 20000
+mouse move 640 360
+wait 3
+mouse down left
+mouse up left
+wait 10
+shot 00_in
+expect menu closed
+say /gamemode creative
+wait_settled 90000
+conjure 3
+wait_ms 8000
+key down KeyW
+wait_ms 30000
+key up KeyW
+wait 2
+expect dimension 1
+wait_settled 90000
+say /gamemode survival
+say /time noon
+wait 5
+hold
+# 1. No resource: nothing drops and the block stays.
+stand 8.5 133.5 200.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed fern
+mouse down left
+wait_ms 8000
+mouse up left
+wait_ms 1500
+shot fern
+expect aimed fern
+expect count fern 0
+stand 23.5 134.5 175.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed plank
+mouse down left
+wait_ms 8000
+mouse up left
+wait_ms 1500
+shot plank
+expect aimed plank
+expect count plank 0
+stand 49.5 137.5 117.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed glass
+mouse down left
+wait_ms 8000
+mouse up left
+wait_ms 1500
+shot glass
+expect aimed glass
+expect count glass 0
+# 2. Resources drop and grow back. Cobble and gravel first: stone and dark stone are far up the island.
+wield orvale:iron_pickaxe
+stand -0.5 132.5 194.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed cobble
+mouse down left
+wait_ms 12000
+mouse up left
+wait_ms 1500
+shot cobble
+expect aimed cobble
+expect have_min cobble 2
+stand 2.5 132.5 200.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed gravel
+mouse down left
+wait_ms 12000
+mouse up left
+wait_ms 1500
+shot gravel
+expect aimed gravel
+expect have_min gravel 2
+stand -114.5 137.5 102.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed stone
+mouse down left
+wait_ms 12000
+mouse up left
+wait_ms 1500
+shot stone
+expect aimed stone
+expect have_min stone 2
+stand -142.5 138.5 119.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed dark_stone
+mouse down left
+wait_ms 12000
+mouse up left
+wait_ms 1500
+shot dark_stone
+expect aimed dark_stone
+expect have_min dark_stone 2
+# 3. A crop, a flower and a leaf drop as before.
+stand 16.5 135.5 170.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed wheat_crop
+click left
+wait_ms 2500
+shot wheat
+expect have_min orvale:wheat 1
+stand 8.5 133.5 202.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed sunflower
+mouse down left
+wait_ms 4000
+mouse up left
+wait_ms 1500
+expect have_min sunflower 1
+stand -4.5 144.5 199.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed leaf_meadow
+mouse down left
+wait_ms 20000
+mouse up left
+wait_ms 1500
+shot leaf
+expect aimed leaf_meadow
+# 4. A placed plank breaks as usual: it gives itself back and does not grow back.
+stand -0.5 133.8 193.5 0 -1.55
+wait_settled 90000
+wait 5
+expect aimed stone_brick
+wield plank
+click right
+wait_ms 1500
+shot placed
+expect count plank 0
+stand -0.5 133.5 193.5 0 -1.55
+wait 10
+expect aimed plank
+mouse down left
+wait_ms 8000
+mouse up left
+wait_ms 1500
+expect have_min plank 1
+shot plank_back
+log done
+quit
