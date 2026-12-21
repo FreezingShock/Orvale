@@ -2,7 +2,7 @@
 //! records a cell: a tree grown from a planted sapling is never in the set. Kept per world folder, so it is saved and
 //! read with that world's banners and signs.
 
-use crate::{gameplay::loot::break_xp_skill, save::store::write_atomic};
+use crate::{gameplay::loot::break_xp_skill, save::store::{read_backed, write_atomic}};
 use std::{collections::BTreeSet, fs, io, path::Path};
 use terrane_core::block::BlockId;
 
@@ -19,11 +19,14 @@ pub struct Placed {
 impl Placed {
     /// The set saved in `world_folder`. A file that cannot be read is left alone, never written over.
     pub fn load(world_folder: &Path, writable: bool) -> Placed {
-        let (cells, writable) = match fs::read_to_string(world_folder.join(FILE)) {
-            Ok(text) if text.lines().next() == Some(HEADER) => (decode(&text), writable),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (BTreeSet::new(), writable),
-            _ => (BTreeSet::new(), false),
-        };
+        let l = read_backed(&world_folder.join(FILE), "Your placed-block records", |text| {
+            if text.lines().next() == Some(HEADER) {
+                Ok(decode(text))
+            } else {
+                Err("not a placed-blocks file".to_owned())
+            }
+        });
+        let (cells, writable) = (l.value.unwrap_or_default(), writable && l.writable);
         Placed {
             cells,
             dirty: false,

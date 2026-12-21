@@ -459,6 +459,8 @@ impl App {
                     gpu.pool.set_rings(&gpu.queue, &bounds);
                 }
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
+                // Queued with the window's own save notes; `autosave` shows them.
+                Ok(Msg::SaveNote(n)) => orvale_core::save::store::note(n),
                 Ok(Msg::Structure(r)) => {
                     let now = crate::app::clock_at(self.started, self.sim_clock);
                     match r {

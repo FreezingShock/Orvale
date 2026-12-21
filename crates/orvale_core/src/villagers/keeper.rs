@@ -1,6 +1,7 @@
 //! Keeps what the player and the villagers have between them across quits (20 Dec 2026): the crop quest taken,
 //! hand-ins, the story told so far, trades made. Written to `villagers.txt` in the world's save folder whenever
 //! it changes, read again when the people appear. The format is in `bond`; the app passes the folder.
+use crate::save::store::read_backed;
 use super::bond::Bonds;
 use super::sim::Villagers;
 use std::path::{Path, PathBuf};
@@ -28,9 +29,13 @@ impl BondKeeper {
             self.sync(people);
             self.seed = Some(seed);
             self.dir = dir.to_path_buf();
-            self.kept = std::fs::read_to_string(file(dir))
-                .map(|t| Bonds::from_text(&t))
-                .unwrap_or_default();
+            self.kept = read_backed(&file(dir), "Your villager friendships", |t| {
+                (!t.trim().is_empty())
+                    .then(|| Bonds::from_text(t))
+                    .ok_or_else(|| "empty".to_owned())
+            })
+            .value
+            .unwrap_or_default();
             self.clock = 0.0;
         }
         people.apply_bonds(&self.kept);

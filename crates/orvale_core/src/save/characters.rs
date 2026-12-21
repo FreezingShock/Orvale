@@ -18,7 +18,7 @@
 //!   save codec so it keeps its checksum and migrations.
 //!
 //! Pure file and data logic, no graphics. The world's own `player.sav` keeps the pose, mode, crafting grid and drops.
-use super::{codec, store::write_atomic, Snapshot};
+use super::{codec, store::{read_backed, write_atomic}, Snapshot};
 use crate::character::Kind;
 use crate::gameplay::profile::Profile;
 use crate::hub::skills::HubSkill;
@@ -158,21 +158,37 @@ pub fn list(root: &Path) -> Vec<Meta> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| fs::read_to_string(e.path().join(CARD_FILE)).ok())
-        .filter_map(|t| Meta::parse(&t))
+        .filter_map(|e| {
+            let card = e.path().join(CARD_FILE);
+            read_backed(&card, "Your character cards", |t| {
+                Meta::parse(t).ok_or_else(|| "not a card".to_owned())
+            })
+            .value
+        })
         .collect();
     out.sort_by(|a, b| b.played.cmp(&a.played).then(a.id.cmp(&b.id)));
     out
 }
 
 fn next_id(root: &Path) -> u64 {
-    list(root).iter().map(|m| m.id).max().unwrap_or(0) + 1
+    // Folder names count too, so a character whose card is damaged is never written over.
+    let folders = fs::read_dir(root.join(FOLDER)).into_iter().flatten().flatten();
+    let used = folders.filter_map(|e| {
+        let name = e.file_name();
+        name.to_str()?.strip_prefix("char_")?.parse::<u64>().ok()
+    });
+    list(root).iter().map(|m| m.id).chain(used).max().unwrap_or(0) + 1
 }
 
 /// Reads a character's profile. None when the file is missing or cannot be read (the card then still lists it).
 pub fn read_profile(root: &Path, id: u64) -> Option<Profile> {
-    let bytes = fs::read(dir_of(root, id).join(PROFILE_FILE)).ok()?;
-    codec::decode(&bytes).ok().map(|d| d.snapshot.profile)
+    let path = dir_of(root, id).join(PROFILE_FILE);
+    read_backed(&path, "Your character", |t| match codec::decode(t.as_bytes()) {
+        Ok(d) => Ok(d.snapshot.profile),
+        Err(codec::DecodeError::Newer(_)) => Err("newer".to_owned()),
+        Err(codec::DecodeError::Corrupt(why)) => Err(why),
+    })
+    .value
 }
 
 /// The profile as a standalone save: no world, so seed 0 and no pose.

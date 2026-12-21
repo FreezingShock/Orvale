@@ -206,28 +206,45 @@ fn main() -> std::io::Result<()> {
     );
 
     // ---- dig at spawn, save, reopen ----
-    let mut dug = 0;
+    let mut dug = Vec::new();
     for y in -4i32..=4 {
         for z in -4i32..=4 {
             for x in -4i32..=4 {
                 if x * x + y * y + z * z <= 17 {
-                    world.set_block(14 + x, ground + y, 6 + z, 0);
-                    dug += 1;
+                    dug.push([14 + x, ground + y, 6 + z]);
                 }
             }
         }
     }
+    // Something has to be solid first, or a save that kept nothing would pass.
+    let solid = dug
+        .iter()
+        .filter(|c| world.get_block(c[0], c[1], c[2]) != 0)
+        .count();
+    for c in &dug {
+        world.set_block(c[0], c[1], c[2], 0);
+    }
     let written = world.flush()?;
     drop(world);
     let mut again = World::new(seed, 96 << 20, Some(RegionStore::open(&save_dir)?));
-    let ok = again.get_block(14, ground, 6) == 0 && again.get_block(14, ground - 6, 6) != 0;
+    let back = dug
+        .iter()
+        .filter(|c| again.get_block(c[0], c[1], c[2]) != 0)
+        .count();
+    let ok = solid > 0 && written > 0 && back == 0;
     println!(
-        "\nEDIT  dug {dug} blocks at spawn. Save file: {written} bytes. Reopened world {}.",
+        "\nEDIT  dug {} blocks ({solid} solid) at spawn. Save file: {written} bytes. Reopened world {}.",
+        dug.len(),
         if ok {
             "still has the hole"
         } else {
             "LOST THE EDIT"
         }
     );
+    if !ok {
+        return Err(std::io::Error::other(format!(
+            "the edit did not survive reopening: {back} dug blocks are back"
+        )));
+    }
     Ok(())
 }

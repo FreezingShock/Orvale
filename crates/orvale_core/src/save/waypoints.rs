@@ -1,18 +1,22 @@
 //! A world's waypoints on disk: `saves/seed_<n>/waypoints.txt`, beside the player save and `home.txt`. The format and the
 //! rules are in `crate::waypoint`. Every write goes through `store::write_atomic`, so a crash keeps the old file.
-use super::store::{world_dir, write_atomic};
+use super::store::{read_backed, world_dir, write_atomic};
 use crate::waypoint::Waypoints;
-use std::{fs, io, path::Path};
+use std::{io, path::Path};
 
 /// The file in each world's folder that holds the player's waypoints.
 pub const WAYPOINTS_FILE: &str = "waypoints.txt";
 
 /// The waypoints saved for `seed`. A missing or unreadable file gives an empty list, never an error.
 pub fn read(root: &Path, seed: u64) -> Waypoints {
-    match fs::read_to_string(world_dir(root, seed).join(WAYPOINTS_FILE)) {
-        Ok(text) => Waypoints::from_text(&text),
-        Err(_) => Waypoints::new(),
-    }
+    let path = world_dir(root, seed).join(WAYPOINTS_FILE);
+    read_backed(&path, "Your waypoints", |t| {
+        (!t.trim().is_empty())
+            .then(|| Waypoints::from_text(t))
+            .ok_or_else(|| "empty".to_owned())
+    })
+    .value
+    .unwrap_or_else(Waypoints::new)
 }
 
 /// Writes the waypoints for `seed`, replacing the file.
@@ -26,6 +30,7 @@ pub fn write(root: &Path, seed: u64, list: &Waypoints) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use crate::waypoint::Icon;
 
     #[test]

@@ -6,6 +6,7 @@ use std::{
     fs, io,
     io::Write,
     path::{Path, PathBuf},
+    sync::Mutex,
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -34,16 +35,18 @@ pub enum Read {
     Good(Box<Decoded>),
     /// Written by a newer Orvale. Not read, and must not be overwritten.
     Newer(u32),
+    /// There, but it could not be opened. It may be fine, so it is neither moved nor written over.
+    Locked(String),
     /// Damaged, cut short, or for another world. The message says which.
     Bad(String),
 }
 
 /// Reads and checks one save file for `seed`.
 pub fn read_one(path: &Path, seed: u64) -> Read {
-    let bytes = match fs::read(path) {
+    let bytes = match read_retrying(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Read::Missing,
-        Err(e) => return Read::Bad(format!("could not be read ({e})")),
+        Err(e) => return Read::Locked(e.to_string()),
     };
     match codec::decode(&bytes) {
         Ok(decoded) if decoded.snapshot.seed == seed => Read::Good(Box::new(decoded)),
@@ -59,8 +62,125 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let tmp = with_suffix(path, "tmp");
-    write_synced(&tmp, bytes)?;
+    write_tmp(&tmp, bytes)?;
+    // The file being replaced stays as `<name>.bak`. A reader that finds no file (killed between the two renames)
+    // takes that one.
+    if fs::metadata(path).is_ok_and(|m| m.len() > 0) {
+        replace(path, &with_suffix(path, "bak"))?;
+    }
     replace(&tmp, path)
+}
+
+/// `write_synced`, leaving no half-written temporary file behind when the disk is full.
+fn write_tmp(tmp: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_synced(tmp, bytes).inspect_err(|_| {
+        let _ = fs::remove_file(tmp);
+    })
+}
+
+/// Deletes a file written by `write_atomic`, and its backup, so that the backup does not bring it back.
+pub fn remove_backed(path: &Path) -> io::Result<()> {
+    for p in [with_suffix(path, "bak"), path.to_path_buf()] {
+        match fs::remove_file(p) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// What the player should be told about files that were recovered or could not be read. The window takes them.
+static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Queues a line for the player.
+pub fn note(text: String) {
+    eprintln!("{text}");
+    let mut notes = NOTES.lock().unwrap_or_else(|e| e.into_inner());
+    if !notes.contains(&text) {
+        notes.push(text);
+    }
+}
+
+/// Takes the queued lines.
+pub fn take_notes() -> Vec<String> {
+    std::mem::take(&mut *NOTES.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// What `read_backed` found.
+#[derive(Debug)]
+pub struct Loaded<T> {
+    /// None when there is no file, or nothing readable.
+    pub value: Option<T>,
+    /// False when the file on disk must not be written over (a newer version's, or one that could not be opened).
+    pub writable: bool,
+}
+
+/// Reads a file, trying a few times: on Windows a scanner can hold it for a moment.
+fn read_retrying(path: &Path) -> io::Result<Vec<u8>> {
+    let mut attempt = 0;
+    loop {
+        match fs::read(path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound && attempt < RENAME_RETRIES => {
+                attempt += 1;
+                thread::sleep(Duration::from_millis(20 * u64::from(attempt)));
+            }
+            done => return done,
+        }
+    }
+}
+
+/// Reads a text file written by `write_atomic`. A damaged one is set aside (kept), its backup takes its place, and
+/// the player is told. `what` names the file for them ("Your chests"). A parse error that says "newer" leaves the
+/// file alone.
+pub fn read_backed<T>(
+    path: &Path,
+    what: &str,
+    parse: impl Fn(&str) -> Result<T, String>,
+) -> Loaded<T> {
+    let text_of = |bytes: Vec<u8>| String::from_utf8(bytes).map_err(|_| "not text".to_owned());
+    let loaded = |value, writable| Loaded { value, writable };
+    let damaged = match read_retrying(path) {
+        Ok(bytes) => match text_of(bytes).and_then(|t| parse(&t)) {
+            Ok(v) => return loaded(Some(v), true),
+            Err(why) if why.contains("newer") => {
+                note(format!("{what} were saved by a newer Orvale, so they were left alone."));
+                return loaded(None, false);
+            }
+            Err(why) => Some(why),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => {
+            note(format!("{what} could not be opened ({e}), so they were left alone."));
+            return loaded(None, false);
+        }
+    };
+    let backup = with_suffix(path, "bak");
+    let old = read_retrying(&backup).ok().and_then(|bytes| {
+        let value = text_of(bytes.clone()).and_then(|t| parse(&t)).ok()?;
+        Some((bytes, value))
+    });
+    if damaged.is_none() && old.is_none() {
+        return loaded(None, true);
+    }
+    // The damaged file is moved away first, so it is kept and is never rotated into the backup.
+    if damaged.is_some() && set_aside(path).is_none() {
+        note(format!("{what} are damaged and could not be moved aside, so they were left alone."));
+        return loaded(old.map(|(_, v)| v), false);
+    }
+    match old {
+        Some((bytes, value)) => {
+            let tmp = with_suffix(path, "tmp");
+            let back = write_tmp(&tmp, &bytes).and_then(|()| replace(&tmp, path));
+            note(format!("{what} were recovered from the last backup."));
+            loaded(Some(value), back.is_ok())
+        }
+        None => {
+            note(format!(
+                "{what} were damaged and there is no backup. The damaged file was kept beside your save."
+            ));
+            loaded(None, true)
+        }
+    }
 }
 
 /// Writes a player save for `seed`. The save already on disk becomes the backup, but only when it reads back
@@ -70,7 +190,7 @@ pub fn write_player(root: &Path, seed: u64, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(&dir)?;
     let main = dir.join(PLAYER_FILE);
     let tmp = with_suffix(&main, "tmp");
-    write_synced(&tmp, bytes)?;
+    write_tmp(&tmp, bytes)?;
     if matches!(read_one(&main, seed), Read::Good(_)) {
         replace(&main, &dir.join(BACKUP_FILE))?;
     }
