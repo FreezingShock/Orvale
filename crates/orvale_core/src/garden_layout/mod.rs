@@ -46,6 +46,7 @@ pub mod fletcher;
 mod greenhouse;
 pub mod grower_homestead;
 mod kit;
+pub mod livestock;
 mod mountains;
 pub mod old_oak;
 mod orchard;
@@ -1154,6 +1155,8 @@ mod tests {
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
+                // The gate itself stands at 4; the cell before it must be open.
+                Kind::Paddock => (0, 5),
                 Kind::Greenhouse => (0, 5),
                 Kind::Orchard => (0, 0),
                 Kind::Market => (0, 3),

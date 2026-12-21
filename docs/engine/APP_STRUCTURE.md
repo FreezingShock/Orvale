@@ -43,7 +43,7 @@ Engine code only: no Orvale names, UI text or story here (see `CLAUDE.md`).
 | `render/draw.rs` | `Gpu::draw`: shadow pass, culling, sky, opaque, leaves, ground plants, water (with glass and shafts), figures and the target outline, the liquid-glass blur for menus, the pause menu, capture copy, present. |
 | `render/shadow.rs` | The sun direction, the snapped shadow box (`shadow_matrix`, `SHADOW_SIZE`, `SHADOW_REACH`, `SHADOW_TEXEL`, `SHADOW_STEP`), `chunk_in_light`, and their tests. |
 | `pool.rs`, `gpu_cull.rs`, `gpu_cull.wgsl`, `cull.rs` | Chunk geometry in shared pages, drawn with multi-draw indirect (`pool.rs`); the GPU frustum culler; the CPU frustum. |
-| `menu/` | `pause.rs`, `hub.rs` (the Hearthbook), `title.rs`, `options.rs`, `gallery.rs`, `plate.rs`, `liquid.rs` and `look.rs` (the glass look), `widgets.rs`. |
+| `menu/` | `pause.rs`, `book.rs` and `book/` (the Hearthbook), `title.rs`, `options.rs`, `gallery.rs`, `plate.rs`, `liquid.rs` and `look.rs` (the glass look), `widgets.rs`. |
 | `chat.rs`, `keys.rs`, `toast.rs` | As named. |
 | `actor.rs`, `actor.wgsl` | Figures. `actor.rs` includes `shader.wgsl` and `actor.wgsl`. |
 | `capture.rs`, `pacing.rs`, `seed.rs`, `memory.rs`, `frame_stats.rs`, `gpu_time.rs`, `ground_color.rs` | As named. `frame_stats.rs` is the `TERRANE_FRAME_LOG` writer; `gpu_time.rs` reads `TERRANE_GPU_TIME`. |

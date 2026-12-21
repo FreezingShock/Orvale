@@ -1354,3 +1354,102 @@ fn every_wild_biome_has_a_sensible_cast() {
         "{sheep_in_maple} of 400 maple herds are sheep"
     );
 }
+
+fn paddock() -> PenSpec {
+    PenSpec {
+        at: [400.5, 400.5],
+        top: 60,
+        radius: 4.5,
+        animals: vec![(Kind::Sheep, 2), (Kind::Chicken, 3), (Kind::Pig, 1)],
+    }
+}
+
+#[test]
+fn a_pen_stocks_its_animals_and_they_keep_to_it() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    c.set_pens(&[paddock()]);
+    let s = Senses {
+        spawning: true,
+        ..senses([404.0, 61.0, 404.0])
+    };
+    run(&mut c, &mut w, &s, 2.0);
+    let penned =
+        |c: &Creatures, k: Kind| c.iter().filter(|x| x.home.is_some() && x.kind == k).count();
+    assert_eq!(penned(&c, Kind::Sheep), 2);
+    assert_eq!(penned(&c, Kind::Chicken), 3);
+    assert_eq!(penned(&c, Kind::Pig), 1);
+    // A minute of wandering: nobody strays far from the middle (the wall of the real pen does the rest).
+    run(&mut c, &mut w, &s, 60.0);
+    for a in c.iter().filter(|x| x.home.is_some()) {
+        let d = (a.body.feet[0] - 400.5).hypot(a.body.feet[2] - 400.5);
+        assert!(d < 12.0, "{:?} strayed {d}", a.kind);
+    }
+    // Clearing the pens takes the animals away; a second identical call changes nothing.
+    c.set_pens(&[paddock()]);
+    assert!(c.iter().any(|x| x.home.is_some()));
+    c.set_pens(&[]);
+    assert!(!c.iter().any(|x| x.home.is_some()));
+}
+
+#[test]
+fn feeding_regrows_fleece_and_makes_a_hen_lay() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    let sheep = c
+        .summon(Kind::Sheep, [10.5, 61.0, 10.5], Fleece::Cream)
+        .unwrap();
+    let hen = c
+        .summon(Kind::Chicken, [12.5, 61.0, 10.5], Fleece::Cream)
+        .unwrap();
+    let pig = c
+        .summon(Kind::Pig, [14.5, 61.0, 10.5], Fleece::Cream)
+        .unwrap();
+    c.shear(sheep).unwrap();
+    assert!(c.feed(sheep, "orvale:oak_log").is_none(), "wrong food");
+    assert_eq!(
+        c.feed(sheep, "orvale:wheat"),
+        Some(livestock::Produce::Fleece)
+    );
+    assert!(!c.get(sheep).unwrap().shorn);
+    assert!(c.feed(sheep, "orvale:wheat").is_none(), "still full");
+    assert!(matches!(
+        c.feed(pig, "orvale:wheat"),
+        Some(livestock::Produce::Item {
+            key: "orvale:fertilizer",
+            ..
+        })
+    ));
+    assert!(matches!(
+        c.feed(hen, "orvale:wheat"),
+        Some(livestock::Produce::Item {
+            key: "orvale:egg",
+            ..
+        })
+    ));
+    let s = Senses {
+        spawning: false,
+        ..senses([30.0, 61.0, 10.5])
+    };
+    let ev = run(&mut c, &mut w, &s, 8.0);
+    let eggs = ev
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                Event::Laid {
+                    key: "orvale:egg",
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(eggs, 1);
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        Event::Laid {
+            key: "orvale:fertilizer",
+            ..
+        }
+    )));
+}
