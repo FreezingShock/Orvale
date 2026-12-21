@@ -4140,11 +4140,7 @@ impl App {
         let Some(arrow) = self.arrow_loaded() else {
             if self.character.bow.nag <= 0.0 {
                 self.character.bow.nag = 1.5;
-                self.notify(
-                    orvale_core::notice::Kind::Announcement,
-                    "No arrows to draw",
-                    None,
-                );
+                self.notify(orvale_core::notice::Kind::CantDo, "No arrows to draw", None);
             }
             return true;
         };
@@ -4779,7 +4775,7 @@ impl App {
             return;
         }
         self.character.fishing.nag = 2.0;
-        self.notify(orvale_core::notice::Kind::Announcement, text, None);
+        self.notify(orvale_core::notice::Kind::Fishing, text, None);
     }
 
     /// The fish came in: pick it from the water's biome, drop it at the angler's feet, count it for its Collection,
@@ -4995,9 +4991,11 @@ impl App {
             }
             let text = orvale_core::thinway::arrival_toast(hold);
             let now = self.wave_clock();
-            self.notify_tone(
-                orvale_core::notice::Kind::Thinway,
-                terrane_core::toast::Tone::Tinted(hold.rim),
+            let kind = orvale_core::notice::Kind::Thinway;
+            self.notify_styled(
+                kind,
+                kind.glyph(),
+                orvale_core::notice::nearest(hold.rim),
                 &text,
                 None,
                 now,
@@ -5259,7 +5257,7 @@ impl App {
             if self.character.eating.nag <= 0.0 {
                 self.character.eating.nag = 2.0;
                 self.notify(
-                    NoticeKind::Announcement,
+                    NoticeKind::CantDo,
                     "Three foods at once",
                     Some("You can keep three different foods active. Eat one of those again to refresh it."),
                 );
@@ -5376,7 +5374,7 @@ impl App {
         }
         if self.profile.meals.can_eat(key).is_err() {
             self.notify(
-                NoticeKind::Announcement,
+                NoticeKind::CantDo,
                 "Three foods at once",
                 Some("You can keep three different foods active. Eat one of those again to refresh it."),
             );
@@ -5405,7 +5403,7 @@ impl App {
         if self.character.eating.nag <= 0.0 {
             self.character.eating.nag = 2.0;
             self.notify(
-                NoticeKind::Announcement,
+                NoticeKind::CantDo,
                 "Three foods at once",
                 Some("You can keep three different foods active. Eat one of those again to refresh it."),
             );
@@ -5454,8 +5452,17 @@ impl App {
             })
             .collect();
         let detail = format!("{name}: buffs for {}.", food::minutes_text(food.minutes));
-        self.toasts
-            .push_chips("ATE", name, NoticeKind::Equipped.tone(), true, chips, now);
+        let kind = NoticeKind::Food;
+        let body = format!("Buffs for {}.", food::minutes_text(food.minutes));
+        self.push_toast(
+            kind,
+            kind.glyph(),
+            kind.colour(),
+            name,
+            Some(&body),
+            chips,
+            now,
+        );
         self.chat
             .log
             .push(terrane_core::chat::Kind::System, &detail, now);
