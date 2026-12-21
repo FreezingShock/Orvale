@@ -101,6 +101,7 @@ pub mod notice;
 pub mod palette;
 pub mod panes;
 pub use orvale_shell::patch_notes;
+pub mod perks;
 pub mod pickup_fx;
 pub mod placement;
 pub mod profile_page;
