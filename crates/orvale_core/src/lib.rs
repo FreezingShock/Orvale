@@ -55,6 +55,7 @@ pub mod containers;
 pub mod cooking;
 pub mod flower_models;
 pub mod flower_pots;
+pub mod torch;
 pub mod furnace_face;
 pub mod garden_blocks;
 pub mod iron_bars;

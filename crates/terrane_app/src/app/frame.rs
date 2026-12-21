@@ -315,6 +315,7 @@ impl App {
         self.award_skill_xp(orvale_core::buttons::Skill::Mining, mining);
         let foraging = std::mem::take(&mut self.hud.pending_foraging_xp);
         self.award_skill_xp(orvale_core::buttons::Skill::Foraging, foraging);
+        self.guide_frame();
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
         {
@@ -633,6 +634,18 @@ impl App {
                         let at = [at[0] as f32 + 0.5, at[1] as f32 + 0.5, at[2] as f32 + 0.5];
                         self.spot_sounds
                             .push((orvale_core::sound::sound_for(sound), at));
+                    }
+                    // Rich Spread: fertilizer that took also feeds the crops all round that one.
+                    if kind == UseKind::Fertilize
+                        && orvale_core::perks::has(
+                            &self.profile,
+                            orvale_core::perks::Perk::RichSpread,
+                        )
+                    {
+                        for [dx, dz] in orvale_core::perks::SPREAD_STEPS {
+                            let at = [cell[0] + dx, cell[1], cell[2] + dz];
+                            let _ = self.to_world.send(Cmd::Feed(at));
+                        }
                     }
                     if matches!(kind, UseKind::Fertilize | UseKind::BoneMeal) {
                         let at = Vec3::new(
@@ -2309,6 +2322,7 @@ impl App {
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         lap.mark("hud effects");
         self.audio.tick();
+        self.audio.warm_up(crate::startup::reached(&["near_done"]) == 1);
         lap.mark("audio.tick");
         self.sync_stream_centre();
     }
@@ -4387,6 +4401,37 @@ impl App {
         self.audio.play_panned(sound, gain, pan);
     }
 
+    /// Wide Sow: a till or a sowing also works the cell on each side, as the same aim moved one block over. A seed is
+    /// only sent where the stack has one for it.
+    pub(super) fn wide_sow(
+        &mut self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        kind: crate::worker::UseKind,
+        slot: Option<usize>,
+    ) {
+        use crate::worker::UseKind;
+        use orvale_core::gameplay::inventory::Stack;
+        use orvale_core::perks;
+        if !matches!(kind, UseKind::Till | UseKind::Plant(_))
+            || !perks::has(&self.profile, Perk::WideSow)
+        {
+            return;
+        }
+        let spare = match slot.and_then(|s| self.profile.inventory.get(s)) {
+            Some(Stack::Material { count, .. }) => count.saturating_sub(1) as usize,
+            _ => 2,
+        };
+        for [dx, dz] in perks::sow_steps(dir).into_iter().take(spare) {
+            let _ = self.to_world.send(Cmd::Use {
+                eye: [eye[0] + dx as f32, eye[1], eye[2] + dz as f32],
+                dir,
+                kind,
+                slot,
+            });
+        }
+    }
+
     /// A blow or arrow turned aside: the attacker is stunned, and with Return to Sender an arrow goes back to it.
     /// Zombies only swing and skeletons only shoot, so the kind says which this was.
     fn parry(&mut self, kind: orvale_core::creatures::Kind, amount: f32, from: [f32; 3]) {
@@ -4900,6 +4945,11 @@ impl App {
                 terrain: &self.terrain,
                 opens_doors: true,
             };
+            if !garden {
+                let at = orvale_core::villagers::garden::ELDER.at;
+                self.villagers
+                    .ensure_elder(&mut w, [plaza[0] as i32 + at[0], plaza[1] as i32 + at[1]]);
+            }
             self.villagers
                 .update(&mut w, &senses, if frozen { 0.0 } else { dt })
         };
@@ -5102,6 +5152,18 @@ impl App {
             .post
             .and_then(|p| self.villagers.posts.get(p))
             .map(|p| p.role);
+        let elder = v.elder;
+        let role = if elder {
+            Some(orvale_core::villagers::garden::Role::Elder)
+        } else {
+            role
+        };
+        if elder {
+            self.profile.guide |= orvale_core::hub::first_hour::MET_ELDER;
+        }
+        let Some(v) = self.villagers.list.iter().find(|v| v.id == id) else {
+            return false;
+        };
         let (name, job) = (v.name.clone(), v.key.job);
         let facts = self.talk_facts(id);
         let story = v.story;
@@ -5111,6 +5173,54 @@ impl App {
         talk.set_story(story, facts);
         self.hud.talk = Some(talk);
         true
+    }
+
+    /// Hands over each finished guide step's gift and says what the next one asks, with the player's own keys.
+    fn guide_frame(&mut self) {
+        use orvale_core::hub::first_hour::{self, STEPS};
+        if self.capture.is_some() || self.title_showing() {
+            return;
+        }
+        // The first notice of a session is said even with nothing new done.
+        if !first_hour::claim_gifts(&mut self.profile) && self.guide_said {
+            return;
+        }
+        self.guide_said = true;
+        let Some(i) = first_hour::current(&self.profile) else {
+            return;
+        };
+        let key = |a: crate::keys::Action| {
+            self.input
+                .map
+                .bind(a)
+                .map_or_else(|| "no key".to_string(), |b| b.label())
+        };
+        let text = STEPS[i]
+            .hint
+            .replace("{talk}", &key(crate::keys::Action::Place))
+            .replace("{pack}", &key(crate::keys::Action::Pack))
+            .replace("{book}", &key(crate::keys::Action::Hub))
+            .replace("{wheel}", &key(crate::keys::Action::Gateway));
+        self.notify(
+            orvale_core::notice::Kind::Guide,
+            &format!("{}/{}  {text}", i + 1, STEPS.len()),
+            None,
+        );
+    }
+
+    /// The elder's practice zombie: level 1, a few blocks ahead of the player.
+    fn practice_zombie(&mut self) {
+        use orvale_core::creatures::{Fleece, Kind};
+        let f = self.player.forward();
+        let flat = Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::X);
+        let at = self.camera_eye() + flat * 5.0;
+        let feet = floor_of(&self.collision, at);
+        if let Some(id) = self
+            .creatures
+            .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
+        {
+            self.creatures.set_level(id, 1);
+        }
     }
 
     /// What a conversation with villager `id` needs to know: its quest state, the bag's count of its crop, whether
@@ -5143,6 +5253,8 @@ impl App {
             },
             points: v.map_or(0, |v| v.quests_done * 3 + v.trades_done),
             chapter: orvale_core::hub::quests::garden_progress(&self.profile),
+            step: orvale_core::hub::first_hour::current(&self.profile),
+            skipped: self.profile.guide & orvale_core::hub::first_hour::SKIPPED != 0,
         }
     }
 
@@ -5255,6 +5367,17 @@ impl App {
                     .map_or((false, 0), |v| (v.quest_taken, v.quests_done));
                 self.villagers.set_progress(id, taken, done, t.story_at());
             }
+        }
+        if let Some(skip) = out.skip_guide {
+            use orvale_core::hub::first_hour::SKIPPED;
+            if skip {
+                self.profile.guide |= SKIPPED;
+            } else {
+                self.profile.guide &= !SKIPPED;
+            }
+        }
+        if out.zombie {
+            self.practice_zombie();
         }
         if out.shop {
             if let Some(view) = self.villagers.trade_view(id, &self.profile.inventory) {
@@ -5575,6 +5698,9 @@ impl App {
                     name: if d > far { String::new() } else { v.name },
                     role: if d > far {
                         String::new()
+                    } else if self.villagers.is_stall(v.id) {
+                        // The same words as his talk box and trade header.
+                        "Market stall".to_string()
                     } else {
                         v.job.name().to_string()
                     },
@@ -5624,6 +5750,12 @@ impl App {
             ];
         }
         let mut out = Vec::new();
+        // The elder wears the quest mark until the player has met them.
+        if orvale_core::hub::first_hour::current(&self.profile) == Some(0) {
+            if let Some(v) = self.villagers.list.iter().find(|v| v.elder) {
+                out.push((v.id, mark(quest_glyph, gold, false)));
+            }
+        }
         for v in &self.villagers.list {
             let Some(post) = v.post.and_then(|p| self.villagers.posts.get(p)) else {
                 continue;

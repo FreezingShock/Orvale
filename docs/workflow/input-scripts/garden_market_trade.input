@@ -46,8 +46,12 @@ key tap ShiftLeft
 wait 2
 key tap ShiftLeft
 wait 2
-key tap Digit2
-wait_ms 2500
+# A tap is lost while the words are still fading, so wait, then hold the key.
+wait_ms 1500
+key down Digit2
+wait_ms 150
+key up Digit2
+wait_ms 3500
 expect pack open
 shot market_1_catalogue
 # 2. Right-click the first offer (12 wheat for 1 Mark) twice: 24 wheat out, 2 Marks in.

@@ -120,7 +120,11 @@ fn house(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             };
         }
     }
-    // ---- Ridge beam ends and a rafter tail at each gable.
+    // ---- Ridge beam ends and a rafter tail at each gable, each on a bracket.
+    if ax == 5 && az == 0 && dy == ROOF.peak_dy() - 1 {
+        let out = if dx > 0 { Dir::East } else { Dir::West };
+        return Some(kit::cell(ROOF.bracket(out)));
+    }
     if ax == 5 && az == 0 && dy == ROOF.peak_dy() {
         return b("trunk_x");
     }

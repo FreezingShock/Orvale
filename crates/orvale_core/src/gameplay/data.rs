@@ -4481,6 +4481,161 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("glass", 6)],
     },
+    // Stained glass panes (13 Dec 2026): six cubes of one colour make sixteen panes, like the plain ones.
+    Recipe {
+        key: "white_glass_pane",
+        name: "White Glass Pane",
+        makes: Makes::Items {
+            key: "white_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("white_glass", 6)],
+    },
+    Recipe {
+        key: "light_gray_glass_pane",
+        name: "Light Gray Glass Pane",
+        makes: Makes::Items {
+            key: "light_gray_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("light_gray_glass", 6)],
+    },
+    Recipe {
+        key: "gray_glass_pane",
+        name: "Gray Glass Pane",
+        makes: Makes::Items {
+            key: "gray_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("gray_glass", 6)],
+    },
+    Recipe {
+        key: "black_glass_pane",
+        name: "Black Glass Pane",
+        makes: Makes::Items {
+            key: "black_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("black_glass", 6)],
+    },
+    Recipe {
+        key: "brown_glass_pane",
+        name: "Brown Glass Pane",
+        makes: Makes::Items {
+            key: "brown_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("brown_glass", 6)],
+    },
+    Recipe {
+        key: "red_glass_pane",
+        name: "Red Glass Pane",
+        makes: Makes::Items {
+            key: "red_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("red_glass", 6)],
+    },
+    Recipe {
+        key: "orange_glass_pane",
+        name: "Orange Glass Pane",
+        makes: Makes::Items {
+            key: "orange_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("orange_glass", 6)],
+    },
+    Recipe {
+        key: "yellow_glass_pane",
+        name: "Yellow Glass Pane",
+        makes: Makes::Items {
+            key: "yellow_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("yellow_glass", 6)],
+    },
+    Recipe {
+        key: "lime_glass_pane",
+        name: "Lime Glass Pane",
+        makes: Makes::Items {
+            key: "lime_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("lime_glass", 6)],
+    },
+    Recipe {
+        key: "green_glass_pane",
+        name: "Green Glass Pane",
+        makes: Makes::Items {
+            key: "green_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("green_glass", 6)],
+    },
+    Recipe {
+        key: "cyan_glass_pane",
+        name: "Cyan Glass Pane",
+        makes: Makes::Items {
+            key: "cyan_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("cyan_glass", 6)],
+    },
+    Recipe {
+        key: "light_blue_glass_pane",
+        name: "Light Blue Glass Pane",
+        makes: Makes::Items {
+            key: "light_blue_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("light_blue_glass", 6)],
+    },
+    Recipe {
+        key: "blue_glass_pane",
+        name: "Blue Glass Pane",
+        makes: Makes::Items {
+            key: "blue_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("blue_glass", 6)],
+    },
+    Recipe {
+        key: "purple_glass_pane",
+        name: "Purple Glass Pane",
+        makes: Makes::Items {
+            key: "purple_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("purple_glass", 6)],
+    },
+    Recipe {
+        key: "magenta_glass_pane",
+        name: "Magenta Glass Pane",
+        makes: Makes::Items {
+            key: "magenta_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("magenta_glass", 6)],
+    },
+    Recipe {
+        key: "pink_glass_pane",
+        name: "Pink Glass Pane",
+        makes: Makes::Items {
+            key: "pink_glass_pane",
+            count: 16,
+        },
+        ingredients: &[("pink_glass", 6)],
+    },
+    // Coal and a stick make four torches (13 Dec 2026).
+    Recipe {
+        key: "torch",
+        name: "Torch",
+        makes: Makes::Items {
+            key: "torch",
+            count: 4,
+        },
+        ingredients: &[("orvale:coal", 1), ("orvale:stick", 1)],
+    },
     Recipe {
         key: "lantern",
         name: "Lantern",

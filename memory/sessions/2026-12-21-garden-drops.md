@@ -12,7 +12,8 @@
   build of `orvale_game` without ALSA.
 
 ## Not verified
-- Nothing was seen running; the PC check is owed.
+- `docs/workflow/input-scripts/garden_drops.input` passes headless on Linux (lavapipe), 0 fails, about 5 minutes.
+- The GPU check on the PC is owed. The trade that counts honeycomb was not run in the app.
 
 ## Next
 - Stage 0 crops still pay 1 Farming XP and their seeds on every break in the Garden (Nate's ladder; his call).

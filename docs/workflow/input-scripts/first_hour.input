@@ -1,0 +1,40 @@
+# The guided first hour: the elder by the cairn, the first gather step, the Quests chapter and the sidebar step.
+# env: TERRANE_GARDEN_LOCK=1
+wait_ms 3000
+click left 640 470
+wait_ms 1500
+click left 883 364
+wait_ms 5000
+click left 734 656
+wait_ms 9000
+click left 734 656
+wait_ms 8000
+click left 640 656
+wait_ms 15000
+face_crowd 3 Rowan
+wait_ms 8000
+shot fh_elder
+click right 640 400
+wait 12
+shot fh_talk
+key tap Digit3
+wait_ms 5000
+shot fh_step2
+chat open
+wait 4
+shot fh_chat
+chat close
+wait 4
+key down KeyH
+wait 10
+shot fh_wheel
+key up KeyH
+wait 4
+key tap KeyM
+wait 8
+quest open first_wood
+wait 10
+shot fh_window
+key tap Escape
+wait 6
+shot fh_chapter

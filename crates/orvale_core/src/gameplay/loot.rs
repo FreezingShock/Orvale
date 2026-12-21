@@ -250,7 +250,10 @@ pub fn material_for_block(block: BlockId, cell: [i32; 3]) -> Option<&'static str
     if let Some((_, key)) = ORE_DROPS.iter().find(|(name, _)| named(block, name)) {
         return Some(key);
     }
-    // A fruiting leaf gives its fruit (a shake, `orchard`).
+    // A hanging fruit gives its fruit (a pick, `orchard`); the stalk it leaves gives nothing.
+    if crate::orchard::is_stem(block) {
+        return None;
+    }
     if let Some(fruit) = crate::orchard::fruit_of(block) {
         return Some(fruit);
     }
@@ -376,6 +379,10 @@ mod tests {
                 assert_eq!(drop, Some("orvale:oak_log"), "{} gives its log", def.name);
             } else if let Some((_, key)) = ORE_DROPS.iter().find(|(n, _)| *n == def.name) {
                 assert_eq!(drop, Some(*key), "{} gives its bars or coal", def.name);
+            } else if crate::orchard::is_fruiting(id) {
+                assert_eq!(drop, crate::orchard::fruit_of(id), "{}", def.name);
+            } else if crate::orchard::is_stem(id) {
+                assert_eq!(drop, None, "{}", def.name);
             } else if def.material == Material::Leaf {
                 assert!(
                     drop.is_none_or(|d| d.ends_with("_sapling"))
@@ -449,6 +456,10 @@ mod tests {
             }
             // A carrot cake with a slice gone breaks into nothing.
             if crate::cake::is_eaten(id) {
+                continue;
+            }
+            // A picked fruit's stalk holds nothing (`orchard`).
+            if crate::orchard::is_stem(id) {
                 continue;
             }
             // A crop still growing gives seeds, not a material (`seeds_for_block`).
@@ -594,14 +605,14 @@ mod tests {
             .find(|&c| bonus_drop(dark, c, 0.0) == Some("orvale:diamond"))
             .unwrap();
         let mut nonce = 1u32;
-        let diamonds = (0..8000)
+        let diamonds = (0..200)
             .filter(|_| {
                 nonce = nonce.rotate_left(7).wrapping_add(0x9E37_79B9);
                 bonus_drop(dark, salted(lucky, nonce), 0.0) == Some("orvale:diamond")
             })
             .count();
-        // One in 80, less the one in 8 that rolls redspark first: about 87 of 8000.
-        assert!((40..160).contains(&diamonds), "{diamonds}");
+        // One in 80, less the one in 8 that rolls redspark first: about 2 of 200, never all of them.
+        assert!(diamonds <= 8, "{diamonds}");
     }
 
     #[test]

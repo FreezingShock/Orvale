@@ -33,6 +33,11 @@ pub enum Choice {
     Shop,
     /// Say goodbye.
     Bye,
+    /// The elder: what next, skip the guide, take it up again, and the practice zombie.
+    Guide,
+    Skip,
+    Resume,
+    Zombie,
 }
 
 /// One open conversation.
@@ -77,6 +82,10 @@ pub struct Outcome {
     pub quest: Option<bool>,
     /// Open the villager's shop.
     pub shop: bool,
+    /// The elder's guide was skipped (true) or taken up again (false).
+    pub skip_guide: Option<bool>,
+    /// The elder calls up a practice zombie.
+    pub zombie: bool,
 }
 
 /// What the app tells a choice about the world: is the quest taken, how many of its crop the bag holds, can the
@@ -94,6 +103,19 @@ pub struct Facts {
     pub points: u32,
     /// How many of the Hearthbook's Garden quests are done; the story villager's talk follows it once the tale is told.
     pub chapter: usize,
+    /// The guided first hour's step to do now, and whether the player skipped it (`hub::first_hour`); the elder's.
+    pub step: Option<usize>,
+    pub skipped: bool,
+}
+
+/// What the elder says for where the guide stands.
+pub fn elder_line(f: Facts) -> &'static str {
+    use crate::hub::first_hour::STEPS;
+    match f.step {
+        Some(i) => STEPS[i.min(STEPS.len() - 1)].elder,
+        None if f.skipped => "You know your way, then. I'm here if you want the steps again.",
+        None => "You've walked every step I had. The rest of Orvale is yours.",
+    }
 }
 
 /// Splits a speech into pages of whole sentences, at most about `MAX` characters each.
@@ -127,6 +149,7 @@ impl Talk {
     /// A conversation opens with a greeting and the three choices.
     pub fn open(id: u32, name: &str, job: Job, role: Option<Role>, f: Facts) -> Talk {
         let hello = match role {
+            Some(Role::Elder) => elder_line(f).to_string(),
             Some(r) => garden::greeting(r, name, f.taken, f.done),
             None => {
                 let hello = talk::answer(Topic::Hello, job, name, id, 0, f.night);
@@ -217,11 +240,21 @@ impl Talk {
         } else {
             "Got anything to sell?"
         };
-        self.choices = [
-            first,
-            (Choice::Shop, shop.to_string()),
-            (Choice::Bye, "Goodbye.".to_string()),
-        ];
+        let mut middle = (Choice::Shop, shop.to_string());
+        let first = if self.role == Some(Role::Elder) {
+            self.shop_open = false;
+            middle = if f.skipped {
+                (Choice::Resume, "Show me the steps again.".to_string())
+            } else if f.step == Some(crate::hub::first_hour::FIGHT) {
+                (Choice::Zombie, "Call up a practice zombie.".to_string())
+            } else {
+                (Choice::Skip, "I know my way around.".to_string())
+            };
+            (Choice::Guide, "What should I do?".to_string())
+        } else {
+            first
+        };
+        self.choices = [first, middle, (Choice::Bye, "Goodbye.".to_string())];
     }
 
     /// The page being typed and how much of it shows.
@@ -375,6 +408,22 @@ impl Talk {
                     self.say(garden::STORY[self.story]);
                     self.story += 1;
                 }
+            }
+            Choice::Guide => self.say(elder_line(f)),
+            Choice::Skip => {
+                out.skip_guide = Some(true);
+                f.skipped = true;
+                f.step = None;
+                self.say(elder_line(f));
+            }
+            Choice::Resume => {
+                out.skip_guide = Some(false);
+                f.skipped = false;
+                self.say("Gladly. Your quests page has them, and I'll keep watch.");
+            }
+            Choice::Zombie => {
+                out.zombie = true;
+                self.say("Here it comes. Keep your feet, and swing when it's close.");
             }
             Choice::Shop => {
                 if f.sells {

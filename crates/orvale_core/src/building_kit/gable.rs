@@ -9,7 +9,7 @@
 //! The roof answers [`Gable::at`] for the cells that are roof or under it; **walls win**: a building asks its own wall
 //! first and falls back to the gable (`wall(..).or_else(|| gable.at(..))`). [`Gable::gable_end`] says which cells of
 //! the two end walls fill the triangle under the roof, so a building does not hand-write its gable wall.
-use super::{Piece, dir_name};
+use super::{dir_name, Piece};
 use terrane_core::model::Dir;
 
 /// The way the ridge runs.
@@ -104,9 +104,9 @@ impl Gable {
 
     /// The roof piece, or the upside-down twin under it, at this cell. `None` where the roof has nothing.
     ///
-    /// Each stair has the opposite-facing `_top` twin in the cell below, over the gable overhang and the drip edge
-    /// too, so the roof reads full from inside and below. The twin is skipped under an eave that sits on the wall
-    /// plate (no overhang), where the wall is.
+    /// Each stair above the drip edge has the opposite-facing `_top` twin in the cell below, over the gable overhang
+    /// too, so the roof reads full from inside and below. The drip edge has none, so the eaves stay one course thick.
+    /// Where the ridge sticks out past an end wall, a bracket stands under it ([`Gable::bracket_at`]).
     pub fn at(&self, dx: i32, dy: i32, dz: i32) -> Option<Piece> {
         let (a, e, a0, a1, e0, e1) = self.frame(dx, dz);
         if !self.along_reach(e, e0, e1) {
@@ -126,19 +126,42 @@ impl Gable {
                 top: false,
             });
         }
-        if dy + 1 == top && !ridge_row {
-            // Under the drip edge only outside the wall footprint (past a side wall or an end wall); the wall plate is there
-            // otherwise.
-            let outside = a < a0 || a > a1 || e < e0 || e > e1;
-            if t >= 1 || outside {
-                return Some(Piece::Stair {
-                    base: if t == 0 { self.drip } else { self.roof },
-                    facing: self.low_side(a, a0, a1).opposite(),
-                    top: true,
-                });
-            }
+        if dy + 1 == top && !ridge_row && t >= 1 {
+            return Some(Piece::Stair {
+                base: self.roof,
+                facing: self.low_side(a, a0, a1).opposite(),
+                top: true,
+            });
         }
-        None
+        self.bracket_at(dx, dy, dz)
+    }
+
+    /// The upside-down stair under the ridge beam's overhanging end, its back against the gable wall, so the beam
+    /// does not read as floating (Nate, 21 Dec). One at each end, in the first cell out from the wall. `None` anywhere
+    /// else, and for a roof with no ridge row (an even width) or no gable overhang.
+    pub fn bracket_at(&self, dx: i32, dy: i32, dz: i32) -> Option<Piece> {
+        let (a, e, a0, a1, e0, e1) = self.frame(dx, dz);
+        let width = a1 - a0 + 1 + 2 * self.eave_over;
+        let under_ridge = width % 2 == 1
+            && self.rows_in(a, a0, a1) == Some((width - 1) / 2)
+            && dy + 1 == self.peak_dy();
+        if !under_ridge || self.end_over < 1 || (e != e0 - 1 && e != e1 + 1) {
+            return None;
+        }
+        let out = match self.ridge {
+            Ridge::AlongX => Dir::East,
+            Ridge::AlongZ => Dir::South,
+        };
+        Some(self.bracket(if e > e1 { out } else { out.opposite() }))
+    }
+
+    /// The bracket stair for a gable end that faces `out`, for a building that draws its own beam end.
+    pub fn bracket(&self, out: Dir) -> Piece {
+        Piece::Stair {
+            base: self.drip,
+            facing: out,
+            top: true,
+        }
     }
 
     /// True for a cell of an end wall (the walls the ridge points at) that fills the triangle under the roof.
