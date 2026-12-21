@@ -5,6 +5,20 @@
 //! the Garden. Every stair, bed and loom below names its facing on purpose (see `docs/world/PLACEMENT.md`, rule 32).
 use super::kit;
 use super::Cell;
+use crate::building_kit::{parts, Gable, Piece, Ridge};
+use terrane_core::model::Dir;
+
+/// The cottage's thatched gable: walls x -4..4, z -3..3, a block of overhang all round, ridge along x at dy 8.
+const ROOF: Gable = Gable {
+    footprint: [-4, 4, -3, 3],
+    ridge: Ridge::AlongX,
+    eave_dy: 4,
+    eave_over: 1,
+    end_over: 1,
+    roof: "thatch",
+    drip: "birch_plank",
+    ridge_block: "thatch",
+};
 
 /// The site's centre.
 pub const X: i32 = -24;
@@ -60,62 +74,26 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     }
     // ---- The hearth on the east wall and its stone stack through the ridge, a block proud of the thatch.
     if dx == 3 && dz == 0 {
-        match dy {
-            1 => return b("furnace_lit_w"),
-            2..=10 => return b("stone_brick"),
-            11 => return b("stone_brick_slab"),
-            _ => {}
+        if let Some(p) = parts::chimney(dx, dy, dz, 1, 11, Some(Dir::West)) {
+            return Some(kit::cell(p));
         }
     }
     // ---- The roof: thatch stairs, low edge outward, a ridge of thatch; an inverted stair under every one so the
     // roof is closed from below (Nate, 20 Dec).
     // The dormer over the door: a glazed birch face in the south slope under a little thatch cap, with a niche cut
     // through the roof's underside behind it so the window opens into the room.
-    if dz == 3 && ax <= 1 {
-        match dy {
-            5 => return b(if dx == 0 { "glass" } else { "birch_plank" }),
-            6 => return b("thatch_stair_south"),
-            _ => {}
-        }
+    if dz == 3 && ax <= 1 && dy >= 5 {
+        return parts::dormer(dx, dy - 5, 0, Dir::South, "birch_plank", "thatch").map(kit::cell);
     }
     if dz == 2 && ax <= 1 && dy == 5 {
-        return Some(Cell::Air);
+        return parts::dormer(dx, 0, -1, Dir::South, "birch_plank", "thatch").map(kit::cell);
     }
-    if ax <= 5 && az <= 4 {
-        let h = roof(dz);
-        if dy == h {
-            // The drip edge is a dark spruce course, the thatch above it; the ridge is plain thatch.
-            return if dz == 0 {
-                b("thatch")
-            } else if dz > 0 {
-                b(if dz == 4 {
-                    "birch_plank_stair_south"
-                } else {
-                    "thatch_stair_south"
-                })
-            } else {
-                b(if dz == -4 {
-                    "birch_plank_stair_north"
-                } else {
-                    "thatch_stair_north"
-                })
-            };
-        }
+    // The kit's roof: its surface wins over the wall plate; its undersides give way to a wall block.
+    if let Some(p) = ROOF.at(dx, dy, dz) {
+        let surface = matches!(p, Piece::Block(_) | Piece::Stair { top: false, .. });
         let in_wall = ax <= 4 && az <= 3 && (dy <= 4 || ax == 4);
-        if dy == h - 1 && dz != 0 && !in_wall {
-            return if dz > 0 {
-                b(if dz == 4 {
-                    "birch_plank_stair_north_top"
-                } else {
-                    "thatch_stair_north_top"
-                })
-            } else {
-                b(if dz == -4 {
-                    "birch_plank_stair_south_top"
-                } else {
-                    "thatch_stair_south_top"
-                })
-            };
+        if surface || !in_wall {
+            return Some(kit::cell(p));
         }
     }
     // ---- Walls.
