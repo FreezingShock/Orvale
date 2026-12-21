@@ -49,7 +49,7 @@ const TRASH_RED: [u8; 3] = [0xD9, 0x5F, 0x4F];
 const TURN_RISE: f32 = 14.0;
 
 /// The tab order: All first (the id-ordered list), then the categories.
-const TABS: [Option<Category>; 10] = [
+const TABS: [Option<Category>; 9] = [
     None,
     Some(Category::Blocks),
     Some(Category::Decor),
