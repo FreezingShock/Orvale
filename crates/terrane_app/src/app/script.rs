@@ -340,6 +340,13 @@ impl App {
                     format!("expect count_min {item} {n} (got {got})"),
                 )
             }
+            Check::HaveMin { item, n } => {
+                let got = self.profile.inventory.count(item) + self.profile.sacks.count(item);
+                (
+                    got >= *n,
+                    format!("expect have_min {item} {n} (got {got}, bag and sacks)"),
+                )
+            }
             Check::BarrelMin { item, n } => {
                 let got = self.barrel_total(item);
                 (

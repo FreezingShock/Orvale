@@ -594,3 +594,19 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod lift_tests {
+    use super::*;
+
+    /// Lifting a plant out of its pot must give an item back, for every plant a pot takes.
+    #[test]
+    fn every_lifted_plant_drops_an_item() {
+        for p in PLANTS {
+            let pot = fill(first_id(), crate::blocks::REGISTRY.id_of(p.plant).unwrap()).unwrap();
+            let (_, plant) = peel(pot).unwrap();
+            let key = crate::gameplay::loot::material_for_block(plant, [1, 2, 3]);
+            assert!(key.is_some(), "{} drops nothing when lifted", p.plant);
+        }
+    }
+}

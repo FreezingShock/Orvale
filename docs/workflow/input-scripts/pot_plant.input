@@ -18,23 +18,29 @@ nobody
 give poppy 2
 wait 5
 stand 1930.5 181 1797.0 1.5708 -0.95
-wait_ms 3500
+wait_ms 6000
 expect aimed flower_pot
 shot pot_plant_0_empty
 click right
 wait_ms 3500
 expect count poppy 1
 shot pot_plant_1_potted
-# Hold the left button: the poppy is lifted out and the pot stays (the shot shows the empty pot; the dropped poppy's
-# pickup is not asserted, it is unreliable on the headless software renderer).
+# Hold the left button: the poppy is lifted out and the pot stays. The press ends at the lift (a held button must not
+# go on to mine the pot), so the pot is still aimed afterwards. The poppy goes to the Flower sack first, so it is counted
+# with have_min (bag and sacks).
 mouse down left
-wait_ms 2500
-mouse up left
-wait_ms 3500
+wait_ms 3000
+log lifted
+wait_ms 6000
 expect aimed flower_pot
+expect have_min poppy 2
 shot pot_plant_2_lifted
 log after_lift
-# The second poppy goes into the emptied pot again (the first one's pickup is not waited for).
+# Still holding would have mined the pot: release, then check the bag has no pot.
+mouse up left
+wait_ms 1500
+expect count flower_pot 0
+# The poppy goes into the emptied pot again.
 click right
 wait_ms 3500
 expect count poppy 0

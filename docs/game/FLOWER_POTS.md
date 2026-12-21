@@ -32,3 +32,7 @@ must have a prop (`item_look::plant_sprite`), be a sapling sprout, or be the cac
 - Cost per placed pot is two prop instances (pot + plant), the same as any model block; no per-pot meshing.
 - The six pot sprites total 1660 voxels (184-536 each) and build in about 0.3 ms (`cargo test -p orvale_core --release flower_pots::tests::cost -- --ignored --nocapture`, 4-core cloud box). Plant sprites are shared with the loose plants.
 - The shader change (`fine.wgsl`, sway divided by scale) is one branch taken only for shrunk props. Not measured on a GPU: needs the PC A/B (many pots in view, wind on and off).
+
+## Lifting a plant (22 Dec fix)
+- A held left button used to carry on into mining the empty pot. Now the press ends when a potted plant is lifted (`update_mining` in `app/frame.rs`); the next press breaks the pot.
+- The lifted plant is picked up like any flower: it goes to the Flower sack first, not the bag, so `expect count poppy` does not see it. Scripts use `expect have_min <item> <n>` (bag and sacks).
