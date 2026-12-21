@@ -10,6 +10,7 @@ use std::ops::Range;
 use super::{LevelSlot, LevelState, Slot};
 use crate::buttons::{self, Skill};
 use crate::gameplay::profile::Profile;
+use crate::perks::Perk;
 
 /// The highest level a Hearthbook skill shows. The pad's own ledger goes higher; the book stops here.
 pub const LEVEL_CAP: u32 = 50;
@@ -127,14 +128,8 @@ impl HubSkill {
     /// Milestones on the track: the level, and what it opens. Other levels give only the bonus.
     fn milestones(self) -> &'static [(u32, &'static str)] {
         match self {
-            HubSkill::Combat => &[
-                (5, "Ring 2 guardians"),
-                (10, "Elements Satchel recipe"),
-                (20, "Title: Wardbearer"),
-                (30, "Ember blades can drop"),
-                (40, "Ring 3 guardians"),
-                (50, "Title: Ironwarden"),
-            ],
+            // Combat's unlocks are its perks (`crate::perks`).
+            HubSkill::Combat => &[],
             HubSkill::Mining => &[
                 (5, "Iron Pickaxe II recipe"),
                 (10, "Iron Satchel recipe"),
@@ -227,17 +222,19 @@ pub fn track(p: &Profile, s: HubSkill) -> Vec<LevelSlot> {
     let lv = level(p, s);
     (1..=LEVEL_CAP)
         .map(|n| {
-            // Every fifth level is a milestone: the named unlock where the skill has one, else a plain step.
-            let milestone =
+            // A perk's level shows the perk. A skill without perks yet keeps its named unlocks, with every other fifth
+            // level a plain step.
+            let perk = Perk::ALL
+                .into_iter()
+                .find(|k| k.skill() == s && k.level() == n);
+            let has_perks = Perk::ALL.iter().any(|k| k.skill() == s);
+            let milestone = perk.map(Perk::line).or_else(|| {
                 s.milestones()
                     .iter()
                     .find(|m| m.0 == n)
                     .map(|m| m.1)
-                    .or(if n % 5 == 0 {
-                        Some("Milestone step")
-                    } else {
-                        None
-                    });
+                    .or((n % 5 == 0 && !has_perks).then_some("Milestone step"))
+            });
             // The shown level is reached (green). The level above it is the one being worked toward (yellow).
             let state = match n {
                 n if n <= lv => LevelState::Reached,

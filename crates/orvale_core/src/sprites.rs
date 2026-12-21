@@ -440,222 +440,6 @@ fn reeds() -> Vec<Voxel> {
     c.done()
 }
 
-/// A flower with a stem to `top`, a flat head at y = top + 1.
-fn stem(c: &mut Canvas, x: i32, z: i32, top: i32) {
-    c.column(x, z, 0, top, LEAF);
-    c.set(x, 0, z, LEAF_D);
-    c.set(x + 1, 2.min(top), z, LEAF);
-    c.set(x + 2, 3.min(top), z, LEAF_L);
-}
-
-fn daisy(petal: Rgb) -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    stem(&mut c, 4, 4, 5);
-    for dz in -1..=1 {
-        for dx in -1..=1 {
-            c.set(4 + dx, 6, 4 + dz, petal);
-        }
-    }
-    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
-        c.set(4 + dx, 6, 4 + dz, petal);
-    }
-    c.set(4, 6, 4, GOLD);
-    c.set(4, 7, 4, ORANGE);
-    c.done()
-}
-
-fn marigold() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    stem(&mut c, 4, 4, 4);
-    c.fill((3, 5), (5, 5), (3, 5), ORANGE);
-    c.fill((3, 5), (6, 6), (3, 5), GOLD);
-    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
-        c.set(4 + dx, 5, 4 + dz, GOLD);
-    }
-    c.set(4, 7, 4, EMBER);
-    c.set(4, 6, 4, ORANGE);
-    c.done()
-}
-
-fn aster() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    stem(&mut c, 4, 4, 5);
-    c.fill((3, 5), (6, 6), (3, 5), VIOLET);
-    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
-        c.set(4 + dx, 6, 4 + dz, LILAC);
-    }
-    for &(dx, dz) in &[(1, 1), (-1, -1), (1, -1), (-1, 1)] {
-        c.set(4 + dx, 6, 4 + dz, LILAC);
-    }
-    c.set(4, 6, 4, GOLD);
-    c.set(4, 7, 4, GOLD);
-    c.done()
-}
-
-fn poppy(petal: Rgb) -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    stem(&mut c, 4, 4, 6);
-    // a cup: four petals standing up around a dark centre, with a cap cell
-    c.fill((3, 5), (7, 7), (3, 5), petal);
-    c.set(4, 7, 4, NIGHT);
-    for &(dx, dz) in &[(1, 0), (-1, 0), (0, 1), (0, -1)] {
-        c.set(4 + dx, 8, 4 + dz, mix(petal, EMBER, 0.25));
-    }
-    c.set(4, 8, 4, DUSK);
-    c.set(4, 9, 4, DUSK);
-    c.done()
-}
-
-fn heather() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    for &(x, z, h) in &[(4, 4, 8), (3, 5, 6), (5, 3, 6)] {
-        c.column(x, z, 0, h - 3, LEAF_D);
-        for y in (h - 3)..=h {
-            let col = if y % 2 == 0 { HEATHER } else { PINK };
-            c.set(x, y, z, col);
-            if y < h {
-                c.set(x + 1, y, z, col);
-                c.set(x, y, z + 1, mix(col, WHITE, 0.2));
-            }
-        }
-    }
-    c.done()
-}
-
-fn cornflower() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    stem(&mut c, 4, 4, 5);
-    c.fill((3, 5), (6, 6), (3, 5), CORN);
-    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
-        c.set(4 + dx, 6, 4 + dz, CORN_L);
-    }
-    c.set(4, 7, 4, DUSK);
-    c.done()
-}
-
-fn lavender() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    for &(x, z, h) in &[(4, 4, 9), (2, 5, 7), (6, 3, 7), (5, 6, 6)] {
-        c.column(x, z, 0, h - 4, LEAF_D);
-        for y in (h - 4)..=h {
-            c.set(x, y, z, if y % 2 == 0 { VIOLET } else { LILAC });
-        }
-    }
-    c.done()
-}
-
-fn buttercup() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    stem(&mut c, 4, 4, 3);
-    c.fill((3, 5), (4, 4), (3, 5), GOLD);
-    c.set(4, 4, 4, ORANGE);
-    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
-        c.set(4 + dx, 4, 4 + dz, GOLD);
-    }
-    c.set(1, 0, 6, LEAF);
-    c.set(1, 1, 6, GOLD);
-    c.set(7, 0, 2, LEAF);
-    c.set(7, 1, 2, GOLD);
-    c.done()
-}
-
-/// A small rose bush: three woody stems with paired leaves, each topped by a layered bloom (dark heart, petals
-/// curling out lighter), and a bud on the shortest. The rose block's sprite: village flower beds and planters.
-fn rose() -> Vec<Voxel> {
-    const PETAL: Rgb = [0xBA, 0x42, 0x62];
-    let mut c = Canvas::new();
-    for &(x, z, h, bloom) in &[(4, 4, 6, true), (2, 6, 4, true), (7, 3, 5, false)] {
-        c.column(x, z, 0, h - 1, LEAF_D);
-        c.set(x, 0, z, BARK);
-        // paired leaves, alternating sides up the stem
-        for y in (1..h - 1).step_by(2) {
-            let (dx, dz) = if (y / 2) % 2 == 0 { (1, 0) } else { (0, 1) };
-            c.set(x + dx, y, z + dz, LEAF);
-            c.set(x - dx, y + 1, z - dz, LEAF_L);
-        }
-        if bloom {
-            // a 2x2 cup of petals, lighter at the rim, with the dark heart on top
-            c.fill((x - 1, x), (h, h), (z - 1, z), CRIMSON);
-            c.fill((x - 1, x), (h + 1, h + 1), (z - 1, z), PETAL);
-            c.set(x + 1, h + 1, z, mix(PETAL, PINK, 0.4));
-            c.set(x - 2, h + 1, z - 1, mix(PETAL, PINK, 0.4));
-            c.set(x, h + 1, z - 2, mix(PETAL, PINK, 0.25));
-            c.set(x, h + 2, z, PETAL);
-            c.set(x - 1, h + 2, z - 1, CRIMSON);
-        } else {
-            c.set(x, h, z, LEAF);
-            c.set(x, h + 1, z, CRIMSON);
-        }
-    }
-    c.done()
-}
-
-fn foxglove() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    c.column(4, 4, 0, 9, LEAF);
-    c.set(4, 0, 4, LEAF_D);
-    c.set(3, 1, 4, LEAF_L);
-    c.set(5, 1, 4, LEAF_L);
-    for y in 3..=9 {
-        let col = if y % 2 == 0 { HEATHER } else { PINK };
-        c.set(5, y, 4, col);
-        if y < 8 {
-            c.set(3, y, 4, mix(col, WHITE, 0.15));
-        }
-    }
-    c.set(4, 9, 4, PINK);
-    c.done()
-}
-
-fn clover() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    for &(x, z) in &[(2, 2), (6, 3), (3, 6), (7, 7), (5, 5)] {
-        c.fill((x - 1, x), (0, 0), (z - 1, z), LEAF);
-        c.set(x, 1, z, LEAF_L);
-    }
-    for &(x, z, col) in &[(2, 2, WHITE), (6, 3, PINK), (3, 6, WHITE), (7, 7, PINK)] {
-        c.column(x, z, 0, 2, LEAF);
-        c.set(x, 3, z, col);
-    }
-    c.done()
-}
-
-fn yarrow() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    stem(&mut c, 4, 4, 6);
-    c.fill((2, 6), (7, 7), (2, 6), CREAM);
-    c.fill((3, 5), (8, 8), (3, 5), WHITE);
-    c.set(4, 8, 4, GOLD);
-    c.done()
-}
-
-fn sunflower() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    c.column(4, 4, 0, 6, LEAF);
-    c.set(5, 2, 4, LEAF_L);
-    c.set(6, 3, 4, LEAF_L);
-    c.set(3, 4, 4, LEAF);
-    // head: a disc facing +z at z = 5, petals out to radius 3
-    for y in 4..=9 {
-        for x in 1..=7 {
-            let (dx, dy) = (x as f32 - 4.0, y as f32 - 7.0);
-            let d2 = dx * dx + dy * dy;
-            if d2 <= 9.5 {
-                let col = if d2 <= 2.5 {
-                    BARK
-                } else if d2 <= 5.0 {
-                    WOOD_D
-                } else {
-                    GOLD
-                };
-                c.set(x, y, 5, col);
-            }
-        }
-    }
-    c.set(4, 7, 6, WOOD_D);
-    c.done()
-}
-
 fn mushroom_red() -> Vec<Voxel> {
     let mut c = Canvas::new();
     c.fill((4, 5), (0, 3), (4, 5), CREAM);
@@ -808,44 +592,6 @@ fn moss_carpet() -> Vec<Voxel> {
             }
         }
     }
-    c.done()
-}
-
-/// A bluebell: one stem arching over to the right with five bells hanging in a row from it, each a small cup that is
-/// pale at the lip, and two long leaves at the foot. The bells are a cell apart so they read as separate.
-fn bluebell() -> Vec<Voxel> {
-    const BELL: Rgb = [0x78, 0xA8, 0xE0];
-    const BELL_D: Rgb = [0x56, 0x80, 0xC4];
-    const BELL_L: Rgb = [0xB4, 0xD4, 0xF4];
-    let mut c = Canvas::new();
-    // the stem: up, then arching to the right and down at the tip
-    c.column(2, 4, 0, 6, LEAF);
-    c.set(2, 0, 4, LEAF_D);
-    c.set(3, 7, 4, LEAF);
-    c.set(4, 8, 4, LEAF);
-    c.set(5, 8, 4, LEAF);
-    c.set(6, 8, 4, LEAF);
-    c.set(7, 7, 4, LEAF);
-    // two long leaves leaning out at the foot
-    c.set(1, 1, 4, LEAF_L);
-    c.set(0, 2, 4, LEAF_L);
-    c.set(3, 1, 5, LEAF_L);
-    c.set(4, 2, 5, LEAF_L);
-    // bells: each hangs from the stem on a short pedicel, a cup of three cells with a pale lip that flares wider,
-    // alternating front and back of the stem so they read as separate from any side
-    for &(x, y, z) in &[(3, 6, 3), (4, 7, 5), (5, 7, 3), (6, 7, 5)] {
-        c.set(x, y, 4, LEAF);
-        c.set(x, y - 1, z, BELL_D);
-        c.set(x, y - 2, z, BELL);
-        c.set(x, y - 3, z, BELL_L);
-        c.set(x, y - 3, z - 1, BELL_L);
-        c.set(x, y - 3, z + 1, BELL_L);
-    }
-    c.set(7, 6, 4, BELL_D);
-    c.set(7, 5, 4, BELL);
-    c.set(7, 4, 4, BELL_L);
-    c.set(7, 4, 3, BELL_L);
-    c.set(7, 4, 5, BELL_L);
     c.done()
 }
 
@@ -1454,25 +1200,31 @@ pub fn all() -> Vec<Sprite> {
         grid: FLY_GRID,
         voxels,
     };
+    let flower = |name| Sprite {
+        name,
+        kind: Flower,
+        grid: crate::flower_models::GRID,
+        voxels: crate::flower_models::first(name),
+    };
     vec![
         s("grass_seed", Grass, grass_seed()),
         s("wheat", Grass, wheat()),
         s("reeds", Grass, reeds()),
-        s("daisy_white", Flower, daisy(WHITE)),
-        s("daisy_pink", Flower, daisy(PINK)),
-        s("marigold", Flower, marigold()),
-        s("aster", Flower, aster()),
-        s("poppy_red", Flower, poppy(RED)),
-        s("poppy_orange", Flower, poppy(ORANGE)),
-        s("heather", Flower, heather()),
-        s("sunflower", Flower, sunflower()),
-        s("cornflower", Flower, cornflower()),
-        s("lavender", Flower, lavender()),
-        s("buttercup", Flower, buttercup()),
-        s("foxglove", Flower, foxglove()),
-        s("rose", Flower, rose()),
-        s("clover", Flower, clover()),
-        s("yarrow", Flower, yarrow()),
+        flower("daisy_white"),
+        flower("daisy_pink"),
+        flower("marigold"),
+        flower("aster"),
+        flower("poppy_red"),
+        flower("poppy_orange"),
+        flower("heather"),
+        flower("sunflower"),
+        flower("cornflower"),
+        flower("lavender"),
+        flower("buttercup"),
+        flower("foxglove"),
+        flower("rose"),
+        flower("clover"),
+        flower("yarrow"),
         s("mushroom_red", Fungus, mushroom_red()),
         s("mushroom_brown", Fungus, mushroom_brown()),
         s("pumpkin", Debris, pumpkin()),
@@ -1613,12 +1365,7 @@ pub fn all() -> Vec<Sprite> {
             }),
     )
     // The bluebell and the woven carpets (13 Dec 2026), after every older sprite so earlier ids stay put.
-    .chain(std::iter::once(Sprite {
-        name: "bluebell",
-        kind: Flower,
-        grid: GRID,
-        voxels: bluebell(),
-    }))
+    .chain(std::iter::once(flower("bluebell")))
     .chain(carpet_sprites().into_iter().map(|(name, voxels)| Sprite {
         name,
         kind: Debris,
@@ -1690,6 +1437,17 @@ pub fn all() -> Vec<Sprite> {
                 name,
                 kind: Grass,
                 grid: GRID,
+                voxels,
+            }),
+    )
+    // The flowers' second and third models (`flower_models`, 21 Dec 2026), last so earlier ids stay put.
+    .chain(
+        crate::flower_models::extras()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Flower,
+                grid: crate::flower_models::GRID,
                 voxels,
             }),
     )
@@ -1918,7 +1676,14 @@ pub fn world_library() -> Library {
                 .map(|n| n.get().min(8))
                 .unwrap_or(1)
         });
-    Library::from_boxes(&items, threads)
+    let mut lib = Library::from_boxes(&items, threads);
+    // The flowers are flat crossed cards, not solid voxels.
+    for (id, e) in world_entries().iter().enumerate() {
+        if let Some((full, half)) = crate::flower_models::meshes(e.name) {
+            lib.replace(id as u32, &full, &half);
+        }
+    }
+    lib
 }
 
 #[cfg(test)]
@@ -2008,6 +1773,8 @@ mod tests {
                 // The grass, fern, dry grass and red shrub variants (`grass_models`) replace the 11 single sprites.
                 + crate::grass_models::models().len()
                 - 11
+                // The flowers' second and third models (`flower_models`).
+                + crate::flower_models::extras().len()
         );
     }
 

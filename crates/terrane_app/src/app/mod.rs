@@ -290,6 +290,7 @@ struct App {
     /// did, and their bars and numbers for the HUD pass (see the creatures section of `frame.rs`).
     creatures: orvale_core::creatures::Creatures,
     crowd: Option<crate::crowd::Crowd>,
+    crowd_job: crate::crowd::Job,
     crowd_drawn: crate::crowd::Drawn,
     crowd_overlay: (Vec<crate::crowd::Bar>, Vec<crate::crowd::Pop>),
     /// The spawn village's people (`orvale_core::villagers`) and their models, meshed on first draw (`app/villagers.rs`).
@@ -297,6 +298,7 @@ struct App {
     /// Villager quest progress and friendship, kept in the world's save folder (`villagers/keeper.rs`).
     bond_keeper: orvale_core::villagers::keeper::BondKeeper,
     villager_crowd: Option<crate::crowd::Crowd>,
+    villager_crowd_job: crate::crowd::Job,
     villager_bubbles: Vec<crate::crowd::Bubble>,
     /// The body's fall since it last left the ground.
     fall: orvale_core::health::Fall,
@@ -340,6 +342,8 @@ struct App {
     sign_edit: Option<orvale_core::signs_text::SignEdit>,
     sign_saver: orvale_core::signs_text::SignSaver,
     banner_saver: orvale_core::banner_designs::DesignSaver,
+    /// Blocks the player put down here, which train no skill when broken (`orvale_core::placed`).
+    placed: orvale_core::placed::Placed,
     banner_draws: Vec<crate::sign_view::DecalDraw>,
     /// The signs to draw on this frame, and the box's lines (rebuilt every frame).
     sign_draws: Vec<crate::sign_view::SignDraw>,
@@ -628,11 +632,13 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         vitals: Default::default(),
         creatures: orvale_core::creatures::Creatures::new(0),
         crowd: None,
+        crowd_job: crate::crowd::start(frame::build_creature_crowd),
         crowd_drawn: Default::default(),
         crowd_overlay: Default::default(),
         villagers: orvale_core::villagers::sim::Villagers::new(0),
         bond_keeper: Default::default(),
         villager_crowd: None,
+        villager_crowd_job: crate::crowd::start(frame::build_villager_crowd),
         villager_bubbles: Vec::new(),
         fall: Default::default(),
         cactus_touch: false,
@@ -664,6 +670,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sign_edit: None,
         sign_saver: Default::default(),
         banner_saver: Default::default(),
+        placed: Default::default(),
         banner_draws: Vec::new(),
         sign_draws: Vec::new(),
         sign_to_open: None,
@@ -1710,6 +1717,7 @@ impl App {
         self.sign_edit = None;
         self.sign_saver.open(false);
         self.banner_saver.open(false);
+        self.placed = Default::default();
         self.waypoints = orvale_core::save::waypoints::read(crate::seed::saves_dir(), seed);
         self.refresh_builtin_waypoints();
         // The door lab's banners come painted, so a capture shows the glyphs.
@@ -1748,6 +1756,7 @@ impl App {
             Err(e) => eprintln!("banners not loaded: {e}"),
         }
         self.add_village_banners(seed);
+        self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
         match orvale_core::signs_text::read(&folder) {
             Ok(found) => {
                 self.sign_texts = found;
@@ -1928,6 +1937,9 @@ impl App {
         let folder = self.world_folder();
         if let Err(e) = self.banner_saver.save(&folder, &self.hud.banner_designs) {
             eprintln!("banners not saved: {e}");
+        }
+        if let Err(e) = self.placed.save(&folder) {
+            eprintln!("placed blocks not saved: {e}");
         }
     }
 
@@ -2112,6 +2124,7 @@ impl App {
         self.hud.container_at = None;
         self.hud.banner_designs = orvale_core::banner_designs::read(&folder).unwrap_or_default();
         self.hud.banner_at = None;
+        self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
         self.sign_texts = orvale_core::signs_text::read(&folder).unwrap_or_default();
         self.sign_edit = None;
         self.waypoints = if self.travel_dimension().is_some() {

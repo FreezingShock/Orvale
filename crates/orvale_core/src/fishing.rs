@@ -187,15 +187,18 @@ pub fn is_cooked(key: &str) -> bool {
     FISH.iter().any(|f| f.cooked == key)
 }
 
-/// The Fishing XP of a catch: the source's amount, a little more for an uncommon fish, and a pearl is a prize.
+/// Fishing skill XP for a common catch: about 300 catches (an hour) to Lv 10. Player XP from a catch is separate
+/// (`gameplay::xp::Source::Fish`).
+pub const CATCH_SKILL_XP: u64 = 30;
+
+/// The Fishing XP of a catch: more for an uncommon fish, and a pearl is a prize.
 pub fn catch_xp(key: &str) -> u64 {
-    let base = crate::gameplay::xp::amount(crate::gameplay::xp::Source::Fish);
     if key == PEARL {
-        base * 3
+        CATCH_SKILL_XP * 3
     } else if fish_of(key).is_some_and(|f| f.uncommon) {
-        base + 2
+        CATCH_SKILL_XP + 20
     } else {
-        base
+        CATCH_SKILL_XP
     }
 }
 

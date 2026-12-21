@@ -137,8 +137,10 @@ pub fn fortune_skill(block: BlockId) -> Option<crate::buttons::Skill> {
     }
 }
 
-/// Skill XP for breaking one Mining block or log. A placeholder until the skills are balanced (Nate, 14 Dec 2026).
-pub const BREAK_XP: u64 = 2;
+/// Skill XP for breaking one Mining block: about 2,000 blocks (an hour of mining) to Lv 10.
+pub const MINING_BREAK_XP: u64 = 5;
+/// Skill XP for breaking one log: about 830 logs (an hour of felling) to Lv 10.
+pub const FORAGING_BREAK_XP: u64 = 12;
 
 /// The gathering skill a broken block trains: Mining for `MINING_BLOCKS`, Foraging for a log of any wood. `None` for
 /// everything else; crops pay Farming XP through `garden_rules::xp_for`.
@@ -532,7 +534,10 @@ mod tests {
         let id = |n: &str| blocks::REGISTRY.id_of(n).unwrap();
         assert_eq!(break_xp_skill(id("iron_ore")), Some(Skill::Mining));
         assert_eq!(break_xp_skill(Block::Stone as BlockId), Some(Skill::Mining));
-        assert_eq!(break_xp_skill(Block::Trunk as BlockId), Some(Skill::Foraging));
+        assert_eq!(
+            break_xp_skill(Block::Trunk as BlockId),
+            Some(Skill::Foraging)
+        );
         for (base, x, z) in blocks::AXIS_LOGS.iter().filter(|l| l.0 != "stripped_trunk") {
             for name in [base, x, z] {
                 if let Some(log) = blocks::REGISTRY.id_of(name) {
