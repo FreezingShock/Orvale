@@ -155,6 +155,10 @@ impl App {
                 )),
                 None => run.record(false, format!("quest track {key}: no such quest")),
             },
+            Act::QuestTake(name) => {
+                let ok = self.script_quest_take(&name);
+                run.record(ok, format!("quest take {name}"));
+            }
             Act::QuestOpen(key) => {
                 if self.script_quest_open(&key) {
                     run.report.push(format!("quest open {key}"));
