@@ -489,22 +489,28 @@ impl App {
         }
     }
 
-    /// Farming skill XP from a harvest (with Wisdom), and the level-up effects when it crosses a level.
+    /// Farming skill XP from a harvest. The Harvest Festival (last day of autumn) pays double for every harvest.
     pub(super) fn farming_xp(&mut self, xp: u64) {
+        let festival = orvale_core::calendar::is_harvest_festival(&orvale_core::hub::now());
+        let mult = if festival {
+            orvale_core::calendar::FESTIVAL_FARMING_XP
+        } else {
+            1
+        };
+        self.award_skill_xp(orvale_core::buttons::Skill::Farming, xp.saturating_mul(mult));
+    }
+
+    /// Skill XP with the skill's Wisdom and XP Gain applied, and the level-up effects when it crosses a level.
+    pub(super) fn award_skill_xp(&mut self, skill: orvale_core::buttons::Skill, xp: u64) {
         if xp == 0 {
             return;
         }
-        let skill = orvale_core::buttons::Skill::Farming;
         let idx = skill.index();
         let lv = |xp: u64| {
             orvale_core::buttons::level_for(xp.saturating_sub(orvale_core::buttons::BASE[idx].xp))
         };
         let before = lv(self.profile.buttons.skill_xp[idx]);
-        let mut xp = orvale_core::stats::xp_with_wisdom(&self.profile, skill, xp);
-        // The Harvest Festival (last day of autumn) pays double for every harvest.
-        if orvale_core::calendar::is_harvest_festival(&orvale_core::hub::now()) {
-            xp = xp.saturating_mul(orvale_core::calendar::FESTIVAL_FARMING_XP);
-        }
+        let xp = orvale_core::stats::xp_with_wisdom(&self.profile, skill, xp);
         self.profile.buttons.skill_xp[idx] = self.profile.buttons.skill_xp[idx].saturating_add(xp);
         if lv(self.profile.buttons.skill_xp[idx]) > before {
             self.play_event(orvale_core::sound::Event::LevelUp);
@@ -4768,19 +4774,7 @@ impl App {
             orvale_core::gameplay::xp::amount(orvale_core::gameplay::xp::Source::Fish),
             now,
         );
-        let skill = orvale_core::buttons::Skill::Fishing;
-        let idx = skill.index();
-        let lv = |xp: u64| {
-            orvale_core::buttons::level_for(xp.saturating_sub(orvale_core::buttons::BASE[idx].xp))
-        };
-        let before = lv(self.profile.buttons.skill_xp[idx]);
-        let xp = orvale_core::stats::xp_with_wisdom(&self.profile, skill, xp);
-        self.profile.buttons.skill_xp[idx] = self.profile.buttons.skill_xp[idx].saturating_add(xp);
-        if lv(self.profile.buttons.skill_xp[idx]) > before {
-            self.play_event(orvale_core::sound::Event::LevelUp);
-            self.level_up_fx(orvale_core::buttons::look::colour(skill));
-            self.skill_level_card(skill);
-        }
+        self.award_skill_xp(orvale_core::buttons::Skill::Fishing, xp);
     }
 
     /// The bobber and the line as crowd figures: the bobber on the water (pulled under by a bite), the line as short

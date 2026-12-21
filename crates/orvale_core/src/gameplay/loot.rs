@@ -137,6 +137,22 @@ pub fn fortune_skill(block: BlockId) -> Option<crate::buttons::Skill> {
     }
 }
 
+/// Skill XP for breaking one Mining block or log. A placeholder until the skills are balanced (Nate, 14 Dec 2026).
+pub const BREAK_XP: u64 = 2;
+
+/// The gathering skill a broken block trains: Mining for `MINING_BLOCKS`, Foraging for a log of any wood. `None` for
+/// everything else; crops pay Farming XP through `garden_rules::xp_for`.
+pub fn break_xp_skill(block: BlockId) -> Option<crate::buttons::Skill> {
+    use crate::buttons::Skill;
+    if is_mining_block(block) {
+        Some(Skill::Mining)
+    } else if block == Block::Trunk as BlockId || is_log(block) {
+        Some(Skill::Foraging)
+    } else {
+        None
+    }
+}
+
 /// How many drops a Fortune of `fortune` gives (Nate, 14 Dec): 100 is one drop, 200 is two, 150 is one drop always and
 /// a second half the time. The roll comes from the cell, so the same break gives the same answer.
 pub fn fortune_drops(fortune: f32, cell: [i32; 3]) -> u32 {
@@ -503,6 +519,23 @@ mod tests {
         // A block with no bonus table gives none.
         let stone = Block::Stone as BlockId;
         assert_eq!(mining_bonus_for_block(stone, [1, 2, 3], 9.0), None);
+    }
+
+    #[test]
+    fn stone_trains_mining_and_every_log_trains_foraging() {
+        use crate::buttons::Skill;
+        let id = |n: &str| blocks::REGISTRY.id_of(n).unwrap();
+        assert_eq!(break_xp_skill(id("iron_ore")), Some(Skill::Mining));
+        assert_eq!(break_xp_skill(Block::Stone as BlockId), Some(Skill::Mining));
+        assert_eq!(break_xp_skill(Block::Trunk as BlockId), Some(Skill::Foraging));
+        for (base, x, z) in blocks::AXIS_LOGS.iter().filter(|l| l.0 != "stripped_trunk") {
+            for name in [base, x, z] {
+                if let Some(log) = blocks::REGISTRY.id_of(name) {
+                    assert_eq!(break_xp_skill(log), Some(Skill::Foraging), "{name}");
+                }
+            }
+        }
+        assert_eq!(break_xp_skill(Block::Plank as BlockId), None);
     }
 
     #[test]
