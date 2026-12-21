@@ -19,18 +19,20 @@ pub enum Category {
     Tools,
     Armor,
     Equipment,
+    Creatures,
     Food,
     Materials,
 }
 
 impl Category {
     /// The categories in the order the menu shows them.
-    pub const ALL: [Category; 7] = [
+    pub const ALL: [Category; 8] = [
         Category::Blocks,
         Category::Decor,
         Category::Tools,
         Category::Armor,
         Category::Equipment,
+        Category::Creatures,
         Category::Food,
         Category::Materials,
     ];
@@ -42,6 +44,7 @@ impl Category {
             Category::Tools => "Tools",
             Category::Armor => "Armor",
             Category::Equipment => "Equipment",
+            Category::Creatures => "Creatures",
             Category::Food => "Food",
             Category::Materials => "Materials",
         }
@@ -173,7 +176,7 @@ const fn gear_sub(layer: Layer) -> u8 {
 /// Everything else is a Block.
 pub fn block_category(name: &str) -> Category {
     match name {
-        "lantern" | "chain" | "glow_stone" | "rose" | "flower_yellow" | "flower_blue" | "poppy"
+        "lantern" | "torch" | "chain" | "glow_stone" | "rose" | "flower_yellow" | "flower_blue" | "poppy"
         | "grass_tuft" | "tall_grass" | "bush" | "mushroom" | "pebble" | "timber_frame"
         | "whitewash" | "tile" | "marble" => Category::Decor,
         // The other flowers and the wool carpets are decor too.
@@ -214,6 +217,8 @@ pub fn material_category(name: &str) -> Category {
         | "Honey Biscuit" => Category::Food,
         n if n.starts_with("Raw ") || n.starts_with("Cooked ") => Category::Food,
         "Sapling" => Category::Decor,
+        // A spawn egg puts down its creature.
+        n if n.ends_with(" Spawn Egg") => Category::Creatures,
         // The bow's ammunition and the hand tools sit with the bow and the other tools.
         "Arrow" | "Bucket" | "Water Bucket" | "Shears" | "Fishing Rod" => Category::Tools,
         n if n.ends_with("Tipped Arrow") => Category::Tools,

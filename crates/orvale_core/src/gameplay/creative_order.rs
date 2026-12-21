@@ -494,6 +494,7 @@ pub fn menu_key(l: &Listing) -> (u8, u16, u8, String, u8, String) {
         Category::Tools => tool_place(name),
         Category::Armor => armor_place(name),
         Category::Equipment => equipment_place(l, name),
+        Category::Creatures => egg_place(name),
         Category::Food => food_place(name),
         Category::Materials => {
             let (s, _) = split_colour(name);
@@ -502,4 +503,13 @@ pub fn menu_key(l: &Listing) -> (u8, u16, u8, String, u8, String) {
         }
     };
     (cat, fam, piece, stem, colour, l.id.clone())
+}
+
+/// Spawn eggs in the order of `Kind::ALL`.
+fn egg_place(name: &str) -> (u16, u8, String) {
+    let at = crate::creatures::Kind::ALL
+        .iter()
+        .position(|k| crate::creatures::egg::key(*k).ends_with(name))
+        .unwrap_or(99);
+    (at as u16, 0, name.to_string())
 }

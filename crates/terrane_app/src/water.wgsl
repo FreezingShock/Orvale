@@ -643,7 +643,10 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let cellq = floor(tex.xz * 8.0);
         let h = hash3(vec3<f32>(cellq, 3.0));
         let streak = step(0.5 + 0.25 * h, fract(tex.y * 0.8 + t * (0.9 + 0.6 * h) + h * 9.0));
-        cascade = streak * tex_fade * smoothstep(0.08, 0.35, tilt) * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
+        // On a gently sloped top (a ramp just above a fall's lip) the texel-snapped height bands cut each lane into
+        // short angled dashes that read as glitches (Nate, 13 Dec): with falls v2 only steep tops keep the dashes.
+        let top_gate = select(1.0, smoothstep(0.35, 0.6, tilt), wat.t.w > 1.5 && in.face == 2.0);
+        cascade = streak * tex_fade * smoothstep(0.08, 0.35, tilt) * top_gate * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
     }
     // Falls v2 (TERRANE_FALLS_V2, wat.t.w = 2): an upright face is a falling sheet. Deeper and nearly opaque, with
     // thin pale streaks racing down sixteenth-block lanes, each lane its own speed and gap, faster lower down.
@@ -652,6 +655,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let under_top = in.face == 2.0 && eye.y < in.world.y && g.cam.w < 0.5;
     let sheet_on = wat.t.w > 1.5 && ((in.face != 2.0 && in.face != 3.0) || under_top);
     var sheet_s = 0.0;
+    var side_churn = 0.0;
     if (sheet_on) {
         let tex = floor(face_in * 16.0) / 16.0;
         // Lanes sway sideways as the water drops (snapped to the texel grid), so streaks wriggle instead of ruling
@@ -672,6 +676,14 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         // From below the lip any lines on it recede to one vanishing point like rays; the mottled body carries it.
         sheet_s *= select(1.0, 0.0, under_top);
         cascade = 0.0;
+        // A side face with air beside it along the face (red 255, water.rs) is the fall's outer edge: seen side-on it
+        // read as a thin glassy strip (Nate, 13 Dec). It churns white instead: half-block foam cells boiling down it.
+        if (!under_top && in.flow > 254.5) {
+            let cq = floor(vec2<f32>((tex.x + tex.z) * 4.0, (tex.y + t * 2.2) * 3.0));
+            let ch = hash3(vec3<f32>(cq, 61.0));
+            let boil = 0.5 + 0.5 * sin(ch * 6.283 + t * (3.0 + 3.0 * hash3(vec3<f32>(cq, 63.0))));
+            side_churn = mix(0.55, 0.95, step(0.35, boil) * boil) * (1.0 - smoothstep(50.0, 90.0, surf_d));
+        }
     }
     // Flecks of foam riding the current, on the texel grid, so a river reads as moving from any distance.
     // They thin out with the current's strength (fewer of them, never slower), so they fade into still water.
@@ -722,6 +734,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         // sky reflection, which turned the upper sheet into a flat white panel (PC check, 13 Dec).
         c = mix(min(c, body * 1.5), body, 0.75);
         c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
+        c = mix(c, WATER_FOAM * lit * mix(1.0, sh, 0.5), side_churn);
         alpha = max(alpha, 0.9);
     }
     // Warm block light (atmosphere.wgsl `block_light`, the same pools as the solid blocks): it lifts the water's own
@@ -818,22 +831,17 @@ fn fs_glass(i: GlassOut) -> @location(0) vec4<f32> {
     let n = normals[i.face];
     let view = normalize(g.cam.xyz - i.world);
     let fres = pow(1.0 - max(dot(view, n), 0.0), 3.0);
-    let lit = i.tint * (0.75 + 0.25 * max(dot(n, g.sun.xyz), 0.0));
-    let seen = sky_color(reflect(-view, n));
+    // Lit like the world around it: the sky's ambient light plus the sun or moon on the face, so glass goes dim at
+    // night and under cloud instead of glowing. Baked block light is already in the tint (it only brightens).
+    let direct = light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.5;
+    let shade_g = clamp(ambient_sky() * 1.15 + direct, vec3<f32>(0.0), vec3<f32>(1.05));
+    let lit = i.tint * shade_g;
+    let seen = sky_color(reflect(-view, n)) * mix(0.25, 1.0, daylight());
     var col = mix(lit, seen, 0.5 * fres);
-    var alpha = mix(0.3, 0.7, fres);
-    // Pixel art on the pane, on the same 16-per-block grid as the blocks: a pale rim round each block and two
-    // diagonal glints. Fades out where a pixel is smaller than a screen pixel, so far glass does not shimmer.
-    let a = i.face / 2u;
-    let uv = select(select(i.world.xy, i.world.xz, a == 1u), i.world.zy, a == 0u) * 16.0;
-    let px = floor(uv - floor(uv / 16.0) * 16.0);
-    let rim = f32(px.x < 0.5 || px.x > 14.5 || px.y < 0.5 || px.y > 14.5);
-    let d = px.x + px.y;
-    let glint = f32((d > 8.5 && d < 10.5) || (d > 12.5 && d < 13.5)) * f32(px.x > 2.5 && px.x < 12.5);
-    let sharp = 1.0 - smoothstep(0.6, 1.2, max(length(fwidth(uv)), 1e-4));
-    let mark = sharp * max(rim * 0.6, glint * 0.45);
-    col = mix(col, vec3<f32>(0.96, 0.95, 1.0), mark);
-    alpha = mix(alpha, 0.85, mark);
+    // A deeper tint is more opaque, so stained glass keeps its colour; plain glass stays a pale film.
+    let sat = max(i.tint.r, max(i.tint.g, i.tint.b)) - min(i.tint.r, min(i.tint.g, i.tint.b));
+    var alpha = mix(0.3, 0.7, fres) + 0.25 * sat * (1.0 - fres);
+    // No rim lines or glints: glass is one smooth tinted sheet, so neighbouring blocks and panes read as one piece.
     return vec4<f32>(fog_mix(col, i.world), alpha);
 }
 

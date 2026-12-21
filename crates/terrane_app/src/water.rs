@@ -195,6 +195,7 @@ pub fn water_vertices(
         // Poured water (a bucket's): the ramp word holds its corner heights, so the cell's own top is its full height,
         // and the depth word its way down the water level at each corner (`mesh::pour_water`).
         let poured = poured_of(q) && field_look();
+        let edge = face != 2 && face != 3 && (q >> terrane_core::mesh::EDGE_BIT) & 1 == 1;
         let surface = if poured {
             1.0
         } else {
@@ -293,7 +294,11 @@ pub fn water_vertices(
             let land = (packed >> (4 * c)) & 15;
             let deeper = (packed >> (16 + 4 * c)) & 15;
             let depth = ((corner_depth >> (8 * c)) & 255) as u8;
-            let red = if poured {
+            // 255 in red marks the outer edge of a fall's sheet on the high path (a side face with air beside it along
+            // the face, `mesh::EDGE_BIT`): water.wgsl churns it white.
+            let red = if high && edge {
+                255
+            } else if poured {
                 // Poured water: its way at this corner on the high path; the low path reads a fixed depth.
                 if high {
                     corner_code[c as usize]
@@ -890,6 +895,11 @@ impl Renderer {
         self.water_chunks
             .iter()
             .any(|(pos, (_, _, b))| in_view(frustum, b) && gate(*pos).is_some())
+    }
+
+    /// Sorts the glass near `cam` back to front for this frame (`glass::Pass::prepare`).
+    pub fn prepare_glass(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cam: [f32; 3]) {
+        self.glass.prepare(device, queue, cam);
     }
 
     /// Whether any chunk holds glass (it draws in the water pass).

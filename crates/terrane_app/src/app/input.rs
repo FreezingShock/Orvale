@@ -384,8 +384,7 @@ impl App {
             if is(Action::Pack) && interact {
                 self.toggle_pack();
             }
-            if is(Action::Drop) && interact {
-                let whole = Mods::from_keys(&self.input.keys).ctrl;
+            if let Some(whole) = self.input.map.drop_press(code, mods).filter(|_| interact) {
                 self.drop_selected(whole);
             }
             if is(Action::SwordAbility) && !self.hud.pack_open && !self.chat.open {
@@ -570,11 +569,13 @@ impl App {
         let (eye, dir) = self.aim();
         let expect = self.aimed.map(|a| a.block);
         let sweep = self.sweep_now();
+        let reap = self.reap_now();
         let _ = self.to_world.send(Cmd::Break {
             eye,
             dir,
             expect,
             sweep,
+            reap,
         });
     }
 
@@ -625,6 +626,10 @@ impl App {
         }
         // A button under the aim takes the click: it presses, and nothing is placed.
         if self.button_click() {
+            return;
+        }
+        // A spawn egg on a block puts its creature there.
+        if self.egg_use() {
             return;
         }
         // Shears on a sheep under the crosshair shear it.
@@ -762,6 +767,7 @@ impl App {
                 kind,
                 slot,
             });
+            self.wide_sow(eye, dir, kind, slot);
             return;
         }
         let Some((slot, block)) = self.profile.hotbar.held_block(&self.profile.inventory) else {

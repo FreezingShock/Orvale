@@ -259,6 +259,7 @@ impl Gpu {
         };
         self.water
             .write_params(&self.queue, self.clock, g.view_proj);
+        self.water.prepare_glass(&self.device, &self.queue, eye);
         if water_on {
             self.water.copy_scene(&mut encoder, &frame.texture);
         }

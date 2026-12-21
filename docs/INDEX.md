@@ -19,6 +19,7 @@ The code wins over any doc: if a path has moved, fix the doc in your PR.
 | A rule or choice from Nathan | `memory/decisions/<year>/`, with a `Status:` line |
 | What a session made and left open | `memory/sessions/` |
 | A trap that cost time | `docs/pitfalls/` (`tools/lesson.sh`) |
+| The website and public wiki (`site/`) | `tools/site/README.md` |
 | How a subsystem works | `docs/kb/`; which file holds what: `sh tools/module_map.sh <word>` |
 | Game design, look, building rules | `docs/game/`, `docs/world/` |
 | Engine design; variables, presets, constants | `docs/engine/`; `docs/REFERENCE.md` |

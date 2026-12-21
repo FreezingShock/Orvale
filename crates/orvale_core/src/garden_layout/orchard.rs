@@ -2,8 +2,8 @@
 //! a centre walk and lantern posts. Pure functions of (dx, dy, dz) from the site centre (`dy` 1 is the first block above
 //! the ground); the walk runs north to south at dx 0, the entry is south (+z).
 //!
-//! Each tree has a three-block trunk and a rounded canopy of leaves two layers deep with a cap. Some canopy leaves are
-//! fruiting leaves (`orchard::FRUITING`): right click shakes the fruit down (apple on odd trees of a row, pear on even).
+//! Each tree has a three-block trunk and a rounded canopy of leaves two layers deep with a cap. Apples or pears hang
+//! under the crown's rim (`orchard::FRUITING`), at head height and a block up, where they can be picked.
 //! Cherries are not here: the Orchard Terrace and the greenhouse already grow cherry bushes.
 use super::kit;
 use super::*;
@@ -63,22 +63,20 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     if ax == 0 && az == 0 && (1..=3).contains(&dy) {
         return b("trunk");
     }
-    // Canopy: two 5 by 5 layers with cut corners, then a 3 by 3 plus for a cap.
+    // The crown's footprint: 5 by 5 with cut corners.
+    let crown = ax + az <= 3 && ax <= 2 && az <= 2;
+    // Fruit hangs under the crown, clear of the trunk: about two cells in five.
+    if dy == 3 && crown && ax + az >= 1 && kit::mix(dx, dy, dz) < 40 {
+        return b(if apple { "apple_hang" } else { "pear_hang" });
+    }
+    // Canopy: two 5 by 5 layers, then a 3 by 3 plus for a cap.
     let reach = match dy {
-        4 | 5 => ax + az <= 3 && ax <= 2 && az <= 2,
+        4 | 5 => crown,
         6 => ax + az <= 1,
         _ => false,
     };
-    if !reach || (ax == 0 && az == 0 && dy <= 3) {
+    if !reach {
         return None;
-    }
-    // The outer layer at dy 4 hangs the fruit: about one leaf in three.
-    if dy <= 5 && ax + az >= 2 && kit::mix(dx, dy, dz) < 26 {
-        return b(if apple {
-            "apple_leaf_fruit"
-        } else {
-            "pear_leaf_fruit"
-        });
     }
     b("leaf")
 }
@@ -97,8 +95,8 @@ mod tests {
                     if let Some(c) = cell(dx, dy, dz) {
                         let n = c.name(&has).expect("a name");
                         assert!(has(n), "{n} at {dx},{dy},{dz}");
-                        apple += (n == "apple_leaf_fruit") as i32;
-                        pear += (n == "pear_leaf_fruit") as i32;
+                        apple += (n == "apple_hang") as i32;
+                        pear += (n == "pear_hang") as i32;
                         trunks += (n == "trunk") as i32;
                     }
                 }
@@ -106,6 +104,16 @@ mod tests {
         }
         assert_eq!(trunks, 12 * 3);
         assert!(apple > 20 && pear > 20, "{apple} {pear}");
+        // Every fruit hangs from a leaf.
+        for dx in -14..=14 {
+            for dz in -16..=16 {
+                if let Some(Cell::Block(n)) = cell(dx, 3, dz) {
+                    if n.ends_with("_hang") {
+                        assert_eq!(cell(dx, 4, dz), b("leaf"), "bare fruit at {dx},{dz}");
+                    }
+                }
+            }
+        }
         // The centre walk is clear to head height.
         for dz in -HZ..=HZ {
             assert!((1..=3).all(|dy| cell(0, dy, dz).is_none()), "walk at {dz}");

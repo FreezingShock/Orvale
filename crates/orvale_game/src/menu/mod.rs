@@ -450,6 +450,9 @@ impl Builtin {
         menu.glass = wanted_by_env();
         let recipe_items = recipe_hits::Items::default();
         menu.search.register(recipe_items.provider());
+        // The item list is built on first use (about 40 ms, on the first frame of the character screen's starting kit),
+        // so another thread builds it at start.
+        std::thread::spawn(|| orvale_core::gameplay::inventory::find_giveable(""));
         Builtin {
             menu,
             biome: Default::default(),

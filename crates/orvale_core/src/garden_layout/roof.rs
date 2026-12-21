@@ -71,8 +71,30 @@ pub(super) fn inverted(name: &str) -> Option<&'static str> {
     ))
 }
 
+/// Whether the slope goes on below the roof stair `name` standing at (dx, dy + 1, dz): another stair one block down,
+/// on the side its low step faces.
+fn steps_on(
+    base: fn(i32, i32, i32) -> Option<Cell>,
+    name: &str,
+    dx: i32,
+    dy: i32,
+    dz: i32,
+) -> bool {
+    let (x, z) = if name.ends_with("_south") {
+        (0, 1)
+    } else if name.ends_with("_north") {
+        (0, -1)
+    } else if name.ends_with("_east") {
+        (1, 0)
+    } else {
+        (-1, 0)
+    };
+    matches!(base(dx + x, dy, dz + z), Some(Cell::Block(n)) if inverted(n).is_some())
+}
+
 /// Wraps a building's cell function: fills the empty cell under every roof stair (from dy 3 up, so loft stairs and
-/// steps near the floor stay as built) with its inverted twin, so the roof reads full from inside and below.
+/// steps near the floor stay as built) with its inverted twin, so the roof reads full from inside and below. The drip
+/// edge (a stair with no next stair one block down the slope) gets none, so the eaves stay one course thick (Nate, 21 Dec).
 pub(super) fn with_undersides(
     base: fn(i32, i32, i32) -> Option<Cell>,
     dx: i32,
@@ -82,7 +104,7 @@ pub(super) fn with_undersides(
     let here = base(dx, dy, dz);
     if dy >= 3 && matches!(here, None | Some(Cell::Air)) {
         if let Some(Cell::Block(n)) = base(dx, dy + 1, dz) {
-            if let Some(t) = inverted(n) {
+            if let Some(t) = inverted(n).filter(|_| steps_on(base, n, dx, dy, dz)) {
                 return Some(Cell::Block(t));
             }
         }

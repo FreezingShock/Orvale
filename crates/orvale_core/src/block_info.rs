@@ -118,6 +118,13 @@ pub fn display_name(name: &str) -> String {
     // One name for a family: no facing or state (`variants`).
     let family = crate::variants::family_key(name);
     let name = family.as_str();
+    match name {
+        "apple_hang" => return "Apple".to_string(),
+        "pear_hang" => return "Pear".to_string(),
+        "apple_stem" => return "Apple Stalk".to_string(),
+        "pear_stem" => return "Pear Stalk".to_string(),
+        _ => {}
+    }
     if let Some(n) = crate::leaf_types::name_of(name) {
         return n.to_string();
     }

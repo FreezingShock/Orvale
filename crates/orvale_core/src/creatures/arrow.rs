@@ -206,6 +206,15 @@ impl Arrow {
         })
     }
 
+    /// A skeleton's arrow sent back: it flies from `at` to `target` as the player's own, and is not picked up.
+    pub fn returned(at: [f32; 3], target: [f32; 3], damage: f32) -> Option<Arrow> {
+        Arrow::aimed(0, at, target, [0.0; 2]).map(|a| Arrow {
+            owner: Owner::Player,
+            damage,
+            ..a
+        })
+    }
+
     /// A player's arrow loosed from `at` as `shot`, with `damage` already scaled by the player's Strength.
     pub fn fired(shot: bow::Shot, damage: f32, at: [f32; 3], head: [u8; 3]) -> Arrow {
         Arrow {

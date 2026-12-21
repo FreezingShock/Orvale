@@ -76,3 +76,7 @@ Moved here from `PITFALLS.md` "Added by retrospective" on 11 Dec 2026 (audit pha
 - **Never put `paths-ignore` on the whole CI workflow.** A skipped workflow reports no check, so auto-merge waits forever.
   Skip single jobs with `if:` (see `changes` in `ci.yml`).
 - **The boundary guard** also fails on a comment (#740 wrote a game word in `hud/hide.rs`).
+
+- **Temporary files in a tracked folder.** Removing a scratch example with rm -rf on crates/orvale_core/examples deleted three committed sound examples, and git add -A carried the deletion into a commit. Instead: Delete only the file you made, and read git status before committing.
+
+- **Split a function in a busy file, then merge main before CI does.** A function cut out of worker.rs took in another PR's new lines on merge and failed to compile (1835). Instead: Right before opening the PR, merge origin/main and rebuild terrane_app.

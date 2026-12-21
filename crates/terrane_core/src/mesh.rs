@@ -6,7 +6,7 @@
 //! because each one carries the depth of the seabed under it, and depth changes from column to column.
 use crate::block::{is_translucent, BlockId, AIR};
 use crate::{
-    block::{is_leaf, is_water, Block, GLASS},
+    block::{is_glass, is_leaf, is_water, Block, MAX_BOXES},
     CS,
 };
 pub const P: usize = CS + 2; // padded edge: the chunk plus one cell of each neighbour
@@ -114,11 +114,13 @@ fn coincident(
             AIR
         }
     };
-    if padded(n[0], n[1], n[2]) != b {
+    // The neighbour may be another colour of translucent block: panes of any colour join with no line between them.
+    let nb = padded(n[0], n[1], n[2]);
+    if nb != b && !(is_translucent(nb) && is_translucent(b)) {
         return false;
     }
     let mut near = |dx: i32, dy: i32, dz: i32| padded(n[0] + dx, n[1] + dy, n[2] + dz);
-    let Some(boxes) = crate::block::shaped_boxes(b, &mut near) else {
+    let Some(boxes) = crate::block::shaped_boxes(nb, &mut near) else {
         return false;
     };
     let (u, w) = ((d + 1) % 3, (d + 2) % 3);
@@ -152,8 +154,14 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFa
                 let Some(boxes) = crate::block::shaped_boxes(b, &mut near) else {
                     continue;
                 };
-                for bx in &boxes.boxes[..boxes.n] {
-                    let g: [u8; 6] = bx.map(|v| (v * 16.0).round().clamp(0.0, 16.0) as u8);
+                let translucent = is_translucent(b);
+                // The boxes on the 16 grid, in a fixed array: this runs for every stair, fence and pane in a chunk.
+                let mut grid_buf = [[0u8; 6]; MAX_BOXES];
+                for (dst, bx) in grid_buf.iter_mut().zip(boxes.list()) {
+                    *dst = bx.map(|v| (v * 16.0).round().clamp(0.0, 16.0) as u8);
+                }
+                let grid = &grid_buf[..boxes.n];
+                for (bi, g) in grid.iter().copied().enumerate() {
                     for d in 0..3 {
                         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
                         if g[u] == g[u + 3] || g[v] == g[v + 3] || g[d] == g[d + 3] {
@@ -162,6 +170,25 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFa
                         let rect = [g[u], g[v], g[u + 3], g[v + 3]];
                         for sign in 0..2usize {
                             let at = if sign == 0 { g[d + 3] } else { g[d] };
+                            // A translucent face that another box of the same block meets exactly (its opposite face
+                            // on the same plane, same rectangle) is inside the joint: both are dropped, so a pane's
+                            // post and arms read as one sheet with no line across it.
+                            if translucent
+                                && grid.iter().enumerate().any(|(k, o)| {
+                                    let (ou, ov) = (o[u], o[v]);
+                                    let meets = if sign == 0 {
+                                        o[d] == at
+                                    } else {
+                                        o[d + 3] == at
+                                    };
+                                    k != bi
+                                        && meets
+                                        && [ou, ov, o[u + 3], o[v + 3]] == rect
+                                        && o[d] != o[d + 3]
+                                })
+                            {
+                                continue;
+                            }
                             // A face on the cell's edge is hidden by a whole cube on the far side of it.
                             let outward = if sign == 0 { 16 } else { 0 };
                             // A translucent face on the cell's edge that a same-block neighbour has exactly (its
@@ -180,7 +207,6 @@ fn shaped_faces(p: &[BlockId], out: &mut Vec<ShapeFace>, glass: &mut Vec<ShapeFa
                                     continue;
                                 }
                             }
-                            let translucent = is_translucent(b);
                             let key = if translucent || !shape_ao_on() {
                                 0xFF
                             } else {
@@ -315,8 +341,8 @@ const C_SOLID: usize = 4;
 /// Interior bits of a padded row: the chunk's own cells, which sit at padded coordinates 1 to CS.
 const INTERIOR: u64 = ((1u64 << CS) - 1) << 1;
 
-/// The class of a block. Glass is checked before leaves, as the face rules do (`is_leaf(GLASS)` is false,
-/// see the tests).
+/// The class of a block. A glass block is never a leaf (`is_leaf(GLASS)` is false, see the tests), so the order of
+/// the two checks does not matter; leaves go first because most blocks that reach it are solid.
 #[inline]
 fn class_of(b: BlockId) -> usize {
     if b == 0 || crate::block::is_prop_block(b) || crate::block::is_slab(b) {
@@ -324,10 +350,10 @@ fn class_of(b: BlockId) -> usize {
         C_AIR
     } else if is_water(b) {
         C_WATER
-    } else if b == GLASS {
-        C_GLASS
     } else if is_leaf(b) {
         C_LEAF
+    } else if is_glass(b) {
+        C_GLASS
     } else {
         C_SOLID
     }
@@ -786,7 +812,7 @@ const NO_AO: u16 = 0xFF << 8;
 pub fn occludes(b: BlockId) -> bool {
     b != 0
         && !is_water(b)
-        && b != GLASS
+        && !is_glass(b)
         && !is_leaf(b)
         && !crate::block::is_prop_block(b)
         && !crate::block::is_slab(b)
@@ -915,7 +941,7 @@ fn water_ramp_with(
             .any(|&(ax, az)| {
                 let (px, pz) = (xp + dx - 1 + ax, zp + dz - 1 + az);
                 (0..=1).any(|k| {
-                    yp >= k + 1
+                    yp > k
                         && crate::block::is_flow(p[pidx(px, yp - k, pz)])
                         && is_water(p[pidx(px, yp - k - 1, pz)])
                 })
@@ -952,6 +978,8 @@ fn water_ramp_with(
 /// Bit of a water quad's position word (`Mesh::water`) that marks poured water: water the player's bucket made, a flowing
 /// cell or a source with flowing water beside it. It is drawn as a body of its own (see `pour_water`).
 pub const POURED_BIT: u32 = 60;
+/// Set on a water side face whose neighbour along the face is air: the outer edge of a fall's sheet.
+pub const EDGE_BIT: u32 = 61;
 
 /// `TERRANE_WATER_POUR=off` (or `TERRANE_WATER_FIELD=off`) keeps the old look for water from a bucket (corners ramped to
 /// the generated water around).
@@ -1282,7 +1310,19 @@ fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>, Ve
                     if !open {
                         continue;
                     }
-                    out.push(pack(x, y, z, 1, 1, face, block) | dq << 48);
+                    // A side face with air beside it along the face is the outer edge of a sheet (a fall seen side-on).
+                    let d = face / 2;
+                    let edge = d != 1 && {
+                        let a = 2 - d;
+                        let mut l = [x + 1, yp, z + 1];
+                        let mut r = l;
+                        l[a] -= 1;
+                        r[a] += 1;
+                        p[pidx(l[0], l[1], l[2])] == 0 || p[pidx(r[0], r[1], r[2])] == 0
+                    };
+                    out.push(
+                        pack(x, y, z, 1, 1, face, block) | dq << 48 | (edge as u64) << EDGE_BIT,
+                    );
                     corners.push(packed);
                     depths.push(at_corner);
                     ramps.push(ramp);
@@ -1296,6 +1336,7 @@ fn water_quads(p: &[BlockId], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>, Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::block::GLASS;
 
     /// The class rules assume glass is never a leaf, so a glass voxel is glass and not a leaf.
     #[test]
@@ -1368,10 +1409,7 @@ mod tests {
         p[pidx(6, 5, 5)] = stone;
         let lv = slab_levels(top_of(&mesh_padded(&p)));
         assert!(lv.iter().any(|&l| l < 3), "the wall side darkens: {lv:?}");
-        assert!(
-            lv.iter().any(|&l| l == 3),
-            "the far side stays open: {lv:?}"
-        );
+        assert!(lv.contains(&3), "the far side stays open: {lv:?}");
     }
 
     // A shaved block (tilled dirt): a full cell with its top at 15/16. Its faces are flagged like a slab's, the top
