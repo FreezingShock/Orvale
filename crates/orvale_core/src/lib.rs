@@ -26,6 +26,7 @@ pub mod cherry_bush;
 pub mod corn_models;
 pub mod crop_fx;
 pub mod leaf_fall;
+pub mod orchard;
 pub mod rice_models;
 pub mod root_models;
 pub mod saplings;

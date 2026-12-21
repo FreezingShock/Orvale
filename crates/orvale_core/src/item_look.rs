@@ -957,6 +957,14 @@ fn material_look(key: &str) -> Option<Look> {
         "orvale:wheat_bread" => small(forge::wheat_bread(), [0xE8, 0xAE, 0x58]),
         "orvale:barley_bread" => small(forge::barley_bread(), [0xB8, 0x8A, 0x58]),
         // Two dark red cherries on stalks that meet at a leaf, in fine voxels like the bush they grow on.
+        "orvale:apple" => small(
+            voxel_pieces(&crate::orchard::apple_voxels(), crate::models::GRID),
+            [0xBA, 0x34, 0x3C],
+        ),
+        "orvale:pear" => small(
+            voxel_pieces(&crate::orchard::pear_voxels(), crate::models::GRID),
+            [0xB2, 0xBA, 0x48],
+        ),
         "orvale:cherry" => small(
             voxel_pieces(&crate::cherry_bush::cherry_voxels(), crate::models::GRID),
             [0xCE, 0x46, 0x52],
@@ -1706,6 +1714,8 @@ mod tests {
             "orvale:white_dye",
             "orvale:hide",
             "orvale:cherry",
+            "orvale:apple",
+            "orvale:pear",
             "orvale:cloth",
             "orvale:antler",
             "orvale:rotting_flesh",
