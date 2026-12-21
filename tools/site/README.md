@@ -14,8 +14,8 @@
 - **Copy it elsewhere:** `tools/site/update.sh <folder>`.
 - **Add a page, biome or Codex volume:** edit `site/js/content.js` only. Its first lines explain the format. Link with
   `[[page-id]]`, show an item with `{{orvale:item_id}}` and an attribute with `{{stat:Key}}`; tooltips come with them.
-- **Turn on the real download:** set `RELEASE.win` and `RELEASE.mac` in `content.js`. Until then the button shows the
-  build steps, because GitHub releases carry no installer.
+- **Turn on the real download:** set `RELEASE.win`, `RELEASE.mac` and `RELEASE.linux` in `content.js` to the
+  `players` files in `docs/kb/tooling/installers.md`, once they are published. Until then the button shows the build steps.
 - **Change how a control looks:** `site/css/controls.css`, which loads last. Corners are clipped, so a CSS `border` breaks
   at the chamfer. Set `--o` (stroke), `--f` (fill) and `--i` (inner hairline) instead.
 - **Pictures** in `site/img/` are game captures (`tools/snap.sh`), 1600 px WebP. Never add reference clips.

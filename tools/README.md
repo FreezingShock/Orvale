@@ -10,5 +10,6 @@ Dev tools for the repo and its workflow. Player-facing start scripts are in `scr
 | `memory_index.sh` | Lists decision or session logs by keyword, one line each: `decisions <kw>` or `sessions <kw>`. |
 | `lesson.sh` | Adds one lesson to the pitfall file for an area. Used by the post-merge retro (`docs/workflow/retro.md`). |
 | `scoreboard.sh` | Prints one row of the workflow scoreboard. Paste it into `docs/workflow/scoreboard.md`. |
+| `installer/` | Builds and tests the Windows, Mac and Linux installers (`docs/kb/tooling/installers.md`). GitHub runs it in `installers.yml`. |
 | `setup_linux.sh` | Installs the Linux packages that builds and headless captures need on a fresh Ubuntu or Debian box. Safe to run twice. |
 | `make_shortcut.ps1` | Creates or refreshes the Orvale shortcuts, using `brand/icon/orvale.ico`. `update_and_run.bat` runs it on each update. |

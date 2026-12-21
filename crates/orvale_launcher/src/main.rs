@@ -9,6 +9,7 @@
 mod crash;
 mod eta;
 mod graphics;
+mod installed;
 mod panorama;
 mod process;
 mod single;
@@ -20,6 +21,7 @@ use eframe::egui::{
     ViewportCommand,
 };
 use orvale_shell::history::{self, Commit};
+use orvale_shell::install;
 use orvale_shell::memory as sizing;
 use orvale_shell::patch_notes::{self, Notes};
 use orvale_shell::settings::Settings;
@@ -155,6 +157,13 @@ const HELP: [(&str, &[(&[&str], &str)]); 3] = [
 ];
 
 fn main() -> eframe::Result {
+    // An installed copy: answer the installer's own calls first, then work from the player's folder. Both do nothing in
+    // a build from a checkout.
+    installed::startup();
+    install::enter_user_folder();
+    if let Some(code) = installed::command(game_path("")) {
+        std::process::exit(code);
+    }
     // Group this window with the pinned Orvale shortcut on the taskbar (see orvale_shell::taskbar).
     orvale_shell::taskbar::set_app_id();
     // `orvale_launcher --refresh-panoramas`: bake the carousel's pictures now, with no window, then exit.
@@ -485,7 +494,12 @@ impl Launcher {
             // A crash the game recorded on its last run, shown once (see `orvale_shell::start_error`).
             update_error: None,
             crash: crash::Crash::leftover(),
-            feed: history::load_cache(),
+            // An installed copy has no git to ask, so its feed is the history it was built with.
+            feed: if install::PACKAGED {
+                history::parse_log(&history::bundled_text())
+            } else {
+                history::load_cache()
+            },
             notes: patch_notes::load(),
             feed_shown: PAGE,
             sheet: None,
@@ -531,11 +545,11 @@ impl Launcher {
                 it.next().unwrap_or(60.0),
             );
             launcher.running = Some(Running {
-                label: process::STEPS[(step as usize).min(process::STEPS.len() - 1)],
+                label: process::steps()[(step as usize).min(process::steps().len() - 1)],
                 progress: pct / 100.0,
                 lines: Vec::new(),
                 started: Instant::now() - Duration::from_secs_f32(secs),
-                restart: step as usize >= 3,
+                restart: step as usize >= process::steps().len() - 1,
             });
         }
         // Capture hook: ORVALE_LAUNCHER_OPEN=updates opens the Update log at start.
@@ -547,6 +561,15 @@ impl Launcher {
 
     /// Ask origin about updates (and refresh the feed), if the setting is on and there is a checkout.
     fn start_check(&mut self) {
+        if install::PACKAGED {
+            self.update = if self.settings.check_updates {
+                installed::check(self.tx.clone());
+                Status::Checking
+            } else {
+                Status::Skipped
+            };
+            return;
+        }
         self.update = match (&self.root, self.settings.check_updates) {
             (None, _) => Status::NoRepo,
             (Some(_), false) => Status::Skipped,
@@ -630,18 +653,35 @@ impl Launcher {
     }
 
     fn begin_update(&mut self) {
-        let Some(root) = self.root.clone() else {
+        if install::PACKAGED {
+            // The update replaces the program folder, so nothing in it may be running.
+            if self.game_child.is_some() {
+                self.update_error = Some("Close the game first, then press Update.".into());
+                return;
+            }
+            if self.graphics.busy() {
+                self.update_error =
+                    Some("A graphics test is running. Wait for it, or cancel it.".into());
+                return;
+            }
+            panorama::stop_for_play();
+        }
+        let root = self.root.clone();
+        if root.is_none() && !install::PACKAGED {
             return;
-        };
+        }
         self.update_error = None;
         self.running = Some(Running {
-            label: process::STEPS[0],
+            label: process::steps()[0],
             progress: 0.0,
             lines: Vec::new(),
             started: Instant::now(),
             restart: false,
         });
-        process::update(root, self.tx.clone());
+        match root {
+            Some(root) if !install::PACKAGED => process::update(root, self.tx.clone()),
+            _ => installed::update(self.tx.clone()),
+        }
     }
 
     /// Apply background events. Called once per frame.
@@ -651,7 +691,7 @@ impl Launcher {
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Checked(status) => {
-                    let behind = matches!(status, Status::Behind(_));
+                    let behind = matches!(status, Status::Behind(_) | Status::NewVersion(_));
                     self.update = status;
                     // Auto-update starts once per launch, so a failed update does not retry in a loop.
                     if behind
@@ -693,6 +733,13 @@ impl Launcher {
                 }
                 Event::Updated(launcher_changed) => {
                     self.running = None;
+                    if install::PACKAGED {
+                        // Downloaded, not installed yet: the restart below installs it.
+                        self.restart_needed = true;
+                        self.play_queued = false;
+                        self.confirmed_at = Some(Instant::now());
+                        continue;
+                    }
                     // Refresh the update log and notes from the new checkout at once; no launcher restart needed.
                     self.start_check();
                     self.restart_needed = launcher_changed;
@@ -709,6 +756,11 @@ impl Launcher {
                     self.running = None;
                     self.play_queued = false;
                     self.update_error = Some(message);
+                    if install::PACKAGED {
+                        // Play opens again; the refresh icon asks once more.
+                        self.update = Status::UpdateStuck(String::new());
+                        continue;
+                    }
                     // Still behind, so Play stays locked; ask origin again.
                     self.start_check();
                 }
@@ -719,13 +771,24 @@ impl Launcher {
 
     /// After the confirmation animation: start the restart script. This window keeps the lock and stays open, showing
     /// "Updating", until the new launcher says it is ready (see `check_handover`).
-    fn finish_confirmation(&mut self) {
+    fn finish_confirmation(&mut self, ctx: &egui::Context) {
         let Some(at) = self.confirmed_at else { return };
         if at.elapsed() < Duration::from_millis(1400) {
             return;
         }
         self.confirmed_at = None;
         if !self.restart_needed {
+            return;
+        }
+        if install::PACKAGED {
+            // The updater waits for this window to close, swaps the program folder and opens Orvale again.
+            match installed::install_and_restart() {
+                Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+                Err(e) => {
+                    self.update_error = Some(e);
+                    self.update = Status::UpdateStuck(String::new());
+                }
+            }
             return;
         }
         let Some(root) = self.root.clone() else {
@@ -1234,7 +1297,13 @@ impl Launcher {
             self.sheet = Some(Sheet::Updates);
         }
         if clicked[3] {
-            ctx.open_url(egui::OpenUrl::new_tab(REPO));
+            // A stuck update sends the player to the download page instead.
+            let url = if matches!(self.update, Status::UpdateStuck(_)) {
+                installed::DOWNLOAD_PAGE
+            } else {
+                REPO
+            };
+            ctx.open_url(egui::OpenUrl::new_tab(url));
         }
         if clicked[4] && !matches!(self.update, Status::Checking) {
             self.start_check();
@@ -1272,7 +1341,10 @@ impl Launcher {
                     {
                         self.play_queued = !self.play_queued;
                     }
-                } else if matches!(self.update, Status::Behind(_) | Status::NeedsBuild) {
+                } else if matches!(
+                    self.update,
+                    Status::Behind(_) | Status::NeedsBuild | Status::NewVersion(_)
+                ) {
                     let clicked = ui::bevel_button(
                         ui,
                         "play_button",
@@ -1327,7 +1399,13 @@ impl Launcher {
         } else if self.game_started {
             lines.push((label("Game is running.", 20.0, theme::CREAM).into(), false));
         } else {
-            let attention = matches!(self.update, Status::Behind(_) | Status::NeedsBuild);
+            let attention = matches!(
+                self.update,
+                Status::Behind(_)
+                    | Status::NeedsBuild
+                    | Status::NewVersion(_)
+                    | Status::UpdateStuck(_)
+            );
             lines.push((status_job(&self.update).into(), attention));
         }
         if let Some(error) = &self.update_error {
@@ -1478,7 +1556,7 @@ impl eframe::App for Launcher {
             self.play(&ctx, None);
         }
         self.graphics.poll();
-        self.finish_confirmation();
+        self.finish_confirmation(&ctx);
         self.check_handover(&ctx);
         let now = ctx.input(|i| i.time);
         self.carousel.advance(now);
@@ -1884,6 +1962,30 @@ fn meta_line(commit: &Commit) -> String {
 /// The text under the button when Play is available, and its tone.
 fn status_line(status: &Status) -> (String, theme::Rgb) {
     match status {
+        Status::Checking if install::PACKAGED => {
+            ("Checking for a new version...".into(), theme::FAINT)
+        }
+        Status::UpToDate if install::PACKAGED => {
+            ("You have the newest version.".into(), theme::FAINT)
+        }
+        Status::Offline(_) if install::PACKAGED => (
+            "Can't check for updates right now. You can still play.".into(),
+            theme::FAINT,
+        ),
+        Status::Skipped if install::PACKAGED => ("Update checks are off.".into(), theme::FAINT),
+        Status::NoRepo if install::PACKAGED => (
+            "This copy was not installed, so it can't update itself.".into(),
+            theme::FAINT,
+        ),
+        Status::NewVersion(v) => (format!("Version {v} is ready."), theme::CREAM),
+        Status::UpdateStuck(v) if v.is_empty() => (
+            "The update didn't finish. You can still play.".into(),
+            theme::CREAM,
+        ),
+        Status::UpdateStuck(v) => (
+            format!("Version {v} didn't install. Get it from the website; your worlds are safe."),
+            theme::CREAM,
+        ),
         Status::Checking => ("Checking origin for updates...".into(), theme::FAINT),
         Status::UpToDate => ("Up to date with origin/main.".into(), theme::FAINT),
         Status::Behind(n) => (
@@ -1945,14 +2047,12 @@ fn update_steps(
 ) {
     const ROW: f32 = 26.0;
     const W: f32 = 330.0;
-    let current = process::STEPS
-        .iter()
-        .position(|s| *s == run.label)
-        .unwrap_or(0);
+    let steps = process::steps();
+    let current = steps.iter().position(|s| *s == run.label).unwrap_or(0);
     let count = if run.restart {
-        process::STEPS.len()
+        steps.len()
     } else {
-        process::STEPS.len() - 1
+        steps.len() - 1
     };
     let h = 22.0 + ROW * count as f32;
     let card = Rect::from_min_size(
@@ -1964,7 +2064,7 @@ fn update_steps(
     let font = egui::FontId::new(16.0, FontFamily::Proportional);
     let small = egui::FontId::new(13.0, FontFamily::Proportional);
     let t = ui.input(|i| i.time) as f32;
-    for (i, step) in process::STEPS.iter().take(count).enumerate() {
+    for (i, step) in steps.iter().take(count).enumerate() {
         let y = card.top() + 11.0 + ROW * (i as f32 + 0.5);
         let mark = Pos2::new(card.left() + 24.0, y);
         let (tone, done) = (
@@ -2087,9 +2187,10 @@ fn eta_text(ui: &egui::Ui, run: &Running, root: &std::path::Path) -> Option<Stri
 }
 
 /// Where the game program is: in the folder the settings name, or beside the launcher when that is empty.
+/// An installed copy always plays its own game: the settings file is shared with a build from a checkout on the same machine.
 fn game_path(folder: &str) -> Option<PathBuf> {
     let file = format!("{GAME}{}", std::env::consts::EXE_SUFFIX);
-    if !folder.trim().is_empty() {
+    if !folder.trim().is_empty() && !install::PACKAGED {
         return Some(PathBuf::from(folder.trim()).join(file));
     }
     let exe = std::env::current_exe().ok()?;
@@ -2510,12 +2611,14 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
                     "Close launcher on play",
                     &mut s.close_on_play,
                 );
-                c |= ui::stone_text(
-                    ui,
-                    "Game folder",
-                    &mut s.game_folder,
-                    "Next to the launcher",
-                );
+                if !install::PACKAGED {
+                    c |= ui::stone_text(
+                        ui,
+                        "Game folder",
+                        &mut s.game_folder,
+                        "Next to the launcher",
+                    );
+                }
                 c
             });
             changed |= tab == 0 && card(ui, "Launch", |ui| {
@@ -2594,9 +2697,19 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
                 c
             });
             changed |= tab == 2 && card(ui, "Updates", |ui| {
-                let mut c = ui::stone_toggle(ui, "Check origin/main on open", &mut s.check_updates);
+                let mut c = ui::stone_toggle(
+                    ui,
+                    if install::PACKAGED {
+                        "Check for updates on open"
+                    } else {
+                        "Check origin/main on open"
+                    },
+                    &mut s.check_updates,
+                );
                 let mut stable = s.update_channel == "stable";
-                if ui::stone_toggle(ui, "Stable channel (main until tags exist)", &mut stable) {
+                if !install::PACKAGED
+                    && ui::stone_toggle(ui, "Stable channel (main until tags exist)", &mut stable)
+                {
                     s.update_channel = if stable { "stable" } else { "main" }.to_owned();
                     c = true;
                 }

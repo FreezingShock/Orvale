@@ -89,6 +89,7 @@ pub mod health;
 pub use orvale_shell::history;
 pub mod hub;
 pub use orvale_shell::icon;
+pub use orvale_shell::install;
 pub mod ids;
 pub mod item_forge;
 pub mod item_look;

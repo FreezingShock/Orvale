@@ -1,0 +1,173 @@
+name: Installers
+
+# Builds the Windows, Mac and Linux installers on GitHub's own machines, never on Nathan's PC, and tests each one there:
+# install, make a world, update to a newer version, check the world is still there (tools/installer/test.sh).
+#
+# On a pull request that touches the installer it builds and tests, and publishes nothing.
+#
+# PUBLISH TO PLAYERS: Actions > Installers > Run workflow. Leave the version empty for the newest release (or type one,
+# like v0.31.0), tick "Publish to players", and run. When all three systems pass, the files replace the ones on the
+# release tagged `players`. The website's download buttons and every installed copy read that release, so its addresses
+# never change. Nothing else publishes: the automatic releases every 25 merges stay notes only.
+# The whole path: docs/kb/tooling/installers.md.
+
+on:
+  pull_request:
+    paths:
+      - tools/installer/**
+      - .github/workflows/installers.yml
+      - crates/orvale_launcher/src/installed.rs
+      - crates/orvale_launcher/Cargo.toml
+      - crates/orvale_shell/src/install.rs
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version tag to build, like v0.31.0. Empty means the newest one.
+        default: ""
+      publish:
+        description: Publish to players
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.event_name == 'pull_request' && github.ref || 'players' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: 10
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ref: ${{ steps.pick.outputs.ref }}
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Pick the commit and the version number
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          WANTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          newest="$(git tag -l 'v[0-9]*' | sort -V | tail -1)"
+          if [ "$EVENT" = "pull_request" ]; then
+            ref="$GITHUB_SHA"; version="${newest#v}-test"
+          else
+            tag="${WANTED:-$newest}"
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$tag' is not a version tag like v0.31.0"; exit 1; }
+            git rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "::error::There is no tag $tag"; exit 1; }
+            git cat-file -e "$tag:tools/installer/build.sh" 2>/dev/null \
+              || { echo "::error::$tag is older than the installer. Cut a new release first (Actions > Tag main)."; exit 1; }
+            ref="$tag"; version="${tag#v}"
+          fi
+          echo "Building $version from $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest }
+          - { name: mac, os: macos-latest }
+          # The oldest Ubuntu GitHub offers: a program built there also runs on newer systems, not the other way round.
+          - { name: linux, os: ubuntu-22.04 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Full history and tags: the build reads its version and the update log from them (crates/orvale_shell/build.rs).
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q pkg-config libasound2-dev libudev-dev squashfs-tools fuse3
+      - name: Compile and gather the files
+        run: tools/installer/build.sh stage "$RUNNER_TEMP/files"
+      - name: Make the installer
+        run: tools/installer/build.sh pack "${{ needs.version.outputs.version }}" "$RUNNER_TEMP/files" "$RUNNER_TEMP/out"
+      - name: Make a pretend newer version, for the update test only
+        run: tools/installer/build.sh pack 999.0.0 "$RUNNER_TEMP/files" "$RUNNER_TEMP/newer"
+      - name: Install, update and check the world is kept
+        timeout-minutes: 10
+        run: tools/installer/test.sh "$RUNNER_TEMP/out" "$RUNNER_TEMP/newer"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orvale-${{ matrix.name }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: [version, build]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+      REF: ${{ needs.version.outputs.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Put the files on the players release
+        run: |
+          set -euo pipefail
+          for f in Orvale-Windows-Setup.exe Orvale-Mac.pkg Orvale-Linux.AppImage releases.{win,osx,linux}.json; do
+            [ -s "out/$f" ] || { echo "::error::$f is missing"; exit 1; }
+          done
+          cat > notes.md <<EOF
+          The current Orvale for players: **v$VERSION**. Installed copies update from here by themselves.
+
+          - **Windows:** Orvale-Windows-Setup.exe
+          - **Mac** (Apple Silicon and Intel): Orvale-Mac.pkg
+          - **Linux** (x86-64): Orvale-Linux.AppImage
+
+          The other files are for the updater.
+          EOF
+          # A pre-release, so it never takes the "Latest" label from the version releases.
+          if gh release view players >/dev/null 2>&1; then
+            gh release edit players --title "Orvale for players: v$VERSION" --notes-file notes.md --prerelease
+          else
+            gh release create players --target "$(gh api "repos/$GH_REPO/commits/$REF" --jq .sha)" \
+              --title "Orvale for players: v$VERSION" --notes-file notes.md --prerelease
+          fi
+          # The packages first and the lists last, so an installed copy never sees a version it can't download yet.
+          gh release upload players out/*.nupkg out/Orvale-Windows-Setup.exe out/Orvale-Mac.pkg out/Orvale-Linux.AppImage --clobber
+          gh release upload players out/releases.*.json --clobber
+          # Drop the packages of earlier versions.
+          gh release view players --json assets --jq '.assets[].name' | grep '\.nupkg$' | while read -r name; do
+            [ -f "out/$name" ] || gh release delete-asset players "$name" --yes
+          done
+          echo "Published v$VERSION: https://github.com/$GH_REPO/releases/tag/players" >> "$GITHUB_STEP_SUMMARY"

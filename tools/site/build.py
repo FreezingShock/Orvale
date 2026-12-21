@@ -64,6 +64,8 @@ def icon_font(glyphs):
 def versions(releases):
     out = []
     for r in releases:
+        if not re.match(r"v\d", r["tag_name"]):
+            continue  # "players" holds the installers and is not a version of its own
         body, name = r["body"] or "", (r["name"] or "").split("·")
         changes = re.findall(r"^- (.*?)(?: \(#(\d+)\))?\s*$", body, re.M)
         out.append({"v": r["tag_name"], "name": name[1].strip() if len(name) > 1 else "",
