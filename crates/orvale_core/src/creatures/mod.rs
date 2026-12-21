@@ -192,7 +192,7 @@ const SHEEP: Def = Def {
     height: 1.25,
     walk: 1.1,
     run: 3.4,
-    xp: 2,
+    xp: 12,
     skittish: 0.0,
     hit_half: 0.55,
     hit_height: 1.5,
@@ -205,7 +205,7 @@ const ZOMBIE: Def = Def {
     height: 1.9,
     walk: 0.9,
     run: 2.6,
-    xp: 8,
+    xp: 48,
     skittish: 0.0,
     hit_half: 0.5,
     hit_height: 2.15,
@@ -218,7 +218,7 @@ const SKELETON: Def = Def {
     height: 1.95,
     walk: 1.0,
     run: 1.7,
-    xp: 10,
+    xp: 60,
     skittish: 0.0,
     hit_half: 0.5,
     hit_height: 2.15,
@@ -232,7 +232,7 @@ const HARE: Def = Def {
     height: 0.4,
     walk: 1.3,
     run: 5.6,
-    xp: 1,
+    xp: 6,
     skittish: 7.0,
     hit_half: 0.42,
     hit_height: 0.75,
@@ -246,7 +246,7 @@ const DEER: Def = Def {
     height: 1.55,
     walk: 1.3,
     run: 5.0,
-    xp: 4,
+    xp: 24,
     skittish: 13.0,
     hit_half: 0.62,
     hit_height: 2.2,
@@ -260,7 +260,7 @@ const FOX: Def = Def {
     height: 0.6,
     walk: 1.4,
     run: 6.6,
-    xp: 2,
+    xp: 12,
     skittish: 15.0,
     hit_half: 0.5,
     hit_height: 0.95,
@@ -274,7 +274,7 @@ const CHICKEN: Def = Def {
     height: 0.5,
     walk: 1.0,
     run: 4.0,
-    xp: 1,
+    xp: 6,
     skittish: 6.0,
     hit_half: 0.42,
     hit_height: 0.8,
@@ -288,7 +288,7 @@ const PIG: Def = Def {
     height: 0.85,
     walk: 0.9,
     run: 3.4,
-    xp: 2,
+    xp: 12,
     skittish: 5.0,
     hit_half: 0.58,
     hit_height: 1.15,
@@ -1839,6 +1839,21 @@ impl Creatures {
             c.draw = 0.0;
             c.reload = c.reload.max(secs);
         }
+    }
+
+    /// Yanks the creature within `reach` of `at` toward `to`, stunning it for a moment. Answers whether one was caught.
+    pub fn grapple(&mut self, at: [f32; 3], reach: f32, to: [f32; 3]) -> bool {
+        let near = self.around(at, [1.0, 0.0], reach, std::f32::consts::PI);
+        let Some(&id) = near.first() else {
+            return false;
+        };
+        self.stun(id, 1.0);
+        if let Some(c) = self.list.iter_mut().find(|c| c.id == id) {
+            let dir = [to[0] - c.body.feet[0], to[2] - c.body.feet[2]];
+            let far = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
+            c.body.knock(dir, (far * 2.2).min(16.0), 6.0);
+        }
+        true
     }
 
     /// The living creature of `kind` nearest `at`, within `radius`.

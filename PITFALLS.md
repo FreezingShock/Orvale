@@ -17,7 +17,7 @@ PRs (retro question 4), and then it replaces the area lines it came from.
 
 ## Always (details in the area files)
 
-- **Lint before every push:** `cargo fmt --all -- --check` and `cargo clippy -p terrane_core --release --all-targets`.
+- **Lint before every push:** `sh tools/fmt_new.sh` and `cargo clippy -p terrane_core --release --all-targets -- -D warnings`.
   Format only the crates you touched; main may hold an unformatted file (`docs/pitfalls/prs-and-ci.md`).
 - **`terrane_core` has zero dependencies and no graphics.** CI fails otherwise.
 - **The boundary guard fails `core-tests` on a game name in an engine file, comments included.** Never add to

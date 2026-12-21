@@ -1447,6 +1447,25 @@ impl Hud {
 
     /// Moves the drops near the player into the bag. A drop within `ATTRACT_RANGE` flies to the player's centre
     /// along a curve and is taken when it arrives. A full bag turns it away, and it lands again.
+    /// Starts every resting drop within `radius` of `at` flying to the player. Returns how many.
+    pub fn yank_drops(&mut self, at: Vec3, radius: f32, feet: Vec3, now: f32) -> usize {
+        let to = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
+        let mut n = 0;
+        for d in &mut self.drops {
+            let resting = d.flight.is_none() && d.ghost.is_none() && d.toss.is_none();
+            if resting && now >= d.pickup_at && d.ground.distance(at) <= radius {
+                d.flight = Some(Flight {
+                    from: d.ground + Vec3::Y * HOVER,
+                    to,
+                    start: now,
+                    bend: 0.0,
+                });
+                n += 1;
+            }
+        }
+        n
+    }
+
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
         self.merge_drops(now);
@@ -2281,6 +2300,27 @@ pub fn show(
             },
             &hotbar_look(),
         );
+        // Breath shows only while it is not full.
+        let breath_max = orvale_core::health::max_breath(&t);
+        let breath = hud.vitals.air(breath_max);
+        if breath < breath_max {
+            health::show_breath(
+                ctx,
+                stack::breath(hotbar_rect(screen)),
+                health::Bar {
+                    // Rounded up, so the label reads 0 only when the air is really gone.
+                    current: breath.ceil(),
+                    max: breath_max,
+                    icon: Stat::Respiration.icon(),
+                    fill: [0x6C, 0x9C, 0xF0],
+                    fill_hi: [0xC4, 0xDA, 0xFF],
+                    fill_lo: [0x3A, 0x5C, 0xAC],
+                    trough: [0x10, 0x1A, 0x38],
+                    flash: 0.0,
+                },
+                &hotbar_look(),
+            );
+        }
         let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
         xp::show(
             ctx,

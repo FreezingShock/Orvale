@@ -11,7 +11,7 @@ use terrane_ui::motion;
 
 /// The size of a row's text, and the height one stat row takes.
 pub const LINE_SIZE: f32 = 15.0;
-/// The stat amounts: Micro 5 (`look::number_font`) at the name size, on the name's middle line.
+/// The stat amounts: Jersey 10 (`look::number_font`) at the name size, on the name's middle line.
 pub const AMOUNT_SIZE: f32 = 15.0;
 pub const ROW_H: f32 = 20.0;
 /// A pill's label size. Pills are the bevelled header labels (rarity and kind) every tooltip shares.

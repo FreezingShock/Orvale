@@ -8,8 +8,8 @@
 //! their value, and a changed value flashes. All of it is egui's own animation (`animate_bool_with_time_and_easing`,
 //! `animate_value_with_time`), keyed by stable ids, so nothing here keeps a timeline of its own.
 //!
-//! Icons are Nate's glyphs (`orvale_core::glyphs`); values are a readable face (`ValueFace`, Chakra Petch SemiBold by
-//! default; Nate picks from the captures in /mnt/project-files/info-sidebar/), names Spectral, and section titles the
+//! Icons are Nate's glyphs (`orvale_core::glyphs`); values are Jersey 10 (`ValueFace`; Nate's pick,
+//! 21 Dec), the biome name Spectral SemiBold, other names Spectral, and section titles the
 //! tooltips' centred `[ TITLE ]` divider (17 Dec). The window calls `Game::info_side_ui` with the profile and the
 //! frame's `HudFeed`.
 use std::cell::RefCell;
@@ -44,8 +44,10 @@ const SECTION_GAP: f32 = 6.0;
 const PAD: f32 = 12.0;
 /// Size of a glyph's pixel, in points: a 14 pixel glyph is 14 points across.
 const GLYPH_PX: f32 = 1.0;
-/// Size of the value face. The default face is Chakra Petch SemiBold (the tooltips' bold), see `ValueFace`.
+/// Size of the value face. The default face is Jersey 10, the number face, see `ValueFace`.
 const VALUE: f32 = 14.5;
+/// Size of the biome name, in Spectral SemiBold, before any shrink to fit.
+const NAME: f32 = 15.0;
 /// Seconds a row takes to appear or leave, and a number to count.
 const SLIDE: f32 = 0.32;
 const COUNT: f32 = 0.3;
@@ -124,13 +126,14 @@ impl Spec {
 /// Each is drawn through `hud_tip_bar::heading_divider`, so the colour codes are chat codes: `&6` is gold.
 const SECTIONS: [&str; 4] = ["&6WORLD", "&6PLACES", "&6QUESTS", "&6SESSION"];
 
-/// The face values and the biome name are set in. Nate asked for a readable face in place of the pixel one (17 Dec);
-/// a capture preset suffix `+font_<name>` picks one so the choices can be shot side by side in one launch, and
+/// The face values are set in. Nate picked Jersey 10 (21 Dec); the biome, a name, is always Spectral SemiBold. A capture preset suffix `+font_<name>` picks one so the choices can be shot side by side in one launch, and
 /// `ORVALE_SIDE_FONT=<name>` does the same in a normal run. Every face here is already bundled (SIL OFL).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ValueFace {
-    /// Chakra Petch SemiBold, the tooltips' bold.
+    /// Jersey 10, the number face of the whole HUD.
     #[default]
+    Jersey10,
+    /// Chakra Petch SemiBold, the tooltips' bold.
     ChakraBold,
     /// Chakra Petch Regular, the tooltips' body.
     Chakra,
@@ -140,28 +143,26 @@ pub enum ValueFace {
     Spectral,
     /// Marcellus, the display face.
     Marcellus,
-    /// Micro 5, the old pixel face.
-    Micro5,
 }
 
 impl ValueFace {
     pub const ALL: [ValueFace; 6] = [
+        ValueFace::Jersey10,
         ValueFace::ChakraBold,
         ValueFace::Chakra,
         ValueFace::SpectralBold,
         ValueFace::Spectral,
         ValueFace::Marcellus,
-        ValueFace::Micro5,
     ];
 
     pub fn key(self) -> &'static str {
         match self {
+            ValueFace::Jersey10 => "jersey10",
             ValueFace::ChakraBold => "chakra_bold",
             ValueFace::Chakra => "chakra",
             ValueFace::SpectralBold => "spectral_bold",
             ValueFace::Spectral => "spectral",
             ValueFace::Marcellus => "marcellus",
-            ValueFace::Micro5 => "micro5",
         }
     }
 
@@ -172,12 +173,12 @@ impl ValueFace {
     fn font(self, size: f32) -> egui::FontId {
         let fam = |n: &str| egui::FontFamily::Name(n.into());
         match self {
+            ValueFace::Jersey10 => look::number_font(size),
             ValueFace::ChakraBold => egui::FontId::new(size, fam("tip-bold")),
             ValueFace::Chakra => egui::FontId::new(size, fam("tip")),
             ValueFace::SpectralBold => egui::FontId::new(size + 1.0, fam("bold")),
             ValueFace::Spectral => look::body_font(size + 1.0),
             ValueFace::Marcellus => look::display_font(size + 0.5),
-            ValueFace::Micro5 => look::number_font(22.0),
         }
     }
 }
@@ -859,12 +860,21 @@ fn draw_row(
         } => {
             glyph(p, code, *hue, Pos2::new(at.x, cy), t);
             let (_, flash) = value_text(ctx, key, &Val::Text(name.clone()), t);
+            // A long biome name shrinks to the room left of the plate's edge.
+            let room = x1 - (at.x + 22.0);
+            let bold = |size| egui::FontId::new(size, egui::FontFamily::Name("bold".into()));
+            let wide = plate::measure(p, name, bold(NAME));
+            let size = if wide > room {
+                NAME * room / wide
+            } else {
+                NAME
+            };
             plate::text(
                 p,
                 Pos2::new(at.x + 22.0, cy),
                 Align2::LEFT_CENTER,
                 name,
-                face.font(VALUE),
+                bold(size),
                 mix(*hue, [255, 255, 255], flash * 0.65),
                 t,
             );

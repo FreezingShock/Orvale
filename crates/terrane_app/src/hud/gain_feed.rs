@@ -41,8 +41,8 @@ fn outline_colour(c: Rgb) -> Rgb {
 fn stroked(p: &egui::Painter, at: egui::Pos2, text: &str, size: f32, fill: Rgb, fade: f32) -> f32 {
     let col = |c: Rgb, a: f32| Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (a * 255.0) as u8);
     let width = digits_width(p, text, size, Color32::WHITE);
-    // Micro 5 is drawn on an 11 pixel em, so one font pixel is size / 11 screen pixels.
-    let t = (size / 11.0).round().max(1.0);
+    // Two points at the usual size: twice the number face's font pixel, so the outline holds on bright ground.
+    let t = (size / crate::menu::look::NUMBER_PIXEL_EM).round().max(1.0) * 2.0;
     let dark = col(outline_colour(fill), fade);
     for (dx, dy) in [
         (-1.0, -1.0),

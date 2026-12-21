@@ -323,6 +323,7 @@ fn crag(t: [i32; 2], base: [f32; 3], a1: [f32; 3], a2: [f32; 3], s: u32) -> [f32
     c
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pattern(
     kind: Pattern,
     t: [i32; 2],

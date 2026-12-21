@@ -510,7 +510,8 @@ impl App {
                         self.hud.banner_designs.insert(cell, d);
                     }
                 }
-                Ok(Msg::Placed(block, _cell, slot)) => {
+                Ok(Msg::Placed(block, cell, slot)) => {
+                    self.placed.put(block, cell);
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
                     if let Some(slot) = slot {
@@ -715,12 +716,16 @@ impl App {
                             orvale_core::gameplay::loot::fortune_extra(block, rolled, f)
                         });
                     // Stone, ore and logs train their skill, felled ones included (each sends its own break).
-                    match orvale_core::gameplay::loot::break_xp_skill(block) {
+                    let trains = orvale_core::gameplay::loot::break_xp_skill(block)
+                        .filter(|_| !self.placed.take(cell));
+                    match trains {
                         Some(orvale_core::buttons::Skill::Mining) => {
-                            self.hud.pending_mining_xp += orvale_core::gameplay::loot::BREAK_XP;
+                            self.hud.pending_mining_xp +=
+                                orvale_core::gameplay::loot::MINING_BREAK_XP;
                         }
                         Some(orvale_core::buttons::Skill::Foraging) => {
-                            self.hud.pending_foraging_xp += orvale_core::gameplay::loot::BREAK_XP;
+                            self.hud.pending_foraging_xp +=
+                                orvale_core::gameplay::loot::FORAGING_BREAK_XP;
                         }
                         _ => {}
                     }
@@ -2781,6 +2786,12 @@ pub(super) fn swap_bucket_in(
 }
 
 impl App {
+    /// Seconds of breath left, for the scripted checks.
+    pub(super) fn breath_left(&self) -> f32 {
+        let t = orvale_core::stats::totals(&self.profile);
+        self.vitals.air(orvale_core::health::max_breath(&t))
+    }
+
     /// Health for this frame: a landing hurts (survival only), regeneration and the hit timers run, and a body
     /// that has been dead for the death screen's time respawns at the plaza with full health.
     fn update_health(&mut self, dt: f32) {
@@ -2824,10 +2835,25 @@ impl App {
                 max,
             );
         }
+        // Breath is held still while a menu or the title holds the body.
+        if !settling {
+            let under = self.player.body.submerged;
+            if let Some(hit) = self.vitals.breathe(dt, under, self.mode.mode(), &t) {
+                self.hurt(hit, 0.0, max);
+            }
+        }
+        // `hud_breath` pins the breath bar part-empty, since a capture never ticks it.
+        if self
+            .capture
+            .as_ref()
+            .is_some_and(|c| !c.done && c.current().name.split('+').next() == Some("hud_breath"))
+        {
+            self.vitals.air_used = health::max_breath(&t) * 0.6;
+        }
         if self.vitals.dead && self.vitals.dead_for == 0.0 {
             self.notify(
-                orvale_core::notice::Kind::Announcement,
-                "You were knocked out.",
+                orvale_core::notice::Kind::Defeat,
+                "You were knocked out",
                 Some("Back at the plaza, with full health. Nothing was lost."),
             );
         }
@@ -3201,9 +3227,8 @@ impl App {
         }
         // The world stands still while the menus are open, on the title, and in a capture (a "pens" view runs on).
         let pens_shot = shot.as_deref().is_some_and(|n| n.starts_with("pens"));
-        let frozen = self.game.menu_open()
-            || (self.capture.is_some() && !pens_shot)
-            || self.title_showing();
+        let frozen =
+            self.game.menu_open() || (self.capture.is_some() && !pens_shot) || self.title_showing();
         let senses = Senses {
             player: self.player.body.feet,
             lure: self.held_material() == Some("orvale:wheat"),
