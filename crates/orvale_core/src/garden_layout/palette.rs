@@ -58,6 +58,14 @@ const MEDALLION: (f64, f64) = (0.0, 5.0);
 /// The four lanterns of the plaza (relative to the pad centre): few and placed, not a ring.
 pub(super) const LANTERNS: [(i32, i32); 4] = [(-9, 1), (9, 1), (-3, -9), (3, -9)];
 
+/// Potted plants on the plaza paving, one beside each lantern post, by pad offset.
+pub(super) const POTS: [((i32, i32), &str); 4] = [
+    ((-8, 1), "potted_lavender"),
+    ((8, 1), "potted_marigold"),
+    ((-2, -9), "potted_poppy"),
+    ((4, -9), "potted_bluebell"),
+];
+
 /// The entry plaza (`ex`, `ez` from the pad centre, radius `PAD_R`). A round medallion of gravel brick and stone round
 /// the arrival, a wide stone walk running north on its axis, mossy and cobbled courses beyond, the rim breaking into
 /// grass and flower patches, and four walled planters (5x5, a cherry tree in each; see `plaza_trees.rs`).

@@ -90,3 +90,5 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
   both sides. Add new ground toggles there, or capture with `TERRANE_NO_GEN_CACHE=1` (13 Dec 2026).
 
 - **A new biome missing from placement::BIOMES draws no plants.** MapleSpruce, Cherry and OldGrowth were not in placement::BIOMES, so 27-37% of their placed plants had no sprite; no test caught it (found by grasscensus, PR 1563) Instead: placement test every_land_biome_has_its_plants_drawn now fails to compile on a new Biome until it is sorted; still run grasscensus, a nonzero (no sprite) count means a biome or family is missing
+
+- **Aiming tools/snap.sh in the Garden blind.** Guessing eye heights for DIM=garden views put cameras inside cherry trees or foliage, and a small prop could not be judged. Instead: Print ground_top(x, z) for the target from a throwaway test first, stand 6 to 8 blocks off on open paving, and avoid the plaza planters (cherry crowns).

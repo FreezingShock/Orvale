@@ -29,6 +29,13 @@ fn face_index(d: Dir) -> usize {
         .expect("a stair faces a side")
 }
 
+/// The block name of a stair of material `base` (a `STAIR_BASES` name) in a state, or `None` for a base with no stairs.
+pub fn stair_name(base: &str, facing: Dir, top: bool) -> Option<&'static str> {
+    let m = STAIR_BASES.iter().position(|&b| b == base)?;
+    let k = face_index(facing) * 2 + usize::from(top);
+    Some(crate::blocks::STAIR_NAMES[m * STAIR_STATES + k])
+}
+
 /// The material and state of a stair block: `None` for any other block.
 pub fn stair_of(id: BlockId) -> Option<(usize, Stair)> {
     let off = (id as usize).checked_sub(FIRST_STAIR_ID)?;
