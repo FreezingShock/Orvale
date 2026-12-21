@@ -137,6 +137,9 @@ fn barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return b("thatch_slab"); // a cap on the ridge beam
         }
     }
+    if let Some(p) = BARN_ROOF.bracket_at(dx, dy, dz) {
+        return Some(kit::cell(p));
+    }
     // ---- Hoist beam out of the east gable, with a rope and a hay bale on it.
     if dz == -1 && (6..=8).contains(&dx) && dy == 7 {
         return b("trunk_x");
@@ -369,6 +372,11 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if by_porch && ax == 5 && dy == h - 2 && dz >= 8 && dz % 2 == 0 {
             return b("leaf");
         }
+    }
+    // Brackets under the ridge beam: both main gables and the porch's front (its back end is inside the main roof).
+    let porch_front = PORCH_ROOF.bracket_at(dx, dy, dz).filter(|_| dz > 0);
+    if let Some(p) = HALL_ROOF.bracket_at(dx, dy, dz).or(porch_front) {
+        return Some(kit::cell(p));
     }
     // ---- Rafter ends under the drip, with a lantern on a chain hung from some.
     if az == 7 && ax % 2 == 0 && ax <= 8 && dy == 5 && !(dz > 0 && ax <= 5) {

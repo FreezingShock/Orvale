@@ -295,7 +295,11 @@ mod tests {
                     };
                     let walled = dx.abs() <= 4 && dz.abs() <= 3 && (h - 1 <= 4 || dx.abs() == 4);
                     assert!(
-                        walled || under == Some(top),
+                        if eave {
+                            under != Some(top)
+                        } else {
+                            walled || under == Some(top)
+                        },
                         "underside at {dx},{h},{dz}: {under:?}"
                     );
                 }

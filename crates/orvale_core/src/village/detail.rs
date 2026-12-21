@@ -776,10 +776,9 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
     // The roof's underside: upside-down stairs under the roof's own stairs, so the attic reads as a vaulted ceiling.
     // Each faces the opposite way to the stair above it (BUILDING.md section 3).
     if let Some(g) = gable_of(h, seed) {
-        // Not in the end walls' triangle, and not under the drip edge (`lz` outside the walls): the eaves stay one
-        // course thick (Nate, 21 Dec).
-        let end_wall = lx == 0 || lx == w - 1;
-        if !end_wall && (0..d).contains(&lz) {
+        // Not in the end walls' triangle. The kit puts nothing under the drip edge, and a bracket under each end of
+        // the ridge.
+        if lx != 0 && lx != w - 1 {
             if let Some(KitPiece::Stair {
                 facing, top: true, ..
             }) = g.at(lx, dy, lz)
