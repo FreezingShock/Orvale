@@ -161,6 +161,28 @@ Roofs, windows, door frames, chimneys and dormers live once in `crates/orvale_co
 - Odd widths (across the ridge) get a ridge block; even widths meet in a two-stair peak. Prefer odd.
 - Keep a hand-built roof only where the design needs one the kit cannot make, and say why in the session log.
 
+## 12. Rotatable blocks and windows (21 Dec, round 2)
+
+**Write every direction-bearing block as it stands in a south-facing building.** `garden_layout/rotate.rs::turn_cell` turns the name for a building that faces east, north or west, so a builder never writes a second set of names. A facing-relative name is simply the south one. What turns (checked against every block in the registry by `audit_rotate.rs`):
+
+| Family | South-facing name you write | What the turn changes |
+|---|---|---|
+| Stairs (`_top` too) | `plank_stair_south` | the facing word |
+| Doors, beds | `oak_door_4`, `red_bed_2` | the shape number (a bed's head stays the head) |
+| Trapdoors | `oak_trapdoor_11` | the hinge side in the state number |
+| Fence gates | `oak_fence_gate_1` | the axis, and an open gate's leaf side |
+| Signs | `oak_sign_6` | the stored side (writing side, or wall side) |
+| Logs and beams | `spruce_log_x` (all nine woods) | `_x` and `_z` swap on a quarter turn |
+| Wall lanterns, wall chains | `lantern_wall_s`, `chain_wall_s` | the letter |
+| Ladders | `ladder_wall_s` | the wall letter |
+| Furnaces, chests, barrels, compost bin, smoker, blast furnace, loom, lectern, fletching bench, whetwheel, stone saw, cutting board, map table | base name (faces south), `_e`, `_w`, `_n` | the suffix |
+
+Slabs, full blocks and plants have no direction and pass through. Not turned: a `Cell::Hook` (its wanted and fallback names are fixed strings) and a `Cell::Crop`. If you put a directional block in a hook, resolve the facing yourself.
+
+**Adding a directional block to the game means adding it to `rotate.rs::turned`.** `directional_blocks_all_turn` fails for any registry name that carries a direction suffix or a known family word and does not change under a quarter or half turn; on 21 Dec it found nine workstation families and the wall chain that had never turned, and eight of the nine log woods and every trapdoor, gate, sign and wall lantern were missing as well. `turning_composes_and_stays_in_the_registry` checks that four quarter turns are the identity and every result is a real block.
+
+**Windows are one kit part, `building_kit::parts::window_set`.** `window_set(lx, ly, ld, w, h, out, &WindowStyle)`: glass panes, an optional frame (posts and lintel run), a sloping stair sill facing out, a lintel, and, outside the wall (`ld == 1`), optional open trapdoor shutters hinged on the wall side and a flower box (full plank with a potted plant). `out` is the side the wall faces, so the same call builds the window in all four facings; `a_window_set_is_the_same_in_all_four_facings` runs each. Shutters and the box are off by default: the layout audit wants the lowest block of every column on the ground (see section 10), so use them where a plinth or porch gives them a column. For a Garden building call it through `kit::cell(piece)`; it takes a `Dir`, not a `Facing`, so write `out` as the wall's world side and let `rotate` do nothing to kit pieces (they are already in world terms).
+
 ## 13. Workflow tools (21 Dec)
 
 - `tools/snap_site.sh <kind>` for views that never sit in a tree; the helper is the ignored test `site_views`.

@@ -1,4 +1,5 @@
 //! Hand-placed buildings: windmills, barns, silos and sheds, with their levelled sites.
+use super::market;
 use super::rotate::{turn_cell, Facing};
 use super::weaver;
 use super::*;
@@ -20,6 +21,8 @@ pub(super) enum Kind {
     Cookhouse,
     /// The Weaver's cottage: loom, wool, bed and a drying line.
     Weaver,
+    /// The plaza market stall: counter, awning and the keeper's shelf.
+    Market,
     /// The Fletcher's Lodge and archery yard (`fletcher.rs`).
     Fletcher,
     /// The Growers' house, lean-to and kitchen garden (`grower_homestead`).
@@ -83,6 +86,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site_f(Kind::Cookhouse, -66, 188, 11.5, Facing::North),
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
+    site_f(Kind::Market, market::X, market::Z, market::R, Facing::East),
     site(Kind::Festival, super::festival::X, super::festival::Z, super::festival::R),
     // The greenhouse and the orchard stand in their boxes of the site plan (`sites.rs`), both facing west.
     site_f(Kind::Greenhouse, super::greenhouse::X, super::greenhouse::Z, super::greenhouse::R, Facing::West),
@@ -106,7 +110,12 @@ pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option
         if dist(dx, dz) <= b.r || yard {
             let (dx, dz) = if matches!(
                 b.kind,
-                Kind::Fletcher | Kind::GrowerHome | Kind::Cookhouse | Kind::Study | Kind::Weaver
+                Kind::Fletcher
+                    | Kind::GrowerHome
+                    | Kind::Cookhouse
+                    | Kind::Study
+                    | Kind::Weaver
+                    | Kind::Market
                     | Kind::Greenhouse
                     | Kind::Orchard
             ) {
@@ -122,6 +131,9 @@ pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option
             }
             if b.kind == Kind::Orchard {
                 return Some(super::orchard::ground(dx, dz));
+            }
+            if b.kind == Kind::Market {
+                return Some(market::ground(dx, dz));
             }
             if b.kind == Kind::Festival {
                 return Some(super::festival::ground(dx, dz));
@@ -158,6 +170,7 @@ pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option
                 Kind::Cookhouse => false,
                 Kind::GrowerHome
                 | Kind::Fletcher
+                | Kind::Market
                 | Kind::Festival
                 | Kind::Greenhouse
                 | Kind::Orchard => false,
@@ -250,8 +263,9 @@ fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
             continue;
         }
         let dy = y - ground_natural(b.x, b.z);
+        // Below this site's floor: not its cell, but a neighbour's floor may be lower (the market and the windmill).
         if dy < 1 {
-            return None;
+            continue;
         }
         // A neighbouring site's box may overlap this one's (the lodge and the windmill): keep looking on `None`.
         let found = cell_for(b, b.face, dx, dy, dz);
@@ -281,6 +295,7 @@ pub(super) fn cell_for(b: &Building, face: Facing, dx: i32, dy: i32, dz: i32) ->
         Kind::Weaver => weaver::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::GrowerHome => grower_homestead::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
+        Kind::Market => market::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::Festival => super::festival::cell(dx, dy, dz),
         Kind::Greenhouse => super::greenhouse::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::Orchard => super::orchard::cell(lx, dy, lz).map(|c| turn_cell(c, face)),

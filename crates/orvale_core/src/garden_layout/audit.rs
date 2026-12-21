@@ -10,6 +10,16 @@ fn buildings_touch_the_ground_and_do_not_cut_slopes() {
         for x in b.x - 14..=b.x + 14 {
             for z in b.z - 14..=b.z + 14 {
                 let Some(c) = column(x, z) else { continue };
+                // A column belongs to the site it is nearest to (edge to edge): a neighbour with a different floor
+                // inside this box is judged against its own floor, when its own turn comes.
+                let reach = |o: &Building| dist(x - o.x, z - o.z) - o.r;
+                let nearest = BUILDINGS
+                    .iter()
+                    .min_by(|a, c| reach(a).total_cmp(&reach(c)))
+                    .expect("sites");
+                if (nearest.x, nearest.z) != (b.x, b.z) {
+                    continue;
+                }
                 let mut lowest = None;
                 for y in y0 + 1..=y0 + 40 {
                     if building_cell(x, y, z).is_some() {

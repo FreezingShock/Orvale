@@ -150,7 +150,12 @@ fn build_forest() -> Forest {
         if BUILDINGS.iter().any(|b| {
             matches!(
                 b.kind,
-                Kind::Study | Kind::Weaver | Kind::Cookhouse | Kind::GrowerHome | Kind::Festival
+                Kind::Study
+                | Kind::Weaver
+                | Kind::Cookhouse
+                | Kind::GrowerHome
+                | Kind::Market
+                | Kind::Festival
             ) && dist(x - b.x, z - b.z) < b.r + 9.0
         }) {
             return;
