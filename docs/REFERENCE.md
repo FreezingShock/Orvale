@@ -175,6 +175,7 @@ Perf and look A/B toggles:
 | `TERRANE_POOL_TRIM=0` | `terrane_app/src/pool.rs` | on | Turns off page trim: a pool page (not the first) that has held no chunk for 20 s gives its vertex and fringe buffers back (about 38 MB); the next new page reuses it. On by default since 12 Dec. |
 | `TERRANE_POOL_COMPACT=0` | `terrane_app/src/pool.rs` | on | Turns off compaction: a page under three quarters used is emptied into fuller pages while 20% or more of the pages is free space (96 chunks per quarter second, GPU buffer copies), so trim can free it. Look-neutral by design; real GPU check pending. |
 | `TERRANE_RING_FROM_CACHE=1` | `terrane_core/src/gen.rs` | off | A column set reads its outer samples (the shore ring) from neighbour sets already built, not fresh. Same world (digests equal); keeps up to 512 surface grids, about 10 MB. |
+| `TERRANE_TREE_MEMO=0` | `terrane_core/src/gen.rs` | on | `0` grows every tree again for each chunk it reaches instead of keeping the last grown ones. Same world. |
 | `TERRANE_DRY_MEMO=1` | `terrane_core/src/gen.rs` | off | Caches `cell_is_dry` per cell. Same world. |
 | `TERRANE_PREP_PAR_COLS=1` | `terrane_core/src/world.rs` | off | Makes the cache column records on the pool threads. Same values. |
 | `TERRANE_FAST_HILLS=1` | `terrane_core/src/terrain.rs` | off | Drops the finest hill octave. **Changes the land.** |

@@ -135,8 +135,23 @@ thread_local! {
         std::cell::RefCell::new(HashMap::new());
 }
 
+/// Grown trees kept before the memo starts over. A full view holds about 15,000 trees of some 160 blocks each, and
+/// the chunks that share one are built close together, so this keeps most of the repeats at a few MB.
+const GROWN_MAX: usize = 4096;
+
+/// One block of a grown tree, from the foot of its trunk (`tree::MAX_REACH` and `MAX_HEIGHT` keep it in a byte).
+type TreeCell = (i8, i8, i8, B, Axis);
+
+/// `TERRANE_TREE_MEMO=0` grows every tree again for each chunk it reaches. The blocks are the same either way.
+fn tree_memo_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_TREE_MEMO").is_none_or(|v| v != "0"))
+}
+
 pub struct Generator {
     pub terrain: Terrain,
+    /// Trees already grown: a tree reaches several chunks, stacked and side by side, and every level draws it again.
+    grown: Mutex<HashMap<Tree, Arc<[TreeCell]>>>,
     columns: Mutex<ColumnMap>,
     /// Each set's raw surfaces, filled only with `TERRANE_RING_FROM_CACHE` on.
     surfaces: Mutex<SurfaceMap>,
@@ -170,6 +185,7 @@ impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
         Self {
             terrain: Terrain::new(plan),
+            grown: Mutex::new(HashMap::new()),
             columns: Mutex::new(HashMap::new()),
             surfaces: Mutex::new(HashMap::new()),
             ring_from_cache: ring_from_cache_on(),
@@ -918,6 +934,38 @@ impl Generator {
     }
     /// One possible tree per 7x7 cell of ground. Position, species and shape all come from the cell's
     /// hash, so a tree that straddles two chunks comes out identical from both sides.
+    /// `tree::grow_axes`, remembering the blocks of the trees grown last. The same blocks in the same order.
+    fn grow_tree(&self, tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B, Axis)) {
+        if !tree_memo_on() {
+            return tree::grow_axes(tree, put);
+        }
+        let known = self.grown.lock_cache().get(tree).cloned();
+        let cells = known.unwrap_or_else(|| {
+            let mut cells = Vec::new();
+            tree::grow_axes(tree, &mut |x, y, z, b, axis| {
+                let (dx, dy, dz) = (x - tree.x, y - tree.base, z - tree.z);
+                debug_assert!([dx, dy, dz].iter().all(|&v| i32::from(v as i8) == v));
+                cells.push((dx as i8, dy as i8, dz as i8, b, axis));
+            });
+            let cells: Arc<[TreeCell]> = cells.into();
+            let mut map = self.grown.lock_cache();
+            if map.len() >= GROWN_MAX {
+                map.clear();
+            }
+            map.insert(*tree, cells.clone());
+            cells
+        });
+        for &(dx, dy, dz, b, axis) in cells.iter() {
+            put(
+                tree.x + i32::from(dx),
+                tree.base + i32::from(dy),
+                tree.z + i32::from(dz),
+                b,
+                axis,
+            );
+        }
+    }
+
     /// At level 0 the trees are placed block for block. At a coarser level the same trees are drawn
     /// into the coarse cells they cover, so a far forest has the silhouette of the near one.
     fn plant_trees(&self, d: &mut [BlockId], pos: ChunkPos, ox: i32, oy: i32, oz: i32) {
@@ -992,7 +1040,7 @@ impl Generator {
                     snowy: c.biome == Biome::Snow,
                     seed: seed ^ salt::TREE_SUBSEED,
                 };
-                tree::grow_axes(&tree, &mut |x: i32, y: i32, z: i32, b: B, axis: Axis| {
+                self.grow_tree(&tree, &mut |x: i32, y: i32, z: i32, b: B, axis: Axis| {
                     // A palm block whose cell reaches the water is dropped, so no palm touches the sea.
                     if tree.species == tree::Species::Palm && !self.cell_is_dry(x, z, cell) {
                         return;

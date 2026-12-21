@@ -846,6 +846,13 @@ impl Shared {
 
     /// The mesh of `pos` with these faces walled, as `World::mesh_seams`.
     pub fn mesh(&self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
+        // An all-air chunk has no mesh, so its neighbours need not be copied round it.
+        if self
+            .loaded(pos)
+            .is_some_and(|c| c.palette == [crate::block::AIR])
+        {
+            return Mesh::default();
+        }
         let p = self.padded(pos, open);
         self.mesh_from(pos, open, &p)
     }

@@ -38,6 +38,7 @@ pub struct ShapeFace {
     pub ao: u8,
 }
 
+#[derive(Default)]
 pub struct Mesh {
     /// Faces of shaped blocks (stairs), cut to their boxes. Not greedy-merged; drawn with the solid faces.
     pub shaped: Vec<ShapeFace>,
@@ -333,6 +334,11 @@ fn class_of(b: BlockId) -> usize {
     }
 }
 
+/// Whether every cell of the chunk itself (the padding aside) is plain air.
+fn interior_is_air(p: &[BlockId]) -> bool {
+    (1..=CS).all(|y| (1..=CS).all(|z| p[pidx(1, y, z)..=pidx(CS, y, z)].iter().all(|&b| b == AIR)))
+}
+
 /// The padded grid as rows along axis `d`. Row `s * P + t`, with `s` the padded coordinate along `d` and `t`
 /// along the second in-plane axis, holds for each class a bit per padded coordinate `a` along the first
 /// in-plane axis, set when that voxel has the class.
@@ -389,6 +395,10 @@ pub fn mesh_padded_blend(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: 
 }
 
 fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Option<&[u8]>) -> Mesh {
+    // Half of a view is open sky: no cell of the chunk's own means nothing to draw.
+    if interior_is_air(p) {
+        return Mesh::default();
+    }
     let mut quads = Vec::new();
     let mut cutout = Vec::new();
     let mut inner = Vec::new();
@@ -414,6 +424,11 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
             any_water |= is_water(b);
         }
         *c = last_c;
+    }
+    // Nothing to draw where solid blocks run right through the padding (deep ground). A lantern still has to be
+    // listed, so a solid chunk with one goes on.
+    if !any_lamp && cls.iter().all(|&c| c as usize == C_SOLID) {
+        return Mesh::default();
     }
     if any_lamp {
         for i in 0..CS {
@@ -1296,6 +1311,26 @@ mod tests {
     use super::*;
 
     /// The class rules assume glass is never a leaf, so a glass voxel is glass and not a leaf.
+    #[test]
+    fn open_air_beside_solid_neighbours_has_no_mesh() {
+        let mut p = vec![1 as BlockId; P * P * P];
+        for y in 1..=CS {
+            for z in 1..=CS {
+                for x in 1..=CS {
+                    p[pidx(x, y, z)] = AIR;
+                }
+            }
+        }
+        let m = mesh_padded(&p);
+        assert_eq!(
+            (m.faces, m.quads.len(), m.water.len(), m.shaped.len()),
+            (0, 0, 0, 0)
+        );
+        // One block of its own, in the last corner, and it is meshed again.
+        p[pidx(CS, CS, CS)] = 1;
+        assert!(!mesh_padded(&p).quads.is_empty() || mesh_padded(&p).faces > 0);
+    }
+
     #[test]
     fn glass_is_not_a_leaf() {
         assert!(!is_leaf(GLASS));
