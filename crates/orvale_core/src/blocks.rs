@@ -1200,7 +1200,9 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + WILD_DEFS.len() // dry grass and the red shrub
     + crate::plates::COUNT // the pressure plates
     + crate::garden_blocks::COUNT // the Garden's models and rich soil
-    + crate::flower_pots::COUNT; // the flower pots: the empty pot and each potted plant, last of all
+    + crate::flower_pots::COUNT // the flower pots: the empty pot and each potted plant
+    + TORCH_DEFS.len() // the torch
+    + STAINED_GLASS.len() * 2; // the stained glass and panes, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1655,8 +1657,96 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         fp += 1;
     }
+    let mut t = 0;
+    while t < TORCH_DEFS.len() {
+        out[at] = TORCH_DEFS[t];
+        at += 1;
+        t += 1;
+    }
+    let mut g = 0;
+    while g < STAINED_GLASS.len() {
+        out[at] = stained_glass_def(g);
+        out[at + 1] = stained_pane_def(g);
+        at += 2;
+        g += 1;
+    }
     out
 }
+
+/// Stained glass (13 Dec 2026), last of all so no id above moves: sixteen glass cubes and sixteen glass panes, one pair
+/// per wool colour in `WOOL_DEFS` order. A stained cube is a glass cube (the mesher marks it, `panes::register_shapes`)
+/// in the wool's colour; a stained pane is a pane of that colour (`panes`).
+pub const STAINED_GLASS: [&str; 16] = [
+    "white_glass",
+    "light_gray_glass",
+    "gray_glass",
+    "black_glass",
+    "brown_glass",
+    "red_glass",
+    "orange_glass",
+    "yellow_glass",
+    "lime_glass",
+    "green_glass",
+    "cyan_glass",
+    "light_blue_glass",
+    "blue_glass",
+    "purple_glass",
+    "magenta_glass",
+    "pink_glass",
+];
+pub const STAINED_PANES: [&str; 16] = [
+    "white_glass_pane",
+    "light_gray_glass_pane",
+    "gray_glass_pane",
+    "black_glass_pane",
+    "brown_glass_pane",
+    "red_glass_pane",
+    "orange_glass_pane",
+    "yellow_glass_pane",
+    "lime_glass_pane",
+    "green_glass_pane",
+    "cyan_glass_pane",
+    "light_blue_glass_pane",
+    "blue_glass_pane",
+    "purple_glass_pane",
+    "magenta_glass_pane",
+    "pink_glass_pane",
+];
+
+const fn stained_glass_def(c: usize) -> BlockDef {
+    BlockDef {
+        name: STAINED_GLASS[c],
+        ..BlockDef::cube(STAINED_GLASS[c], WOOL_DEFS[c].color, 0.3, Material::Glass)
+    }
+}
+
+const fn stained_pane_def(c: usize) -> BlockDef {
+    BlockDef {
+        name: STAINED_PANES[c],
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(STAINED_PANES[c], WOOL_DEFS[c].color, 0.3, Material::Glass)
+    }
+}
+
+/// The torch (13 Dec 2026), last of all: a floor state (the item) and four wall states, `torch::TORCH`. A model the body
+/// walks through; a plant by material, so it breaks by hand at once. The colour is what the far map and particles use.
+const fn torch(name: &'static str) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        light: 12,
+        ..BlockDef::cube(name, [244, 172, 86], 0.05, Material::Plant)
+    }
+}
+
+pub const TORCH_DEFS: [BlockDef; 5] = [
+    torch("torch"),
+    torch("torch_wall_e"),
+    torch("torch_wall_w"),
+    torch("torch_wall_s"),
+    torch("torch_wall_n"),
+];
 
 /// The flower pots (21 Dec 2026), last of all: the empty pot and one block for each potted plant (`flower_pots.rs`).
 /// Fine-voxel floor models that are not solid to the mesher (the pot collides with its own box); the empty pot is the item.
@@ -2315,13 +2405,11 @@ pub const NATURE_DEFS: [BlockDef; 16] = [
     plant("maple_leaf_litter_2", [208, 74, 52]),
     plant("maple_leaf_litter_3", [208, 74, 52]),
     plant("maple_leaf_litter_4", [208, 74, 52]),
-    // The orchard's fruiting leaves (`orchard.rs`): a leaf block warmed red (apple) or gold-green (pear) where the
-    // fruit hangs. Right click shakes the fruit down and leaves a plain leaf.
-    BlockDef::cube("apple_leaf_fruit", [214, 52, 56], 0.6, Material::Leaf),
-    BlockDef::cube("pear_leaf_fruit", [228, 206, 72], 0.6, Material::Leaf),
-    // A shaken leaf, plain green until its fruit grows back (`orchard::regrow`).
-    BlockDef::cube("apple_leaf_bare", [63, 154, 52], 0.6, Material::Leaf),
-    BlockDef::cube("pear_leaf_bare", [63, 154, 52], 0.6, Material::Leaf),
+    // The orchard's fruit (`orchard.rs`): a fruit hanging under the crown, and the bare stalk it leaves when picked.
+    bush_def("apple_hang"),
+    bush_def("pear_hang"),
+    bush_def("apple_stem"),
+    bush_def("pear_stem"),
 ];
 
 /// One state of a bed: a model the body stands on (its box is `beds::HEIGHT` tall), coloured as its wool, quick to break.
@@ -2616,8 +2704,12 @@ mod tests {
             + WILD_DEFS.len()
             + crate::plates::COUNT
             + crate::garden_blocks::COUNT
-            + crate::flower_pots::COUNT;
-        let end = DEFS.len()
+            + crate::flower_pots::COUNT
+            + TORCH_DEFS.len();
+        // Stained glass and its panes are last of all; the checks below look at the table without them.
+        assert_eq!(DEFS[DEFS.len() - 1].name, STAINED_PANES[15]);
+        let old = &DEFS[..DEFS.len() - STAINED_GLASS.len() * 2];
+        let end = old.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
             - TRAPDOORS.len() * 16
@@ -2637,85 +2729,85 @@ mod tests {
             - SAPLING_DEFS.len()
             - LEAF_DEFS.len()
             - HARVEST_DEFS.len();
-        assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
+        assert_eq!(old[end].name, NATURE_DEFS[0].name);
         let tail = SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len();
         assert_eq!(
-            DEFS[DEFS.len() - NEW_TAIL - 1 - BUSH_DEFS.len() - tail].name,
+            old[old.len() - NEW_TAIL - 1 - BUSH_DEFS.len() - tail].name,
             SNOW_LAYERS[6]
         );
         assert_eq!(
-            DEFS[DEFS.len() - NEW_TAIL - 1 - tail].name,
+            old[old.len() - NEW_TAIL - 1 - tail].name,
             BUSH_DEFS[3].name
         );
         let h = HARVEST_DEFS.len();
         assert_eq!(
-            DEFS[DEFS.len() - NEW_TAIL - 1 - LEAF_DEFS.len() - h].name,
+            old[old.len() - NEW_TAIL - 1 - LEAF_DEFS.len() - h].name,
             SAPLING_DEFS[17].name
         );
-        assert_eq!(DEFS[DEFS.len() - NEW_TAIL - 1 - h].name, LEAF_DEFS[5].name);
+        assert_eq!(old[old.len() - NEW_TAIL - 1 - h].name, LEAF_DEFS[5].name);
         assert_eq!(
-            DEFS[DEFS.len() - NEW_TAIL - 1].name,
+            old[old.len() - NEW_TAIL - 1].name,
             HARVEST_DEFS[h - 1].name
         );
         // The pressure plates are last of all (17 Dec, `plates.rs`), the dry grass and the red shrub just before them.
         // The flower pots (21 Dec) are last of all, after the Garden's blocks.
-        let pots = crate::flower_pots::COUNT;
-        assert_eq!(DEFS[DEFS.len() - 1].name, "potted_palm_sapling");
-        assert_eq!(DEFS[DEFS.len() - pots].name, "flower_pot");
-        assert_eq!(DEFS[DEFS.len() - pots - 1].name, "rich_soil");
+        let pots = crate::flower_pots::COUNT + TORCH_DEFS.len();
+        assert_eq!(old[old.len() - TORCH_DEFS.len() - 1].name, "potted_palm_sapling");
+        assert_eq!(old[old.len() - pots].name, "flower_pot");
+        assert_eq!(old[old.len() - pots - 1].name, "rich_soil");
         assert_eq!(
-            DEFS[DEFS.len() - pots - crate::garden_blocks::COUNT].name,
+            old[old.len() - pots - crate::garden_blocks::COUNT].name,
             "sprinkler"
         );
         let garden = crate::garden_blocks::COUNT + pots;
         assert_eq!(
-            DEFS[DEFS.len() - garden - 1].name,
+            old[old.len() - garden - 1].name,
             "iron_pressure_plate_down"
         );
-        let before_plates = DEFS.len() - garden - crate::plates::COUNT;
-        assert_eq!(DEFS[before_plates - 1].name, "red_shrub");
-        assert_eq!(DEFS[before_plates - 2].name, "dry_grass");
+        let before_plates = old.len() - garden - crate::plates::COUNT;
+        assert_eq!(old[before_plates - 1].name, "red_shrub");
+        assert_eq!(old[before_plates - 2].name, "dry_grass");
         let before_wild = before_plates - WILD_DEFS.len();
         // Before them the carrot cake's and cherry pie's states, after the root crops, after the candles (17 Dec).
         let roots = ROOT_CROP_DEFS.len() + crate::cake::NAMES.len();
-        assert_eq!(DEFS[before_wild - 1].name, "cherry_pie_1");
-        assert_eq!(DEFS[before_wild - 9].name, "corn_crop");
-        assert_eq!(DEFS[before_wild - roots - 1].name, "pink_candle_4_lit");
+        assert_eq!(old[before_wild - 1].name, "cherry_pie_1");
+        assert_eq!(old[before_wild - 9].name, "corn_crop");
+        assert_eq!(old[before_wild - roots - 1].name, "pink_candle_4_lit");
         let candles = crate::candles::CANDLES.len() * 8 + roots;
         let gates = FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + candles;
         assert_eq!(
-            DEFS[before_wild - candles - 1].name,
+            old[before_wild - candles - 1].name,
             crate::chains::CHAIN[5].0
         );
         assert_eq!(
-            DEFS[before_wild - candles - crate::chains::CHAIN.len() - 1].name,
+            old[before_wild - candles - crate::chains::CHAIN.len() - 1].name,
             "cherry_fence_gate_5"
         );
         let j = crate::villagers::stations::FACING_NAMES.len();
-        assert_eq!(DEFS[before_wild - gates - 1].name, "map_table_e");
-        assert_eq!(DEFS[before_wild - gates - j - 1].name, "cutting_board_e");
+        assert_eq!(old[before_wild - gates - 1].name, "map_table_e");
+        assert_eq!(old[before_wild - gates - j - 1].name, "cutting_board_e");
         let c = crate::cooking::FACING_NAMES.len() + j;
         assert_eq!(
-            DEFS[before_wild - gates - c - 1].name,
+            old[before_wild - gates - c - 1].name,
             crate::ladder::LADDER[3].0
         );
         assert_eq!(
-            DEFS[before_wild - gates - c - crate::ladder::LADDER.len() - 1].name,
+            old[before_wild - gates - c - crate::ladder::LADDER.len() - 1].name,
             crate::barrel::BARREL[7].0
         );
         assert_eq!(
-            DEFS[DEFS.len() - NEW_TAIL + STORAGE.len() - 1].name,
+            old[old.len() - NEW_TAIL + STORAGE.len() - 1].name,
             STORAGE[13].0
         );
         assert_eq!(
-            DEFS[DEFS.len() - NEW_TAIL - 8 - BUSH_DEFS.len() - tail].name,
+            old[old.len() - NEW_TAIL - 8 - BUSH_DEFS.len() - tail].name,
             BANNERS[15].1[7]
         );
-        assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
+        assert_eq!(old[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
-            DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + WILD_DEFS.len() + crate::plates::COUNT + crate::garden_blocks::COUNT + crate::flower_pots::COUNT + 85 + SLABS.len() * 2
+            old.len(),
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + WILD_DEFS.len() + crate::plates::COUNT + crate::garden_blocks::COUNT + crate::flower_pots::COUNT + TORCH_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
@@ -2746,42 +2838,42 @@ mod tests {
         let st = STATION_DEFS.len() + beds;
         let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
         let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2 + st;
-        assert_eq!(DEFS[end - tail].name, "coarse_dirt");
+        assert_eq!(old[end - tail].name, "coarse_dirt");
         assert_eq!(
-            DEFS[end - st - t2 - pane - stairs - doors - 1].name,
+            old[end - st - t2 - pane - stairs - doors - 1].name,
             "slate_slab_top"
         );
-        assert_eq!(DEFS[end - st - t2 - 1].name, "glass_pane");
+        assert_eq!(old[end - st - t2 - 1].name, "glass_pane");
         assert_eq!(
-            DEFS[end - st - t2 - 2].name,
+            old[end - st - t2 - 2].name,
             "red_sandstone_bricks_stair_west_top"
         );
-        assert_eq!(DEFS[end - st - 1].name, "calcite_slab_top");
-        assert_eq!(DEFS[end - beds - 1].name, "enchanting_table");
-        assert_eq!(DEFS[end - beds].name, "white_wool");
-        assert_eq!(DEFS[end - 2 - STATE_DEFS.len()].name, "pink_bed_7");
-        assert_eq!(DEFS[end - 1 - STATE_DEFS.len()].name, "anvil_z");
-        assert_eq!(DEFS[end - STATE_DEFS.len()].name, "furnace_lit");
-        assert_eq!(DEFS[end - STATE_DEFS.len() + 1].name, "chest_open");
-        assert_eq!(DEFS[end - 1].name, "chest_open_e");
-        assert_eq!(DEFS[end - tail - 1].name, "wheat_flower");
+        assert_eq!(old[end - st - 1].name, "calcite_slab_top");
+        assert_eq!(old[end - beds - 1].name, "enchanting_table");
+        assert_eq!(old[end - beds].name, "white_wool");
+        assert_eq!(old[end - 2 - STATE_DEFS.len()].name, "pink_bed_7");
+        assert_eq!(old[end - 1 - STATE_DEFS.len()].name, "anvil_z");
+        assert_eq!(old[end - STATE_DEFS.len()].name, "furnace_lit");
+        assert_eq!(old[end - STATE_DEFS.len() + 1].name, "chest_open");
+        assert_eq!(old[end - 1].name, "chest_open_e");
+        assert_eq!(old[end - tail - 1].name, "wheat_flower");
         // The farming blocks come after the logs, and the crop stages after them.
-        assert_eq!(DEFS[end - tail - CROP_DEFS.len() - 2].name, "tilled_dirt");
+        assert_eq!(old[end - tail - CROP_DEFS.len() - 2].name, "tilled_dirt");
         assert_eq!(
-            DEFS[end - tail - CROP_DEFS.len() - 1].name,
+            old[end - tail - CROP_DEFS.len() - 1].name,
             "wet_tilled_dirt"
         );
         // The log variants come before the farming blocks: `trunk_x` is the first of them.
         assert_eq!(
-            DEFS[end - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
+            old[end - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
             "trunk_x"
         );
         // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.
-        assert_eq!(DEFS[85].name, "plank_slab");
-        assert_eq!(DEFS[85 + FIRST_SLABS * 2].name, "plank_fence");
-        assert_eq!(DEFS[85 + FIRST_SLABS * 2 + FIRST_FENCES].name, "spruce_log");
+        assert_eq!(old[85].name, "plank_slab");
+        assert_eq!(old[85 + FIRST_SLABS * 2].name, "plank_fence");
+        assert_eq!(old[85 + FIRST_SLABS * 2 + FIRST_FENCES].name, "spruce_log");
         assert_eq!(
-            DEFS[85 + FIRST_SLABS * 2 + FIRST_FENCES + WOODS.len() * 2].name,
+            old[85 + FIRST_SLABS * 2 + FIRST_FENCES + WOODS.len() * 2].name,
             "spruce_plank_slab"
         );
         assert_eq!(REGISTRY.id_of("chest"), Some(66));

@@ -4,7 +4,7 @@
 use crate::mesh::Vertex;
 use crate::pool::Ranges;
 use crate::{memory, mesher, water};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -99,6 +99,9 @@ pub(crate) enum UseKind {
 
 pub(crate) enum Cmd {
     Camera([i32; 3]),
+    /// Build the first view strictly nearest first (not `spawn_fill`'s coarse-first): for a world staged behind a
+    /// gateway, whose held chunks must be a solid disc round the arrival (`app/travel.rs`). Sent before `Camera`.
+    NearFirst,
     /// The player's Reach in blocks: how far a break, placement or use reaches from the eye. Sent every frame from the
     /// stat total (`orvale_core::stats::Stat::Reach`), so gear and prefixes count at once.
     Reach(f32),
@@ -112,6 +115,8 @@ pub(crate) enum Cmd {
         expect: Option<[i32; 3]>,
         /// The player's Sweep: a broken log takes up to this many connected logs of its tree with it.
         sweep: f32,
+        /// The player's Reap: a broken ripe crop takes ripe crops joined to it with it (`orvale_core::reaping`).
+        reap: f32,
     },
     /// Place a block on the face the eye's ray meets. `block` is the block id to put down. `slot` is the bag slot
     /// to take one unit from once the block is down (survival); `None` builds without using up a stack.
@@ -247,6 +252,8 @@ pub(crate) enum Msg {
     Rings(Vec<terrane_core::lod::Bounds>),
     /// A block was broken: its id and cell. The HUD turns it into a drop.
     Broke(BlockId, [i32; 3]),
+    /// A block that gives nothing was broken where it grows straight back: only its sound and burst.
+    Barren(BlockId, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
     Placed(BlockId, [i32; 3], Option<usize>),
     /// A sign was put down: the block as it stands (its state is the way it faces) and its cell, for its writing box.
@@ -407,7 +414,9 @@ pub(crate) fn start_world_in(
     Arc<AtomicUsize>,
 ) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
-    orvale_core::ground::mark_prop_blocks();
+    // Once: the tables are global and never cleared, and filling them again cost 17 ms on each world open.
+    static MARKED: std::sync::Once = std::sync::Once::new();
+    MARKED.call_once(orvale_core::ground::mark_prop_blocks);
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
     let backlog = Arc::new(AtomicUsize::new(0));
@@ -553,6 +562,8 @@ fn worker(
     let cake_lab = std::env::var_os("TERRANE_CAKE_LAB").is_some();
     // The pot lab (TERRANE_POT_LAB): every flower pot, empty and potted (`orvale_core::flower_pots::lab_cells`).
     let pot_lab = std::env::var_os("TERRANE_POT_LAB").is_some();
+    // The flower lab (TERRANE_FLOWER_LAB): every wild flower in clumps (`orvale_core::flower_models::lab_cells`).
+    let flower_lab = std::env::var_os("TERRANE_FLOWER_LAB").is_some();
     // The garden lab (TERRANE_GARDEN_LAB): the Garden's blocks in a row, hedges, a bridge and soils (`orvale_core::garden_blocks::lab_cells`).
     let garden_lab = std::env::var_os("TERRANE_GARDEN_LAB").is_some();
     // The drop lab: the `hud_drops*` captures stand on a plate of their own (`orvale_core::drop_lab`), not on terrain.
@@ -563,6 +574,7 @@ fn worker(
         || garden_lab
         || cake_lab
         || pot_lab
+        || flower_lab
         || lab
         || carpentry
         || door_lab
@@ -788,6 +800,11 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
+    if flower_lab {
+        for ([x, y, z], id) in orvale_core::flower_models::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
     if pot_lab {
         for ([x, y, z], id) in orvale_core::flower_pots::lab_cells() {
             world.set_block(x, y, z, id);
@@ -885,6 +902,7 @@ fn worker(
     let mut teleported = false;
     let mut motion = Motion::default();
     let mut fill_after_jump = spawn_fill(); // after a teleport (and for the first view, `spawn_fill`): build the horizon coarse first (`lod::teleport_order`)
+    let mut near_first = false; // `Cmd::NearFirst`, until the first view is on screen
     let mut on_screen = false; // the last pass left nothing queued, in flight or stale
     let mut holes: u32 = 0; // see `WorldStats::holes`
                             // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
@@ -913,6 +931,8 @@ fn worker(
     let mut sweep_q: Vec<(Instant, [i32; 3], BlockId)> = Vec::new();
     // Logs that just came down, to check whether their tree is gone, and the leaves still to fall with it.
     let mut felled: Vec<[i32; 3]> = Vec::new();
+    // Reap: joined ripe crops still to cut, each with its due time, in the order they fall.
+    let mut reap_q: VecDeque<(Instant, [i32; 3])> = VecDeque::new();
     let mut leaf_q: Vec<(Instant, [i32; 3])> = Vec::new();
     loop {
         let first = if queue.is_empty()
@@ -922,6 +942,7 @@ fn worker(
             && wet_jobs.is_empty()
             && held.is_empty()
             && sweep_q.is_empty()
+            && reap_q.is_empty()
             && leaf_q.is_empty()
         {
             // Between two waves of flowing water, wake for the next one.
@@ -944,6 +965,7 @@ fn worker(
                 && (!wet_jobs.is_empty()
                     || !held.is_empty()
                     || !sweep_q.is_empty()
+                    || !reap_q.is_empty()
                     || !leaf_q.is_empty())
             {
                 std::thread::sleep(Duration::from_millis(4));
@@ -1035,6 +1057,28 @@ fn worker(
                 let _ = tx.send(Msg::Broke(block, at));
                 felled.push(at);
             }
+        }
+        // Reaped crops whose ring has come are cut now, each as a break of its own (the app gives it the same drops,
+        // Fortune, XP and replanting). A pass takes at most `REAP_PER_PASS`, so a huge Reap cannot flood a frame.
+        for _ in 0..REAP_PER_PASS {
+            let Some(&(at, cell)) = reap_q.front() else {
+                break;
+            };
+            if at > Instant::now() {
+                break;
+            }
+            reap_q.pop_front();
+            // It may have changed since the search (trampled, or another break got there first).
+            if !ripe_crop(world.get_block(cell[0], cell[1], cell[2])) {
+                continue;
+            }
+            let Some((block, cell)) = take_cell(&mut world, &mut sent, cell, &respawn) else {
+                continue;
+            };
+            fluid.touch(cell);
+            dirty = true;
+            aim_moved = true;
+            let _ = tx.send(Msg::Broke(block, cell));
         }
         // Once the swept logs are down, a tree with no log left lets go of its leaves (each a beat after the last,
         // outward from the last log).
@@ -1129,6 +1173,7 @@ fn worker(
         }
         for c in cmds {
             match c {
+                Cmd::NearFirst => near_first = true,
                 Cmd::Camera(p) => {
                     if (0..3).any(|a| (p[a] - cam[a]).abs() >= TELEPORT_STEP) {
                         teleported = true;
@@ -1199,6 +1244,7 @@ fn worker(
                     dir,
                     expect,
                     sweep,
+                    reap,
                 } => {
                     if let Some((block, cell)) =
                         break_block(&mut world, &mut sent, eye, dir, expect, reach, &respawn)
@@ -1207,7 +1253,16 @@ fn worker(
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
                         aim_moved = true;
-                        let _ = tx.send(Msg::Broke(block, cell));
+                        // Where the block is still as generated after a break it grew back (the Garden); one that
+                        // is no resource gives nothing.
+                        let barren = !respawn.is_empty()
+                            && !world.is_edited(cell[0], cell[1], cell[2])
+                            && !orvale_core::garden_rules::gives_when_regrown(block);
+                        let _ = tx.send(if barren {
+                            Msg::Barren(block, cell)
+                        } else {
+                            Msg::Broke(block, cell)
+                        });
                         // Sweep: the logs touching a broken log come down with it, up to the player's Sweep.
                         let log = terrane_core::block::is_tree(block)
                             && !terrane_core::block::is_leaf(block);
@@ -1215,6 +1270,18 @@ fn worker(
                             felled.push(cell);
                         }
                         let now = Instant::now();
+                        if ripe_crop(block) {
+                            let extra = orvale_core::reaping::extra_crops(reap, fresh_roll(cell));
+                            for (at, ring) in orvale_core::reaping::spread(cell, extra, |c| {
+                                !reap_q.iter().any(|&(_, q)| q == c)
+                                    && ripe_crop(world.get_block(c[0], c[1], c[2]))
+                            }) {
+                                let due = now + Duration::from_millis(REAP_BEAT_MS * ring as u64);
+                                reap_q.push_back((due, at));
+                            }
+                            // A new harvest may start before the last has finished: keep the queue in due order.
+                            reap_q.make_contiguous().sort_by_key(|&(due, _)| due);
+                        }
                         for (i, at) in sweep_logs(&mut world, cell, if log { sweep } else { 1.0 })
                             .into_iter()
                             .enumerate()
@@ -1774,7 +1841,7 @@ fn worker(
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            queue = if fill_after_jump {
+            queue = if fill_after_jump && !near_first {
                 let levels = view.1;
                 lod::teleport_order((cam[0], cam[1], cam[2]), pending, 64, |p| {
                     ground_is_bare(p, &masks, levels)
@@ -2105,6 +2172,7 @@ fn worker(
         on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
         if on_screen {
             fill_after_jump = false;
+            near_first = false;
         }
         if on_screen {
             settled = true;
@@ -2232,8 +2300,11 @@ fn break_block(
         return None;
     }
     if world.get_block(cell[0], cell[1], cell[2]) == AIR {
-        world.remove_plant(cell[0], cell[1], cell[2]);
-        remesh(sent, cell);
+        // Where the world grows its blocks back (the Garden), a generated plant stays too.
+        if respawn.is_empty() || !respawn_enabled() {
+            world.remove_plant(cell[0], cell[1], cell[2]);
+            remesh(sent, cell);
+        }
         return Some((id, cell));
     }
     let Some(hit) = edit_hit(world, eye, dir, reach) else {
@@ -2243,7 +2314,18 @@ fn break_block(
     if !orvale_core::breaking::breakable(hit.id) {
         return None;
     }
-    let [x, y, z] = hit.block;
+    take_cell(world, sent, hit.block, respawn)
+}
+
+/// Takes the block at `cell` as a finished break does: peels, replants, clears or keeps it, and returns what broke
+/// (for its drops) with the cell, or `None` when the block cannot be taken. A broken target and a reaped crop both go through here.
+fn take_cell(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cell: [i32; 3],
+    respawn: &terrane_core::dimension::RespawnTable,
+) -> Option<(BlockId, [i32; 3])> {
+    let [x, y, z] = cell;
     let was = world.get_block(x, y, z);
     // A block the designers marked to respawn (`thinway::respawn_table`) drops as a break but stays: the cell is
     // never edited, so nothing is saved. Cells the player placed or changed break as usual and never regrow.
@@ -2252,60 +2334,71 @@ fn break_block(
         && respawn_enabled()
         && !world.is_edited(x, y, z)
     {
-        return Some((was, hit.block));
+        return Some((was, cell));
     }
     // In the Garden a broken crop is replanted at stage 0 at once (Nate, 18 Dec: every crop respawns as its smallest
     // stage). It is a player's farming, so the new sprout is a normal saved edit, and the drop is the crop's own.
     if !respawn.is_empty() {
         if let Some(sprout) = orvale_core::farming::crop_at_stage(was, 0) {
             world.set_block(x, y, z, sprout);
-            remesh(sent, hit.block);
-            return Some((was, hit.block));
+            remesh(sent, cell);
+            return Some((was, cell));
         }
     }
     // A cherry bush is replanted the same way, as a young bush, whatever stage it was at.
     if !respawn.is_empty() && orvale_core::cherry_bush::is_bush(was) {
         world.set_block(x, y, z, orvale_core::cherry_bush::stage_id(0));
-        remesh(sent, hit.block);
-        return Some((was, hit.block));
+        remesh(sent, cell);
+        return Some((was, cell));
+    }
+    // An orchard fruit hit in the Garden is picked: its stalk stays to bear again, and a stalk cannot be broken.
+    if !respawn.is_empty() && orvale_core::orchard::is_stem(was) {
+        return None;
+    }
+    if !respawn.is_empty() {
+        if let Some(stem) = orvale_core::orchard::spent_of(was) {
+            world.set_block(x, y, z, stem);
+            remesh(sent, cell);
+            return Some((was, cell));
+        }
     }
     // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
     if let Some((left, drop)) = orvale_core::carpets::peel(was) {
         world.set_block(x, y, z, left);
-        remesh(sent, hit.block);
-        return Some((drop, hit.block));
+        remesh(sent, cell);
+        return Some((drop, cell));
     }
     // A carrot cake with a slice gone breaks into nothing (the state itself is reported, and it drops no item).
     if orvale_core::cake::is_eaten(was) {
         world.set_block(x, y, z, AIR);
-        remesh(sent, hit.block);
-        return Some((was, hit.block));
+        remesh(sent, cell);
+        return Some((was, cell));
     }
     // A potted plant lifts its plant out and leaves the empty pot; the plant is what drops.
     if let Some((pot, plant)) = orvale_core::flower_pots::peel(was) {
         world.set_block(x, y, z, pot);
-        remesh(sent, hit.block);
-        return Some((plant, hit.block));
+        remesh(sent, cell);
+        return Some((plant, cell));
     }
     // A cell of several candles loses one and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::candles::peel(was) {
         world.set_block(x, y, z, left);
-        remesh(sent, hit.block);
-        return Some((drop, hit.block));
+        remesh(sent, cell);
+        return Some((drop, cell));
     }
     // A snow layer thicker than one loses a layer and drops one, like a carpet.
     if let Some((left, drop)) = orvale_core::snow_layers::peel(was) {
         world.set_block(x, y, z, left);
-        remesh(sent, hit.block);
-        return Some((drop, hit.block));
+        remesh(sent, cell);
+        return Some((drop, cell));
     }
     // A door, a bed or a banner takes its other half with it, and drops once.
     let other = if orvale_core::doors::is_door(was) {
-        orvale_core::door_edits::partner_of(world, hit.block)
+        orvale_core::door_edits::partner_of(world, cell)
     } else if orvale_core::beds::is_bed(was) {
-        orvale_core::bed_edits::partner_of(world, hit.block)
+        orvale_core::bed_edits::partner_of(world, cell)
     } else if orvale_core::banners::is_banner(was) {
-        banner_partner(world, hit.block)
+        banner_partner(world, cell)
     } else {
         None
     };
@@ -2319,13 +2412,13 @@ fn break_block(
             world.set_block(x, y, z, s);
         }
     }
-    remesh(sent, hit.block);
+    remesh(sent, cell);
     if let Some(o) = other {
         orvale_core::door_edits::clear(world, &mut |c| remesh(sent, c), o);
     }
     // A model block (a lantern in any state) breaks as its base item, whichever state it was in. A log lying along an
     // axis breaks as the upright log it is a copy of.
-    Some((model::base(terrane_core::block::unvariant(was)), hit.block))
+    Some((model::base(terrane_core::block::unvariant(was)), cell))
 }
 
 /// Milliseconds per block of distance from the last log to a falling leaf.
@@ -2427,14 +2520,22 @@ fn orphan_leaves(world: &mut World, from: [i32; 3]) -> Vec<([i32; 3], i32)> {
         .collect()
 }
 
+/// Whether `id` is a fully grown crop (what Reap starts from and spreads through; a cherry bush is not a crop).
+fn ripe_crop(id: BlockId) -> bool {
+    orvale_core::farming::crop_of(id).is_some_and(|(_, stage)| stage >= orvale_core::crops::RIPE)
+}
+
+/// Milliseconds between one ring of reaped crops and the next.
+const REAP_BEAT_MS: u64 = 30;
+/// The most reaped crops cut in one pass of the world thread.
+const REAP_PER_PASS: usize = 32;
+
 /// Milliseconds between one swept log and the next.
 const SWEEP_BEAT_MS: u64 = 70;
 
-/// Sweep: after a log at `cell` broke, picks more connected logs (they come down one by one, `sweep_q`) (the nearest first, any of the 26 neighbours so a
-/// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
-/// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
-fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
-    // A fresh roll every chop (the clock's nanoseconds, mixed with the cell), so 1.5 varies from chop to chop.
+/// A fresh number in [0, 1) for one break (the clock's nanoseconds mixed with the cell), so a fractional Sweep or
+/// Reap varies from break to break.
+fn fresh_roll(cell: [i32; 3]) -> f32 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| {
@@ -2446,7 +2547,14 @@ fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
         ^ (cell[2] as u32).wrapping_mul(83492791);
     h = (h ^ (h >> 16)).wrapping_mul(0x45d9f3b);
     h ^= h >> 16;
-    let roll = (h & 0xffff) as f32 / 65536.0;
+    (h & 0xffff) as f32 / 65536.0
+}
+
+/// Sweep: after a log at `cell` broke, picks more connected logs (they come down one by one, `sweep_q`) (the nearest first, any of the 26 neighbours so a
+/// leaning trunk and its branches count) so that the chop takes `logs_broken(sweep)` logs in all. Returns their cells.
+/// Only logs are swept: leaves and every other block stay. `block` of the first break must be a log, else nothing.
+fn sweep_logs(world: &mut World, cell: [i32; 3], sweep: f32) -> Vec<[i32; 3]> {
+    let roll = fresh_roll(cell);
     let extra = orvale_core::stats::logs_broken(sweep, roll).saturating_sub(1) as usize;
     let mut out = Vec::new();
     if extra == 0 {
@@ -3038,7 +3146,7 @@ fn use_on(
                     PICKED.with(|p| p.set(Some((h.id, h.block))));
                     return Some(h.block);
                 }
-                // A fruiting leaf is shaken: the fruit comes down (the world reports it as a break) and a plain leaf stays.
+                // A hanging fruit is shaken loose: it comes down (the world reports it as a break) and its stalk stays.
                 Some(h) if orvale_core::orchard::is_fruiting(h.id) => {
                     world.set_block(
                         h.block[0],
@@ -3112,8 +3220,12 @@ fn landed_after_fall(world: &mut World, c: [i32; 3]) -> Option<u8> {
 
 /// The clock a use or a growth check reads: game ticks (20 a second) since the world started.
 fn now_tick(clock: Instant) -> u64 {
-    clock.elapsed().as_millis() as u64 / 50
+    clock.elapsed().as_millis() as u64 / 50 + SKIPPED_TICKS.load(Ordering::Relaxed)
 }
+
+/// Game ticks a scripted run has jumped ahead (`tick skip`), so growth that takes minutes can be checked in seconds.
+pub(crate) static SKIPPED_TICKS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
 /// Bone meal or fertilizer on the cherry bush the aim meets (`cherry_bush::feed`). A use on a bush that is not yet
 /// ripe takes the meal even when the roll moves it nowhere, as bone meal does; a ripe bush refuses it.
@@ -3298,8 +3410,8 @@ fn grow_bushes(
     changed
 }
 
-/// A shaken orchard leaf bears fruit again (`orchard::regrow`): one look over the loaded full-detail chunks near `cam`,
-/// skipping every chunk with no bare leaf in its palette. Returns whether any leaf changed.
+/// A picked orchard fruit grows back (`orchard::regrow`): one look over the loaded full-detail chunks near `cam`,
+/// skipping every chunk with no stalk in its palette. Returns whether any fruit grew.
 fn regrow_fruit(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
@@ -3308,7 +3420,7 @@ fn regrow_fruit(
     to: u64,
 ) -> bool {
     let cs = terrane_core::CS as i32;
-    let bare = orvale_core::orchard::bare_leaves();
+    let stem = orvale_core::orchard::stems();
     let (ccx, ccz) = (cam[0].div_euclid(cs), cam[2].div_euclid(cs));
     let mut found: Vec<([i32; 3], BlockId)> = Vec::new();
     for p in world.loaded_positions() {
@@ -3320,7 +3432,7 @@ fn regrow_fruit(
         if !chunk
             .palette
             .iter()
-            .any(|&b| bare.iter().any(|&(k, _)| k == b))
+            .any(|&b| stem.iter().any(|&(k, _)| k == b))
         {
             continue;
         }
@@ -3332,7 +3444,7 @@ fn regrow_fruit(
                         ly as usize,
                         lz as usize,
                     ));
-                    if let Some(&(_, fruit)) = bare.iter().find(|&&(k, _)| k == b) {
+                    if let Some(&(_, fruit)) = stem.iter().find(|&&(k, _)| k == b) {
                         found.push(([p.x * cs + lx, p.y * cs + ly, p.z * cs + lz], fruit));
                     }
                 }
@@ -5570,6 +5682,42 @@ mod leaf_fall_tests {
         }
         world.set_block(0, 250, 0, terrane_core::block::Block::Leaf as BlockId);
         assert!(orphan_leaves(&mut world, [0, 249, 0]).is_empty());
+    }
+
+    /// Reap on a ripe field: every found crop breaks the way an aimed one does. `--nocapture` shows the times.
+    #[test]
+    fn reaped_crops_break_like_aimed_ones() {
+        let mut world = World::new(5, 1 << 28, None);
+        let ripe = orvale_core::farming::crop_block(
+            orvale_core::crops::Crop::Wheat,
+            orvale_core::crops::RIPE,
+        )
+        .expect("ripe wheat");
+        for x in -16..=16 {
+            for z in -16..=16 {
+                world.set_block(x, 250, z, ripe);
+            }
+        }
+        let t = Instant::now();
+        let found =
+            orvale_core::reaping::spread([0, 250, 0], orvale_core::reaping::MAX_EXTRA, |c| {
+                ripe_crop(world.get_block(c[0], c[1], c[2]))
+            });
+        let search = t.elapsed();
+        let mut sent = HashSet::new();
+        let none = terrane_core::dimension::RespawnTable::default();
+        let t = Instant::now();
+        for &(cell, _) in &found {
+            let (block, at) = take_cell(&mut world, &mut sent, cell, &none).expect("taken");
+            assert_eq!((block, at), (ripe, cell));
+            assert_eq!(world.get_block(cell[0], cell[1], cell[2]), AIR);
+        }
+        println!(
+            "reap {} crops: search {search:?}, break {:?}",
+            found.len(),
+            t.elapsed()
+        );
+        assert_eq!(found.len() as u32, orvale_core::reaping::MAX_EXTRA);
     }
 
     #[test]

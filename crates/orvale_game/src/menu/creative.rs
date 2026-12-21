@@ -48,8 +48,8 @@ const TRASH_RED: [u8; 3] = [0xD9, 0x5F, 0x4F];
 /// How far a new tab's grid rises in, in points, as it fades in.
 const TURN_RISE: f32 = 14.0;
 
-/// The tab order: All first (the id-ordered list), then the seven categories.
-const TABS: [Option<Category>; 8] = [
+/// The tab order: All first (the id-ordered list), then the categories.
+const TABS: [Option<Category>; 9] = [
     None,
     Some(Category::Blocks),
     Some(Category::Decor),
@@ -58,6 +58,7 @@ const TABS: [Option<Category>; 8] = [
     Some(Category::Equipment),
     Some(Category::Food),
     Some(Category::Materials),
+    Some(Category::Creatures),
 ];
 
 /// A tab's icon is one of Nate's glyphs (14 by 14, flat, one colour with the hard shadow), drawn with a 2 point cell
@@ -76,6 +77,7 @@ fn tab_code(tab: Option<Category>) -> &'static str {
         Some(Category::Equipment) => "E036",
         Some(Category::Food) => "E04F",
         Some(Category::Materials) => "E04E",
+        Some(Category::Creatures) => "E071",
     }
 }
 
@@ -91,6 +93,7 @@ fn tab_glyph_rgb(tab: Option<Category>) -> [u8; 3] {
         Some(Category::Equipment) => Chat::LightPurple,
         Some(Category::Food) => Chat::Red,
         Some(Category::Materials) => Chat::Aqua,
+        Some(Category::Creatures) => Chat::Gold,
     }
     .rgb()
 }
@@ -112,6 +115,7 @@ fn tab_blurb(tab: Option<Category>) -> &'static str {
         }
         Some(Category::Food) => "Crops, meat and fish.",
         Some(Category::Materials) => "Ingots, gems, dyes and drops for crafting.",
+        Some(Category::Creatures) => "Spawn eggs: right-click a block to put the creature there.",
     }
 }
 
@@ -126,6 +130,7 @@ fn tab_colour(tab: Option<Category>) -> [u8; 3] {
         Some(Category::Equipment) => theme::STROKE,
         Some(Category::Food) => theme::EMBER_SOFT,
         Some(Category::Materials) => theme::EMBER,
+        Some(Category::Creatures) => theme::GLOW,
     }
 }
 

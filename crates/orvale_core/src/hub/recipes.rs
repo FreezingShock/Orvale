@@ -85,6 +85,9 @@ pub fn category(r: &Recipe) -> Cat {
             // Candles are carpentry beside the lantern; the dyed ones stay with them, not with the dyes.
             k if k == "candle" || k.ends_with("_candle") => Cat::Carpentry,
             k if k.ends_with("_ingot") => Cat::Mining,
+            // Stained glass sits with glass; its panes with the plain pane.
+            k if k.ends_with("_glass_pane") => Cat::Carpentry,
+            k if k.ends_with("_glass") => Cat::Mining,
             k if crate::blocks::STORAGE.iter().any(|b| b.0 == k) => Cat::Mining,
             "brick" | "chiselled_stone" | "glass" | "sandstone" | "mossy_cobble" | "dark_brick"
             | "tile" | "glow_stone" | "furnace" | "blast_furnace" | "smoker" | "cobble"
@@ -92,7 +95,7 @@ pub fn category(r: &Recipe) -> Cat {
             "orvale:fishing_rod" => Cat::Fishing,
             "orvale:bucket" | "orvale:shears" | "orvale:flint_and_steel" => Cat::General,
             k if crate::cooking::is_knife(k) => Cat::Farming,
-            "plank" | "orvale:stick" | "lantern" | "glass_pane" | "chest" | "timber_frame"
+            "plank" | "orvale:stick" | "lantern" | "torch" | "glass_pane" | "chest" | "timber_frame"
             | "crafting_table" | "barrel" | "ladder" | "chain" | "cutting_board"
             | "compost_bin" | "bookshelf" | "lectern" | "loom" | "fletching_bench"
             | "map_table" => Cat::Carpentry,
@@ -120,6 +123,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:gem_dust" => "Glow stone (one break in three)",
         "orvale:stick" | "plank" | "glass" => "Crafted in the 2 by 2 grid",
         "glass_pane" => "Crafted in the 2 by 2 grid",
+        k if k.ends_with("_glass") => "Stained with dye, from glass",
         "stone" | "cobble" => "Break stone",
         "iron_ore" => "Mine iron ore in the first ring",
         "sand" => "Break sand",
@@ -169,6 +173,9 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:bone" => "Defeat skeletons",
         "orvale:ember" => "Rare drop from zombies and skeletons, Lv. 10 and up",
         "orvale:fox_tail" => "Hunt foxes",
+        k if crate::creatures::egg::kind_of(k).is_some() => {
+            "Creative menu only: right-click a block"
+        }
         "orvale:feather" => "Startle a bird, or hunt chickens",
         "orvale:flint" => "Break gravel (about one in four)",
         "orvale:bone_meal" => "Grind bones into meal",

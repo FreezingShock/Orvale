@@ -38,6 +38,8 @@ pub enum Stat {
     MiningFortune,
     ChopPower,
     FarmingFortune,
+    /// Extra ripe crops one harvest cuts (`reaping`): 10 = one, the remainder a chance of one more. Base 10.
+    Reap,
     ForagingFortune,
     FishingSpeed,
     /// Each point adds 0.05 points of pearl chance on a catch (Nate, 13 Dec: pearl luck moved here from Magic Find).
@@ -236,6 +238,13 @@ pub const REGISTRY: &[Info] = &[
         keep: "Wiki Farming Fortune. Already on the Farming page, where Farming levels add to it.",
     },
     Info {
+        stat: Stat::Reap,
+        name: "Reap",
+        group: Group::Farming,
+        text: "Harvesting a ripe crop also cuts ripe crops joined to it: 1 more per 10.",
+        keep: "Orvale's own stat (21 Dec). Base 10; spreads ring by ring (`reaping::spread`).",
+    },
+    Info {
         stat: Stat::FishingSpeed,
         name: "Fishing Speed",
         group: Group::Fishing,
@@ -288,8 +297,8 @@ pub const REGISTRY: &[Info] = &[
         stat: Stat::Respiration,
         name: "Respiration",
         group: Group::Misc,
-        text: "Longer breath underwater. 30 is the base.",
-        keep: "Stands in for wiki Respiration (base 30). Display only for now.",
+        text: "Longer breath underwater. Each point is half a second; 30 is the base.",
+        keep: "Stands in for wiki Respiration (base 30). Sets the breath bar (health::max_breath).",
     },
     Info {
         stat: Stat::WisdomCombat,
@@ -382,6 +391,7 @@ impl Stat {
         match self {
             Stat::Intelligence => 100.0,
             Stat::Respiration => 30.0,
+            Stat::Reap => 10.0,
             Stat::ChopPower => 1.0,
             Stat::Regeneration => 3.0,
             Stat::JumpHeight => 100.0,
@@ -870,6 +880,7 @@ pub const ICONS: &[(Stat, &str)] = &[
     (Stat::MiningFortune, "E053"),
     (Stat::ChopPower, "E02E"),
     (Stat::FarmingFortune, "E051"),
+    (Stat::Reap, "E051"),
     (Stat::ForagingFortune, "E054"),
     (Stat::FishingSpeed, "E00C"),
     (Stat::TreasureChance, "E025"),
@@ -903,7 +914,7 @@ pub fn colour(stat: Stat) -> Rgb {
 pub fn chat(stat: Stat) -> crate::chat_palette::Chat {
     use crate::chat_palette::Chat::*;
     match stat {
-        Stat::Health | Stat::Strength | Stat::Regeneration => Red,
+        Stat::Health | Stat::Strength | Stat::Regeneration | Stat::Reap => Red,
         Stat::Defense => Green,
         Stat::Intelligence => Aqua,
         Stat::Speed => White,

@@ -706,7 +706,7 @@ pub fn block_look(id: BlockId) -> Look {
     if crate::panes::is_pane(id) {
         // A pane is its post with an arm either side, held upright like a fence.
         return Look {
-            pieces: voxel_pieces(&crate::panes::item_voxels(), crate::models::GRID),
+            pieces: voxel_pieces(&crate::panes::item_voxels(id), crate::models::GRID),
             form: Form::Plant,
             glow,
         };
@@ -907,6 +907,11 @@ fn material_look(key: &str) -> Option<Look> {
                 forge::fish(f.body, f.belly, f.fin, crate::fishing::is_cooked(k)),
                 f.body,
             )
+        }
+        k if crate::creatures::egg::kind_of(k).is_some() => {
+            let c =
+                crate::creatures::egg::colours(crate::creatures::egg::kind_of(k).expect("checked"));
+            small(forge::spawn_egg(c.shell, c.accent), c.accent)
         }
         k if crate::cooking::is_knife(k) => {
             let (sw, glow) = forge::knife_swatch(k);

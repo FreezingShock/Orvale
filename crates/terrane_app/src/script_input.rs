@@ -184,6 +184,11 @@ pub enum Check {
     SwitchIdle,
     /// At least `0` chunks are in the pool (`expect chunks 500`): the world has loaded.
     Chunks(usize),
+    /// The breath left, in seconds, is within `min` and `max` (inclusive).
+    Breath {
+        min: f32,
+        max: f32,
+    },
     /// The player's health is within `min` and `max` (inclusive).
     Health {
         min: f32,
@@ -232,6 +237,8 @@ pub enum Act {
     Hold,
     /// Keeps the player's own figure out of the frame for the rest of the run (overhead views).
     NoBody,
+    /// Jumps the growth clock ahead (`tick skip`).
+    SkipTicks(u64),
     /// Puts the feet at `at` and turns the view to `yaw` and `pitch` (radians, `yaw = atan2(dz, dx)`), with no fall.
     Stand {
         at: [f32; 3],
@@ -296,6 +303,14 @@ pub enum Op {
     Landed(u64),
     /// Holds the script until the world has streamed in and every reveal has finished, or until the timeout (ms).
     Settled(u64),
+    /// Holds the script until the breath left is within `min..=max` and the health is at most `health`, or the
+    /// timeout (ms). Game time runs slower than the clock on a software GPU, so a fixed wait cannot time these.
+    Vitals {
+        min: f32,
+        max: f32,
+        health: f32,
+        ms: u64,
+    },
     /// Holds the script until the ground within 64 blocks has streamed in (after the world started on it), or the timeout (ms).
     Near(u64),
     /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
@@ -305,6 +320,12 @@ pub enum Op {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Wait {
     Idle,
+    Vitals {
+        min: f32,
+        max: f32,
+        health: f32,
+        deadline: Instant,
+    },
     Frames(u32),
     Until(Instant),
     /// A shot was asked for and has not been saved yet.
@@ -387,6 +408,7 @@ impl Runner {
             | Wait::Landed { .. }
             | Wait::AimOff { .. }
             | Wait::Settled { .. }
+            | Wait::Vitals { .. }
             | Wait::Near { .. } => return due,
             Wait::Idle => {}
         }
@@ -415,6 +437,20 @@ impl Runner {
                         since: now,
                         started: false,
                     }
+                }
+                Op::Vitals {
+                    min,
+                    max,
+                    health,
+                    ms,
+                } => {
+                    self.wait = Wait::Vitals {
+                        min,
+                        max,
+                        health,
+                        deadline: now + Duration::from_millis(ms),
+                    };
+                    return due;
                 }
                 Op::Settled(ms) => {
                     self.wait = Wait::Settled {
@@ -512,6 +548,30 @@ impl Runner {
                     since,
                     started,
                 };
+            }
+        }
+    }
+
+    /// Called once per frame with the breath left and the health. A `wait_vitals` ends when both are in range; it
+    /// fails at its timeout.
+    pub fn vitals_frame(&mut self, breath: f32, hp: f32, now: Instant) {
+        if let Wait::Vitals {
+            min,
+            max,
+            health,
+            deadline,
+        } = self.wait
+        {
+            let ok = (min..=max).contains(&breath) && hp <= health;
+            if ok || now >= deadline {
+                self.wait = Wait::Idle;
+                if !ok {
+                    self.failed += 1;
+                }
+                let word = if ok { "PASS" } else { "FAIL" };
+                self.report.push(format!(
+                    "{word} wait_vitals: breath {breath:.1}, health {hp:.1}"
+                ));
             }
         }
     }
@@ -676,6 +736,16 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["wait_ms", ms] => ops.push(Op::Millis(num(ms)?)),
         ["wait_landed", ms] => ops.push(Op::Landed(num(ms)?)),
         ["wait_near", ms] => ops.push(Op::Near(num(ms)?)),
+        ["wait_vitals", min, max, health, ms] => ops.push(Op::Vitals {
+            min: num(min)?,
+            max: num(max)?,
+            health: num(health)?,
+            ms: num(ms)?,
+        }),
+        ["expect", "breath", min, max] => ops.push(Op::Act(Act::Expect(Check::Breath {
+            min: num(min)?,
+            max: num(max)?,
+        }))),
         ["wait_settled", ms] => ops.push(Op::Settled(num(ms)?)),
         ["wait_aim_off", name, ms] => ops.push(Op::AimOff(name.to_string(), num(ms)?)),
         ["key", state, name] => {
@@ -938,6 +1008,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pinned", key] => {
             ops.push(Op::Act(Act::Expect(Check::Pinned { key: none_or(key) })))
         }
+        ["tick", "skip", n] => ops.push(Op::Act(Act::SkipTicks(num(n)?))),
         ["quit"] => ops.push(Op::Act(Act::Quit)),
         _ => return Err("unknown line".into()),
     }

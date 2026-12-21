@@ -186,10 +186,10 @@ pub fn face_fringe(p: &[BlockId], rank: &[u8], c: [usize; 3], d: usize) -> Fring
             *slot = Some(id);
         }
     }
-    for slot in 0..4 {
-        if let Some((_, id)) = edge[slot] {
+    for (slot, e) in edge.iter_mut().enumerate() {
+        if let Some((_, id)) = *e {
             if !kept.contains(&Some(id)) {
-                edge[slot] = None;
+                *e = None;
                 mask &= !(1 << slot);
                 for (k, &cs) in CORNER_SLOT.iter().enumerate() {
                     if cs == slot {
@@ -485,10 +485,8 @@ mod tests {
                             f.mask & bit == 0 || r[n as usize] > own,
                             "mask bit for side {slot} without a spiller"
                         );
-                        if f.mask & bit != 0 {
-                            if !kinds_seen.contains(&n) {
-                                kinds_seen.push(n);
-                            }
+                        if f.mask & bit != 0 && !kinds_seen.contains(&n) {
+                            kinds_seen.push(n);
                         }
                     }
                     let corners = [

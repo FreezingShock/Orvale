@@ -22,3 +22,8 @@
 
 ## Follow-up (PR after 1785 merged)
 - #1785 squash-merged before my last push, so the trade script and the talk-box label went into a second PR. Trade menu header now says "Market stall" (`TradeView.stall`). Headless run of garden_market_trade.input: 11 PASS, 0 FAIL.
+
+## Follow-up: name plate and trade script
+- The world name plate over Tobin now reads "Market stall", like the talk box and trade header (it read the job, "Cook").
+- `garden_market_trade.input` holds Digit2 after the dialog has faded in; this version passed every check on the PC GPU.
+- The plate change is compiled only, not seen running.
