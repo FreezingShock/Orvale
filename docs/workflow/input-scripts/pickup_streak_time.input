@@ -1,0 +1,87 @@
+# Whole-frame time of a 64-icon pickup burst (21 Dec 2026). The same pickup as pickup_streak.input on the real clock, with no shots, since a
+# shot stalls the game. Run with TERRANE_DROP_LAB=1 TERRANE_AB_UI_TIMING=1, never with TERRANE_FIXED_CLOCK. When the last icon lands, stderr
+# gets one "pickup burst:" line: mean and worst frame while icons flew, and the same for the 240 frames before.
+wait_ms 8000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 4000
+expect menu closed
+stand -1099.5 182 1024.5 0 -1.5
+wait_landed 60000
+key tap Digit9
+wait 5
+expect held none
+give chest 856
+wait_ms 3000
+expect held chest
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+key tap KeyQ
+give chest 75
+wait_ms 9000
+expect count chest 931
+expect held chest
+quit

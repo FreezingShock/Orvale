@@ -195,6 +195,13 @@ fn inside(b: &Bounds, p: [f32; 3]) -> bool {
     (0..3).all(|a| p[a] >= b.lo[a] && p[a] < b.hi[a])
 }
 
+/// How much of a coarser chunk's size the finer copy takes to fade out, measured in from its outer edge. It must be
+/// under 1: the coarser copy yields from a full chunk in, and the gap between the two is what keeps a grazing ray from
+/// losing both. A coarse surface a block higher than the fine one is met some blocks nearer the camera, so with no gap
+/// (1.0, until 21 Dec 2026) the fine copy dropped the pixel at its hit while the coarse copy had already yielded at its
+/// own, and rows of sky dots showed in the ground. `wgsl` mirrors this.
+pub const FINE_FADE: f32 = 0.5;
+
 /// Whether ring `lod` draws the fragment at world position `p`, given the threshold `t` in [0, 1) for
 /// that fragment (an ordered dither value, the same for both rings at one pixel).
 ///
@@ -231,7 +238,7 @@ pub fn keep_masked(
     }
     if parent {
         if let Some(c) = bounds.get(lod + 1) {
-            if inside(c, p) && t >= inset(&bounds[lod], p) / c.size {
+            if inside(c, p) && t >= inset(&bounds[lod], p) / (c.size * FINE_FADE) {
                 return false;
             }
         }

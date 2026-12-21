@@ -1,4 +1,4 @@
-//! Page changes between the pause-family panels (Pause, Seed, Time, Season). Each page is a layer with an opacity
+//! Page changes between the pause-family panels (the title, Pause, Options and the rest). Each page is a layer with an opacity
 //! that a spring drives toward 1 (shown) or 0 (leaving). A change never restarts a layer: a page that is already
 //! fading is retargeted from its current value and velocity, so a fast reversal carries on from where it is.
 use super::Page;
@@ -6,8 +6,10 @@ use terrane_ui::motion;
 
 /// The spring: stiffness and damping per second. Slightly under critical damping, so the panel settles with a
 /// small, soft overshoot. The step itself is `motion::spring`, shared with every other liquid move.
-const STIFFNESS: f32 = 170.0;
-const DAMPING: f32 = 22.0;
+/// Worked out over `pause::show`'s crossfade: the new page is readable (90%) 200 ms after the click and everything is
+/// at rest by 340 ms. The first pair (170, 22) took 280 ms and crept on to 650 ms, which read as lag.
+const STIFFNESS: f32 = 420.0;
+const DAMPING: f32 = 37.0;
 /// A layer is gone once it is leaving and this faint.
 const GONE: f32 = 0.002;
 
@@ -110,7 +112,7 @@ impl Morph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const PAGES: [Page; 4] = [Page::Pause, Page::Seed, Page::Options, Page::Time];
+    const PAGES: [Page; 4] = [Page::Pause, Page::Seed, Page::Options, Page::Updates];
 
     fn settle(m: &mut Morph) {
         for _ in 0..600 {

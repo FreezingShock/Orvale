@@ -89,9 +89,9 @@ pub(crate) fn lamp_far_on() -> bool {
     *ON.get_or_init(|| std::env::var("TERRANE_LAMP_FAR").as_deref() != Ok("0"))
 }
 
-/// World positions of a chunk's lanterns, at the centre of each block. Finest chunks keep them exactly. Coarser
+/// World positions of a chunk's light sources, at the centre of each block, with each one's level in the fourth place. Finest chunks keep them exactly. Coarser
 /// levels (when `lamp_far_on`) keep them at their cell's centre, so lanterns light the far ground too.
-pub(crate) fn lamp_points(pos: ChunkPos, lamps: &[[u8; 3]]) -> Vec<[f32; 3]> {
+pub(crate) fn lamp_points(pos: ChunkPos, lamps: &[[u8; 4]]) -> Vec<[f32; 4]> {
     if pos.lod != 0 && !lamp_far_on() {
         return Vec::new();
     }
@@ -104,6 +104,7 @@ pub(crate) fn lamp_points(pos: ChunkPos, lamps: &[[u8; 3]]) -> Vec<[f32; 3]> {
                 ox as f32 + (l[0] as f32 + 0.5) * cell,
                 oy as f32 + (l[1] as f32 + 0.5) * cell,
                 oz as f32 + (l[2] as f32 + 0.5) * cell,
+                l[3] as f32,
             ]
         })
         .collect()

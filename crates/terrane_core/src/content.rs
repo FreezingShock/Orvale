@@ -28,6 +28,11 @@ pub trait SpawnContent: Sync {
     fn state_block(&self, _dx: i32, _dy: i32, _dz: i32, _seed: u64) -> Option<BlockId> {
         None
     }
+    /// How far from the plaza's centre (blocks, horizontal) this content places blocks. The landmark pass covers the
+    /// landmark's own radius even when this is smaller.
+    fn reach(&self) -> f32 {
+        0.0
+    }
     /// The top block of a column at an offset from spawn, or None where the content leaves the ground alone.
     fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<Block>;
     /// The same as `surface`, for the spawn plaza in biome `biome`. Content themes its ground per biome here.

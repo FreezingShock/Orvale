@@ -46,8 +46,9 @@ all (`None`) and costs what it did before block light. Coarse levels flood their
 - A slow, gentle flicker (`light_flicker`, about 4%) snapped to the 1/16 texel grid. `TERRANE_LIGHT_FLICKER=0` turns it off.
 - Props (fine voxels) take the level at their cell (`terrane_props::tag`); a light source's own model takes 5 levels less,
   so a lantern's frame reads as metal beside its flame. Water takes the level in four steps.
-- Figures (players, creatures, the hand, a swinging door) have no baked light: they take the 16 nearest lanterns per
-  pixel (`shader.wgsl` `lamp_light`), with the same level curve and colours, so they match the ground they stand on.
+- Figures (players, creatures, the hand, chest lids) have no baked light: they take 16 light sources per pixel
+  (`shader.wgsl` `lamp_light`), each at its own level (a candle 6, a lantern 14), with the same level curve and colours,
+  so they match the ground they stand on. The 16 are the strongest at the camera: level less distance.
 
 ## Edits
 

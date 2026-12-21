@@ -44,7 +44,12 @@ pub(crate) struct Sky {
     pub(crate) realm: Option<orvale_core::sky_look::RealmSky>,
     /// The dimension the player is in (top bar tab), `None` at home.
     pub(crate) dimension: Option<u32>,
+    /// A picked time of day the clock is sweeping to: the day count it left, the one it lands on, and its progress.
+    glide: Option<(f64, f64, f32)>,
 }
+
+/// Seconds the sky takes to sweep to a time picked in the pause menu.
+const GLIDE_SECS: f32 = 0.9;
 
 /// How often the world time is written to its save, in real seconds.
 const SAVE_EVERY: f32 = 10.0;
@@ -117,6 +122,7 @@ impl Default for Sky {
             since_save: 0.0,
             realm: None,
             dimension: None,
+            glide: None,
         }
     }
 }
@@ -151,11 +157,48 @@ impl Sky {
         if running && !self.frozen {
             self.time.advance(&self.cal, dt as f64, self.speed);
         }
+        if let Some((from, to, p)) = self.glide {
+            let p = p + dt / GLIDE_SECS;
+            if p >= 1.0 {
+                self.land();
+            } else {
+                self.time.days = from + (to - from) * f64::from(terrane_ui::motion::smooth(p));
+                self.glide = Some((from, to, p));
+            }
+        }
         let ease = 1.0 - (-dt * 0.8).exp();
         for i in 0..4 {
             self.tint[i] +=
                 (self.tint_target[i] - self.tint[i]) * if self.frozen { 1.0 } else { ease };
         }
+    }
+
+    /// Sweeps the clock to `hour` of the same day, so the sun is seen to move there. A new pick carries on from
+    /// wherever the sweep has got to.
+    pub(crate) fn glide_to_hour(&mut self, hour: f64) {
+        let mut to = self.aimed_time();
+        to.set_hour(hour);
+        self.glide = Some((self.time.days, to.days, 0.0));
+    }
+
+    /// The time the clock is heading for: the sweep's end, or the time itself.
+    pub(crate) fn aimed_time(&self) -> WorldTime {
+        let mut t = self.time;
+        if let Some((_, to, _)) = self.glide {
+            t.days = to;
+        }
+        t
+    }
+
+    /// The named time of day nearest the clock (see `aimed_time`).
+    pub(crate) fn time_word(&self) -> &'static str {
+        seasons::choice(self.aimed_time().hour())
+    }
+
+    /// Ends a sweep at once, at its end.
+    pub(crate) fn land(&mut self) {
+        self.time = self.aimed_time();
+        self.glide = None;
     }
 
     /// Puts the sky tint at `to` at once (a realm's sky is there on arrival, not eased in).

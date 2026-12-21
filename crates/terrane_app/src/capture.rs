@@ -1594,9 +1594,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
             ),
-            // The pickup streak, `ms` after the last gain (`hud::pickup_capture`): high over the plaza, clear of trees.
+            // The pickup streak, `ms` after the last gain (`hud::pickup_capture`), on the drop lab's plate.
             fx if fx.starts_with("hud_pickup_t") => (
-                Vec3::new(0.0, ground + 34.0, -60.0),
+                Vec3::from_array(orvale_core::drop_lab::eye(terrane_core::player::EYE_HEIGHT)),
                 std::f32::consts::FRAC_PI_2,
                 -0.2,
             ),

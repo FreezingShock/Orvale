@@ -217,14 +217,28 @@ pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
     building_cell_inner(x, y, z).or_else(|| perimeter(x, y, z))
 }
 
+/// Whether a house's yard wall has a ring through this kind of site.
+fn has_yard(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Study | Kind::Cookhouse | Kind::Weaver | Kind::Fletcher | Kind::GrowerHome
+    )
+}
+
+/// Whether (`x`, `z`) is on a yard wall's ring or beside it. No ground plants grow there, so tall grass and flowers
+/// never hide the one-block wall.
+pub(super) fn by_yard_wall(x: i32, z: i32) -> bool {
+    BUILDINGS.iter().filter(|b| has_yard(b.kind)).any(|b| {
+        let d = dist(x - b.x, z - b.z);
+        (b.r - 2.4..=b.r + 1.0).contains(&d)
+    })
+}
+
 /// A low cobble wall round each villager's house, at the edge of its levelled yard (21 Dec 2026): one perimeter per
 /// house, with a five-wide gate on the side the house faces and a gap wherever a path meets it.
 fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
     for b in BUILDINGS {
-        if !matches!(
-            b.kind,
-            Kind::Study | Kind::Cookhouse | Kind::Weaver | Kind::Fletcher | Kind::GrowerHome
-        ) {
+        if !has_yard(b.kind) {
             continue;
         }
         let (dx, dz) = (x - b.x, z - b.z);
@@ -245,17 +259,17 @@ fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
         }
         let top = column(x, z)?.top;
         let dy = y - top;
-        // Two courses high with a lantern on a post every fifth cell, so the yard reads from a distance.
+        // One course high, so the house shows over it, with a lantern on a post every fifth cell.
         // The step differs along x, z and both diagonals, so no run of wall gets a lantern on every block.
         let post = (x + z * 2).rem_euclid(5) == 0;
-        if !(1..=2).contains(&dy) && !(post && dy == 3) || top != ground_natural(b.x, b.z) {
+        if dy != 1 && !(post && dy == 2) || top != ground_natural(b.x, b.z) {
             return None;
         }
         // Only the path's own cells are left open, so the ring stays whole with a gap the width of each path.
         if is_walkway(x, z) {
             return None;
         }
-        if dy == 3 {
+        if dy == 2 {
             return Some(Cell::Block("lantern"));
         }
         return Some(Cell::Block(if hash(x, z, 77) % 3 == 0 {

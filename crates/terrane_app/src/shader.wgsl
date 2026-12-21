@@ -26,6 +26,9 @@ fn octant_covered(lod: u32, p: vec3<f32>, mask: u32) -> bool {
     let o = vec3<u32>(vec3<i32>(floor(p / half)) & vec3<i32>(1));
     return ((mask >> (o.x | (o.y << 1u) | (o.z << 2u))) & 1u) != 0u;
 }
+// The share of a coarse chunk's size the finer copy takes to fade out (terrane_core::lod::FINE_FADE). The gap left
+// before the coarse copy yields is what keeps both from dropping one pixel.
+const FINE_FADE = 0.5;
 // Whether ring `lod` draws the fragment at p, for the threshold t from dither_t. Across the band where a
 // finer ring meets this one, the fine copy keeps the fragment while t is below its fade, then this copy does.
 // Mirrors terrane_core::lod::keep_masked: a coarse chunk yields only where its finer chunk is on screen, and a fine
@@ -40,7 +43,7 @@ fn ring_keep(lod: u32, p: vec3<f32>, t: f32, mask: u32) -> bool {
         }
     }
     if (lod + 1u < RINGS && (mask & 256u) != 0u) {
-        if (ring_inside(lod + 1u, p) && t >= ring_inset(lod, p) / ring_size(lod + 1u)) {
+        if (ring_inside(lod + 1u, p) && t >= ring_inset(lod, p) / (ring_size(lod + 1u) * FINE_FADE)) {
             return false;
         }
     }
@@ -146,21 +149,23 @@ fn lamp_shoulder(c: vec3<f32>, lamp_r: f32) -> vec3<f32> {
 
 // The warm light of the nearest lanterns at this point, facing the surface normal n, per pixel: what figures, the
 // hand and moving props take (they have no baked light), and the terrain too when LOOK_BAKED is off. It follows the
-// baked pools (atmosphere.wgsl `block_light`): a lantern's level falls one step per block from EMIT_LEVEL, and lanterns
-// close together settle at the brightest one instead of adding up, as the flood fill does. Walls stop each one.
-const EMIT_LEVEL = 14.0;
+// baked pools (atmosphere.wgsl `block_light`): each source falls one step per block from its own level (a candle 6, a
+// lantern 14), and sources close together settle at the brightest one instead of adding up, as the flood fill does.
+// Walls stop each one. A slot's w is twice the level plus the fade, 0 to 1 (render/mod.rs `LampFade`).
 fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var best = 0.0;
     var best_level = 0.0;
     for (var i = 0u; i < 16u; i = i + 1u) {
         let l = g.lamps[i];
-        // l.w is the lantern's fade (0 to 1, see render/mod.rs `LampFade`); 0 is an empty or fully faded slot.
+        // 0 is an empty or fully faded slot.
         if (l.w <= 0.0) { continue; }
+        let source = floor((l.w - 0.00001) * 0.5);
+        let fade = l.w - 2.0 * source;
         let v = l.xyz - world;
         let d = length(v);
-        let level = (EMIT_LEVEL - d) / 15.0;
+        let level = (source - d) / 15.0;
         if (level <= 0.0) { continue; }
-        let k = block_light_k(level) * l.w;
+        let k = block_light_k(level) * fade;
         // A lantern no brighter here than the best so far cannot win: skip its wall test.
         if (k <= best) { continue; }
         // The lantern's own model takes little of its own light (its bracket and frame read white-lilac otherwise).

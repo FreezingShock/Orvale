@@ -112,7 +112,8 @@ shot dark_stone
 expect aimed dark_stone
 expect have_min dark_stone 2
 # 3. A crop, a flower and a leaf drop as before.
-stand 16.5 135.5 170.5 0 -1.55
+# Wheat over 100 blocks from the Growers' posts: they cut and resow the rows nearer to them while the run goes on.
+stand 109.5 136.5 119.5 0 -1.55
 wait_settled 90000
 wait 5
 expect aimed wheat_crop
