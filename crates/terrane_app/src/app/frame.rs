@@ -509,7 +509,8 @@ impl App {
                         self.hud.banner_designs.insert(cell, d);
                     }
                 }
-                Ok(Msg::Placed(block, _cell, slot)) => {
+                Ok(Msg::Placed(block, cell, slot)) => {
+                    self.placed.put(block, cell);
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
                     if let Some(slot) = slot {
@@ -714,7 +715,9 @@ impl App {
                             orvale_core::gameplay::loot::fortune_extra(block, rolled, f)
                         });
                     // Stone, ore and logs train their skill, felled ones included (each sends its own break).
-                    match orvale_core::gameplay::loot::break_xp_skill(block) {
+                    let trains = orvale_core::gameplay::loot::break_xp_skill(block)
+                        .filter(|_| !self.placed.take(cell));
+                    match trains {
                         Some(orvale_core::buttons::Skill::Mining) => {
                             self.hud.pending_mining_xp +=
                                 orvale_core::gameplay::loot::MINING_BREAK_XP;
