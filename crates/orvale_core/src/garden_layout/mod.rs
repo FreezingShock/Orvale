@@ -38,6 +38,7 @@ mod details;
 mod farmsteads;
 mod fields;
 pub mod fletcher;
+mod greenhouse;
 pub mod grower_homestead;
 mod kit;
 mod mountains;
@@ -1129,6 +1130,7 @@ mod tests {
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
+                Kind::Greenhouse => (0, 5),
             };
             // A turned building has its door on the side it faces.
             let (wx, wz) = b.face.to_world(door.0, door.1);
