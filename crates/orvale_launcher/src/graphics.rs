@@ -6,17 +6,17 @@
 //! `ORVALE_CONFIG_DIR`, so the player's real settings file is never read or written by the test. The result is a
 //! suggestion: nothing is applied until the player presses Apply.
 //!
-//! Logic lives in `orvale_core::graphics_preset` (tested there). This file is the sheet, the process and the state.
+//! Logic lives in `orvale_shell::graphics_preset` (tested there). This file is the sheet, the process and the state.
 
 use crate::{card, color, label, process, sizing, ui, worlds, Launcher};
 use eframe::egui::{self, Pos2, Rect, RichText, Sense, Stroke, Vec2};
-use orvale_core::graphics_preset::{
+use orvale_shell::graphics_preset::{
     self as gp, BenchReport, Preset, Sample, Step, BENCH_HOLD_SECS, BENCH_POSES, BENCH_SIZE,
     PRESETS,
 };
-use orvale_core::settings::{self, Settings};
-use orvale_core::theme;
-use orvale_core::update::Status;
+use orvale_shell::settings::{self, Settings};
+use orvale_shell::theme;
+use orvale_shell::update::Status;
 use std::fs::{self, File};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

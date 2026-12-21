@@ -75,7 +75,7 @@ pub(super) fn think(
     let wish = match c.kind {
         Kind::Zombie => zombie(c, w, s, dt, to, dist, eye, chest, events),
         Kind::Skeleton => skeleton(c, w, s, dt, to, dist, eye, chest, arrows, events),
-        Kind::Sheep | Kind::Hare | Kind::Deer => [0.0, 0.0],
+        Kind::Sheep | Kind::Hare | Kind::Deer | Kind::Fox | Kind::Chicken | Kind::Pig => [0.0, 0.0],
     };
     Drive {
         wish,
@@ -107,7 +107,7 @@ fn zombie(
                 if s.target && gap < REACH + 0.5 && level {
                     events.push(Event::PlayerHit {
                         kind: c.kind,
-                        amount: ZOMBIE_HIT,
+                        amount: ZOMBIE_HIT * c.scale().damage,
                         from: c.body.feet,
                         knock: ZOMBIE_KNOCK,
                     });
@@ -157,7 +157,7 @@ fn zombie(
                 (0.0, 0.0)
             };
             c.mind = Mind::Hunt { stuck, detour };
-            scale(dir, d.run)
+            scale(dir, d.run * c.scale().speed)
         }
         _ => {
             let noticed = s.target && (dist < SMELL || (dist < NOTICE && sees(w, eye, chest)));
@@ -214,7 +214,8 @@ fn skeleton(
                         chest[2] + lead[2] * dist / arrow::SPEED,
                     ];
                     let spread = [(c.roll() - 0.5) * 0.06, (c.roll() - 0.5) * 0.05];
-                    if let Some(a) = Arrow::aimed(c.id, bow, target, spread) {
+                    if let Some(mut a) = Arrow::aimed(c.id, bow, target, spread) {
+                        a.damage *= c.scale().damage;
                         if arrows.iter().filter(|a| !a.is_players()).count() < arrow::CAP {
                             arrows.push(a);
                             events.push(Event::Shot { at: bow });
@@ -222,7 +223,7 @@ fn skeleton(
                     }
                     c.draw = 0.0;
                     c.since_shot = 0.0;
-                    c.reload = RELOAD + c.roll() * RELOAD_SPREAD;
+                    c.reload = (RELOAD + c.roll() * RELOAD_SPREAD) * c.scale().reload;
                 }
             } else {
                 c.draw = (c.draw - dt * 2.0).max(0.0);
@@ -244,7 +245,7 @@ fn skeleton(
             };
             let dir = clear_way(c, w, dir, DROP);
             // Slower while the bow is drawn.
-            let speed = if c.draw > 0.0 { d.walk } else { d.run };
+            let speed = if c.draw > 0.0 { d.walk } else { d.run } * c.scale().speed;
             scale(dir, speed)
         }
         _ => {
@@ -285,7 +286,7 @@ fn wander(c: &mut Creature, w: &mut impl World, dt: f32) -> [f32; 2] {
                 [0.0, 0.0]
             } else {
                 c.mind = Mind::Walk { to, t };
-                scale(way, d.walk)
+                scale(way, d.walk * c.scale().speed)
             }
         }
         Mind::Idle { t } => {

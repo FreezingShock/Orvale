@@ -9,7 +9,8 @@ Repository: `FreezingShock/Orvale`. PC checkout `C:\dev\Orvale` stays on `main`;
 1. This file, then `docs/INDEX.md` (read only your area's row), `PITFALLS.md`, and `docs/WORKFLOW.md`.
 2. Decisions and sessions by keyword, never by folder: `tools/memory_index.sh decisions <keyword>` and
    `tools/memory_index.sh sessions <keyword>`. Read the two or three files they list.
-3. Code: `docs/kb/MODULE_MAP.md` first, grep before read (`docs/workflow/read-cheaply.md`).
+3. Building anything (house, barn, tower, any placed structure): `docs/world/BUILDING.md` first.
+4. Code: `docs/kb/MODULE_MAP.md` first, grep before read (`docs/workflow/read-cheaply.md`).
 
 When a decision changes, add `memory/decisions/<YYYY-MM-DD>-<slug>.md` with a `Status:` line. At the end of a working
 session, add `memory/sessions/<YYYY-MM-DD>-<slug>.md` with the sections Made, Verified (and how), Not verified and Next.
@@ -36,7 +37,7 @@ read them, never append. Older session logs are in `memory/sessions/archive/`.
 ## How changes land
 
 Branch from a fresh `origin/main`, open the PR ready for review (not a draft), and turn on squash auto-merge in the same
-step. Auto-merge lands it once `core-tests`, `app-windows` and `app-macos` pass. Never push to `main`. Docs-only PRs skip the
+step. Auto-merge lands it once `core-tests` and `app-windows` pass; `app-macos` runs after the merge, on `main`. Never push to `main`. Docs-only PRs skip the
 app builds. Steps and REST commands: `docs/WORKFLOW.md`. Check a PR on GitHub before calling it merged.
 
 ## How to work with Nathan

@@ -23,10 +23,18 @@ pub enum Kind {
     Warden,
     /// Elder: plum robe with gold trim, a long grey beard and a tall hat.
     Elder,
+    /// Tidewalker: teal oilskin hood, a salt-bleached braid, a creel on the back and a net at the hip.
+    Tidewalker,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Delver, Kind::Forgewright, Kind::Warden, Kind::Elder];
+    pub const ALL: [Kind; 5] = [
+        Kind::Delver,
+        Kind::Forgewright,
+        Kind::Warden,
+        Kind::Elder,
+        Kind::Tidewalker,
+    ];
 
     /// The colour of this dwarf's hands, for a fist closed on a held tool (the Forgewright wears heavy gloves).
     pub fn hand_rgb(self) -> Rgb {
@@ -35,6 +43,7 @@ impl Kind {
             Kind::Forgewright => [0x4A, 0x3A, 0x34],
             Kind::Warden => [0xE6, 0xB4, 0x90],
             Kind::Elder => [0xE0, 0xAC, 0x90],
+            Kind::Tidewalker => [0xD6, 0xA0, 0x7E],
         }
     }
 
@@ -45,6 +54,7 @@ impl Kind {
             Kind::Forgewright => [0xD8, 0x9A, 0x76],
             Kind::Warden => [0xE6, 0xB4, 0x90],
             Kind::Elder => [0xE0, 0xAC, 0x90],
+            Kind::Tidewalker => [0xD6, 0xA0, 0x7E],
         }
     }
 
@@ -54,6 +64,7 @@ impl Kind {
             Kind::Forgewright => "Forgewright",
             Kind::Warden => "Warden",
             Kind::Elder => "Elder",
+            Kind::Tidewalker => "Tidewalker",
         }
     }
 
@@ -236,6 +247,18 @@ pub fn dwarf_base(kind: Kind) -> Rig {
             boots_light: [0x6E, 0x58, 0x6A],
             belt: [0xE6, 0xB4, 0x55],
             buckle: [0xFB, 0xD5, 0x8A],
+        },
+        Kind::Tidewalker => Look {
+            skin: [0xD6, 0xA0, 0x7E],
+            beard: [0xE8, 0xE2, 0xCE],
+            beard_dark: [0xC9, 0xC0, 0xA6],
+            tunic: [0x3E, 0x8C, 0x8A],
+            tunic_dark: [0x2F, 0x72, 0x74],
+            trousers: [0x5A, 0x62, 0x6E],
+            boots: [0x3C, 0x48, 0x50],
+            boots_light: [0x5C, 0x6C, 0x72],
+            belt: [0x8A, 0x6A, 0x44],
+            buckle: [0xF2, 0xC9, 0x6A],
         },
     };
     let l = &look;
@@ -451,6 +474,43 @@ pub fn dwarf_base(kind: Kind) -> Rig {
             head.set(-3, 12, 5, l.beard_dark);
             head.set(2, 12, 5, l.beard_dark);
         }
+        Kind::Tidewalker => {
+            // Oilskin hood with a brim to shed spray, over a short salt-bleached beard with one long braid.
+            let hood = [0x2F, 0x72, 0x74];
+            let hood_light = [0x4C, 0xA6, 0xA0];
+            head.fill([-4, 10, -3], [3, 14, 2], hood);
+            head.fill([-3, 14, -3], [2, 14, 3], hood_light);
+            head.fill([-4, 13, 3], [3, 13, 5], hood);
+            head.fill([-3, 13, 4], [2, 13, 5], hood_light);
+            head.fill([-4, 10, 3], [-4, 12, 3], hood);
+            head.fill([3, 10, 3], [3, 12, 3], hood);
+            // A shell charm pinned at the brim.
+            head.set(0, 13, 6, [0xF7, 0xD8, 0x9A]);
+            // One long braid down the front, tied with a gold ring and a fish-bone tip.
+            for y in 2..=6 {
+                head.set(1, y, 5, strand(1, y, l.beard, l.beard_dark));
+            }
+            head.set(1, 4, 6, l.buckle);
+            head.set(1, 2, 5, [0xF7, 0xD8, 0x9A]);
+            // Oilskin cape across the shoulders and a wicker creel on the back with a rolled net on top.
+            torso.fill([-4, 7, -3], [3, 8, 3], hood);
+            torso.fill([-4, 8, -3], [3, 8, 3], hood_light);
+            let wicker = [0xB8, 0x8C, 0x54];
+            let wicker_dark = [0x94, 0x6C, 0x40];
+            torso.fill([-3, 3, -4], [2, 7, -3], wicker);
+            for y in (3..=7).step_by(2) {
+                torso.fill([-3, y, -4], [2, y, -4], wicker_dark);
+            }
+            torso.fill([-3, 8, -5], [2, 9, -4], [0xD8, 0xD0, 0xB4]);
+            torso.fill([-3, 9, -5], [2, 9, -5], [0xB6, 0xAC, 0x90]);
+            // A coiled line and a hook at the belt, on the left.
+            hips.fill([4, 2, -1], [4, 4, 1], [0xD8, 0xD0, 0xB4]);
+            hips.set(4, 1, 0, l.buckle);
+            // Wading boots folded to the knee.
+            for (lp, x0) in [(&mut leg_l, 1i16), (&mut leg_r, -3)] {
+                lp.fill([x0, 2, -1], [x0 + 2, 3, 1], l.boots);
+            }
+        }
     }
 
     // The beard hangs below the head's pivot over the chest; the chest's front face sits behind it.
@@ -476,6 +536,7 @@ pub fn dwarf_base(kind: Kind) -> Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use terrane_core::anim::{EAR_L, EAR_R, TAIL};
 
     #[test]
     fn every_dwarf_is_about_a_block_and_a_half_tall_and_has_every_part() {
@@ -483,7 +544,8 @@ mod tests {
             let r = dwarf(k);
             let h = r.height();
             assert!((1.4..=2.2).contains(&h), "{} is {h} blocks tall", k.name());
-            for j in 0..JOINTS {
+            // The tail and ears are the animals' joints; a dwarf has neither.
+            for j in (0..JOINTS).filter(|j| ![TAIL, EAR_L, EAR_R].contains(j)) {
                 assert!(
                     r.parts.iter().any(|p| p.joint == j && !p.cells.is_empty()),
                     "{} has no part {j}",
@@ -512,7 +574,7 @@ mod tests {
     #[test]
     fn kinds_cycle() {
         let mut k = Kind::Delver;
-        for _ in 0..4 {
+        for _ in 0..Kind::ALL.len() {
             k = k.next();
         }
         assert_eq!(k, Kind::Delver);

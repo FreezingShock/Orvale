@@ -32,7 +32,7 @@ LOGO_PNG = os.path.join(LOGO_DIR, "png")
 ICON_DIR = os.path.join(BRAND, "icon")
 ICON_PNG = os.path.join(ICON_DIR, "png")
 
-# Orvale look tokens (crates/orvale_core/src/theme.rs). Kept as literals so this script has no Rust dependency.
+# Orvale look tokens (crates/orvale_shell/src/theme.rs). Kept as literals so this script has no Rust dependency.
 NIGHT = "#1E2233"
 PANEL = "#2A2F43"
 RULE = "#4A4F68"
@@ -239,7 +239,7 @@ def write_files():
         os.path.join(ICON_DIR, "orvale.ico"), format="ICO",
         sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)],
     )
-    # The in-game icon: straight RGBA bytes at 256 px, read by crates/orvale_core/src/icon.rs.
+    # The in-game icon: straight RGBA bytes at 256 px, read by crates/orvale_shell/src/icon.rs.
     rgba_path = os.path.join(REPO, "crates", "orvale_core", "assets", "icon", "orvale-icon-256.rgba")
     with open(rgba_path, "wb") as f:
         f.write(Image.open(ICON_MASTER).convert("RGBA").resize((256, 256), Image.LANCZOS).tobytes())

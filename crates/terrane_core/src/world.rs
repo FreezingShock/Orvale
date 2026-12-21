@@ -253,6 +253,24 @@ impl World {
         self
     }
 
+    /// Makes the whole world authored: every block comes from `f` (see `gen::BlockFn`), not the terrain. Edits,
+    /// saves and the border work as in any world. Do not give such a world a generation cache keyed only by seed.
+    pub fn with_blocks(mut self, f: crate::gen::BlockFn) -> Self {
+        if let Some(g) = Arc::get_mut(&mut self.gen) {
+            g.authored = Some(f);
+        }
+        self
+    }
+
+    /// Hands the world authored zones (`zone.rs`). Their chunks replace the terrain, are never cached, and so never
+    /// reach the cache or a seed's saves.
+    pub fn with_zones(mut self, zones: Vec<Arc<crate::zone::LazyZone>>) -> Self {
+        if let Some(g) = Arc::get_mut(&mut self.gen) {
+            g.zones = zones;
+        }
+        self
+    }
+
     /// Adds the generated-chunk cache. The cache holds unedited chunks only: player edits are written over a
     /// chunk after it comes out of the cache. `None` leaves generation as it was.
     pub fn with_gen_cache(mut self, cache: Option<GenCache>) -> Self {
@@ -295,7 +313,8 @@ impl World {
 
     /// Loads the saved edits of a level-0 chunk into memory, if it has any and they are not loaded yet.
     fn load_edits_for(&mut self, pos: ChunkPos) {
-        if pos.lod != 0 || self.edits.contains_key(&pos) {
+        // A zone's blocks come from its author, so a world file never holds an edit there (see `flush`).
+        if pos.lod != 0 || self.edits.contains_key(&pos) || self.gen.in_zone(pos) {
             return;
         }
         if let Some(ov) = self.store.as_mut().and_then(|s| s.load_edits(pos)) {
@@ -349,7 +368,8 @@ impl World {
         // cache never sees an edited chunk.
         // Past the world border the chunk is air: it is not read from the cache, generated or written to it.
         let outside = self.gen.outside(pos);
-        let cached = if outside {
+        let zoned = self.gen.zone_chunk(pos).is_some();
+        let cached = if outside || zoned {
             None
         } else {
             self.gcache.as_mut().and_then(|c| c.get(pos))
@@ -361,11 +381,11 @@ impl World {
                 c
             }
             None => {
-                if !outside {
+                if !outside && !zoned {
                     self.stats.generated += 1;
                 }
                 let c = self.gen.generate(pos);
-                if let Some(gc) = self.gcache.as_mut().filter(|_| !outside) {
+                if let Some(gc) = self.gcache.as_mut().filter(|_| !outside && !zoned) {
                     gc.put(pos, &c);
                     let cols = self.gen.columns(pos.lod, pos.x, pos.z);
                     gc.put_columns(pos.lod, pos.x, pos.z, &cols);
@@ -443,6 +463,31 @@ impl World {
         self.edit_dirty.insert(p);
     }
 
+    /// Change one block without recording an edit: the cell stays "unedited", is not saved, and a later reload
+    /// shows the generated block again. For blocks that regrow (see `dimension::Respawn`).
+    pub fn set_block_raw(&mut self, x: i32, y: i32, z: i32, block: BlockId) {
+        let (p, i) = Self::locate(x, y, z);
+        self.ensure(p);
+        let s = self.slots.get_mut(&p).unwrap();
+        let before = s.chunk.bytes();
+        Arc::make_mut(&mut s.chunk).set(i, block);
+        self.bytes = self.bytes + s.chunk.bytes() - before;
+    }
+
+    /// The block the generator puts at this cell, ignoring every edit.
+    pub fn generated_block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        let (p, i) = Self::locate(x, y, z);
+        self.gen.generate(p).get(i)
+    }
+
+    /// Whether the player changed this cell (placed or broke a block there). Generated blocks that were never
+    /// touched are not edited.
+    pub fn is_edited(&mut self, x: i32, y: i32, z: i32) -> bool {
+        let (p, i) = Self::locate(x, y, z);
+        self.load_edits_for(p);
+        self.edits.get(&p).is_some_and(|ov| ov.get(i).is_some())
+    }
+
     /// Flowing water reads and writes through `set_block`, so every change is kept as an edit like any other.
     /// See `fluid.rs`.
     /// Whether the player removed the generated plant at this cell. The cell's block is not read: a plant sits in
@@ -460,6 +505,11 @@ impl World {
         self.load_edits_for(p);
         Arc::make_mut(self.edits.entry(p).or_default()).remove_plant(i);
         self.edit_dirty.insert(p);
+    }
+
+    /// Whether the chunk holding `pos` is in memory now. Unlike `chunk`, this never loads or generates anything.
+    pub fn is_loaded(&self, pos: ChunkPos) -> bool {
+        self.slots.contains_key(&pos)
     }
 
     /// Highest solid block in a column, searching down from `from`.
@@ -523,7 +573,7 @@ impl World {
         // `TERRANE_PREP_PAR_COLS=1`: the column records for the cache are made on the threads too, not one by one on this
         // thread after the batch (same values: the generator is deterministic).
         let par_cols = prep_par_cols_on() && encode;
-        let made = par_map(&to_make, threads, |&p| {
+        let make = |p: ChunkPos| {
             let c = self.gen.generate(p);
             let bytes = if encode && !self.gen.outside(p) {
                 gencache::encode_chunk(&c)
@@ -536,7 +586,37 @@ impl World {
                 None
             };
             (c, bytes, cols)
-        });
+        };
+        let made = if prep_group_on() {
+            // Chunks stacked in one column share its column set (`Generator::columns`, about half the cost of a
+            // chunk). Handed out one by one, several threads started the same stack at once and each built the set,
+            // so the work grew with the thread count (the PC's 16 threads loaded a world slower than 8, 13 Dec).
+            // One thread takes a whole stack instead, largest stacks first. Same chunks, same order out.
+            let mut index: HashMap<(u8, i32, i32), usize> = HashMap::new();
+            let mut groups: Vec<Vec<usize>> = Vec::new();
+            for (i, p) in to_make.iter().enumerate() {
+                let g = *index.entry((p.lod, p.x, p.z)).or_insert_with(|| {
+                    groups.push(Vec::new());
+                    groups.len() - 1
+                });
+                groups[g].push(i);
+            }
+            groups.sort_by_key(|g| std::cmp::Reverse(g.len()));
+            let built = par_map(&groups, threads, |g| {
+                g.iter().map(|&i| make(to_make[i])).collect::<Vec<_>>()
+            });
+            let mut out: Vec<Option<_>> = (0..to_make.len()).map(|_| None).collect();
+            for (g, rs) in groups.iter().zip(built) {
+                for (&i, r) in g.iter().zip(rs) {
+                    out[i] = Some(r);
+                }
+            }
+            out.into_iter()
+                .map(|r| r.expect("every chunk is built once"))
+                .collect()
+        } else {
+            par_map(&to_make, threads, |&p| make(p))
+        };
         let t_gen = t0.elapsed().as_secs_f64();
         for (p, (c, bytes, cols)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
@@ -647,6 +727,10 @@ impl World {
             return Ok(cached);
         };
         for p in &self.edit_dirty {
+            // Changes inside a zone last for this run only; the zone's author saves them (an admin's `save`).
+            if self.gen.in_zone(*p) {
+                continue;
+            }
             if let Some(ov) = self.edits.get(p) {
                 st.save_edits(*p, ov);
             }
@@ -667,7 +751,7 @@ fn neighbour(pos: ChunkPos, f: usize) -> Option<ChunkPos> {
         1 => np.y += s,
         _ => np.z += s,
     }
-    (np.y >= 0).then_some(np)
+    (np.y * (CS as i32 * pos.cell()) >= crate::BUILD_MIN_Y).then_some(np)
 }
 
 /// The parts of a `World` that meshing reads, as an owned view, so several threads can mesh at once while the world
@@ -735,7 +819,7 @@ impl Shared {
                 continue;
             }
             let Some(np) = neighbour(pos, f) else {
-                // below the world counts as solid
+                // below the build range counts as solid
                 for a in 0..CS {
                     for b in 0..CS {
                         p[pidx(a + 1, 0, b + 1)] = 1;
@@ -782,15 +866,48 @@ impl Shared {
                 (dx, dy, dz, self.chunk(np))
             })
             .collect();
+        let marks = crate::block::lamp_marks();
+        let is_source = |b: BlockId| marks[(b >> 6) as usize] & (1 << (b & 63)) != 0;
         if !chunks
             .iter()
-            .any(|(_, _, _, c)| c.may_contain_any(crate::block::is_lamp))
+            .any(|(_, _, _, c)| c.may_contain_any(is_source))
         {
+            return None;
+        }
+        // A source in a neighbour may still be out of reach: only a source inside the window lights this chunk. The
+        // chunks whose palettes hold one are decoded first and searched, so a chunk with no source in reach skips the
+        // copy of all 27 and the flood (most of the cost, light overhaul 17 Dec).
+        let inside = |d: isize, c: usize| {
+            let w = d * CS as isize + m as isize + c as isize;
+            (0..n as isize).contains(&w)
+        };
+        let mut dense: Vec<Option<Vec<BlockId>>> = vec![None; chunks.len()];
+        let mut any = false;
+        for (k, (dx, dy, dz, c)) in chunks.iter().enumerate() {
+            if !c.may_contain_any(is_source) {
+                continue;
+            }
+            let d = c.to_dense();
+            if !any {
+                any = d.iter().enumerate().any(|(i, &b)| {
+                    is_source(b) && {
+                        let (x, z, y) = (i % CS, (i / CS) % CS, i / (CS * CS));
+                        debug_assert_eq!(idx(x, y, z), i);
+                        inside(*dx as isize, x)
+                            && inside(*dy as isize, y)
+                            && inside(*dz as isize, z)
+                    }
+                });
+            }
+            dense[k] = Some(d);
+        }
+        if !any {
             return None;
         }
         let dense: Vec<(i32, i32, i32, Vec<BlockId>)> = chunks
             .iter()
-            .map(|(dx, dy, dz, c)| (*dx, *dy, *dz, c.to_dense()))
+            .zip(dense)
+            .map(|((dx, dy, dz, c), d)| (*dx, *dy, *dz, d.unwrap_or_else(|| c.to_dense())))
             .collect();
         let mut w = vec![0 as BlockId; n * n * n];
         for (dx, dy, dz, d) in &dense {
@@ -851,6 +968,14 @@ impl Shared {
             _ => mesh_padded_opts(p, &depth, inner),
         };
         mark_seam_walls(&mut m.quads, open);
+        // Water from a bucket is its own body (finest level only: coarse levels draw flow blocks for the far sea).
+        if pos.lod == 0
+            && !m.water.is_empty()
+            && crate::mesh::pour_look()
+            && p.iter().any(|&b| crate::block::is_flow(b))
+        {
+            crate::mesh::pour_water(&mut m, p);
+        }
         if pos.lod != 0 {
             keep_water_tops(&mut m);
         }
@@ -868,6 +993,12 @@ impl Shared {
 fn prep_log_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("TERRANE_PREP_LOG").is_some_and(|v| v == "1"))
+}
+
+/// `TERRANE_PREP_GROUP=off` hands generation out chunk by chunk again instead of a column stack per thread.
+fn prep_group_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_PREP_GROUP").map_or(true, |v| v.trim() != "off"))
 }
 
 fn prep_par_cols_on() -> bool {

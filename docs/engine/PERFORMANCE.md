@@ -12,7 +12,7 @@ The findings below are the audit as written on 30 Nov. The table is the current 
 | --- | --- | --- |
 | 1. Packed quads to the shader | **Open.** Still 6 vertices of 16 bytes per quad, expanded on the mesh threads (`expand`). The quads are packed `u64` in `terrane_core`, so the upload is still about 12 times the packed size. | `terrane_app/src/mesh.rs` `expand`, `VERTEX_BYTES` (16) |
 | 2. Stale-chunk check | **Done.** `covered` replaces the scan; checked against the box test. | `worker.rs` `covered` |
-| 3. Worker pool | **Done for meshing** (#147, #152). Each batch is prepared on the world thread, then meshed on up to 16 threads from one shared read-only view. Generation runs in parallel too (`World::prepare`). Saves stay on the world thread. **Open:** `prepare` still reads the generated-chunk cache serially. | `mesher.rs`, `World::prepare`, `par.rs` |
+| 3. Worker pool | **Done for meshing** (#147, #152). Each batch is prepared on the world thread, then meshed on up to 8 threads (logical cores minus 2, capped at 8: measured on the PC, 13 Dec) from one shared read-only view. Generation runs in parallel too (`World::prepare`). Saves stay on the world thread. **Open:** `prepare` still reads the generated-chunk cache serially. | `mesher.rs`, `World::prepare`, `par.rs` |
 | 4. Shadow map | **Done** for light-space snapping (`SHADOW_TEXEL`), culling against the sun box (`chunk_in_light`), redraw only when the key changes (`shadow_key`), and casting from the two finest levels only. **Open:** the box moves in 16-texel steps (2.34 blocks), so the map is redrawn each time it steps while walking. The 4096 size is unchecked on the PC. | `render/shadow.rs`, `render/draw.rs` |
 | 5. Saves | **Part 1 done:** flush every 30 s and on quit (`worker.rs`). A failed edit write keeps the edit marked as changed: `World::flush` returns before it clears the flag. **Part 2 done:** `RegionStore::flush` appends the changed chunks to the region file as a batch (`TRN5`), and rewrites it whole only to compact (see Write cost). Not re-checked: whether the in-memory region maps are ever dropped. | `worker.rs`, `world.rs` `flush`, `region.rs` `flush` |
 | 6. Column cache | **Done in part.** The cap is 2,048 sets (`COLUMN_CACHE_SETS`), still cleared when full. The tree-column cache is 16 shards (`TREE_SHARDS`, #154), so threads do not queue on one lock. The per-tree-cell `column` calls remain. | `gen.rs` |
@@ -25,8 +25,9 @@ The findings below are the audit as written on 30 Nov. The table is the current 
   5 levels, 3,056 chunks, 4 cores): 1 thread 3.07 s, 2 threads 1.71 s, 4 threads 0.89 s, about 3.5 times faster. Warm
   cache: 1.08 s on 1 thread, 0.34 s on 4. The face checksum was the same at every thread count.
 - **PC, thread scaling.** The PC has 24 logical cores. Before #154 a `parbench` run gave a total of 272 ms at 22 threads.
-  The rerun after #154 is pending. The cap of 16 threads is a reading, not a measurement above 4 cores: the PC's
-  `parbench` run sets it (`memory/decisions/2026/2026-12-04-mesh-thread-scale.md`).
+  13 Dec 2026, after #1332 (column stacks per thread): parbench total 3.74 s on 1 thread, 1.30 s on 4, 0.75 s on 8,
+  0.67 s on 16, 0.71 s on 22. A new world at view 12 cleared in 9.9 s on 8 threads (peak 1,219 MB) and 10.7 s on 16
+  (2,076 MB), so the cap is 8 (`memory/decisions/2026-12-13-thread-cap-8.md`).
 - **Placement** (#151, #155). About 6.5 microseconds per chunk before clumped grass, 6.9 after (`placebench`, Linux box).
 - **Bit-identical speedups** (#162): `to_dense`, water faces and the noise sampler. Output checked on seeds 7, 2026 and 1
   with a digest over every chunk's blocks and every quad, in order.

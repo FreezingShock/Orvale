@@ -1,6 +1,6 @@
 //! Level of detail as nested rings around the camera. Level 0 is full detail; each level out
 //! doubles the cell size and the distance covered, for about the same number of chunks.
-use crate::{ChunkPos, CS, WORLD_CHUNKS_Y};
+use crate::{ChunkPos, BUILD_MIN_Y, BUILD_TOP_Y, CS};
 use std::collections::HashSet;
 /// The smallest ring radius, in chunks, that `keep` can crossfade correctly. Below it, a band can overlap
 /// the next one, so some fragments are drawn twice and others not at all. Checked by `keep_draws_each_fragment_once`:
@@ -97,8 +97,9 @@ fn rings(centers: &[[i32; 3]], radius: i32, levels: u8) -> Vec<ChunkPos> {
             (c[1] - ry, c[1] + ry + 1),
             (c[2] - radius, c[2] + radius + 1),
         ];
-        let top = (WORLD_CHUNKS_Y * CS as i32 - 1) / size;
-        for y in range[1].0.max(0)..=range[1].1.min(top) {
+        let top = (BUILD_TOP_Y - 1).div_euclid(size);
+        let floor = BUILD_MIN_Y.div_euclid(size);
+        for y in range[1].0.max(floor)..=range[1].1.min(top) {
             for z in range[2].0..=range[2].1 {
                 for x in range[0].0..=range[0].1 {
                     if let Some(f) = finer {
@@ -205,18 +206,65 @@ fn inside(b: &Bounds, p: [f32; 3]) -> bool {
 /// the coarse copy also dropped by `t`: where it stood above the fine ground, a ray lost both copies at one pixel and
 /// saw through the ground (`seamscan`). `wgsl` mirrors this function.
 pub fn keep(bounds: &[Bounds], lod: usize, p: [f32; 3], t: f32) -> bool {
-    if lod > 0 {
+    keep_masked(bounds, lod, p, t, true, true)
+}
+
+/// `keep` with what is really on screen around the chunk. `covered`: the finer level draws the octant of this chunk
+/// that `p` lies in (its finer chunk there has arrived). `parent`: the coarser chunk over this one is drawn. A coarse
+/// chunk yields to the finer ring only where the finer chunks are there, and a fine chunk fades out across the band
+/// only where the coarse chunk behind it is, so ground is never left to a level that has nothing on screen there,
+/// whatever the bounds say. With both true this is `keep`. The app packs both into each chunk's instance code
+/// (`pool::Pool::cover_mask`); `wgsl` mirrors this function.
+pub fn keep_masked(
+    bounds: &[Bounds],
+    lod: usize,
+    p: [f32; 3],
+    t: f32,
+    covered: bool,
+    parent: bool,
+) -> bool {
+    if lod > 0 && covered {
         let f = &bounds[lod - 1];
         if inside(f, p) && inset(f, p) >= bounds[lod].size {
             return false;
         }
     }
-    if let Some(c) = bounds.get(lod + 1) {
-        if inside(c, p) && t >= inset(&bounds[lod], p) / c.size {
-            return false;
+    if parent {
+        if let Some(c) = bounds.get(lod + 1) {
+            if inside(c, p) && t >= inset(&bounds[lod], p) / c.size {
+                return false;
+            }
         }
     }
     true
+}
+
+/// The octant (bit 0 x, bit 1 y, bit 2 z) of a chunk of level `lod` that the point `p` lies in: which of its eight
+/// finer chunks holds `p`. `wgsl` mirrors this.
+pub fn octant(lod: u8, p: [f32; 3]) -> u32 {
+    let half = ((CS as i32) << lod) as f32 * 0.5;
+    let bit = |v: f32| ((v / half).floor() as i64 & 1) as u32;
+    bit(p[0]) | (bit(p[1]) << 1) | (bit(p[2]) << 2)
+}
+
+/// How far `face_point` moves a face fragment into its own block before `keep` tests it.
+pub const FACE_INSET: f32 = 0.01;
+
+/// The point `keep` must test for a fragment at `p` on face `face` (0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z): moved a
+/// little against the face's normal, into the block the face belongs to. A face lies on its block's edge, so where
+/// that edge is also a ring's edge (the top and bottom of a ring box are on chunk lines), the bare face position
+/// says the face is inside the finer ring though its block is outside it. The coarse copy then yields and the finer
+/// ring has no chunk there: a whole layer of tops vanished (flying up, the ground at the finer box's floor showed
+/// sky in streaks, 13 Dec 2026), and float error along the plane made it flicker pixel by pixel. `wgsl` mirrors this.
+pub fn face_point(p: [f32; 3], face: u32) -> [f32; 3] {
+    let mut q = p;
+    let a = (face / 2) as usize % 3;
+    q[a] += if face.is_multiple_of(2) {
+        -FACE_INSET
+    } else {
+        FACE_INSET
+    };
+    q
 }
 
 /// How far a coarse chunk is pushed back along the view ray, as a fraction of its distance, per level. The shader's
@@ -241,14 +289,36 @@ pub fn coarse_push(lod: u32, dist: f32) -> f32 {
 #[derive(Default)]
 pub struct Hold {
     centers: Vec<[i32; 3]>,
+    /// The camera of the last `select`, to tell a jump from a step.
+    last: Option<(i32, i32, i32)>,
 }
 
+/// A camera that moves this many blocks along any axis between two selections has jumped (a teleport, or the character
+/// select handing over to the world): every ring is centred on it afresh. Held centres only make sense for a camera
+/// that moves in steps. After a jump the coarse rings (whose bands are hundreds of blocks wide) would keep the centres
+/// of the old place, so their boxes no longer nested in the finer rings, and a coarse chunk covering the player's feet
+/// was drawn at its coarse size ("brown wedges", 18 Dec 2026).
+pub const JUMP_BLOCKS: i32 = 3 * CS as i32;
+
 impl Hold {
+    /// Forgets the held centres, so the next `select` centres every ring on its camera exactly as `select` would
+    /// for a fresh `Hold`. For when the point the rings follow jumps back to the camera (a flight lead ends).
+    pub fn recenter(&mut self) {
+        self.centers.clear();
+        self.last = None;
+    }
+
     /// Chunks to show for `cam`, keeping the previous centres while the camera stays inside the band.
     pub fn select(&mut self, cam: (i32, i32, i32), radius: i32, levels: u8) -> Vec<ChunkPos> {
         let radius = radius.max(MIN_RADIUS);
         let fresh = snapped(cam, levels);
-        if self.centers.len() != fresh.len() {
+        let jumped = self.last.is_some_and(|l| {
+            (l.0 - cam.0).abs() >= JUMP_BLOCKS
+                || (l.1 - cam.1).abs() >= JUMP_BLOCKS
+                || (l.2 - cam.2).abs() >= JUMP_BLOCKS
+        });
+        self.last = Some(cam);
+        if self.centers.len() != fresh.len() || jumped {
             self.centers = fresh;
         } else {
             let c = [cam.0, cam.1, cam.2];
@@ -318,9 +388,27 @@ pub fn load_order_within(
 /// built.) The result depends only on the arguments.
 pub fn urgency_order(
     cam: (i32, i32, i32),
-    mut chunks: Vec<ChunkPos>,
+    chunks: Vec<ChunkPos>,
     bare: impl Fn(ChunkPos) -> bool,
 ) -> Vec<ChunkPos> {
+    urgency_order_ahead(cam, chunks, bare, [0.0; 3])
+}
+
+/// How much `urgency_order_ahead` favours chunks in the direction of travel: straight ahead a chunk ranks as if it
+/// were `1 - AHEAD_WEIGHT` times as far, straight behind `1 + AHEAD_WEIGHT` times.
+pub const AHEAD_WEIGHT: f64 = 0.5;
+
+/// `urgency_order` for a camera moving along `ahead` (a unit vector, or zero when still): within each group a chunk's
+/// distance is scaled by `1 - AHEAD_WEIGHT * cos`, the angle measured between the travel and the chunk. In a fast flight
+/// the ground ahead, which the player is looking at and flying into, builds before the ground behind, which is about
+/// to leave the view anyway. Zero `ahead` gives `urgency_order` exactly.
+pub fn urgency_order_ahead(
+    cam: (i32, i32, i32),
+    mut chunks: Vec<ChunkPos>,
+    bare: impl Fn(ChunkPos) -> bool,
+    ahead: [f32; 3],
+) -> Vec<ChunkPos> {
+    let a = [ahead[0] as f64, ahead[1] as f64, ahead[2] as f64];
     let key = |p: &ChunkPos| {
         let s = (CS as i64) << p.lod;
         let half = s / 2;
@@ -328,7 +416,13 @@ pub fn urgency_order(
         let dy = p.y as i64 * s + half - cam.1 as i64;
         let dz = p.z as i64 * s + half - cam.2 as i64;
         // Distance in chunks of the chunk's own size, fixed point (x16) so the key stays an integer.
-        let d = ((dx * dx + dy * dy + dz * dz) as f64).sqrt() / s as f64;
+        let len = ((dx * dx + dy * dy + dz * dz) as f64).sqrt();
+        let cos = if len > 0.0 {
+            (dx as f64 * a[0] + dy as f64 * a[1] + dz as f64 * a[2]) / len
+        } else {
+            0.0
+        };
+        let d = len / s as f64 * (1.0 - AHEAD_WEIGHT * cos);
         (!bare(*p), (d * 16.0) as i64, p.lod, (p.x, p.y, p.z))
     };
     chunks.sort_by_key(key);
@@ -369,14 +463,14 @@ pub fn teleport_order(
 /// A face is open (walled) unless the chunk beyond it is drawn at the same level, because only
 /// level boundaries can show a crack. Two drawn chunks at the same level have identical data
 /// across their shared face, so their faces stay closed and no wall is built inside the terrain.
-/// The world floor (y below 0) is always solid, so the bottom face is never opened there.
+/// The bottom of the build range (y below -512) is always solid, so the bottom face is never opened there.
 pub fn open_faces(selected: &HashSet<ChunkPos>, pos: ChunkPos) -> [bool; 6] {
     let mut open = [true; 6];
     for (f, o) in open.iter_mut().enumerate() {
         let (axis, step) = (f / 2, if f % 2 == 0 { -1 } else { 1 });
         let mut n = [pos.x, pos.y, pos.z];
         n[axis] += step;
-        if axis == 1 && step < 0 && n[1] < 0 {
+        if axis == 1 && step < 0 && n[1] * (CS as i32 * pos.cell()) < crate::BUILD_MIN_Y {
             *o = false;
             continue;
         }
@@ -432,6 +526,150 @@ mod tests {
 
     /// For a fragment at `p` and any threshold, exactly one selected chunk draws it. Checked at the
     /// smallest radius the view can use, from camera spots that are off the snapped grid.
+    /// The masks as the app's pool works them out from the chunks on screen (`Pool::cover_mask`).
+    fn masks_for(present: &HashSet<ChunkPos>, c: ChunkPos, p: [f32; 3]) -> (bool, bool) {
+        let child = |q: ChunkPos, o: u32| {
+            ChunkPos::new(
+                q.lod - 1,
+                q.x * 2 + (o & 1) as i32,
+                q.y * 2 + ((o >> 1) & 1) as i32,
+                q.z * 2 + ((o >> 2) & 1) as i32,
+            )
+        };
+        let covered = c.lod > 0 && {
+            let k = child(c, octant(c.lod, p));
+            present.contains(&k) || (k.lod > 0 && (0..8).all(|o| present.contains(&child(k, o))))
+        };
+        let parent = present.contains(&ChunkPos::new(c.lod + 1, c.x >> 1, c.y >> 1, c.z >> 1));
+        (covered, parent)
+    }
+
+    fn holds(c: &ChunkPos, p: [f32; 3]) -> bool {
+        let (ox, oy, oz) = c.origin();
+        let s = (CS as i32 * c.cell()) as f32;
+        let o = [ox as f32, oy as f32, oz as f32];
+        (0..3).all(|a| p[a] >= o[a] && p[a] < o[a] + s)
+    }
+
+    #[test]
+    fn with_masks_the_bounds_can_jump_to_the_new_view_while_half_of_it_is_loaded() {
+        // The old view is all on screen (its chunks stay until their ground is covered), the camera moves, the bounds
+        // go straight to the new view, and only some of its chunks have arrived. Every point the old view drew is
+        // still drawn by someone at every dither threshold.
+        let mut seed = 7u64;
+        let mut rnd = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let mut hold = Hold::default();
+        let mut cam = (5i32, 80i32, 9i32);
+        let mut old = hold.select(cam, 6, 5);
+        for step in 0..30 {
+            let d = [96i32, 40, 300, 10][step % 4];
+            cam.0 += rnd(2 * d as u64 + 1) as i32 - d;
+            cam.1 = (cam.1 + rnd(41) as i32 - 20).clamp(20, 400);
+            cam.2 += rnd(2 * d as u64 + 1) as i32 - d;
+            let new = hold.select(cam, 6, 5);
+            let b = hold.bounds(6);
+            let mut present: HashSet<ChunkPos> = old.iter().copied().collect();
+            for c in &new {
+                if rnd(2) == 0 {
+                    present.insert(*c);
+                }
+            }
+            for _ in 0..400 {
+                let p = [
+                    (cam.0 as i64 + rnd(900) as i64 - 450) as f32 + 0.3,
+                    (cam.1 as i64 + rnd(160) as i64 - 80).max(1) as f32 + 0.5,
+                    (cam.2 as i64 + rnd(900) as i64 - 450) as f32 + 0.7,
+                ];
+                if !old.iter().any(|c| holds(c, p)) {
+                    continue;
+                }
+                for t in [0.03f32, 0.35, 0.7, 0.97] {
+                    let drawn = present
+                        .iter()
+                        .filter(|c| holds(c, p))
+                        .filter(|c| {
+                            let (cov, par) = masks_for(&present, **c, p);
+                            keep_masked(&b, c.lod as usize, p, t, cov, par)
+                        })
+                        .count();
+                    assert!(
+                        drawn >= 1,
+                        "hole at {p:?} t {t}, camera {cam:?}, step {step}"
+                    );
+                }
+            }
+            old = present.into_iter().collect();
+        }
+    }
+
+    #[test]
+    fn a_flight_builds_the_ground_ahead_first_and_standing_still_changes_nothing() {
+        // Two chunks of the finest level: one five chunks ahead of the flight, one four behind.
+        let ahead_chunk = ChunkPos::new(0, 5, 0, 0);
+        let behind_chunk = ChunkPos::new(0, -4, 0, 0);
+        let cam = (16, 16, 16);
+        let list = vec![behind_chunk, ahead_chunk];
+        let still = urgency_order(cam, list.clone(), |_| true);
+        assert_eq!(
+            still,
+            vec![behind_chunk, ahead_chunk],
+            "still: nearest first"
+        );
+        let flying = urgency_order_ahead(cam, list.clone(), |_| true, [1.0, 0.0, 0.0]);
+        assert_eq!(
+            flying,
+            vec![ahead_chunk, behind_chunk],
+            "flying +x: the chunk ahead first"
+        );
+        assert_eq!(urgency_order_ahead(cam, list, |_| true, [0.0; 3]), still);
+        // Bare ground still goes before covered ground, whatever the direction.
+        let covered_ahead = urgency_order_ahead(
+            cam,
+            vec![ahead_chunk, behind_chunk],
+            |p| p == behind_chunk,
+            [1.0, 0.0, 0.0],
+        );
+        assert_eq!(covered_ahead, vec![behind_chunk, ahead_chunk]);
+    }
+
+    #[test]
+    fn with_the_whole_view_loaded_the_masks_change_nothing() {
+        let mut hold = Hold::default();
+        for (i, cam) in [(5, 80, 9), (700, 60, -300), (-1500, 200, 40)]
+            .into_iter()
+            .enumerate()
+        {
+            let sel = hold.select(cam, 6, 5);
+            let b = hold.bounds(6);
+            let present: HashSet<ChunkPos> = sel.iter().copied().collect();
+            let mut checked = 0;
+            for k in 0..3000 {
+                let p = [
+                    cam.0 as f32 + ((k * 37 + i * 11) % 1200) as f32 - 600.3,
+                    cam.1 as f32 + ((k * 13) % 120) as f32 - 60.5,
+                    cam.2 as f32 + ((k * 71) % 1200) as f32 - 600.7,
+                ];
+                for c in sel.iter().filter(|c| holds(c, p)) {
+                    let (cov, par) = masks_for(&present, *c, p);
+                    for t in [0.03f32, 0.5, 0.97] {
+                        assert_eq!(
+                            keep(&b, c.lod as usize, p, t),
+                            keep_masked(&b, c.lod as usize, p, t, cov, par),
+                            "{c:?} at {p:?} t {t}"
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+            assert!(checked > 1000);
+        }
+    }
+
     #[test]
     fn keep_draws_each_fragment_at_least_once_and_only_in_bands() {
         let mut seed = 99u64;
@@ -474,6 +712,36 @@ mod tests {
         }
     }
 
+    /// A camera high above the ground puts the finer box's floor on a chunk line. A top face lying on that line
+    /// belongs to the block below it, which only the coarser ring holds, so the coarser ring must keep it.
+    #[test]
+    fn a_top_face_on_the_finer_floor_is_drawn_once() {
+        let cam = (40, 150, 40);
+        let sel = select(cam, 6, 5);
+        let b = bounds(&snapped(cam, 5), 6);
+        let floor = b[0].lo[1];
+        assert_eq!(floor, 64.0);
+        let p = [41.3, floor, 39.6];
+        let owners = |q: [f32; 3]| {
+            sel.iter()
+                .filter(|c| {
+                    let (ox, oy, oz) = c.origin();
+                    let s = (CS as i32 * c.cell()) as f32;
+                    let o = [ox as f32, oy as f32, oz as f32];
+                    let blk = [q[0], floor - 0.5, q[2]];
+                    (0..3).all(|a| blk[a] >= o[a] && blk[a] < o[a] + s)
+                        && keep(&b, c.lod as usize, q, 0.5)
+                })
+                .count()
+        };
+        assert_eq!(owners(p), 0, "the bare face point drops the top (the bug)");
+        assert_eq!(owners(face_point(p, 2)), 1);
+        // The finer ring's own top at its ceiling: the face point stays inside and the coarse copy yields.
+        let top = b[0].hi[1];
+        let q = face_point([41.3, top, 39.6], 2);
+        assert!(inside(&b[0], q));
+    }
+
     #[test]
     fn a_radius_below_the_minimum_is_raised() {
         let cam = (1234, 70, -987);
@@ -488,6 +756,20 @@ mod tests {
     fn hold_matches_select_on_its_first_frame() {
         let cam = (1234, 70, -987);
         assert_eq!(Hold::default().select(cam, 6, 4), select(cam, 6, 4));
+    }
+
+    #[test]
+    fn a_jump_centres_every_ring_afresh() {
+        // The character select looks from far below the world, then the game starts at the spawn: the coarse rings' bands
+        // are hundreds of blocks tall, so without the jump rule they keep the old height and stop nesting in the finer
+        // rings. A coarse chunk then covered the spawn at its coarse size.
+        let mut hold = Hold::default();
+        hold.select((0, -408, 0), 10, 6);
+        let after = (9, 78, 85);
+        assert_eq!(hold.select(after, 10, 6), select(after, 10, 6));
+        // Same for a teleport inside the world.
+        let far = (3000, 130, 3000);
+        assert_eq!(hold.select(far, 10, 6), select(far, 10, 6));
     }
 
     #[test]

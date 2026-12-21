@@ -7,7 +7,7 @@ Moved here from `CLAUDE.md` (7 Dec 2026) so every thread's start reads less. The
 
 | | Terrane (engine) | Orvale (game) |
 | --- | --- | --- |
-| Code | `crates/terrane_core` (world, no deps), `crates/terrane_app` (window, renderer, frame loop, capture), `crates/terrane_ui` (egui layer), `crates/terrane_props` (instanced props) | `crates/orvale_core` (game rules and data: village, palette, breaking, placement, Hearthbook data, settings, sound, game modes), `crates/orvale_game` (the game binary and its menus, HUD and character code), `crates/orvale_launcher` (the launcher) |
+| Code | `crates/terrane_core` (world, no deps), `crates/terrane_app` (window, renderer, frame loop, capture), `crates/terrane_ui` (egui layer), `crates/terrane_props` (instanced props) | `crates/orvale_core` (game rules and data: village, palette, breaking, placement, Hearthbook data, sound, game modes), `crates/orvale_shell` (version, settings file, update history, Orvale look tokens; all the launcher uses), `crates/orvale_game` (the game binary and its menus, HUD and character code), `crates/orvale_launcher` (the launcher) |
 | Docs | `docs/engine/` | `docs/game/`, `brand/` |
 | Knows about | Blocks, chunks, meshes, LOD, saves, rendering | Landmarks as story, journal, HUD, menus, Orvale look, critters' behaviour |
 | Rule | Never imports game code or game names | Uses the engine through its public API only |

@@ -52,6 +52,13 @@ chunk log, report `particles` lines, FAIL lines from `wait_settled`.
   meshed chunk at y 0 to 15 (chunk log) and spawn is elsewhere; the player was dropped from y 62 into sea
   (sea level 47) and sank to the seabed. Not reproduced on seed 7. If a PC check wants certainty: log the block at the feet.
 
+## Memory log now shows the whole GPU (13 Dec)
+`TERRANE_MEM_LOG` lines end with `gpu_alloc_mb` (live allocations), `gpu_reserved_mb` (memory blocks the allocator holds, including
+free space inside them) and `gpu_top=` (the five largest allocation names in MiB, such as `chunk_pool`, `shadow`, `chunk_fringe`).
+It comes from wgpu's allocator report, so it exists on Vulkan and DX12 and is absent on Metal. Cloud sample (lavapipe, spawn loaded):
+alloc 527, reserved 832 MB. Reserved above allocated is memory freed buffers leave behind inside blocks: compare the two to the
+process private bytes on the PC to see where the missing ~2 GB sits.
+
 ## PC rerun after #1164 and round 2 (13 Dec, logs in project files long-play-pc-2.zip)
 - Pool compaction works on the PC: compact_on pool_gpu fell 2.2 GB to 0.55 GB (t=401 to 421) while compact_off stayed at
   2.08 GB from t=241 to the end. Picture and frame times matched (coordinator's check).
@@ -71,3 +78,38 @@ chunk log, report `particles` lines, FAIL lines from `wait_settled`.
 - 545 ms freeze: one window only (t=63, first flight end); `span_player_max=542 ms`, everything else normal. Cause not
   found by reading. `update_player` now prints `slow update_player step: <name> took N ms` to stderr for any step over 30 ms.
   Rerun the long script and read err.txt.
+
+## Run 3 (13 Dec, main with #1165 and #1166; logs in long-play-pc-3.zip) and fixes
+- Fall-through: none. Feet y equalled the logged ground in all four fights (68, 54, 24, 124). The 545 ms stall did not recur.
+- "Menu" hitch is not a menu. The worst frames (169, 285, 318 ms) sit at t=75, 192, 312, 438: once per round, at the F6 seed
+  switch. The frame-stats `menu` span runs `poll_switch`, and the run-1 chunk log shows the switch costs 55 to 95 ms between the
+  `plan` and `load_player` marks (script and menu steps both 0 ms in those slow-frame lines). Opening Pack and map near spawn
+  costs about 5 ms (coordinator's menu-only run). Likely part of it: dropping the old collision table (tens of thousands
+  of chunk boxes) on the main thread. Now dropped on another thread when it holds over 256 chunks, and the switch logs
+  `collision swapped` and `ring started` marks. Cloud cannot show the saving (small tables). PC check: the marks name where
+  the remaining milliseconds are; if `collision swapped` is about 1 ms and `load_player` still jumps, the cost is in `gpu.ring.start`,
+  the light or rain marks, or the plan's spawn view.
+- The `chat` span (50 to 160 ms) is the HUD egui frame; it is high on the frames right after a script `say` command or a seed
+  switch. Not located; the frame after `/tp` or a switch rebuilds the readout and layouts.
+- Log spam: `connected ground: N chunks meshed` (about 2,500 lines in 8 minutes) now prints only with `TERRANE_FRINGE_LOG=1`.
+- GPU memory at the end: allocator reserved 2.30 GB with 1.51 GB allocated (chunk_pool 1120, chunk_fringe 187, shadow 64,
+  chunk_records 30). The 0.8 GB in between is reserved but unused. `TERRANE_AB_MEMORY=usage` (wgpu `MemoryUsage` hint, smaller blocks)
+  already exists and is the first thing to A/B on the PC with `gpu_reserved_mb`; not made the default without a measurement.
+- chunk_fringe is 1/6 of the pool by construction (16 bytes per 6-vertex quad, every page). Cutting it means indexing fringe words only
+  for opaque ground quads, a shader change (not look-neutral without a picture check), so it is left alone.
+
+## Run 4 (13 Dec, main f0dca847, logs long-play-pc-4.zip): why memory only rose
+- Runs 3 and 4 are not comparable chunk for chunk: each F6 picks a random seed, so forest-heavy seeds (leaves 0.8 GB) give a higher peak. The
+  seed-switch marks showed the old 55 to 95 ms is not in load_player or ring start (coordinator): collision swap is 1.7 to 36 ms,
+  `plan` is the main cost, then "gpu reset" 4 to 38 ms.
+- Pool pages 25, 35, 48, 65 over 500 s and GPU reserved 1.5, 1.8, 2.3, 2.8, 3.3 GB, never falling. Two causes found in `pool.rs`:
+  1. `trim` ran only inside `insert`. After a flight ends or a seed switch no chunk arrives, so empty pages were never
+     given back. Fixed: `maintain` (every frame) calls `trim`. Cloud: pool 417 MB fell to 230 MB at idle; before, it stayed.
+  2. Compaction only touched pages under 50% used and moved 24 chunks per 0.5 s, far too slow and too narrow when every page sat at
+     45 to 60% (PC: 65 pages, 45% used overall, found by the streaming thread). Now pages under 75% used, 96 chunks per 0.25 s, only
+     while 20% or more of the pages is free space.
+- GPU `reserved` (the allocator's memory blocks) is a high-water mark: it did not fall even when allocated memory fell to 0.66 GB, with
+  or without `TERRANE_AB_MEMORY=usage` (reserved peak 3292 vs 3328 MB). So the memory the process keeps is set by the most pages alive at
+  once during a flight. Compaction that keeps pace with a flight lowers that peak; trimming at idle only helps the pool figure and the
+  next seed. If the PC shows reserved still climbing, the next lever is smaller pages (PAGE_VERTICES 2^21 to 2^19), which empties and
+  compacts better but makes more draw calls: needs a perf bench first.

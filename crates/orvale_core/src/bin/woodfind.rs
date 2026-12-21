@@ -1,4 +1,4 @@
-//! Finds where each species log (and the desert cactus) grows in the generated world, to aim capture shots at a real forest of each wood.
+//! Finds where each species log (and the desert cactus shore sugarcane and spruce-forest cherry bushes) grows in the generated world, to aim capture shots at a real forest of each wood.
 //! A dev tool: no window, no GPU. Prints, for each log, the chunk column with the most of it and its ground height.
 //! Usage: cargo run --release -p orvale_core --bin woodfind -- [seed] [radius in chunks]
 use std::sync::Arc;
@@ -29,7 +29,14 @@ fn main() {
     let logs: Vec<(&str, BlockId)> = orvale_core::blocks::WOODS
         .iter()
         .map(|w| w.0)
-        .chain(["trunk", "birch", "cactus"])
+        .chain([
+            "trunk",
+            "birch",
+            "cactus",
+            "sugarcane",
+            "cherry_bush_ripe",
+            "cherry_bush_fruit",
+        ])
         .map(|n| (n, orvale_core::blocks::REGISTRY.id_of(n).expect("log")))
         .collect();
     let mut best: Vec<(usize, [i32; 3])> = vec![(0, [0; 3]); logs.len()];

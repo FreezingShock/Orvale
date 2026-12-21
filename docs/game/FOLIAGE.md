@@ -23,6 +23,32 @@ see `docs/REFERENCE.md`).
 Grass and fern are tinted in the colour of their biome's ground block, so the plants read as the ground under them
 (`TINTED` in `placement.rs`). Tinted plants have three lightness steps.
 
+### Model variants (17 Dec 2026)
+
+Built from Nate's block-model references (a blockstate listing several weighted models for one block, each cell taking
+one by its position). `grass_models.rs` holds the table (`FAMILIES`) and the models; the rules still name one plant
+(`grass_tall`), and `grass_models::variant` turns it into one of its models (`grass_tall_3`) by the seed and the cell,
+so it is load-order free. A placed block (Grass, Tall Grass, a fern, Dry Grass) picks its model the same way.
+
+| Plant | Models | What varies |
+| --- | --- | --- |
+| `grass_tall`, `grass_short`, `grass_double` | 4 each (weights 3:2:2:3) | blade pattern, height, tip colour (gold, rose, lilac, mint) |
+| `grass_tall_sparse`, `grass_short_sparse` | 2 each | blade pattern, tip |
+| `fern`, `fern_double` | 4 each | frond ranks (spread, upright, lopsided), tip colour |
+| `fern_maple`, `fern_maple_double`, `bracken` | 4 each | frond ranks (own colour, no tip) |
+| `grass_dry` (block Dry Grass) | 4 | height, gaps, tip (rust, cream, gold, sage) |
+| `red_shrub` (block Red Shrub) | 4 | crimson, scarlet, ember, wine |
+
+The shape is the references' "bushy cross" in fine voxels: two cards through the middle plus four cards just inside the
+block edges whose blades lean out one cell, then two, as they climb, so neighbouring tufts flare into each other. Blade
+colour bands go by absolute height, so neighbouring blades merge into wide faces: a full tuft costs 35 to 55% fewer
+vertices than the old scattered clumps (`spritebench`). The tips are grey-free accent colours that keep 45% of their
+hue through the biome tint (`grass_models::TIP_KEEP`, `sprites::tinted`). No image textures: every voxel is computed.
+
+Dry ground has its own plants: Dry Grass (deserts, sand beaches above the tide line, and the dry tufts of steppe,
+highland and autumn) and the Red Shrub (deserts). Both are blocks (`blocks::WILD_DEFS`), so a picked tuft is what it
+looks like.
+
 | Group | Sprites |
 | --- | --- |
 | Grass | `grass_tall`, `grass_short`, and thin `_sparse` versions at clump edges and in sparse clumps |
@@ -46,7 +72,9 @@ Rules per biome (`rules()` in `placement.rs`). "Fill" is the range of a clump's 
 | Highland | 0.7 | 0.15 to 0.60 | 0.25 | heather, aster |
 | Marsh | 1.0 | 0.40 to 0.95 | none | |
 | Steppe | 0.9 | 0.20 to 0.80 | 0.15 | poppies, marigold |
-| Desert, snow, beach | 0.3 | 0.10 to 0.35 | none | dry tufts only |
+| Desert | 0.5 | 0.15 to 0.45 | none | dry grass 80, red shrub 20 |
+| Beach (sand) | 0.6 | 0.25 to 0.55 | none | dry grass in dune patches |
+| Snow | 0.3 | 0.10 to 0.35 | none | snow-tinted grass |
 | Ocean | none | | | |
 
 Steps for one column (`place()` in `placement.rs`):
@@ -57,8 +85,9 @@ Steps for one column (`place()` in `placement.rs`):
 3. Nothing grows inside 1.15 landmark radii, so the spawn plaza stays clear.
 4. A cover field (3-octave noise, 0.05 per block) decides the patches. A jittered grid of clumps (6 blocks) gives each
    clump its own fill and its own kind. 80% of columns take the clump's kind; the rest pick their own.
-5. Thin variants go to clump edges (more than 2.4 blocks from the clump's point) and to sparse clumps (fill in the lower
-   40% of its range).
+5. Thin variants go to clump rims (more than 3.1 blocks from the clump's point, `SPARSE_RIM`) and to sparse clumps
+   (fill in the lower 25% of its range, `SPARSE_FILL`). Until 17 Dec this was 2.4 blocks and 40%, which made half of all
+   meadow grass the thin form (51% by `grasscensus`); now about a third.
 6. Flowers: a second field (0.09 per block) gates them. Flowers only appear in those patches, and only in the biomes above.
 
 Measured cover on seed 7, flat grass, from the 4 Dec 2026 session notes (not re-measured here, and the tool is not in

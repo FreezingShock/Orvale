@@ -1,6 +1,7 @@
 //! Block light: a flood fill of warm light levels through a padded chunk, the same padded layout the mesher reads.
 //!
-//! A lantern emits `EMIT_LANTERN` levels. Each step into a neighbour costs the neighbour's `cost`: 1 for air,
+//! Each light source emits its own level (`block::light_level`, set with `block::mark_light`; a lantern emits
+//! `EMIT_LANTERN`). Each step into a neighbour costs the neighbour's `cost`: 1 for air,
 //! water and glass, `LEAF_COST` for leaves (they let some light through), and nothing for opaque blocks, which
 //! stop the light outright. So a wall blocks light and a lantern behind a wall lights nothing on the far side.
 //!
@@ -16,23 +17,19 @@ use crate::{
 };
 
 /// The brightest light level. Levels run 0 (dark) to this value.
-pub const LIGHT_MAX: u8 = 15;
+pub const LIGHT_MAX: u8 = crate::block::MAX_LIGHT_LEVEL;
 /// The level a lantern emits at its own block. It reaches 13 blocks of open air before it runs out.
-pub const EMIT_LANTERN: u8 = 14;
+pub const EMIT_LANTERN: u8 = crate::block::LANTERN_LIGHT_LEVEL;
 /// What one step into a leaf costs. Two levels, so light fades faster through a canopy than through air.
 pub const LEAF_COST: u8 = 2;
 
 /// Number of cells in a padded chunk: the chunk plus one cell of each neighbour, on every side.
 pub const PADDED_LEN: usize = P * P * P;
 
-/// The light a block gives off itself. Only the lantern emits for now.
+/// The light a block gives off itself: its registered level (`block::mark_light`), 0 for most blocks.
 #[inline]
 pub fn emission(b: BlockId) -> u8 {
-    if crate::block::is_lamp(b) {
-        EMIT_LANTERN
-    } else {
-        0
-    }
+    crate::block::light_level(b)
 }
 
 /// What it costs light to step into this block: `None` when the block stops light, else the cost of the step.
@@ -56,18 +53,32 @@ pub fn flood(p: &[BlockId], light: &mut [u8]) {
     flood_n(p, light, P);
 }
 
-/// The reach of a lantern in blocks: the cells this far out from a chunk can carry its light in.
-pub const REACH: usize = EMIT_LANTERN as usize - 1;
+/// The reach of the brightest source in blocks: the cells this far out from a chunk can carry its light in. A level
+/// `LIGHT_MAX` source still lights the cell `LIGHT_MAX - 1` steps away.
+pub const REACH: usize = LIGHT_MAX as usize - 1;
 
 /// `flood` on a cube `n` cells on a side, in the layout `x + z * n + y * n * n`. A wider window lets a chunk see
 /// the lanterns of its neighbours (see `crop`).
 pub fn flood_n(p: &[BlockId], light: &mut [u8], n: usize) {
+    flood_step(p, light, n, 1);
+}
+
+/// `flood_n` where every step costs `step` times as much: a coarse level of detail, whose cells are `step` blocks
+/// wide, so a source's light reaches as many blocks as at the finest level.
+pub fn flood_step(p: &[BlockId], light: &mut [u8], n: usize, step: u8) {
+    let step = step.max(1);
     assert_eq!(p.len(), n * n * n, "blocks");
     assert_eq!(light.len(), n * n * n, "light");
 
     let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); LIGHT_MAX as usize + 1];
+    // One copy of the source marks, so the scan over every cell reads a local bit and only a source reads its level.
+    let marks = crate::block::lamp_marks();
     for (i, &b) in p.iter().enumerate() {
-        let e = emission(b);
+        let e = if marks[(b >> 6) as usize] & (1 << (b & 63)) != 0 {
+            emission(b)
+        } else {
+            0
+        };
         if e > light[i] {
             light[i] = e;
         }
@@ -93,6 +104,7 @@ pub fn flood_n(p: &[BlockId], light: &mut [u8], n: usize) {
                     }
                     let n = (i as isize + dir * s as isize) as usize;
                     let Some(c) = cost(p[n]) else { continue };
+                    let c = c.saturating_mul(step);
                     let Some(next) = (level as u8).checked_sub(c) else {
                         continue;
                     };
@@ -240,6 +252,44 @@ mod tests {
         // One leaf step costs LEAF_COST, so the cell past it is dimmer than the air path would give.
         assert_eq!(level_at(&l, c + 1, c, c), EMIT_LANTERN - LEAF_COST);
         assert_eq!(level_at(&l, c + 2, c, c), EMIT_LANTERN - LEAF_COST - 1);
+    }
+
+    #[test]
+    fn each_source_emits_its_own_level() {
+        let (mut p, mut l) = empty();
+        let c = P / 2;
+        let dim: BlockId = 62001;
+        crate::block::mark_light(dim, 6);
+        p[pidx(c, c, c)] = dim;
+        flood(&p, &mut l);
+        assert_eq!(level_at(&l, c, c, c), 6);
+        assert_eq!(level_at(&l, c + 5, c, c), 1);
+        assert_eq!(level_at(&l, c + 6, c, c), 0);
+    }
+
+    #[test]
+    fn sources_close_together_keep_the_brightest_level() {
+        // A crowd of sources is never brighter than its brightest member: light settles at the max, not the sum.
+        let (mut p, mut l) = empty();
+        let c = P / 2;
+        for d in 0..6 {
+            p[pidx(c + d, c, c)] = LANTERN;
+            p[pidx(c, c, c + d)] = LANTERN;
+        }
+        flood(&p, &mut l);
+        assert!(l.iter().all(|&v| v <= EMIT_LANTERN));
+        assert_eq!(level_at(&l, c, c + 1, c), EMIT_LANTERN - 1);
+    }
+
+    #[test]
+    fn a_coarse_step_keeps_the_reach_in_blocks() {
+        let (mut p, mut l) = empty();
+        let c = P / 2;
+        p[pidx(c, c, c)] = LANTERN;
+        flood_step(&p, &mut l, P, 2);
+        // Two blocks a cell: three cells out is six blocks, two levels a step.
+        assert_eq!(level_at(&l, c + 3, c, c), EMIT_LANTERN - 6);
+        assert_eq!(level_at(&l, c + 7, c, c), 0);
     }
 
     #[test]

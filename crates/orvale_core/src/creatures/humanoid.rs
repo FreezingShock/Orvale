@@ -90,7 +90,7 @@ pub fn zombie() -> Rig {
                 0 => BOOT,
                 1 if z == 0 => BOOT,
                 2 | 3 if torn && (x + z) % 2 == 0 => moss(x, y, z),
-                _ if speck(x, y, z, 0x7A) % 5 == 0 => dark,
+                _ if speck(x, y, z, 0x7A).is_multiple_of(5) => dark,
                 _ => main,
             })
         });
@@ -100,7 +100,7 @@ pub fn zombie() -> Rig {
     let mut torso = Vec::new();
     fill(&mut torso, [-3, 7, -2], [2, 13, 1], |x, y, z| {
         let edge = x == -3 || x == 2 || z == -2 || z == 1;
-        if y == 7 && edge && speck(x, y, z, 0x41) % 3 == 0 {
+        if y == 7 && edge && speck(x, y, z, 0x41).is_multiple_of(3) {
             return None; // ragged hem
         }
         Some(if y == 8 {
@@ -145,7 +145,7 @@ pub fn zombie() -> Rig {
         fill(&mut c, [x0, 6, -1], [x0 + 1, 13, 0], |x, y, z| {
             let sleeve_to = if short { 12 } else { 10 };
             Some(if y >= sleeve_to {
-                if speck(x, y, z, 0x31) % 4 == 0 {
+                if speck(x, y, z, 0x31).is_multiple_of(4) {
                     TUNIC_DARK
                 } else {
                     TUNIC
@@ -342,6 +342,60 @@ pub fn arrow() -> Rig {
         }],
         pivots: [[0.0; 3]; JOINTS],
         scale: 0.1,
+    }
+}
+
+const BOBBER_WHITE: [u8; 3] = [0xF0, 0xEC, 0xF2];
+const BOBBER_RED: [u8; 3] = [0xD8, 0x4C, 0x48];
+const HOOK: [u8; 3] = [0x4A, 0x44, 0x62];
+/// The line's colour: a dark blue-purple, never black.
+const LINE: [u8; 3] = [0x2E, 0x28, 0x44];
+
+/// A fishing bobber: a small cube, white top and bottom with a red band, and the hook hanging under it. Its origin is
+/// at the waterline (the red band's foot).
+pub fn bobber() -> Rig {
+    let mut c = Vec::new();
+    for x in -2i16..=1 {
+        for z in -2i16..=1 {
+            push(&mut c, x, -1, z, BOBBER_WHITE);
+            push(&mut c, x, 0, z, BOBBER_RED);
+            push(&mut c, x, 1, z, BOBBER_RED);
+            push(&mut c, x, 2, z, BOBBER_WHITE);
+            push(&mut c, x, 3, z, BOBBER_WHITE);
+        }
+    }
+    for y in [-2i16, -3] {
+        push(&mut c, 0, y, 0, HOOK);
+    }
+    push(&mut c, 1, -3, 0, HOOK);
+    Rig {
+        parts: vec![Part {
+            joint: HIPS,
+            cells: c,
+        }],
+        pivots: [[0.0; 3]; JOINTS],
+        scale: 0.055,
+    }
+}
+
+/// How long one line segment is, in blocks, at pose size 1.
+pub const LINE_SEG: f32 = 0.4;
+
+/// One piece of fishing line: a hair-thin rod 0.4 blocks long pointing along +z, centred on the origin (`arrow_pose`
+/// turns it, the pose's size stretches it). 0.01 blocks across reads as a thin dark line at arm's length and keeps
+/// thin at range, as the reference shows.
+pub fn line_segment() -> Rig {
+    let mut c = Vec::new();
+    for z in -20i16..20 {
+        push(&mut c, 0, 0, z, LINE);
+    }
+    Rig {
+        parts: vec![Part {
+            joint: HIPS,
+            cells: c,
+        }],
+        pivots: [[0.0; 3]; JOINTS],
+        scale: LINE_SEG / 40.0,
     }
 }
 

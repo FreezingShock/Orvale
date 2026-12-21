@@ -22,9 +22,7 @@ fn main() {
     let (reach, step) = (500i32, 2i32);
     for seed in seeds {
         let world = World::new(seed, 8 << 20, None);
-        let t = Terrain {
-            plan: world.plan.clone(),
-        };
+        let t = Terrain::new(world.plan.clone());
         let n = (2 * reach / step + 1) as usize;
         let mut grid = vec![(0i32, 0i32); n * n];
         for j in 0..n {
@@ -77,9 +75,7 @@ fn main() {
 #[allow(dead_code)]
 pub fn point(seed: u64, x: i32, z: i32) {
     let world = World::new(seed, 8 << 20, None);
-    let t = Terrain {
-        plan: world.plan.clone(),
-    };
+    let t = Terrain::new(world.plan.clone());
     let s = t.surface(x as f32, z as f32);
     let r = terrane_core::landform::river(seed, x as f32, z as f32);
     println!("h {:.2} water {} water_near {}", s.h, s.water, s.water_near);
@@ -99,9 +95,7 @@ pub fn point(seed: u64, x: i32, z: i32) {
 #[allow(dead_code)]
 pub fn mouths(seed: u64) {
     let world = World::new(seed, 8 << 20, None);
-    let t = Terrain {
-        plan: world.plan.clone(),
-    };
+    let t = Terrain::new(world.plan.clone());
     let mut found = 0;
     'outer: for z in (-400..=400).step_by(4) {
         for x in (-400..=400).step_by(4) {
@@ -132,9 +126,7 @@ pub fn mouths(seed: u64) {
 #[allow(dead_code)]
 pub fn notocean(seed: u64) {
     let world = World::new(seed, 8 << 20, None);
-    let t = Terrain {
-        plan: world.plan.clone(),
-    };
+    let t = Terrain::new(world.plan.clone());
     let mut n = 0;
     for z in (-900..=900).step_by(6) {
         for x in (-900..=900).step_by(6) {

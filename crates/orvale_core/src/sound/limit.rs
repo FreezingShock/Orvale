@@ -21,19 +21,27 @@ pub const QUEUE_MAX: usize = 24;
 /// Seconds a waiting request may stay in the queue before it is dropped.
 pub const MAX_WAIT: f32 = 0.15;
 /// How many distinct keys there are (`Sound::key` is below this).
-pub const KEYS: usize = 224;
+pub const KEYS: usize = 252;
 
 /// How long a sound must wait after one of its kind starts before it may start again, in seconds.
 pub fn cooldown(sound: Sound) -> f32 {
     match sound {
         Sound::Place(_) | Sound::Break(_) => 0.03,
+        // A sweep cuts a crop every tenth of a second or so; every cut is heard, but two in one frame are one sound.
+        Sound::Crop(_) => 0.04,
         // Mining strikes come once per crack stage; this only stops two blocks striking in the same instant.
         Sound::Hit(_) => 0.05,
         Sound::Step { .. } => 0.09,
         Sound::Land { .. } => 0.12,
         Sound::Slide(_) => 0.3,
         // Layers come with a step, so they follow a step's pace.
-        Sound::Brush | Sound::Litter | Sound::Petals | Sound::Wade | Sound::Jingle => 0.09,
+        Sound::Brush
+        | Sound::Litter
+        | Sound::Petals
+        | Sound::Wade
+        | Sound::Puddle
+        | Sound::Reeds
+        | Sound::Jingle => 0.09,
         Sound::Whoosh => 0.15,
         // A spreading spill lands cell after cell; a splash a fifth of a second is plenty.
         Sound::Splash { .. } => 0.2,
@@ -162,7 +170,7 @@ mod tests {
     use super::super::{Matter, Surface};
     use super::*;
 
-    const MATERIALS: [Matter; 14] = Matter::ALL;
+    const MATERIALS: [Matter; 15] = Matter::ALL;
 
     /// A mix of requests from a fixed pattern (no random crate), spread over every sound kind and key.
     fn sound_for(i: u64) -> Sound {
@@ -251,10 +259,10 @@ mod tests {
     fn a_request_that_waits_too_long_is_dropped_not_played_late() {
         let mut lim: Limiter<f32> = Limiter::new();
         let mut played = Vec::new();
-        // Fill every voice with a different sound at time 0: 14 placed, 14 broken and 4 struck blocks is 32 keys.
+        // Fill every voice with a different sound at time 0: 15 placed, 15 broken and 2 struck blocks is 32 keys.
         let mut fill: Vec<Sound> = MATERIALS.iter().map(|m| Sound::Place(*m)).collect();
         fill.extend(MATERIALS.iter().map(|m| Sound::Break(*m)));
-        fill.extend(MATERIALS.iter().take(4).map(|m| Sound::Hit(*m)));
+        fill.extend(MATERIALS.iter().take(2).map(|m| Sound::Hit(*m)));
         for s in &fill {
             lim.request(*s, 1.0, 0.0, &mut |s, g| played.push((s, g)));
         }

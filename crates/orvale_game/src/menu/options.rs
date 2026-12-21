@@ -13,6 +13,7 @@ use orvale_core::graphics_preset;
 use orvale_core::settings::{Settings, DEFAULT_KEYS};
 use orvale_core::theme;
 use std::cell::Cell;
+use terrane_app::hud::streak::ICON_CHOICES;
 use terrane_app::keys::{Action, Map, Section};
 use terrane_app::map::draw::Frame;
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
@@ -243,8 +244,26 @@ const DEFS: &[Def] = &[
         words: "fps limit 30 60",
         tip: "Stops the game drawing faster than this. Saves power on a laptop.",
         draw: |ui, s| {
-            if let Some(i) = choice(ui, "Frame cap", &["Off", "30 FPS", "60 FPS"], s.frame_cap.min(2) as usize) {
+            // Stored order keeps the old values (0 off, 1 = 30, 2 = 60); the new caps follow.
+            if let Some(i) = choice(
+                ui,
+                "Frame cap",
+                &["Unlimited", "30", "60", "75", "90", "120", "144", "165", "240", "Match monitor"],
+                s.frame_cap.min(9) as usize,
+            ) {
                 s.frame_cap = i as u8;
+            }
+        },
+    },
+    Def {
+        tab: Tab::Performance,
+        group: "Frame rate",
+        label: "Unfocused cap",
+        words: "background minimized unfocused fps limit idle",
+        tip: "Frame cap while the window is in the background (1 is the lightest). Minimized draws nothing. Furnaces, time and weather catch up when you return.",
+        draw: |ui, s| {
+            if let Some(i) = choice(ui, "Unfocused cap", &["Same", "30", "15", "5", "1"], s.bg_frame_cap.min(4) as usize) {
+                s.bg_frame_cap = i as u8;
             }
         },
     },
@@ -360,7 +379,7 @@ const DEFS: &[Def] = &[
         group: "Volume",
         label: "Music volume",
         words: "audio",
-        tip: "Music is not in the game yet.",
+        tip: "The score: calm tracks that arrive slowly, by place, time and mode. 0 turns it off.",
         draw: |ui, s| volume(ui, "Music volume", &mut s.music_volume),
     },
     Def {
@@ -432,11 +451,45 @@ const DEFS: &[Def] = &[
     Def {
         tab: Tab::Controls,
         group: "Mouse and camera",
-        label: "Screen shake on a hit",
-        words: "camera damage",
-        tip: "A small shake when you take damage.",
+        label: "Camera shake",
+        words: "screen shake camera damage hit crit slam landing trauma",
+        tip: "A small shake when you take damage, land a crit or a slam, or hit the ground hard.",
         draw: |ui, s| {
-            widgets::toggle(ui, "Screen shake on a hit", &mut s.screen_shake, None);
+            widgets::toggle(ui, "Camera shake", &mut s.screen_shake, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Camera shake strength",
+        words: "screen shake camera strength amount",
+        tip: "How strong the shake is. Needs Camera shake on.",
+        draw: |ui, s| {
+            if let Some(v) = slide(ui, "Camera shake strength", s.shake_strength as f64, (0.25, 1.5), None, format!("{:.2}×", s.shake_strength)) {
+                s.shake_strength = v as f32;
+            }
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Field of view effects",
+        words: "fov sprint zoom bow draw widen camera",
+        tip: "The view widens a little when you sprint and narrows as you draw a bow.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Field of view effects", &mut s.fov_effects, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Head bob height",
+        words: "camera walk bob amount",
+        tip: "How far the eye rises and falls as you walk. Needs Head bob on.",
+        draw: |ui, s| {
+            if let Some(v) = slide(ui, "Head bob height", s.bob_amount as f64, (0.25, 1.5), None, format!("{:.2}×", s.bob_amount)) {
+                s.bob_amount = v as f32;
+            }
         },
     },
     Def {
@@ -467,6 +520,26 @@ const DEFS: &[Def] = &[
         tip: "A faint trail follows the blade through each hit.",
         draw: |ui, s| {
             widgets::toggle(ui, "Sword slash trail", &mut s.slash_trail, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Enchant outline",
+        words: "enchanted item held hand rarity outline glow rim",
+        tip: "A rarity-coloured outline round an enchanted item in your hand. With the glint also on you get both; turn one off to keep only the other.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Enchant outline", &mut s.enchant_outline, None);
+        },
+    },
+    Def {
+        tab: Tab::Controls,
+        group: "Mouse and camera",
+        label: "Enchant glint",
+        words: "enchanted item held hand rarity glint shine shimmer sparkle",
+        tip: "A rarity-coloured shimmer with a band sweeping over an enchanted item in your hand.",
+        draw: |ui, s| {
+            widgets::toggle(ui, "Enchant glint", &mut s.enchant_glint, None);
         },
     },
     Def {
@@ -520,6 +593,19 @@ const DEFS: &[Def] = &[
         draw: |ui, s| {
             if let Some(i) = choice(ui, "Shift bar", &["Stack", "Beside"], usize::from(s.shift_bar)) {
                 s.shift_bar = i as u8;
+            }
+        },
+    },
+    Def {
+        tab: Tab::Interface,
+        group: "Screen",
+        label: "Pickup burst icons",
+        words: "items collect streak explode fly hotbar sack particles performance",
+        tip: "When you stop collecting, the item bursts into tiny icons that fly to where it went. This is the most on screen at once.",
+        draw: |ui, s| {
+            let now = ICON_CHOICES.iter().position(|&n| n >= s.pickup_icons).unwrap_or(ICON_CHOICES.len() - 1);
+            if let Some(i) = choice(ui, "Pickup burst icons", &["Off", "16", "32", "48", "64"], now) {
+                s.pickup_icons = ICON_CHOICES[i];
             }
         },
     },
@@ -817,7 +903,7 @@ fn plain_tab(ui: &mut Ui, s: &mut Settings, tab: Tab, p: f32, focus: Focus) {
     }
     if tab == Tab::Sound {
         rows.row(ui, "", |ui| {
-            caption(ui, "Master scales every sound. World covers blocks and footsteps; UI covers menus and slots. Music is not in the game yet.")
+            caption(ui, "Master scales every sound. World covers blocks and footsteps; UI covers menus and slots. Music comes and goes on its own, with quiet between tracks.")
         });
         ui.add_space(8.0);
     }

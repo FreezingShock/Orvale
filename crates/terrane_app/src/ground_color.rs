@@ -29,7 +29,14 @@ pub struct GroundColor<'a> {
     gen: &'a Generator,
     pos: ChunkPos,
     sets: Vec<((i32, i32), Arc<Vec<Column>>)>,
+    /// Corner colours already worked out, by corner cell (offset by `MEMO_PAD`). A chunk asks for the same corner
+    /// from every face and vertex that touches it, and each answer reads four columns. Same bytes either way.
+    memo: Vec<Option<[u8; 3]>>,
 }
+
+/// Corners from `-MEMO_PAD` to `CS + MEMO_PAD` on each axis are memoised; `quad_tint` reaches one cell past the edge.
+const MEMO_PAD: i32 = 2;
+const MEMO_SIDE: usize = CS + 1 + 2 * MEMO_PAD as usize;
 
 impl<'a> GroundColor<'a> {
     pub fn new(gen: &'a Generator, pos: ChunkPos) -> Self {
@@ -37,11 +44,28 @@ impl<'a> GroundColor<'a> {
             gen,
             pos,
             sets: Vec::with_capacity(4),
+            memo: vec![None; MEMO_SIDE * MEMO_SIDE],
         }
     }
 
     /// The color at a corner. `p` is the corner in this chunk's cell units (0 to CS on each axis).
     pub fn corner_rgb(&mut self, p: [f32; 3]) -> [u8; 3] {
+        let (li, lk) = (p[0] as i32 + MEMO_PAD, p[2] as i32 + MEMO_PAD);
+        let slot = (0..MEMO_SIDE as i32).contains(&li) && (0..MEMO_SIDE as i32).contains(&lk);
+        let at = li as usize + lk as usize * MEMO_SIDE;
+        if slot {
+            if let Some(c) = self.memo[at] {
+                return c;
+            }
+        }
+        let c = self.corner_rgb_raw(p);
+        if slot {
+            self.memo[at] = Some(c);
+        }
+        c
+    }
+
+    fn corner_rgb_raw(&mut self, p: [f32; 3]) -> [u8; 3] {
         let i = self.pos.x * CS as i32 + p[0] as i32;
         let k = self.pos.z * CS as i32 + p[2] as i32;
         let mut sum = [0u32; 3];

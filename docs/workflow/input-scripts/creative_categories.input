@@ -1,0 +1,142 @@
+# 14 Dec: the creative menu after the reorganisation. Clicks every one of the eight tabs (All, Blocks, Decor, Tools,
+# Armor, Equipment, Food, Materials), takes a shot of each so the glyph icons and the grouped order can be read by eye,
+# checks the tab index after each click, then searches "arrow" and "raw" to see the grouping hold inside a search.
+# Window 1280x720 in the 1280x800 screen: tab row at y 142, tab centres at x 409 + 40 per tab. Needs `cheats = true`
+# in the settings file for /gamemode (see docs/workflow/scripted-input.md).
+# Bug this catches: a tab that cannot be clicked (the tab row grew a ninth button), a category with nothing in it, the
+# search not finding family members (arrows sit with the bow, raw and cooked fish together).
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 2500
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+key tap KeyE
+wait 8
+expect pack open
+expect creative tab 0
+shot cat_0_all
+mouse move 449 142
+wait 4
+mouse move 449 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 1
+shot cat_1_blocks
+mouse move 489 142
+wait 4
+mouse move 489 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 2
+shot cat_2_decor
+mouse move 529 142
+wait 4
+mouse move 529 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 3
+shot cat_3_tools
+mouse move 569 142
+wait 4
+mouse move 569 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 4
+shot cat_4_armor
+mouse move 609 142
+wait 4
+mouse move 609 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 5
+shot cat_5_equipment
+mouse move 640 142
+wait 4
+mouse move 640 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 6
+shot cat_6_food
+mouse move 662 142
+wait 4
+mouse move 662 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 7
+shot cat_7_materials
+mouse move 409 142
+wait 4
+mouse move 409 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 0
+# Tab strip: All stays pinned and five tabs show whole, with the next one half in view. Open Blocks from All,
+# wheel over the strip (it scrolls a tab a notch and the gold bar travels with it), then wheel back.
+wait 6
+mouse move 449 142
+wait 4
+mouse move 449 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 1
+shot strip_0_start
+mouse move 560 142
+wait 4
+scroll -2
+wait 15
+expect creative tab 1
+shot strip_1_wheeled_right
+scroll 2
+wait 15
+shot strip_2_wheeled_back
+# Grid scrollbar: wheel the Blocks grid down, then drag the thumb.
+mouse move 640 280
+wait 6
+shot scroll_0_top
+scroll -5
+wait 15
+shot scroll_1_wheeled
+mouse move 893 190
+wait 3
+mouse down left
+mouse move 893 300
+wait 3
+mouse up left
+wait 10
+shot scroll_2_thumb_dragged
+# Search last, so the strip and grid shots above run on an empty search.
+mouse move 409 142
+wait 4
+mouse move 409 142
+wait 3
+mouse down left
+mouse up left
+wait 10
+expect creative tab 0
+menu type arrow
+wait 8
+expect creative search arrow
+shot cat_search_arrow

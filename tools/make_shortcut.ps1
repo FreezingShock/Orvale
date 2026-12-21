@@ -1,7 +1,7 @@
 # Creates or refreshes the Orvale shortcuts: one next to Orvale.vbs and one on the desktop.
 # Each runs wscript.exe on Orvale.vbs, with the cairn icon from brand/icon/orvale.ico.
 # Each shortcut also carries the AppUserModelID "Orvale.Orvale" (the same ID the launcher and the game set, see
-# crates/orvale_core/src/taskbar.rs). That is what makes a taskbar pin of this shortcut group with the running
+# crates/orvale_shell/src/taskbar.rs). That is what makes a taskbar pin of this shortcut group with the running
 # launcher and game, instead of opening a second icon beside them.
 # update_and_run.bat runs this on every update. It is safe to run again.
 $ErrorActionPreference = 'Stop'

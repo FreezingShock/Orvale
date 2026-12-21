@@ -1,13 +1,13 @@
 # Weather
 
-Rain, snow, cloud, wind, wet ground, rainbows and storms. Added 12 Dec 2026.
+Rain, snow, cloud, wind, wet ground, rainbows, storms, morning fog banks, lightning bolts and puddles. Added 12 Dec 2026; fog banks, bolts and puddles 13 Dec.
 
 ## Where it lives
 
 | Part | File | What it does |
 | --- | --- | --- |
 | Model | `terrane_core/src/weather.rs` | Pure, deterministic weather from the seed and the world clock. Slots of `Climate::slot_hours` game hours each draw a `Kind` (clear, cloudy, rain, storm) weighted by the season. Two slots hand over across `blend_hours`: clouds gather first, rain follows, clouds break last. Rain ebbs and swells inside a spell. `form` splits precipitation into rain and snow for a place (`Local`: wet, never_snow, always_snow). |
-| Game table | `orvale_core/src/seasons.rs` `climate()`, `weather_local()` | Rainy spring, fair summer with storms, grey autumn, snowy winter. Desert nearly dry and never snows, steppe never snows, snow fields always snow. |
+| Game table | `orvale_shell/src/seasons.rs` `climate()`, `weather_local()` | Rainy spring, fair summer with storms, grey autumn, snowy winter. Desert nearly dry and never snows, steppe never snows, snow fields always snow. |
 | App state | `terrane_app/src/app/weather.rs` | Eases the model into what the eye sees (overcast 25 s, rain 14 s, snow 21 s, wind 8 s), wet ground (soaks 45 s, dries 200 s, faster in sun), settled snow (120 s, melts over 240 s once warm), rainbows after rain in sunlight, lightning and the thunder that follows it. `/weather` and capture presets. Splashes and tree drips (`weather_fx`). |
 | Rain grid | `terrane_app/src/rain_grid.rs` | For 48 x 48 columns round the camera, the top of the highest cell that stops rain (solid, leaves or water), from `Collision::rain_top` (per-column tops computed on the world thread in `Bits::from_chunk`). Packed into the globals, 16 bits a column. Also answers what is over the eye for the sound (`Cover`). |
 | Falling rain and snow | `terrane_app/src/rain.wgsl` | One camera-facing quad per grid column, from the column's rain top up past the eye, depth tested. Rain streaks lean with the wind; snow flakes drift and sway. |
@@ -34,3 +34,24 @@ packed) and `rain_top` (288 `vec4<u32>`). The wind is the shared `wind` slot (di
 - A column whose chunks have not arrived counts as open sky until they do.
 - The rain grid is packed when the camera crosses a 4-block step or a chunk under it arrives; an edit repacks it
   through the chunk's new bits.
+
+## Fog banks, bolts, puddles (13 Dec)
+
+- **Fog banks.** `terrane_core::weather::fog_at` (inside `sample`, `Sample::fog`): each day draws whether the dawn brings
+  banks (`Climate::fog_chance`, per season: misty autumn and spring, rare in summer) and how thick. They gather from
+  about 3:30, peak 6:00 to 8:30, are gone by 11:30, and rain or a gale clears them. The app eases `fog` over 40 s and
+  sends it as `wx2.z`. `atmosphere.wgsl` `fog_bank` (called from the end of `sky_fog`, only when `wx2.z > 0`) marches
+  four steps along the ray through a layer whose top wanders between about 54 and 84 blocks, broken into patches by a
+  slow noise that drifts with the wind. So valleys, shores and rivers fill and hills stand out. The colour is the
+  sky's horizon lifted toward lavender, warmed toward a low sun. Shared by everything that calls `sky_fog`.
+- **Lightning bolt.** A strike near enough to see (`near > 0.25`) draws a forked bolt in the sky (`lightning_bolt`
+  in `sky_full`, seed and azimuth in `wx2.x/y`), flickering with the flash, with a second stroke 0.10 to 0.18 s later.
+  Hills hide its foot. Thunder follows by distance (0.3 s close, about 4.5 s far) and comes with the strike's azimuth, so
+  the sound pans toward the side it struck (`Ambience::thunder(near, pan, ..)`).
+- **Puddles.** A separate level `wx2.w` fills while it rains hard on soaked ground (about a minute) and dries over
+  about twelve minutes (faster in sun), so puddles outlast the wet look. Flat tops only, two-scale noise snapped to the
+  1/16 grid, hard edges, spreading as the level rises; they mirror the sky, the lightning and the rain rings.
+- Toggles (`=off`): `TERRANE_FOG_BANKS`, `TERRANE_LIGHTNING` (flash without the bolt), `TERRANE_PUDDLES`.
+- Presets: `weather_fog`, `weather_fog_low` (inside a bank), `weather_puddles`, `weather_bolt`; `+wx=fog|puddles|bolt`.
+- Cost: nothing on a clear day (every branch is on a uniform). Fog is four noise taps per fragment on a foggy morning;
+  the bolt only while it shows. Not benched on a real GPU yet (lavapipe cannot tell the difference).

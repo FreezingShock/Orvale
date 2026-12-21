@@ -34,7 +34,11 @@ pub fn body_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
-/// Numbers use Micro 5: hotbar counts, the health and mana bar values, and the tooltip's stat amounts. Names stay
+/// One em of the number face in points per font pixel: Jersey 10 is drawn on a grid of 75 units in a 1400 unit em, so it
+/// is crisp only at whole multiples of this. Its capitals and digits are 10 font pixels tall.
+pub const NUMBER_PIXEL_EM: f32 = 1400.0 / 75.0;
+
+/// Numbers use Jersey 10: hotbar counts, the health and mana bar values, and the tooltip's stat amounts. Names stay
 /// in Spectral. `TERRANE_NUMBER_FONT=spectral` switches back to the old face for a before-and-after check.
 pub fn number_font(size: f32) -> FontId {
     static SPECTRAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -43,9 +47,9 @@ pub fn number_font(size: f32) -> FontId {
     if spectral {
         body_font(size)
     } else {
-        // Micro 5 is drawn on an 11-pixel em: it is crisp only when each font pixel covers whole screen pixels, so the
-        // size snaps to a multiple of 11 (2 px per font pixel at the smallest).
-        let snapped = (size / 11.0).round().max(2.0) * 11.0;
+        // The size snaps to the pixel grid: one step for everything small, two for the big figures (28 points and up).
+        let steps = if size < 28.0 { 1.0 } else { 2.0 };
+        let snapped = steps * NUMBER_PIXEL_EM;
         FontId::new(snapped, FontFamily::Name("numbers".into()))
     }
 }
@@ -56,7 +60,7 @@ pub fn display(text: &str, size: f32, c: Rgb) -> RichText {
 }
 
 /// The advance of a digit in the number face: every digit gets this width, so a column of numbers does not jitter as the
-/// values change (Micro 5 has no tabular figures of its own).
+/// values change (Jersey 10 has no tabular figures of its own).
 fn digit_advance(p: &Painter, size: f32, color: Color32) -> f32 {
     p.layout_no_wrap("0".to_owned(), number_font(size), color)
         .size()
@@ -195,16 +199,16 @@ pub fn apply(ctx: &Context) {
         Arc::new(FontData::from_static(theme::FONT_TIP_BOLD)),
     );
     fonts.font_data.insert(
-        "micro5".into(),
+        "jersey10".into(),
         Arc::new(FontData::from_static(theme::FONT_NUMBERS)),
     );
     fonts
         .families
         .insert(FontFamily::Name("display".into()), vec!["marcellus".into()]);
-    // Numbers fall back to Spectral for any glyph Micro 5 lacks.
+    // Numbers fall back to Spectral for any glyph Jersey 10 lacks.
     fonts.families.insert(
         FontFamily::Name("numbers".into()),
-        vec!["micro5".into(), "spectral".into()],
+        vec!["jersey10".into(), "spectral".into()],
     );
     fonts.families.insert(
         FontFamily::Name("bold".into()),

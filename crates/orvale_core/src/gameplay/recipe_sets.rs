@@ -10,9 +10,11 @@
 use super::item::Cost;
 use super::recipe::{Makes, Recipe};
 use crate::blocks::{
-    self, DOORS, FENCES, FIRST_STAIR_ID, SIGNS, SLABS, STAIR_BASES, STAIR_STATES, TRAPDOORS,
+    self, DOORS, FENCES, FENCE_GATES, FIRST_STAIR_ID, SIGNS, SLABS, STAIR_BASES, STAIR_STATES,
+    TRAPDOORS,
 };
 use crate::blocks::{BEDS, POLISH_SLABS, TERRAIN2_SLABS, TERRAIN_SLABS, WALLS};
+use crate::dyes;
 use crate::ids;
 use terrane_core::block::BlockId;
 
@@ -30,26 +32,6 @@ fn keep_costs(costs: Vec<Cost>) -> &'static [Cost] {
 fn title(key: &str) -> String {
     super::recipe::kind_name(key)
 }
-
-/// What colours white wool, per colour: the flowers, earth and ores of the world, one or two of them (Orvale has no
-/// dye items; a pigment goes straight into the grid with the wool). White wool itself comes from tufts.
-pub const DYES: [(&str, &[&str]); 15] = [
-    ("light_gray", &["gravel"]),
-    ("gray", &["cobble"]),
-    ("black", &["orvale:coal"]),
-    ("brown", &["dirt"]),
-    ("red", &["poppy"]),
-    ("orange", &["poppy", "flower_yellow"]),
-    ("yellow", &["flower_yellow"]),
-    ("lime", &["grass_tuft"]),
-    ("green", &["orvale:sapling"]),
-    ("cyan", &["orvale:lapis_lazuli", "orvale:sapling"]),
-    ("light_blue", &["flower_blue"]),
-    ("blue", &["orvale:lapis_lazuli"]),
-    ("purple", &["orvale:lapis_lazuli", "poppy"]),
-    ("magenta", &["orvale:lapis_lazuli", "rose"]),
-    ("pink", &["rose"]),
-];
 
 /// The stair item of each stair material: the first (south, bottom) state, the one a bag holds.
 pub fn stair_item(material: usize) -> Option<&'static str> {
@@ -117,12 +99,26 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(base, 6)]),
         });
     }
-    // Four of a rock make four polished; four stone make four stone bricks.
+    // Four of a rock make four polished; four stone make four stone bricks; the dressed stones make tiles and bricks the
+    // same way (four for four).
     for (base, made) in [
         ("andesite", "polished_andesite"),
         ("granite", "polished_granite"),
         ("diorite", "polished_diorite"),
         ("stone", "stone_brick"),
+        ("basalt", "smooth_basalt"),
+        ("deepslate", "smooth_deepslate"),
+        ("smooth_deepslate", "deepslate_bricks"),
+        ("deepslate_bricks", "deepslate_tiles"),
+        ("tuff", "polished_tuff"),
+        ("polished_tuff", "tuff_bricks"),
+        ("gravel", "gravel_bricks"),
+        ("sandstone", "smooth_sandstone"),
+        ("smooth_sandstone", "sandstone_bricks"),
+        ("sandstone_bricks", "sandstone_tiles"),
+        ("red_sandstone", "smooth_red_sandstone"),
+        ("smooth_red_sandstone", "red_sandstone_bricks"),
+        ("red_sandstone_bricks", "red_sandstone_tiles"),
     ] {
         push(Recipe {
             key: made,
@@ -134,6 +130,16 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(base, 4)]),
         });
     }
+    // A stone brick and a mossy cobble make two mossy stone bricks.
+    push(Recipe {
+        key: "mossy_stone_brick",
+        name: keep(title("mossy_stone_brick")),
+        makes: Makes::Items {
+            key: "mossy_stone_brick",
+            count: 2,
+        },
+        ingredients: keep_costs(vec![("stone_brick", 1), ("mossy_cobble", 1)]),
+    });
     // Five blocks make six walls (five, so a wall is told apart from the stairs' six and the slabs' three).
     for &(base, wall) in WALLS.iter() {
         if ids::is_retired(base) {
@@ -175,6 +181,19 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(plank, 4), ("orvale:stick", 1)]),
         });
     }
+    // Two planks and four sticks make a fence gate (a fence is four planks and two sticks).
+    for (plank, names) in FENCE_GATES.iter() {
+        let gate = names[0];
+        push(Recipe {
+            key: gate,
+            name: keep(title(gate)),
+            makes: Makes::Items {
+                key: gate,
+                count: 1,
+            },
+            ingredients: keep_costs(vec![(plank, 2), ("orvale:stick", 4)]),
+        });
+    }
     // Five planks and a stick make two trapdoors (six planks alone is the stairs' recipe, four and two sticks a fence).
     for (plank, names) in TRAPDOORS.iter() {
         let trapdoor = names[0];
@@ -188,7 +207,41 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(plank, 5), ("orvale:stick", 1)]),
         });
     }
-    // Four tufts of wool make a white wool block; white wool and a pigment make each colour; three wool of a colour and
+    // Two clay make two flower pots (`flower_pots.rs`; three and four clay alone are other recipes).
+    push(Recipe {
+        key: crate::flower_pots::EMPTY,
+        name: keep(title(crate::flower_pots::EMPTY)),
+        makes: Makes::Items {
+            key: crate::flower_pots::EMPTY,
+            count: 2,
+        },
+        ingredients: keep_costs(vec![("clay", 2)]),
+    });
+    // Three planks and a stick, two blocks of stone or two ingots make a pressure plate (`plates.rs`).
+    for (i, &(src, plate, _)) in crate::plates::PLATES.iter().enumerate() {
+        let ingredient = match i {
+            crate::plates::GOLD => "orvale:gold_ingot",
+            crate::plates::IRON => "orvale:iron_ingot",
+            _ => src,
+        };
+        push(Recipe {
+            key: plate,
+            name: keep(title(plate)),
+            makes: Makes::Items {
+                key: plate,
+                count: 1,
+            },
+            // Two or three planks alone are sticks or slabs, so a wooden plate is three planks and a stick for its spring, a stone one two blocks and a stick.
+            ingredients: keep_costs(if i < crate::plates::WOODS {
+                vec![(ingredient, 3), ("orvale:stick", 1)]
+            } else if i < crate::plates::GOLD {
+                vec![(ingredient, 2), ("orvale:stick", 1)]
+            } else {
+                vec![(ingredient, 2)]
+            }),
+        });
+    }
+    // Four tufts of wool make a white wool block; white wool and a dye make each colour; three wool of a colour and
     // three planks make its bed.
     push(Recipe {
         key: "white_wool",
@@ -199,18 +252,120 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
         },
         ingredients: keep_costs(vec![("orvale:wool", 4)]),
     });
-    for &(colour, pigments) in DYES.iter() {
-        let wool = keep(format!("{colour}_wool"));
-        let mut costs = vec![("white_wool", 1)];
-        costs.extend(pigments.iter().map(|&p| (p, 1)));
+    // Dyes (`dyes`): a flower or other plain source makes two of its colour, two dyes make a mixed colour, white wool and
+    // a dye make that colour of wool, and two wool make three carpets.
+    for &(source, colour) in dyes::FLOWERS.iter() {
+        let c = dyes::colour_of(colour).expect("a dye colour");
+        let src = source.strip_prefix("orvale:").unwrap_or(source);
         push(Recipe {
-            key: wool,
-            name: keep(title(wool)),
+            key: keep(format!("{colour}_dye_from_{src}")),
+            name: c.dye_name,
             makes: Makes::Items {
-                key: wool,
+                key: c.dye,
+                count: dyes::FLOWER_YIELD,
+            },
+            ingredients: keep_costs(vec![(source, 1)]),
+        });
+    }
+    for &(made, a, b) in dyes::MIXES.iter() {
+        let c = dyes::colour_of(made).expect("a dye colour");
+        let (pa, pb) = (
+            dyes::colour_of(a).expect("a dye"),
+            dyes::colour_of(b).expect("a dye"),
+        );
+        push(Recipe {
+            key: keep(format!("{made}_dye_from_{a}_and_{b}")),
+            name: c.dye_name,
+            makes: Makes::Items {
+                key: c.dye,
+                count: 2,
+            },
+            ingredients: keep_costs(vec![(pa.dye, 1), (pb.dye, 1)]),
+        });
+    }
+    for c in dyes::COLOURS.iter().skip(1) {
+        push(Recipe {
+            key: c.wool,
+            name: keep(title(c.wool)),
+            makes: Makes::Items {
+                key: c.wool,
                 count: 1,
             },
-            ingredients: keep_costs(costs),
+            ingredients: keep_costs(vec![("white_wool", 1), (c.dye, 1)]),
+        });
+    }
+    for c in dyes::COLOURS.iter() {
+        push(Recipe {
+            key: c.carpet,
+            name: keep(title(c.carpet)),
+            makes: Makes::Items {
+                key: c.carpet,
+                count: 3,
+            },
+            ingredients: keep_costs(vec![(c.wool, 2)]),
+        });
+    }
+    // Candles (`candles`): a wool tuft for the wick in a lump of sap make two natural candles; a natural candle and a
+    // dye make that colour.
+    push(Recipe {
+        key: "candle",
+        name: "Candle",
+        makes: Makes::Items {
+            key: "candle",
+            count: 2,
+        },
+        ingredients: keep_costs(vec![("orvale:wool", 1), ("orvale:sap", 1)]),
+    });
+    for c in dyes::COLOURS.iter() {
+        let candle = crate::candles::CANDLES
+            .iter()
+            .find(|(n, _)| *n == c.name)
+            .expect("a candle per dye")
+            .1[0];
+        push(Recipe {
+            key: candle,
+            name: keep(title(candle)),
+            makes: Makes::Items {
+                key: candle,
+                count: 1,
+            },
+            ingredients: keep_costs(vec![("candle", 1), (c.dye, 1)]),
+        });
+    }
+    // Cloth and banners (`banners`): three wool weave a cloth, two tattered cloth (a zombie drop) patch one; six
+    // cloth and a stick make a white banner, and with a dye that colour of banner.
+    push(Recipe {
+        key: "orvale:cloth",
+        name: "Cloth",
+        makes: Makes::Items {
+            key: "orvale:cloth",
+            count: 1,
+        },
+        ingredients: keep_costs(vec![("orvale:wool", 3)]),
+    });
+    push(Recipe {
+        key: "cloth_from_tattered_cloth",
+        name: "Cloth",
+        makes: Makes::Items {
+            key: "orvale:cloth",
+            count: 1,
+        },
+        ingredients: keep_costs(vec![(crate::creatures::drops::TATTERED_CLOTH, 2)]),
+    });
+    for (c, (_, names)) in crate::blocks::BANNERS.iter().enumerate() {
+        let banner = names[0];
+        let mut ingredients = vec![("orvale:cloth", 6), ("orvale:stick", 1)];
+        if c > 0 {
+            ingredients.push((dyes::COLOURS[c].dye, 1));
+        }
+        push(Recipe {
+            key: banner,
+            name: keep(title(banner)),
+            makes: Makes::Items {
+                key: banner,
+                count: 1,
+            },
+            ingredients: keep_costs(ingredients),
         });
     }
     for (wool, names) in BEDS.iter() {
@@ -304,7 +459,21 @@ mod tests {
         for (_, names) in TRAPDOORS.iter() {
             assert!(made(names[0]), "no recipe for {}", names[0]);
         }
+        for (_, names) in FENCE_GATES.iter() {
+            assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        for (_, plate, _) in crate::plates::PLATES.iter() {
+            assert!(made(plate), "no recipe for {plate}");
+        }
+        assert!(
+            made(crate::flower_pots::EMPTY),
+            "no recipe for the flower pot"
+        );
         for (_, names) in SIGNS.iter() {
+            assert!(made(names[0]), "no recipe for {}", names[0]);
+        }
+        // Every candle.
+        for (_, names) in crate::candles::CANDLES.iter() {
             assert!(made(names[0]), "no recipe for {}", names[0]);
         }
         // Every wool and every bed.

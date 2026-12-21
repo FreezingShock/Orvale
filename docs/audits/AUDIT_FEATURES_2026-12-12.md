@@ -157,6 +157,33 @@ streak), a smaller radius (21 blocks), and a cheaper sky lookup for the wet shee
 Next cuts to try, all bit-identical: keep the current cell in the caller instead of looking it up per sample (saves the 455
 per call), and check `parbench` at 24 threads on the PC to see whether per-thread cell building is what costs wall time.
 
+## Eighth pass: where #1159's cost goes, and #1198 (13 Dec)
+
+Callgrind, `parbench 7 1` (seed 7, the app's view, 3,056 chunks), fresh builds per commit.
+
+| Build | Instructions |
+| --- | --- |
+| `3f611d4` (before #1159) | 211.5G |
+| main at `14f1fbd` (after #1159) | 243.8G (+15%) |
+
+By function, self cost: `rivernet::sample` +34.3G (new, 14% of the load). Everything else moves by under 1G:
+`mesh_padded_core` +0.7G (water extra under 0.5%), `fbm` +0.3G, `water_depths` +0.03G. So the extra cost is the
+per-column river search (about 5,900 instructions a call, 6.6M calls), not the valley carve, the water meshing or the land
+detail. The PC's +28% wall is larger than +15% instructions, so each call also misses cache more on the PC.
+
+Tried, output identical (digests of seeds 7, 2026 and 1 equal to main), not shipped:
+- Direct-mapped memo of `river_under` by (seed, point, cap): 244.3G to 242.3G (-0.8%). Generation already avoids most
+  repeat asks, so there is little to reuse.
+- `near_ocean` read once per 2x2 cell with a memo (Nate OK'd the small world change, 13 Dec): with the memo above 240.6G
+  (-1.5%). Estimated 6.5% before measuring was wrong. Digests change (seed 1 `4a5eef...` to `aaad23...`).
+  Patches: `/mnt/project-files/perf-audit/river.patch` and `near.patch`.
+
+Open idea (a look change, needs Nate): sample rivers once per 2x2 columns and interpolate. `sample` is 14% of the load,
+so removing three quarters of the calls is worth about 10% of load (most of #1159's +15%), at the cost of softer bank edges.
+
+#1198 (meanders, deltas, braids), `TERRANE_RIVER_SHAPES` on against off on main at `f0dca84`: 238.3G against 235.8G
+(+1.1%). Faces are not compared here. Pass: cheap enough to keep on.
+
 ## Still to audit
 
 Camera feel #1116 (open), crisp stops #1170 (open), water streaks #1167 and camera cycle #1169 (merged, quick look). Rain trims (#1155) on a real GPU.

@@ -1,6 +1,9 @@
+# env: TERRANE_TABLE_LAB=1
+# env: TERRANE_TABLE_STEP=0.25
 # Enchanting table book: walk up to a table and away again. The book floats closed (cover turned to you) while you are far,
 # turns to face you, opens its covers as you come near (inside 4.5 blocks) and closes again past 6 blocks.
-# First person (R). TERRANE_TABLE_STEP=0.25 keeps the books
+# First person: the game starts behind the player, one R is the front view (looking back at the player, so the table is
+# behind the camera: the 13 Dec look pass saw sky), two R are first person. TERRANE_TABLE_STEP=0.25 keeps the books
 # moving at a fixed pace per frame when the headless frame rate is low.
 # Run: TERRANE_TABLE_STEP=0.25 TERRANE_TABLE_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # Bugs this catches: a book that stays shut, pops open in one frame, faces away, or never closes after you leave.
@@ -13,34 +16,41 @@ click left 640 360
 wait 10
 # Flight with no body in view: the lab is far from spawn, so the player must not fall while its chunks mesh.
 key tap KeyR
+wait_ms 500
+key tap KeyR
+wait_ms 1000
 hold
 nobody
 stand 512.5 182 1543.5 -1.5708 -0.3
-wait_ms 9000
+# The lab is far from spawn and its chunks mesh late: wait until the world has caught up before the first shot (13 Dec:
+# the far shots were open sky because the platform had not been drawn yet).
+wait_settled 60000
+wait_ms 2000
 shot table_walk_0_far
-key down KeyW
-wait_ms 600
+# Step toward the table with `stand` (the real walk crossed the whole book range in under a second, so every shot looked
+# the same). The book opens inside 4.5 blocks of the table at z 1534 and closes past 6.
+stand 512.5 182 1540.0 -1.5708 -0.4
+wait_ms 2500
 shot table_walk_1_approach
-wait_ms 600
+stand 512.5 182 1538.3 -1.5708 -0.5
+wait_ms 700
 shot table_walk_2_opening
-wait_ms 600
+wait_ms 2500
 shot table_walk_3_near
-key up KeyW
-wait_ms 4000
+stand 512.5 182 1536.5 -1.5708 -0.6
+wait_ms 3500
 shot table_walk_4_open
 # Turn the player to the side: the book follows round.
 stand 515.5 182 1536.5 3.1416 -0.3
 wait_ms 3000
 shot table_walk_5_turned
-# Walk away, backwards, until the book closes.
-stand 512.5 182 1537.0 -1.5708 -0.3
-wait 5
-key down KeyS
-wait_ms 900
+# Step away until the book closes.
+stand 512.5 182 1539.0 -1.5708 -0.4
+wait_ms 1200
 shot table_walk_6_leaving
-wait_ms 900
+stand 512.5 182 1541.0 -1.5708 -0.4
+wait_ms 1200
 shot table_walk_7_closing
-wait_ms 3000
-key up KeyS
-wait_ms 3000
+stand 512.5 182 1543.5 -1.5708 -0.3
+wait_ms 4000
 shot table_walk_8_closed

@@ -51,6 +51,16 @@ pub fn budget() -> Budget {
     } else {
         FULL_WORLD_BYTES
     };
+    // `TERRANE_WORLD_MB=192`: the chunk budget itself, to run an 8 GB Mac's budget on any machine (stream check, tests).
+    if let Some(mb) = std::env::var("TERRANE_WORLD_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+    {
+        return Budget {
+            world_bytes: mb << 20,
+            low_memory: low,
+        };
+    }
     let world_bytes = match memory_mb_from_env() {
         Some(mb) => world_bytes_for_setting(machine, mb),
         None => machine,

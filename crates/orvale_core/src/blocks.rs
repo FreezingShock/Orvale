@@ -61,7 +61,7 @@ const BASE_DEFS: [BlockDef; 85] = [
     BlockDef::cube("tile", [168, 84, 58], 2.0, Material::Stone),
     // Rose and wheat are walk-through plant sprites (Nathan, 7 Dec 2026): never cubes. Wheat is a crop for later.
     plant("rose", [186, 66, 98]),
-    plant("wheat", [226, 186, 92]),
+    plant("wheat_crop", [226, 186, 92]),
     BlockDef::cube("worn_grass", [120, 150, 70], 0.6, Material::Earth),
     BlockDef::cube("clay", [158, 142, 126], 0.6, Material::Earth),
     BlockDef::cube("gravel", [136, 128, 120], 0.6, Material::Earth),
@@ -105,7 +105,7 @@ const BASE_DEFS: [BlockDef; 85] = [
         ..BlockDef::cube("gold_ore", [204, 176, 70], 3.6, Material::Stone)
     }, // 56
     BlockDef {
-        light: 14,
+        light: 15,
         ..BlockDef::cube("glow_stone", [255, 196, 110], 1.2, Material::Stone)
     }, // 57
     // Plants and light props, ids 58 and up: walk-through, one hit to break. They are table entries only until the
@@ -587,7 +587,7 @@ pub const BEDS: [(&str, [&str; 8]); 16] = [
 /// The stairs: 20 materials (`STAIR_BASES`), each with 8 states: facing (south, north, east, west, in that order)
 /// times half (bottom, then top = upside down). The first state of each material is the item: a bag holds the south
 /// bottom stair, and a break drops it. The corner shape is not an id: it comes from the neighbours (`stairs`).
-pub const STAIR_BASES: [&str; 25] = [
+pub const STAIR_BASES: [&str; 44] = [
     "plank",
     "birch_plank",
     "dark_plank",
@@ -613,9 +613,28 @@ pub const STAIR_BASES: [&str; 25] = [
     "polished_granite",
     "polished_diorite",
     "stone_brick",
+    "sandstone",
+    "basalt",
+    "smooth_basalt",
+    "deepslate",
+    "smooth_deepslate",
+    "deepslate_tiles",
+    "deepslate_bricks",
+    "tuff",
+    "polished_tuff",
+    "tuff_bricks",
+    "gravel_bricks",
+    "smooth_sandstone",
+    "sandstone_tiles",
+    "sandstone_bricks",
+    "mossy_stone_brick",
+    "red_sandstone",
+    "smooth_red_sandstone",
+    "red_sandstone_tiles",
+    "red_sandstone_bricks",
 ];
 /// Stair block names, `STAIR_STATES` per material in the order of `STAIR_BASES`.
-const STAIR_NAMES: [&str; 200] = [
+pub(crate) const STAIR_NAMES: [&str; 352] = [
     "plank_stair_south",
     "plank_stair_south_top",
     "plank_stair_north",
@@ -816,6 +835,158 @@ const STAIR_NAMES: [&str; 200] = [
     "stone_brick_stair_east_top",
     "stone_brick_stair_west",
     "stone_brick_stair_west_top",
+    "sandstone_stair_south",
+    "sandstone_stair_south_top",
+    "sandstone_stair_north",
+    "sandstone_stair_north_top",
+    "sandstone_stair_east",
+    "sandstone_stair_east_top",
+    "sandstone_stair_west",
+    "sandstone_stair_west_top",
+    "basalt_stair_south",
+    "basalt_stair_south_top",
+    "basalt_stair_north",
+    "basalt_stair_north_top",
+    "basalt_stair_east",
+    "basalt_stair_east_top",
+    "basalt_stair_west",
+    "basalt_stair_west_top",
+    "smooth_basalt_stair_south",
+    "smooth_basalt_stair_south_top",
+    "smooth_basalt_stair_north",
+    "smooth_basalt_stair_north_top",
+    "smooth_basalt_stair_east",
+    "smooth_basalt_stair_east_top",
+    "smooth_basalt_stair_west",
+    "smooth_basalt_stair_west_top",
+    "deepslate_stair_south",
+    "deepslate_stair_south_top",
+    "deepslate_stair_north",
+    "deepslate_stair_north_top",
+    "deepslate_stair_east",
+    "deepslate_stair_east_top",
+    "deepslate_stair_west",
+    "deepslate_stair_west_top",
+    "smooth_deepslate_stair_south",
+    "smooth_deepslate_stair_south_top",
+    "smooth_deepslate_stair_north",
+    "smooth_deepslate_stair_north_top",
+    "smooth_deepslate_stair_east",
+    "smooth_deepslate_stair_east_top",
+    "smooth_deepslate_stair_west",
+    "smooth_deepslate_stair_west_top",
+    "deepslate_tiles_stair_south",
+    "deepslate_tiles_stair_south_top",
+    "deepslate_tiles_stair_north",
+    "deepslate_tiles_stair_north_top",
+    "deepslate_tiles_stair_east",
+    "deepslate_tiles_stair_east_top",
+    "deepslate_tiles_stair_west",
+    "deepslate_tiles_stair_west_top",
+    "deepslate_bricks_stair_south",
+    "deepslate_bricks_stair_south_top",
+    "deepslate_bricks_stair_north",
+    "deepslate_bricks_stair_north_top",
+    "deepslate_bricks_stair_east",
+    "deepslate_bricks_stair_east_top",
+    "deepslate_bricks_stair_west",
+    "deepslate_bricks_stair_west_top",
+    "tuff_stair_south",
+    "tuff_stair_south_top",
+    "tuff_stair_north",
+    "tuff_stair_north_top",
+    "tuff_stair_east",
+    "tuff_stair_east_top",
+    "tuff_stair_west",
+    "tuff_stair_west_top",
+    "polished_tuff_stair_south",
+    "polished_tuff_stair_south_top",
+    "polished_tuff_stair_north",
+    "polished_tuff_stair_north_top",
+    "polished_tuff_stair_east",
+    "polished_tuff_stair_east_top",
+    "polished_tuff_stair_west",
+    "polished_tuff_stair_west_top",
+    "tuff_bricks_stair_south",
+    "tuff_bricks_stair_south_top",
+    "tuff_bricks_stair_north",
+    "tuff_bricks_stair_north_top",
+    "tuff_bricks_stair_east",
+    "tuff_bricks_stair_east_top",
+    "tuff_bricks_stair_west",
+    "tuff_bricks_stair_west_top",
+    "gravel_bricks_stair_south",
+    "gravel_bricks_stair_south_top",
+    "gravel_bricks_stair_north",
+    "gravel_bricks_stair_north_top",
+    "gravel_bricks_stair_east",
+    "gravel_bricks_stair_east_top",
+    "gravel_bricks_stair_west",
+    "gravel_bricks_stair_west_top",
+    "smooth_sandstone_stair_south",
+    "smooth_sandstone_stair_south_top",
+    "smooth_sandstone_stair_north",
+    "smooth_sandstone_stair_north_top",
+    "smooth_sandstone_stair_east",
+    "smooth_sandstone_stair_east_top",
+    "smooth_sandstone_stair_west",
+    "smooth_sandstone_stair_west_top",
+    "sandstone_tiles_stair_south",
+    "sandstone_tiles_stair_south_top",
+    "sandstone_tiles_stair_north",
+    "sandstone_tiles_stair_north_top",
+    "sandstone_tiles_stair_east",
+    "sandstone_tiles_stair_east_top",
+    "sandstone_tiles_stair_west",
+    "sandstone_tiles_stair_west_top",
+    "sandstone_bricks_stair_south",
+    "sandstone_bricks_stair_south_top",
+    "sandstone_bricks_stair_north",
+    "sandstone_bricks_stair_north_top",
+    "sandstone_bricks_stair_east",
+    "sandstone_bricks_stair_east_top",
+    "sandstone_bricks_stair_west",
+    "sandstone_bricks_stair_west_top",
+    "mossy_stone_brick_stair_south",
+    "mossy_stone_brick_stair_south_top",
+    "mossy_stone_brick_stair_north",
+    "mossy_stone_brick_stair_north_top",
+    "mossy_stone_brick_stair_east",
+    "mossy_stone_brick_stair_east_top",
+    "mossy_stone_brick_stair_west",
+    "mossy_stone_brick_stair_west_top",
+    "red_sandstone_stair_south",
+    "red_sandstone_stair_south_top",
+    "red_sandstone_stair_north",
+    "red_sandstone_stair_north_top",
+    "red_sandstone_stair_east",
+    "red_sandstone_stair_east_top",
+    "red_sandstone_stair_west",
+    "red_sandstone_stair_west_top",
+    "smooth_red_sandstone_stair_south",
+    "smooth_red_sandstone_stair_south_top",
+    "smooth_red_sandstone_stair_north",
+    "smooth_red_sandstone_stair_north_top",
+    "smooth_red_sandstone_stair_east",
+    "smooth_red_sandstone_stair_east_top",
+    "smooth_red_sandstone_stair_west",
+    "smooth_red_sandstone_stair_west_top",
+    "red_sandstone_tiles_stair_south",
+    "red_sandstone_tiles_stair_south_top",
+    "red_sandstone_tiles_stair_north",
+    "red_sandstone_tiles_stair_north_top",
+    "red_sandstone_tiles_stair_east",
+    "red_sandstone_tiles_stair_east_top",
+    "red_sandstone_tiles_stair_west",
+    "red_sandstone_tiles_stair_west_top",
+    "red_sandstone_bricks_stair_south",
+    "red_sandstone_bricks_stair_south_top",
+    "red_sandstone_bricks_stair_north",
+    "red_sandstone_bricks_stair_north_top",
+    "red_sandstone_bricks_stair_east",
+    "red_sandstone_bricks_stair_east_top",
+    "red_sandstone_bricks_stair_west",
+    "red_sandstone_bricks_stair_west_top",
 ];
 /// How many states a material's stairs have.
 pub const STAIR_STATES: usize = 8;
@@ -898,12 +1069,92 @@ const fn sign_def(w: usize, i: usize) -> BlockDef {
     }
 }
 
+macro_rules! banner_names {
+    ($c:literal) => {
+        [
+            concat!($c, "_banner"),
+            concat!($c, "_banner_1"),
+            concat!($c, "_banner_2"),
+            concat!($c, "_banner_3"),
+            concat!($c, "_banner_4"),
+            concat!($c, "_banner_5"),
+            concat!($c, "_banner_6"),
+            concat!($c, "_banner_7"),
+        ]
+    };
+}
+/// The banners (13 Dec 2026), last of all after the carpets: sixteen cloth colours in `WOOL_DEFS` order, eight states
+/// each (`banners::Banner`: standing or on a wall, four facings). State 0 is the item. Both cells of a banner hold the
+/// same state; the upper one is the cell whose block below is the same banner (as doors do it).
+pub const BANNERS: [(usize, [&str; 8]); 16] = [
+    (0, banner_names!("white")),
+    (1, banner_names!("light_gray")),
+    (2, banner_names!("gray")),
+    (3, banner_names!("black")),
+    (4, banner_names!("brown")),
+    (5, banner_names!("red")),
+    (6, banner_names!("orange")),
+    (7, banner_names!("yellow")),
+    (8, banner_names!("lime")),
+    (9, banner_names!("green")),
+    (10, banner_names!("cyan")),
+    (11, banner_names!("light_blue")),
+    (12, banner_names!("blue")),
+    (13, banner_names!("purple")),
+    (14, banner_names!("magenta")),
+    (15, banner_names!("pink")),
+];
+
+const fn banner_def(c: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: BANNERS[c].1[i],
+        shape: Shape::Model,
+        solid: false,
+        hardness: Some(0.4),
+        ..WOOL_DEFS[BANNERS[c].0]
+    }
+}
+
 const fn trapdoor_def(w: usize, i: usize) -> BlockDef {
     BlockDef {
         name: TRAPDOORS[w].1[i],
         shape: Shape::Model,
         solid: false,
         ..base_def(TRAPDOORS[w].0)
+    }
+}
+
+/// Fence gates: one row per wood, six states each (`fence_gates`): two shut, four open. State 0 is the item.
+macro_rules! gate_names {
+    ($w:literal) => {
+        [
+            concat!($w, "_fence_gate"),
+            concat!($w, "_fence_gate_1"),
+            concat!($w, "_fence_gate_2"),
+            concat!($w, "_fence_gate_3"),
+            concat!($w, "_fence_gate_4"),
+            concat!($w, "_fence_gate_5"),
+        ]
+    };
+}
+pub const FENCE_GATES: [(&str, [&str; 6]); 9] = [
+    ("plank", gate_names!("oak")),
+    ("birch_plank", gate_names!("birch")),
+    ("dark_plank", gate_names!("dark_oak")),
+    ("spruce_plank", gate_names!("spruce")),
+    ("maple_plank", gate_names!("maple")),
+    ("acacia_plank", gate_names!("acacia")),
+    ("willow_plank", gate_names!("willow")),
+    ("palm_plank", gate_names!("palm")),
+    ("cherry_plank", gate_names!("cherry")),
+];
+
+const fn fence_gate_def(w: usize, i: usize) -> BlockDef {
+    BlockDef {
+        name: FENCE_GATES[w].1[i],
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(FENCE_GATES[w].0)
     }
 }
 
@@ -924,6 +1175,33 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + POLISH_SLABS.len() * 2
     + WALLS.len() // the stone walls
     + CACTUS_DEFS.len() // the cactus
+    + CANE_DEFS.len() // the sugarcane
+    + FLOWER_DEFS.len() // the flowers that are their own block
+    + FERN_DEFS.len() // the ferns and the double-tall plants
+    + CARPET_DEFS.len() // the wool carpets
+    + BONE_DEFS.len() // the bone block
+    + BANNERS.len() * 8 // the banners
+    + SNOW_LAYERS.len() // the snow layers
+    + BUSH_DEFS.len() // the cherry bush stages
+    + SAPLING_DEFS.len() // the saplings
+    + LEAF_DEFS.len() // the birch, acacia and willow leaves
+    + HARVEST_DEFS.len() // barley and the bales
+    + STORAGE.len() // the ore and ingot storage blocks
+    + FURNACE_FACE_NAMES.len() // the furnace turned to face each way
+    + crate::barrel::BARREL.len() // the barrel and its open states
+    + crate::ladder::LADDER.len() // the ladder on each wall
+    + crate::cooking::FACING_NAMES.len() // the cooking stations in four facings
+    + crate::villagers::stations::FACING_NAMES.len() // the villager job blocks in four facings
+    + FENCE_GATES.len() * 6 // the fence gates
+    + crate::chains::CHAIN.len() // the chain in six states
+    + crate::candles::CANDLES.len() * 8 // the candles: 17 waxes, one to four, unlit and lit
+    + ROOT_CROP_DEFS.len() // the carrot and potato stages
+    + crate::cake::NAMES.len() // the carrot cake's and the cherry pie's four states each
+    + WILD_DEFS.len() // dry grass and the red shrub
+    + crate::plates::COUNT // the pressure plates
+    + crate::garden_blocks::COUNT // the Garden's models and rich soil
+    + crate::flower_pots::COUNT // the flower pots: the empty pot and each potted plant
+    + TORCH_DEFS.len() // the torch
     + STAINED_GLASS.len() * 2; // the stained glass and panes, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
@@ -1211,6 +1489,180 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         c += 1;
     }
+    let mut sc = 0;
+    while sc < CANE_DEFS.len() {
+        out[at] = CANE_DEFS[sc];
+        at += 1;
+        sc += 1;
+    }
+    let mut f = 0;
+    while f < FLOWER_DEFS.len() {
+        out[at] = FLOWER_DEFS[f];
+        at += 1;
+        f += 1;
+    }
+    let mut fe = 0;
+    while fe < FERN_DEFS.len() {
+        out[at] = FERN_DEFS[fe];
+        at += 1;
+        fe += 1;
+    }
+    let mut k = 0;
+    while k < CARPET_DEFS.len() {
+        out[at] = CARPET_DEFS[k];
+        at += 1;
+        k += 1;
+    }
+    let mut b = 0;
+    while b < BONE_DEFS.len() {
+        out[at] = BONE_DEFS[b];
+        at += 1;
+        b += 1;
+    }
+    let mut c = 0;
+    while c < BANNERS.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = banner_def(c, i);
+            at += 1;
+            i += 1;
+        }
+        c += 1;
+    }
+    let mut l = 0;
+    while l < SNOW_LAYERS.len() {
+        out[at] = snow_layer_def(l);
+        at += 1;
+        l += 1;
+    }
+    let mut cb = 0;
+    while cb < BUSH_DEFS.len() {
+        out[at] = BUSH_DEFS[cb];
+        at += 1;
+        cb += 1;
+    }
+    let mut sp = 0;
+    while sp < SAPLING_DEFS.len() {
+        out[at] = SAPLING_DEFS[sp];
+        at += 1;
+        sp += 1;
+    }
+    let mut lf = 0;
+    while lf < LEAF_DEFS.len() {
+        out[at] = LEAF_DEFS[lf];
+        at += 1;
+        lf += 1;
+    }
+    let mut hv = 0;
+    while hv < HARVEST_DEFS.len() {
+        out[at] = HARVEST_DEFS[hv];
+        at += 1;
+        hv += 1;
+    }
+    let mut st = 0;
+    while st < STORAGE.len() {
+        out[at] = storage_def(st);
+        at += 1;
+        st += 1;
+    }
+    let mut ff = 0;
+    while ff < FURNACE_FACE_NAMES.len() {
+        out[at] = furnace_face_def(ff);
+        at += 1;
+        ff += 1;
+    }
+    let mut bs = 0;
+    while bs < crate::barrel::BARREL.len() {
+        out[at] = barrel_state_def(bs);
+        at += 1;
+        bs += 1;
+    }
+    let mut ls = 0;
+    while ls < crate::ladder::LADDER.len() {
+        out[at] = ladder_state_def(ls);
+        at += 1;
+        ls += 1;
+    }
+    let mut cs = 0;
+    while cs < crate::cooking::FACING_NAMES.len() {
+        out[at] = cooking_def(cs);
+        at += 1;
+        cs += 1;
+    }
+    let mut js = 0;
+    while js < crate::villagers::stations::FACING_NAMES.len() {
+        out[at] = job_station_def(js);
+        at += 1;
+        js += 1;
+    }
+    let mut gw = 0;
+    while gw < FENCE_GATES.len() {
+        let mut i = 0;
+        while i < 6 {
+            out[at] = fence_gate_def(gw, i);
+            at += 1;
+            i += 1;
+        }
+        gw += 1;
+    }
+    let mut ch = 0;
+    while ch < crate::chains::CHAIN.len() {
+        out[at] = chain_state_def(ch);
+        at += 1;
+        ch += 1;
+    }
+    let mut cw = 0;
+    while cw < crate::candles::CANDLES.len() {
+        let mut i = 0;
+        while i < 8 {
+            out[at] = candle_def(cw, i);
+            at += 1;
+            i += 1;
+        }
+        cw += 1;
+    }
+    let mut rc = 0;
+    while rc < ROOT_CROP_DEFS.len() {
+        out[at] = ROOT_CROP_DEFS[rc];
+        at += 1;
+        rc += 1;
+    }
+    let mut ck = 0;
+    while ck < crate::cake::NAMES.len() {
+        out[at] = cake_def(ck);
+        at += 1;
+        ck += 1;
+    }
+    let mut wd = 0;
+    while wd < WILD_DEFS.len() {
+        out[at] = WILD_DEFS[wd];
+        at += 1;
+        wd += 1;
+    }
+    let mut pl = 0;
+    while pl < crate::plates::COUNT {
+        out[at] = plate_def(pl);
+        at += 1;
+        pl += 1;
+    }
+    let mut gb = 0;
+    while gb < crate::garden_blocks::COUNT {
+        out[at] = garden_def(gb);
+        at += 1;
+        gb += 1;
+    }
+    let mut fp = 0;
+    while fp < crate::flower_pots::COUNT {
+        out[at] = pot_def(fp);
+        at += 1;
+        fp += 1;
+    }
+    let mut t = 0;
+    while t < TORCH_DEFS.len() {
+        out[at] = TORCH_DEFS[t];
+        at += 1;
+        t += 1;
+    }
     let mut g = 0;
     while g < STAINED_GLASS.len() {
         out[at] = stained_glass_def(g);
@@ -1277,6 +1729,477 @@ const fn stained_pane_def(c: usize) -> BlockDef {
     }
 }
 
+/// The torch (13 Dec 2026), last of all: a floor state (the item) and four wall states, `torch::TORCH`. A model the body
+/// walks through; a plant by material, so it breaks by hand at once. The colour is what the far map and particles use.
+const fn torch(name: &'static str) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        light: 12,
+        ..BlockDef::cube(name, [244, 172, 86], 0.05, Material::Plant)
+    }
+}
+
+pub const TORCH_DEFS: [BlockDef; 5] = [
+    torch("torch"),
+    torch("torch_wall_e"),
+    torch("torch_wall_w"),
+    torch("torch_wall_s"),
+    torch("torch_wall_n"),
+];
+
+/// The flower pots (21 Dec 2026), last of all: the empty pot and one block for each potted plant (`flower_pots.rs`).
+/// Fine-voxel floor models that are not solid to the mesher (the pot collides with its own box); the empty pot is the item.
+const fn pot_def(i: usize) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(
+            crate::flower_pots::NAMES[i],
+            [190, 106, 74],
+            0.4,
+            Material::Stone,
+        )
+    }
+}
+
+/// The Garden's blocks (18 Dec 2026), last of all: nine fine-voxel models that are not solid to the mesher (their boxes
+/// collide, `garden_blocks::groups`), then the rich soil cube (`garden_blocks.rs`).
+const fn garden_def(i: usize) -> BlockDef {
+    let c = crate::garden_blocks::COLORS[i];
+    if i == crate::garden_blocks::NAMES.len() {
+        return BlockDef::cube(crate::garden_blocks::RICH_SOIL, c, 0.6, Material::Earth);
+    }
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        // The bloom lamp (index 13) is a light source.
+        light: if i == 13 { 12 } else { 0 },
+        ..BlockDef::cube(
+            crate::garden_blocks::NAMES[i],
+            c,
+            if i == 14 || i == 12 {
+                1.5
+            } else if i == 3 {
+                0.4
+            } else {
+                0.6
+            },
+            // Hedge, weeds, thornbush, bramble and sunflower are plants; boulder, sundial, channel stone.
+            match i {
+                3 | 7 | 8 | 16 | 18 => Material::Plant,
+                10 | 12 | 14 | 19..=21 | 30..=33 => Material::Stone,
+                22..=29 => Material::Plant,
+                _ => Material::Wood,
+            },
+        )
+    }
+}
+
+/// The pressure plates (17 Dec 2026), last of all: an up and a pressed state for each of nine woods, the stones of the
+/// walls, gold and iron (`plates.rs`). Fine-voxel floor models that are not solid; the up state is the item.
+const fn plate_def(i: usize) -> BlockDef {
+    let (_, up, down) = crate::plates::PLATES[i / 2];
+    let plate = i / 2;
+    let (color, material) = if plate >= crate::plates::GOLD {
+        ([226, 198, 96], Material::Metal)
+    } else if plate < crate::plates::WOODS {
+        ([176, 138, 84], Material::Wood)
+    } else {
+        ([150, 150, 160], Material::Stone)
+    };
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(if i % 2 == 0 { up } else { down }, color, 0.5, material)
+    }
+}
+
+/// The carrot cake's and the cherry pie's four states each (17 Dec 2026), after the root crops: fine-voxel models that are not solid (`cake.rs`). The
+/// first state of each is the item.
+const fn cake_def(i: usize) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(
+            crate::cake::NAMES[i],
+            if i < 4 { [220, 138, 66] } else { [158, 48, 74] },
+            0.5,
+            Material::Plant,
+        )
+    }
+}
+
+/// The root crops (17 Dec 2026), after the candles: the carrot's eight stages, then the potato's (`crops::Crop::Carrot`,
+/// `crops::Crop::Potato`). Walk-through crops like wheat's, drawn as fine-voxel models (`crop_models`).
+pub const ROOT_CROP_DEFS: [BlockDef; 32] = [
+    plant("carrot_sprout", [96, 150, 70]),
+    plant("carrot_seedling", [100, 154, 72]),
+    plant("carrot_shoot", [104, 158, 72]),
+    plant("carrot_leafy", [108, 160, 74]),
+    plant("carrot_bushy", [112, 160, 74]),
+    plant("carrot_shoulder", [180, 140, 70]),
+    plant("carrot_swelling", [200, 130, 60]),
+    plant("carrot_crop", [226, 124, 48]),
+    plant("potato_sprout", [92, 140, 72]),
+    plant("potato_seedling", [94, 142, 72]),
+    plant("potato_shoot", [96, 144, 74]),
+    plant("potato_vine", [98, 146, 74]),
+    plant("potato_bushy", [100, 146, 76]),
+    plant("potato_bud", [120, 150, 84]),
+    plant("potato_flower", [150, 150, 130]),
+    plant("potato_crop", [196, 166, 104]),
+    // Rice (18 Dec 2026): the paddy crop's eight stages, after the roots (`crops::Crop::Rice`, `rice_models`).
+    plant("rice_sprout", [150, 196, 108]),
+    plant("rice_seedling", [128, 190, 90]),
+    plant("rice_shoot", [104, 172, 78]),
+    plant("rice_tillering", [92, 164, 68]),
+    plant("rice_hill", [88, 158, 66]),
+    plant("rice_heading", [128, 170, 84]),
+    plant("rice_milk", [170, 176, 96]),
+    plant("rice_crop", [214, 182, 84]),
+    // Corn (18 Dec 2026): the tall casual crop's eight stages, after the rice (`crops::Crop::Corn`, `corn_models`).
+    plant("corn_sprout", [150, 196, 90]),
+    plant("corn_seedling", [120, 184, 70]),
+    plant("corn_shoot", [96, 170, 62]),
+    plant("corn_knee", [80, 160, 56]),
+    plant("corn_tall", [74, 152, 52]),
+    plant("corn_tassel", [96, 156, 60]),
+    plant("corn_silk", [146, 170, 70]),
+    plant("corn_crop", [214, 184, 72]),
+];
+
+/// The plants of dry ground (17 Dec 2026), last of all: dry grass (deserts, beaches, dry steppe and highland tufts)
+/// and the red shrub (deserts and steppe). Each is drawn in four model variants (`grass_models`).
+pub const WILD_DEFS: [BlockDef; 2] = [
+    plant("dry_grass", [214, 182, 98]),
+    plant("red_shrub", [168, 52, 50]),
+];
+
+/// The candles (17 Dec 2026), last of all: natural wax then the sixteen dye colours, each one to four candles unlit
+/// then lit (`candles.rs`). Fine-voxel models, walk-through, quick to break. The table colour is the wax.
+const fn candle_def(w: usize, i: usize) -> BlockDef {
+    let color = if w == 0 {
+        [230, 211, 166]
+    } else {
+        WOOL_DEFS[w - 1].color
+    };
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(crate::candles::CANDLES[w].1[i], color, 0.1, Material::Plant)
+    }
+}
+
+/// The chain's six states (16 Dec 2026), last of all: a fine-voxel model block, not solid (`chains.rs`). The first
+/// state is the item.
+const fn chain_state_def(i: usize) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(
+            crate::chains::CHAIN[i].0,
+            [74, 87, 130],
+            1.5,
+            Material::Metal,
+        )
+    }
+}
+
+/// The cooking stations (15 Dec 2026), twelve ids last of all: the blast furnace and the smoker are cubes, the cutting
+/// board is a fine-voxel model (`cooking.rs`).
+const fn cooking_def(i: usize) -> BlockDef {
+    let s = &crate::cooking::STATIONS[i / 4];
+    let name = crate::cooking::FACING_NAMES[i];
+    match s.shape {
+        crate::cooking::Shape::Cube => BlockDef::cube(name, s.color, 3.0, Material::Stone),
+        crate::cooking::Shape::Model => BlockDef {
+            shape: Shape::Model,
+            solid: false,
+            ..BlockDef::cube(name, s.color, 0.8, Material::Wood)
+        },
+    }
+}
+
+/// The villager job blocks (15 Dec 2026), 28 ids last of all: seven fine-voxel models in four facings
+/// (`villagers::stations`).
+const fn job_station_def(i: usize) -> BlockDef {
+    let s = &crate::villagers::stations::STATIONS[i / 4];
+    let name = crate::villagers::stations::FACING_NAMES[i];
+    let mat = if s.stone {
+        Material::Stone
+    } else {
+        Material::Wood
+    };
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(name, s.color, s.hardness, mat)
+    }
+}
+
+/// Storage blocks for the ores and ingots (15 Dec 2026), appended after the bales: nine of an item pack into one block
+/// and a block breaks back into nine (`gameplay/data.rs`). Each is a cube in its metal or stone colour; the art
+/// (`block_art`) draws stacked bars for the metals and facets for the gems.
+pub const STORAGE: [(&str, [u8; 3]); 14] = [
+    ("iron_bars_block", [168, 170, 182]),
+    ("iron_block", [200, 202, 212]),
+    ("gold_bars_block", [212, 166, 60]),
+    ("gold_block", [240, 196, 70]),
+    ("coal_block", [36, 36, 42]),
+    ("lapis_block", [58, 84, 196]),
+    ("redspark_block", [214, 52, 64]),
+    ("diamond_block", [96, 214, 214]),
+    ("emerald_block", [48, 186, 108]),
+    ("sunbrass_block", [222, 160, 70]),
+    ("azure_steel_block", [70, 130, 210]),
+    ("glow_steel_block", [120, 224, 200]),
+    ("rime_diamond_block", [200, 240, 250]),
+    ("verdant_block", [90, 170, 80]),
+];
+
+/// The furnace turned to face west, north and east (15 Dec 2026), after the storage blocks: shut, then lit. The base
+/// `furnace` faces south and `furnace_lit` likewise (`STATE_DEFS`). The mouth is on the front face only
+/// (`furnace_face`), so these are cubes like the base.
+pub const FURNACE_FACE_NAMES: [&str; 6] = [
+    "furnace_w",
+    "furnace_n",
+    "furnace_e",
+    "furnace_lit_w",
+    "furnace_lit_n",
+    "furnace_lit_e",
+];
+
+const fn furnace_face_def(i: usize) -> BlockDef {
+    if i < 3 {
+        BlockDef::cube(FURNACE_FACE_NAMES[i], [98, 94, 92], 2.0, Material::Stone)
+    } else {
+        BlockDef {
+            light: 13,
+            ..BlockDef::cube(FURNACE_FACE_NAMES[i], [98, 94, 92], 2.0, Material::Stone)
+        }
+    }
+}
+
+/// The barrel's eight states and the ladder's four (15 Dec 2026), last of all: fine-voxel model blocks, so they are not
+/// solid (`barrel`, `ladder`). The first barrel state is the item; the first ladder state is the item too (`ladder`,
+/// on the north wall). Their models are in `barrel.rs` and `ladder.rs`.
+const fn barrel_state_def(i: usize) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(
+            crate::barrel::BARREL[i].0,
+            [168, 118, 70],
+            1.2,
+            Material::Wood,
+        )
+    }
+}
+
+const fn ladder_state_def(i: usize) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(
+            crate::ladder::LADDER[i].0,
+            [150, 100, 58],
+            0.6,
+            Material::Wood,
+        )
+    }
+}
+
+/// One storage block (`STORAGE`): a cube, pick-broken like the ore it came from.
+const fn storage_def(i: usize) -> BlockDef {
+    let cube = BlockDef::cube(STORAGE[i].0, STORAGE[i].1, 3.0, Material::Metal);
+    if i == 0 {
+        // Iron bars (17 Dec 2026): a grate of rods that joins its neighbours, drawn by the prop layer (`iron_bars`).
+        BlockDef {
+            shape: Shape::Model,
+            solid: false,
+            ..cube
+        }
+    } else {
+        cube
+    }
+}
+
+/// The saplings (14 Dec 2026), last of all: a sprout and a young sapling for each tree kind (`saplings`). The sprout
+/// is the item.
+pub const SAPLING_NAMES: [&str; 18] = [
+    "oak_sapling",
+    "oak_sapling_grown",
+    "birch_sapling",
+    "birch_sapling_grown",
+    "spruce_sapling",
+    "spruce_sapling_grown",
+    "giant_spruce_sapling",
+    "giant_spruce_sapling_grown",
+    "maple_sapling",
+    "maple_sapling_grown",
+    "cherry_sapling",
+    "cherry_sapling_grown",
+    "acacia_sapling",
+    "acacia_sapling_grown",
+    "willow_sapling",
+    "willow_sapling_grown",
+    "palm_sapling",
+    "palm_sapling_grown",
+];
+pub const SAPLING_DEFS: [BlockDef; 18] = {
+    let mut out = [bush_def("x"); 18];
+    let mut i = 0;
+    while i < 18 {
+        out[i] = bush_def(SAPLING_NAMES[i]);
+        i += 1;
+    }
+    out
+};
+
+/// The leaves of the birch, the acacia and the willow (14 Dec 2026), last of all: each has its own base and a lighter
+/// shade, as the oak has. Every leaf item places one of its two at random (`leaf_types`).
+pub const LEAF_DEFS: [BlockDef; 6] = [
+    BlockDef::cube("birch_leaf", [146, 184, 68], 0.6, Material::Leaf),
+    BlockDef::cube("birch_leaf_light", [172, 206, 90], 0.6, Material::Leaf),
+    BlockDef::cube("acacia_leaf", [112, 146, 58], 0.6, Material::Leaf),
+    BlockDef::cube("acacia_leaf_light", [136, 168, 74], 0.6, Material::Leaf),
+    BlockDef::cube("willow_leaf", [104, 160, 98], 0.6, Material::Leaf),
+    BlockDef::cube("willow_leaf_light", [128, 184, 118], 0.6, Material::Leaf),
+];
+
+/// A bale of straw: a full cube that lies along an axis like a log, quick to break, any tool.
+const fn bale_def(name: &'static str, color: [u8; 3]) -> BlockDef {
+    BlockDef::cube(name, color, 0.5, Material::Plant)
+}
+
+/// The bales and their lying variants, as `AXIS_LOGS` names the logs': upright, along x, along z (`logs::register`).
+pub const BALES: [(&str, &str, &str); 2] = [
+    ("hay_bale", "hay_bale_x", "hay_bale_z"),
+    ("barley_bale", "barley_bale_x", "barley_bale_z"),
+];
+
+/// Barley and the bales (14 Dec 2026), last of all: barley's eight stages (walk-through crops like wheat's,
+/// `crops::Crop::Barley`), then the hay bale and the barley bale, upright and lying along x and z.
+pub const HARVEST_DEFS: [BlockDef; 14] = [
+    plant("barley_sprout", [118, 150, 84]),
+    plant("barley_seedling", [124, 156, 86]),
+    plant("barley_shoot", [132, 160, 88]),
+    plant("barley_stalk", [146, 164, 92]),
+    plant("barley_joint", [168, 170, 104]),
+    plant("barley_boot", [190, 180, 120]),
+    plant("barley_flower", [206, 188, 132]),
+    plant("barley_crop", [218, 198, 140]),
+    bale_def("hay_bale", [222, 178, 86]),
+    bale_def("barley_bale", [212, 192, 132]),
+    bale_def("hay_bale_x", [222, 178, 86]),
+    bale_def("hay_bale_z", [222, 178, 86]),
+    bale_def("barley_bale_x", [212, 192, 132]),
+    bale_def("barley_bale_z", [212, 192, 132]),
+];
+
+/// The cherry bush (14 Dec 2026), last of all: four stages, young to double cherries (`cherry_bush`). Models of fine
+/// voxels, walked through, broken by hand at once.
+pub const BUSH_DEFS: [BlockDef; 4] = [
+    bush_def("cherry_bush_young"),
+    bush_def("cherry_bush"),
+    bush_def("cherry_bush_fruit"),
+    bush_def("cherry_bush_ripe"),
+];
+
+const fn bush_def(name: &'static str) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(name, [70, 128, 80], 0.2, Material::Plant)
+    }
+}
+
+/// The snow layers (14 Dec 2026), last of all: one to seven eighths of a snow block, in thickness order. Each is cut
+/// from the snow block (`terrane_core::block::mark_span_block`, `snow_layers`), so it wears the snow's art; eight make
+/// the snow block itself. The first is the item.
+pub const SNOW_LAYERS: [&str; 7] = [
+    "snow_layer",
+    "snow_layer_two",
+    "snow_layer_three",
+    "snow_layer_four",
+    "snow_layer_five",
+    "snow_layer_six",
+    "snow_layer_seven",
+];
+
+const fn snow_layer_def(i: usize) -> BlockDef {
+    BlockDef {
+        name: SNOW_LAYERS[i],
+        hardness: Some(0.15),
+        ..base_def("snow")
+    }
+}
+
+/// The bone block, last of all (14 Dec 2026): nine bone meal pressed together. Ridged strands up its sides and rings
+/// on its ends (`block_art`). Nine bone meal come back out of it.
+pub const BONE_DEFS: [BlockDef; 1] = [BlockDef::cube(
+    "bone_block",
+    [226, 218, 196],
+    2.0,
+    Material::Stone,
+)];
+
+/// The flowers that are a block of their own (13 Dec 2026), after the cactus so no id moves. Each wild flower is its own
+/// item now, and breaking one gives that flower (`ground::plant_block`); each makes a dye (`dyes`). The older
+/// `flower_yellow` (buttercup), `flower_blue` (cornflower), `poppy` and `rose` keep their ids. A flower's block is
+/// drawn with the sprite of the same name (`item_look::plant_sprite`).
+pub const FLOWER_DEFS: [BlockDef; 12] = [
+    plant("daisy_white", [244, 235, 208]),
+    plant("daisy_pink", [224, 143, 168]),
+    plant("aster", [138, 112, 200]),
+    plant("poppy_orange", [224, 122, 44]),
+    plant("heather", [176, 112, 168]),
+    plant("marigold", [242, 184, 60]),
+    plant("sunflower", [242, 190, 60]),
+    plant("lavender", [160, 130, 214]),
+    plant("foxglove", [214, 130, 170]),
+    plant("clover", [150, 190, 110]),
+    plant("yarrow", [232, 217, 168]),
+    plant("bluebell", [120, 168, 224]),
+];
+
+/// The ferns and the double-tall plants, each its own block so a picked one is what it looks like (the hover name and
+/// the creative menu read the block's name). Drawn with the sprite named in `item_look::plant_sprite`. The three
+/// tall ones are two blocks high: their prop reaches into the cell above (`DOUBLE_BLOCKS`).
+pub const FERN_DEFS: [BlockDef; 6] = [
+    plant("fern", [100, 140, 64]),
+    plant("maple_fern", [155, 100, 62]),
+    plant("bracken", [201, 106, 48]),
+    plant("tall_fern", [100, 140, 64]),
+    plant("tall_maple_fern", [155, 100, 62]),
+    plant("double_tall_grass", [84, 150, 64]),
+];
+
+/// The plant blocks whose prop stands two blocks high, so the cell above must stay free.
+pub const DOUBLE_BLOCKS: [&str; 3] = ["tall_fern", "tall_maple_fern", "double_tall_grass"];
+
+/// The wool carpets, last of all: a walk-through plant drawn as a flat woven mat in the wool's colour
+/// (`dyes::carpet_sprite`). The sixteen colours of `WOOL_DEFS`, in its order.
+pub const CARPET_DEFS: [BlockDef; 16] = [
+    plant("white_carpet", [232, 226, 214]),
+    plant("light_gray_carpet", [176, 172, 180]),
+    plant("gray_carpet", [116, 112, 128]),
+    plant("black_carpet", [48, 42, 62]),
+    plant("brown_carpet", [124, 84, 58]),
+    plant("red_carpet", [178, 58, 60]),
+    plant("orange_carpet", [220, 124, 54]),
+    plant("yellow_carpet", [230, 190, 72]),
+    plant("lime_carpet", [146, 188, 74]),
+    plant("green_carpet", [80, 124, 60]),
+    plant("cyan_carpet", [58, 144, 150]),
+    plant("light_blue_carpet", [120, 170, 212]),
+    plant("blue_carpet", [64, 86, 168]),
+    plant("purple_carpet", [118, 72, 160]),
+    plant("magenta_carpet", [180, 74, 158]),
+    plant("pink_carpet", [224, 140, 162]),
+];
+
 /// The cactus (13 Dec 2026), last of all so no id above moves. A model 14/16 across and a block tall (`cactus`) that grows in desert sand
 /// (`cactus::plant`, the world's own rule) and pricks whoever stands against it (`cactus::touching`). A plant by
 /// material, so it breaks by hand in under a second, and it drops itself.
@@ -1286,17 +2209,45 @@ pub const CACTUS_DEFS: [BlockDef; 1] = [BlockDef {
     ..BlockDef::cube("cactus", [74, 140, 82], 0.4, Material::Plant)
 }];
 
+/// The sugarcane (13 Dec 2026), after the cactus so no id above moves. A model of slim stalks a block tall
+/// (`sugarcane`) that grows on shores (`terrane_core::reeds`) and is placed on sand, dirt or grass beside water. A plant
+/// by material: it breaks by hand in under a second, and it drops itself.
+pub const CANE_DEFS: [BlockDef; 1] = [BlockDef {
+    shape: Shape::Model,
+    solid: false,
+    ..BlockDef::cube("sugarcane", [130, 190, 98], 0.3, Material::Plant)
+}];
+
 /// The dressed stones (Nate, 13 Dec 2026): the three polished rocks and stone bricks. They come before the walls, so no
 /// id above moves; each can be a wall's material.
-pub const POLISH_DEFS: [BlockDef; 4] = [
+pub const POLISH_DEFS: [BlockDef; 23] = [
     BlockDef::cube("polished_andesite", [132, 130, 136], 2.0, Material::Stone),
     BlockDef::cube("polished_granite", [186, 158, 152], 2.0, Material::Stone),
     BlockDef::cube("polished_diorite", [208, 205, 210], 2.0, Material::Stone),
     BlockDef::cube("stone_brick", [134, 136, 146], 2.0, Material::Stone),
+    BlockDef::cube("basalt", [74, 74, 88], 2.4, Material::Stone),
+    BlockDef::cube("smooth_basalt", [84, 84, 98], 2.4, Material::Stone),
+    BlockDef::cube("deepslate", [66, 68, 86], 3.0, Material::Stone),
+    BlockDef::cube("smooth_deepslate", [76, 78, 98], 3.0, Material::Stone),
+    BlockDef::cube("deepslate_tiles", [70, 72, 92], 3.0, Material::Stone),
+    BlockDef::cube("deepslate_bricks", [72, 74, 94], 3.0, Material::Stone),
+    BlockDef::cube("tuff", [112, 114, 104], 1.8, Material::Stone),
+    BlockDef::cube("polished_tuff", [122, 124, 114], 1.8, Material::Stone),
+    BlockDef::cube("tuff_bricks", [116, 118, 108], 1.8, Material::Stone),
+    BlockDef::cube("gravel_bricks", [140, 135, 132], 1.6, Material::Stone),
+    BlockDef::cube("smooth_sandstone", [222, 196, 144], 1.6, Material::Stone),
+    BlockDef::cube("sandstone_tiles", [218, 190, 136], 1.6, Material::Stone),
+    BlockDef::cube("sandstone_bricks", [220, 192, 138], 1.6, Material::Stone),
+    BlockDef::cube("mossy_stone_brick", [128, 138, 132], 2.0, Material::Stone),
+    BlockDef::cube("red_sandstone", [198, 112, 72], 1.6, Material::Stone),
+    BlockDef::cube("smooth_red_sandstone", [206, 122, 80], 1.6, Material::Stone),
+    BlockDef::cube("red_sandstone_tiles", [200, 114, 74], 1.6, Material::Stone),
+    BlockDef::cube("red_sandstone_bricks", [202, 116, 76], 1.6, Material::Stone),
+    BlockDef::cube("red_sand", [200, 116, 72], 0.6, Material::Sand),
 ];
 
 /// The slabs of the dressed stones, after them: a real slab each (`carpentry` reads this list with `SLABS`).
-pub const POLISH_SLABS: [(&str, &str, &str); 4] = [
+pub const POLISH_SLABS: [(&str, &str, &str); 23] = [
     (
         "polished_andesite",
         "polished_andesite_slab",
@@ -1313,11 +2264,86 @@ pub const POLISH_SLABS: [(&str, &str, &str); 4] = [
         "polished_diorite_slab_top",
     ),
     ("stone_brick", "stone_brick_slab", "stone_brick_slab_top"),
+    ("basalt", "basalt_slab", "basalt_slab_top"),
+    (
+        "smooth_basalt",
+        "smooth_basalt_slab",
+        "smooth_basalt_slab_top",
+    ),
+    ("deepslate", "deepslate_slab", "deepslate_slab_top"),
+    (
+        "smooth_deepslate",
+        "smooth_deepslate_slab",
+        "smooth_deepslate_slab_top",
+    ),
+    (
+        "deepslate_tiles",
+        "deepslate_tiles_slab",
+        "deepslate_tiles_slab_top",
+    ),
+    (
+        "deepslate_bricks",
+        "deepslate_bricks_slab",
+        "deepslate_bricks_slab_top",
+    ),
+    ("tuff", "tuff_slab", "tuff_slab_top"),
+    (
+        "polished_tuff",
+        "polished_tuff_slab",
+        "polished_tuff_slab_top",
+    ),
+    ("tuff_bricks", "tuff_bricks_slab", "tuff_bricks_slab_top"),
+    (
+        "gravel_bricks",
+        "gravel_bricks_slab",
+        "gravel_bricks_slab_top",
+    ),
+    (
+        "smooth_sandstone",
+        "smooth_sandstone_slab",
+        "smooth_sandstone_slab_top",
+    ),
+    (
+        "sandstone_tiles",
+        "sandstone_tiles_slab",
+        "sandstone_tiles_slab_top",
+    ),
+    (
+        "sandstone_bricks",
+        "sandstone_bricks_slab",
+        "sandstone_bricks_slab_top",
+    ),
+    (
+        "mossy_stone_brick",
+        "mossy_stone_brick_slab",
+        "mossy_stone_brick_slab_top",
+    ),
+    (
+        "red_sandstone",
+        "red_sandstone_slab",
+        "red_sandstone_slab_top",
+    ),
+    (
+        "smooth_red_sandstone",
+        "smooth_red_sandstone_slab",
+        "smooth_red_sandstone_slab_top",
+    ),
+    (
+        "red_sandstone_tiles",
+        "red_sandstone_tiles_slab",
+        "red_sandstone_tiles_slab_top",
+    ),
+    (
+        "red_sandstone_bricks",
+        "red_sandstone_bricks_slab",
+        "red_sandstone_bricks_slab_top",
+    ),
+    ("red_sand", "red_sand_slab", "red_sand_slab_top"),
 ];
 
 /// The stone walls, last of all: the block each is cut from (it gives the colour, the art and the hardness) and the
 /// wall's name. Like a fence, a wall is one block id; the post and arms it draws follow its neighbours (`carpentry`).
-pub const WALLS: [(&str, &str); 15] = [
+pub const WALLS: [(&str, &str); 33] = [
     ("cobble", "cobble_wall"),
     ("mossy_cobble", "mossy_cobble_wall"),
     ("stone", "stone_wall"),
@@ -1333,6 +2359,24 @@ pub const WALLS: [(&str, &str); 15] = [
     ("polished_andesite", "polished_andesite_wall"),
     ("polished_granite", "polished_granite_wall"),
     ("polished_diorite", "polished_diorite_wall"),
+    ("basalt", "basalt_wall"),
+    ("smooth_basalt", "smooth_basalt_wall"),
+    ("deepslate", "deepslate_wall"),
+    ("smooth_deepslate", "smooth_deepslate_wall"),
+    ("deepslate_tiles", "deepslate_tiles_wall"),
+    ("deepslate_bricks", "deepslate_bricks_wall"),
+    ("tuff", "tuff_wall"),
+    ("polished_tuff", "polished_tuff_wall"),
+    ("tuff_bricks", "tuff_bricks_wall"),
+    ("gravel_bricks", "gravel_bricks_wall"),
+    ("smooth_sandstone", "smooth_sandstone_wall"),
+    ("sandstone_tiles", "sandstone_tiles_wall"),
+    ("sandstone_bricks", "sandstone_bricks_wall"),
+    ("mossy_stone_brick", "mossy_stone_brick_wall"),
+    ("red_sandstone", "red_sandstone_wall"),
+    ("smooth_red_sandstone", "smooth_red_sandstone_wall"),
+    ("red_sandstone_tiles", "red_sandstone_tiles_wall"),
+    ("red_sandstone_bricks", "red_sandstone_bricks_wall"),
 ];
 
 const fn wall_def(w: usize) -> BlockDef {
@@ -1348,19 +2392,24 @@ const fn wall_def(w: usize) -> BlockDef {
 /// the engine, `ground::mark_prop_blocks`), the moss block, and the ground carpets. A carpet is a walk-through plant
 /// drawn as a flat fine-voxel sprite; Cherry Petals and Maple Leaf Litter come in four stages (more of them on the
 /// ground), and placing one on a carpet of its kind adds a stage (`carpets`). Moss carpet has one.
-pub const NATURE_DEFS: [BlockDef; 12] = [
-    BlockDef::cube("maple_leaf", [176, 52, 56], 0.6, Material::Leaf),
-    BlockDef::cube("cherry_leaf", [252, 180, 186], 0.6, Material::Leaf),
+pub const NATURE_DEFS: [BlockDef; 16] = [
+    BlockDef::cube("maple_leaf", [210, 72, 54], 0.6, Material::Leaf),
+    BlockDef::cube("cherry_leaf", [252, 166, 184], 0.6, Material::Leaf),
     BlockDef::cube("moss_block", [96, 132, 70], 0.6, Material::Earth),
     plant("moss_carpet", [104, 140, 74]),
     plant("cherry_petals", [244, 176, 196]),
     plant("cherry_petals_2", [244, 176, 196]),
     plant("cherry_petals_3", [244, 176, 196]),
     plant("cherry_petals_4", [244, 176, 196]),
-    plant("maple_leaf_litter", [184, 58, 50]),
-    plant("maple_leaf_litter_2", [184, 58, 50]),
-    plant("maple_leaf_litter_3", [184, 58, 50]),
-    plant("maple_leaf_litter_4", [184, 58, 50]),
+    plant("maple_leaf_litter", [208, 74, 52]),
+    plant("maple_leaf_litter_2", [208, 74, 52]),
+    plant("maple_leaf_litter_3", [208, 74, 52]),
+    plant("maple_leaf_litter_4", [208, 74, 52]),
+    // The orchard's fruit (`orchard.rs`): a fruit hanging under the crown, and the bare stalk it leaves when picked.
+    bush_def("apple_hang"),
+    bush_def("pear_hang"),
+    bush_def("apple_stem"),
+    bush_def("pear_stem"),
 ];
 
 /// One state of a bed: a model the body stands on (its box is `beds::HEIGHT` tall), coloured as its wool, quick to break.
@@ -1532,7 +2581,7 @@ const fn lantern(name: &'static str) -> BlockDef {
     BlockDef {
         shape: Shape::Model,
         solid: false,
-        light: 12,
+        light: 14,
         ..BlockDef::cube(name, [247, 180, 90], 0.6, Material::Metal)
     }
 }
@@ -1640,7 +2689,28 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         // The nature blocks (new leaves, ground carpets, moss) are last of all; the rest are counted from before them.
-        let end = DEFS.len()
+        // The storage blocks and the furnace facings (15 Dec) are last of all, after the bales.
+        const NEW_TAIL: usize = STORAGE.len()
+            + FURNACE_FACE_NAMES.len()
+            + crate::barrel::BARREL.len()
+            + crate::ladder::LADDER.len()
+            + crate::cooking::FACING_NAMES.len()
+            + crate::villagers::stations::FACING_NAMES.len()
+            + FENCE_GATES.len() * 6
+            + crate::chains::CHAIN.len()
+            + crate::candles::CANDLES.len() * 8
+            + ROOT_CROP_DEFS.len()
+            + crate::cake::NAMES.len()
+            + WILD_DEFS.len()
+            + crate::plates::COUNT
+            + crate::garden_blocks::COUNT
+            + crate::flower_pots::COUNT
+            + TORCH_DEFS.len();
+        // Stained glass and its panes are last of all; the checks below look at the table without them.
+        assert_eq!(DEFS[DEFS.len() - 1].name, STAINED_PANES[15]);
+        let old = &DEFS[..DEFS.len() - STAINED_GLASS.len() * 2];
+        let end = old.len()
+            - NEW_TAIL
             - NATURE_DEFS.len()
             - TRAPDOORS.len() * 16
             - SIGNS.len() * 8
@@ -1648,17 +2718,96 @@ mod tests {
             - POLISH_SLABS.len() * 2
             - WALLS.len()
             - CACTUS_DEFS.len()
-            - STAINED_GLASS.len() * 2;
-        assert_eq!(DEFS[end].name, NATURE_DEFS[0].name);
+            - CANE_DEFS.len()
+            - FLOWER_DEFS.len()
+            - FERN_DEFS.len()
+            - CARPET_DEFS.len()
+            - BONE_DEFS.len()
+            - BANNERS.len() * 8
+            - SNOW_LAYERS.len()
+            - BUSH_DEFS.len()
+            - SAPLING_DEFS.len()
+            - LEAF_DEFS.len()
+            - HARVEST_DEFS.len();
+        assert_eq!(old[end].name, NATURE_DEFS[0].name);
+        let tail = SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len();
         assert_eq!(
-            DEFS[DEFS.len() - 1].name,
-            STAINED_PANES[STAINED_PANES.len() - 1]
+            old[old.len() - NEW_TAIL - 1 - BUSH_DEFS.len() - tail].name,
+            SNOW_LAYERS[6]
         );
-        assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
+        assert_eq!(
+            old[old.len() - NEW_TAIL - 1 - tail].name,
+            BUSH_DEFS[3].name
+        );
+        let h = HARVEST_DEFS.len();
+        assert_eq!(
+            old[old.len() - NEW_TAIL - 1 - LEAF_DEFS.len() - h].name,
+            SAPLING_DEFS[17].name
+        );
+        assert_eq!(old[old.len() - NEW_TAIL - 1 - h].name, LEAF_DEFS[5].name);
+        assert_eq!(
+            old[old.len() - NEW_TAIL - 1].name,
+            HARVEST_DEFS[h - 1].name
+        );
+        // The pressure plates are last of all (17 Dec, `plates.rs`), the dry grass and the red shrub just before them.
+        // The flower pots (21 Dec) are last of all, after the Garden's blocks.
+        let pots = crate::flower_pots::COUNT + TORCH_DEFS.len();
+        assert_eq!(old[old.len() - TORCH_DEFS.len() - 1].name, "potted_palm_sapling");
+        assert_eq!(old[old.len() - pots].name, "flower_pot");
+        assert_eq!(old[old.len() - pots - 1].name, "rich_soil");
+        assert_eq!(
+            old[old.len() - pots - crate::garden_blocks::COUNT].name,
+            "sprinkler"
+        );
+        let garden = crate::garden_blocks::COUNT + pots;
+        assert_eq!(
+            old[old.len() - garden - 1].name,
+            "iron_pressure_plate_down"
+        );
+        let before_plates = old.len() - garden - crate::plates::COUNT;
+        assert_eq!(old[before_plates - 1].name, "red_shrub");
+        assert_eq!(old[before_plates - 2].name, "dry_grass");
+        let before_wild = before_plates - WILD_DEFS.len();
+        // Before them the carrot cake's and cherry pie's states, after the root crops, after the candles (17 Dec).
+        let roots = ROOT_CROP_DEFS.len() + crate::cake::NAMES.len();
+        assert_eq!(old[before_wild - 1].name, "cherry_pie_1");
+        assert_eq!(old[before_wild - 9].name, "corn_crop");
+        assert_eq!(old[before_wild - roots - 1].name, "pink_candle_4_lit");
+        let candles = crate::candles::CANDLES.len() * 8 + roots;
+        let gates = FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + candles;
+        assert_eq!(
+            old[before_wild - candles - 1].name,
+            crate::chains::CHAIN[5].0
+        );
+        assert_eq!(
+            old[before_wild - candles - crate::chains::CHAIN.len() - 1].name,
+            "cherry_fence_gate_5"
+        );
+        let j = crate::villagers::stations::FACING_NAMES.len();
+        assert_eq!(old[before_wild - gates - 1].name, "map_table_e");
+        assert_eq!(old[before_wild - gates - j - 1].name, "cutting_board_e");
+        let c = crate::cooking::FACING_NAMES.len() + j;
+        assert_eq!(
+            old[before_wild - gates - c - 1].name,
+            crate::ladder::LADDER[3].0
+        );
+        assert_eq!(
+            old[before_wild - gates - c - crate::ladder::LADDER.len() - 1].name,
+            crate::barrel::BARREL[7].0
+        );
+        assert_eq!(
+            old[old.len() - NEW_TAIL + STORAGE.len() - 1].name,
+            STORAGE[13].0
+        );
+        assert_eq!(
+            old[old.len() - NEW_TAIL - 8 - BUSH_DEFS.len() - tail].name,
+            BANNERS[15].1[7]
+        );
+        assert_eq!(old[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
-            DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + STAINED_GLASS.len() * 2 + 85 + SLABS.len() * 2
+            old.len(),
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + WILD_DEFS.len() + crate::plates::COUNT + crate::garden_blocks::COUNT + crate::flower_pots::COUNT + TORCH_DEFS.len() + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2
@@ -1689,39 +2838,42 @@ mod tests {
         let st = STATION_DEFS.len() + beds;
         let t2 = TERRAIN2_DEFS.len() + TERRAIN2_SLABS.len() * 2;
         let tail = TERRAIN_DEFS.len() + TERRAIN_SLABS.len() * 2 + doors + stairs + pane + t2 + st;
-        assert_eq!(DEFS[end - tail].name, "coarse_dirt");
+        assert_eq!(old[end - tail].name, "coarse_dirt");
         assert_eq!(
-            DEFS[end - st - t2 - pane - stairs - doors - 1].name,
+            old[end - st - t2 - pane - stairs - doors - 1].name,
             "slate_slab_top"
         );
-        assert_eq!(DEFS[end - st - t2 - 1].name, "glass_pane");
-        assert_eq!(DEFS[end - st - t2 - 2].name, "stone_brick_stair_west_top");
-        assert_eq!(DEFS[end - st - 1].name, "calcite_slab_top");
-        assert_eq!(DEFS[end - beds - 1].name, "enchanting_table");
-        assert_eq!(DEFS[end - beds].name, "white_wool");
-        assert_eq!(DEFS[end - 2 - STATE_DEFS.len()].name, "pink_bed_7");
-        assert_eq!(DEFS[end - 1 - STATE_DEFS.len()].name, "anvil_z");
-        assert_eq!(DEFS[end - STATE_DEFS.len()].name, "furnace_lit");
-        assert_eq!(DEFS[end - STATE_DEFS.len() + 1].name, "chest_open");
-        assert_eq!(DEFS[end - 1].name, "chest_open_e");
-        assert_eq!(DEFS[end - tail - 1].name, "wheat_flower");
-        // The farming blocks come after the logs, and the crop stages after them.
-        assert_eq!(DEFS[end - tail - CROP_DEFS.len() - 2].name, "tilled_dirt");
+        assert_eq!(old[end - st - t2 - 1].name, "glass_pane");
         assert_eq!(
-            DEFS[end - tail - CROP_DEFS.len() - 1].name,
+            old[end - st - t2 - 2].name,
+            "red_sandstone_bricks_stair_west_top"
+        );
+        assert_eq!(old[end - st - 1].name, "calcite_slab_top");
+        assert_eq!(old[end - beds - 1].name, "enchanting_table");
+        assert_eq!(old[end - beds].name, "white_wool");
+        assert_eq!(old[end - 2 - STATE_DEFS.len()].name, "pink_bed_7");
+        assert_eq!(old[end - 1 - STATE_DEFS.len()].name, "anvil_z");
+        assert_eq!(old[end - STATE_DEFS.len()].name, "furnace_lit");
+        assert_eq!(old[end - STATE_DEFS.len() + 1].name, "chest_open");
+        assert_eq!(old[end - 1].name, "chest_open_e");
+        assert_eq!(old[end - tail - 1].name, "wheat_flower");
+        // The farming blocks come after the logs, and the crop stages after them.
+        assert_eq!(old[end - tail - CROP_DEFS.len() - 2].name, "tilled_dirt");
+        assert_eq!(
+            old[end - tail - CROP_DEFS.len() - 1].name,
             "wet_tilled_dirt"
         );
         // The log variants come before the farming blocks: `trunk_x` is the first of them.
         assert_eq!(
-            DEFS[end - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
+            old[end - tail - CROP_DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
             "trunk_x"
         );
         // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.
-        assert_eq!(DEFS[85].name, "plank_slab");
-        assert_eq!(DEFS[85 + FIRST_SLABS * 2].name, "plank_fence");
-        assert_eq!(DEFS[85 + FIRST_SLABS * 2 + FIRST_FENCES].name, "spruce_log");
+        assert_eq!(old[85].name, "plank_slab");
+        assert_eq!(old[85 + FIRST_SLABS * 2].name, "plank_fence");
+        assert_eq!(old[85 + FIRST_SLABS * 2 + FIRST_FENCES].name, "spruce_log");
         assert_eq!(
-            DEFS[85 + FIRST_SLABS * 2 + FIRST_FENCES + WOODS.len() * 2].name,
+            old[85 + FIRST_SLABS * 2 + FIRST_FENCES + WOODS.len() * 2].name,
             "spruce_plank_slab"
         );
         assert_eq!(REGISTRY.id_of("chest"), Some(66));
@@ -2114,6 +3266,35 @@ pub fn blend_audit_cells() -> Vec<([i32; 3], BlockId)> {
             }
         }
     }
+    out.extend(blend_mosaic_cells());
+    out
+}
+
+/// Stress patch (13 Dec): a 20 x 14 mosaic of seven ground blocks laid out by a fixed hash, so most blocks have three or
+/// four kinds of neighbour. Every edge must wear the block that is really on that side (`blend_mosaic_top`).
+pub const BLEND_MOSAIC_AT: [i32; 2] = [40, 7 * 16];
+const MOSAIC_BLOCKS: [&str; 7] = ["stone", "gravel", "cobble", "sand", "path", "dirt", "grass"];
+
+fn blend_mosaic_cells() -> Vec<([i32; 3], BlockId)> {
+    let [x0, y0, z0] = BLEND_LAB_AT;
+    let (x0, z0) = (x0 + BLEND_MOSAIC_AT[0], z0 + BLEND_MOSAIC_AT[1]);
+    let mut out = Vec::new();
+    for x in -3..23 {
+        for z in -9..20 {
+            for y in 1..26 {
+                out.push(([x0 + x, y0 + y, z0 + z], 0));
+            }
+        }
+    }
+    for x in 0..20i32 {
+        for z in 0..14i32 {
+            let h = (x as u32).wrapping_mul(0x9E3779B1) ^ (z as u32).wrapping_mul(0x85EBCA6B);
+            let h = (h ^ h >> 15).wrapping_mul(0x2C1B3C6D);
+            let name = MOSAIC_BLOCKS[((h >> 13) % 7) as usize];
+            out.push(([x0 + x, y0 - 1, z0 + z], block_by_name("stone")));
+            out.push(([x0 + x, y0, z0 + z], block_by_name(name)));
+        }
+    }
     out
 }
 
@@ -2148,5 +3329,21 @@ pub fn blend_audit_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
             -0.28,
         ));
     }
+    let (mx, mz) = (
+        bx as f32 + BLEND_MOSAIC_AT[0] as f32,
+        bz as f32 + BLEND_MOSAIC_AT[1] as f32,
+    );
+    out.push((
+        "audit_mosaic_top",
+        [mx + 10.0, by as f32 + 14.0, mz + 8.0],
+        std::f32::consts::FRAC_PI_2,
+        -1.5,
+    ));
+    out.push((
+        "audit_mosaic_close",
+        [mx + 6.0, by as f32 + 7.0, mz + 4.0],
+        std::f32::consts::FRAC_PI_2,
+        -1.5,
+    ));
     out
 }

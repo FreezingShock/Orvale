@@ -11,6 +11,9 @@ pub(crate) struct Attack {
     set: &'static [Move],
     /// The live set is a held stance (a guard) that ends when its button is let go.
     guarding: bool,
+    /// Seconds the guard has been up, and seconds it had been down before this raise.
+    guard_up: f32,
+    guard_down: f32,
 }
 
 /// Seconds of a move during which the figure's own carry pose (the item held up and forward) hands over to the
@@ -27,6 +30,8 @@ impl Attack {
             chain: Chain::new(),
             set: &[],
             guarding: false,
+            guard_up: 0.0,
+            guard_down: 1.0,
         }
     }
 
@@ -65,6 +70,7 @@ impl Attack {
         }
         self.set = set;
         self.guarding = true;
+        self.guard_up = 0.0;
         self.chain.begin(set, 0);
     }
 
@@ -76,6 +82,7 @@ impl Attack {
 
     pub(crate) fn release_guard(&mut self) {
         if self.guarding {
+            self.guard_down = 0.0;
             self.guarding = false;
             self.chain.release();
         }
@@ -98,7 +105,17 @@ impl Attack {
     }
 
     pub(crate) fn update(&mut self, dt: f32, cap: f32) -> Events {
+        if self.guarding {
+            self.guard_up += dt;
+        } else {
+            self.guard_down += dt;
+        }
         self.chain.update(self.set, dt, cap)
+    }
+
+    /// Whether the guard went up within `window` seconds, after at least `rest` seconds down.
+    pub(crate) fn fresh_guard(&self, window: f32, rest: f32) -> bool {
+        self.guarding && self.guard_up <= window && self.guard_down >= rest
     }
 
     /// The pose offset to draw this frame.

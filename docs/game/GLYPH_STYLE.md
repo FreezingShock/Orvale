@@ -18,4 +18,4 @@ shadow disappears).
 **Silhouette rules.** Read it at 14 px with eyes squinted: one clear object, front or side view, no scene. Prefer
 symmetry unless the object is not (swords, boots). Max about 6 separate pieces, ideally 1 to 3. Flat edges and 45 degree
 diagonals only; no curves except by stepping corners (the orb, the ring).
-**Codes.** Free: E02F-E04F, E05C-E05F, E064-E065, E069, E0A0+. Proposed here: E02F-E046.
+**Codes.** Free: E02F-E04F except E04B-E04F (creative tabs: All, Blocks, Decor, Materials, Food; 14 Dec), E05C-E05F, E064-E065, E069, E0A0+. Proposed here: E02F-E046.

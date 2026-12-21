@@ -4,14 +4,14 @@
 use super::App;
 use crate::menu::{liquid, look};
 use crate::player::Perspective;
-use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
+use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
 use orvale_core::mode::GameMode;
 use orvale_core::theme;
 use terrane_ui::glass::Panel;
 use terrane_ui::motion::{self, Tween};
 
 /// Seconds without a press before the choice applies.
-const APPLY_AFTER: f32 = 1.1;
+const APPLY_AFTER: f32 = 1.3;
 /// The current mode's card is tinted this green.
 const CURRENT_GREEN: [u8; 3] = [0x6F, 0xB0, 0x5A];
 
@@ -26,6 +26,8 @@ pub(crate) struct Switcher {
     shown: Tween,
     /// Where the highlight is (card index, fractional), eased toward the chosen card.
     glide: f32,
+    /// A small kick (1 to 0) each time the choice moves, so the chosen glyph hops.
+    bump: f32,
 }
 
 fn index(m: GameMode) -> usize {
@@ -33,18 +35,59 @@ fn index(m: GameMode) -> usize {
 }
 
 impl Switcher {
+    /// How many cards there are.
+    pub(crate) fn count(&self) -> usize {
+        GameMode::ALL.len()
+    }
+
     /// G was pressed while the mode is `current`.
     pub(crate) fn press(&mut self, current: GameMode) {
         if self.open {
-            self.sel = (self.sel + 1) % GameMode::ALL.len();
+            self.step_sel(1);
         } else {
-            self.open = true;
-            self.sel = index(current.next());
-            if self.shown.linear() < 0.05 {
-                self.glide = self.sel as f32;
-            }
+            self.open_on(index(current.next()));
+        }
+    }
+
+    /// Shift and G: open on the mode before the current one, or move one card back.
+    pub(crate) fn press_back(&mut self, current: GameMode) {
+        if self.open {
+            self.step_sel(-1);
+        } else {
+            let n = self.count();
+            self.open_on((index(current) + n - 1) % n);
+        }
+    }
+
+    fn open_on(&mut self, sel: usize) {
+        self.open = true;
+        self.sel = sel;
+        if self.shown.linear() < 0.05 {
+            self.glide = sel as f32;
         }
         self.idle = 0.0;
+    }
+
+    /// Move the choice by `d` cards, wrapping.
+    pub(crate) fn step_sel(&mut self, d: i32) {
+        let n = self.count() as i32;
+        self.select(((self.sel as i32 + d).rem_euclid(n)) as usize);
+    }
+
+    /// Choose card `i` (a number key).
+    pub(crate) fn select(&mut self, i: usize) {
+        if i < self.count() {
+            if i != self.sel {
+                self.bump = 1.0;
+            }
+            self.sel = i;
+            self.idle = 0.0;
+        }
+    }
+
+    /// Apply the choice now, without waiting out the countdown (Enter, Space).
+    pub(crate) fn confirm(&mut self) {
+        self.idle = APPLY_AFTER;
     }
 
     pub(crate) fn cancel(&mut self) {
@@ -57,6 +100,7 @@ impl Switcher {
         self.shown.go(self.open);
         self.shown.step(dt);
         self.glide = ease(self.glide, self.sel as f32, 16.0);
+        self.bump = (self.bump - dt * 5.0).max(0.0);
         if self.open {
             self.idle += dt;
             if self.idle >= APPLY_AFTER {
@@ -74,6 +118,7 @@ pub(crate) struct View {
     glide: f32,
     sel: usize,
     idle: f32,
+    bump: f32,
     current: GameMode,
 }
 
@@ -91,6 +136,7 @@ impl Switcher {
                 glide: s as f32,
                 sel: s,
                 idle: 0.45,
+                bump: 0.0,
                 current,
             },
             None => View {
@@ -98,6 +144,7 @@ impl Switcher {
                 glide: self.glide,
                 sel: self.sel,
                 idle: self.idle,
+                bump: self.bump,
                 current,
             },
         }
@@ -134,9 +181,9 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
         liquid::set_layer(ctx, a, 1.0);
     }
     let n = GameMode::ALL.len() as f32;
-    let (card_w, card_h, gap, pad) = (150.0, 150.0, 16.0, 26.0);
+    let (card_w, card_h, gap, pad) = (150.0, 168.0, 16.0, 26.0);
     let w = n * card_w + (n - 1.0) * gap + pad * 2.0;
-    let h = card_h + 170.0;
+    let h = card_h + 176.0;
     let grow = 0.94 + 0.06 * t;
     let centre = screen.center() + Vec2::new(0.0, (1.0 - t) * 30.0);
     let sheet = Rect::from_center_size(centre, Vec2::new(w * grow, h * grow));
@@ -177,15 +224,19 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
     };
     for (i, m) in GameMode::ALL.iter().enumerate() {
         let near = (1.0 - (v.glide - i as f32).abs()).clamp(0.0, 1.0);
-        let r = card(i as f32).translate(Vec2::new(0.0, -4.0 * near));
+        let r = card(i as f32).translate(Vec2::new(0.0, -6.0 * motion::smooth(near)));
+        let hue = orvale_core::glyphs::face_hue(orvale_core::glyphs::mode_code(m.key()));
         if glass {
             liquid::tab(ctx, r);
         } else {
             p.rect_filled(r, 8.0, look::alpha(theme::DUSK, 0.6 * a));
         }
-        // The mode you are in now is a green card.
-        if *m == v.current {
-            p.rect_filled(r, 8.0, look::alpha(CURRENT_GREEN, 0.38 * a));
+        // The chosen card takes a wash of its mode's colour.
+        p.rect_filled(r, 8.0, look::alpha(hue, 0.16 * near * a));
+        // The mode you are in now has a green edge and a small tag.
+        let here = *m == v.current;
+        if here {
+            p.rect_filled(r, 8.0, look::alpha(CURRENT_GREEN, 0.22 * a));
             p.rect_stroke(
                 r,
                 8.0,
@@ -193,22 +244,44 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
                 egui::StrokeKind::Inside,
             );
         }
-        icon(
+        // The key that picks this card, top left.
+        p.text(
+            Pos2::new(r.left() + 12.0, r.top() + 14.0),
+            Align2::LEFT_CENTER,
+            format!("{}", i + 1),
+            look::display_font(theme::SIZE_CAPTION),
+            look::alpha(theme::EMBER, (0.45 + 0.55 * near) * a),
+        );
+        // The glyph: 4 points a cell on the chosen card, 3 on the others, dimmed toward the glass. It hops when
+        // the choice moves onto it.
+        let hop = if near > 0.5 { 5.0 * v.bump } else { 0.0 };
+        let px = if near > 0.5 { 4.0 } else { 3.0 };
+        let shade = terrane_core::color::mix_rgb(theme::DUSK, hue, (0.55 + 0.45 * near) * a);
+        crate::menu::sprite::draw_mono_centred(
             p,
-            *m,
-            Pos2::new(r.center().x, r.top() + 58.0),
-            26.0 * (1.0 + 0.12 * near),
-            a,
+            orvale_core::glyphs::glyph(orvale_core::glyphs::mode_code(m.key())),
+            shade,
+            Pos2::new(r.center().x, r.top() + 66.0 - hop),
+            px,
         );
         let name = title_case(m.name());
         let col = look::mix(theme::MUTED, theme::CREAM, near);
         p.text(
-            Pos2::new(r.center().x, r.bottom() - 30.0),
+            Pos2::new(r.center().x, r.bottom() - 40.0),
             Align2::CENTER_CENTER,
             name,
             look::display_font(theme::SIZE_BUTTON),
             col.gamma_multiply(a),
         );
+        if here {
+            p.text(
+                Pos2::new(r.center().x, r.bottom() - 18.0),
+                Align2::CENTER_CENTER,
+                "Current",
+                look::body_font(theme::SIZE_CAPTION),
+                look::alpha(CURRENT_GREEN, a),
+            );
+        }
     }
     // The gold ring glides between cards.
     let ring = card(v.glide).translate(Vec2::new(0.0, -4.0)).expand(3.0);
@@ -229,7 +302,12 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
             Vec2::new(bw, 3.0),
         ),
         1.5,
-        look::alpha(theme::GLOW, a),
+        look::alpha(
+            orvale_core::glyphs::face_hue(orvale_core::glyphs::mode_code(
+                GameMode::ALL[v.sel].key(),
+            )),
+            a,
+        ),
     );
     p.text(
         Pos2::new(sheet.center().x, sel.bottom() + 34.0),
@@ -239,11 +317,11 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
         look::alpha(theme::CREAM, a),
     );
     // The keys as two small glass tabs.
-    let keys = [("G", "Next"), ("Esc", "Cancel")];
+    let keys = [("G", "Next"), ("1-4", "Pick"), ("Esc", "Cancel")];
     let (tab_w, tab_h, tab_gap) = (118.0, 30.0, 12.0);
     let y = top + h - 24.0;
     for (i, (key, what)) in keys.iter().enumerate() {
-        let x = sheet.center().x + (i as f32 - 0.5) * (tab_w + tab_gap);
+        let x = sheet.center().x + (i as f32 - 1.0) * (tab_w + tab_gap);
         let r = Rect::from_center_size(Pos2::new(x, y), Vec2::new(tab_w, tab_h));
         if glass {
             liquid::tab(ctx, r);
@@ -292,60 +370,6 @@ fn sentence_case(s: &str) -> String {
     }
 }
 
-/// A little block per mode, drawn as a flat three-face cube: grass for Survival, a glowing ember block for
-/// Creative, a stone with a path for Adventure, a pale ghost block for Spectator.
-fn icon(p: &egui::Painter, m: GameMode, c: Pos2, r: f32, a: f32) {
-    let (top, left, right) = match m {
-        GameMode::Survival => ([0x7C, 0xA0, 0x4A], [0x8A, 0x60, 0x3E], [0x6E, 0x4C, 0x32]),
-        GameMode::Creative => (theme::GLOW, theme::EMBER, theme::EMBER_PRESSED),
-        GameMode::Adventure => ([0xE0, 0x6A, 0x5A], [0xB8, 0x45, 0x3C], [0x8E, 0x33, 0x2E]),
-        // A pale blue-purple cube, the Orvale look's shade: a ghost of a block.
-        GameMode::Spectator => ([0xB9, 0xC4, 0xF0], [0x7D, 0x7F, 0xC4], [0x5E, 0x60, 0x9E]),
-    };
-    let poly = |pts: Vec<Pos2>, col: [u8; 3]| {
-        Shape::convex_polygon(pts, look::alpha(col, a), Stroke::NONE)
-    };
-    let (x, y) = (c.x, c.y);
-    p.add(poly(
-        vec![
-            Pos2::new(x, y - r),
-            Pos2::new(x + r, y - r * 0.5),
-            Pos2::new(x, y),
-            Pos2::new(x - r, y - r * 0.5),
-        ],
-        top,
-    ));
-    p.add(poly(
-        vec![
-            Pos2::new(x - r, y - r * 0.5),
-            Pos2::new(x, y),
-            Pos2::new(x, y + r),
-            Pos2::new(x - r, y + r * 0.5),
-        ],
-        left,
-    ));
-    p.add(poly(
-        vec![
-            Pos2::new(x, y),
-            Pos2::new(x + r, y - r * 0.5),
-            Pos2::new(x + r, y + r * 0.5),
-            Pos2::new(x, y + r),
-        ],
-        right,
-    ));
-    if m == GameMode::Adventure {
-        p.add(poly(
-            vec![
-                Pos2::new(x - r * 0.12, y - r * 0.5 - r * 0.06),
-                Pos2::new(x + r * 0.12, y - r * 0.5 + r * 0.06),
-                Pos2::new(x + r * 0.12, y + r * 0.06 + r * 0.06),
-                Pos2::new(x - r * 0.12, y + r * 0.06 - r * 0.06),
-            ],
-            theme::EMBER_SOFT,
-        ));
-    }
-}
-
 /// The notice text for a mode change: the plate's tag already says GAME MODE, so just the mode's name.
 fn mode_notice(m: GameMode) -> String {
     m.name().to_string()
@@ -380,7 +404,8 @@ impl App {
         if self.mode.set(m) {
             self.apply_mode_body();
             // The one on-screen notice for a mode change (the chat line comes from the mode log).
-            self.notify(orvale_core::notice::Kind::ModeChange, &mode_notice(m), None);
+            let now = self.wave_clock();
+            self.mode_toast(m, now);
         }
     }
 
@@ -403,18 +428,26 @@ impl App {
         }
     }
 
+    /// The mode-change notice, in the mode's own glyph and colour.
+    pub(super) fn mode_toast(&mut self, m: GameMode, now: f32) {
+        let icon = orvale_core::glyphs::mode_code(m.key());
+        self.notify_styled(
+            orvale_core::notice::Kind::ModeChange,
+            icon,
+            orvale_core::notice::nearest(orvale_core::glyphs::face_hue(icon)),
+            &mode_notice(m),
+            None,
+            now,
+        );
+    }
+
     /// The `mode_toast` capture: the mode-change notice, as a real switch makes it.
     pub(super) fn mode_toast_preset(&mut self, name: &str) {
         if name.split('+').next() == Some("mode_toast") {
             // The notice alone: a real change here would also land the free capture camera.
             // Placed half a second back, so the shot shows it settled rather than mid-way in.
             let now = self.wave_clock();
-            self.notify_at(
-                orvale_core::notice::Kind::ModeChange,
-                &mode_notice(GameMode::Adventure),
-                None,
-                now - 0.5,
-            );
+            self.mode_toast(GameMode::Adventure, now - 0.5);
         }
     }
 }
@@ -468,5 +501,31 @@ mod tests {
         for _ in 0..120 {
             assert!(s.step(1.0 / 60.0).is_none());
         }
+    }
+
+    #[test]
+    fn number_keys_arrows_and_shift_move_the_choice() {
+        let mut s = Switcher::default();
+        s.press(GameMode::Survival);
+        s.select(3);
+        assert_eq!(GameMode::ALL[s.sel], GameMode::Spectator);
+        s.step_sel(1);
+        assert_eq!(GameMode::ALL[s.sel], GameMode::Survival);
+        s.step_sel(-1);
+        assert_eq!(GameMode::ALL[s.sel], GameMode::Spectator);
+        s.select(9);
+        assert_eq!(GameMode::ALL[s.sel], GameMode::Spectator);
+        s.cancel();
+        s.press_back(GameMode::Survival);
+        assert_eq!(GameMode::ALL[s.sel], GameMode::Spectator);
+    }
+
+    #[test]
+    fn enter_applies_at_once() {
+        let mut s = Switcher::default();
+        s.press(GameMode::Survival);
+        s.select(2);
+        s.confirm();
+        assert_eq!(s.step(1.0 / 60.0), Some(GameMode::Adventure));
     }
 }

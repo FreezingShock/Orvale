@@ -134,6 +134,26 @@ pub fn prop_block_marks() -> [u64; ID_WORDS] {
     std::array::from_fn(|i| PROP_BLOCKS[i].load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// Blocks the body climbs while it stands in them (a ladder). A bit per block id, like `PROP_BLOCKS`; nothing is marked
+/// by default, so the engine alone never climbs.
+static CLIMB_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+
+/// Marks block `b` as one the body climbs in (see `CLIMB_BLOCKS`). Air cannot be marked.
+pub fn mark_climb_block(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        CLIMB_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether the body climbs in block `b` (a ladder).
+#[inline]
+pub fn is_climb_block(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    CLIMB_BLOCKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+}
+
 /// Whether block `b` is drawn by the prop layer rather than as a cube.
 #[inline]
 pub fn is_prop_block(b: BlockId) -> bool {
@@ -315,6 +335,25 @@ pub fn is_glass(b: BlockId) -> bool {
     }
 }
 
+static UNDRAWN_SHAPE_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+
+/// Marks `b` as a shaped block whose boxes are for collision only: the mesher draws no faces for it, because the
+/// game draws it in the prop layer (a grate of fine-voxel bars that joins its neighbours). Mark it `mark_shaped` too.
+pub fn mark_undrawn_shape(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        UNDRAWN_SHAPE_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether `b`'s shape is for collision only (`mark_undrawn_shape`).
+#[inline]
+pub fn is_undrawn_shape(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    UNDRAWN_SHAPE_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+}
+
 /// Marks `b` as a block whose collision comes from the shape rule, not from its one box.
 pub fn mark_shaped(b: BlockId) {
     if b != AIR {
@@ -344,6 +383,39 @@ pub fn shaped_boxes(b: BlockId, near: &mut dyn FnMut(i32, i32, i32) -> BlockId) 
 #[inline]
 pub fn has_tall_colliders() -> bool {
     TALL_COLLIDERS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static AIM_BOXES: std::sync::RwLock<Vec<(BlockId, [f32; 6])>> = std::sync::RwLock::new(Vec::new());
+static ANY_AIM_BOX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Gives block `b` an aim box smaller than its cell (`[min x, min y, min z, max x, max y, max z]` in block units from
+/// the cell's corner): the aim hits only that box and a ray through the rest of the cell goes on. For a plant that
+/// is not a model state (a young crop is low, so a swing passes over it). Air cannot be marked. A second mark of the
+/// same block replaces the first.
+pub fn mark_aim_box(b: BlockId, bounds: [f32; 6]) {
+    if b == AIR {
+        return;
+    }
+    let mut boxes = AIM_BOXES.write().unwrap();
+    match boxes.iter_mut().find(|(id, _)| *id == b) {
+        Some(e) => e.1 = bounds,
+        None => boxes.push((b, bounds)),
+    }
+    ANY_AIM_BOX.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The aim box of `b`, when it has one (`mark_aim_box`). One relaxed load when no block is marked.
+#[inline]
+pub fn aim_box(b: BlockId) -> Option<[f32; 6]> {
+    if !ANY_AIM_BOX.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    AIM_BOXES
+        .read()
+        .unwrap()
+        .iter()
+        .find(|(id, _)| *id == b)
+        .map(|e| e.1)
 }
 
 /// Gives block `b` a collision box smaller (or taller) than its cell. Air cannot be marked.
@@ -419,9 +491,9 @@ pub fn collider(b: BlockId) -> Option<[f32; 6]> {
     Some(COLLIDER_BOXES.read().unwrap()[b as usize])
 }
 
-/// Blocks that give off light: the lanterns. A bit per block id, like `PROP_BLOCKS`. The lantern of the world's
-/// original palette is marked from the start, so the engine alone behaves as before; a game marks the rest (each
-/// state of a lantern model is its own id) with `mark_lamp_block`.
+/// Blocks that give off light. A bit per block id, like `PROP_BLOCKS`, set whenever a block's level in
+/// `LIGHT_LEVELS` is above zero. The lantern of the world's original palette is marked from the start, so the engine
+/// alone behaves as before; a game sets the rest with `mark_light` (each state of a lantern model is its own id).
 static LAMP_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] = {
     let mut w = [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
     w[(Block::Lantern as usize) >> 6] =
@@ -429,12 +501,46 @@ static LAMP_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] = {
     w
 };
 
-/// Marks block `b` as a light source (see `LAMP_BLOCKS`). Air cannot be marked.
-pub fn mark_lamp_block(b: BlockId) {
-    if b != AIR {
-        let (w, m) = bit_of(b);
-        LAMP_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+/// The brightest light level a block can give off (the light module's `LIGHT_MAX` is this value).
+pub const MAX_LIGHT_LEVEL: u8 = 15;
+/// The level the lantern gives off (the light module's `EMIT_LANTERN` is this value).
+pub const LANTERN_LIGHT_LEVEL: u8 = 14;
+
+/// The light level each block id gives off, 0 (none) to `MAX_LIGHT_LEVEL`. One byte per id.
+static LIGHT_LEVELS: [std::sync::atomic::AtomicU8; ID_SPACE] = {
+    let mut l = [const { std::sync::atomic::AtomicU8::new(0) }; ID_SPACE];
+    l[Block::Lantern as usize] = std::sync::atomic::AtomicU8::new(LANTERN_LIGHT_LEVEL);
+    l
+};
+
+/// Makes block `b` give off light at `level` (clamped to `MAX_LIGHT_LEVEL`; 0 makes it dark again). This is the one
+/// way to register a light source: lanterns, torches, candles (one id per count and lit state), glowing blocks.
+/// The baked block light (the light module's flood fill) reads it, so any number of sources light the world, walls stop them, and
+/// sources close together settle at the brightest one instead of adding up. Air cannot be marked.
+pub fn mark_light(b: BlockId, level: u8) {
+    if b == AIR {
+        return;
     }
+    let level = level.min(MAX_LIGHT_LEVEL);
+    LIGHT_LEVELS[b as usize].store(level, std::sync::atomic::Ordering::Relaxed);
+    let (w, m) = bit_of(b);
+    if level > 0 {
+        LAMP_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        LAMP_BLOCKS[w].fetch_and(!m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Marks block `b` as a light source at the lantern's level (`LANTERN_LIGHT_LEVEL`). Kept for callers that predate
+/// `mark_light`.
+pub fn mark_lamp_block(b: BlockId) {
+    mark_light(b, LANTERN_LIGHT_LEVEL);
+}
+
+/// The light level block `b` gives off, 0 for none.
+#[inline]
+pub fn light_level(b: BlockId) -> u8 {
+    LIGHT_LEVELS[b as usize].load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Every lamp mark at once, one bit per block id, for a loop that checks many cells.
@@ -460,6 +566,24 @@ pub fn is_leaf(b: BlockId) -> bool {
             let (w, m) = bit_of(b);
             LEAF_BLOCKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
         }
+}
+
+static SEASONAL_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+
+/// Marks a game block whose colour follows the seasons, as the grass and the oak leaves do.
+pub fn mark_seasonal_block(b: BlockId) {
+    if b != AIR {
+        let (w, m) = bit_of(b);
+        SEASONAL_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether the game marked the block as following the seasons (`mark_seasonal_block`).
+#[inline]
+pub fn is_seasonal_marked(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    SEASONAL_BLOCKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
 }
 
 static LEAF_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
@@ -659,7 +783,23 @@ mod axis_tests {
         assert_eq!(axis_info(4000), Some((3999, Axis::X)));
         assert!(is_prop_block(60000));
         assert!(is_lamp(60001));
+        assert_eq!(light_level(60001), LANTERN_LIGHT_LEVEL);
         assert!(!is_prop_block(60001));
+    }
+
+    #[test]
+    fn a_light_level_marks_and_unmarks_the_source() {
+        mark_light(61000, 6);
+        assert!(is_lamp(61000));
+        assert_eq!(light_level(61000), 6);
+        mark_light(61000, 99);
+        assert_eq!(light_level(61000), MAX_LIGHT_LEVEL, "clamped");
+        mark_light(61000, 0);
+        assert!(!is_lamp(61000));
+        assert_eq!(light_level(61000), 0);
+        assert_eq!(light_level(Block::Lantern as BlockId), LANTERN_LIGHT_LEVEL);
+        mark_light(AIR, 9);
+        assert_eq!(light_level(AIR), 0, "air never glows");
     }
 
     #[test]

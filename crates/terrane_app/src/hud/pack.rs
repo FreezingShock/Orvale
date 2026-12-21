@@ -255,8 +255,8 @@ fn menu_height(hud: &Hud) -> f32 {
     use orvale_core::gameplay::station::Station;
     if let Some(c) = hud.container_at.and_then(|at| hud.containers.get(&at)) {
         return match c.kind {
-            Kind::Chest => 240.0,
-            Kind::Furnace => 198.0,
+            Kind::Chest | Kind::Barrel => 240.0,
+            Kind::Furnace | Kind::Smoker => 198.0,
         };
     }
     match hud.station {
@@ -495,12 +495,36 @@ fn well_info(hud: &Hud) -> (&'static str, fn(&Painter, Pos2, f32), &'static str)
                 super::icons::bag,
                 "&7Keep your &ematerials &7here. Gear stays in the bag.",
             ),
+            Kind::Barrel => (
+                "Barrel",
+                super::icons::bag,
+                "&7Keep your &ematerials &7in the barrel. Gear stays in the bag.",
+            ),
+            Kind::Smoker => (
+                "Smoker",
+                super::icons::flame,
+                "&7Cook &emeat&7 and mill &eflour&7 fast, burning &efuel&7.",
+            ),
             Kind::Furnace => (
                 "Furnace",
                 super::icons::flame,
                 "&7Smelt ores into &eingots&7, burning &efuel&7.",
             ),
         };
+    }
+    if hud.station_shown && hud.trade.is_some() {
+        return (
+            "Trade",
+            super::icons::bag,
+            "&7Buy and sell with the one you spoke to.",
+        );
+    }
+    if hud.station_shown && hud.banner_at.is_some() {
+        return (
+            "Banner",
+            super::icons::spark,
+            "&7Paint any &eglyph &7in any &ecolour&7, and dye the cloth.",
+        );
     }
     match (hud.station_shown, hud.station) {
         (true, Some(st)) => (
@@ -981,11 +1005,13 @@ fn gear_face(
         hud.craft_failed = result.is_err();
         if let Ok(done) = result {
             hud.pops.push((Slot::Craft(0), 0.0));
-            hud.cues.push(orvale_core::sound::Event::SlotClick);
+            hud.cues.push(orvale_core::sound::craft_event(&done.recipe));
             // What was made can open more recipes (planks open sticks).
             let held: Vec<&str> = hud.grid.iter().flatten().map(|&(k, _)| k).collect();
             recipe::sync_unlocks(profile, &held);
-            let _ = done;
+            profile
+                .hearth
+                .record(orvale_core::gameplay::hearth::Find::Craft, done.recipe.key);
         }
     }
     if out_resp.hovered() && live && hud.drag.is_none() {
@@ -1212,6 +1238,9 @@ fn bag_grid_with(
                         super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, true);
                     } else if profile.equip(i).is_ok() {
                         hud.cues.push(orvale_core::sound::Event::Equip);
+                    } else if matches!(profile.inventory.get(i), Some(Stack::Material { key, .. }) if orvale_core::food::of(key).is_some())
+                    {
+                        hud.eat_request = Some(i);
                     } else if g.drag {
                         super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, true);
                     }

@@ -28,12 +28,102 @@ const WIND_SECS: f32 = 8.0;
 /// Real seconds for open ground to soak through in full rain, and to dry under a clear sky.
 const SOAK_SECS: f32 = 45.0;
 const DRY_SECS: f32 = 200.0;
+/// Toggles for snow on the ground. `TERRANE_SNOW_LAYERS=off`: weather lays no snow layer blocks and the shader's flat
+/// settled cover is used alone, as before. `TERRANE_SNOW_SHADER=on` keeps that flat cover on top of the layers too.
+pub(crate) fn snow_layers_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| std::env::var("TERRANE_SNOW_LAYERS").as_deref() != Ok("off"))
+}
+pub(crate) fn snow_shader_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| {
+        !snow_layers_on() || std::env::var("TERRANE_SNOW_SHADER").as_deref() == Ok("on")
+    })
+}
+/// Seconds between snow bursts (`Weather::snow_bursts`), and how many a capture lays at once.
+const SNOW_BURST_SECS: f32 = 2.4;
+const SNOW_CAPTURE_BURSTS: u32 = 600;
+
 /// Real seconds for snow to settle fully, and to melt once it is no longer winter-cold.
 const SETTLE_SECS: f32 = 120.0;
 const MELT_SECS: f32 = 240.0;
+/// Seconds for settled snow to clear where it never snows.
+const NEVER_SNOW_MELT_SECS: f32 = 20.0;
 /// How long a rainbow stays, in real seconds, and how long it takes to fade in and out.
 const RAINBOW_SECS: f32 = 150.0;
 const RAINBOW_FADE: f32 = 20.0;
+
+/// Toggles (each `=off`): `TERRANE_FOG_BANKS` (no morning fog banks), `TERRANE_LIGHTNING` (storms flash the sky but
+/// draw no bolt), `TERRANE_PUDDLES` (rain leaves the ground wet but no standing puddles).
+fn env_on(name: &str, cell: &'static std::sync::OnceLock<bool>) -> bool {
+    *cell.get_or_init(|| std::env::var(name).as_deref() != Ok("off"))
+}
+pub(crate) fn fog_banks_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    env_on("TERRANE_FOG_BANKS", &C)
+}
+pub(crate) fn lightning_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    env_on("TERRANE_LIGHTNING", &C)
+}
+pub(crate) fn puddles_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    env_on("TERRANE_PUDDLES", &C)
+}
+
+/// Real seconds for fog banks to gather or lift (about two thirds of the way), for a puddle to fill in full rain,
+/// and for puddles to dry on a clear day (they outlast the wet look of the ground).
+const FOG_SECS: f32 = 40.0;
+const PUDDLE_FILL_SECS: f32 = 70.0;
+const PUDDLE_DRY_SECS: f32 = 700.0;
+
+/// One thunderclap on its way: seconds until it is heard, how loud (0 far, 1 close), and where the bolt struck
+/// (radians, world azimuth).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Thunder {
+    pub(crate) wait: f32,
+    pub(crate) near: f32,
+    pub(crate) azimuth: f32,
+}
+
+/// Whether the ground at world (x, z) holds a puddle at this level (0 to 1). The same shape the surface shader draws
+/// (`puddle` in shader.wgsl: two scales of value noise on the 1/16 grid), computed on the CPU for footsteps. Pass the
+/// level already reduced by settled snow.
+pub(crate) fn puddle_at(level: f32, x: f32, z: f32) -> bool {
+    if level <= 0.01 {
+        return false;
+    }
+    let (px, pz) = ((x * 16.0).floor() / 16.0, (z * 16.0).floor() / 16.0);
+    let shape = value_noise(px * 0.23 + 3.7, pz * 0.23 + 3.7) * 0.8
+        + value_noise(px * 1.1 + 11.3, pz * 1.1 + 11.3) * 0.2;
+    shape >= 0.80 - 0.30 * level
+}
+
+/// The shader's integer hash (atmosphere.wgsl `apcg`, `ah21`) and its smooth value noise `avn`.
+fn pcg(v: u32) -> u32 {
+    let s = v.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
+    let w = ((s >> ((s >> 28) + 4)) ^ s).wrapping_mul(277_803_737);
+    (w >> 22) ^ w
+}
+fn corner(x: f32, y: f32) -> f32 {
+    let bits = |v: f32| {
+        if v.to_bits() == 0x8000_0000 {
+            0
+        } else {
+            v.to_bits()
+        }
+    };
+    let h = pcg(bits(x) ^ pcg(bits(y).wrapping_add(0x9e37_79b9)));
+    (h >> 8) as f32 / 16_777_216.0
+}
+fn value_noise(x: f32, y: f32) -> f32 {
+    let (ix, iy) = (x.floor(), y.floor());
+    let (fx, fy) = (x - ix, y - iy);
+    let (fx, fy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+    let a = corner(ix, iy) + (corner(ix + 1.0, iy) - corner(ix, iy)) * fx;
+    let b = corner(ix, iy + 1.0) + (corner(ix + 1.0, iy + 1.0) - corner(ix, iy + 1.0)) * fx;
+    a + (b - a) * fy
+}
 
 /// What a forced kind becomes: snow is rain that the place lets fall as snow.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +151,9 @@ pub(crate) struct Weather {
     pub(crate) frozen: bool,
     /// The biome under the eye, set by the sky's biome watch.
     biome: Biome,
+    /// In a place with weather of its own (a dimension): its own seed, only gentle showers, never snow, storm or
+    /// weather carried over from home.
+    realm: bool,
     // Eased state.
     rain: f32,
     snow: f32,
@@ -78,11 +171,31 @@ pub(crate) struct Weather {
     /// A capture asked for soaked ground (`set_preset("wet")`).
     held_wet: bool,
     next_flash: f32,
-    /// Thunder waiting to be heard: seconds until it rolls, and how loud.
-    thunder: Vec<(f32, f32)>,
+    /// Thunder waiting to be heard.
+    thunder: Vec<Thunder>,
+    /// Fog banks eased in (0 none, 1 thick), standing water in puddles (0 none, 1 full), a capture holding either.
+    fog: f32,
+    puddle: f32,
+    held_fog: Option<f32>,
+    held_puddle: bool,
+    /// The latest bolt: world azimuth, a seed for its shape (0 when the last flash was only cloud light), and the
+    /// seconds left before its second stroke.
+    bolt_az: f32,
+    bolt_seed: f32,
+    restrike: f32,
+    restrike_peak: f32,
+    /// A capture holds the lightning flash on (`set_preset("bolt")`).
+    held_flash: bool,
     gust_clock: f32,
     rng: u64,
     primed: bool,
+    /// Whether the season is cold enough for snow to lie (the model's `cold` past one half), as of the last step.
+    cold: bool,
+    /// Seconds to the next snow burst, and a count that makes each burst's dice differ.
+    snow_wait: f32,
+    snow_nonce: u64,
+    /// A capture's snow has been laid.
+    snow_laid: bool,
 }
 
 impl Weather {
@@ -93,6 +206,7 @@ impl Weather {
             forced: None,
             frozen: false,
             biome: Biome::Meadow,
+            realm: false,
             rain: 0.0,
             snow: 0.0,
             overcast: 0.0,
@@ -108,10 +222,48 @@ impl Weather {
             held_wet: false,
             next_flash: 12.0,
             thunder: Vec::new(),
+            fog: 0.0,
+            puddle: 0.0,
+            held_fog: None,
+            held_puddle: false,
+            bolt_az: 0.0,
+            bolt_seed: 0.0,
+            restrike: 0.0,
+            restrike_peak: 0.0,
+            held_flash: false,
             gust_clock: 0.0,
             rng: 0x9e37_79b9_7f4a_7c15,
             primed: false,
+            cold: false,
+            snow_wait: 0.0,
+            snow_nonce: 0,
+            snow_laid: false,
         }
+    }
+
+    /// What each biome lets fall, for the world thread's snow bursts.
+    pub(crate) fn local_fn(&self) -> fn(Biome) -> Local {
+        self.local
+    }
+
+    /// Enters or leaves a place with its own weather. The eased values snap to the new place's sky at once (the
+    /// swap hides it), so nothing carries over. `TERRANE_REALM_WEATHER=off` keeps a realm's sky clear.
+    pub(crate) fn set_realm(&mut self, on: bool) {
+        if self.realm != on {
+            self.realm = on;
+            self.primed = false;
+            self.forced = None;
+            self.rained = 0.0;
+            self.rainbow = 0.0;
+            self.rainbow_left = 0.0;
+            self.flash = 0.0;
+            self.thunder.clear();
+        }
+    }
+
+    /// Whether the realm's showers are falling hard enough to water crops.
+    pub(crate) fn realm_showers(&self) -> bool {
+        self.realm && self.rain > 0.25
     }
 
     pub(crate) fn set_biome(&mut self, b: Biome) {
@@ -127,6 +279,9 @@ impl Weather {
 
     /// The model's weather at `t`, with any forced kind put over it.
     fn target(&self, cal: &Calendar, seed: u64, t: WorldTime) -> (weather::Sample, Local) {
+        if self.realm && self.forced.is_none() {
+            return realm_target(&self.climate, cal, seed, t);
+        }
         let mut s = weather::sample(&self.climate, cal, seed, t);
         let mut place = (self.local)(self.biome);
         if let Some((f, _)) = self.forced {
@@ -171,6 +326,7 @@ impl Weather {
             }
         }
         let (s, place) = self.target(cal, seed, t);
+        self.cold = s.cold > 0.5;
         let (rain_t, snow_t) = weather::form(&s, place);
         let snap = self.frozen || !self.primed;
         self.primed = true;
@@ -213,9 +369,45 @@ impl Weather {
             }
             if self.snow > 0.05 {
                 self.snow_cover = (self.snow_cover + dt * self.snow / SETTLE_SECS * 1.5).min(1.0);
+            } else if place.never_snow {
+                // Where it never snows (desert, steppe) settled snow is a leftover from elsewhere, and cold does not
+                // keep it: it clears fast, whatever the season. (14 Dec: in a winter desert the cover held at full
+                // and painted every top face flat white.)
+                self.snow_cover = (self.snow_cover - dt / NEVER_SNOW_MELT_SECS).max(0.0);
             } else if s.cold < 0.45 && !place.always_snow {
                 self.snow_cover = (self.snow_cover - dt / MELT_SECS).max(0.0);
             }
+        }
+        // Fog banks: the model's morning fog, eased so banks gather and lift slowly (a capture holds its own).
+        let fog_t = match self.held_fog {
+            _ if !fog_banks_on() => 0.0,
+            Some(f) => f,
+            None => s.fog,
+        };
+        // A realm's showers leave a soft mist over the wet ground, thin enough to stay cosy.
+        let fog_t = if self.realm && fog_banks_on() && self.held_fog.is_none() {
+            fog_t.max(0.4 * self.wet)
+        } else {
+            fog_t
+        };
+        ease(&mut self.fog, fog_t, FOG_SECS);
+        // Puddles fill while it rains hard on soaked ground, and outlast the wet look: they take ~12 minutes to go.
+        if !puddles_on() {
+            self.puddle = 0.0;
+        } else if snap && (self.held_puddle || self.frozen) {
+            self.puddle = if self.held_puddle {
+                1.0
+            } else {
+                (self.rain * 1.4).min(1.0)
+            };
+        } else if self.rain > 0.2 && self.wet > 0.8 {
+            self.puddle = (self.puddle + dt * self.rain / PUDDLE_FILL_SECS).min(1.0);
+        } else if self.rain < 0.05 {
+            let sun = 1.0 + 2.0 * smooth(0.0, 0.4, sun_y) * (1.0 - self.overcast);
+            self.puddle = (self.puddle - dt * sun / PUDDLE_DRY_SECS).max(0.0);
+        }
+        if self.snow_cover > 0.2 {
+            self.puddle = (self.puddle - dt / 20.0).max(0.0);
         }
         // A rainbow: the rain was strong a little while ago, it has nearly stopped, and the sun is out and not high.
         if self.rain > 0.35 {
@@ -243,31 +435,58 @@ impl Weather {
         }
         // Lightning: storms only, every 8 to 30 s, a double flicker; its thunder after one to five seconds.
         self.flash = (self.flash - dt * 4.0).max(0.0);
+        if self.frozen && self.held_flash {
+            // A capture of a bolt holds the flash.
+            self.flash = 0.95;
+        }
         if !self.frozen && self.storm > 0.4 && running {
             self.next_flash -= dt;
             if self.next_flash <= 0.0 {
                 self.next_flash = 8.0 + 22.0 * self.unit();
                 let near = self.unit();
                 self.flash = 0.5 + 0.5 * near;
-                let delay = 1.0 + 4.0 * (1.0 - near);
-                self.thunder.push((delay, 0.35 + 0.65 * near));
+                // A bolt shows only when the strike is near enough to see under the cloud; the rest is cloud light.
+                let az = self.unit() * std::f32::consts::TAU;
+                if lightning_on() && near > 0.25 {
+                    self.bolt_az = az;
+                    self.bolt_seed = 1.0 + self.unit() * 97.0;
+                } else {
+                    self.bolt_seed = 0.0;
+                }
+                // The strike flickers once more a moment later.
+                self.restrike = 0.10 + 0.08 * self.unit();
+                self.restrike_peak = self.flash * 0.8;
+                // Light is instant, sound is not: a close strike cracks within a second, a far one rolls in after 4.
+                let delay = 0.3 + 4.2 * (1.0 - near).powf(1.2);
+                self.thunder.push(Thunder {
+                    wait: delay,
+                    near: 0.35 + 0.65 * near,
+                    azimuth: az,
+                });
+            }
+        }
+        if self.restrike > 0.0 {
+            self.restrike -= dt;
+            if self.restrike <= 0.0 {
+                self.flash = self.flash.max(self.restrike_peak);
             }
         }
         for th in self.thunder.iter_mut() {
-            th.0 -= dt;
+            th.wait -= dt;
         }
         self.gust_clock = (self.gust_clock + dt) % 10_000.0;
     }
 
-    /// Thunder whose time has come, as loudness 0 to 1 (the near ones louder). The sound plays it.
-    pub(crate) fn take_thunder(&mut self) -> Vec<f32> {
-        let due: Vec<f32> = self
+    /// Thunder whose time has come: loudness 0 to 1 (the near ones louder) and where the bolt struck. The sound
+    /// plays it.
+    pub(crate) fn take_thunder(&mut self) -> Vec<Thunder> {
+        let due: Vec<Thunder> = self
             .thunder
             .iter()
-            .filter(|t| t.0 <= 0.0)
-            .map(|t| t.1)
+            .filter(|t| t.wait <= 0.0)
+            .copied()
             .collect();
-        self.thunder.retain(|t| t.0 > 0.0);
+        self.thunder.retain(|t| t.wait > 0.0);
         due
     }
 
@@ -285,22 +504,83 @@ impl Weather {
     pub(crate) fn snow(&self) -> f32 {
         self.snow
     }
+
+    /// The snow bursts due this frame, as `(how hard it snows, whether it is cold enough to lie, burst count)`, or
+    /// `None` when nothing is due. A burst is a few random tries in one chunk near the player (`Cmd::Snowfall`): it
+    /// lays layers while it snows and thaws them in a warm spell. A capture lays its whole fall at once, once.
+    pub(crate) fn snow_bursts(&mut self, dt: f32) -> Option<(f32, bool, u32)> {
+        if !weather_on() || !snow_layers_on() {
+            return None;
+        }
+        if self.frozen {
+            if self.snow < 0.3 || self.snow_laid {
+                return None;
+            }
+            self.snow_laid = true;
+            return Some((self.snow, self.cold, SNOW_CAPTURE_BURSTS));
+        }
+        self.snow_wait -= dt;
+        if self.snow_wait > 0.0 {
+            return None;
+        }
+        // Heavier snow comes more often.
+        self.snow_wait = SNOW_BURST_SECS / (0.4 + self.snow.min(1.0));
+        let laying = self.snow > 0.05;
+        (laying || !self.cold).then_some((self.snow, self.cold, 1))
+    }
+
+    /// A number that differs for each burst, to seed its dice.
+    pub(crate) fn snow_seed(&mut self) -> u64 {
+        self.snow_nonce = self.snow_nonce.wrapping_add(1);
+        self.snow_nonce.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ self.rng
+    }
     pub(crate) fn overcast(&self) -> f32 {
         self.overcast
     }
     pub(crate) fn wet(&self) -> f32 {
         self.wet
     }
+    /// How thick the fog bank is now, 0 to 1 (eased; 0 with `TERRANE_FOG_BANKS=off`).
+    pub(crate) fn fog(&self) -> f32 {
+        self.fog
+    }
+    /// Standing water at world (x, z) from the sky's side: the puddle level less settled snow. The caller checks
+    /// that the sky reaches the spot (no roof) and that the ground is dry land.
+    pub(crate) fn puddle_at(&self, x: f32, z: f32) -> bool {
+        weather_on() && puddle_at(self.puddle * (1.0 - self.snow_cover), x, z)
+    }
 
     /// The globals' weather slots: `weather` (rain, snow, overcast, wet), `wind` (x, z direction, strength, gust
-    /// clock) and `wx` (rainbow, snow cover, lightning flash, storm). See atmosphere.wgsl.
-    pub(crate) fn uniforms(&self) -> [[f32; 4]; 2] {
+    /// clock), `wx` (rainbow, snow cover, lightning flash, storm) and `wx2` (bolt azimuth, bolt seed, fog banks,
+    /// puddles). See atmosphere.wgsl.
+    pub(crate) fn uniforms(&self) -> [[f32; 4]; 3] {
         if !weather_on() {
-            return [[0.0; 4]; 2];
+            return [[0.0; 4]; 3];
         }
         [
             [self.rain, self.snow, self.overcast, self.wet],
-            [self.rainbow, self.snow_cover, self.flash, self.storm],
+            // The flat settled cover is the old look; the snow layer blocks replace it (`snow_shader_on`).
+            [
+                self.rainbow,
+                if snow_shader_on() {
+                    self.snow_cover
+                } else {
+                    0.0
+                },
+                self.flash,
+                self.storm,
+            ],
+            // `wx2`: the last bolt's azimuth and shape seed (0 none), fog bank thickness, puddle level.
+            [
+                self.bolt_az,
+                if self.flash > 0.12 {
+                    self.bolt_seed
+                } else {
+                    0.0
+                },
+                self.fog,
+                self.puddle,
+            ],
         ]
     }
 
@@ -322,9 +602,33 @@ impl Weather {
     pub(crate) fn set_preset(&mut self, word: &str) {
         self.frozen = true;
         self.primed = false;
-        self.held_wet = word == "wet";
+        self.held_wet = word == "wet" || word == "puddles";
+        self.held_puddle = self.held_wet;
+        self.held_fog = (word == "fog").then_some(1.0);
         self.rainbow = 0.0;
+        self.fog = 0.0;
+        // Nothing carries over from the preset before (a bolt held for one shot must not light the next).
+        self.flash = 0.0;
+        self.held_flash = false;
+        self.bolt_seed = 0.0;
+        self.restrike = 0.0;
+        self.thunder.clear();
         match word {
+            "fog" => {
+                self.forced = Some((Forced::Kind(Kind::Clear), None));
+            }
+            "puddles" => {
+                // The ground after a long rain: sun is out, clouds are breaking, the puddles stay.
+                self.forced = Some((Forced::Kind(Kind::Cloudy), None));
+            }
+            "bolt" => {
+                self.forced = Some((Forced::Kind(Kind::Storm), None));
+                self.held_flash = true;
+                self.flash = 0.95;
+                self.bolt_az = 0.0;
+                // `TERRANE_LIGHTNING=off` keeps the sky flash and draws no bolt.
+                self.bolt_seed = if lightning_on() { 31.0 } else { 0.0 };
+            }
             "rainbow" => {
                 self.forced = Some((Forced::Kind(Kind::Cloudy), None));
                 self.rainbow = 1.0;
@@ -470,6 +774,40 @@ impl super::App {
     }
 }
 
+/// Whether a realm has weather of its own (`TERRANE_REALM_WEATHER=off`: clear skies there).
+fn realm_weather_on() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| std::env::var("TERRANE_REALM_WEATHER").as_deref() != Ok("off"))
+}
+
+/// A realm's weather: the same model on a seed of its own, so it never matches home, softened to gentle showers.
+/// No snow, no storm, no lightning, calmer wind; mornings still mist.
+fn realm_target(
+    climate: &Climate,
+    cal: &Calendar,
+    seed: u64,
+    t: WorldTime,
+) -> (weather::Sample, Local) {
+    let mut s = weather::sample(climate, cal, seed ^ 0x6172_6465_6e5f_7778, t);
+    if !realm_weather_on() {
+        s.precip = 0.0;
+        s.overcast = 0.0;
+    }
+    s.cold = 0.0;
+    s.storm = 0.0;
+    s.precip = (s.precip * 0.6).min(0.55);
+    s.overcast = s.overcast.min(0.7);
+    s.wind *= 0.5;
+    (
+        s,
+        Local {
+            wet: 1.0,
+            never_snow: true,
+            always_snow: false,
+        },
+    )
+}
+
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -525,6 +863,45 @@ mod tests {
         }
         assert!(w.snow > 0.5 && w.rain < 0.05);
         assert!(w.snow_cover > 0.5);
+    }
+
+    #[test]
+    fn snow_clears_where_it_never_snows_even_in_winter() {
+        let mut w = Weather::new(Climate::default(), |_| Local {
+            wet: 0.12,
+            never_snow: true,
+            always_snow: false,
+        });
+        let cal = cal();
+        let t = WorldTime::at(&cal, 3, 3, 12.0);
+        w.step(0.016, &cal, 1, t, 0.5, true);
+        w.snow_cover = 1.0;
+        for _ in 0..(60 * 30) {
+            w.step(1.0 / 60.0, &cal, 1, t, 0.5, true);
+        }
+        assert!(w.snow_cover < 0.01, "cover {}", w.snow_cover);
+    }
+
+    #[test]
+    fn puddles_spread_with_the_level_and_vanish_when_dry() {
+        let count = |lvl: f32| {
+            (0..4000)
+                .filter(|i| {
+                    puddle_at(
+                        lvl,
+                        (i % 80) as f32 * 0.7 - 20.0,
+                        (i / 80) as f32 * 0.7 + 3.0,
+                    )
+                })
+                .count()
+        };
+        assert_eq!(count(0.0), 0);
+        let (small, full) = (count(0.3), count(1.0));
+        assert!(small > 0 && full > small * 2, "small {small}, full {full}");
+        assert!(
+            full < 2600,
+            "puddles must not cover everything: {full} of 4000"
+        );
     }
 
     #[test]

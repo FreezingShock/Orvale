@@ -8,6 +8,7 @@
 pub mod craft;
 pub mod fps;
 pub mod frame_graph;
+pub mod gain_feed;
 pub mod health;
 pub mod hide;
 pub mod hotbar;
@@ -19,6 +20,7 @@ pub mod pack;
 pub(crate) mod preview;
 pub mod readout;
 pub mod stack;
+pub mod streak;
 pub mod xp;
 
 use crate::actor::Frame;
@@ -60,6 +62,11 @@ const TOSS_SETTLED_AGE: f32 = 60.0;
 /// How near (across the ground, in blocks) the player must be for a drop to fly to them. Was 2.5: a drop two and a
 /// half blocks off flew across the room. Two blocks is the reach a player walks past without stopping.
 pub const ATTRACT_RANGE: f32 = 2.0;
+
+/// The pull radius in blocks for a Pickup Range bonus over base: each point is one block, never below zero.
+pub fn attract_range(extra: f32) -> f32 {
+    ATTRACT_RANGE + extra.max(-ATTRACT_RANGE)
+}
 /// How high above its resting hover a new drop starts, in blocks: it falls from here onto the hover and bounces.
 const DROP_FALL: f32 = 0.3;
 /// Gravity on a dropped item, in blocks per second squared, for its fall and bounces.
@@ -70,6 +77,11 @@ const DROP_BOUNCE: f32 = 0.35;
 const DROP_BOUNCES: usize = 2;
 /// How long a drop takes to fly from where it lies into the player, in seconds.
 pub const FLY_TIME: f32 = 0.35;
+/// Gap between drops that take off in the same frame, the longest the gap sums to, and how far a flight swings out
+/// sideways at most (blocks).
+const STREAM_GAP: f32 = 0.022;
+const STREAM_MAX: f32 = 0.22;
+const STREAM_BEND: f32 = 0.45;
 /// How high a drop's flight arcs above the straight line, in blocks.
 const ARC_HEIGHT: f32 = 0.7;
 /// After a full bag turns a flying drop away, it waits this long before it may fly again, in seconds.
@@ -77,7 +89,7 @@ const RETRY_DELAY: f32 = 1.0;
 /// The height of the item above the ground when it hovers, in blocks (the draw's resting hover).
 const HOVER: f32 = 0.55;
 /// Most drops kept in the world at once. The oldest go first.
-const DROP_CAP: usize = 256;
+const DROP_CAP: usize = 1024;
 /// Drops of the same item lying closer than this (across the ground, in blocks) merge into one stack.
 pub const MERGE_RANGE: f32 = 1.6;
 /// Drops of one item may merge when their heights differ by no more than this (a step, a stair), in blocks.
@@ -98,6 +110,22 @@ const FULL_RANGE: f32 = 12.0;
 const NEAR_RANGE: f32 = 22.0;
 /// Most drops drawn in one frame: the nearest are kept.
 pub const DRAW_CAP: usize = 96;
+/// Most drops drawn in one frame with `drop_lod()` on: the nearest `DETAIL_BUDGET` keep their distance detail, the rest
+/// are drawn as the far stand-in (a few boxes), so hundreds of drops cost little.
+pub const DRAW_CAP_LOD: usize = 640;
+/// With `drop_lod()` on, how many drops (nearest first) may draw as a model; farther ones are stand-ins.
+pub const DETAIL_BUDGET: usize = 72;
+
+/// Whether drops past `DRAW_CAP` are drawn as stand-ins (`TERRANE_DROP_LOD`, on by default; `0` restores the old
+/// cap of 96 drawn drops).
+pub fn drop_lod() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("TERRANE_DROP_LOD")
+            .map(|v| v != "0")
+            .unwrap_or(true)
+    })
+}
 
 /// An item lying in the world. It hovers over `ground`, bobs and spins, and glows in its rarity colour.
 pub struct Drop {
@@ -144,6 +172,9 @@ struct Flight {
     from: Vec3,
     to: Vec3,
     start: f32,
+    /// How far the path swings out sideways at its middle, in blocks, signed: drops of a sweep stream in on
+    /// different curves instead of one straight line.
+    bend: f32,
 }
 
 impl Flight {
@@ -151,8 +182,11 @@ impl Flight {
     fn position(&self, now: f32) -> Vec3 {
         let t = ((now - self.start) / FLY_TIME).clamp(0.0, 1.0);
         let pull = t * t;
-        let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
-        self.from.lerp(self.to, pull) + Vec3::Y * arc
+        let swell = (std::f32::consts::PI * t).sin();
+        let arc = ARC_HEIGHT * swell;
+        let run = self.to - self.from;
+        let side = Vec3::new(-run.z, 0.0, run.x).normalize_or_zero() * self.bend * swell;
+        self.from.lerp(self.to, pull) + Vec3::Y * arc + side
     }
 
     /// The item's size on the way in: it swells a little as it lifts off, then shrinks into the player.
@@ -163,33 +197,34 @@ impl Flight {
 }
 
 /// The height of the real ground under `pos`: the top of the first solid block below it, found by stepping down the
-/// column. Looks at most `SHADOW_SEARCH` blocks down; past that, or at the world floor, it is y = 0.
+/// column. Looks at most `SHADOW_SEARCH` blocks down; past that, the bottom of the search; the world floor is y = -512.
 fn floor_below(pos: [f32; 3], solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
     let (x, z) = (pos[0].floor() as i32, pos[2].floor() as i32);
     let top = pos[1].floor() as i32;
     for y in (top - SHADOW_SEARCH..=top).rev() {
-        if y < 0 {
-            return 0.0;
+        if y < terrane_core::BUILD_MIN_Y {
+            return terrane_core::BUILD_MIN_Y as f32;
         }
         if solid(x, y, z) {
             return (y + 1) as f32;
         }
     }
-    0.0
+    // Nothing solid within the search: the shadow rests at the bottom of it (it has faded long before that).
+    (top - SHADOW_SEARCH).max(terrane_core::BUILD_MIN_Y) as f32
 }
 
 /// The top of the first solid block at or below cell height `start` in column (`x`, `z`), searching `SHADOW_SEARCH`
-/// cells down; 0 when there is none.
+/// cells down; the bottom of the search when there is none.
 fn floor_from(x: i32, start: i32, z: i32, solid: &impl Fn(i32, i32, i32) -> bool) -> f32 {
     for y in (start - SHADOW_SEARCH..=start).rev() {
-        if y < 0 {
-            return 0.0;
+        if y < terrane_core::BUILD_MIN_Y {
+            return terrane_core::BUILD_MIN_Y as f32;
         }
         if solid(x, y, z) {
             return (y + 1) as f32;
         }
     }
-    0.0
+    (start - SHADOW_SEARCH).max(terrane_core::BUILD_MIN_Y) as f32
 }
 
 /// How strong a thrown item's shadow is, by its height above the ground under it (blocks): full on the ground, gone
@@ -255,6 +290,8 @@ pub struct Hud {
     /// The player's health, copied in by the app each frame (see `orvale_core::health`). The bar and the red
     /// screen edge read it.
     pub vitals: orvale_core::health::Vitals,
+    /// Blocks added to `ATTRACT_RANGE` by the Pickup Range stat, set by the app each frame. Zero is the base.
+    pub pickup_extra: f32,
     /// A brief glow at the screen's edges, 1 just struck to 0 gone, and its colour: a critical hit, a level up. The
     /// app sets and fades it (`App::flash_edges`).
     pub edge_flash: f32,
@@ -269,6 +306,10 @@ pub struct Hud {
     /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
     /// plays them, so the Hud itself never touches audio.
     pub cues: Vec<orvale_core::sound::Event>,
+    /// A food in the Pack was right-clicked: the bag slot to eat. The app takes it each frame (`app/eating.rs`).
+    pub eat_request: Option<usize>,
+    /// The space the minimap took last frame (frame and plate), set by the app; the food diamonds sit left of it.
+    pub map_rect: Option<Rect>,
     /// Enchant bursts the Hud asks for this frame: the shimmer colour and whether it was a surge. The app drains them
     /// each frame and throws them round the player (`orvale_core::enchant_fx`).
     pub enchant_bursts: Vec<([u8; 3], bool)>,
@@ -277,6 +318,12 @@ pub struct Hud {
     /// Pickup pops the Hud asks for this frame: where, the item's colour and the step in the pickup chain. The app
     /// drains them and throws them (`orvale_core::pickup_fx`).
     pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
+    /// The "+N" beside the crosshair while a run of pickups goes on, and the icons it bursts into (`streak`).
+    pub streaks: streak::Streaks<Stack>,
+    /// The most burst icons on screen, from the settings (the app writes it each frame); 0 is no burst.
+    pub pickup_icons: u8,
+    /// A capture's pinned clock for the streaks.
+    pub streak_clock: Option<f32>,
     /// The run of pickups, for the chime that climbs (`pickup_feel`).
     pub chain: orvale_core::pickup_fx::Chain,
     /// The app clock at the last `glints` call.
@@ -307,6 +354,24 @@ pub struct Hud {
     /// What the book asked for in the last Pack frame (Options, Close). The app takes it once per frame.
     pub book_act: Option<crate::game::BookAct>,
     pub drops: Vec<Drop>,
+    /// Items that no longer fit among `DROP_CAP` drops, coalesced by material. They go into the bag as space allows
+    /// (`flush_overflow`); nothing a break dropped is ever deleted.
+    overflow: Vec<Stack>,
+    storm: storm::StormState,
+    /// When the overflow next tries the bag, on the app clock.
+    overflow_at: f32,
+    /// Fresh per break: salts the crop-drop rolls so the same plant gives different drops each time.
+    pub break_nonce: u32,
+    /// Farming XP earned by crop breaks this frame; the app pays it out before it borrows the GPU (`farming_xp`).
+    pub pending_farming_xp: u64,
+    /// Mining and Foraging XP earned by breaks this frame, paid out the same way.
+    pub pending_mining_xp: u64,
+    pub pending_foraging_xp: u64,
+    /// Whether broken crops give seeds where the player is (false in the Garden, `garden_rules::drops_seeds`). Set by
+    /// the app each frame.
+    pub no_seed_drops: bool,
+    /// The Garden replants a broken crop at once, so the replant takes one of the dropped crop (`garden_rules::after_replant`).
+    pub auto_replant: bool,
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
     /// Where the Pack's head-look points, from -1 to 1 on each axis, or `None` when the pointer is off the window.
@@ -328,6 +393,8 @@ pub struct Hud {
     pub demo_drops: Option<(Vec3, Vec3)>,
     /// The `hud_drops_plank` capture also drops a plank and a glow stone beside the sample drops (see `spawn_plank_demo`).
     pub demo_plank: bool,
+    /// The `hud_drops_rarity` capture: a row of drops, one sword per rarity, plain in front and enchanted behind.
+    pub demo_rarity: bool,
     /// The crafting window is open (from the Pack's crafting button).
     pub craft_open: bool,
     /// How far the crafting window has slid in: a shared `motion::Tween`, 0 just opened to 1 in place.
@@ -360,6 +427,27 @@ pub struct Hud {
     /// Pack is open on. The app ticks, saves and loads the map; the block menu draws and edits it.
     pub containers: orvale_core::containers::Containers,
     pub container_at: Option<orvale_core::containers::Pos>,
+    /// Every painted banner (`orvale_core::banner_designs`), by its lower cell; the app loads and saves the map. The
+    /// banner whose menu the Pack is open on: its lower cell and its block as it stands (the cloth colour).
+    pub banner_designs: orvale_core::banner_designs::Designs,
+    pub banner_at: Option<([i32; 3], BlockId)>,
+    /// A cloth colour picked in the banner menu, for the app to send to the world: the banner's lower cell and the
+    /// colour (`dyes::COLOURS` order).
+    pub banner_recolour: Option<([i32; 3], usize)>,
+    /// The ink the banner menu paints a new glyph in (`banner_designs::INKS`), kept between banners.
+    pub banner_ink: Option<usize>,
+    /// The trader the Pack is open on (a right-click on a figure with a trade): its offers as they stand. The pick
+    /// opens the detail panel; a request asks the app to make that trade; the note says how the last one went (text,
+    /// whether it went through, seconds shown); the catalogue's scroll; seconds since the last trade went through.
+    pub trade: Option<orvale_core::villagers::sim::TradeView>,
+    pub trade_pick: Option<usize>,
+    /// The offer to trade and whether to repeat it until stock, purse or bag runs out (shift right-click).
+    pub trade_request: Option<(usize, bool)>,
+    pub trade_note: Option<(String, bool, f32)>,
+    pub trade_scroll: f32,
+    pub trade_flash: f32,
+    /// An open conversation with a figure of the crowd (the talk box).
+    pub talk: Option<orvale_core::villagers::dialogue::Talk>,
     /// Which way each chest opened this session faces (`models::chest_quarter`), read from its block when it was used:
     /// the lid is drawn turned to match.
     pub chest_facing: std::collections::HashMap<[i32; 3], u8>,
@@ -372,6 +460,8 @@ pub struct Hud {
     pub station_other: Option<usize>,
     /// The enchanting table's picked row and level, as indexes into the offers the game lists.
     pub station_row: usize,
+    /// The enchanting table's mode: bind to a new book (true) or enchant the picked piece.
+    pub station_book: bool,
     pub station_level: u32,
     /// A line the block menu shows under its action (why a job was refused, or what it did), with its colour and how
     /// long it has been up, in seconds.
@@ -398,6 +488,9 @@ pub struct Hud {
     /// A stack taken from the creative grid by a click, held on the pointer until a slot takes it. It is not in any
     /// slot, so closing the creative window gives it back to the bag.
     pub creative_hand: Option<orvale_core::gameplay::inventory::Stack>,
+    /// Whole stacks the Pack let go of this frame (a carried stack clicked or released on blank space). The app
+    /// throws each out of the player's hand like Ctrl+Q, since it knows the eye, look and collision.
+    pub throw_out: Vec<orvale_core::gameplay::inventory::Stack>,
     /// The creative grid's rectangle while the window is open (set by the game each frame). A bag or hotbar stack
     /// released over it is thrown away.
     pub creative_trash: Option<Rect>,
@@ -460,7 +553,7 @@ pub fn fresh_profile() -> Profile {
 pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drops: bool) {
     let _ = profile.inventory.add_material("orvale:oak_log", 64);
     let _ = profile.inventory.add_material("orvale:sap", 9);
-    let _ = profile.inventory.add_material("orvale:sapling", 4);
+    let _ = profile.inventory.add_material("oak_sapling", 4);
     let _ = profile.inventory.add_material("orvale:gem_dust", 2);
     let mut axe = Gear::new("orvale:oak_axe");
     axe.prefix = Some("orvale:swift");
@@ -494,7 +587,7 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     for (k, (key, count)) in [
         ("orvale:oak_log", 40),
         ("orvale:gem_dust", 12),
-        ("orvale:sapling", 20),
+        ("oak_sapling", 20),
     ]
     .into_iter()
     .enumerate()
@@ -537,6 +630,19 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
 /// Puts one item on hotbar key 1 and selects it, for the `hand_hold_*` captures: `grass` a grass tuft, `block` a
 /// cobble block, `axe` the oak axe.
 pub fn demo_hold(profile: &mut Profile, what: &str) {
+    // `<item>_ench` holds the item with Keenedge V on it, to see the held enchant glint and outline.
+    if let Some((item, tail)) = what.split_once("_ench") {
+        model::set_shine_demo(tail.trim_start_matches('_'));
+        if let Some(Stack::Gear(mut gear)) =
+            orvale_core::gameplay::creative::stack_for(&format!("orvale:{item}"), 1)
+        {
+            orvale_core::gameplay::enchant::force(&mut gear, "orvale:keenedge", 5);
+            let _ = profile.inventory.add_gear(gear);
+            profile.hotbar.bind(0, 0);
+            profile.hotbar.select(0);
+            return;
+        }
+    }
     let _ = match what {
         "grass" => profile.inventory.add_material("grass_tuft", 8),
         "block" => profile.inventory.add_material("cobble", 8),
@@ -562,6 +668,30 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
     let side = Vec3::new(-ahead.z, 0.0, ahead.x);
     let ground = Vec3::new(eye.x, eye.y - terrane_core::player::EYE_HEIGHT, eye.z);
     let at = |along: f32, across: f32| floor(ground + ahead * along + side * across);
+    if hud.demo_rarity {
+        // One sword per rarity (capture-only override), plain in the near row and enchanted in the far row.
+        let swords = [
+            "orvale:wood_sword",
+            "orvale:stone_sword",
+            "orvale:iron_sword",
+            "orvale:azure_sword",
+            "orvale:verdant_sword",
+            "orvale:sunbrass_sword",
+            "orvale:glow_steel_sword",
+        ];
+        for (i, (item, r)) in swords.into_iter().zip(rarity::ALL).enumerate() {
+            model::force_drop_rarity(item, r);
+            let across = -2.6 + 0.8 * i as f32;
+            hud.spawn(Stack::Gear(Gear::new(item)), at(3.6, across), 0.0);
+            let mut gear = Gear::new(item);
+            gear.enchants = vec![orvale_core::gameplay::enchant::Enchantment {
+                key: "orvale:keenedge",
+                level: 2,
+            }];
+            hud.spawn(Stack::Gear(gear), at(4.8, across), 0.0);
+        }
+        return;
+    }
     hud.spawn(
         Stack::Material {
             key: "orvale:oak_log",
@@ -610,6 +740,18 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
         at(3.6, 0.8),
         0.0,
     );
+    // Enchanted gear: the drop shows the held item's outline and glint (`model::draw_shine`).
+    for (item, along, across) in [
+        ("orvale:rime_sword", 2.6, -0.2),
+        ("orvale:rime_pickaxe", 3.0, 0.6),
+    ] {
+        let mut gear = Gear::new(item);
+        gear.enchants = vec![orvale_core::gameplay::enchant::Enchantment {
+            key: "orvale:keenedge",
+            level: 2,
+        }];
+        hud.spawn(Stack::Gear(gear), at(along, across), 0.0);
+    }
 }
 
 /// Drops a plank and a glow stone on the ground ahead of the eye, for the `hud_drops_plank` capture: the plank is the
@@ -732,6 +874,8 @@ impl Hud {
     pub fn use_block(&mut self, id: BlockId, cell: [i32; 3]) -> Option<Option<bool>> {
         use orvale_core::containers::{Container, Kind};
         use orvale_core::gameplay::station::Station;
+        self.banner_at = None;
+        self.trade = None;
         if let Some(kind) = Kind::of_block(id) {
             // A chest or furnace opens its own contents, made empty the first time it is opened.
             let c = self
@@ -777,6 +921,35 @@ impl Hud {
         Some(opened)
     }
 
+    /// A right-click on a banner (`lower` is its lower cell): opens the banner menu in the Pack's shared well. Returns
+    /// what `use_block` returns when it opens.
+    pub fn open_banner(&mut self, id: BlockId, lower: [i32; 3]) -> Option<bool> {
+        self.trade = None;
+        self.station = None;
+        self.container_at = None;
+        self.banner_at = Some((lower, id));
+        self.cues.push(orvale_core::sound::Event::TableOpen);
+        self.open_station_face()
+    }
+
+    /// Opens the trade menu on `view` in the Pack's shared well. Returns what `use_block` returns when it opens.
+    pub fn open_trade(&mut self, view: orvale_core::villagers::sim::TradeView) -> Option<bool> {
+        let same = self.trade.as_ref().is_some_and(|t| t.id == view.id);
+        self.station = None;
+        self.container_at = None;
+        self.banner_at = None;
+        self.trade = Some(view);
+        self.trade_request = None;
+        if !same {
+            self.trade_pick = None;
+            self.trade_scroll = 0.0;
+            self.trade_note = None;
+            self.trade_flash = 9.0;
+        }
+        self.cues.push(orvale_core::sound::Event::TableOpen);
+        self.open_station_face()
+    }
+
     /// Counts down a chest's peek and opens its panel when it ends. Returns the chest whose lid should be up now (the
     /// one waiting, or the one showing). Call once a frame.
     pub fn chest_peek_tick(&mut self, dt: f32) -> Option<[i32; 3]> {
@@ -810,6 +983,7 @@ impl Hud {
         self.station_slot = None;
         self.station_other = None;
         self.station_row = 0;
+        self.station_book = false;
         self.station_level = 1;
         self.station_note = None;
         if self.pack_open {
@@ -943,18 +1117,27 @@ impl Hud {
             };
             floor_from(x, start, z, &solid)
         };
-        if let Some(key) = loot::material_for_block(block, cell) {
+        let rolled = loot::salted(cell, self.break_nonce);
+        let n = if loot::crop_drops(block, cell).is_some() {
+            let dropped = loot::main_drop_count(block, rolled, count);
+            // The crop's own item only; seeds and bonus drops are separate.
+            orvale_core::garden_rules::after_replant(dropped, self.auto_replant)
+        } else {
+            // A cherry bush is replanted too, taking one of its own cherry.
+            orvale_core::garden_rules::after_replant(
+                count.max(1),
+                self.auto_replant && orvale_core::cherry_bush::is_bush(block),
+            )
+        };
+        if let Some(key) = loot::material_for_block(block, rolled).filter(|_| n > 0) {
             self.spawn_from(
-                Stack::Material {
-                    key,
-                    count: count.max(1),
-                },
+                Stack::Material { key, count: n },
                 ground,
                 (ground + off).with_y(floor_at(off)),
                 now,
             );
         }
-        if let Some(key) = loot::bonus_drop(block, cell, ore_luck) {
+        if let Some(key) = loot::bonus_drop(block, rolled, ore_luck) {
             self.spawn_from(
                 Stack::Material { key, count: 1 },
                 ground,
@@ -963,7 +1146,9 @@ impl Hud {
             );
         }
         // Ripe wheat's seeds scatter the other way from its wheat.
-        if let Some((key, n)) = loot::seeds_for_block(block, cell) {
+        if let Some((key, n)) = loot::seeds_for_block(block, rolled, count)
+            .filter(|_| !self.no_seed_drops || orvale_core::cherry_bush::is_bush(block))
+        {
             self.spawn_from(
                 Stack::Material {
                     key,
@@ -1004,36 +1189,47 @@ impl Hud {
                 && d.toss.is_none()
                 && now - d.born >= SCATTER_TIME.max(d.fall) + 0.2
         };
-        let n = self.drops.len();
-        for i in 0..n {
-            if !resting(&self.drops[i]) {
-                continue;
+        // Group the resting material drops by item, in list order, so a pair is only tried within one item.
+        let mut groups: std::collections::HashMap<&'static str, Vec<usize>> =
+            std::collections::HashMap::new();
+        for (i, d) in self.drops.iter().enumerate() {
+            if let Stack::Material { key, .. } = d.stack {
+                if resting(d) {
+                    groups.entry(key).or_default().push(i);
+                }
             }
-            let Stack::Material { key, count } = self.drops[i].stack else {
-                continue;
-            };
-            for j in (i + 1)..n {
-                if !resting(&self.drops[j]) {
+        }
+        for list in groups.values() {
+            for (a_at, &i) in list.iter().enumerate() {
+                if self.drops[i].ghost.is_some() {
                     continue;
                 }
-                let Stack::Material { key: k2, count: c2 } = self.drops[j].stack else {
+                let Stack::Material { key, count } = self.drops[i].stack else {
                     continue;
                 };
-                let (a, b) = (self.drops[i].ground, self.drops[j].ground);
-                let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
-                if k2 != key || flat > MERGE_RANGE || (a.y - b.y).abs() > MERGE_RISE {
-                    continue;
+                for &j in &list[a_at + 1..] {
+                    if self.drops[j].ghost.is_some() {
+                        continue;
+                    }
+                    let Stack::Material { count: c2, .. } = self.drops[j].stack else {
+                        continue;
+                    };
+                    let (a, b) = (self.drops[i].ground, self.drops[j].ground);
+                    let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
+                    if flat > MERGE_RANGE || (a.y - b.y).abs() > MERGE_RISE {
+                        continue;
+                    }
+                    let total = count + c2;
+                    if total > orvale_core::gameplay::inventory::STACK_LIMIT {
+                        continue;
+                    }
+                    // The older drop (lower index) keeps its place and takes the count.
+                    self.drops[i].stack = Stack::Material { key, count: total };
+                    self.drops[i].pop = now;
+                    self.drops[i].retry_at = self.drops[i].retry_at.max(now + MERGE_TIME);
+                    self.drops[j].ghost = Some(Ghost { to: a, start: now });
+                    break;
                 }
-                let total = count + c2;
-                if total > orvale_core::gameplay::inventory::STACK_LIMIT {
-                    continue;
-                }
-                // The older drop (lower index) keeps its place and takes the count.
-                self.drops[i].stack = Stack::Material { key, count: total };
-                self.drops[i].pop = now;
-                self.drops[i].retry_at = self.drops[i].retry_at.max(now + MERGE_TIME);
-                self.drops[j].ghost = Some(Ghost { to: a, start: now });
-                break;
             }
         }
         self.drops
@@ -1043,11 +1239,17 @@ impl Hud {
     /// The items on the ground that a save keeps, with the ground under each. A drop that is sliding into another
     /// one is left out: the one it joined keeps the count.
     pub fn saved_drops(&self) -> Vec<(Stack, Vec3)> {
-        self.drops
+        let mut out: Vec<(Stack, Vec3)> = self
+            .drops
             .iter()
             .filter(|d| d.ghost.is_none())
             .map(|d| (d.stack.clone(), d.ground))
-            .collect()
+            .collect();
+        // Overflow has no spot of its own: it is saved on the newest drop, so a quit never deletes it.
+        if let Some(at) = out.last().map(|(_, g)| *g) {
+            out.extend(self.overflow.iter().map(|s| (s.clone(), at)));
+        }
+        out
     }
 
     /// Puts an item on the ground at `ground`.
@@ -1070,10 +1272,73 @@ impl Hud {
         });
     }
 
+    /// Keeps a stack that has no drop to stand in: materials add to the entry of the same key, gear waits as it is.
+    fn stash(&mut self, stack: Stack) {
+        if let Stack::Material { key, count } = stack {
+            if let Some(Stack::Material { count: c, .. }) = self
+                .overflow
+                .iter_mut()
+                .find(|s| matches!(s, Stack::Material { key: k, .. } if *k == key))
+            {
+                *c = c.saturating_add(count);
+                return;
+            }
+        }
+        self.overflow.push(stack);
+    }
+
+    /// Items waiting in `overflow`, in blocks of stacks: what the bag cannot take stays for the next call.
+    pub fn overflow_count(&self) -> u64 {
+        self.overflow
+            .iter()
+            .map(|s| match s {
+                Stack::Material { count, .. } => u64::from(*count),
+                Stack::Gear(_) => 1,
+            })
+            .sum()
+    }
+
+    /// Moves the overflow into the bag, a sack first, one stack at a time; what does not fit stays.
+    fn flush_overflow(&mut self, profile: &mut Profile) -> bool {
+        let mut any = false;
+        let mut rest = Vec::new();
+        for stack in std::mem::take(&mut self.overflow) {
+            match stack {
+                Stack::Material { key, mut count } => {
+                    count -= orvale_core::gameplay::sack::absorb(profile, key, count);
+                    while count > 0 {
+                        let chunk = count.min(orvale_core::gameplay::inventory::STACK_LIMIT);
+                        if profile.inventory.add_material(key, chunk).is_err() {
+                            break;
+                        }
+                        count -= chunk;
+                    }
+                    any |= count == 0;
+                    if count > 0 {
+                        rest.push(Stack::Material { key, count });
+                    }
+                }
+                gear => {
+                    if let Err(_) = profile.inventory.add_stack(gear.clone()) {
+                        rest.push(gear);
+                    } else {
+                        any = true;
+                    }
+                }
+            }
+        }
+        self.overflow = rest;
+        any
+    }
+
     /// Adds a drop, keeping at most `DROP_CAP` (the oldest goes first).
     fn push(&mut self, mut d: Drop) {
         if self.drops.len() >= DROP_CAP {
-            self.drops.remove(0);
+            // The oldest drop leaves the world but not the game: its items wait in `overflow` for the bag.
+            let old = self.drops.remove(0);
+            if old.ghost.is_none() {
+                self.stash(old.stack);
+            }
         }
         d.phase = self.drops.len() as f32 * 1.7 + d.ground.x * 0.9 + d.ground.z * 0.6;
         self.drops.push(d);
@@ -1096,6 +1361,38 @@ impl Hud {
         let Some(stack) = profile.inventory.take_one(slot) else {
             return;
         };
+        self.throw_stack(stack, slot, eye, look, now, solid, floor);
+    }
+
+    /// Throws the whole stack in bag slot `slot` (Ctrl+Q), as `throw_slot` throws one unit.
+    pub fn throw_slot_all(
+        &mut self,
+        profile: &mut Profile,
+        slot: usize,
+        eye: Vec3,
+        look: Vec3,
+        now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
+        floor: impl Fn(Vec3) -> Vec3,
+    ) {
+        let Some(stack) = profile.inventory.get(slot).cloned() else {
+            return;
+        };
+        profile.inventory.set_slot(slot, None);
+        self.throw_stack(stack, slot, eye, look, now, solid, floor);
+    }
+
+    /// Launches `stack` (already out of the bag) from the hand along `look`. `slot` only seeds the spread.
+    pub fn throw_stack(
+        &mut self,
+        stack: Stack,
+        slot: usize,
+        eye: Vec3,
+        look: Vec3,
+        now: f32,
+        solid: impl Fn(i32, i32, i32) -> bool,
+        floor: impl Fn(Vec3) -> Vec3,
+    ) {
         self.cues.push(orvale_core::sound::Event::ItemDrop);
         let hand = eye - Vec3::Y * TOSS_HAND + look * 0.3;
         let seed = (slot as u32)
@@ -1152,10 +1449,39 @@ impl Hud {
 
     /// Moves the drops near the player into the bag. A drop within `ATTRACT_RANGE` flies to the player's centre
     /// along a curve and is taken when it arrives. A full bag turns it away, and it lands again.
+    /// Starts every resting drop within `radius` of `at` flying to the player. Returns how many.
+    pub fn yank_drops(&mut self, at: Vec3, radius: f32, feet: Vec3, now: f32) -> usize {
+        let to = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
+        let mut n = 0;
+        for d in &mut self.drops {
+            let resting = d.flight.is_none() && d.ghost.is_none() && d.toss.is_none();
+            if resting && now >= d.pickup_at && d.ground.distance(at) <= radius {
+                d.flight = Some(Flight {
+                    from: d.ground + Vec3::Y * HOVER,
+                    to,
+                    start: now,
+                    bend: 0.0,
+                });
+                n += 1;
+            }
+        }
+        n
+    }
+
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
         self.merge_drops(now);
+        if !self.overflow.is_empty() && now >= self.overflow_at {
+            self.overflow_at = now + 0.25;
+            self.flush_overflow(profile);
+        }
         let mut taken: Vec<([u8; 3], Vec<usize>)> = Vec::new();
+        // What each place took this frame, for the pickup streaks.
+        let mut took: Vec<(Stack, streak::Dest, u32)> = Vec::new();
+        let mut before: Vec<u32> = Vec::new();
+        // Drops that start flying in one frame leave a few hundredths apart, so a rich break streams in.
+        let mut launched = 0u32;
+        let stream = orvale_core::crop_fx::enabled();
         self.drops.retain_mut(|d| {
             // A merged drop is only an animation now; it goes once it has slid into the drop it joined.
             if let Some(g) = d.ghost {
@@ -1170,11 +1496,39 @@ impl Hud {
                 if now - flight.start < FLY_TIME {
                     return true;
                 }
-                let before: Vec<Option<Stack>> = profile.inventory.slots().to_vec();
+                // A material a sack takes goes into its sack first; only what the sack has no room for reaches the Pack.
+                if let Stack::Material { key, count } = &mut d.stack {
+                    let moved = orvale_core::gameplay::sack::absorb(profile, key, *count);
+                    *count -= moved;
+                    if moved > 0 {
+                        took.push((Stack::Material { key, count: 1 }, streak::Dest::Sack, moved));
+                    }
+                    if *count == 0 {
+                        taken.push((model::colour(&d.stack), Vec::new()));
+                        return false;
+                    }
+                }
+                before.clear();
+                before.extend(profile.inventory.slots().iter().map(held));
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
-                    let changed = (0..before.len())
-                        .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
-                        .collect();
+                    let one = match &d.stack {
+                        Stack::Material { key, .. } => Stack::Material { key, count: 1 },
+                        gear => gear.clone(),
+                    };
+                    let mut changed = Vec::new();
+                    for (i, slot) in profile.inventory.slots().iter().enumerate() {
+                        let n = held(slot).saturating_sub(before[i]);
+                        if n > 0 {
+                            changed.push(i);
+                            // The bag's first slots are the hotbar's.
+                            let dest = if i < HOTBAR_SIZE {
+                                streak::Dest::Slot(i)
+                            } else {
+                                streak::Dest::Bag
+                            };
+                            took.push((one.clone(), dest, n));
+                        }
+                    }
                     taken.push((model::colour(&d.stack), changed));
                     return false;
                 }
@@ -1188,19 +1542,98 @@ impl Hud {
             let dx = d.ground.x - feet.x;
             let dz = d.ground.z - feet.z;
             let dy = d.ground.y - feet.y;
-            let near = dx * dx + dz * dz <= ATTRACT_RANGE * ATTRACT_RANGE && dy.abs() <= 2.0;
+            let range = attract_range(self.pickup_extra);
+            // No line-of-sight test: a drop behind a wall or under a floor is still taken. Height reach grows with range.
+            let near = dx * dx + dz * dz <= range * range && dy.abs() <= range.max(2.0);
             if near {
                 d.flight = Some(Flight {
                     from: d.ground + Vec3::Y * HOVER,
                     to: centre,
-                    start: now,
+                    start: now
+                        + if stream {
+                            (launched as f32 * STREAM_GAP).min(STREAM_MAX)
+                        } else {
+                            0.0
+                        },
+                    bend: if stream {
+                        STREAM_BEND * d.phase.sin()
+                    } else {
+                        0.0
+                    },
                 });
+                launched += 1;
             }
             true
         });
+        // With the burst on, a slot pops when its icons land, not when the item arrives.
+        let burst = self.streak_cap() > 0;
         for (rgb, changed) in taken {
-            self.picked_up(rgb, &changed, centre, now);
+            self.picked_up(rgb, if burst { &[] } else { &changed }, centre, now);
         }
+        for (stack, dest, n) in took {
+            let rgb = orvale_core::gameplay::rarity::of(&stack).colour();
+            self.streaks.add(&stack, rgb, dest, n, now);
+        }
+    }
+
+    /// The most burst icons allowed on screen now.
+    fn streak_cap(&self) -> usize {
+        if streak::enabled() {
+            usize::from(self.pickup_icons.min(streak::MAX_ICONS))
+        } else {
+            0
+        }
+    }
+
+    /// Runs and draws the pickup streaks: the count beside the crosshair and the icons flying to the hotbar slot, the
+    /// bag button or the sack button that took the items. A slot pops as icons land in it.
+    pub fn show_streaks(&mut self, ctx: &Context, now: f32) {
+        // The Pack covers the hotbar, and the items are in it to see.
+        if self.pack_open {
+            self.streaks.clear();
+            return;
+        }
+        let now = self.streak_clock.unwrap_or(now);
+        let cap = self.streak_cap();
+        let mut landed = Vec::new();
+        self.streaks.update(now, cap, &mut landed);
+        for (dest, rgb) in landed {
+            let streak::Dest::Slot(k) = dest else {
+                continue;
+            };
+            let slot = Slot::Hotbar(k);
+            // A stream of landings would hold the pop at its first frame, so one pop plays half through first.
+            let fresh = |(s, age): &(Slot, f32)| *s == slot && *age < POP_TIME * 0.5;
+            if !self.pops.iter().any(fresh) {
+                self.pops.retain(|(s, _)| *s != slot);
+                self.pops.push((slot, 0.0));
+            }
+            if !self.bursts.iter().any(|(s, _, _)| *s == slot) {
+                self.bursts.push((slot, 0.0, rgb));
+            }
+        }
+        let screen = ctx.content_rect();
+        let bar = hotbar_rect(screen).shrink2(vec2(18.0, hotbar::PANEL_PAD_Y));
+        let button = |id: &str| {
+            ctx.data(|d| d.get_temp::<Rect>(Id::new(id)))
+                .unwrap_or_else(|| {
+                    Rect::from_center_size(
+                        screen.right_bottom() - vec2(60.0, 60.0),
+                        vec2(34.0, 34.0),
+                    )
+                })
+        };
+        self.streaks.paint(
+            ctx,
+            now,
+            cap,
+            |dest| match dest {
+                streak::Dest::Slot(k) => hotbar::cell_rect(bar, k, 0.0, 0.0),
+                streak::Dest::Bag => button(streak::BAG_RECT),
+                streak::Dest::Sack => button(streak::SACK_RECT),
+            },
+            |stack| model::texture(ctx, stack).id(),
+        );
     }
 
     /// Adds this frame's drops to the actor frame: each the item's own model spinning, hovering and bobbing, with a
@@ -1224,11 +1657,18 @@ impl Hud {
             }
             shown.push((dist, i));
         }
-        if shown.len() > DRAW_CAP {
-            shown.select_nth_unstable_by(DRAW_CAP, |a, b| a.0.total_cmp(&b.0));
-            shown.truncate(DRAW_CAP);
+        let lod = drop_lod();
+        let cap = if lod { DRAW_CAP_LOD } else { DRAW_CAP };
+        if shown.len() > cap {
+            shown.select_nth_unstable_by(cap, |a, b| a.0.total_cmp(&b.0));
+            shown.truncate(cap);
         }
-        for (dist, i) in shown {
+        if lod && shown.len() > DETAIL_BUDGET {
+            shown.select_nth_unstable_by(DETAIL_BUDGET, |a, b| a.0.total_cmp(&b.0));
+        }
+        for (rank, (dist, i)) in shown.into_iter().enumerate() {
+            // Past the budget (the partition above puts the nearest first) a drop is a stand-in whatever its distance.
+            let far_rank = lod && rank >= DETAIL_BUDGET;
             let d = &self.drops[i];
             let bob = (now * 2.4 + d.phase).sin();
             // A slow, shallow bob (0.05 blocks) around the hover, so a resting item floats rather than jumps.
@@ -1266,7 +1706,9 @@ impl Hud {
             if (0.0..1.0).contains(&p) {
                 scale *= 1.0 + 0.28 * (p * std::f32::consts::PI).sin() * (1.0 - p);
             }
-            let detail = if dist <= FULL_RANGE {
+            let detail = if far_rank {
+                model::Detail::Speck
+            } else if dist <= FULL_RANGE {
                 model::Detail::Full
             } else if dist <= NEAR_RANGE {
                 model::Detail::Near
@@ -1275,7 +1717,7 @@ impl Hud {
             };
             let mut shadow = None;
             let mut fade = 1.0;
-            if detail != model::Detail::Far {
+            if detail != model::Detail::Far && detail != model::Detail::Speck {
                 // The shadow lies on the real ground under the item, never at the item's own height: it fades out
                 // over the first 1.5 blocks the item is above that ground and is gone higher up. A resting item
                 // is always on the ground, so its shadow is full.
@@ -1299,6 +1741,15 @@ impl Hud {
                 frame, &mesh, base, spin, scale, copies, eye, pool, fade, detail,
             );
         }
+    }
+}
+
+/// How many items a slot holds.
+fn held(slot: &Option<Stack>) -> u32 {
+    match slot {
+        Some(Stack::Material { count, .. }) => *count,
+        Some(Stack::Gear(_)) => 1,
+        None => 0,
     }
 }
 
@@ -1594,6 +2045,117 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
         });
 }
 
+/// The side of a food diamond's bounding square, in points.
+const MEAL_SIZE: f32 = 64.0;
+/// The space between food diamonds, in points.
+const MEAL_GAP: f32 = 6.0;
+
+/// Where the food diamonds sit: a row in the top right, just left of the minimap (`Hud::map_rect`, its frame and plate),
+/// the first beside the map and the rest toward the screen's middle, level with the map's top. Without a minimap the
+/// row ends where the map would start. The diamond for food `k` is the returned rectangle's square.
+pub fn meal_rect(screen: Rect, map: Option<Rect>, k: usize) -> Rect {
+    let (left, top) = map.map_or((screen.right() - 16.0 - 200.0, screen.top() + 16.0), |m| {
+        (m.left(), m.top())
+    });
+    let x = left - 14.0 - MEAL_SIZE - k as f32 * (MEAL_SIZE + MEAL_GAP);
+    Rect::from_min_size(pos2(x, top + 10.0), vec2(MEAL_SIZE, MEAL_SIZE))
+}
+
+/// The four corners of the diamond (a square on its point) that fills `r`.
+fn diamond(r: Rect) -> Vec<Pos2> {
+    vec![
+        r.center_top(),
+        r.right_center(),
+        r.center_bottom(),
+        r.left_center(),
+    ]
+}
+
+/// The foods eaten and still running, as diamonds beside the hotbar (16 Dec 2026): the hotbar's plate colours
+/// and bevel line, the food's icon, a shade that sinks as the time runs out, and the time left under it. Hovering one
+/// (with the Pack open) shows the food's own tooltip.
+pub fn show_meals(ctx: &Context, hud: &mut Hud, profile: &Profile) {
+    let active = profile.meals.active();
+    if active.is_empty() {
+        return;
+    }
+    let screen = ctx.content_rect();
+    let pointer = ctx.input(|i| i.pointer.latest_pos());
+    egui::Area::new(Id::unique("hud_meals"))
+        .fixed_pos(pos2(0.0, 0.0))
+        .interactable(false)
+        .fade_in(false)
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            let p = ui.painter().clone();
+            for (k, a) in active.iter().enumerate() {
+                let r = meal_rect(screen, hud.map_rect, k);
+                let low = a.left < 30.0;
+                // A food about to end blinks its rim.
+                let blink = low && (ctx.input(|i| i.time) * 3.0).fract() < 0.5;
+                p.add(egui::Shape::convex_polygon(
+                    diamond(r),
+                    colour_a(theme::SHADE, 215),
+                    egui::Stroke::new(
+                        2.0,
+                        if blink {
+                            colour(theme::EMBER)
+                        } else {
+                            colour(theme::STROKE)
+                        },
+                    ),
+                ));
+                p.add(egui::Shape::convex_polygon(
+                    diamond(r.shrink(5.0)),
+                    Color32::TRANSPARENT,
+                    egui::Stroke::new(1.0, colour(theme::RULE)),
+                ));
+                // The time gone sinks from the top: the shade covers the share already used.
+                let used = 1.0 - a.fraction();
+                if used > 0.0 {
+                    let clip =
+                        Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + r.height() * used));
+                    p.with_clip_rect(clip).add(egui::Shape::convex_polygon(
+                        diamond(r.shrink(6.0)),
+                        colour_a(theme::NIGHT, 170),
+                        egui::Stroke::NONE,
+                    ));
+                }
+                let stack = Stack::Material {
+                    key: a.key,
+                    count: 1,
+                };
+                model::paint_icon(
+                    &p,
+                    Rect::from_center_size(r.center(), vec2(32.0, 32.0)).expand(2.0),
+                    &stack,
+                );
+                look::paint_digits(
+                    &p,
+                    pos2(r.center().x, r.bottom() + 1.0),
+                    Align2::CENTER_TOP,
+                    &orvale_core::food::clock_text(a.left),
+                    13.0,
+                    colour(if low { theme::EMBER } else { theme::CREAM }),
+                );
+                if pointer.is_some_and(|q| in_diamond(r, q)) {
+                    hud.tip = Some(stack.clone());
+                }
+            }
+        });
+}
+
+/// Whether `q` is inside the diamond that fills `r`.
+fn in_diamond(r: Rect, q: Pos2) -> bool {
+    let d = q - r.center();
+    d.x.abs() / (r.width() / 2.0) + d.y.abs() / (r.height() / 2.0) <= 1.0
+}
+
+/// A palette colour at an alpha.
+fn colour_a(rgb: Rgb, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], alpha)
+}
+
 /// An item still on an ability cooldown: its cell shaded from the bottom in the blue-purple shade (never black) by
 /// the share of the cooldown left, as Minecraft shades an ender pearl.
 fn cooldown_shade(p: &Painter, r: Rect, stack: &Stack, cooldowns: &[(&'static str, f32)]) {
@@ -1769,6 +2331,7 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
+        show_meals(ctx, hud, profile);
         // Health and mana are the app's Vitals; mana is spent by sword abilities and comes back over time.
         use orvale_core::stats::{colour as stat_colour, totals, Stat};
         let t = totals(profile);
@@ -1808,6 +2371,27 @@ pub fn show(
             },
             &hotbar_look(),
         );
+        // Breath shows only while it is not full.
+        let breath_max = orvale_core::health::max_breath(&t);
+        let breath = hud.vitals.air(breath_max);
+        if breath < breath_max {
+            health::show_breath(
+                ctx,
+                stack::breath(hotbar_rect(screen)),
+                health::Bar {
+                    // Rounded up, so the label reads 0 only when the air is really gone.
+                    current: breath.ceil(),
+                    max: breath_max,
+                    icon: Stat::Respiration.icon(),
+                    fill: [0x6C, 0x9C, 0xF0],
+                    fill_hi: [0xC4, 0xDA, 0xFF],
+                    fill_lo: [0x3A, 0x5C, 0xAC],
+                    trough: [0x10, 0x1A, 0x38],
+                    flash: 0.0,
+                },
+                &hotbar_look(),
+            );
+        }
         let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
         xp::show(
             ctx,
@@ -1912,6 +2496,9 @@ pub fn show(
                     rgb: [0xFF, 0xAA, 0x00],
                     percent: true,
                     footer: Some("Click to view!"),
+                    second: None,
+                    second_rgb: None,
+                    heading: None,
                 }),
             },
             at,
@@ -2025,6 +2612,15 @@ pub enum Demo {
     TipStats,
     /// The Verdant helmet in bag slot 6: a set row whose name and value must not run together.
     TipVerdant,
+    TipColourful,
+    TipColourfulCarpet,
+    /// An ingredient block (bag slot 6) and an ingredient resource (slot 7): the yellow MATERIAL label.
+    TipMaterial,
+    TipMaterialDust,
+    /// A leaf block (slot 10) and a fern (slot 11): the green NATURE pill on a block.
+    TipNature,
+    /// An iron knife (slot 12): a TOOL, one to a slot.
+    TipKnife,
     /// A label tooltip carrying a gold progress bar (and a second one, filled to the brim).
     TipBar,
 }
@@ -2293,9 +2889,49 @@ pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
             }
         }
     }
-    if let Some(a) = slots::bag_of(slot, profile) {
-        if shift_equip(ctx, hud, profile, a) {
-            return true;
+    // With the anvil or enchanting table showing, shift-click on a piece of gear in the bag picks it for the
+    // table (as a click in "Your gear" does) instead of wearing it. A hotbar piece still moves to the bag.
+    if let (Some(st), Slot::Bag(_)) = (hud.station, slot) {
+        use orvale_core::gameplay::station::{self as stn, Station};
+        if hud.pack_open
+            && hud.face == Face::Station
+            && hud.station_shown
+            && matches!(st, Station::Anvil | Station::EnchantingTable)
+        {
+            if let Some(a) = slots::bag_of(slot, profile) {
+                if stn::gear_in(&profile.inventory, a).is_some() {
+                    let merges = st == Station::Anvil
+                        && hud.station_slot.is_some_and(|t| {
+                            t != a && stn::merge_quote(&profile.inventory, t, a).is_some()
+                        });
+                    if hud.station_other == Some(a) {
+                        hud.station_other = None;
+                    } else if merges {
+                        hud.station_other = Some(a);
+                    } else {
+                        hud.station_slot = if hud.station_slot == Some(a) {
+                            None
+                        } else {
+                            Some(a)
+                        };
+                        hud.station_other = None;
+                        hud.station_row = 0;
+                        hud.station_level = 1;
+                    }
+                    hud.station_note = None;
+                    hud.cues.push(orvale_core::sound::Event::SlotClick);
+                    return true;
+                }
+            }
+        }
+    }
+    // With a chest, furnace or trade menu open, gear is not worn by a shift-click (it would vanish from the bag unseen).
+    let trading = hud.pack_open && hud.station_shown && hud.trade.is_some();
+    if hud.open_container().is_none() && !trading {
+        if let Some(a) = slots::bag_of(slot, profile) {
+            if shift_equip(ctx, hud, profile, a) {
+                return true;
+            }
         }
     }
     // Creative shift-click clears the slot instead (`shift_clear`).
@@ -2670,9 +3306,26 @@ pub fn verdant_demo(profile: &mut Profile) {
         .set_slot(6, Some(Stack::Gear(Gear::new("orvale:verdant_helmet"))));
 }
 
+/// Puts a log (a BLOCK that is an ingredient) in bag slot 6 and barley seeds (a MATERIAL nothing crafts with) in slot 7.
+pub fn material_demo(profile: &mut Profile) {
+    for (slot, key) in [
+        (6, "orvale:oak_log"),
+        (7, "orvale:barley_seeds"),
+        (8, "orvale:red_bed"),
+        (9, "orvale:pink_carpet"),
+        (10, "leaf_meadow"),
+        (11, "fern"),
+        (12, "orvale:iron_knife"),
+    ] {
+        profile
+            .inventory
+            .set_slot(slot, Some(Stack::Material { key, count: 8 }));
+    }
+}
+
 /// Clears the bag and fills it with one set of items for an icon sheet: `hud_icons_ore` shows the ore chain's
 /// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8, `hud_icons_hoe`
-/// every hoe from wood to tier 8.
+/// every hoe from wood to tier 8, `hud_icons_drops` every creature drop.
 pub fn icons_demo(profile: &mut Profile, preset: &str) {
     use orvale_core::gameplay::data;
     use orvale_core::gameplay::item::Layer;
@@ -2706,6 +3359,62 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
     } else if preset == "hud_icons_books" {
         for gear in book_demo_set() {
             let _ = profile.inventory.add_gear(gear);
+        }
+    } else if preset == "hud_icons_drops" {
+        for key in [
+            "orvale:rotting_flesh",
+            "orvale:tattered_cloth",
+            "orvale:bone",
+            "orvale:arrow",
+            "orvale:ember",
+            "orvale:hide",
+            "orvale:antler",
+            "orvale:raw_venison",
+            "orvale:raw_rabbit",
+            "orvale:raw_chicken",
+            "orvale:raw_pork",
+            "orvale:raw_mutton",
+            "orvale:egg",
+            "orvale:wheat",
+            "orvale:wheat_seeds",
+            "orvale:barley",
+            "orvale:barley_seeds",
+            "orvale:rice",
+            "orvale:rice_seeds",
+            "orvale:corn",
+            "orvale:corn_seeds",
+            "orvale:carrot",
+            "orvale:potato",
+            "orvale:golden_carrot",
+            "orvale:baked_potato",
+            "orvale:carrot_cake_slice",
+            "orvale:cherry_pie_slice",
+            "orvale:wheat_pretzel",
+            "orvale:honey_biscuit",
+            "orvale:wheat_flour",
+            "orvale:barley_flour",
+            "orvale:wheat_bread",
+            "orvale:barley_bread",
+        ] {
+            if data::material(key).is_some() {
+                let _ = profile.inventory.add_material(key, 3);
+            } else {
+                let _ = profile.inventory.add_gear(Gear::new(key));
+            }
+        }
+    } else if preset == "hud_icons_foods" {
+        // The foods of 17 Dec 2026, both sweets as the blocks you put down and as the slices you eat.
+        for key in [
+            "orvale:golden_carrot",
+            "orvale:baked_potato",
+            "carrot_cake",
+            "orvale:carrot_cake_slice",
+            "cherry_pie",
+            "orvale:cherry_pie_slice",
+            "orvale:wheat_pretzel",
+            "orvale:honey_biscuit",
+        ] {
+            let _ = profile.inventory.add_material(key, 3);
         }
     } else if preset == "hud_icons_hoe" {
         for item in data::ITEMS
@@ -2777,13 +3486,52 @@ pub fn iconfx_capture(hud: &mut Hud, profile: &mut Profile, name: &str) {
     }
 }
 
+/// The `hud_pickup_t<ms>` captures: 30 wheat and 9 oak logs picked up over a second and a half, seen `ms` milliseconds after
+/// the last one, so a filmstrip shows the count, the wind-up, the burst and the flight. Two thirds of the wheat went to
+/// key 3 and the rest to a sack; the logs went to the bag. Replayed from the start each frame, so a shot is exact.
+pub fn pickup_capture(hud: &mut Hud, name: &str) {
+    hud.streak_clock = None;
+    let Some(ms) = name.strip_prefix("hud_pickup_t") else {
+        return;
+    };
+    const LAST: f32 = 1.5;
+    let now = LAST + ms.parse::<f32>().unwrap_or(0.0) / 1000.0;
+    hud.streaks = streak::Streaks::default();
+    hud.pickup_icons = streak::MAX_ICONS;
+    let mut landed = Vec::new();
+    let steps = (now * 60.0).ceil() as u32;
+    for f in 0..steps {
+        let t = f as f32 / 60.0;
+        if f % 3 == 0 && f / 3 < 30 {
+            let n = f / 3;
+            let dest = if n % 3 < 2 {
+                streak::Dest::Slot(2)
+            } else {
+                streak::Dest::Sack
+            };
+            let mut add = |key, dest| {
+                let one = Stack::Material { key, count: 1 };
+                let rgb = orvale_core::gameplay::rarity::of(&one).colour();
+                hud.streaks.add(&one, rgb, dest, 1, t);
+            };
+            add("orvale:wheat", dest);
+            if n % 3 == 0 && n < 27 {
+                add("orvale:oak_log", streak::Dest::Bag);
+            }
+        }
+        hud.streaks
+            .update(t, usize::from(streak::MAX_ICONS), &mut landed);
+    }
+    hud.streak_clock = Some(now);
+}
+
 /// Clears the bag and fills bag slots 0 to 6 with one item of each rarity, Common to Divine. Hotbar keys 1 to 7 are
 /// those slots (the hotbar is the bag's first nine slots). Divine and Mythic come from armour tiers 7 and 6 (gear climbs one rarity a tier).
 pub fn rarity_demo(profile: &mut Profile) {
     use orvale_core::gameplay::data;
     const RARE_ITEMS: [&str; 7] = [
         "orvale:oak_log",           // Common
-        "orvale:sapling",           // Uncommon
+        "oak_sapling",              // Uncommon
         "orvale:pearl",             // Rare
         "orvale:diamond",           // Epic
         "orvale:verdant_ingot",     // Legendary
@@ -2844,6 +3592,12 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         }
         Some(Demo::TipChest) => show_demo_tip(hud, profile, screen, 4),
         Some(Demo::TipVerdant) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipColourful) => show_demo_tip(hud, profile, screen, 8),
+        Some(Demo::TipColourfulCarpet) => show_demo_tip(hud, profile, screen, 9),
+        Some(Demo::TipMaterial) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipMaterialDust) => show_demo_tip(hud, profile, screen, 7),
+        Some(Demo::TipNature) => show_demo_tip(hud, profile, screen, 10),
+        Some(Demo::TipKnife) => show_demo_tip(hud, profile, screen, 12),
         _ => {}
     }
 }
@@ -2909,6 +3663,25 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         return;
     }
     let p = pointer.map_or(d.goal, |q| q.to_vec2());
+    // A carried stack clicked (or a dragged one released) on blank space outside the Pack is thrown whole.
+    let blank = pointer.is_some_and(|q| {
+        !ctx.is_pointer_over_egui()
+            && !pack::panel_rect(ctx.content_rect()).contains(q)
+            && !hud.slots.iter().any(|(_, r)| r.contains(q))
+            && !hud.creative_trash.is_some_and(|r| r.contains(q))
+    });
+    let clicked = ctx.input(|i| i.pointer.primary_pressed());
+    if matches!(d.phase, Phase::Lift | Phase::Carry)
+        && blank
+        && ((d.held && clicked) || (!d.held && released))
+    {
+        // A dragged stack still sits in its slot; a click-held one already left it.
+        if !d.held {
+            slots::discard(profile, d.from);
+        }
+        hud.throw_out.push(d.stack);
+        return;
+    }
 
     match d.phase {
         Phase::Lift | Phase::Carry => {
@@ -3121,6 +3894,12 @@ pub struct TipBar<'a> {
     pub percent: bool,
     /// A yellow line under a second divider, such as `Click to view!` (the Collections menu only).
     pub footer: Option<&'a str>,
+    /// A second bar in the same divider, with padding between: label, amount held, amount for the end.
+    pub second: Option<(&'a str, u64, u64)>,
+    /// The second bar's colour, when it differs from the first's (None keeps `rgb`).
+    pub second_rgb: Option<[u8; 3]>,
+    /// A title in the top divider (`[ Progress ]`) in place of its diamond.
+    pub heading: Option<&'a str>,
 }
 
 /// The game's painter for label tooltips; registered once at start (`set_label_tips`).
@@ -3207,6 +3986,28 @@ mod tests {
         let d = hud.drag.as_ref().expect("a flight");
         assert_eq!(d.origin, pack_cell.center().to_vec2());
         assert_eq!(d.phase, Phase::Land(Slot::PouchItem(0)));
+    }
+
+    #[test]
+    fn shift_click_at_the_enchanting_table_picks_bag_gear_and_never_wears_it() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        profile
+            .inventory
+            .set_slot(2, Some(Stack::Gear(Gear::new("orvale:lucky_die"))));
+        hud.pack_open = true;
+        hud.face = Face::Station;
+        hud.station_shown = true;
+        hud.station = Some(orvale_core::gameplay::station::Station::EnchantingTable);
+        hud.shift_held = true;
+        let before = profile.inventory.get(2).cloned();
+        assert!(shift_click(&ctx, &mut hud, &mut profile, Slot::Bag(2)));
+        assert_eq!(profile.inventory.get(2).cloned(), before);
+        assert_eq!(hud.station_slot, Some(2));
+        // Again deselects, still in the bag.
+        assert!(shift_click(&ctx, &mut hud, &mut profile, Slot::Bag(2)));
+        assert_eq!(hud.station_slot, None);
+        assert_eq!(profile.inventory.get(2).cloned(), before);
     }
 
     #[test]
@@ -3770,7 +4571,7 @@ mod tests {
             "grass",
             "poppy",
             "orvale:gem_dust",
-            "orvale:sapling",
+            "oak_sapling",
         ];
         let mut hud = Hud::default();
         for i in 0..DROP_CAP {
@@ -3791,8 +4592,13 @@ mod tests {
             hud.draw_drops(&mut frame, 5.0 + i as f32 * 0.016, Vec3::ZERO, Vec3::NEG_Z);
         }
         let per = start.elapsed().as_secs_f64() * 1000.0 / runs as f64;
+        // Digest of the last frame's vertices: a perf-only change must leave it as it is.
+        let mut h: u64 = 1469598103934665603;
+        for b in bytemuck::cast_slice::<_, u8>(&frame.world) {
+            h = (h ^ *b as u64).wrapping_mul(1099511628211);
+        }
         println!(
-            "256 drops: {per:.3} ms a frame on the CPU, {} vertices ({} triangles)",
+            "256 drops: {per:.3} ms a frame on the CPU, {} vertices ({} triangles), digest {h:x}",
             frame.world.len(),
             frame.world.len() / 3
         );
@@ -3812,11 +4618,35 @@ mod tests {
         );
     }
 
+    /// A material no sack takes, so a pickup test reaches the Pack.
+    fn dust(count: u32) -> Stack {
+        Stack::Material {
+            key: "orvale:stick",
+            count,
+        }
+    }
+
+    #[test]
+    fn a_sack_material_is_picked_up_into_its_sack_before_the_pack() {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        hud.spawn(oak_log(3), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        hud.pick_up(&mut profile, Vec3::new(10.5, 4.0, 10.0), 1.0);
+        hud.pick_up(
+            &mut profile,
+            Vec3::new(10.5, 4.0, 10.0),
+            1.0 + FLY_TIME + 0.01,
+        );
+        assert!(hud.drops.is_empty());
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 0);
+        assert_eq!(profile.sacks.count("orvale:oak_log"), 3);
+    }
+
     #[test]
     fn a_drop_is_picked_up_in_range_after_the_delay() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
-        hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        hud.spawn(dust(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
         // Too soon after landing: left on the ground, not flying.
         hud.pick_up(&mut profile, Vec3::new(10.0, 4.0, 10.0), 0.1);
         assert_eq!(hud.drops.len(), 1);
@@ -3827,25 +4657,21 @@ mod tests {
         // Near, after the delay: it starts to fly, and is taken on arrival.
         hud.pick_up(&mut profile, Vec3::new(10.5, 4.0, 10.0), 1.0);
         assert!(hud.drops[0].flight.is_some());
-        assert_eq!(
-            profile.inventory.count("orvale:oak_log"),
-            0,
-            "not taken yet"
-        );
+        assert_eq!(profile.inventory.count("orvale:stick"), 0, "not taken yet");
         hud.pick_up(
             &mut profile,
             Vec3::new(10.5, 4.0, 10.0),
             1.0 + FLY_TIME + 0.01,
         );
         assert!(hud.drops.is_empty());
-        assert_eq!(profile.inventory.count("orvale:oak_log"), 1);
+        assert_eq!(profile.inventory.count("orvale:stick"), 1);
     }
 
     #[test]
     fn a_drop_near_the_player_flies_to_them_on_an_arc() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
-        hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        hud.spawn(dust(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
         // 1.8 blocks off: inside the attraction range, so it flies.
         let feet = Vec3::new(11.8, 4.0, 10.0);
         hud.pick_up(&mut profile, feet, 1.0);
@@ -3863,7 +4689,7 @@ mod tests {
     fn a_drop_outside_the_attraction_range_is_left_alone() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
-        hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        hud.spawn(dust(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
         // 2.5 blocks off: beyond ATTRACT_RANGE, so it does not fly.
         hud.pick_up(&mut profile, Vec3::new(12.5, 4.0, 10.0), 1.0);
         assert!(hud.drops[0].flight.is_none());
@@ -3911,7 +4737,7 @@ mod tests {
                 .inventory
                 .set_slot(slot, Some(Stack::Gear(Gear::new("orvale:oak_axe"))));
         }
-        hud.spawn(oak_log(1), Vec3::new(0.0, 0.0, 0.0), 0.0);
+        hud.spawn(dust(1), Vec3::new(0.0, 0.0, 0.0), 0.0);
         hud.pick_up(&mut profile, Vec3::ZERO, 5.0);
         // Arrival: the bag is full, so the drop stays and goes back to the ground.
         hud.pick_up(&mut profile, Vec3::ZERO, 5.0 + FLY_TIME + 0.01);
@@ -3933,8 +4759,11 @@ mod tests {
         let floor = |_: i32, y: i32, _: i32| y <= 4;
         assert_eq!(floor_below([0.5, 9.3, 0.5], &floor), 5.0);
         assert_eq!(floor_below([0.5, 4.2, 0.5], &floor), 5.0);
-        // Open air to the world floor: y 0.
-        assert_eq!(floor_below([0.5, 9.3, 0.5], &|_, _, _| false), 0.0);
+        // Open air under the whole search: the bottom of the search.
+        assert_eq!(
+            floor_below([0.5, 9.3, 0.5], &|_, _, _| false),
+            (9 - SHADOW_SEARCH) as f32
+        );
     }
 
     #[test]
@@ -4113,5 +4942,343 @@ mod hotbar_bench {
             tess_ms / frames as f64,
             meshes
         );
+    }
+}
+
+#[cfg(test)]
+mod pickup_range_tests {
+    use super::*;
+
+    #[test]
+    fn each_pickup_range_point_is_one_block() {
+        assert_eq!(attract_range(0.0), 2.0);
+        assert_eq!(attract_range(1.0), 3.0);
+        assert_eq!(attract_range(10.0), 12.0);
+        assert_eq!(attract_range(-9.0), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod drop_stress {
+    use super::*;
+
+    /// A flat field: the ground is the block row under y = 64.
+    fn field(_: i32, y: i32, _: i32) -> bool {
+        y < 64
+    }
+
+    /// Everything a stress run measured.
+    struct Run {
+        spawned: u64,
+        taken: u64,
+        left_on_ground: u64,
+        peak_drops: usize,
+        worst_ms: [f64; 3],
+    }
+
+    /// One player standing in a field at the origin: `breaks_per_s` crops broken a second, each giving `n` of the main
+    /// drop plus a seed drop and a bonus drop, over `secs` seconds at 60 frames a second. Items are counted by `count`.
+    fn farm(breaks_per_s: f32, n: u32, secs: f32, wide: bool, bag_free: bool) -> Run {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        if !bag_free {
+            for i in 0..profile.inventory.slots().len() {
+                profile.inventory.set_slot(
+                    i,
+                    Some(Stack::Material {
+                        key: "stone",
+                        count: 99,
+                    }),
+                );
+            }
+        }
+        let mut frame = crate::actor::Frame::default();
+        let (mut spawned, mut peak) = (0u64, 0usize);
+        let mut worst = [0.0f64; 3];
+        let (mut fx_peak, mut vert_peak) = (0usize, 0usize);
+        let dt = 1.0 / 60.0;
+        let mut owed = 0.0f32;
+        let mut k = 0i32;
+        let mut now = 0.0f32;
+        let frames = (secs * 60.0) as usize;
+        let feet = Vec3::new(0.5, 64.0, 0.5);
+        for _ in 0..frames {
+            now += dt;
+            owed += breaks_per_s * dt;
+            while owed >= 1.0 {
+                owed -= 1.0;
+                k += 1;
+                // Crops over a 21 x 21 patch (or a long row when not `wide`), so drops lie in many spots.
+                let (x, z) = if wide {
+                    (k % 21 - 10, (k / 21) % 21 - 10)
+                } else {
+                    (k % 40 - 20, 0)
+                };
+                let ground = Vec3::new(x as f32 + 0.5, 64.0, z as f32 + 0.5);
+                for (key, c) in [("wheat", n), ("wheat_seeds", 3), ("hay", 1)] {
+                    hud.spawn_from(
+                        Stack::Material { key, count: c },
+                        ground + Vec3::Y * 0.5,
+                        ground,
+                        now,
+                    );
+                    spawned += u64::from(c);
+                }
+            }
+            let t = std::time::Instant::now();
+            hud.step_tosses(now, field);
+            let t1 = std::time::Instant::now();
+            hud.pick_up(&mut profile, feet, now);
+            let t2 = std::time::Instant::now();
+            frame.clear();
+            hud.draw_drops(&mut frame, now, feet + Vec3::Y * 1.6, Vec3::X);
+            let t3 = std::time::Instant::now();
+            fx_peak = fx_peak.max(hud.cues.len() + hud.pickup_bursts.len());
+            vert_peak = vert_peak.max(frame.world.len() + frame.boxes.len());
+            hud.cues.clear();
+            hud.pickup_bursts.clear();
+            peak = peak.max(hud.drops.len());
+            for (i, a) in [(t, t1), (t1, t2), (t2, t3)].iter().enumerate() {
+                worst[i] = worst[i].max((a.1 - a.0).as_secs_f64() * 1000.0);
+            }
+        }
+        // Let everything still flying land.
+        for _ in 0..600 {
+            now += dt;
+            hud.pick_up(&mut profile, feet, now);
+        }
+        let inv: u64 = ["wheat", "wheat_seeds", "hay"]
+            .iter()
+            .map(|k| u64::from(profile.inventory.count(k)))
+            .sum();
+        let ground: u64 = hud.overflow_count()
+            + hud
+                .drops
+                .iter()
+                .map(|d| match d.stack {
+                    Stack::Material { key, count } if key != "stone" => u64::from(count),
+                    _ => 0,
+                })
+                .sum::<u64>();
+        println!("  peak fx entries in a frame {fx_peak}, peak world verts+boxes {vert_peak}");
+        Run {
+            spawned,
+            taken: inv,
+            left_on_ground: ground,
+            peak_drops: peak,
+            worst_ms: worst,
+        }
+    }
+
+    /// Hundreds of Farming Fortune: every break gives tens of items. No item may vanish.
+    #[test]
+    fn a_fortune_farm_loses_no_items() {
+        for (rate, n, wide) in [(20.0, 40, true), (30.0, 120, false), (60.0, 30, true)] {
+            let r = farm(rate, n, 20.0, wide, true);
+            println!(
+                "rate {rate}/s n {n}: spawned {} bag {} ground {} peak {} worst ms step {:.2} pick {:.2} draw {:.2}",
+                r.spawned, r.taken, r.left_on_ground, r.peak_drops, r.worst_ms[0], r.worst_ms[1], r.worst_ms[2]
+            );
+            assert_eq!(
+                r.taken + r.left_on_ground,
+                r.spawned,
+                "items vanished at rate {rate} n {n}"
+            );
+        }
+    }
+
+    /// A full bag turns every drop away: nothing is lost and the drop list stays bounded.
+    #[test]
+    fn a_full_bag_keeps_items_on_the_ground_bounded() {
+        let r = farm(30.0, 40, 15.0, true, false);
+        println!(
+            "full bag: spawned {} ground {} peak {}",
+            r.spawned, r.left_on_ground, r.peak_drops
+        );
+        assert!(r.peak_drops <= 1024);
+        assert_eq!(
+            r.taken + r.left_on_ground,
+            r.spawned,
+            "items vanished with a full bag"
+        );
+    }
+
+    /// Hundreds of different items lying about (too far apart to merge): the draw stays bounded and cheap.
+    #[test]
+    fn hundreds_of_distinct_drops_draw_cheaply() {
+        let keys: Vec<&'static str> = orvale_core::gameplay::inventory::giveable()
+            .iter()
+            .filter(|g| orvale_core::gameplay::data::item(g.key).is_none())
+            .map(|g| g.key)
+            .take(60)
+            .collect();
+        assert!(keys.len() >= 20);
+        let mut hud = Hud::default();
+        for k in 0..900 {
+            let (x, z) = ((k % 30) as f32 * 2.0 - 30.0, (k / 30) as f32 * 2.0 - 30.0);
+            let key = keys[(k * 7) % keys.len()];
+            hud.spawn(
+                Stack::Material { key, count: 1 },
+                Vec3::new(x, 64.0, z),
+                0.0,
+            );
+        }
+        let mut frame = crate::actor::Frame::default();
+        let eye = Vec3::new(0.0, 66.0, 0.0);
+        for dir in [Vec3::X, Vec3::Z] {
+            frame.clear();
+            hud.draw_drops(&mut frame, 5.0, eye, dir); // warm the mesh cache
+        }
+        let t = std::time::Instant::now();
+        let n = 50;
+        let mut bytes = 0;
+        for _ in 0..n {
+            frame.clear();
+            hud.draw_drops(&mut frame, 5.0, eye, Vec3::X);
+            bytes = frame.world.len() * std::mem::size_of::<crate::actor::Vert>()
+                + frame.boxes.len() * std::mem::size_of::<crate::gpu_particles::BoxInst>();
+        }
+        println!(
+            "900 distinct drops (lod {}, instanced {}): {:.3} ms a frame, {} verts, {} boxes, {:.1} KB",
+            drop_lod(),
+            crate::gpu_particles::on(),
+            t.elapsed().as_secs_f64() * 1000.0 / n as f64,
+            frame.world.len(),
+            frame.boxes.len(),
+            bytes as f64 / 1024.0
+        );
+        assert!(bytes < 40 * 1024 * 1024);
+    }
+}
+
+// A drop storm for GPU and CPU stress runs (`TERRANE_DROP_STORM`). Off unless the variable is set.
+///
+// `TERRANE_DROP_STORM=<per_s>,<items>,<secs>,<kinds>,<radius>` makes `per_s` breaks a second for `secs` seconds. Each break
+// drops `items` of one of `kinds` different materials (chosen round the ring so the drops do not all merge) on the
+// ground within `radius` blocks of the player, falling from head height like a broken crop. Example, a farm with
+// hundreds of Fortune: `20,40,30,24,6`. A thousand scattered items to walk through: `200,1,5,40,22`.
+// It only calls `Hud::spawn_from`, the same path a block break uses, so the pickup, merge, overflow and draw code under
+// test is the real one. Every 2 seconds it prints one `drop_storm` line to stderr.
+mod storm {
+    use super::*;
+
+    /// The parsed variable.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Storm {
+        pub per_s: f32,
+        pub items: u32,
+        pub secs: f32,
+        pub kinds: usize,
+        pub radius: f32,
+    }
+
+    /// The storm the environment asks for, read once.
+    pub fn from_env() -> Option<Storm> {
+        static S: std::sync::OnceLock<Option<Storm>> = std::sync::OnceLock::new();
+        *S.get_or_init(|| parse(&std::env::var("TERRANE_DROP_STORM").ok()?))
+    }
+
+    fn parse(text: &str) -> Option<Storm> {
+        let v: Vec<f32> = text
+            .split(',')
+            .filter_map(|p| p.trim().parse().ok())
+            .collect();
+        if v.len() < 3 {
+            return None;
+        }
+        Some(Storm {
+            per_s: v[0].max(0.0),
+            items: (v[1] as u32).max(1),
+            secs: v[2].max(0.0),
+            kinds: v.get(3).map_or(8, |k| (*k as usize).clamp(1, 200)),
+            radius: v.get(4).copied().unwrap_or(4.0).clamp(0.0, 40.0),
+        })
+    }
+
+    /// State kept between frames.
+    #[derive(Default)]
+    pub struct StormState {
+        start: Option<f32>,
+        owed: f32,
+        last: f32,
+        made: u64,
+        next_print: f32,
+        keys: Vec<&'static str>,
+    }
+
+    impl Hud {
+        /// Called once a frame with the player's feet. `solid` is the world's collision.
+        pub fn storm_step(&mut self, now: f32, feet: Vec3, solid: impl Fn(i32, i32, i32) -> bool) {
+            let Some(s) = from_env() else {
+                return;
+            };
+            let mut st = std::mem::take(&mut self.storm);
+            let start = *st.start.get_or_insert(now);
+            if st.keys.is_empty() {
+                st.keys = orvale_core::gameplay::inventory::giveable()
+                    .iter()
+                    .filter(|g| orvale_core::gameplay::data::item(g.key).is_none())
+                    .map(|g| g.key)
+                    .collect();
+            }
+            let dt = (now - st.last).clamp(0.0, 0.1);
+            st.last = now;
+            if now - start <= s.secs && !st.keys.is_empty() {
+                st.owed += s.per_s * dt;
+                while st.owed >= 1.0 {
+                    st.owed -= 1.0;
+                    st.made += 1;
+                    let k = st.made as usize;
+                    let key = st.keys[(k * 7) % s.kinds.min(st.keys.len())];
+                    let ang = (k as f32) * 2.399_963; // golden angle, so spots never repeat
+                    let r = s.radius * ((k % 17) as f32 / 17.0).sqrt();
+                    let (x, z) = (feet.x + ang.cos() * r, feet.z + ang.sin() * r);
+                    let cell = [
+                        x.floor() as i32,
+                        feet.y.floor() as i32 + 1,
+                        z.floor() as i32,
+                    ];
+                    let ground = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        floor_from(cell[0], cell[1], cell[2], &solid),
+                        cell[2] as f32 + 0.5,
+                    );
+                    let from = ground + Vec3::Y * ((feet.y + 1.5 - ground.y).max(0.0));
+                    self.spawn_from(
+                        Stack::Material {
+                            key,
+                            count: s.items,
+                        },
+                        from,
+                        ground,
+                        now,
+                    );
+                }
+            }
+            if now >= st.next_print {
+                st.next_print = now + 2.0;
+                eprintln!(
+                    "drop_storm t={:.1} breaks={} drops={} overflow={}",
+                    now - start,
+                    st.made,
+                    self.drops.len(),
+                    self.overflow_count(),
+                );
+            }
+            self.storm = st;
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn parses_the_variable() {
+            let s = parse("20,40,30,24,6").unwrap();
+            assert_eq!((s.items, s.kinds), (40, 24));
+            assert_eq!(parse("1,2"), None);
+            assert_eq!(parse("a,b,c"), None);
+        }
     }
 }

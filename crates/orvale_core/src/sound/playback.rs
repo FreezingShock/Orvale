@@ -41,6 +41,8 @@ mod silent {
         /// Does nothing: this build has no sound output.
         pub fn tick(&mut self) {}
 
+        /// Does nothing: this build makes no clips.
+        pub fn warm_up(&mut self, _ready: bool) {}
         /// Does nothing: this build has no sound output.
         pub fn set_muffle(&mut self, _amount: f32) {}
 
@@ -163,13 +165,19 @@ mod with_device {
         last: Box<[u8; KEYS]>,
         /// The clock the limiter counts in: seconds since the audio opened.
         started: Instant,
+        /// The warm-up is still to start (`warm_up` starts it once the world is ready, or after `WARM_LATEST`).
+        warm_pending: bool,
         /// The muffle every play follows (f32 bits, 0 open to 1 under water), see `set_muffle`.
         muffle: Arc<AtomicU32>,
     }
 
+    /// The latest the warm-up starts, in seconds after the audio opened, if the world is never ready.
+    const WARM_LATEST: f32 = 25.0;
+
     impl Audio {
         /// Opens the default output device. A missing device is reported once on stderr and gives a silent `Audio`.
-        /// With `prewarm`, every clip is rendered on a background thread now, so no sound waits for its first play.
+        /// With `prewarm`, every clip is rendered on a background thread once `warm_up` says the world is ready, so no
+        /// sound waits for its first play.
         pub fn open(prewarm: bool) -> Self {
             let sink = match DeviceSinkBuilder::open_default_sink() {
                 Ok(mut sink) => {
@@ -182,15 +190,7 @@ mod with_device {
                 }
             };
             let clips = cache::shared();
-            if prewarm && sink.is_some() {
-                let warm = Arc::clone(&clips);
-                // A background thread: the game never waits for it. A clip not yet made is made on its first play.
-                let _ = std::thread::Builder::new()
-                    .name("sound-warm".into())
-                    .spawn(move || {
-                        cache::warm(&warm);
-                    });
-            }
+            let sink_open = sink.is_some();
             Self {
                 sink,
                 limit: Limiter::new(),
@@ -198,8 +198,27 @@ mod with_device {
                 rng: Rng::new(0x5EED_0A7D),
                 last: Box::new([u8::MAX; KEYS]),
                 started: Instant::now(),
+                warm_pending: prewarm && sink_open,
                 muffle: Arc::new(AtomicU32::new(0f32.to_bits())),
             }
+        }
+
+        /// Starts the clip warm-up on a background thread, once, when `ready` (the world's nearby chunks are in) or
+        /// `WARM_LATEST` seconds after the audio opened. The warm-up renders about 800 clips (0.9 s of one core on the
+        /// 4-core test box), so it waits until the world is loaded rather than competing with the chunk workers. A
+        /// sound asked for before then is rendered on its first play, as without a warm-up.
+        pub fn warm_up(&mut self, ready: bool) {
+            if !self.warm_pending || !(ready || self.now() > WARM_LATEST) {
+                return;
+            }
+            self.warm_pending = false;
+            let warm = Arc::clone(&self.clips);
+            // A background thread: the game never waits for it.
+            let _ = std::thread::Builder::new()
+                .name("sound-warm".into())
+                .spawn(move || {
+                    cache::warm(&warm);
+                });
         }
 
         /// How muffled the world sounds, 0 (open air) to 1 (head under water). Every play, the ones already sounding
@@ -262,6 +281,23 @@ mod with_device {
         /// How many clips the background warm-up has made so far.
         pub fn warmed(&self) -> usize {
             self.clips.lock().map(|c| c.len()).unwrap_or(0)
+        }
+
+        /// Whether an output device is open.
+        pub fn has_device(&self) -> bool {
+            self.sink.is_some()
+        }
+
+        /// Adds a long-running stream (the music, `crate::music::stream`) straight to the mixer: outside the voice
+        /// limits, the variation and the under-water muffle. False when there is no device.
+        pub fn add_stream<S: Source + Send + 'static>(&self, source: S) -> bool {
+            match self.sink.as_ref() {
+                Some(sink) => {
+                    sink.mixer().add(source);
+                    true
+                }
+                None => false,
+            }
         }
 
         fn now(&self) -> f32 {

@@ -19,7 +19,7 @@ Player save (`crates/orvale_core/src/save/`):
 - `store.rs`: the files. `write_atomic` (temporary file, sync, rename), `write_player`, `read_one`, `set_aside` (moves a
   damaged file aside), `world_dir`. Keeps the last good save as `player.sav.bak`.
 
-Settings (`crates/orvale_core/src/settings.rs`):
+Settings (`crates/orvale_shell/src/settings.rs`):
 - `Settings` with `from_text`, `to_text`, `clamped`, `fov_rad`, `load`, `save`. One `key = value` per line. Unknown keys
   are ignored, a bad value takes its default, a missing file means defaults. Every value is clamped to a range the game can
   draw (module doc).
@@ -87,7 +87,7 @@ Settings: the game writes changes into the lent `Settings`; the window notices a
 
 - `cargo test --release -p orvale_core`: `save/codec.rs` (round trip, checksum, migrations, forward refusal), `save/store.rs`
   (atomic write, set-aside), `settings.rs` (defaults, clamping, unknown keys), `buttons/save.rs`. Find them with
-  `grep -rn "#\[test\]" crates/orvale_core/src/save crates/orvale_core/src/settings.rs`.
+  `grep -rn "#\[test\]" crates/orvale_core/src/save crates/orvale_shell/src/settings.rs`.
 - The `codec.rs` tests include `sample()` (a full snapshot) for round trips.
 - Launch checks: the launcher and game on the PC (`scripts/update_and_run.bat`) after a save-format change.
 

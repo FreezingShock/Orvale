@@ -1,0 +1,16 @@
+# Conjure HUD button (16 Dec): the sixth bottom-right button (Sweep glyph, dark purple, H hint), then a click opens the
+# portal wheel as if H were held. Window 1280x720; the button's centre is about (1239, 641).
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 3000
+shot conjure_hud
+mouse move 1239 641
+wait_ms 400
+shot conjure_hud_hover
+mouse down left
+mouse up left
+wait_ms 1500
+shot conjure_wheel_open

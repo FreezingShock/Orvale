@@ -59,3 +59,22 @@ Moved here from `PITFALLS.md` "Added by retrospective" on 11 Dec 2026 (audit pha
 - **A test that counts must assert.** placement.rs counted sand tufts and never asserted the count; when an assert was added it failed, because the counter sat inside a branch no sand tuft takes. Instead: Every counter in a test ends in an assert; check the assert fails when you break the code on purpose.
 
 - **Squash-merged branch replays on rebase.** After #1046 squash-merged, rebasing the follow-up branch onto main replayed the merged commit and conflicted in files that were already on main. Instead: When your branch's PR has squash-merged, restart the branch from origin/main and cherry-pick only the new commits.
+
+## Moved from the core file (13 Dec 2026)
+
+- **Run the lint job's checks before every push.** CI's lint job runs `cargo fmt --all -- --check` and
+  `cargo clippy -p terrane_core --release --all-targets`. Eight PRs went red on rustfmt alone, and #726 on a clippy
+  `approx_constant`. Format only the crates you touched, then `git diff --stat`: main sometimes holds an unformatted file,
+  and `cargo fmt --all` drags it into your PR. Reformat main in its own PR.
+- **Push only to the branch your session names.** Five threads pushed to a branch named after their task; the proxy refuses
+  branch deletes, so each stray branch stays until Nathan removes it. Name the local branch after the assigned one.
+- **A merged PR's branch is gone;** a push to it after the merge lands in no PR.
+- **Two green PRs can still break `main` together** (#283 and #286). The up-to-date rule is off (9 Dec), so `main`'s own CI
+  is the guard: when it goes red, fix it with a follow-up PR from a fresh `origin/main`.
+- **The PC checkout `C:\dev\Orvale` stays on `main`.** It is the capture station. Work in a worktree, for example
+  `C:\dev\orvale-<slug>`. `scripts/update_and_run.bat` runs `git switch main` in its own folder, so never run it in a worktree.
+- **Never put `paths-ignore` on the whole CI workflow.** A skipped workflow reports no check, so auto-merge waits forever.
+  Skip single jobs with `if:` (see `changes` in `ci.yml`).
+- **The boundary guard** also fails on a comment (#740 wrote a game word in `hud/hide.rs`).
+
+- **Temporary files in a tracked folder.** Removing a scratch example with rm -rf on crates/orvale_core/examples deleted three committed sound examples, and git add -A carried the deletion into a commit. Instead: Delete only the file you made, and read git status before committing.

@@ -5,6 +5,20 @@ covers the same ground, the "Read instead" column says which. Newest first.
 
 | Date | Page | Scope | Read instead |
 | --- | --- | --- | --- |
+| 12 Dec 2026 | `AUDIT_FEATURES_PERF_2026-12-12.md` | Perf after the 11-12 Dec features (creatures, particles, beds, sound, stations): Ir, sound warm-up, open PC jobs | |
+
+| 17 Dec 2026 | `AUDIT_PERF_2026-12-17.md` | Perf after the 16-17 Dec merges | |
+| 13 Dec 2026 | `RECIPE_GAPS_2026-12-13.md` | Every material and gear piece has a source and a use | |
+| 12 Dec 2026 | `AUDIT_FEATURES_2026-12-12.md` | Cost of wind, touch and juicy feedback | |
+| 12 Dec 2026 | `AUDIT_GAME_FEEL_2026-12-12.md` | Dull or broken moments in the core loop | |
+| 12 Dec 2026 | `AUDIT_LEAF_INDEXED_2026-12-12.md` | Indexed leaf quads on by default | |
+| 12 Dec 2026 | `AUDIT_LONG_PLAY_2026-12-12.md` | Memory and hitches over long play | |
+| 12 Dec 2026 | `AUDIT_SOUND_MIX_2026-12-12.md` | Sound levels across all clips | |
+| 12 Dec 2026 | `AUDIT_UI_CONSISTENCY_2026-12-12.md` | Menu and HUD consistency | |
+| 12 Dec 2026 | `AUDIT_WORLDGEN_BEAUTY_2026-12-12.md` | World beauty pass | |
+| 11 Dec 2026 | `AUDIT_MENU_CPU_2026-12-11.md` | Menu and HUD CPU cost | |
+| 13 Dec 2026 | `AUDIT_TOOLTIPS_2026-12-13.md` | Item tooltip wording, tags and footers for all 563 items | |
+| 12 Dec 2026 | `AUDIT_TESTS_CI_2026-12-12.md` | Tests, input scripts, presets and CI timings; CI no longer cancels main | |
 | 12 Dec 2026 | `AUDIT_LIGHTING_2026-12-12.md` | Lighting and colour by time, season and weather; no bugs, 7 look findings for Nate | |
 | 11 Dec 2026 | `AUDIT_SKY_PERF_2026-12-11.md` | Sky, clouds, god rays: cost model, what was done, the limit, PC batch | |
 | 12 Dec 2026 | `AUDIT_NIGHT_SKY_PERF_2026-12-12.md` | Night sky (stars, galaxy, aurora) 1.6x look-neutral; limit and star-catalogue path | |

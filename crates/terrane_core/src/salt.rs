@@ -116,6 +116,8 @@ pub const SWELL: u64 = 0xC1D0;
 pub const PLAIN_ROLL: u64 = 0xC3A0;
 /// Gentle rolls and dips on inland low ground, kept above the sea (10 Dec 2026).
 pub const LOW_RELIEF: u64 = 0xC3A1;
+/// Bluffs and rises on flat ground by the sea (`terrain::base_parts`).
+pub const SHORE_BLUFF: u64 = 0xC3A2;
 pub const POND: u64 = 0xC1E0;
 pub const RIDGE_FINE: u64 = 0xC1F0;
 pub const RIVER_GREAT: u64 = 0xC200;
@@ -143,13 +145,35 @@ pub const RIVER_ROUGH: u64 = 0xC370;
 pub const LAKE_SHELF: u64 = 0xC380;
 // --- watersheds (12 Dec 2026): which hollows a river fills to a lake instead of cutting through ---
 pub const LAKE_FILL: u64 = 0xC390;
+// --- new biomes (13 Dec 2026): the maple-spruce belt's warp, the cherry grove patches, petals on the ground ---
+pub const MAPLE_BELT: u64 = 0xC400;
+pub const CHERRY_PATCH: u64 = 0xC410;
+pub const PETALS: u64 = 0xC420;
+pub const GIANT_SPRUCE: u64 = 0xC430;
+// --- old growth spruce (14 Dec 2026): the patches inside the pine forest where the giants stand ---
+pub const OLD_GROWTH: u64 = 0xC440;
 // --- river shapes (13 Dec 2026): meanders, delta distributaries, marsh braids ---
 pub const RIVER_MEANDER: u64 = 0xC393;
 pub const RIVER_DELTA: u64 = 0xC394;
 pub const RIVER_BRAID: u64 = 0xC395;
+// --- valley sides (13 Dec 2026): spurs and bays along a valley's walls, so no valley is a perfect bowl ---
+pub const VALLEY_SIDE: u64 = 0xC396;
 // --- cacti (13 Dec 2026): where they stand in the desert, and how each one is shaped (`cactus.rs`) ---
 pub const CACTUS_FIELD: u64 = 0xC4A0;
 pub const CACTUS_CELL_X: u64 = 0xC4A1;
 pub const CACTUS_CELL_Z: u64 = 0xC4A2;
 pub const CACTUS_ROLL: u64 = 0xC4A3;
 pub const CACTUS_SHAPE: u64 = 0xC4A4;
+// --- reeds (13 Dec 2026): stands of tall plants along a shore (`reeds.rs`) ---
+pub const REEDS_FIELD: u64 = 0xC4B0;
+pub const REEDS_CELL_X: u64 = 0xC4B1;
+pub const REEDS_CELL_Z: u64 = 0xC4B2;
+pub const REEDS_ROLL: u64 = 0xC4B3;
+pub const REEDS_SHAPE: u64 = 0xC4B4;
+// --- shrubs (14 Dec 2026): scattered patches of fruiting shrubs on a forest floor (`shrubs.rs`) ---
+pub const SHRUB_PATCH: u64 = 0xC4C0;
+pub const SHRUB_PATCH_X: u64 = 0xC4C1;
+pub const SHRUB_PATCH_Z: u64 = 0xC4C2;
+pub const SHRUB_COUNT: u64 = 0xC4C3;
+pub const SHRUB_SPOT: u64 = 0xC4C4;
+pub const SHRUB_STAGE: u64 = 0xC4C5;

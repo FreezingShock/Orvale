@@ -25,6 +25,8 @@ pub fn parent(of: Of) -> BookPage {
     match of {
         Of::Milestone(key, _) => BookPage::Material(key),
         Of::Level(s, n) => BookPage::Track(s, u8::from(n > skills::PAGE_LEVELS as u8)),
+        Of::Tier(k, _) => BookPage::Mob(k),
+        Of::Bestiary(_) => BookPage::BeastMilestones,
     }
 }
 
@@ -47,6 +49,8 @@ pub fn view(
     let (chip_k, chip_v) = match of {
         Of::Milestone(..) => ("Milestone", format!("{} / {}", v.index + 1, v.count)),
         Of::Level(..) => ("Level", format!("{} / {}", v.index + 1, v.count)),
+        Of::Tier(..) => ("Tier", format!("{} / {}", v.index + 1, v.count)),
+        Of::Bestiary(..) => ("Milestone", format!("{} / {}", v.index + 1, v.count)),
     };
     let h = head(
         ui,
@@ -64,6 +68,10 @@ pub fn view(
             h.icon,
             HEAD_ICON,
             Tip {
+                tag2: None,
+                counts: Vec::new(),
+                bar2: None,
+                bar_rgb: None,
                 sprite: v.sprite,
                 name: v.title.clone(),
                 tag: v.status.label().into(),
@@ -209,9 +217,16 @@ fn reward_list(
 ) {
     let p = faded(ui.painter(), b);
     let r = r.translate(Vec2::new(0.0, b.rise));
-    pack::section_title(&p, r.min, r.width(), "Rewards", 1.0);
-    let mut y = r.top() + pack::SECTION_TITLE_H;
-    let dark_plus = DARK_PLUS;
+    crate::hud_tip_bar::heading_divider(
+        &p,
+        r.left(),
+        r.right(),
+        r.top(),
+        "&6Rewards",
+        orvale_core::chat_palette::Chat::Gold.rgb(),
+        1.0,
+    );
+    let mut y = r.top() + 26.0;
     for (i, row) in v.rows.iter().enumerate() {
         if y + ROW_H > r.bottom() + 2.0 {
             break;
@@ -228,7 +243,69 @@ fn reward_list(
                     r.left() + tip::ICON_BOX + tip::ICON_GAP,
                     name,
                     c,
-                    &[("+".to_string(), dark_plus), (amount.to_string(), c)],
+                    &[(
+                        format!("+{}", crate::hud_tip_bar::commas(u64::from(*amount))),
+                        c,
+                    )],
+                    r.right(),
+                );
+            }
+            Row::StatGain { stat, name, amount } => {
+                let rgb = orvale_core::profile_page::tint(stat.info().name);
+                let c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                tip::stat_row(
+                    &p,
+                    r.left(),
+                    y,
+                    stat.icon(),
+                    r.left() + tip::ICON_BOX + tip::ICON_GAP,
+                    name,
+                    c,
+                    &[(
+                        format!("+{}", crate::hud_tip_bar::commas(u64::from(*amount))),
+                        c,
+                    )],
+                    r.right(),
+                );
+            }
+            Row::StatStep {
+                stat,
+                name,
+                from,
+                to,
+            } => {
+                let rgb = orvale_core::profile_page::tint(stat.info().name);
+                crate::hud_tip_compare::paint_step_row(
+                    &p,
+                    r.left(),
+                    y,
+                    stat.icon(),
+                    r.left() + tip::ICON_BOX + tip::ICON_GAP,
+                    name,
+                    Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+                    *from,
+                    *to,
+                    r.right(),
+                );
+            }
+            Row::HearthXpStep { from, to } => {
+                crate::hud_tip_compare::paint_hearth_xp_step_row(
+                    &p,
+                    r.left(),
+                    y,
+                    r.left() + tip::ICON_BOX + tip::ICON_GAP,
+                    *from,
+                    *to,
+                    r.right(),
+                );
+            }
+            Row::HearthXpRow(n) => {
+                crate::hud_tip_compare::paint_hearth_xp_row(
+                    &p,
+                    r.left(),
+                    y,
+                    r.left() + tip::ICON_BOX + tip::ICON_GAP,
+                    *n,
                     r.right(),
                 );
             }
@@ -281,6 +358,10 @@ fn reward_list(
                         line,
                         RECIPE_TIP + i,
                         Tip {
+                            tag2: None,
+                            counts: Vec::new(),
+                            bar2: None,
+                            bar_rgb: None,
                             sprite: "recipes",
                             name: name.clone(),
                             tag: "Recipe".into(),
@@ -321,6 +402,21 @@ fn reward_list(
                 let g = crate::hud_tip::tagged_galley(
                     &p,
                     &format!("&7Milestone: &6{text}"),
+                    tip::LINE_SIZE,
+                    r.right() - r.left() - 24.0,
+                    theme::CREAM,
+                );
+                p.galley(
+                    Pos2::new(r.left() + tip::ICON_BOX + tip::ICON_GAP, y + 1.0),
+                    g,
+                    Color32::WHITE,
+                );
+            }
+            Row::Line { sprite: icon, text } => {
+                sprite(&p, icon, Pos2::new(r.left(), y), 1.15, false);
+                let g = crate::hud_tip::tagged_galley(
+                    &p,
+                    text,
                     tip::LINE_SIZE,
                     r.right() - r.left() - 24.0,
                     theme::CREAM,

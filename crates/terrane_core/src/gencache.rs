@@ -63,6 +63,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("lib.rs", include_str!("lib.rs")),
     ("block.rs", include_str!("block.rs")),
     ("chunk.rs", include_str!("chunk.rs")),
+    ("zone.rs", include_str!("zone.rs")),
     ("content.rs", include_str!("content.rs")),
     ("fine.rs", include_str!("fine.rs")),
     ("gen.rs", include_str!("gen.rs")),
@@ -76,6 +77,8 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("rivernet.rs", include_str!("rivernet.rs")),
     ("tree.rs", include_str!("tree.rs")),
     ("cactus.rs", include_str!("cactus.rs")),
+    ("reeds.rs", include_str!("reeds.rs")),
+    ("shrubs.rs", include_str!("shrubs.rs")),
     ("region.rs", include_str!("region.rs")),
     ("seabed.rs", include_str!("seabed.rs")),
     ("salt.rs", include_str!("salt.rs")),
@@ -129,7 +132,7 @@ const BLOCKS: [Block; 42] = [
 ];
 
 /// Biomes in declaration order, so `biome as u8` indexes this table.
-const BIOMES: [Biome; 11] = [
+const BIOMES: [Biome; 14] = [
     Biome::Ocean,
     Biome::Beach,
     Biome::Meadow,
@@ -141,6 +144,20 @@ const BIOMES: [Biome; 11] = [
     Biome::Highland,
     Biome::Marsh,
     Biome::Steppe,
+    Biome::MapleSpruce,
+    Biome::Cherry,
+    Biome::OldGrowth,
+];
+
+/// Toggles that change generated columns (`generator_version`).
+const WORLD_TOGGLES: [&str; 7] = [
+    "TERRANE_INLAND_FILL",
+    "TERRANE_SPRING_TAPER",
+    "TERRANE_DELTA_OPEN",
+    "TERRANE_MOUNTAIN_KNOLLS",
+    "TERRANE_RIVER_CAP",
+    "TERRANE_RIVER_SHAPES",
+    "TERRANE_VALLEYS",
 ];
 
 /// 64-bit FNV-1a over the format number and every listed source. Changing any listed file changes it.
@@ -155,6 +172,13 @@ pub fn generator_version() -> u64 {
     feed(&FORMAT.to_le_bytes());
     // The fine-water toggle changes the columns (`Generator::exact_near_sea`), so its state is part of the key.
     feed(&[std::env::var("TERRANE_FINE_WATER").is_ok_and(|v| v == "1") as u8]);
+    // Look toggles that change the ground are part of the key too, so an A/B launch never shows the other side's
+    // cached columns (13 Dec 2026: TERRANE_MOUNTAIN_KNOLLS=off looked identical because the cache was reused).
+    // The whole value, so opt-in toggles (`=on`) key the cache as well as opt-out ones (`=off`).
+    for key in WORLD_TOGGLES {
+        feed(std::env::var(key).unwrap_or_default().as_bytes());
+        feed(&[0]);
+    }
     for (name, text) in SOURCES {
         feed(name.as_bytes());
         feed(&[0]);
@@ -786,12 +810,15 @@ mod tests {
                 Biome::Highland => 8,
                 Biome::Marsh => 9,
                 Biome::Steppe => 10,
+                Biome::MapleSpruce => 11,
+                Biome::Cherry => 12,
+                Biome::OldGrowth => 13,
             }
         }
         for (i, b) in BIOMES.iter().enumerate() {
             assert_eq!(index(*b), i, "BIOMES[{i}] is out of order");
         }
-        assert_eq!(BIOMES.len(), 11);
+        assert_eq!(BIOMES.len(), 14);
     }
 
     #[test]

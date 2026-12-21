@@ -18,13 +18,34 @@ pub struct Extra {
     /// Connected-ground fringe words, one per 6 vertices of the chunk's solid part (see `pool::Pool::insert`).
     /// Empty unless `TERRANE_BLEND=1`.
     pub fringe: Vec<u32>,
-    /// The feet of the falls in the chunk (finest ring only): the centre of the foot cell's top in world blocks, and
-    /// the fall's height in blocks. The splashes and mist come from here (`water_fx`).
-    pub falls: Vec<[f32; 4]>,
+    /// The pieces of falls in the chunk (finest ring only), with their feet (`fall_feet`). The splashes and mist come
+    /// from here (`water_fx`).
+    pub falls: Vec<FallFoot>,
 }
 
-/// World positions of a chunk's fall feet (`Mesh::water_falls`): the top centre of each foot cell, and the height.
-pub fn fall_feet(pos: ChunkPos, falls: &[u32]) -> Vec<[f32; 4]> {
+/// One piece of a falling sheet in a chunk (`Mesh::water_falls`): the plane the lowest falling cell stands on (its
+/// centre, in world blocks), and the piece's height. Tall falls cross chunk borders, so a piece can go on above
+/// (`top_open`) or below (`bottom_open`, no foot of its own); `falls_near` adds them up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FallFoot {
+    pub at: [f32; 3],
+    pub h: f32,
+    pub top_open: bool,
+    pub bottom_open: bool,
+    /// The way the open air lies from the sheet (unit-ish, x and z), zero for a ramp step.
+    pub out: [f32; 2],
+}
+
+/// World positions of a chunk's fall pieces (`Mesh::water_falls`). The point is the bottom of the lowest falling cell,
+/// which is the flat water's surface where the fall lands (it sat one cell too high, in the sheet, before).
+pub fn fall_feet(pos: ChunkPos, falls: &[u32]) -> Vec<FallFoot> {
+    // `TERRANE_FALL_FOOT=old` puts the point back one cell up, where it sat before 18 Dec 2026.
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let lift = if *OLD.get_or_init(|| std::env::var("TERRANE_FALL_FOOT").as_deref() == Ok("old")) {
+        1.0
+    } else {
+        0.0
+    };
     let (ox, oy, oz) = pos.origin();
     let cell = pos.cell() as f32;
     falls
@@ -35,14 +56,55 @@ pub fn fall_feet(pos: ChunkPos, falls: &[u32]) -> Vec<[f32; 4]> {
                 ((f >> 6) & 63) as f32,
                 ((f >> 12) & 63) as f32,
             );
-            [
-                ox as f32 + (x + 0.5) * cell,
-                oy as f32 + (y + 1.0) * cell,
-                oz as f32 + (z + 0.5) * cell,
-                (f >> 18) as f32 * cell,
-            ]
+            FallFoot {
+                at: [
+                    ox as f32 + (x + 0.5) * cell,
+                    oy as f32 + (y + lift) * cell,
+                    oz as f32 + (z + 0.5) * cell,
+                ],
+                h: ((f >> 18) & 255) as f32 * cell,
+                top_open: f & terrane_core::mesh::FALL_TOP_OPEN != 0,
+                bottom_open: f & terrane_core::mesh::FALL_BOTTOM_OPEN != 0,
+                out: {
+                    let b = |i: u32| ((f >> (terrane_core::mesh::FALL_OUT_SHIFT + i)) & 1) as f32;
+                    let v = [b(0) - b(1), b(2) - b(3)];
+                    let l = (v[0] * v[0] + v[1] * v[1]).sqrt();
+                    if l > 0.0 {
+                        [v[0] / l, v[1] / l]
+                    } else {
+                        [0.0, 0.0]
+                    }
+                },
+            }
         })
         .collect()
+}
+
+/// The whole fall that ends in `f`: its height with the pieces above it added in (a fall taller than a chunk is cut
+/// at the chunk borders), or `None` when it was only the stub of a sheet that goes on above, under three blocks.
+fn fall_height_in(
+    falls: &BTreeMap<ChunkPos, Vec<FallFoot>>,
+    pos: ChunkPos,
+    f: &FallFoot,
+) -> Option<f32> {
+    let (mut h, mut open, mut p) = (f.h, f.top_open, pos);
+    let mut base = f.at[1] + f.h;
+    while open {
+        p = ChunkPos::new(p.lod, p.x, p.y + 1, p.z);
+        let next = falls.get(&p).and_then(|v| {
+            v.iter().find(|g| {
+                g.bottom_open
+                    && (g.at[0] - f.at[0]).abs() < 0.01
+                    && (g.at[2] - f.at[2]).abs() < 0.01
+                    && (g.at[1] - base).abs() < 0.01
+            })
+        });
+        let Some(g) = next else { break };
+        h += g.h;
+        base += g.h;
+        open = g.top_open;
+    }
+    (!f.top_open || h >= 3.0).then_some(h)
 }
 
 /// Unpack the water quads of a chunk. `corners` has one packed u32 per quad, from the mesher, and
@@ -82,10 +144,18 @@ pub fn water_vertices(
     // 2-block step where a river meets the sea, for A/B shots).
     static RAMP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let ramp_on = *RAMP.get_or_init(|| std::env::var("TERRANE_WATER_RAMP").as_deref() != Ok("off"));
-    let ramps: Vec<u32> = if ramp_on && ramps.len() == quads.len() {
+    let poured_of = |q: u64| (q >> terrane_core::mesh::POURED_BIT) & 1 == 1;
+    let ramps: Vec<u32> = if ramps.len() != quads.len() {
+        vec![NO_RAMP; quads.len()]
+    } else if ramp_on {
         ramps.to_vec()
     } else {
-        vec![NO_RAMP; quads.len()]
+        // Poured water's ramp word is its own corner heights, not a ramp to other water: it stays.
+        quads
+            .iter()
+            .zip(ramps)
+            .map(|(&q, &r)| if poured_of(q) { r } else { NO_RAMP })
+            .collect()
     };
     let (quads, corners, depths, ramps) = if merge {
         merge_open_tops(
@@ -122,7 +192,15 @@ pub fn water_vertices(
         // cells reach the top, so their quads are unchanged. Only vertices at the top of the cell move.
         let cell_y = base[1] - if d == 1 && face % 2 == 0 { 1.0 } else { 0.0 };
         let block = ((q >> 32) & 0xffff) as BlockId;
-        let surface = terrane_core::block::water_surface(block);
+        // Poured water (a bucket's): the ramp word holds its corner heights, so the cell's own top is its full height,
+        // and the depth word its way down the water level at each corner (`mesh::pour_water`).
+        let poured = poured_of(q) && field_look();
+        let edge = face != 2 && face != 3 && (q >> terrane_core::mesh::EDGE_BIT) & 1 == 1;
+        let surface = if poured {
+            1.0
+        } else {
+            terrane_core::block::water_surface(block)
+        };
         // 64 in blue when the cell's own seabed is one block down. That flag marks the outer ring of the shallows for
         // the offshore foam, which must stay on whole cells (see water.wgsl).
         let ring: u8 = if (q >> 48) & 255 == 1 { 64 } else { 0 };
@@ -136,34 +214,54 @@ pub fn water_vertices(
         // or the sea and the flowing look blends into the still one with no line between them. The way is the
         // quad's, from its middle (or its strongest corner, on a quad at the fade's edge).
         let mut corner_flow = [0u8; 4];
-        let flow_code = flow_at.filter(|_| face == 2 && high).and_then(|at| {
-            // The quad's size along x and z (a top face runs `w` along z and `h` along x).
-            let mut ext = [0.0f32; 3];
-            ext[u] = w;
-            ext[v] = h;
-            let wx = |a: f32| origin[0] + (base[0] + a * ext[0]) * cell;
-            let wz = |b: f32| origin[2] + (base[2] + b * ext[2]) * cell;
-            let mut way = at(wx(0.5), wz(0.5)).filter(|f| f.2 > 0.0);
-            let mut best = way.map_or(0.0, |f| f.2);
-            for (c, slot) in corner_flow.iter_mut().enumerate() {
-                let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
-                if let Some(f) = at(wx(a), wz(b)) {
-                    *slot = (f.2 * 3.0).round().clamp(0.0, 3.0) as u8;
-                    if f.2 > best {
-                        best = f.2;
-                        way = Some(f);
+        // The way per corner (`TERRANE_WATER_FIELD`): each corner carries its own angle, so the flow is one smooth field
+        // across the face and the faces around it, not one flat angle per face.
+        let mut corner_code = [0u8; 4];
+        let field = field_look();
+        let flow_code = flow_at
+            .filter(|_| face == 2 && high && !poured)
+            .and_then(|at| {
+                // The quad's size along x and z (a top face runs `w` along z and `h` along x).
+                let mut ext = [0.0f32; 3];
+                ext[u] = w;
+                ext[v] = h;
+                let wx = |a: f32| origin[0] + (base[0] + a * ext[0]) * cell;
+                let wz = |b: f32| origin[2] + (base[2] + b * ext[2]) * cell;
+                let mut way = at(wx(0.5), wz(0.5)).filter(|f| f.2 > 0.0);
+                let mut best = way.map_or(0.0, |f| f.2);
+                for (c, slot) in corner_flow.iter_mut().enumerate() {
+                    let (a, b) = ((c & 1) as f32, (c >> 1) as f32);
+                    if let Some(f) = at(wx(a), wz(b)) {
+                        *slot = (f.2 * 3.0).round().clamp(0.0, 3.0) as u8;
+                        if f.2 > 0.0 {
+                            corner_code[c] = angle_code(f.0, f.1);
+                        }
+                        if f.2 > best {
+                            best = f.2;
+                            way = Some(f);
+                        }
                     }
                 }
-            }
-            let (dx, dz, _) = way?;
-            if corner_flow == [0; 4] {
-                return None;
-            }
-            let a = dz.atan2(dx).rem_euclid(std::f32::consts::TAU);
-            Some(1 + ((a / std::f32::consts::TAU * 254.0).round() as u8).min(253))
-        });
+                let (dx, dz, _) = way?;
+                if corner_flow == [0; 4] {
+                    return None;
+                }
+                let code = angle_code(dx, dz);
+                for slot in corner_code.iter_mut().filter(|s| **s == 0) {
+                    *slot = code;
+                }
+                Some(code)
+            });
         if flow_code.is_none() {
             corner_flow = [0; 4];
+        }
+        if poured && face == 2 {
+            // Poured water: strength 0-3 in bits 6-7 and angle in 64 steps in bits 0-5, per corner.
+            for c in 0..4 {
+                let b = (corner_depth >> (8 * c)) & 255;
+                corner_flow[c] = (b >> 6) as u8;
+                corner_code[c] = 1 + (((b & 63) as f32 / 64.0 * 254.0).round() as u8).min(253);
+            }
         }
         let corner = |a: f32, b: f32| {
             let mut p = base;
@@ -181,17 +279,43 @@ pub fn water_vertices(
             // lower river reach or to the sea becomes a slope. Side faces drop at both ends, so the wall under the
             // slope shrinks to nothing instead of turning inside out.
             let byte = (ramp >> (8 * c)) & 255;
-            if byte != 255 && (top || d != 1) {
-                p[1] = p[1].min(cell_y - 1.0 + byte as f32 / 16.0);
+            // Only a part-full surface cell shrinks its sides. A full cell (a falling column's sheet over the pool at
+            // a fall's foot) keeps its walls: dropping them opened a hole down to the bed, where the pool has no top
+            // of its own under the falling water.
+            if byte != 255 && ((d == 1 && top) || (d != 1 && (surface < 0.99 || poured))) {
+                let drop = cell_y - 1.0 + byte as f32 / 16.0;
+                // A side face never sinks under its own cell: the cells below keep their walls, so no gap opens.
+                p[1] = if d != 1 {
+                    p[1].min(drop.max(cell_y))
+                } else {
+                    p[1].min(drop)
+                };
             }
             let land = (packed >> (4 * c)) & 15;
             let deeper = (packed >> (16 + 4 * c)) & 15;
             let depth = ((corner_depth >> (8 * c)) & 255) as u8;
+            // 255 in red marks the outer edge of a fall's sheet on the high path (a side face with air beside it along
+            // the face, `mesh::EDGE_BIT`): water.wgsl churns it white.
+            let red = if high && edge {
+                255
+            } else if poured {
+                // Poured water: its way at this corner on the high path; the low path reads a fixed depth.
+                if high {
+                    corner_code[c as usize]
+                } else {
+                    4
+                }
+            } else if field && corner_code[c as usize] != 0 {
+                corner_code[c as usize]
+            } else {
+                flow_code.unwrap_or(if high { 0 } else { depth })
+            };
             let color = [
                 // The high path never reads the depth (it measures it per pixel), so still water carries 0 there.
-                flow_code.unwrap_or(if high { 0 } else { depth }),
+                red,
                 (land.min(4) * 12) as u8 + 64 * lamp,
-                (deeper.min(4) * 12) as u8 + ring,
+                // Bit 7 of blue marks poured water (water.wgsl).
+                (deeper.min(4) * 12) as u8 + ring + if poured { 128 } else { 0 },
                 alpha + 64 * corner_flow[c as usize],
             ];
             Vertex {
@@ -346,6 +470,20 @@ pub fn rain_rings_on() -> bool {
     *ON.get_or_init(|| std::env::var("TERRANE_WATER_RAIN").as_deref() != Ok("off"))
 }
 
+/// A flow's way as one byte of the red channel: 1 + its angle in 254 steps (0 is still water).
+fn angle_code(dx: f32, dz: f32) -> u8 {
+    let a = dz.atan2(dx).rem_euclid(std::f32::consts::TAU);
+    1 + ((a / std::f32::consts::TAU * 254.0).round() as u8).min(253)
+}
+
+/// The flow field and the poured-water look: the way is one smooth field (an angle at every corner, streaks snapped to
+/// 32 lane directions), and water from a bucket is a body of its own. `TERRANE_WATER_FIELD=off` brings back the old flat
+/// angle per face and the old bucket look (the mesher's `TERRANE_WATER_POUR=off` is the same switch for the shapes).
+pub fn field_look() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_WATER_FIELD").as_deref() != Ok("off"))
+}
+
 /// Current streaks (water-tinted dashes along the flow) instead of white flecks; `TERRANE_WATER_STREAKS=off` for the old look.
 fn streaks_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -395,7 +533,7 @@ pub struct Renderer {
     last_wade: Option<f32>,
     water_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32, [f32; 6])>,
     /// Fall feet per chunk (`Extra::falls`), for the splashes and mist.
-    falls: BTreeMap<ChunkPos, Vec<[f32; 4]>>,
+    falls: BTreeMap<ChunkPos, Vec<FallFoot>>,
 }
 
 impl Renderer {
@@ -411,7 +549,29 @@ impl Renderer {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water"),
-            source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("water.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                {
+                    let src: String = crate::with_atmosphere!("water.wgsl").into();
+                    let src = if std::env::var("TERRANE_WATER_SHALLOW_NET").as_deref() == Ok("off")
+                    {
+                        src.replace(
+                            "const SHALLOW_NET: f32 = 1.0;",
+                            "const SHALLOW_NET: f32 = 0.0;",
+                        )
+                    } else {
+                        src
+                    };
+                    if std::env::var("TERRANE_WATER_SHALLOW_TINT").as_deref() == Ok("off") {
+                        src.replace(
+                            "const SHALLOW_TINT: f32 = 8.0;",
+                            "const SHALLOW_TINT: f32 = 0.0;",
+                        )
+                    } else {
+                        src
+                    }
+                }
+                .into(),
+            ),
         });
         let vis = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let layout_g2 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -679,21 +839,51 @@ impl Renderer {
         self.falls.clear();
     }
 
-    /// The fall feet within `reach` blocks of `eye`, nearest first, at most `max` of them.
+    /// The fall feet within `reach` blocks of `eye`, nearest first, at most `max` of them: the point where the sheet
+    /// lands on the water, and the whole fall's height in blocks.
     pub fn falls_near(&self, eye: [f32; 3], reach: f32, max: usize) -> Vec<[f32; 4]> {
         let mut near: Vec<(f32, [f32; 4])> = self
             .falls
-            .values()
-            .flatten()
-            .filter_map(|f| {
-                let d2 =
-                    (f[0] - eye[0]).powi(2) + (f[1] - eye[1]).powi(2) + (f[2] - eye[2]).powi(2);
-                (d2 < reach * reach).then_some((d2, *f))
+            .iter()
+            .flat_map(|(pos, v)| v.iter().map(move |f| (*pos, f)))
+            .filter(|(_, f)| !f.bottom_open)
+            .filter_map(|(pos, f)| {
+                let d2 = (f.at[0] - eye[0]).powi(2)
+                    + (f.at[1] - eye[1]).powi(2)
+                    + (f.at[2] - eye[2]).powi(2);
+                if d2 >= reach * reach {
+                    return None;
+                }
+                let h = fall_height_in(&self.falls, pos, f)?;
+                // Foam, spray and mist start in the open air beside the sheet, not inside its cell, so they are not
+                // seen through (or hidden by) the water. The farther out, the broader the foam disc (`water_fx`).
+                let off = 0.6 + 0.75 * (h / 6.0).clamp(0.8, 2.0);
+                Some((
+                    d2,
+                    [
+                        f.at[0] + f.out[0] * off,
+                        f.at[1],
+                        f.at[2] + f.out[1] * off,
+                        h,
+                    ],
+                ))
             })
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        near.truncate(max);
-        near.into_iter().map(|(_, f)| f).collect()
+        // A wide sheet has a foot in every column; without spacing the nearest step's feet took every slot and a
+        // second fall a little further off threw nothing. Keep feet at least 2.5 blocks apart.
+        let mut out: Vec<[f32; 4]> = Vec::with_capacity(max);
+        for (_, f) in near {
+            if out.len() >= max {
+                break;
+            }
+            if out.iter().all(|o| {
+                (o[0] - f[0]).powi(2) + (o[1] - f[1]).powi(2) + (o[2] - f[2]).powi(2) > 6.25
+            }) {
+                out.push(f);
+            }
+        }
+        out
     }
 
     /// Whether any water chunk is drawn this frame (inside the frustum and revealed).
@@ -739,7 +929,7 @@ impl Renderer {
                 self.lens[0],
                 self.lens[1],
                 if rain_rings_on() { 1.0 } else { 0.0 },
-                0.0,
+                if field_look() { 1.0 } else { 0.0 },
             ],
         };
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
@@ -1072,5 +1262,41 @@ mod tests {
         )
         .validate(&module)
         .expect("water.wgsl does not validate");
+    }
+}
+
+#[cfg(test)]
+mod fall_tests {
+    use super::*;
+
+    fn foot(at: [f32; 3], h: f32, top_open: bool, bottom_open: bool) -> FallFoot {
+        FallFoot {
+            at,
+            h,
+            top_open,
+            bottom_open,
+            out: [0.0, 0.0],
+        }
+    }
+
+    #[test]
+    fn a_tall_fall_is_one_foot_as_tall_as_the_whole_sheet() {
+        let mut r = BTreeMap::new();
+        // Chunk y 2 (blocks 64..96): the foot, a 2-block stub under a sheet that goes on above.
+        r.insert(
+            ChunkPos::new(0, 0, 2, 0),
+            vec![foot([4.5, 94.0, 4.5], 2.0, true, false)],
+        );
+        // Chunk y 3: the whole chunk, then the top piece in chunk y 4.
+        r.insert(
+            ChunkPos::new(0, 0, 3, 0),
+            vec![foot([4.5, 96.0, 4.5], 32.0, true, true)],
+        );
+        r.insert(
+            ChunkPos::new(0, 0, 4, 0),
+            vec![foot([4.5, 128.0, 4.5], 5.0, false, true)],
+        );
+        let pos = ChunkPos::new(0, 0, 2, 0);
+        assert_eq!(fall_height_in(&r, pos, &r[&pos][0]), Some(39.0));
     }
 }

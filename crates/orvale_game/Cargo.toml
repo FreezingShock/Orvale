@@ -23,3 +23,6 @@ heap-profile = ["terrane_app/heap-profile", "dep:dhat"]
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1.12"
+
+[dev-dependencies]
+glam = "0.34"

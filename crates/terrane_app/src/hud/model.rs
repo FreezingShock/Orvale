@@ -32,6 +32,26 @@ pub fn colour(stack: &Stack) -> [u8; 3] {
 }
 
 /// The cache key of a stack's look: its material key, or its gear key.
+thread_local! {
+    /// A capture aid (`hud_drops_rarity`): an item id shown at this rarity whatever it really is.
+    static FORCE_RARITY: RefCell<HashMap<&'static str, rarity::Rarity>> = RefCell::new(HashMap::new());
+}
+
+/// Capture only: show drops of `item` at rarity `r`.
+pub fn force_drop_rarity(item: &'static str, r: rarity::Rarity) {
+    FORCE_RARITY.with(|m| m.borrow_mut().insert(item, r));
+}
+
+/// The rarity a drop of this stack shows.
+fn drop_rarity(stack: &Stack) -> rarity::Rarity {
+    if let Stack::Gear(g) = stack {
+        if let Some(r) = FORCE_RARITY.with(|m| m.borrow().get(g.item).copied()) {
+            return r;
+        }
+    }
+    rarity::of(stack)
+}
+
 fn key(stack: &Stack) -> String {
     match stack {
         Stack::Material { key, .. } => format!("m:{key}"),
@@ -43,7 +63,14 @@ fn key(stack: &Stack) -> String {
                 orvale_core::gameplay::enchant::glint(g)
             )
         }
-        Stack::Gear(g) => format!("g:{}", g.item),
+        // Rarity and the enchant look follow the piece, so two swords of different rarity or enchanting each get
+        // their own drop outline and glint.
+        Stack::Gear(g) => format!(
+            "g:{}:{}:{}",
+            g.item,
+            drop_rarity(stack) as u8,
+            enchant_shine_rgb_real(stack).is_some()
+        ),
     }
 }
 
@@ -108,6 +135,16 @@ pub fn icon_pixels(stack: &Stack) -> Vec<u8> {
             };
         }
     }
+    // Flour sacks and loaves lie on a surface, so they read best from nearly above (Nate, 16 Dec).
+    if matches!(
+        key(stack).as_str(),
+        "m:orvale:wheat_flour"
+            | "m:orvale:barley_flour"
+            | "m:orvale:wheat_bread"
+            | "m:orvale:barley_bread"
+    ) {
+        v.pitch = 1.0;
+    }
     icon_bake::bake(&boxes(&look), ICON_PX, v, Some(theme::NIGHT))
 }
 
@@ -153,8 +190,9 @@ const SPARKLE_FROM: rarity::Rarity = rarity::Rarity::Rare;
 /// rarity colour (more stars for higher rarity). Nothing is listed per item, so new items get it with no work.
 pub fn fx_wants(stack: &Stack) -> super::icon_fx::Wants {
     use orvale_core::gameplay::rarity::Rarity;
-    let shimmer =
+    let enchanted =
         matches!(stack, Stack::Gear(g) if orvale_core::gameplay::enchant::glint(g).is_some());
+    let (outline, glint) = shine_parts();
     let rar = rarity::of(stack);
     let sparkles = (rar >= SPARKLE_FROM).then(|| {
         let n = match rar {
@@ -164,12 +202,21 @@ pub fn fx_wants(stack: &Stack) -> super::icon_fx::Wants {
         };
         (rar.colour(), n)
     });
-    super::icon_fx::Wants { shimmer, sparkles }
+    super::icon_fx::Wants {
+        shimmer: enchanted && glint,
+        outline: enchanted && outline,
+        rgb: rar.colour(),
+        sparkles,
+    }
 }
 
 /// Paints a stack's icon into `rect`, then the icon polish over it (enchant shimmer, rarity sparkles; see
 /// `icon_fx`). The polish is read from the stack, so every item gets it.
 pub fn paint_icon(p: &Painter, rect: Rect, stack: &Stack) {
+    let w = fx_wants(stack);
+    if w.outline && super::icon_fx::enabled() && rect.width() >= 18.0 {
+        super::icon_fx::outline(p, rect, mask_texture(p.ctx(), stack).id(), w.rgb);
+    }
     let t = texture(p.ctx(), stack);
     p.image(
         t.id(),
@@ -177,7 +224,7 @@ pub fn paint_icon(p: &Painter, rect: Rect, stack: &Stack) {
         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         Color32::WHITE,
     );
-    super::icon_fx::decorate(p, rect, fx_wants(stack), &key(stack), || {
+    super::icon_fx::decorate(p, rect, w, &key(stack), || {
         mask_texture(p.ctx(), stack).id()
     });
 }
@@ -312,10 +359,16 @@ pub struct DropMesh {
     clear: Vec<Bx>,
     /// The shell in the item's own colour: the stand-in drawn for a far drop, a handful of boxes.
     proxy: Vec<Bx>,
+    /// One glowing box round the whole model: what a drop past the detail budget draws (`Detail::Speck`).
+    speck: Vec<Bx>,
     pub size: f32,
     pub form: Form,
     pub glow: [u8; 3],
     pub rarity: [u8; 3],
+    /// An enchanted item: its drop also gets the glint fill, as the held item does.
+    pub enchanted: bool,
+    /// `boxes` and `open` as faces, built once (`actor::cached_faces`).
+    cached: Vec<crate::actor::CachedFace>,
 }
 
 impl DropMesh {
@@ -363,18 +416,45 @@ impl DropMesh {
                 })
                 .collect()
         };
-        let open = open_faces(&boxes);
+        let speck = {
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for b in &boxes {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(b.min[k]);
+                    hi[k] = hi[k].max(b.max[k]);
+                }
+            }
+            if boxes.is_empty() {
+                Vec::new()
+            } else {
+                vec![Bx {
+                    min: lo,
+                    max: hi,
+                    rgb: look.glow,
+                    glow: true,
+                }]
+            }
+        };
+        let mut open = open_faces(&boxes);
+        // A block's boards: drop the faces no view can see, as the held block does (`hide_shell_faces`, #586).
+        if look.form == Form::Block {
+            hide_shell_faces(&boxes, &mut open);
+        }
+        let cached = crate::actor::cached_faces(&boxes, Some(&open));
         DropMesh {
+            cached,
             open,
             boxes,
             shell,
             faces,
             clear,
             proxy,
+            speck,
             size,
             form: look.form,
             glow: look.glow,
-            rarity: rarity::of(stack).colour(),
+            rarity: drop_rarity(stack).colour(),
+            enchanted: enchant_shine_rgb_real(stack).is_some(),
         }
     }
 
@@ -388,7 +468,7 @@ impl DropMesh {
 
 /// For a model made of equal cubes on one grid (a sprite's voxels), the faces of each that do not touch another cube.
 /// Any other model keeps every face.
-fn open_faces(bx: &[Bx]) -> Vec<u8> {
+pub(crate) fn open_faces(bx: &[Bx]) -> Vec<u8> {
     let Some(first) = bx.first() else {
         return Vec::new();
     };
@@ -449,6 +529,8 @@ pub enum Detail {
     Near,
     /// A few boxes in the item's colour, glowing: it still reads as a lit speck far off.
     Far,
+    /// One glowing box: a drop past the frame's detail budget (`TERRANE_DROP_LOD`). A speck of its colour.
+    Speck,
 }
 
 /// Draws one drop: the mesh at `at` turned by `spin` and scaled by `scale` (a merge pulse), with `copies` models in a
@@ -480,29 +562,49 @@ pub fn draw_drop(
     } else {
         1
     };
-    for off in HEAP.iter().take(copies) {
+    for (ci, off) in HEAP.iter().take(copies).enumerate() {
         let m = Mat4::from_translation(at)
             * Mat4::from_rotation_y(spin)
             * Mat4::from_translation(Vec3::from_array(*off) * mesh.size)
             * Mat4::from_scale(Vec3::splat(size))
             * lay;
-        if detail == Detail::Far {
-            frame.boxes(Layer::World, m, &mesh.proxy, 255);
+        if detail == Detail::Speck {
+            frame.boxes_inst(m, &mesh.speck, 255);
             continue;
         }
-        frame.boxes_faces(Layer::World, m, &mesh.boxes, Some(&mesh.open), 255);
-        frame.boxes(Layer::World, m, &mesh.clear, 0);
-        frame.hull_faces(
+        if detail == Detail::Far {
+            frame.boxes_inst(m, &mesh.proxy, 255);
+            continue;
+        }
+        crate::char_prof::lap("drop:other");
+        frame.faces_cached_facing(Layer::World, m, &mesh.cached, 255, eye);
+        crate::char_prof::lap("drop:body");
+        // The same outline and glint code as the held item (`draw_shine`). A drop always has its rarity outline; the
+        // glint fill joins it on enchanted gear and follows the Options toggle, as held items and icons do.
+        // The heap's second and third copies sit against the first: they keep the outline, and the glint and halo are
+        // drawn once, on the first copy, so a stack costs far fewer vertices.
+        let glint = ci == 0 && mesh.enchanted && shine_parts().1;
+        draw_shine(
+            frame,
             Layer::World,
             m,
-            &mesh.shell,
-            Some(&mesh.faces),
-            RIM / size,
-            eye,
+            &Shine {
+                boxes: &mesh.boxes,
+                faces: &mesh.open,
+                shell: &mesh.shell,
+                shell_faces: &mesh.faces,
+                clear: &mesh.clear,
+            },
             mesh.rarity,
-            220,
+            true,
+            glint,
+            RIM / size,
+            HELD_GLINT_GROW / size,
+            size * DROP_RIM_FAR,
+            eye,
         );
-        if detail == Detail::Full {
+        crate::char_prof::lap("drop:shine");
+        if detail == Detail::Full && ci == 0 {
             frame.hull_faces(
                 Layer::World,
                 m,
@@ -510,15 +612,16 @@ pub fn draw_drop(
                 Some(&mesh.faces),
                 HALO / size,
                 eye,
-                mesh.glow,
+                mesh.rarity,
                 40,
             );
         }
     }
+    crate::char_prof::lap("drop:halo");
     if detail == Detail::Full {
         let lift = (at.y - ground.y).max(0.0);
         if fade > 0.0 {
-            frame.pool(ground, 0.42, mesh.glow, 0.5 / (1.0 + 2.0 * lift) * fade);
+            frame.pool(ground, 0.42, mesh.rarity, 0.5 / (1.0 + 2.0 * lift) * fade);
         }
     }
 }
@@ -785,6 +888,12 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
                 * Mat4::from_scale(Vec3::splat(1.05))
         }
         // A sword's blade goes up and forward from the fist; a tool's head goes forward. Both are as large as a forearm.
+        // A spear points straight out ahead and a little up, along the line of sight, its head well out in front of the
+        // fist: the jab then drives it along its own length.
+        Form::Tool if held.spear => {
+            aim(Vec3::new(-0.42, 0.75, 0.75), Vec3::new(1.0, 0.0, 0.0))
+                * Mat4::from_scale(Vec3::splat(0.8))
+        }
         Form::Tool if held.sword => match p.sword {
             // A: leaning up, forward and a little left, flat side turned off the view (as before).
             0 => {
@@ -891,7 +1000,10 @@ fn swing_turn(held: &HeldMesh, arc: f32) -> Mat4 {
     if held.form != Form::Tool {
         return Mat4::IDENTITY;
     }
-    if held.sword {
+    if held.spear {
+        // A jab drives straight out (`view_pos`); the spear does not tip or sweep.
+        Mat4::IDENTITY
+    } else if held.sword {
         Mat4::from_rotation_z(0.75 * arc) * Mat4::from_rotation_x(0.25 * arc)
     } else {
         Mat4::from_rotation_x(0.55 * arc)
@@ -950,6 +1062,7 @@ pub fn draw_held(
         Layer::World
     };
     frame.boxes_faces(layer, m, &held.boxes, Some(&held.faces), 255);
+    enchant_shine(frame, stack, layer, m, &held);
     if held.form == Form::Tool && first.is_none() {
         // The fist closes on the handle, turned with it: y along the handle, thumb toward the body (+x of the arm).
         let grip = held_grip(&held, first, arc, beat);
@@ -998,7 +1111,178 @@ pub fn draw_held_fist(
         beat,
     );
     frame.boxes_faces(Layer::World, m, &held.boxes, Some(&held.faces), 255);
+    enchant_shine(frame, stack, Layer::World, m, &held);
     m
+}
+
+/// How far the held enchant outline and glint shell stand off the model, in model units (about blocks).
+const HELD_RIM: f32 = 0.011;
+/// How far behind the model the first-person rim is pushed, in blocks (more than the model is deep).
+const HELD_RIM_FAR: f32 = 0.3;
+const HELD_GLINT_GROW: f32 = 0.004;
+/// Strongest alpha of the held glint shell and of the outline.
+const HELD_GLINT_ALPHA: u8 = 215;
+const HELD_RIM_ALPHA: u8 = 235;
+
+thread_local! {
+    /// A capture aid (`hand_hold_<item>_ench_<rarity>_<outline|glint>`): the colour and parts the held enchant look
+    /// shows, whatever the item's real rarity. `(rarity, outline, glint)`.
+    static SHINE_DEMO: std::cell::Cell<Option<(rarity::Rarity, bool, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The Options choice for the enchant look (held items and icons): bit 0 the outline, bit 1 the glint. Both on by default.
+static SHINE_PARTS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(3);
+
+/// Sets which parts of the enchant look show (the Options toggles). A capture override beats it for held items.
+pub fn set_shine_parts(outline: bool, glint: bool) {
+    SHINE_PARTS.store(
+        u8::from(outline) | (u8::from(glint) << 1),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// `(outline, glint)` as the Options set them.
+pub fn shine_parts() -> (bool, bool) {
+    let v = SHINE_PARTS.load(std::sync::atomic::Ordering::Relaxed);
+    (v & 1 != 0, v & 2 != 0)
+}
+
+/// Sets the capture override of the held enchant look from the tail of a `_ench` demo name, e.g. `epic_outline`.
+pub fn set_shine_demo(tail: &str) {
+    use rarity::Rarity::*;
+    let mut parts = tail.split('_');
+    let r = match parts.next() {
+        Some("common") => Common,
+        Some("uncommon") => Uncommon,
+        Some("rare") => Rare,
+        Some("epic") => Epic,
+        Some("legendary") => Legendary,
+        Some("mythic") => Mythic,
+        Some("divine") => Divine,
+        _ => {
+            SHINE_DEMO.set(None);
+            return;
+        }
+    };
+    let (outline, glint) = match parts.next() {
+        Some("outline") => (true, false),
+        Some("glint") => (false, true),
+        _ => (true, true),
+    };
+    SHINE_DEMO.set(Some((r, outline, glint)));
+}
+
+/// Whether a stack is enchanted gear (ignores the capture override).
+fn enchant_shine_rgb_real(stack: &Stack) -> Option<()> {
+    matches!(stack, Stack::Gear(g) if orvale_core::gameplay::enchant::glint(g).is_some())
+        .then_some(())
+}
+
+/// The rarity colour an enchanted stack shines in, or None for anything unenchanted.
+pub fn enchant_shine_rgb(stack: &Stack) -> Option<[u8; 3]> {
+    match stack {
+        Stack::Gear(g) if orvale_core::gameplay::enchant::glint(g).is_some() => Some(
+            SHINE_DEMO
+                .get()
+                .map_or_else(|| rarity::of(stack), |d| d.0)
+                .colour(),
+        ),
+        _ => None,
+    }
+}
+
+/// An enchanted held item (first person and third, anything that holds it): an outline round it in its rarity colour,
+/// as a dropped item has, and a glint shell over it, the same colour, with a band sweeping across (`actor.wgsl`).
+fn enchant_shine(frame: &mut Frame, stack: &Stack, layer: Layer, m: Mat4, held: &HeldMesh) {
+    let Some(rgb) = enchant_shine_rgb(stack) else {
+        return;
+    };
+    let (outline, glint) = SHINE_DEMO.get().map_or_else(shine_parts, |d| (d.1, d.2));
+    // In first person the model is close and its layers are deep, so the rim is pushed back behind the model.
+    let far = if matches!(layer, Layer::Hand) {
+        HELD_RIM_FAR
+    } else {
+        0.0
+    };
+    let eye = frame.eye;
+    draw_shine(
+        frame,
+        layer,
+        m,
+        &Shine {
+            boxes: &held.boxes,
+            faces: &held.faces,
+            shell: &held.rim_shell,
+            shell_faces: &held.rim_faces,
+            clear: &held.rim_clear,
+        },
+        rgb,
+        outline,
+        glint,
+        HELD_RIM,
+        HELD_GLINT_GROW,
+        far,
+        eye,
+    );
+}
+
+/// How far behind a dropped item its outline is pushed, as a share of the drop's size (see `HELD_RIM_FAR`).
+const DROP_RIM_FAR: f32 = 0.5;
+
+/// The parts of a model the shared outline and glint need: the model's own boxes and visible faces, the outline shell
+/// with its outer faces, and the clear copy a banded shell hides its back faces with.
+struct Shine<'a> {
+    boxes: &'a [Bx],
+    faces: &'a [u8],
+    shell: &'a [Bx],
+    shell_faces: &'a [u8],
+    clear: &'a [Bx],
+}
+
+/// The one outline and glint painter: held items (both views) and dropped items both draw through it, so the two
+/// cannot drift apart. `far` pushes the outline straight away from the eye so it shows only past the silhouette.
+#[allow(clippy::too_many_arguments)]
+fn draw_shine(
+    frame: &mut Frame,
+    layer: Layer,
+    m: Mat4,
+    p: &Shine,
+    rgb: [u8; 3],
+    outline: bool,
+    glint: bool,
+    rim: f32,
+    glint_grow: f32,
+    far: f32,
+    eye: Vec3,
+) {
+    if outline && !p.clear.is_empty() {
+        frame.boxes(layer, m, p.clear, 0);
+    }
+    if outline {
+        frame.hull_faces_far(
+            layer,
+            m,
+            p.shell,
+            Some(p.shell_faces),
+            rim,
+            eye,
+            rgb,
+            HELD_RIM_ALPHA,
+            far,
+        );
+    }
+    if glint {
+        frame.glint_faces(
+            layer,
+            m,
+            p.boxes,
+            Some(p.faces),
+            glint_grow,
+            rgb,
+            HELD_GLINT_ALPHA,
+            eye,
+        );
+    }
 }
 
 /// Where `draw_held` puts a held item on a figure (third person), without drawing it.
@@ -1087,22 +1371,24 @@ fn held_grip(held: &HeldMesh, first: Option<Mat4>, arc: f32, beat: &Beat) -> Mat
         Some(to_arm) if held.bow => to_arm * bow_pose(),
         Some(to_arm) => {
             // The swing turns the item in view axes before the view is turned into the arm's.
-            let g = grip_first(&held, to_arm);
-            let turn = to_arm * view_turn(beat) * swing_turn(&held, arc) * to_arm.inverse();
+            let g = grip_first(held, to_arm);
+            let turn = to_arm * view_turn(beat) * swing_turn(held, arc) * to_arm.inverse();
             let moved = Vec3::from_array(beat.view_pos);
+            // A food being eaten shrinks bite by bite (`view_scale`); never to nothing.
+            let size = (1.0 + beat.view_scale).max(0.05);
             if held.form == Form::Tool {
                 // No arm is drawn (as in Minecraft): the tool is a little larger and sits low and to the right, its
                 // handle running off the bottom of the screen where the hand would be.
                 let off = to_arm
                     * Mat4::from_translation(TOOL_OFFSET + TOOL_LIFT * arc + moved)
                     * to_arm.inverse();
-                off * turn * Mat4::from_scale(Vec3::splat(TOOL_SCALE)) * g
+                off * turn * Mat4::from_scale(Vec3::splat(TOOL_SCALE * size)) * g
             } else {
                 // A block or material floats low at the right, as it does in Minecraft.
                 let off = to_arm
                     * Mat4::from_translation(Vec3::new(0.22, -0.1, 0.0) + moved)
                     * to_arm.inverse();
-                off * turn * g
+                off * turn * Mat4::from_scale(Vec3::splat(size)) * g
             }
         }
         // The wrist tips the item from pointing out of the fist toward lying along the arm (about the fist's x), then
@@ -1133,11 +1419,18 @@ pub struct HeldMesh {
     pub form: Form,
     /// A sword (a tool that fights), which holds a different first-person grip from the other tools.
     pub sword: bool,
+    /// A spear: a fighting tool held further up its shaft, pointing forward, with no sweep in its swing.
+    pub spear: bool,
     pub grip: Vec3,
     /// A hoe whose blade is swung to the other side of the hand (see `item_look::holds_mirrored`).
     pub mirrored: bool,
     /// A bow: held in one fixed first-person pose, whatever the move (only its string and arrow change).
     pub bow: bool,
+    /// The enchant outline's shell and the faces of it that are on the outside (as `DropMesh` has), and, for a model
+    /// with too many boxes for a voxel outline, a clear copy that hides the outline behind the model.
+    rim_shell: Vec<Bx>,
+    rim_faces: Vec<u8>,
+    rim_clear: Vec<Bx>,
 }
 
 thread_local! {
@@ -1286,19 +1579,54 @@ fn build_held(stack: &Stack) -> HeldMesh {
     if item_look::holds_mirrored(stack) {
         mirror_about_handle(&look, &mut boxes, &mut grip);
     }
+    // A spear is held a third of the way up its shaft, so the butt trails behind the fist and the head leads.
+    if is_spear(stack) {
+        let (lo, hi) = item_look::bounds(&look.pieces);
+        grip.y = lo[1] + 0.34 * (hi[1] - lo[1]);
+    }
     let mut faces = vec![0x3Fu8; boxes.len()];
     if look.form == Form::Block {
         hide_shell_faces(&boxes, &mut faces);
     }
+    // The enchant outline follows the voxels as the drop's rim does; a block or a very big model uses a banded shell.
+    let voxels = boxes.len() <= VOXEL_OUTLINE_MAX && look.form != Form::Block;
+    let (rim_shell, rim_faces) = if voxels {
+        (boxes.clone(), open_faces(&boxes))
+    } else {
+        outline_boxes(&boxes, look.form)
+    };
+    let rim_clear = if boxes.len() <= VOXEL_OUTLINE_MAX {
+        Vec::new()
+    } else {
+        rim_shell
+            .iter()
+            .map(|b| Bx {
+                min: b.min.map(|v| v - HELD_RIM * 0.4),
+                max: b.max.map(|v| v + HELD_RIM * 0.4),
+                ..*b
+            })
+            .collect()
+    };
     HeldMesh {
+        rim_shell,
+        rim_faces,
+        rim_clear,
         grip,
         mirrored: item_look::holds_mirrored(stack),
         bow: matches!(stack, Stack::Gear(g) if orvale_core::bow::def(g.item).is_some()),
         form: look.form,
         sword: is_sword(stack),
+        spear: is_spear(stack),
         boxes,
         faces,
     }
+}
+
+/// Is the stack a spear: a fighting tool whose weapon line is the spear.
+pub(crate) fn is_spear(stack: &Stack) -> bool {
+    is_sword(stack)
+        && matches!(stack, Stack::Gear(g) if orvale_core::gameplay::weapons::kind_of(g.item)
+            == orvale_core::gameplay::weapons::Kind::Spear)
 }
 
 /// Is the stack a sword: a gear piece whose tool layer is the fight action.
@@ -1318,6 +1646,60 @@ pub(crate) fn is_sword(stack: &Stack) -> bool {
 mod tests {
     use super::*;
     use orvale_core::gameplay::item::Gear;
+
+    /// Vertices one drop pushes at each detail level, for a few items (3 copies = a stack of 3). `cargo test --release
+    /// -p terrane_app --lib drop_vertex_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn drop_vertex_bench() {
+        use crate::actor::Frame;
+        let mut ench = Gear::new("orvale:rime_sword");
+        ench.enchants = vec![orvale_core::gameplay::enchant::Enchantment {
+            key: "orvale:keenedge",
+            level: 2,
+        }];
+        let items = [
+            (
+                "oak_log",
+                Stack::Material {
+                    key: "orvale:oak_log",
+                    count: 1,
+                },
+            ),
+            (
+                "cobble",
+                Stack::Material {
+                    key: "cobble",
+                    count: 1,
+                },
+            ),
+            ("rime_sword", Stack::Gear(Gear::new("orvale:rime_sword"))),
+            ("sword_ench", Stack::Gear(ench)),
+        ];
+        for (name, st) in items {
+            let mesh = drop_mesh(&st);
+            for (d, dn, copies) in [
+                (Detail::Full, "full", 1),
+                (Detail::Full, "full x3", 3),
+                (Detail::Near, "near", 1),
+            ] {
+                let mut f = Frame::default();
+                draw_drop(
+                    &mut f,
+                    &mesh,
+                    Vec3::ZERO,
+                    0.0,
+                    1.0,
+                    copies,
+                    Vec3::new(0.0, 1.0, 3.0),
+                    Vec3::ZERO,
+                    1.0,
+                    d,
+                );
+                println!("DROPVERTS {name} {dn}: {}", f.world.len());
+            }
+        }
+    }
 
     fn mat(key: &'static str) -> Stack {
         Stack::Material { key, count: 1 }
@@ -1455,6 +1837,12 @@ mod tests {
         // The forge's items first, so a look at the sheet starts with them.
         let mut forged: Vec<Stack> = Vec::new();
         for k in [
+            "orvale:iron_knife",
+            "orvale:gold_knife",
+            "orvale:diamond_knife",
+            "blast_furnace",
+            "smoker",
+            "cutting_board",
             "orvale:iron_bars",
             "orvale:gold_bars",
             "orvale:sunbrass_ingot",
@@ -1470,12 +1858,31 @@ mod tests {
             "orvale:gem_dust",
             "orvale:oak_log",
             "orvale:sap",
-            "orvale:sapling",
+            "oak_sapling",
             "orvale:stick",
             "orvale:ember",
             "orvale:pearl",
             "orvale:honeycomb",
+            "orvale:wheat",
             "orvale:wheat_seeds",
+            "orvale:barley",
+            "orvale:barley_seeds",
+            "orvale:rice",
+            "orvale:rice_seeds",
+            "orvale:corn",
+            "orvale:corn_seeds",
+            "orvale:carrot",
+            "orvale:potato",
+            "orvale:golden_carrot",
+            "orvale:baked_potato",
+            "orvale:carrot_cake_slice",
+            "orvale:cherry_pie_slice",
+            "orvale:wheat_pretzel",
+            "orvale:honey_biscuit",
+            "orvale:wheat_flour",
+            "orvale:barley_flour",
+            "orvale:wheat_bread",
+            "orvale:barley_bread",
         ] {
             forged.push(mat(k));
         }

@@ -179,4 +179,9 @@ pub trait PlantContent: Sync {
     ) {
         let _ = (plan, x, y, z, block, near, out);
     }
+    /// A finest chunk was just built from `chunk`, whose lowest corner is the world cell `lo`: the game may note what
+    /// stands in it (where its work blocks are). Called on a mesh worker thread. Does nothing by default.
+    fn chunk_built(&self, lo: [i32; 3], chunk: &crate::chunk::Chunk) {
+        let _ = (lo, chunk);
+    }
 }

@@ -19,7 +19,6 @@ use super::item::{Armour, Cost, Gear, Layer, Trinket};
 use super::profile::Profile;
 use super::rarity::Rarity;
 use crate::stats::Stat;
-use std::sync::atomic::{AtomicBool, Ordering};
 use terrane_core::registry::Tool;
 
 /// One enchant on a piece of gear: which one and its level (1 up to the enchant's peak).
@@ -156,7 +155,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Strength, 4.0)]),
         unlock: 1,
-        xp: 10,
+        xp: 100,
         blurb: "A whetted edge that never dulls.",
     },
     EnchantDef {
@@ -168,7 +167,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::CritDamage, 8.0)]),
         unlock: 3,
-        xp: 12,
+        xp: 120,
         blurb: "Critical hits bite deeper.",
     },
     EnchantDef {
@@ -180,7 +179,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::CritChance, 2.0)]),
         unlock: 6,
-        xp: 14,
+        xp: 140,
         blurb: "You see the gap in every guard.",
     },
     EnchantDef {
@@ -192,7 +191,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::AttackSpeed, 3.0)]),
         unlock: 8,
-        xp: 14,
+        xp: 140,
         blurb: "Lighter in the hand, quicker to swing.",
     },
     EnchantDef {
@@ -204,7 +203,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Regeneration, 0.5)]),
         unlock: 12,
-        xp: 18,
+        xp: 180,
         blurb: "The blade drinks, and you mend.",
     },
     EnchantDef {
@@ -216,7 +215,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Strength, 12.0), (Stat::Health, -15.0)]),
         unlock: 20,
-        xp: 30,
+        xp: 300,
         blurb: "Strength paid for in your own blood.",
     },
     EnchantDef {
@@ -228,7 +227,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Strength, 3.0), (Stat::CritDamage, 6.0)]),
         unlock: GILDED_AT,
-        xp: 60,
+        xp: 600,
         blurb: "Forged for the fall of crowned things.",
     },
     // Armour.
@@ -241,7 +240,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: Some("guard"),
         effect: Effect::Stats(&[(Stat::Defense, 3.0)]),
         unlock: 1,
-        xp: 10,
+        xp: 100,
         blurb: "Thicker plate. Replaces Sanctum.",
     },
     EnchantDef {
@@ -253,7 +252,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: Some("guard"),
         effect: Effect::Stats(&[(Stat::Ward, 1.0)]),
         unlock: 10,
-        xp: 18,
+        xp: 180,
         blurb: "A ward that turns part of every blow. Replaces Bulwark.",
     },
     EnchantDef {
@@ -265,7 +264,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Health, 4.0)]),
         unlock: 2,
-        xp: 10,
+        xp: 100,
         blurb: "A stronger heart under the plate.",
     },
     EnchantDef {
@@ -277,7 +276,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Regeneration, 0.2)]),
         unlock: 14,
-        xp: 18,
+        xp: 180,
         blurb: "Embers in the lining keep you mending.",
     },
     EnchantDef {
@@ -289,7 +288,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Intelligence, 6.0)]),
         unlock: 5,
-        xp: 12,
+        xp: 120,
         blurb: "Runes stitched along the brow.",
     },
     EnchantDef {
@@ -301,7 +300,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Respiration, 15.0)]),
         unlock: 4,
-        xp: 12,
+        xp: 120,
         blurb: "Hold your breath far longer under water.",
     },
     EnchantDef {
@@ -313,7 +312,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Health, 10.0)]),
         unlock: 16,
-        xp: 20,
+        xp: 200,
         blurb: "Old oak heart set behind the breastplate.",
     },
     EnchantDef {
@@ -325,7 +324,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Speed, 3.0)]),
         unlock: 6,
-        xp: 12,
+        xp: 120,
         blurb: "Longer steps for the long road.",
     },
     EnchantDef {
@@ -337,7 +336,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::FallGuard, 12.0)]),
         unlock: 3,
-        xp: 12,
+        xp: 120,
         blurb: "Land soft. Cuts fall damage.",
     },
     EnchantDef {
@@ -349,7 +348,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Defense, 8.0), (Stat::Speed, -4.0)]),
         unlock: 20,
-        xp: 30,
+        xp: 300,
         blurb: "Heavy as a cairn, and as hard to move.",
     },
     EnchantDef {
@@ -361,7 +360,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Chorus(0.1),
         unlock: GILDED_AT,
-        xp: 60,
+        xp: 600,
         blurb: "Every enchant you wear sings together.",
     },
     // Tools.
@@ -374,7 +373,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::MiningSpeed, 12.0)]),
         unlock: 1,
-        xp: 10,
+        xp: 100,
         blurb: "Stone gives way faster.",
     },
     EnchantDef {
@@ -386,7 +385,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::MiningFortune, 15.0)]),
         unlock: 8,
-        xp: 16,
+        xp: 160,
         blurb: "More ore from every vein.",
     },
     EnchantDef {
@@ -396,9 +395,9 @@ pub const ENCHANTS: &[EnchantDef] = &[
         max: 5,
         kind: Kind::Normal,
         group: None,
-        effect: Effect::Stats(&[(Stat::ChopPower, 12.0)]),
+        effect: Effect::Stats(&[(Stat::ChopPower, 0.05)]),
         unlock: 1,
-        xp: 10,
+        xp: 100,
         blurb: "Trunks fall in fewer strokes.",
     },
     EnchantDef {
@@ -410,7 +409,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::ForagingFortune, 15.0)]),
         unlock: 8,
-        xp: 16,
+        xp: 160,
         blurb: "The forest gives a little more.",
     },
     EnchantDef {
@@ -422,7 +421,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::FarmingFortune, 12.0)]),
         unlock: 1,
-        xp: 10,
+        xp: 100,
         blurb: "Fuller sheaves at harvest.",
     },
     EnchantDef {
@@ -434,7 +433,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::PerfectChance, 1.0)]),
         unlock: 5,
-        xp: 12,
+        xp: 120,
         blurb: "Steadier hands: more Perfect presses.",
     },
     EnchantDef {
@@ -446,7 +445,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Insight(3.0),
         unlock: 10,
-        xp: 16,
+        xp: 160,
         blurb: "Learn more from the work in hand.",
     },
     EnchantDef {
@@ -458,7 +457,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::Reach, 0.25)]),
         unlock: 15,
-        xp: 20,
+        xp: 200,
         blurb: "Reach a little further.",
     },
     EnchantDef {
@@ -470,7 +469,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::MagicFind, 4.0), (Stat::PerfectYield, 2.0)]),
         unlock: GILDED_AT,
-        xp: 60,
+        xp: 600,
         blurb: "A star in the handle points to rare things.",
     },
     // Trinkets.
@@ -483,7 +482,7 @@ pub const ENCHANTS: &[EnchantDef] = &[
         group: None,
         effect: Effect::Stats(&[(Stat::MagicFind, 2.0)]),
         unlock: 6,
-        xp: 14,
+        xp: 140,
         blurb: "Luck woven into the seam.",
     },
 ];
@@ -618,17 +617,7 @@ pub fn roman(level: u8) -> String {
 
 /// Whether tooltips write levels as Roman numerals (the default) or plain numbers. Set from the settings
 /// (`Settings::roman_numerals`) when they load and while the options page is open.
-static ROMAN: AtomicBool = AtomicBool::new(true);
-
-/// Sets the numeral style the tooltips use.
-pub fn set_roman(on: bool) {
-    ROMAN.store(on, Ordering::Relaxed);
-}
-
-/// Whether tooltips use Roman numerals.
-pub fn roman_numerals() -> bool {
-    ROMAN.load(Ordering::Relaxed)
-}
+pub use orvale_shell::numerals::{roman_numerals, set_roman};
 
 /// A level as the tooltips write it: `V`, or `5` with Roman numerals off.
 pub fn numeral(level: u8) -> String {
@@ -1614,7 +1603,7 @@ mod tests {
         assert_eq!(blood.rarity, Rarity::Legendary, "at the table cap");
         let sight = c.iter().find(|x| x.name == "TRUESIGHT").unwrap();
         assert_eq!(sight.rarity, Rarity::Common, "I of VI");
-        assert!(blood.text.contains("+40 Crit Damage"), "{}", blood.text);
+        assert!(blood.text.contains("+40% Crit Damage"), "{}", blood.text);
     }
 
     #[test]

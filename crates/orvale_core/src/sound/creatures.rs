@@ -18,6 +18,10 @@ pub fn level_trim(c: Creature) -> f32 {
         Creature::HareCall => 0.5,
         Creature::HareHurt | Creature::HareDeath => 0.55,
         Creature::DeerCall | Creature::DeerHurt | Creature::DeerDeath => 0.6,
+        Creature::FoxCall | Creature::FoxHurt | Creature::FoxDeath => 0.55,
+        Creature::ChickenCall | Creature::ChickenHurt | Creature::ChickenDeath => 0.5,
+        Creature::PigCall | Creature::PigHurt | Creature::PigDeath => 0.6,
+        c if c.villager().is_some() => 0.5,
         _ => 1.0,
     }
 }
@@ -71,11 +75,57 @@ pub enum Creature {
     DeerHurt,
     /// A deer dies: a low groan that sinks, a heavy body settling.
     DeerDeath,
+    /// A fox's rare call: a thin, rising yip with a rasp of breath.
+    FoxCall,
+    /// A fox is struck: a sharp bark-yelp over a small thud.
+    FoxHurt,
+    /// A fox dies: a yelp that breaks and falls away.
+    FoxDeath,
+    /// A spear thrust: a fast, narrow whoosh along the shaft and the grip's creak.
+    SpearJab,
+    /// A spear point striking: a sharp, dense puncture thunk.
+    SpearHit,
+    /// A chicken's cluck: a short, bright, nasal double note.
+    ChickenCall,
+    /// A chicken is struck: a sharp squawk over a flutter.
+    ChickenHurt,
+    /// A chicken dies: a squawk that cuts off and a light flop.
+    ChickenDeath,
+    /// A pig's grunt: a low, rough snuffle.
+    PigCall,
+    /// A pig is struck: a sharp squeal over a thud.
+    PigHurt,
+    /// A pig dies: a long squeal that sinks and a heavy drop.
+    PigDeath,
+    /// A villager's greeting: a bright, rising two-note hum (low voice).
+    VillagerGreetLow,
+    /// A villager's greeting: a bright, rising two-note hum (mid voice).
+    VillagerGreetMid,
+    /// A villager's greeting: a bright, rising two-note hum (high voice).
+    VillagerGreetHigh,
+    /// A villager's idle murmur: a soft, wandering three-note mumble (low voice).
+    VillagerMurmurLow,
+    /// A villager's idle murmur: a soft, wandering three-note mumble (mid voice).
+    VillagerMurmurMid,
+    /// A villager's idle murmur: a soft, wandering three-note mumble (high voice).
+    VillagerMurmurHigh,
+    /// A villager's fright: a quick, high gasp that breaks (low voice).
+    VillagerFrightLow,
+    /// A villager's fright: a quick, high gasp that breaks (mid voice).
+    VillagerFrightMid,
+    /// A villager's fright: a quick, high gasp that breaks (high voice).
+    VillagerFrightHigh,
+    /// A villager answering: a run of soft syllable blips (low voice).
+    VillagerTalkLow,
+    /// A villager answering: a run of soft syllable blips (mid voice).
+    VillagerTalkMid,
+    /// A villager answering: a run of soft syllable blips (high voice).
+    VillagerTalkHigh,
 }
 
 impl Creature {
     /// Every creature sound, in key order.
-    pub const ALL: [Creature; 23] = [
+    pub const ALL: [Creature; 46] = [
         Creature::SheepCall,
         Creature::SheepHurt,
         Creature::SheepDeath,
@@ -99,6 +149,29 @@ impl Creature {
         Creature::DeerCall,
         Creature::DeerHurt,
         Creature::DeerDeath,
+        Creature::FoxCall,
+        Creature::FoxHurt,
+        Creature::FoxDeath,
+        Creature::SpearJab,
+        Creature::SpearHit,
+        Creature::ChickenCall,
+        Creature::ChickenHurt,
+        Creature::ChickenDeath,
+        Creature::PigCall,
+        Creature::PigHurt,
+        Creature::PigDeath,
+        Creature::VillagerGreetLow,
+        Creature::VillagerGreetMid,
+        Creature::VillagerGreetHigh,
+        Creature::VillagerMurmurLow,
+        Creature::VillagerMurmurMid,
+        Creature::VillagerMurmurHigh,
+        Creature::VillagerFrightLow,
+        Creature::VillagerFrightMid,
+        Creature::VillagerFrightHigh,
+        Creature::VillagerTalkLow,
+        Creature::VillagerTalkMid,
+        Creature::VillagerTalkHigh,
     ];
 
     /// The catalogue name of this sound, such as `sheep_call`.
@@ -127,7 +200,54 @@ impl Creature {
             Creature::DeerCall => "deer_call",
             Creature::DeerHurt => "deer_hurt",
             Creature::DeerDeath => "deer_death",
+            Creature::FoxCall => "fox_call",
+            Creature::FoxHurt => "fox_hurt",
+            Creature::FoxDeath => "fox_death",
+            Creature::ChickenCall => "chicken_call",
+            Creature::ChickenHurt => "chicken_hurt",
+            Creature::ChickenDeath => "chicken_death",
+            Creature::PigCall => "pig_call",
+            Creature::PigHurt => "pig_hurt",
+            Creature::PigDeath => "pig_death",
+            Creature::SpearJab => "spear_jab",
+            Creature::SpearHit => "spear_hit",
+            Creature::VillagerGreetLow => "villager_greet_low",
+            Creature::VillagerGreetMid => "villager_greet_mid",
+            Creature::VillagerGreetHigh => "villager_greet_high",
+            Creature::VillagerMurmurLow => "villager_murmur_low",
+            Creature::VillagerMurmurMid => "villager_murmur_mid",
+            Creature::VillagerMurmurHigh => "villager_murmur_high",
+            Creature::VillagerFrightLow => "villager_fright_low",
+            Creature::VillagerFrightMid => "villager_fright_mid",
+            Creature::VillagerFrightHigh => "villager_fright_high",
+            Creature::VillagerTalkLow => "villager_talk_low",
+            Creature::VillagerTalkMid => "villager_talk_mid",
+            Creature::VillagerTalkHigh => "villager_talk_high",
         }
+    }
+
+    /// A villager voice: 0 greet, 1 murmur, 2 fright, 3 talk; and the register, 0 low to 2 high.
+    pub fn villager(self) -> Option<(u8, u8)> {
+        match self {
+            Creature::VillagerGreetLow => Some((0, 0)),
+            Creature::VillagerGreetMid => Some((0, 1)),
+            Creature::VillagerGreetHigh => Some((0, 2)),
+            Creature::VillagerMurmurLow => Some((1, 0)),
+            Creature::VillagerMurmurMid => Some((1, 1)),
+            Creature::VillagerMurmurHigh => Some((1, 2)),
+            Creature::VillagerFrightLow => Some((2, 0)),
+            Creature::VillagerFrightMid => Some((2, 1)),
+            Creature::VillagerFrightHigh => Some((2, 2)),
+            Creature::VillagerTalkLow => Some((3, 0)),
+            Creature::VillagerTalkMid => Some((3, 1)),
+            Creature::VillagerTalkHigh => Some((3, 2)),
+            _ => None,
+        }
+    }
+
+    /// The villager voice of `kind` (0 greet, 1 murmur, 2 fright, 3 talk) in the register a villager's id picks.
+    pub fn villager_voice(kind: u8, id: u32) -> Creature {
+        Creature::ALL[34 + (kind.min(3) as usize) * 3 + (id % 3) as usize]
     }
 
     /// The sound with this catalogue name, if there is one.
@@ -137,6 +257,9 @@ impl Creature {
 
     /// What this sound is made of.
     pub fn parts(self) -> Vec<Part> {
+        if let Some((kind, reg)) = self.villager() {
+            return chatter(kind, reg);
+        }
         match self {
             Creature::SheepCall => {
                 let mut v = voice(Voice {
@@ -457,6 +580,56 @@ impl Creature {
                 v.push(thud(0.85, 85.0, 0.34, 0.08));
                 v
             }
+            // A fox: a thin, high yip that climbs, with a rasp; hurt, a short bark-yelp; dying, a yelp that breaks.
+            Creature::FoxCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 640.0,
+                    to: 980.0,
+                    glide: 0.35,
+                    rate: 14.0,
+                    wobble: 0.05,
+                    gain: 0.1,
+                    rise: 0.01,
+                    decay: 0.08,
+                    formant: 2.2,
+                });
+                v.push(breath(0.0, 3800.0, 0.04, 0.01, 0.06));
+                v
+            }
+            Creature::FoxHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1100.0,
+                    to: 720.0,
+                    glide: 0.6,
+                    rate: 20.0,
+                    wobble: 0.07,
+                    gain: 0.13,
+                    rise: 0.004,
+                    decay: 0.07,
+                    formant: 2.4,
+                });
+                v.push(breath(0.0, 2800.0, 0.06, 0.004, 0.05));
+                v.push(thud(0.0, 150.0, 0.18, 0.04));
+                v
+            }
+            Creature::FoxDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1000.0,
+                    to: 380.0,
+                    glide: 0.85,
+                    rate: 17.0,
+                    wobble: 0.09,
+                    gain: 0.12,
+                    rise: 0.005,
+                    decay: 0.12,
+                    formant: 2.2,
+                });
+                v.push(thud(0.6, 110.0, 0.2, 0.06));
+                v
+            }
             Creature::ArrowThud => vec![
                 thud(0.0, 170.0, 0.35, 0.035),
                 Band {
@@ -466,6 +639,153 @@ impl Creature {
                     gain: 0.1,
                     rise: 0.001,
                     decay: 0.03,
+                },
+            ],
+            // A chicken: a bright, nasal cluck; hurt, a sharp squawk; dying, a squawk that cuts off.
+            Creature::ChickenCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 700.0,
+                    to: 520.0,
+                    glide: 0.5,
+                    rate: 22.0,
+                    wobble: 0.05,
+                    gain: 0.1,
+                    rise: 0.005,
+                    decay: 0.05,
+                    formant: 2.6,
+                });
+                v.extend(voice(Voice {
+                    at: 0.11,
+                    from: 760.0,
+                    to: 560.0,
+                    glide: 0.5,
+                    rate: 22.0,
+                    wobble: 0.05,
+                    gain: 0.08,
+                    rise: 0.005,
+                    decay: 0.05,
+                    formant: 2.6,
+                }));
+                v
+            }
+            Creature::ChickenHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 1100.0,
+                    to: 760.0,
+                    glide: 0.6,
+                    rate: 26.0,
+                    wobble: 0.08,
+                    gain: 0.13,
+                    rise: 0.004,
+                    decay: 0.08,
+                    formant: 2.8,
+                });
+                v.push(breath(0.0, 3200.0, 0.07, 0.004, 0.12));
+                v
+            }
+            Creature::ChickenDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 950.0,
+                    to: 420.0,
+                    glide: 0.8,
+                    rate: 24.0,
+                    wobble: 0.09,
+                    gain: 0.12,
+                    rise: 0.004,
+                    decay: 0.09,
+                    formant: 2.6,
+                });
+                v.push(thud(0.6, 140.0, 0.12, 0.04));
+                v
+            }
+            // A pig: a low, rough grunt; hurt, a sharp squeal; dying, a long squeal that sinks.
+            Creature::PigCall => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 190.0,
+                    to: 140.0,
+                    glide: 0.5,
+                    rate: 14.0,
+                    wobble: 0.06,
+                    gain: 0.15,
+                    rise: 0.015,
+                    decay: 0.08,
+                    formant: 2.2,
+                });
+                v.push(breath(0.0, 900.0, 0.07, 0.01, 0.1));
+                v
+            }
+            Creature::PigHurt => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 900.0,
+                    to: 560.0,
+                    glide: 0.6,
+                    rate: 18.0,
+                    wobble: 0.08,
+                    gain: 0.14,
+                    rise: 0.006,
+                    decay: 0.1,
+                    formant: 2.4,
+                });
+                v.push(thud(0.0, 110.0, 0.22, 0.04));
+                v
+            }
+            Creature::PigDeath => {
+                let mut v = voice(Voice {
+                    at: 0.0,
+                    from: 800.0,
+                    to: 180.0,
+                    glide: 0.9,
+                    rate: 16.0,
+                    wobble: 0.07,
+                    gain: 0.14,
+                    rise: 0.01,
+                    decay: 0.14,
+                    formant: 2.4,
+                });
+                v.push(thud(0.85, 80.0, 0.3, 0.07));
+                v
+            }
+            Creature::SpearJab => vec![
+                Band {
+                    at: 0.0,
+                    hz: 1800.0,
+                    q: 1.4,
+                    gain: 0.09,
+                    rise: 0.025,
+                    decay: 0.04,
+                },
+                Band {
+                    at: 0.0,
+                    hz: 700.0,
+                    q: 1.0,
+                    gain: 0.04,
+                    rise: 0.02,
+                    decay: 0.05,
+                },
+                creak(0.0, 600.0, 0.05, 0.04),
+            ],
+            Creature::SpearHit => vec![
+                thud(0.0, 220.0, 0.3, 0.03),
+                Band {
+                    at: 0.0,
+                    hz: 2400.0,
+                    q: 3.0,
+                    gain: 0.10,
+                    rise: 0.0005,
+                    decay: 0.012,
+                },
+                Band {
+                    at: 0.005,
+                    hz: 500.0,
+                    q: 1.2,
+                    gain: 0.08,
+                    rise: 0.002,
+                    decay: 0.04,
                 },
             ],
             Creature::MobBurn => vec![
@@ -487,8 +807,50 @@ impl Creature {
                     window: 0.55,
                 },
             ],
+            _ => unreachable!("villager voices return above"),
         }
     }
+}
+
+/// A villager's wordless voice: short hummed syllables, soft and closed-mouthed (a low formant, little breath), so it
+/// reads as speech in another room rather than words. `reg` sets the pitch: 0 a low voice, 2 a high one.
+fn chatter(kind: u8, reg: u8) -> Vec<Part> {
+    let base = [150.0, 205.0, 265.0][reg.min(2) as usize];
+    // (start, length, from, to) per syllable, in multiples of the base pitch.
+    let syl: &[(f32, f32, f32, f32)] = match kind {
+        0 => &[(0.0, 0.09, 1.0, 1.12), (0.13, 0.16, 1.25, 1.4)],
+        1 => &[
+            (0.0, 0.1, 1.0, 0.95),
+            (0.12, 0.08, 1.1, 1.05),
+            (0.23, 0.14, 0.97, 0.85),
+        ],
+        2 => &[(0.0, 0.05, 1.6, 2.0), (0.06, 0.12, 1.9, 1.3)],
+        _ => &[
+            (0.0, 0.07, 1.05, 1.1),
+            (0.09, 0.06, 1.2, 1.15),
+            (0.17, 0.08, 0.98, 1.02),
+            (0.28, 0.13, 1.12, 0.92),
+        ],
+    };
+    let mut v = Vec::new();
+    for &(at, len, a, b) in syl {
+        v.extend(voice(Voice {
+            at,
+            from: base * a,
+            to: base * b,
+            glide: len,
+            rate: 6.0,
+            wobble: 0.015,
+            gain: if kind == 2 { 0.09 } else { 0.07 },
+            rise: 0.015,
+            decay: len * 0.6,
+            formant: 2.2,
+        }));
+    }
+    if kind == 2 {
+        v.push(breath(0.0, 2600.0, 0.03, 0.004, 0.08));
+    }
+    v
 }
 
 /// A voiced call: a gliding, quavering fundamental and its harmonics.

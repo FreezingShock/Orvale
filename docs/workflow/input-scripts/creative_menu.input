@@ -19,7 +19,7 @@ log creative_mode_set
 key tap KeyE
 wait 8
 expect pack open
-expect count acacia_door 0
+expect count trunk 0
 shot creative_open
 # A left click takes the whole stack into the hand. The hand is not in the count, so the count stays 0.
 mouse move 416 197
@@ -29,7 +29,7 @@ wait 3
 mouse down left
 mouse up left
 wait 6
-expect count acacia_door 0
+expect count trunk 0
 # A click on an empty hotbar cell places the whole stack there.
 mouse move 808 584
 wait 4
@@ -38,14 +38,14 @@ wait 3
 mouse down left
 mouse up left
 wait 8
-expect count acacia_door 99
+expect count trunk 99
 log after_click_place
 # A drag from the grid holds one stack under the pointer; dropping it on an empty hotbar cell places it.
 mouse move 416 197
 wait 4
 drag 416 197 752 584 20
 wait 8
-expect count acacia_door 198
+expect count trunk 198
 shot creative_after_drag
 mouse move 763 88
 wait 4

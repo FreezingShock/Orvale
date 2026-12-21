@@ -346,7 +346,7 @@ impl Gpu {
                     "world",
                     "vs_main",
                     "fs_main",
-                    &[vertex_layout.clone()],
+                    std::slice::from_ref(&vertex_layout),
                     true,
                     wgpu::CompareFunction::Less,
                     // Back faces are culled. Every solid face is wound to face out (see mesh.rs), so a back face is
@@ -365,7 +365,7 @@ impl Gpu {
                     "leaf",
                     "vs_main",
                     "fs_leaf",
-                    &[vertex_layout.clone()],
+                    std::slice::from_ref(&vertex_layout),
                     true,
                     wgpu::CompareFunction::Less,
                     None,
@@ -476,6 +476,7 @@ impl Gpu {
                     &device,
                     config.format,
                     &pipeline_layout,
+                    [&layout, &shadow_layout],
                     DEPTH_FORMAT,
                 );
                 startup::mark("actors");
@@ -514,10 +515,16 @@ impl Gpu {
             orvale_core::sprites::world_sway(),
             orvale_core::sprites::world_seasonal(),
         );
+        let heavy = orvale_core::sprites::world_heavy();
         let traits: Vec<terrane_props::PropTraits> = sway
             .iter()
             .zip(&seasonal)
-            .map(|(&sway, &seasonal)| terrane_props::PropTraits { sway, seasonal })
+            .zip(&heavy)
+            .map(|((&sway, &seasonal), &heavy)| terrane_props::PropTraits {
+                sway,
+                seasonal,
+                heavy,
+            })
             .collect();
         props.set_traits(&traits);
         sea_props.set_traits(&traits);
@@ -531,8 +538,14 @@ impl Gpu {
             crate::godrays::cover_for(
                 &std::env::var("TERRANE_GODRAYS_COVER").unwrap_or_else(|_| "1".into()),
             ),
+            crate::godrays::v2_for(std::env::var("TERRANE_GODRAYS_V2").ok().as_deref()),
         );
         godrays.set_depth(&device, &depth, config.width, config.height);
+        // Bloom and the colour grade (post.rs): needs the frame to be copyable, like the glass menus.
+        let mut post = crate::post::Pass::new(&device, config.format, &layout, can_copy);
+        if let Some(p) = post.as_mut() {
+            p.resize(&device, config.width, config.height);
+        }
         water.resize(&device, &depth, config.width, config.height);
         let sky_half =
             crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default())
@@ -546,6 +559,12 @@ impl Gpu {
                         config.height,
                     )
                 });
+        let cloud_cache = crate::cloud_cache::config_for(
+            &std::env::var("TERRANE_CLOUD_CACHE").unwrap_or_default(),
+        )
+        .map(|(size, per_frame)| {
+            crate::cloud_cache::Cache::new(&device, &layout, &targets, size, per_frame)
+        });
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
@@ -562,7 +581,9 @@ impl Gpu {
             config,
             depth,
             godrays,
+            post,
             sky_half,
+            cloud_cache,
             world_pipeline,
             leaf_pipeline,
             sky_pipeline,
@@ -575,6 +596,7 @@ impl Gpu {
             shadow_pipeline,
             pool: pool::Pool::configured(fringe_layout.clone(), crate::block_art::blend_enabled()),
             culler,
+            cpu_draw: false,
             cull_mode,
             calls: 0,
             timer,
@@ -591,6 +613,7 @@ impl Gpu {
             ring,
             shadow_key: None,
             shadow_dirty: true,
+            shadow_near_only: false,
             shadow_light: None,
             rings: [[0.0; 4]; super::RING_SLOTS * 2],
             outline,

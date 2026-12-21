@@ -131,11 +131,59 @@ pub const FLINT_ARROW: ArrowDef = ArrowDef {
     head: [0x9A, 0x96, 0xA8],
     trail: [0xEE, 0xE4, 0xC8],
     makes: 4,
-    recipe: &[("orvale:stick", 1), ("cobble", 1), ("orvale:wool", 1)],
+    // A flint head, a stick shaft and a feather to fly true (13 Dec 2026; it was cobble and wool until feathers and
+    // flint existed).
+    recipe: &[
+        ("orvale:stick", 1),
+        ("orvale:flint", 1),
+        ("orvale:feather", 1),
+    ],
 };
 
-/// Every arrow kind.
-pub const ARROWS: &[ArrowDef] = &[FLINT_ARROW];
+/// Extra damage a dye-tipped arrow does over a plain one.
+pub const TIPPED_BONUS: f32 = 2.0;
+
+/// A tipped arrow in dye `$i` of `dyes::COLOURS`: four plain arrows and a dye make four. Head and trail take the
+/// wool's colour, and the dye soaks in for `TIPPED_BONUS` more damage.
+macro_rules! tipped {
+    ($i:expr, $c:literal, $title:literal) => {
+        ArrowDef {
+            key: concat!("orvale:", $c, "_tipped_arrow"),
+            name: concat!($title, " Tipped Arrow"),
+            bonus: TIPPED_BONUS,
+            head: crate::blocks::WOOL_DEFS[$i].color,
+            trail: crate::blocks::WOOL_DEFS[$i].color,
+            makes: 4,
+            recipe: &[(concat!("orvale:", $c, "_dye"), 1), ("orvale:arrow", 4)],
+        }
+    };
+}
+
+/// Every arrow kind: the plain one first, then one tipped kind per dye (in `dyes::COLOURS` order).
+pub const ARROWS: &[ArrowDef] = &[
+    FLINT_ARROW,
+    tipped!(0, "white", "White"),
+    tipped!(1, "light_gray", "Light Gray"),
+    tipped!(2, "gray", "Gray"),
+    tipped!(3, "black", "Black"),
+    tipped!(4, "brown", "Brown"),
+    tipped!(5, "red", "Red"),
+    tipped!(6, "orange", "Orange"),
+    tipped!(7, "yellow", "Yellow"),
+    tipped!(8, "lime", "Lime"),
+    tipped!(9, "green", "Green"),
+    tipped!(10, "cyan", "Cyan"),
+    tipped!(11, "light_blue", "Light Blue"),
+    tipped!(12, "blue", "Blue"),
+    tipped!(13, "purple", "Purple"),
+    tipped!(14, "magenta", "Magenta"),
+    tipped!(15, "pink", "Pink"),
+];
+
+/// The index of the arrow kind with material key `key` in `ARROWS`.
+pub fn arrow_index(key: &str) -> Option<usize> {
+    ARROWS.iter().position(|a| a.key == key)
+}
 
 /// The bow with item key `key`.
 pub fn def(key: &str) -> Option<&'static BowDef> {

@@ -5,6 +5,7 @@
 *.sh text eol=lf
 *.png binary
 *.jpg binary
+*.webp binary
 *.zip binary
 *.trn binary
 

@@ -53,6 +53,17 @@ pub const SMELTS: &[Smelt] = &[
         output: "stone",
         ticks: 160,
     },
+    // Milling by fire (16 Dec 2026): any wheat or barley smelts to flour.
+    Smelt {
+        input: "orvale:wheat",
+        output: "orvale:wheat_flour",
+        ticks: 80,
+    },
+    Smelt {
+        input: "orvale:barley",
+        output: "orvale:barley_flour",
+        ticks: 80,
+    },
     // Cooking: raw meat to cooked, quicker than ore.
     Smelt {
         input: "orvale:raw_venison",
@@ -62,6 +73,74 @@ pub const SMELTS: &[Smelt] = &[
     Smelt {
         input: "orvale:raw_rabbit",
         output: "orvale:cooked_rabbit",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_chicken",
+        output: "orvale:cooked_chicken",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_mutton",
+        output: "orvale:cooked_mutton",
+        ticks: 120,
+    },
+    Smelt {
+        input: "orvale:raw_pork",
+        output: "orvale:cooked_pork",
+        ticks: 120,
+    },
+    // A potato baked in the fire (17 Dec 2026).
+    Smelt {
+        input: "orvale:potato",
+        output: "orvale:baked_potato",
+        ticks: 100,
+    },
+    // Tanning: a hide cooks into leather, the cover of a book.
+    Smelt {
+        input: "orvale:hide",
+        output: "orvale:leather",
+        ticks: 120,
+    },
+    // Fish, cooked like meat.
+    Smelt {
+        input: "orvale:raw_carp",
+        output: "orvale:cooked_carp",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_perch",
+        output: "orvale:cooked_perch",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_trout",
+        output: "orvale:cooked_trout",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_char",
+        output: "orvale:cooked_char",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_catfish",
+        output: "orvale:cooked_catfish",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_pike",
+        output: "orvale:cooked_pike",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_cod",
+        output: "orvale:cooked_cod",
+        ticks: 100,
+    },
+    Smelt {
+        input: "orvale:raw_bream",
+        output: "orvale:cooked_bream",
         ticks: 100,
     },
     Smelt {
@@ -133,6 +212,14 @@ pub const FUELS: &[Fuel] = &[
 /// The smelt for an input, if any.
 pub fn smelt_for(input: &str) -> Option<&'static Smelt> {
     SMELTS.iter().find(|s| s.input == input)
+}
+
+/// Whether a smoker takes this item: it has a smelt whose product is food (cooked meat or fish, or flour).
+pub fn is_food(input: &str) -> bool {
+    smelt_for(input).is_some_and(|s| {
+        let o = s.output.strip_prefix("orvale:").unwrap_or(s.output);
+        o.starts_with("cooked_") || o.ends_with("_flour")
+    })
 }
 
 /// The fuel for a key, if it burns.

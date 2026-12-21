@@ -34,6 +34,10 @@ impl Gpu {
     ) -> Option<u32> {
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
+        // A new highlighted set (crate::highlight): one small buffer write, then nothing until it changes.
+        if let Some(list) = crate::highlight::take() {
+            self.props.set_highlights(&self.queue, &list);
+        }
         // The outline's width depends on the eye, so its quads are rebuilt from this frame's camera.
         self.build_outline([g.cam[0], g.cam[1], g.cam[2]]);
         let mut lap = crate::frame_stats::Lap::start();
@@ -89,6 +93,9 @@ impl Gpu {
                 if pos.lod > 1 || e.hidden || !chunk_in_light(&light, pos) {
                     continue;
                 }
+                if self.shadow_near_only && pos.origin().1 as f32 > g.cam[1] + 128.0 {
+                    continue;
+                }
                 pass.set_vertex_buffer(0, self.pool.pages[e.page].vertices.slice(..));
                 self.pool.draw_shadow(&mut pass, e);
             }
@@ -96,13 +103,13 @@ impl Gpu {
         lap.end(crate::frame_stats::SHADOW);
         // The GPU culler sets each chunk's draw from the frustum. On the CPU path the frustum test runs
         // in the draw. Culling off draws every chunk.
-        let cpu_frustum =
-            (self.culler.is_none() && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
+        let gpu_path = self.culler.is_some() && !self.cpu_draw;
+        let cpu_frustum = (!gpu_path && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
         // Nearest chunks first, so the depth test rejects hidden terrain before it is shaded (pool.rs `sort_opaque`).
         let eye = [g.cam[0], g.cam[1], g.cam[2]];
         self.pool.write_order(&self.queue, eye);
         let mut calls = 0;
-        if let Some(c) = self.culler.as_mut() {
+        if let Some(c) = self.culler.as_mut().filter(|_| gpu_path) {
             c.write_params(&self.queue, frustum, eye);
             let timing = self
                 .timer
@@ -110,6 +117,12 @@ impl Gpu {
                 .filter(|t| t.armed())
                 .map(|t| t.compute(gpu_time::CULL_A));
             c.cull(&self.device, &mut encoder, &self.pool, timing);
+        }
+        // Underwater the sky pass shows the water, not the clouds, so the cache need not refresh.
+        if g.cam[3] <= 0.5 {
+            if let Some(c) = self.cloud_cache.as_mut() {
+                c.fill(&mut encoder, &self.bind);
+            }
         }
         {
             let timing = self
@@ -143,9 +156,9 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             pass.set_pipeline(&self.world_pipeline);
-            calls += match self.culler {
-                Some(_) => self.pool.draw_indirect(&mut pass, OPAQUE),
-                None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE, eye),
+            calls += match gpu_path {
+                true => self.pool.draw_indirect(&mut pass, OPAQUE),
+                false => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE, eye),
             };
             self.stamp_main(&mut pass, gpu_time::SPLIT_TERRAIN);
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
@@ -155,12 +168,12 @@ impl Gpu {
                 *LEAVES_OFF.get_or_init(|| std::env::var("TERRANE_LEAVES").as_deref() == Ok("off"));
             if !leaves_off {
                 pass.set_pipeline(&self.leaf_pipeline);
-                calls += match self.culler {
-                    Some(_) => {
+                calls += match gpu_path {
+                    true => {
                         self.pool.draw_indirect(&mut pass, LEAVES)
                             + self.pool.draw_plain_leaves(&mut pass, eye)
                     }
-                    None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
+                    false => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
                 };
             }
             self.stamp_main(&mut pass, gpu_time::SPLIT_LEAVES);
@@ -172,6 +185,36 @@ impl Gpu {
                 crate::render::PROP_LOD,
                 &self.shadow_bind,
             );
+            // Highlighted props (crate::highlight): outline, then glint, over the props just drawn. Nothing is drawn, and
+            // nothing is walked, while no prop is highlighted.
+            if self.props.has_highlights() && crate::highlight::enabled() {
+                let (outline, glint) = crate::hud::model::shine_parts();
+                let calls = self.props.draw_highlights(
+                    &mut pass,
+                    [g.cam[0], g.cam[1], g.cam[2]],
+                    crate::render::PROP_LOD,
+                    &self.shadow_bind,
+                    terrane_props::HighlightParts { outline, glint },
+                );
+                // One stderr line when the count of highlight draws changes (a PC check reads it: 0 while a quest
+                // is on means no lit prop is in the visible chunks).
+                static LAST: std::sync::atomic::AtomicU32 =
+                    std::sync::atomic::AtomicU32::new(u32::MAX);
+                if LAST.swap(calls, std::sync::atomic::Ordering::Relaxed) != calls {
+                    eprintln!("highlight draw calls: {calls} (outline {outline}, glint {glint})");
+                }
+                // While nothing draws, say why every ~10 s: chunks held, lit instances anywhere and in view.
+                static TICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                if calls == 0 && TICK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 600 == 0
+                {
+                    let (held, seen, all, view, near) = self
+                        .props
+                        .highlight_census([g.cam[0], g.cam[1], g.cam[2]], crate::render::PROP_LOD);
+                    eprintln!(
+                        "highlight census: {held} chunks held, {seen} in view, lit instances {all} anywhere / {view} in view, nearest lit chunk {near:.0} blocks"
+                    );
+                }
+            }
             // The seabed's rocks and seagrass, in their own layer with their own reach.
             self.sea_props
                 .write_globals(&self.queue, bytemuck::bytes_of(g));
@@ -191,8 +234,13 @@ impl Gpu {
             // With TERRANE_SKY_HALF the sky is drawn after this pass instead (sky_half.rs).
             if self.sky_half.is_none() {
                 pass.set_bind_group(0, &self.bind, &[]);
-                pass.set_bind_group(1, &self.shadow_bind, &[]);
-                pass.set_pipeline(&self.sky_pipeline);
+                if let Some(c) = self.cloud_cache.as_ref() {
+                    pass.set_bind_group(1, &c.sky_bind, &[]);
+                    pass.set_pipeline(&c.sky_pipeline);
+                } else {
+                    pass.set_bind_group(1, &self.shadow_bind, &[]);
+                    pass.set_pipeline(&self.sky_pipeline);
+                }
                 pass.draw(0..3, 0..1);
             }
         }
@@ -278,6 +326,16 @@ impl Gpu {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
+            // The aimed model block's thin white outline (set in `set_outline`), over the water, before the figures. Not tied to the highlight switch.
+            // It writes the aimed model's depth (squeezed to the near plane), so it comes after everything that reads depth.
+            self.props.draw_target(
+                &mut pass,
+                [g.cam[0], g.cam[1], g.cam[2]],
+                crate::render::PROP_LOD,
+                &self.shadow_bind,
+            );
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
             // Figures and particles after the water, then falling snow, then the HUD's flat shapes on top.
             self.actors.draw(&mut pass);
             pass.set_bind_group(0, &self.bind, &[]);
@@ -314,6 +372,7 @@ impl Gpu {
                 g.view_proj,
                 [g.sky_sun[0], g.sky_sun[1], g.sky_sun[2]],
                 g.sky_time[2],
+                self.timer.as_ref().filter(|t| t.armed()),
             );
         }
         self.water
@@ -355,6 +414,16 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             self.actors.draw_hand(&mut pass);
+        }
+        // Bloom and the colour grade over the finished world and hand, before any HUD shape (post.rs).
+        if let Some(post) = &self.post {
+            post.run(
+                &mut encoder,
+                &frame.texture,
+                &view,
+                &self.bind,
+                self.timer.as_ref().filter(|t| t.armed()),
+            );
         }
         // The flat screen shapes (the sprint bar, the crosshair, the item title's plate): after the hand, so the HUD
         // draws over it. Same attachments, with the depth kept.
@@ -399,7 +468,7 @@ impl Gpu {
             if self.cull_mode == gpu_cull::Mode::Off {
                 None
             } else {
-                Some(&frustum)
+                Some(frustum)
             },
             [g.cam[0], g.cam[1], g.cam[2]],
         );

@@ -81,6 +81,7 @@ fn main() -> std::io::Result<()> {
             }
         }
         let tree = Tree {
+            leaf_of: None,
             species,
             x: 0,
             base: 0,
@@ -103,6 +104,82 @@ fn main() -> std::io::Result<()> {
         draw(&mut vox, &mut sheet, tw * 4, th * 2, p, ox, oy);
     }
     png::write_rgb(&out.join("treesheet_species.png"), tw * 4, th * 2, &sheet)?;
+
+    // ---- variants: every species six times, each from its own cell, to see how much they differ ----
+    if let Ok(only) = std::env::var("TREESHEET_VARIANTS") {
+        let (vw, vh, vp) = (200usize, 260usize, 7.0f32);
+        let rows: Vec<(Species, Biome)> = tiles
+            .iter()
+            .map(|t| (t.0, t.1))
+            .chain([
+                (Species::GiantSpruce, Biome::OldGrowth),
+                (Species::GiantSpruce, Biome::MapleSpruce),
+                (Species::Spruce, Biome::MapleSpruce),
+                (Species::Maple, Biome::MapleSpruce),
+                (Species::Cherry, Biome::Cherry),
+            ])
+            .filter(|(sp, _)| {
+                only == "all"
+                    || format!("{sp:?}")
+                        .to_lowercase()
+                        .contains(&only.to_lowercase())
+            })
+            .collect();
+        let mut sheet = background(vw * 8, vh * rows.len().max(1));
+        for (ri, &(species, biome)) in rows.iter().enumerate() {
+            for v in 0..8usize {
+                let mut vox = vec![];
+                for a in -6..=7 {
+                    for b in -6..=7 {
+                        vox.push(Vox {
+                            x: a,
+                            y: -1,
+                            z: b,
+                            s: 1,
+                            c: terrane_core::terrain::grass_color(biome),
+                        });
+                    }
+                }
+                let tree = Tree {
+                    leaf_of: None,
+                    species,
+                    x: 37 * v as i32 + 5,
+                    base: 0,
+                    z: 11 * v as i32 - 3,
+                    biome,
+                    snowy: biome == Biome::Snow,
+                    seed: seed ^ terrane_core::salt::TREE_SUBSEED,
+                };
+                let (tx, tz) = (tree.x, tree.z);
+                grow(&tree, &mut |x, y, z, b: B| {
+                    vox.push(Vox {
+                        x: x - tx,
+                        y,
+                        z: z - tz,
+                        s: 1,
+                        c: COLORS[b as usize],
+                    });
+                });
+                let ox = (v * vw + vw / 2) as f32;
+                let oy = (ri * vh + vh - 30) as f32;
+                draw(
+                    &mut vox,
+                    &mut sheet,
+                    vw * 8,
+                    vh * rows.len().max(1),
+                    vp,
+                    ox,
+                    oy,
+                );
+            }
+        }
+        png::write_rgb(
+            &out.join("treesheet_variants.png"),
+            vw * 8,
+            vh * rows.len().max(1),
+            &sheet,
+        )?;
+    }
 
     // ---- a forest: the leafiest 2x2-chunk patch near the origin, at full detail and at level 1 ----
     let (mut best, mut best_n) = ((0, 0), 0usize);

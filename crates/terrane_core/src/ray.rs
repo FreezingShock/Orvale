@@ -6,7 +6,7 @@ use crate::{
     block::{is_water, AIR},
     model,
     world::World,
-    CS, WORLD_CHUNKS_Y,
+    BUILD_MIN_Y, BUILD_TOP_Y,
 };
 
 /// Longest ray the walk takes, in blocks. Keeps a ray that runs parallel to the ground from walking forever.
@@ -124,11 +124,11 @@ pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -
     } else {
         MAX_RAY
     };
-    let top = WORLD_CHUNKS_Y * CS as i32;
+    let top = BUILD_TOP_Y;
 
     // Block at a cell, or None below the world. Above the world the cells are air.
     let at = |w: &mut World, v: [i32; 3]| -> Option<BlockId> {
-        if v[1] < 0 {
+        if v[1] < BUILD_MIN_Y {
             None
         } else if v[1] >= top {
             Some(AIR)
@@ -142,6 +142,20 @@ pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -
     if solid(start) {
         // A model block is only hit where its box is: the eye in the cell's empty part starts a normal walk.
         match model::info(start) {
+            None if crate::block::aim_box(start).is_some() => {
+                let local = [0, 1, 2].map(|a| o[a] - v[a] as f64);
+                let bx = crate::block::aim_box(start).unwrap();
+                if let Some((t, normal)) = model::ray_box(local, d, bx) {
+                    if t <= max {
+                        return Some(Hit {
+                            block: v,
+                            id: start,
+                            normal,
+                            distance: t as f32,
+                        });
+                    }
+                }
+            }
             None => {
                 return Some(Hit {
                     block: v,
@@ -204,6 +218,21 @@ pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -
             if let Some(info) = model::info(b) {
                 // Only the model's box is a target; a ray through the rest of the cell goes on.
                 if let Some((t, n)) = model_hit(&info, v, o, d, joined_sides(world, &info, v)) {
+                    if t <= max {
+                        return Some(Hit {
+                            block: v,
+                            id: b,
+                            normal: n,
+                            distance: t as f32,
+                        });
+                    }
+                }
+                continue;
+            }
+            // A block with an aim box (a young crop) is only a target where that box is.
+            if let Some(bx) = crate::block::aim_box(b) {
+                let local = [0, 1, 2].map(|a| o[a] - v[a] as f64);
+                if let Some((t, n)) = model::ray_box(local, d, bx) {
                     if t <= max {
                         return Some(Hit {
                             block: v,

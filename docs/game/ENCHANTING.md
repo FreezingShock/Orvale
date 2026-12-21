@@ -110,7 +110,7 @@ systems read them.
 | Chorus | Armour | V | Gilded | +0.1 Health for every enchant level on your worn armour | 35 | |
 | Swiftdelve | Pickaxe, Shovel | V | Normal | +12 Mining Speed | 1 | |
 | Prospector | Pickaxe | III | Normal | +15 Mining Fortune | 8 | |
-| Timbercut | Axe | V | Normal | +12 Chop Power | 1 | |
+| Timbercut | Axe | V | Normal | +0.05 Sweep per level | 1 | |
 | Grovekeeper | Axe | III | Normal | +15 Foraging Fortune | 8 | |
 | Bountiful | Hoe | V | Normal | +12 Farming Fortune | 1 | |
 | Finesse | Tools | V | Normal | +1% Perfect Chance | 5 | |
@@ -144,7 +144,7 @@ Talismans are never enchanted. A fishing-rod enchant (Tidecall, Fishing Speed) w
 `/enchant <enchant> [level]` (Allow cheats) puts any enchant at any level from 0 to 255 on the held gear, past the peak
 and off its fit, with no cost and no clash rules (`enchant::force`). No level means the in-game max; 0 takes it off;
 `/enchant clear` takes all off. The suggestions show each enchant's fit and max ("max V, anvil VI"). Level badges draw
-their numeral in Micro 5, the tooltip number font (`look::number_font`).
+their numeral in Jersey 10, the tooltip number font (`look::number_font`).
 
 ## Hooks for the table and anvil modals
 

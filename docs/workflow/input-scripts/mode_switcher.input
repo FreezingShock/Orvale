@@ -1,0 +1,34 @@
+# Game mode switcher (13 Dec): the bottom-right G button, the picker, number keys, arrows, Shift+G, Enter to apply.
+# Window 1280x720. Shots only: the mode is read off the button glyph and the picker's "Current" tag.
+wait_ms 3000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 3500
+shot ms_hud_survival
+key tap KeyG
+wait_ms 700
+shot ms_open_creative
+key tap KeyG
+wait 6
+key tap Digit4
+wait_ms 120
+shot ms_pick_spectator_hop
+wait_ms 500
+shot ms_pick_spectator
+key tap ArrowLeft
+wait_ms 600
+shot ms_left_adventure
+key tap Enter
+wait_ms 1200
+shot ms_hud_adventure
+key down ShiftLeft
+key tap KeyG
+key up ShiftLeft
+wait_ms 700
+shot ms_shift_back_creative
+key tap Escape
+wait_ms 800
+shot ms_cancelled
+quit
