@@ -2687,7 +2687,10 @@ mod tests {
         // The pressure plates are last of all (17 Dec, `plates.rs`), the dry grass and the red shrub just before them.
         // The flower pots (21 Dec) are last of all, after the Garden's blocks.
         let pots = crate::flower_pots::COUNT + TORCH_DEFS.len();
-        assert_eq!(DEFS[DEFS.len() - TORCH_DEFS.len() - 1].name, "potted_palm_sapling");
+        assert_eq!(
+            DEFS[DEFS.len() - TORCH_DEFS.len() - 1].name,
+            "potted_palm_sapling"
+        );
         assert_eq!(DEFS[DEFS.len() - pots].name, "flower_pot");
         assert_eq!(DEFS[DEFS.len() - pots - 1].name, "rich_soil");
         assert_eq!(

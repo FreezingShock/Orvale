@@ -92,10 +92,10 @@ pub fn category(r: &Recipe) -> Cat {
             "orvale:fishing_rod" => Cat::Fishing,
             "orvale:bucket" | "orvale:shears" | "orvale:flint_and_steel" => Cat::General,
             k if crate::cooking::is_knife(k) => Cat::Farming,
-            "plank" | "orvale:stick" | "lantern" | "torch" | "glass_pane" | "chest" | "timber_frame"
-            | "crafting_table" | "barrel" | "ladder" | "chain" | "cutting_board"
-            | "compost_bin" | "bookshelf" | "lectern" | "loom" | "fletching_bench"
-            | "map_table" => Cat::Carpentry,
+            "plank" | "orvale:stick" | "lantern" | "torch" | "glass_pane" | "chest"
+            | "timber_frame" | "crafting_table" | "barrel" | "ladder" | "chain"
+            | "cutting_board" | "compost_bin" | "bookshelf" | "lectern" | "loom"
+            | "fletching_bench" | "map_table" => Cat::Carpentry,
             "whetwheel" | "stone_saw" => Cat::Mining,
             k if k.ends_with("_plank")
                 || k.ends_with("_slab")

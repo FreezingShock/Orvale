@@ -173,9 +173,9 @@ const fn gear_sub(layer: Layer) -> u8 {
 /// Everything else is a Block.
 pub fn block_category(name: &str) -> Category {
     match name {
-        "lantern" | "torch" | "chain" | "glow_stone" | "rose" | "flower_yellow" | "flower_blue" | "poppy"
-        | "grass_tuft" | "tall_grass" | "bush" | "mushroom" | "pebble" | "timber_frame"
-        | "whitewash" | "tile" | "marble" => Category::Decor,
+        "lantern" | "torch" | "chain" | "glow_stone" | "rose" | "flower_yellow" | "flower_blue"
+        | "poppy" | "grass_tuft" | "tall_grass" | "bush" | "mushroom" | "pebble"
+        | "timber_frame" | "whitewash" | "tile" | "marble" => Category::Decor,
         // The other flowers and the wool carpets are decor too.
         "daisy_white" | "daisy_pink" | "aster" | "poppy_orange" | "heather" | "marigold"
         | "sunflower" | "lavender" | "foxglove" | "clover" | "yarrow" | "bluebell" | "fern"
