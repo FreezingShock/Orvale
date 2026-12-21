@@ -2028,6 +2028,74 @@ pub fn corn_cob() -> Vec<Piece> {
     finish(v)
 }
 
+/// Onion seeds: a grey-brown pouch tied with a green cord, with small dark seeds heaped at the mouth.
+pub fn onion_seed_pouch() -> Vec<Piece> {
+    seed_pouch_in(
+        [[0x6C, 0x60, 0x4C], [0x9A, 0x8C, 0x70], [0xBC, 0xAE, 0x92]],
+        [0x56, 0x9E, 0x3C],
+        [[0x2E, 0x2A, 0x3A], [0x48, 0x42, 0x58], [0x6E, 0x66, 0x82]],
+        true,
+    )
+}
+
+/// An onion: a round papery gold bulb with darker ribs running down it, a pale neck, a green tuft of quills at the top
+/// and a few wispy roots at the foot.
+pub fn onion() -> Vec<Piece> {
+    const SKIN: [Rgb; 3] = [[0xA8, 0x6A, 0x30], [0xCC, 0x8C, 0x40], [0xEC, 0xB4, 0x60]];
+    const QUILL: [Rgb; 3] = [[0x3A, 0x76, 0x36], [0x56, 0x9E, 0x3C], [0x86, 0xC4, 0x4C]];
+    const NECK: Rgb = [0xE4, 0xD6, 0x9C];
+    const ROOT: Rgb = [0xE8, 0xE0, 0xC0];
+    let mut v = Vec::new();
+    let mut put = |x: i32, y: i32, z: i32, rgb: Rgb| {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb,
+            glow: false,
+        })
+    };
+    // The bulb: a sphere a little squashed, lit from the upper left, ribbed by x/z angle.
+    for y in -5..=4i32 {
+        for x in -5..=5i32 {
+            for z in -5..=5i32 {
+                let (fy, fx, fz) = (y as f32 * 1.1, x as f32, z as f32);
+                if fx * fx + fy * fy + fz * fz > 27.0 {
+                    continue;
+                }
+                let edge = fx * fx + fy * fy + fz * fz > 19.0;
+                let rib = (x * 3 + z * 2).rem_euclid(4) == 0;
+                let shade = if x + z + y > 3 {
+                    0
+                } else if (x + z < 0 && y > 0) || (edge && x + z < 0) {
+                    2
+                } else if rib {
+                    0
+                } else {
+                    1
+                };
+                put(x, y, z, SKIN[shade]);
+            }
+        }
+    }
+    // The neck and the tuft of quills.
+    for y in 5..=7i32 {
+        put(0, y, 0, NECK);
+    }
+    for (k, (dx, dz)) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)]
+        .into_iter()
+        .enumerate()
+    {
+        for t in 0..(3 + (k as i32 % 2)) {
+            put(dx, 8 + t, dz, QUILL[(t % 3) as usize]);
+        }
+    }
+    // The roots.
+    for (x, z) in [(0, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
+        put(x, -6, z, ROOT);
+    }
+    put(0, -7, 0, ROOT);
+    finish(v)
+}
+
 /// Wheat flour: the same burlap sack, filled and tied with red twine, with a pale cream heap at the mouth.
 pub fn wheat_flour_sack() -> Vec<Piece> {
     seed_pouch_in(
@@ -2760,6 +2828,65 @@ pub fn honeycomb() -> Vec<Piece> {
             rgb: HONEY,
             glow: false,
         });
+    }
+    finish(v)
+}
+
+/// A spawn egg: an upright ellipsoid (narrower at the top) in `shell`, shaded light up-left and deep down-right, with a
+/// zigzag band and a few speckles in `accent`.
+pub fn spawn_egg(shell: Rgb, accent: Rgb) -> Vec<Piece> {
+    // Shade toward blue-purple, never black.
+    let tone = |c: Rgb, k: f32| -> Rgb {
+        const SHADE: [f32; 3] = [0x48 as f32, 0x3C as f32, 0x7A as f32];
+        let mut o = [0u8; 3];
+        for i in 0..3 {
+            o[i] = if k >= 1.0 {
+                (c[i] as f32 * k).min(255.0) as u8
+            } else {
+                let t = (1.0 - k) * 0.9;
+                (c[i] as f32 * (1.0 - t) + SHADE[i] * t) as u8
+            };
+        }
+        o
+    };
+    let mut v = Vec::new();
+    for x in -5..=5i32 {
+        for y in -7..=7i32 {
+            for z in -5..=5i32 {
+                // Fuller at the bottom, narrower at the top.
+                let r = 4.6 - 0.28 * (y as f32 / 7.0) * 2.6;
+                let d = (x as f32 / r).powi(2) + (y as f32 / 7.0).powi(2) + (z as f32 / r).powi(2);
+                if d > 1.0 {
+                    continue;
+                }
+                let shell_edge = d > 0.62;
+                // Light from up-left-front.
+                let lit = -(x as f32) * 0.5 + y as f32 * 0.5 + z as f32 * 0.35;
+                let k = if lit > 3.0 {
+                    1.14
+                } else if lit > -0.5 {
+                    1.0
+                } else if lit > -3.5 {
+                    0.82
+                } else {
+                    0.66
+                };
+                let band = (y - 1 + if (x + z).rem_euclid(4) < 2 { 0 } else { 1 }).abs() <= 0;
+                let speck = y.abs() >= 3 && hash(x, y, z, 77) > 0.84;
+                let rgb = if band || speck {
+                    tone(accent, k)
+                } else {
+                    tone(shell, k)
+                };
+                if shell_edge {
+                    v.push(Vox {
+                        at: [x, y, z],
+                        rgb,
+                        glow: false,
+                    });
+                }
+            }
+        }
     }
     finish(v)
 }
