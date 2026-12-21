@@ -324,6 +324,8 @@ pub struct Hud {
     pub pickup_icons: u8,
     /// A capture's pinned clock for the streaks.
     pub streak_clock: Option<f32>,
+    /// Whole-frame times while icons fly, for `TERRANE_AB_UI_TIMING=1`.
+    pub streak_timer: streak::BurstTimer,
     /// The run of pickups, for the chime that climbs (`pickup_feel`).
     pub chain: orvale_core::pickup_fx::Chain,
     /// The app clock at the last `glints` call.
@@ -1599,6 +1601,9 @@ impl Hud {
         let cap = self.streak_cap();
         let mut landed = Vec::new();
         self.streaks.update(now, cap, &mut landed);
+        if crate::gpu_ab::ui_timing() {
+            self.streak_timer.frame(self.streaks.live());
+        }
         for (dest, rgb) in landed {
             let streak::Dest::Slot(k) = dest else {
                 continue;

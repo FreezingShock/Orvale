@@ -1,9 +1,9 @@
 # Pickup streak and burst, through the real pickup path (21 Dec 2026). Keys 1 to 8 are filled with chests (99 a stack, no sack takes
 # them) and key 9 holds 64, thrown one by one at the feet with Q; 75 more then go in key 9. As the 64 come back they fill key 9 and the
 # rest go in the bag, so the count climbs to +64 and the burst is the full 64 icons, split between key 9 and the bag button (E).
-# Run with TERRANE_FIXED_CLOCK=1 (every frame is 1/60 s), so the shots hit the same moments on any machine. The thrown chests merge as they
+# Run with TERRANE_DROP_LAB=1 (a bare stone plate, the same on every seed) and TERRANE_FIXED_CLOCK=1 (every frame is 1/60 s), so the shots hit the same moments on any machine. The thrown chests merge as they
 # rest, so the count goes +1 (shot 13), +64 (15 to 19), shake (20), burst (21), flight (22 to 28), last landings (29 to end).
-# Exact single moments, any machine: TERRANE_CAPTURE=preset:hud_pickup_t<ms>. Frame cost: TERRANE_AB_UI_TIMING=1, "pickup streaks".
+# Exact single moments, any machine: TERRANE_CAPTURE=preset:hud_pickup_t<ms>. Frame times: pickup_streak_time.input.
 # Bugs this catches: no count, a burst that never comes, icons going to the wrong place, items lost on the way.
 wait_ms 8000
 mouse move 640 466
@@ -12,7 +12,7 @@ mouse down left
 mouse up left
 wait_ms 4000
 expect menu closed
-stand -96 75 0 0 -1.5
+stand -1099.5 182 1024.5 0 -1.5
 wait_landed 60000
 key tap Digit9
 wait 5
