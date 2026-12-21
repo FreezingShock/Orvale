@@ -424,6 +424,14 @@ impl App {
                     format!("expect chat {} (got {})", open_word(*want), open_word(got)),
                 )
             }
+            Check::Weather(want) => {
+                let got = self.weather.held_word().unwrap_or("natural");
+                (got == want, format!("expect weather {want} (got {got})"))
+            }
+            Check::Time(want) => {
+                let got = self.sky.time_word();
+                (got == want, format!("expect time {want} (got {got})"))
+            }
             Check::Debug(want) => {
                 let got = self.fps.preset.name().to_lowercase();
                 (got == *want, format!("expect debug {want} (got {got})"))

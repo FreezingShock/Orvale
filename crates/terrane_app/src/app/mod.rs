@@ -45,6 +45,9 @@ use crate::capture::Capture;
 const CAPTURE_INTRO_TIME: f32 = 9.0;
 /// Frames a second while a menu is open and the player set no frame cap (see `about_to_wait`).
 const MENU_FRAME_CAP: u32 = 60;
+/// How long after the last key, click or pointer move an open menu keeps the monitor's full rate. Every menu motion
+/// starts from input and is over by then, so motion is never held to `MENU_FRAME_CAP` and a menu at rest still is.
+const MENU_AWAKE: std::time::Duration = std::time::Duration::from_millis(900);
 use crate::game::{Act, Game, MenuIo};
 use crate::player::Player;
 use crate::render::Gpu;
@@ -179,6 +182,8 @@ struct App {
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
+    /// The last key, click, wheel or pointer event (see `MENU_AWAKE`).
+    last_input: Instant,
     /// The stream centre last sent to the world thread (see `sync_stream_centre`). `i32::MAX` forces a send.
     sent_centre: [i32; 3],
     /// The preload point last sent to the world (`Cmd::Preload`).
@@ -565,6 +570,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         resumed: false,
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
+        last_input: Instant::now(),
         sent_centre: [i32::MAX; 3],
         sent_preload: None,
         pool_dump_at: 0.0,
@@ -1314,12 +1320,14 @@ impl App {
                     .and_then(|v| v.trim().parse::<f32>().ok())
                     .unwrap_or(CAPTURE_INTRO_TIME)
             });
-            // The pause chips show the live clock: the nearest time choice, and the season.
-            let clock = (
-                orvale_core::seasons::choice(self.sky.time.hour()),
-                orvale_core::seasons::season_name(&self.sky.time),
-            );
-            self.game.tick(std::time::Instant::now(), intro, clock);
+            // The pause menu's sky picker lights the live choices.
+            let sky = crate::game::SkyNow {
+                time: self.sky.time_word(),
+                season: orvale_core::seasons::season_name(&self.sky.time),
+                held: self.weather.held_word(),
+                weather: self.weather.word(),
+            };
+            self.game.tick(std::time::Instant::now(), intro, sky);
         }
         let before = self.settings.clone();
         let seed = self.seed;
@@ -1383,8 +1391,10 @@ impl App {
                         );
                     }
                 }
-                Act::SetTime(hour) => self.sky.time.set_hour(hour),
+                Act::SetTime(hour) => self.sky.glide_to_hour(hour),
+                Act::SetWeather(word) => self.weather.pick(word),
                 Act::SetSeason(season) => {
+                    self.sky.land();
                     let day = self.sky.time.day_of_season(&self.sky.cal);
                     self.sky.time.set_season_day(&self.sky.cal, season, day);
                 }
@@ -1485,6 +1495,15 @@ impl ApplicationHandler for App {
         };
         if let Some(gpu) = self.gpu.as_mut().filter(|_| !hide_from_egui) {
             gpu.ui.on_event(&gpu.window, &event);
+        }
+        if matches!(
+            event,
+            WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::CursorMoved { .. }
+        ) {
+            self.last_input = Instant::now();
         }
         match event {
             WindowEvent::CloseRequested => {
@@ -1606,7 +1625,15 @@ impl ApplicationHandler for App {
             let cap = self
                 .settings
                 .effective_frame_cap(self.saver(), self.hz, !self.focused || minimized)
-                .or_else(|| self.game.menu_open().then_some(MENU_FRAME_CAP));
+                .or_else(|| {
+                    self.game.menu_open().then(|| {
+                        if self.last_input.elapsed() < MENU_AWAKE {
+                            MENU_FRAME_CAP.max(self.hz.round() as u32)
+                        } else {
+                            MENU_FRAME_CAP
+                        }
+                    })
+                });
             if let Some(fps) = cap {
                 // Precise limiter: slots advance by whole intervals (no drift from late wake-ups). The OS timer
                 // wakes late by up to a few ms, so sleep to just before the slot and spin the rest.
