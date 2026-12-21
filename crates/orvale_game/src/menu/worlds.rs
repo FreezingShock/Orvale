@@ -26,7 +26,7 @@ pub struct State {
     pub name: String,
     pub seed: String,
     pub size: Size,
-    /// The glyph hue chosen on the New World screen (an index into `worlds::HUES`).
+    /// The glyph hue chosen on the New World screen (an index into the chat palette, see `worlds::hue_rgb`).
     pub hue: u8,
     focus_name: bool,
     /// Whether `list` has been read since the list page was opened.
@@ -83,7 +83,7 @@ impl State {
         self.seed.clear();
         self.size = Size::Medium;
         // Auto-pick a colour for the new world; the swatches below change it.
-        self.hue = (terrane_app::seed::random() % worlds::HUES.len() as u64) as u8;
+        self.hue = (terrane_app::seed::random() % worlds::HUE_COUNT as u64) as u8;
         self.focus_name = true;
         self.error = None;
     }
@@ -247,7 +247,7 @@ fn row(
     );
     look::chamfer_fill(p, tile, theme::BUTTON_CHAMFER, alpha(theme::SHADE, 0.85));
     // The world's own hue (click the tile to cycle it), two points a cell so the 14 cell glyph fills the tile.
-    let hue = worlds::HUES[(w.hue as usize) % worlds::HUES.len()].0;
+    let hue = worlds::hue_rgb(w.hue);
     terrane_app::menu::sprite::draw_mono_centred(
         p,
         world_glyph(w.id),
@@ -259,7 +259,7 @@ fn row(
         .interact(tile, id.with("hue"), Sense::click())
         .on_hover_text("Change this world's colour");
     if tile_resp.clicked() {
-        *recoloured = Some((w.id, (w.hue + 1) % worlds::HUES.len() as u8));
+        *recoloured = Some((w.id, (w.hue + 1) % worlds::HUE_COUNT as u8));
     }
     // Name and details.
     let text_x = tile.right() + 14.0;
@@ -665,21 +665,23 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
                 }
             });
         });
-        // Glyph colour: seven swatches from the skill palette, the chosen one ringed.
+        // Glyph colour: fifteen swatches from the chat palette, the chosen one ringed.
         reveal::element(ui, cas.at(4), |ui| {
             ui.add_space(theme::SPACE_M);
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
                 ui.label(
                     RichText::new("GLYPH COLOUR")
                         .size(theme::SIZE_LABEL)
                         .color(color(theme::EMBER)),
                 );
                 ui.add_space(8.0);
-                for (i, (c, name)) in worlds::HUES.iter().enumerate() {
-                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                for i in 0..worlds::HUE_COUNT {
+                    let (c, name) = (worlds::hue_rgb(i as u8), worlds::hue_name(i as u8));
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
                     let on = menu.worlds.hue as usize == i;
                     let p = ui.painter();
-                    p.rect_filled(r.shrink(if on { 3.0 } else { 5.0 }), 2.0, color_of(*c));
+                    p.rect_filled(r.shrink(if on { 2.0 } else { 3.0 }), 2.0, color_of(c));
                     if on {
                         p.rect_stroke(
                             r,
@@ -688,7 +690,7 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
                             egui::StrokeKind::Inside,
                         );
                     }
-                    if resp.on_hover_text(*name).clicked() {
+                    if resp.on_hover_text(name).clicked() {
                         menu.worlds.hue = i as u8;
                     }
                 }
