@@ -1199,7 +1199,8 @@ const TOTAL: usize = TOTAL_BEFORE_STAIRS
     + crate::cake::NAMES.len() // the carrot cake's and the cherry pie's four states each
     + WILD_DEFS.len() // dry grass and the red shrub
     + crate::plates::COUNT // the pressure plates
-    + crate::garden_blocks::COUNT; // the Garden's models and rich soil, last of all
+    + crate::garden_blocks::COUNT // the Garden's models and rich soil
+    + crate::flower_pots::COUNT; // the flower pots: the empty pot and each potted plant, last of all
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -1648,7 +1649,28 @@ const fn build() -> [BlockDef; TOTAL] {
         at += 1;
         gb += 1;
     }
+    let mut fp = 0;
+    while fp < crate::flower_pots::COUNT {
+        out[at] = pot_def(fp);
+        at += 1;
+        fp += 1;
+    }
     out
+}
+
+/// The flower pots (21 Dec 2026), last of all: the empty pot and one block for each potted plant (`flower_pots.rs`).
+/// Fine-voxel floor models that are not solid to the mesher (the pot collides with its own box); the empty pot is the item.
+const fn pot_def(i: usize) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        ..BlockDef::cube(
+            crate::flower_pots::NAMES[i],
+            [190, 106, 74],
+            0.4,
+            Material::Stone,
+        )
+    }
 }
 
 /// The Garden's blocks (18 Dec 2026), last of all: nine fine-voxel models that are not solid to the mesher (their boxes
@@ -2586,7 +2608,8 @@ mod tests {
             + crate::cake::NAMES.len()
             + WILD_DEFS.len()
             + crate::plates::COUNT
-            + crate::garden_blocks::COUNT;
+            + crate::garden_blocks::COUNT
+            + crate::flower_pots::COUNT;
         let end = DEFS.len()
             - NEW_TAIL
             - NATURE_DEFS.len()
@@ -2628,12 +2651,16 @@ mod tests {
             HARVEST_DEFS[h - 1].name
         );
         // The pressure plates are last of all (17 Dec, `plates.rs`), the dry grass and the red shrub just before them.
-        assert_eq!(DEFS[DEFS.len() - 1].name, "rich_soil");
+        // The flower pots (21 Dec) are last of all, after the Garden's blocks.
+        let pots = crate::flower_pots::COUNT;
+        assert_eq!(DEFS[DEFS.len() - 1].name, "potted_palm_sapling");
+        assert_eq!(DEFS[DEFS.len() - pots].name, "flower_pot");
+        assert_eq!(DEFS[DEFS.len() - pots - 1].name, "rich_soil");
         assert_eq!(
-            DEFS[DEFS.len() - crate::garden_blocks::COUNT].name,
+            DEFS[DEFS.len() - pots - crate::garden_blocks::COUNT].name,
             "sprinkler"
         );
-        let garden = crate::garden_blocks::COUNT;
+        let garden = crate::garden_blocks::COUNT + pots;
         assert_eq!(
             DEFS[DEFS.len() - garden - 1].name,
             "iron_pressure_plate_down"
@@ -2681,7 +2708,7 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + WILD_DEFS.len() + crate::plates::COUNT + crate::garden_blocks::COUNT + 85 + SLABS.len() * 2
+            NATURE_DEFS.len() + POLISH_DEFS.len() + POLISH_SLABS.len() * 2 + WALLS.len() + CACTUS_DEFS.len() + CANE_DEFS.len() + FLOWER_DEFS.len() + FERN_DEFS.len() + CARPET_DEFS.len() + BONE_DEFS.len() + BANNERS.len() * 8 + SNOW_LAYERS.len() + BUSH_DEFS.len() + SAPLING_DEFS.len() + LEAF_DEFS.len() + HARVEST_DEFS.len() + STORAGE.len() + FURNACE_FACE_NAMES.len() + crate::barrel::BARREL.len() + crate::ladder::LADDER.len() + crate::cooking::FACING_NAMES.len() + crate::villagers::stations::FACING_NAMES.len() + FENCE_GATES.len() * 6 + crate::chains::CHAIN.len() + crate::candles::CANDLES.len() * 8 + ROOT_CROP_DEFS.len() + crate::cake::NAMES.len() + WILD_DEFS.len() + crate::plates::COUNT + crate::garden_blocks::COUNT + crate::flower_pots::COUNT + 85 + SLABS.len() * 2
                 + FENCES.len()
                 + WOODS.len() * 2
                 + AXIS_LOGS.len() * 2

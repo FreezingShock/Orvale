@@ -73,6 +73,10 @@ pub fn family_key(key: &str) -> String {
     if let Some(base) = crate::cake::base_name(key) {
         return base.to_string();
     }
+    // A potted plant: the empty pot.
+    if let Some(base) = crate::flower_pots::base_name(key) {
+        return base.to_string();
+    }
     // A pressed pressure plate: its plate.
     if let Some(base) = crate::plates::base_name(key) {
         return base.to_string();

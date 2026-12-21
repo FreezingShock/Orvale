@@ -127,7 +127,7 @@ fn place_prop(pos: vec4<u32>, origin4: vec4<f32>, xf: vec4<f32>) -> Placed {
     let origin = origin4.xyz;
     // origin4.w packs the wind sway (0 to 1) and, plus 2, the seasonal flag.
     let seasonal = step(1.5, origin4.w);
-    let sway = origin4.w - 2.0 * seasonal;
+    var sway = origin4.w - 2.0 * seasonal;
     var local = vec3<f32>(pos.xyz) / QUANT;
     var xf_off = vec3<f32>(0.0);
     if (xf.w != 0.0) {
@@ -138,6 +138,12 @@ fn place_prop(pos: vec4<u32>, origin4: vec4<f32>, xf: vec4<f32>) -> Placed {
         let sn = sin(xf.z);
         local = vec3<f32>(0.5 + (lx * c - lz * sn) * k, local.y * k, 0.5 + (lx * sn + lz * c) * k);
         xf_off = vec3<f32>(xf.x, 0.0, xf.y);
+        // A shrunk plant (a potted one) bends in step with its size: the lean below grows with the square of the
+        // height, so at half size it would round to no movement. Dividing by the scale keeps the tip's sway a fair
+        // share of the plant's height. A prop at full size, or a stiff one, is unchanged.
+        if (k < 1.0) {
+            sway = sway / k;
+        }
     }
     let anchor = origin + xf_off;
     out.anchor = anchor;
