@@ -893,7 +893,12 @@ impl App {
                         self.hud.spawn_orbs(centre, cell[1] as f32, &values, now);
                     }
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
-                    if self.capture.is_none() {
+                    let crop_again = orvale_core::crop_fx::is_crop(block)
+                        && self.hud.cut_sound_at.is_some_and(|at| now - at < 0.04);
+                    if self.capture.is_none() && !crop_again {
+                        if orvale_core::crop_fx::is_crop(block) {
+                            self.hud.cut_sound_at = Some(now);
+                        }
                         let cut = self
                             .crop_fx_on
                             .then(|| orvale_core::sound::crop_cut(block))
@@ -1982,6 +1987,7 @@ impl App {
                             dir,
                             expect: None,
                             sweep: 1.0,
+                            reap: 0.0,
                         });
                     }
                     "edit_place_grass" if mode.can_place() => {
@@ -2150,6 +2156,11 @@ impl App {
             self.profile.hotbar.selected_stack(&self.profile.inventory),
         );
         orvale_core::breaking::sweep(&orvale_core::stats::totals(&self.profile), held)
+    }
+
+    /// The Reap of a break now: the stat total (a held hoe's lines are part of it).
+    pub(super) fn reap_now(&self) -> f32 {
+        orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Reap)
     }
 
     /// A hit on a tree rattles its leaves and sheds a few (`wind.rs`). A hit on a leaf rattles round that leaf; a hit
