@@ -40,7 +40,7 @@ report path. At most six screenshots per post.
 ## 4. PR and merge
 
 Write the session log (and any decision file) first. Push, then open the PR **ready, not draft**, with squash auto-merge on
-in the same step (required checks `core-tests`, `app-windows`, `app-macos`). If a player would notice the change, add a
+in the same step (required checks `core-tests`, `app-windows`; `app-macos` runs on `main` after the merge). If a player would notice the change, add a
 `## Player notes` section with one `- ` bullet per change in plain words. Fix a failing check on the same branch; never
 skip a test to get green. Check a PR number on GitHub before you call it open or merged.
 

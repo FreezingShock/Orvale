@@ -18,7 +18,7 @@ not run on pull requests, only on pushes to `main` and by hand. `clippy` and `ru
   `cargo run --release -p terrane_core --bin worldmap -- 7 ci-maps` (the world map from seed 7 runs).
 - **app-windows** and **app-macos**: `cargo build --release -p orvale_game -p orvale_launcher --locked`, then `cargo test
   --release -p orvale_core -p orvale_launcher --locked`. Skipped for docs-only PRs (a skipped job counts as passing).
-- **clippy**: `cargo clippy -p terrane_core --release --all-targets -- -D warnings`.
+- **clippy**: `cargo clippy -p terrane_core --release --all-targets -- -D warnings`, on Rust 1.97.0 (pinned in `ci.yml`).
 - **rustfmt**: `sh tools/fmt_new.sh HEAD^1`, which fails only for files the change newly leaves unformatted.
 - Never add `paths-ignore` to the whole workflow: the required checks would never report (PITFALLS, "Repo and parallel threads").
 

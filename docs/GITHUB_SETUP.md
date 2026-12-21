@@ -8,7 +8,7 @@ The repo is public. Changes land through pull requests that auto-merge (squash) 
 | --- | --- | --- | --- |
 | `core-tests` | Ubuntu | `cargo test --release -p terrane_core` passes, `terrane_core` still has no dependencies, the seed 7 world map still generates | Yes |
 | `app-windows` | Windows | `terrane_app` release build compiles against the locked crates | Yes |
-| `app-macos` | macOS | Same on the Mac, since both machines must build | Yes |
+| `app-macos` | macOS | Same on the Mac, since both machines must build. Runs on `main` after the merge, not on PRs | No |
 | `clippy` | Ubuntu | clippy on `terrane_core`, warnings fail | No, informational |
 | `rustfmt` | Ubuntu | no newly unformatted files (`tools/fmt_new.sh`) | No, informational |
 | `changes` | Ubuntu | Helper, not required. Lists the PR's changed files and sets whether the two app builds run | No |
@@ -47,10 +47,10 @@ PR and auto-merge waits forever.
 - Pull requests: squash merge only (merge commits and rebase merging are off).
 - Ruleset `main` (id 28364572): **active**. Targets the default branch. Blocks deletion and non-fast-forward
   pushes. Requires a pull request with 0 approvals, squash only. Requires status checks `core-tests`,
-  `app-windows` and `app-macos` (source: GitHub Actions). "Require branches up to date" is **on** (set by Nathan
+  `app-windows` (source: GitHub Actions). "Require branches up to date" is **on** (set by Nathan
   on 5 Dec 2026, after the token, secret and workflow run in `docs/workflow/update-rule-setup.md`). The update workflow
   keeps open auto-merge PRs current with `main`.
-- Threads can enable auto-merge straight after opening a PR. It merges once the three checks pass and the
+- Threads can enable auto-merge straight after opening a PR. It merges once the required checks pass and the
   PR contains the latest `main`. It does not merge before then, so a red PR stays open.
 
 ## Settings Nathan sets by hand
@@ -63,7 +63,7 @@ Repository → **Settings** (needs the owner account):
    - Target branches: **Add target → Include default branch**.
    - Tick **Restrict deletions** and **Block force pushes**.
    - Tick **Require a pull request before merging**. Required approvals: **0** (you work alone; with 1 you could never approve your own PRs and auto-merge would stall). Allowed merge methods: **Squash**.
-   - Tick **Require status checks to pass**. Click **Add checks** and add exactly `core-tests`, `app-windows`, `app-macos`. Tick "Require branches to be up to date before merging" too, but only after the setup in `docs/workflow/update-rule-setup.md` (the `UPDATE_BRANCH_TOKEN` secret and the update workflow). Without them, PRs that fall behind wait with nothing to update them.
+   - Tick **Require status checks to pass**. Click **Add checks** and add exactly `core-tests`, `app-windows`. Tick "Require branches to be up to date before merging" too, but only after the setup in `docs/workflow/update-rule-setup.md` (the `UPDATE_BRANCH_TOKEN` secret and the update workflow). Without them, PRs that fall behind wait with nothing to update them.
    - Do not add `clippy` or `rustfmt` as required yet.
    - **Create**.
 2. **General → Pull Requests**: untick *Allow merge commits* and *Allow rebase merging* so only squash remains (matches the ruleset). Tick *Always suggest updating pull request branches*.
