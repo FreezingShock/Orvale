@@ -5537,6 +5537,9 @@ impl App {
                     name: if d > far { String::new() } else { v.name },
                     role: if d > far {
                         String::new()
+                    } else if self.villagers.is_stall(v.id) {
+                        // The same words as his talk box and trade header.
+                        "Market stall".to_string()
                     } else {
                         v.job.name().to_string()
                     },
