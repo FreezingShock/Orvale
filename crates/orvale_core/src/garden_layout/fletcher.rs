@@ -88,9 +88,17 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             b("thatch")
         } else if dz > 0 {
             // The drip edge (|dz| 4) is a dark spruce course under the thatch.
-            b(if dz == 4 { "spruce_plank_stair_south" } else { "thatch_stair_south" })
+            b(if dz == 4 {
+                "spruce_plank_stair_south"
+            } else {
+                "thatch_stair_south"
+            })
         } else {
-            b(if dz == -4 { "spruce_plank_stair_north" } else { "thatch_stair_north" })
+            b(if dz == -4 {
+                "spruce_plank_stair_north"
+            } else {
+                "thatch_stair_north"
+            })
         };
     }
     if dy == rd - 1 && dz != 0 {

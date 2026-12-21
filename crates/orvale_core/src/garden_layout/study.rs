@@ -169,7 +169,11 @@ fn walls_and_room(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         if az == 2 && dy <= 4 {
             return b("spruce_log");
         }
-        return b(if dy <= 4 { "birch_plank" } else { "spruce_plank" });
+        return b(if dy <= 4 {
+            "birch_plank"
+        } else {
+            "spruce_plank"
+        });
     }
     if long {
         if dy > 4 {
@@ -188,7 +192,7 @@ fn walls_and_room(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         }
         return match dy {
             1 => b(kit::foot(dx, dy, dz)),
-            4 => b("trunk_x"), // the top plate
+            4 => b("trunk_x"),                                // the top plate
             2 | 3 if ax == 1 || ax == 4 => b("spruce_plank"), // a dark band beside the windows
             _ => b("birch_plank"),
         };

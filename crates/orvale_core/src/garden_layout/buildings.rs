@@ -50,7 +50,13 @@ pub(super) const fn site(kind: Kind, x: i32, z: i32, r: f64) -> Building {
 
 /// A site whose front turns away from south, toward the path it opens onto.
 pub(super) const fn site_f(kind: Kind, x: i32, z: i32, r: f64, face: Facing) -> Building {
-    Building { kind, x, z, r, face }
+    Building {
+        kind,
+        x,
+        z,
+        r,
+        face,
+    }
 }
 
 #[rustfmt::skip]
@@ -81,7 +87,8 @@ pub(super) fn building_ground(x: i32, z: i32) -> Option<Cell> {
         // The great barn's front yard (kitchen garden, hay yard) reaches past its circle.
         let yard = b.kind == Kind::GreatBarn && (-13..=12).contains(&dx) && (6..=13).contains(&dz);
         if dist(dx, dz) <= b.r || yard {
-            let (dx, dz) = if matches!(b.kind, Kind::Fletcher | Kind::GrowerHome | Kind::Cookhouse) {
+            let (dx, dz) = if matches!(b.kind, Kind::Fletcher | Kind::GrowerHome | Kind::Cookhouse)
+            {
                 b.face.to_local(dx, dz)
             } else {
                 (dx, dz)
@@ -218,9 +225,7 @@ fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
             Kind::Study => study::cell(dx, dy, dz),
             Kind::Cookhouse => super::cookhouse::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
             Kind::Weaver => weaver::cell(dx, dy, dz),
-            Kind::GrowerHome => {
-                grower_homestead::cell(lx, dy, lz).map(|c| turn_cell(c, b.face))
-            }
+            Kind::GrowerHome => grower_homestead::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
             Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, b.face)),
         };
         if found.is_some() {

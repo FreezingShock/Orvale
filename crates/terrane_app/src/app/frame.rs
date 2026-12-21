@@ -2028,6 +2028,12 @@ impl App {
                     self.tree_hit(cell, id, 1.0);
                 }
                 self.break_aimed();
+                // Lifting a plant out of a pot leaves the empty pot in the same cell. A held button must not carry on
+                // into mining that pot: the press ends here, and the next press breaks the pot.
+                if aimed.is_some_and(|(_, id)| orvale_core::flower_pots::is_potted(id)) {
+                    self.input.mouse_left = false;
+                    self.input.mouse_break = None;
+                }
                 None
             }
             // The cracks cover the block's own box: a slab's half, a door's slab, a lantern's body.

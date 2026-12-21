@@ -12,6 +12,7 @@
 //! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
 mod detail;
 mod plaza;
+mod pots;
 use crate::models::lantern_id;
 use crate::village_layout::{self as layout, FarmKind, Rect, FARMS, HAY, ROADS, SLOTS};
 use terrane_core::block::BlockId;
@@ -887,6 +888,13 @@ fn wall(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
 
 /// The front-wall columns with windows. Never beside the door: a window keeps at least one wall block between it and
 /// the door's column, so no pane stands against a door.
+/// Whether `x` is one of `window_cols`, without building the list (the yard props ask this per cell).
+fn is_window_col(h: &House, x: i32) -> bool {
+    let door = h.w / 2;
+    let near = x >= 1 && x <= h.w - 2 && (x - door).abs() >= 2;
+    near && (x == 1 || x == h.w - 2 || (h.w >= 9 && (x == door - 3 || x == door + 3)))
+}
+
 fn window_cols(h: &House) -> Vec<i32> {
     let door = h.w / 2;
     let mut cols = vec![1, h.w - 2];

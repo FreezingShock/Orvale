@@ -721,6 +721,18 @@ pub(super) fn state(h: &House, i: usize, lx: i32, lz: i32, dy: i32, seed: u64) -
             _ => {}
         }
     }
+    // Pots on the ground under each front window (not by a smithy's open front), and a pot by a cottage's door on the side
+    // its barrel or hay bale does not take.
+    if lz == -1 && dy == 1 && !h.tower && !h.smithy && !matches!(use_of(h), Use::Barn) {
+        let door = h.w / 2;
+        let under_window = is_window_col(h, lx);
+        let by_door =
+            matches!(use_of(h), Use::Cottage) && lx - door == if i % 2 == 0 { -2 } else { 2 };
+        if (under_window && rand(seed ^ salt::VILLAGE_ROCK, h.cx + lx, h.cz + 3) < 0.75) || by_door
+        {
+            return Some(super::pots::pick(seed, h.cx + lx, h.cz));
+        }
+    }
     if lz == -1 && dy == 2 && matches!(use_of(h), Use::Barn) && lx - h.w / 2 == 1 {
         return Some(named("hay_bale"));
     }

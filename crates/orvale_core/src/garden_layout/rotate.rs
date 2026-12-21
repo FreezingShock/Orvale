@@ -2,9 +2,9 @@
 //! other than south is the same function read through a quarter turn: the offset is turned into the building's own
 //! frame, and the direction-bearing blocks it returns (stairs, ladders, logs) are turned back into the world's.
 use super::*;
+use terrane_core::bed::Bed;
 use terrane_core::door::Door;
 use terrane_core::model::Dir;
-use terrane_core::bed::Bed;
 
 /// Which way a building's front (its local +z) faces in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

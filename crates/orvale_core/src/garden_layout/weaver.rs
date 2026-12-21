@@ -88,17 +88,33 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return if dz == 0 {
                 b("thatch")
             } else if dz > 0 {
-                b(if dz == 4 { "birch_plank_stair_south" } else { "thatch_stair_south" })
+                b(if dz == 4 {
+                    "birch_plank_stair_south"
+                } else {
+                    "thatch_stair_south"
+                })
             } else {
-                b(if dz == -4 { "birch_plank_stair_north" } else { "thatch_stair_north" })
+                b(if dz == -4 {
+                    "birch_plank_stair_north"
+                } else {
+                    "thatch_stair_north"
+                })
             };
         }
         let in_wall = ax <= 4 && az <= 3 && (dy <= 4 || ax == 4);
         if dy == h - 1 && dz != 0 && !in_wall {
             return if dz > 0 {
-                b(if dz == 4 { "birch_plank_stair_north_top" } else { "thatch_stair_north_top" })
+                b(if dz == 4 {
+                    "birch_plank_stair_north_top"
+                } else {
+                    "thatch_stair_north_top"
+                })
             } else {
-                b(if dz == -4 { "birch_plank_stair_south_top" } else { "thatch_stair_south_top" })
+                b(if dz == -4 {
+                    "birch_plank_stair_south_top"
+                } else {
+                    "thatch_stair_south_top"
+                })
             };
         }
     }
@@ -276,8 +292,16 @@ mod tests {
                 let h = 8 - dz.abs();
                 let eave = dz.abs() == 4;
                 let want = match dz.signum() {
-                    1 => Some(if eave { "birch_plank_stair_south" } else { "thatch_stair_south" }),
-                    -1 => Some(if eave { "birch_plank_stair_north" } else { "thatch_stair_north" }),
+                    1 => Some(if eave {
+                        "birch_plank_stair_south"
+                    } else {
+                        "thatch_stair_south"
+                    }),
+                    -1 => Some(if eave {
+                        "birch_plank_stair_north"
+                    } else {
+                        "thatch_stair_north"
+                    }),
                     _ => None,
                 };
                 let dormer = dz >= 2 && dx.abs() <= 1;
