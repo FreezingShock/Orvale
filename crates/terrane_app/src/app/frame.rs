@@ -757,7 +757,8 @@ impl App {
                     };
                     // Collections count what the break gives, the same drops the world spawns.
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
-                    if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
+                    if let Some(key) =
+                        orvale_core::gameplay::loot::material_for_block(block, rolled)
                     {
                         let n = orvale_core::gameplay::loot::main_drop_count(block, rolled, count);
                         let n = orvale_core::garden_rules::after_replant(
@@ -770,7 +771,7 @@ impl App {
                         }
                     }
                     if let Some(key) =
-                        orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
+                        orvale_core::gameplay::loot::bonus_drop(block, rolled, mods.ore_luck)
                     {
                         tiers.push((key, self.profile.collections.record(key, 1)));
                     }
@@ -886,6 +887,20 @@ impl App {
                         if let Some(sound) = cut.or_else(|| orvale_core::sound::broke(block)) {
                             self.audio.play(sound, self.settings.world_gain());
                         }
+                    }
+                }
+                Ok(Msg::Barren(block, cell)) => {
+                    let centre = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.5,
+                        cell[2] as f32 + 0.5,
+                    );
+                    self.character
+                        .break_burst(centre, orvale_core::blocks::color(block));
+                    if let Some(sound) =
+                        orvale_core::sound::broke(block).filter(|_| self.capture.is_none())
+                    {
+                        self.audio.play(sound, self.settings.world_gain());
                     }
                 }
                 Ok(Msg::LeafFell(block, cell)) => {
@@ -5183,6 +5198,20 @@ impl App {
             }
         }
         self.villagers.trade(id, i, &mut self.profile.inventory)?;
+        let (key, n) = o.get;
+        if trade::counts_for_collection(key) {
+            let now = crate::app::clock_at(self.started, self.sim_clock);
+            for tier in self.profile.collections.record(key, n) {
+                super::notify::tier_up_effects(
+                    &mut self.profile.collections,
+                    &mut *self.game,
+                    key,
+                    tier,
+                    now,
+                    self.capture.is_none(),
+                );
+            }
+        }
         if let Some(b) = barrel {
             if sells {
                 if let Some(c) = self.hud.containers.get_mut(&b) {

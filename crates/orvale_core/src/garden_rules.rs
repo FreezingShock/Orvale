@@ -13,6 +13,23 @@ use terrane_core::{
     registry::Registry,
 };
 
+/// Whether breaking `block` where the Garden grows it back gives anything (Nate, 21 Dec 2026). Crops, cherry bushes,
+/// fruit, Mining blocks, logs, leaves and whatever drops an item with a Collection do; all the rest (ferns, planks,
+/// glass) only breaks and comes back: no drop, no lucky drop, no XP. A new block falls on the right side by itself.
+/// Blocks the player placed do not grow back, so they drop as everywhere else.
+pub fn gives_when_regrown(block: BlockId) -> bool {
+    use crate::gameplay::{collection, loot};
+    let leaf = crate::blocks::def(block)
+        .is_some_and(|d| d.material == terrane_core::registry::Material::Leaf);
+    crate::farming::crop_of(block).is_some()
+        || crate::cherry_bush::is_bush(block)
+        || crate::orchard::is_fruiting(block)
+        || loot::break_xp_skill(block).is_some()
+        || leaf
+        || loot::material_for_block(block, [0; 3])
+            .is_some_and(|key| collection::ladder_for(key).is_some())
+}
+
 /// The Garden's respawn table (Nate, 18 Dec: the whole map is breakable and replaces itself): every block comes back the
 /// moment it is broken, while its cell is still as generated. Two kinds are left out because they have rules of their
 /// own: a crop is replanted at stage 0, and a tree log leaves a sapling that regrows (`regrow_sapling`). A cell the player
@@ -221,6 +238,30 @@ mod tests {
 
     /// Nate, 18 Dec: corn is a full citizen like the other crops: seeds sow it, it is replanted at stage 0, it counts in
     /// the collections and it goes in the Farming Sack.
+    #[test]
+    fn only_resources_give_anything_where_the_garden_grows_them_back() {
+        let id = |n: &str| REGISTRY.id_of(n).unwrap_or_else(|| panic!("{n}"));
+        for n in [
+            "stone",
+            "dark_stone",
+            "gravel",
+            "coal_ore",
+            "dirt",
+            "cactus",
+            "poppy",
+            "sunflower",
+        ] {
+            assert!(gives_when_regrown(id(n)), "{n} gives");
+        }
+        for n in ["fern", "tall_grass", "plank", "glass", "path"] {
+            assert!(!gives_when_regrown(id(n)), "{n} gives nothing");
+        }
+        use terrane_core::block::Block;
+        for b in [Block::Trunk, Block::Wheat, Block::AutumnLeaf] {
+            assert!(gives_when_regrown(b as BlockId), "{b:?} gives");
+        }
+    }
+
     #[test]
     fn showers_shorten_a_stage() {
         let dry = ticks_per_stage_now(Crop::Corn);

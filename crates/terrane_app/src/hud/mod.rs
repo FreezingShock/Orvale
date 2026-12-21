@@ -1127,7 +1127,7 @@ impl Hud {
                 self.auto_replant && orvale_core::cherry_bush::is_bush(block),
             )
         };
-        if let Some(key) = loot::material_for_block(block, cell).filter(|_| n > 0) {
+        if let Some(key) = loot::material_for_block(block, rolled).filter(|_| n > 0) {
             self.spawn_from(
                 Stack::Material { key, count: n },
                 ground,
@@ -1135,7 +1135,7 @@ impl Hud {
                 now,
             );
         }
-        if let Some(key) = loot::bonus_drop(block, cell, ore_luck) {
+        if let Some(key) = loot::bonus_drop(block, rolled, ore_luck) {
             self.spawn_from(
                 Stack::Material { key, count: 1 },
                 ground,
