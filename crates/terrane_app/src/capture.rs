@@ -604,6 +604,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The flower lab (TERRANE_FLOWER_LAB=1): every wild flower in clumps of three.
+        if base == "flower_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::flower_models::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The pot lab (TERRANE_POT_LAB=1): every flower pot, empty and potted, in rows, close and on a shelf.
         if base == "pot_lab" {
             let rest = &name[base.len()..];
