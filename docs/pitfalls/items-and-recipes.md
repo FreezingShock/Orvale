@@ -48,3 +48,5 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
 - **Two PRs both append blocks last of all.** PR 1563 appended WILD_DEFS at the end of blocks::DEFS while 1559 (root crops) and then the cake PR did the same; each landing made 1563 conflict in TOTAL, the build loop, NEW_TAIL and the tail test Instead: Expect the tail of DEFS to move: merge main just before auto-merge, keep the newer table before yours, and count tail asserts from before_<yours> instead of DEFS.len()
 
 - **Recipe reward keys must resolve.** Tier rewards named orvale:golden_carrot, carrot_cake_slice and baked_potato as recipes, but none is a recipe key, so the reward would never unlock. Instead: Test every Reward::Recipe key with recipe::by_key (see farming_crops_use_the_reference_counts_and_every_reward_resolves).
+
+- **A pickable block in the Garden comes back at once.** The Garden respawns a broken layout block instantly, so a block that gives an item when hit (the orchard's fruit) was endless. Instead: Give it its own break rule (leave a spent state) and Respawn::Never in garden_rules::respawn_table.
