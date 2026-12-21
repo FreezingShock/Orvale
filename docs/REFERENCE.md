@@ -88,6 +88,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_PLAY_WORLDS` | `orvale_game/src/menu/title.rs` | Scripted runs: Play on the title goes to the world list. Unset, a scripted Play starts the last world straight away, as before the list existed. |
 | `ORVALE_DEMO_WORLDS` | `orvale_game/src/menu/worlds.rs` | Fills an empty saves folder with four demo worlds the first time the list opens, so a capture can show it (`preset:worlds`, `preset:new_world`). |
 | `TERRANE_INPUT_OUT` | `app/mod.rs` | Folder for a scripted-input run's PNGs and `report.txt`. Default `captures/input`. |
+| `TERRANE_CHARACTER_NAME` | `orvale_game/src/characters.rs` | A name that the character select puts in the name field when New is pressed, for scripted runs (typed text does not reach the field). Create is then enabled. Unset: the field starts empty. |
 | `TERRANE_CAPTURE_SIZE` | `capture.rs`, `app/mod.rs` | Picture size for a capture, `WIDTHxHEIGHT` (for example `1440x900`). Default 1280x720. |
 | `TERRANE_CAPTURE_VSYNC` | `app/mod.rs` | Capture runs with vsync off so frame times show the work. Set this to keep vsync on. |
 | `TERRANE_INTRO_AT` | `app/mod.rs` | Title intro time in seconds for a capture. Unset means the finished intro. |
