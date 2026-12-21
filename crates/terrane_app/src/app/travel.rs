@@ -144,7 +144,7 @@ pub(crate) struct Travel {
     pub arrived: Option<Instant>,
 }
 
-fn dim_log(text: &str) {
+pub(super) fn dim_log(text: &str) {
     // Memory at each step, for the trim work (audit item 3): heap the program holds, and the OS working set (Windows).
     let (heap, _) = crate::mem_log::heap_bytes();
     let (_, ws) = crate::mem_log::os_bytes();

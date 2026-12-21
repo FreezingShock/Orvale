@@ -5005,7 +5005,7 @@ impl App {
             let held = veil.lifting.is_none();
             let on = veil.step(dt, ready);
             if held && ready {
-                crate::pool::log_mark(&format!(
+                super::travel::dim_log(&format!(
                     "dim: veil lifts {:.0} ms after the walk-in",
                     veil.age * 1e3
                 ));
