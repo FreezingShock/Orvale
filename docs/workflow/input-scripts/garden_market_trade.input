@@ -1,0 +1,71 @@
+# Garden market stall (21 Dec): walk up to Tobin at the plaza stall (garden_layout::market, site (-14, 170)), open his
+# trade, sell wheat for Hearth Marks (right-click an offer = trade one), check the counts, then buy seeds with the
+# Marks and check again. Offers are `villagers::trade::STALL`: offer 0 buys 12 wheat for 1 Mark, offer 7 sells 8 wheat
+# seeds for 1 Mark.
+# Entry steps and waits as trapdoor_swing_light_barn.input (the entry that worked on the PC, 21 Dec): creative first,
+# conjure, hold W 30 s. Run: ORVALE_CONFIG_DIR=<folder with settings.txt: cheats = true> (or XDG_CONFIG_HOME=<folder
+# with orvale/settings.txt>) TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: a stall keeper with no offers (trade_view empty), offers routed to the Cook's list instead of the
+# stall's, a trade that takes the crop but gives no Mark, a keeper out of reach of the counter.
+wait_ms 8000
+click left 640 466
+wait_ms 20000
+click left 640 360
+wait 10
+key tap KeyR
+wait 5
+key tap KeyR
+wait_ms 1500
+say /gamemode creative
+wait_settled 90000
+conjure 3
+wait_ms 8000
+key down KeyW
+wait_ms 30000
+key up KeyW
+wait 2
+expect dimension 1
+wait_settled 90000
+wait 120
+say /time noon
+wait_ms 2000
+give orvale:wheat 24
+wait 10
+expect count orvale:wheat 24
+expect count orvale:hearth_mark 0
+# 1. Stand at the counter, face west at Tobin, right-click to talk, choose 2: the Pack opens on his offers.
+stand -11.5 132 170.5 3.1416 0.1
+wait_ms 4000
+face_crowd 4 any
+wait 1
+click right 640 360
+wait 4
+shot market_0_talk
+# Skip the words, then choice 2 ("Show me your wares") opens the catalogue in the Pack.
+key tap ShiftLeft
+wait 2
+key tap ShiftLeft
+wait 2
+key tap Digit2
+wait_ms 2500
+expect pack open
+shot market_1_catalogue
+# 2. Right-click the first offer (12 wheat for 1 Mark) twice: 24 wheat out, 2 Marks in.
+mouse move 420 300
+wait 3
+click right
+wait 6
+click right
+wait 6
+shot market_2_sold
+expect count orvale:wheat 0
+expect count orvale:hearth_mark 2
+# 3. Buy: the wheat seed offer (8 seeds for 1 Mark) once.
+mouse move 583 335
+wait 3
+click right
+wait 6
+shot market_3_bought
+expect count orvale:hearth_mark 1
+expect count orvale:wheat_seeds 8
+log done
