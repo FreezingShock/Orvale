@@ -173,6 +173,9 @@ struct App {
     splash: splash::Splash,
     /// The listed worlds' plans have been asked for since this menu opened (see `worker::prefetch_plans`).
     plans_prefetched: bool,
+    /// Whether the player has taken control of a world since launch (Play or resume). Until then the open world is
+    /// the title's backdrop and holds no edits, so opening a listed world need not wait for it to save.
+    resumed: bool,
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
@@ -550,6 +553,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         window_shown: false,
         splash: splash::Splash::from_env(),
         plans_prefetched: false,
+        resumed: false,
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
         sent_centre: [i32::MAX; 3],
@@ -808,10 +812,18 @@ impl App {
         let _ = orvale_core::save::worlds::touch(root, id);
         self.switch_gate.cancel();
         self.drop_staged();
+        let t_plan = Instant::now();
         let plan = crate::worker::plan_for(world.seed);
+        crate::pool::log_mark(&format!(
+            "open_world: plan wait {:.1} ms",
+            t_plan.elapsed().as_secs_f32() * 1e3
+        ));
         self.next_world = Some(world.clone());
         let t0 = Instant::now();
-        self.finish_switch(world.seed, plan, true, None);
+        // The title's backdrop has no edits to save (`resumed`); the old thread saves on its way out anyway. Past
+        // that, the save stays synchronous so a failed save cancels the switch. TERRANE_OPEN_SAVE=sync keeps it.
+        let sync = self.resumed || std::env::var("TERRANE_OPEN_SAVE").as_deref() == Ok("sync");
+        self.finish_switch(world.seed, plan, sync, None);
         let switched = t0.elapsed().as_secs_f32() * 1e3;
         // A failed save leaves the old world open and the switch undone.
         if self.next_world.take().is_none() {
@@ -857,6 +869,7 @@ impl App {
     fn resume(&mut self) {
         // The first Play (or resume) click: the start of the launch-to-playable timing in the frame log.
         crate::startup::mark("play");
+        self.resumed = true;
         self.game.close();
         self.grab(true);
     }

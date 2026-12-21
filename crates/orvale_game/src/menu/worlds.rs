@@ -31,7 +31,19 @@ pub struct State {
     loaded: bool,
     /// Why the last Create failed, shown under the fields.
     error: Option<String>,
+    /// The seed a blank Seed field stands for, picked when the form opens so its world can be prepared while the
+    /// player types a name (Create used to pick it, which left nothing to prepare).
+    pending: u64,
+    /// The seed whose plan was last asked for, so a plan is requested once, not every frame.
+    warm_for: Option<u64>,
+    /// The Seed field's text as of the last frame, and when it last changed: a plan is only prepared once typing has
+    /// paused, so "2026" does not build the plans of 2, 20 and 202 on the way.
+    seed_seen: String,
+    seed_changed: std::time::Instant,
 }
+
+/// How long the Seed field must sit unchanged before the world it names is prepared.
+const WARM_AFTER: std::time::Duration = std::time::Duration::from_millis(350);
 
 impl Default for State {
     fn default() -> Self {
@@ -43,6 +55,10 @@ impl Default for State {
             focus_name: false,
             loaded: false,
             error: None,
+            pending: 0,
+            warm_for: None,
+            seed_seen: String::new(),
+            seed_changed: std::time::Instant::now(),
         }
     }
 }
@@ -81,6 +97,38 @@ impl State {
         self.size = Size::Medium;
         self.focus_name = true;
         self.error = None;
+        self.pending = terrane_app::seed::random();
+        self.warm_for = None;
+        self.seed_seen.clear();
+        self.seed_changed = std::time::Instant::now();
+    }
+
+    /// The seed Create will use: the Seed field's number or words, or the one picked at open when it is blank.
+    fn effective_seed(&self) -> u64 {
+        if self.seed.trim().is_empty() {
+            self.pending
+        } else {
+            terrane_app::seed::from_text(&self.seed)
+        }
+    }
+
+    /// Asks for the plan of the seed Create would use once the field has rested, so Create finds it built.
+    /// `TERRANE_WARM_NEW=off` turns it off.
+    fn warm_new(&mut self) {
+        if self.seed != self.seed_seen {
+            self.seed_seen = self.seed.clone();
+            self.seed_changed = std::time::Instant::now();
+        }
+        if self.seed_changed.elapsed() < WARM_AFTER {
+            return;
+        }
+        let seed = self.effective_seed();
+        if self.warm_for != Some(seed) {
+            self.warm_for = Some(seed);
+            if std::env::var("TERRANE_WARM_NEW").as_deref() != Ok("off") {
+                terrane_app::seed::prefetch_plans(vec![seed]);
+            }
+        }
     }
 }
 
@@ -191,10 +239,19 @@ fn glyph_button(
 }
 
 /// One world: a bevelled card with its glyph, name, details, star and play button.
-fn row(ui: &mut Ui, w: &World, opened: &mut Option<u64>, starred: &mut Option<u64>) {
+fn row(
+    ui: &mut Ui,
+    w: &World,
+    opened: &mut Option<u64>,
+    starred: &mut Option<u64>,
+    hovered: &mut Option<u64>,
+) {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
     let id = Id::new(("world_row", w.id));
+    if resp.hovered() {
+        *hovered = Some(w.id);
+    }
     let hot = ease(ui.ctx(), id.with("hot"), resp.hovered(), 0.14);
     let face = rect
         .shrink2(Vec2::new(0.0, 3.0))
@@ -298,6 +355,7 @@ pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, act
     let cas = Cascade::new(menu.page_reveal, 3, RISE);
     let mut opened = None;
     let mut starred = None;
+    let mut hovered = None;
     let (mut back, mut new) = (false, false);
     pause::panel(ctx, "worlds_panel", LIST_WIDTH, opacity, active, |ui| {
         reveal::element(ui, cas.at(0), |ui| {
@@ -342,7 +400,7 @@ pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, act
                     ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
                     let list = menu.worlds.list.clone();
                     for w in &list {
-                        row(ui, w, &mut opened, &mut starred);
+                        row(ui, w, &mut opened, &mut starred, &mut hovered);
                     }
                 });
         });
@@ -388,6 +446,14 @@ pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, act
             });
         });
     });
+    // The row under the pointer: its plan is asked for once, so Play on it finds it built (the three most recent
+    // worlds are asked for when the menu opens, see `prefetch_plans`).
+    if let Some(w) = hovered.and_then(|id| menu.worlds.list.iter().find(|w| w.id == id)) {
+        if menu.worlds.warm_for != Some(w.seed) {
+            menu.worlds.warm_for = Some(w.seed);
+            terrane_app::seed::prefetch_plans(vec![w.seed]);
+        }
+    }
     if let Some(id) = starred {
         let _ = worlds::toggle_favorite(terrane_app::seed::saves_dir(), id);
         // Reorder after the star has had its moment: favourites float to the top on the next open and after a beat.
@@ -515,6 +581,7 @@ fn size_chip(ui: &mut Ui, size: Size, chosen: bool, width: f32) -> bool {
 pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &mut Vec<Act>) {
     // Header (0), name (1), seed (2), size (3), the room kept for later options (4), the buttons (5).
     let cas = Cascade::new(menu.page_reveal, 6, RISE);
+    menu.worlds.warm_new();
     let (mut back, mut create) = (false, false);
     pause::panel(ctx, "new_world_panel", NEW_WIDTH, opacity, active, |ui| {
         reveal::element(ui, cas.at(0), |ui| {
@@ -698,7 +765,7 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
         menu.escape();
     }
     if create {
-        let seed = terrane_app::seed::from_text(&menu.worlds.seed);
+        let seed = menu.worlds.effective_seed();
         match worlds::create(
             terrane_app::seed::saves_dir(),
             &menu.worlds.name,
@@ -725,5 +792,32 @@ impl Menu {
     pub fn open_new_world(&mut self) {
         self.worlds.reset_form();
         self.go(Page::NewWorld);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_seed_uses_the_one_picked_at_open() {
+        let mut s = State::default();
+        s.pending = 4242;
+        assert_eq!(s.effective_seed(), 4242);
+        s.seed = "  ".into();
+        assert_eq!(s.effective_seed(), 4242);
+        s.seed = "2026".into();
+        assert_eq!(s.effective_seed(), 2026);
+        s.seed = "cairn".into();
+        assert_eq!(s.effective_seed(), terrane_app::seed::from_text("cairn"));
+    }
+
+    #[test]
+    fn opening_the_form_picks_a_new_pending_seed_and_forgets_the_last_warm() {
+        let mut s = State::default();
+        s.warm_for = Some(5);
+        s.reset_form();
+        assert!(s.warm_for.is_none());
+        assert!(s.pending <= terrane_app::seed::RANDOM_MAX);
     }
 }
