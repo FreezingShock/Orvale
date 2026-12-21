@@ -762,6 +762,7 @@ impl App {
                 kind,
                 slot,
             });
+            self.wide_sow(eye, dir, kind, slot);
             return;
         }
         let Some((slot, block)) = self.profile.hotbar.held_block(&self.profile.inventory) else {
@@ -781,6 +782,37 @@ impl App {
         });
         // The place sound plays when the world confirms the block is down (see `frame`), not here: a click with
         // nothing in reach sends the swing only.
+    }
+
+    /// Wide Sow: a till or a sowing also works the cell on each side, as the same aim moved one block over. A seed is
+    /// only sent where the stack has one for it.
+    fn wide_sow(
+        &mut self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        kind: crate::worker::UseKind,
+        slot: Option<usize>,
+    ) {
+        use crate::worker::UseKind;
+        use orvale_core::gameplay::inventory::Stack;
+        use orvale_core::perks::{self, Perk};
+        if !matches!(kind, UseKind::Till | UseKind::Plant(_))
+            || !perks::has(&self.profile, Perk::WideSow)
+        {
+            return;
+        }
+        let spare = match slot.and_then(|s| self.profile.inventory.get(s)) {
+            Some(Stack::Material { count, .. }) => count.saturating_sub(1) as usize,
+            _ => 2,
+        };
+        for [dx, dz] in perks::sow_steps(dir).into_iter().take(spare) {
+            let _ = self.to_world.send(Cmd::Use {
+                eye: [eye[0] + dx as f32, eye[1], eye[2] + dz as f32],
+                dir,
+                kind,
+                slot,
+            });
+        }
     }
 
     /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the

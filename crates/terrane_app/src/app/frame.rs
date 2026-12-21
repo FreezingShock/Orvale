@@ -634,6 +634,18 @@ impl App {
                         self.spot_sounds
                             .push((orvale_core::sound::sound_for(sound), at));
                     }
+                    // Rich Spread: fertilizer that took also feeds the crops all round that one.
+                    if kind == UseKind::Fertilize
+                        && orvale_core::perks::has(
+                            &self.profile,
+                            orvale_core::perks::Perk::RichSpread,
+                        )
+                    {
+                        for [dx, dz] in orvale_core::perks::SPREAD_STEPS {
+                            let at = [cell[0] + dx, cell[1], cell[2] + dz];
+                            let _ = self.to_world.send(Cmd::Feed(at));
+                        }
+                    }
                     if matches!(kind, UseKind::Fertilize | UseKind::BoneMeal) {
                         let at = Vec3::new(
                             cell[0] as f32 + 0.5,

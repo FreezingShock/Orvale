@@ -17,6 +17,8 @@ pub enum Perk {
     LiveBait,
     GrappleLine,
     SunkenTreasure,
+    WideSow,
+    RichSpread,
 }
 
 /// Seconds after the guard goes up in which a blow is parried.
@@ -42,7 +44,7 @@ pub const GUARD_SHARE: f32 = 0.5;
 pub const STEADY_SHARE: f32 = 0.25;
 
 impl Perk {
-    pub const ALL: [Perk; 10] = [
+    pub const ALL: [Perk; 12] = [
         Perk::SteadyGuard,
         Perk::CleavingFinisher,
         Perk::Parry,
@@ -53,6 +55,8 @@ impl Perk {
         Perk::LiveBait,
         Perk::GrappleLine,
         Perk::SunkenTreasure,
+        Perk::WideSow,
+        Perk::RichSpread,
     ];
 
     pub const fn skill(self) -> HubSkill {
@@ -67,6 +71,7 @@ impl Perk {
             | Perk::LiveBait
             | Perk::GrappleLine
             | Perk::SunkenTreasure => HubSkill::Fishing,
+            Perk::WideSow | Perk::RichSpread => HubSkill::Farming,
         }
     }
 
@@ -75,9 +80,9 @@ impl Perk {
         match self {
             Perk::SteadyGuard | Perk::KeenEye => 3,
             Perk::CleavingFinisher | Perk::QuickRecast => 6,
-            Perk::Parry | Perk::LiveBait => 9,
+            Perk::Parry | Perk::LiveBait | Perk::WideSow => 9,
             Perk::Shockwave | Perk::GrappleLine => 12,
-            Perk::ReturnToSender | Perk::SunkenTreasure => 15,
+            Perk::ReturnToSender | Perk::SunkenTreasure | Perk::RichSpread => 15,
         }
     }
 
@@ -100,6 +105,10 @@ impl Perk {
                 "Grapple Line: the flying bobber yanks creatures and dropped items to you"
             }
             Perk::SunkenTreasure => "Sunken Treasure: some catches bring up something extra",
+            Perk::WideSow => "Wide Sow: till and plant three in a row",
+            Perk::RichSpread => {
+                "Rich Spread: fertilizer feeds the crops all round the one you use it on"
+            }
         }
     }
 }
@@ -126,6 +135,27 @@ pub fn guarded(p: &Profile, guarding: bool, fresh: bool) -> Guarded {
         taken(GUARD_SHARE, GUARD_SHARE)
     }
 }
+
+/// The two cells beside the aimed one that Wide Sow also works, as `[x, z]` steps across the way the player faces.
+pub fn sow_steps(dir: [f32; 3]) -> [[i32; 2]; 2] {
+    if dir[0].abs() > dir[2].abs() {
+        [[0, -1], [0, 1]]
+    } else {
+        [[-1, 0], [1, 0]]
+    }
+}
+
+/// The eight cells round a crop that Rich Spread also feeds.
+pub const SPREAD_STEPS: [[i32; 2]; 8] = [
+    [-1, -1],
+    [0, -1],
+    [1, -1],
+    [-1, 0],
+    [1, 0],
+    [-1, 1],
+    [0, 1],
+    [1, 1],
+];
 
 /// Whether the player's skill has reached the perk.
 pub fn has(p: &Profile, perk: Perk) -> bool {
@@ -168,6 +198,12 @@ mod tests {
             push: 1.0,
         };
         assert_eq!(guarded(&p, false, false), open);
+    }
+
+    #[test]
+    fn wide_sow_works_across_the_facing() {
+        assert_eq!(sow_steps([0.9, 0.0, 0.1]), [[0, -1], [0, 1]]);
+        assert_eq!(sow_steps([0.1, 0.0, -0.9]), [[-1, 0], [1, 0]]);
     }
 
     #[test]
