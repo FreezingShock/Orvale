@@ -12,6 +12,25 @@ installer, website header and hero).
 text, the game's numerals and tooltip fonts, the 16 chat colours, and every layout Nate has set (the launcher
 keeps its progress-in-the-button). Cinzel Decorative is for the logo only. Never set interface text in it.
 
+This page is the only source for the brand's colours, type, strokes, ornament and logo use. Other docs link here
+instead of repeating it. In code the colours are the `BRAND_*` constants in `crates/orvale_shell/src/theme.rs`.
+
+## Where each logo shows, and who owns it
+
+| Surface | Logo | Owner (21 December 2026) |
+| --- | --- | --- |
+| Title screen, loading splash | Stacked-canvas title | Branding thread |
+| Pause header, launcher top strip | Title, small export | Branding thread |
+| Window, taskbar, `.exe`, shortcut, Dock | App icon | Branding thread |
+| In-game menus, in-game Codex | Colours and trim; no second logo | Menu revamp thread |
+| Website, wiki, published Codex, favicon, share picture | Title, icon, banner | Website thread |
+| Installer splash, pages, pictures | Title, icon, banner | Installer thread |
+
+## Lessons
+
+- Show the lettering alone and close up before adding anything to it. Two underline designs were turned down.
+- In a title, join overlapping letters into one outline (`skia-pathops`), or the bevel traces the inner edges.
+
 ## Colours
 
 | Name | Hex | Use |

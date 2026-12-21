@@ -3,6 +3,7 @@
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod banner;
 mod book;
+mod brand;
 mod container;
 mod creative;
 mod credits;

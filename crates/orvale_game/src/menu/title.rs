@@ -1,5 +1,6 @@
-//! The title screen: the sunset over the spawn plaza, the logo mark, the wordmark with a stepped shadow, and
-//! three stone buttons on a raised panel.
+//! The title screen: the sunset over the spawn plaza, the brand title (the name with the sword), and the
+//! buttons on a raised panel.
+use super::brand;
 use super::icons::{self, Icon};
 use super::liquid;
 use super::look::{self, alpha, body_font, color, sunset};
@@ -16,22 +17,17 @@ const HORIZON: f32 = 0.60;
 /// stays sharp and reads through it.
 const PANORAMA_TOP: liquid::Tint = ([0x1E, 0x22, 0x33], 0.10);
 const PANORAMA_BOTTOM: liquid::Tint = (theme::EMBER_SOFT, 0.18);
-/// The intro: when each part of the opening starts, in seconds from the title coming up. The wordmark, the
-/// subtitle and the buttons all start at once, so the whole opening lands in well under a second. Each group
-/// keeps a short stagger inside it: the letters, the three buttons.
-const TYPE_START: f32 = 0.0;
-/// Seconds between two letters of the wordmark.
-const TYPE_STEP: f32 = 0.05;
-/// The rule grows out from the middle of the wordmark as its last letters land.
-const RULE_START: f32 = 0.15;
-const RULE_TIME: f32 = 0.35;
+/// The intro: the title, the subtitle and the buttons all start at once, so the whole opening lands in well
+/// under a second.
+const TITLE_TIME: f32 = 0.45;
+/// How tall the title is drawn.
+const TITLE_H: f32 = 220.0;
 /// The subtitle rises in with the buttons.
 const TAG_START: f32 = 0.0;
 const TAG_TIME: f32 = 0.4;
 /// The three buttons come in together, each a beat after the one before (see `reveal::Cascade`).
 const BUTTONS_START: f32 = 0.0;
 const BUTTONS_TIME: f32 = 0.45;
-const WORD: &str = "ORVALE";
 /// The version plate's colours, the same as the launcher's: gold number, gray dot, lifted gray commit id.
 const VERSION_NUMBER: theme::Rgb = theme::EMBER;
 const VERSION_ID: theme::Rgb = [0x9A, 0xA0, 0xB6];
@@ -91,31 +87,14 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
     let h = rect.height();
     ui.vertical_centered(|ui| {
         ui.add_space(h * 0.06);
-        let (mark, _) = ui.allocate_exact_size(Vec2::splat(132.0), Sense::hover());
-        look::logo_mark(ui.painter(), mark);
-        ui.add_space(12.0);
-        // The wordmark types in one letter at a time, then the short ember rule grows out from its middle.
-        let (word, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::hover());
-        typed_word(ui, word, intro);
-        let (ornament, _) =
-            ui.allocate_exact_size(Vec2::new(theme::ORNAMENT_RULE_W * 2.0, 4.0), Sense::hover());
-        let grow = motion::out_cubic((intro - RULE_START) / RULE_TIME);
-        let rule = Rect::from_center_size(
-            ornament.center(),
-            Vec2::new(ornament.width() * grow, ornament.height()),
-        );
-        if rule.width() >= 0.5 {
-            let p = ui.painter();
-            p.rect_filled(
-                rule.translate(Vec2::new(0.0, 3.0)),
-                0.0,
-                color(theme::SHADE),
-            );
-            p.rect_filled(rule, 0.0, color(theme::EMBER));
-        }
+        // The title settles down into place as it fades in.
+        let (title, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), TITLE_H), Sense::hover());
+        let arrive = motion::out_cubic(intro / TITLE_TIME);
+        let drop = Vec2::new(0.0, (arrive - 1.0) * 14.0);
+        brand::title(ui.painter(), title.center() + drop, TITLE_H, false, arrive);
         ui.add_space(10.0);
-        // The subtitle rises into place and fades in once the rule has grown.
+        // The subtitle rises into place and fades in with the title.
         let (tag, _) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), theme::SIZE_BODY * 1.6),
             Sense::hover(),
@@ -338,46 +317,6 @@ fn tint(painter: &egui::Painter, rect: Rect, top: liquid::Tint, bottom: liquid::
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     painter.add(egui::Shape::mesh(mesh));
-}
-
-/// The wordmark as far as the intro has typed it. The whole word is measured first, so the letters that are
-/// there keep their places while the rest arrive, and a caret blinks after the last one.
-fn typed_word(ui: &egui::Ui, word: Rect, intro: f32) {
-    let font = look::display_font(theme::SIZE_TITLE);
-    let count = WORD.chars().count();
-    let typed = ((intro - TYPE_START) / TYPE_STEP)
-        .floor()
-        .clamp(0.0, count as f32) as usize;
-    let shown: String = WORD.chars().take(typed).collect();
-    let width = |text: &str| {
-        ui.fonts_mut(|f| {
-            f.layout_no_wrap(text.to_owned(), font.clone(), color(theme::CREAM))
-                .size()
-                .x
-        })
-    };
-    let left = word.center().x - width(WORD) / 2.0;
-    let painter = ui.painter();
-    if typed > 0 {
-        look::shadowed_text(
-            painter,
-            Pos2::new(left, word.center().y),
-            Align2::LEFT_CENTER,
-            &shown,
-            font.clone(),
-            theme::CREAM,
-            5.0,
-        );
-    }
-    if typed < count {
-        // The caret blinks twice a second while the word is still typing.
-        if ((intro * 2.0).floor() as i32) % 2 == 0 {
-            let cap = theme::SIZE_TITLE * 0.72;
-            let x = left + width(&shown) + 4.0;
-            let caret = Rect::from_center_size(Pos2::new(x, word.center().y), Vec2::new(4.0, cap));
-            painter.rect_filled(caret, 0.0, color(theme::EMBER));
-        }
-    }
 }
 
 /// The version in the bottom-left corner, in the launcher's colours: the number in gold, a gray dot, and the

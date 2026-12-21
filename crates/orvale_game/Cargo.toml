@@ -16,6 +16,8 @@ terrane_ui = { path = "../terrane_ui" }
 orvale_core = { path = "../orvale_core" }
 # Must match terrane_app: the menus pass egui contexts across the crate boundary.
 egui = "0.38"
+# Decodes the built-in brand title (already in the lock file).
+png = "0.18"
 
 # Heap profile for one run: `cargo build --release -p orvale_game --features heap-profile` (see terrane_app).
 [features]

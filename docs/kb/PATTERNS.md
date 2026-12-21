@@ -21,7 +21,8 @@ Paths are as of `main` on 8 Dec 2026. Grep for the name to confirm before you re
 | Scrollable area and scrollbar | `menu/scroll.rs` `area`, `bar`, `wheel_px` | A second wheel step |
 | Rich tooltip section (level plate, cost cells, chips, pips, tiers, hints, swatches) | `orvale_core::gameplay::tip_blocks` (data, builders) drawn by `crates/orvale_game/src/hud_tip_blocks.rs` | A bespoke painter per item kind |
 | Colours, Orvale fonts | `menu/look.rs` `color`, `alpha`, `mix`, `display`, `body_font` | A hex value typed into a panel |
-| Sunset backdrop, cairn mark, logo lockup | `menu/look.rs` `sunset`, `cairn`, `lockup_horizontal`, `logo_mark` | A redrawn logo |
+| Sunset backdrop | `menu/look.rs` `sunset` | A second sky |
+| Brand title (name and sword) | `orvale_game/src/menu/brand.rs` `title`; art from `brand/logo/build_logo.py`; rules `brand/STYLE.md` | Text or shapes that redraw the logo |
 | Liquid morph, glass sheet | `menu/liquid.rs`; `crates/terrane_ui/src/glass.rs` | A second glass pass |
 | Any open, close, slide, reveal timing | `crates/terrane_ui/src/motion.rs` (`FAST`, `BASE`, `SLOW`, `CLOSE`, `Tween`, `stagger`, `spring`) | A new duration per panel |
 | Each element of a surface coming in (fade and rise, word by word) | `crates/terrane_ui/src/reveal.rs` (`Beat`, `words`) | A second fade loop |

@@ -332,85 +332,10 @@ pub fn chamfer_line(painter: &Painter, r: Rect, c: f32, stroke: egui::Stroke) {
     painter.add(Shape::closed_line(chamfer_points(r, c), stroke));
 }
 
-/// The cairn mark drawn into a square. From 48 px up it is the detailed cairn (`theme::CAIRN_DETAILED`,
-/// on a 16 grid). Below that it is the plain one (`theme::CAIRN`, on an 8 grid) with its sun and a soft halo.
-pub fn cairn(painter: &Painter, rect: Rect) {
-    if rect.width() >= 48.0 {
-        let u = rect.width() / f32::from(theme::CAIRN_DETAILED_GRID);
-        for (x, y, w, h, c) in theme::CAIRN_DETAILED.iter().copied() {
-            let block = Rect::from_min_size(
-                rect.min + Vec2::new(x as f32 * u, y as f32 * u),
-                Vec2::new(w as f32 * u, h as f32 * u),
-            );
-            painter.rect_filled(block, 0.0, color(c));
-        }
-        return;
-    }
-    let u = rect.width() / 8.0;
-    let sun = theme::CAIRN[4];
-    let centre = rect.min
-        + Vec2::new(
-            (sun.0 as f32 + sun.2 as f32 / 2.0) * u,
-            (sun.1 as f32 + sun.3 as f32 / 2.0) * u,
-        );
-    painter.circle_filled(centre, 2.7 * u, alpha(theme::EMBER, 0.10));
-    painter.circle_filled(centre, 1.9 * u, alpha(theme::EMBER, 0.18));
-    for (x, y, w, h, c) in theme::CAIRN {
-        let block = Rect::from_min_size(
-            rect.min + Vec2::new(x as f32 * u, y as f32 * u),
-            Vec2::new(w as f32 * u, h as f32 * u),
-        )
-        .shrink(0.06 * u);
-        let radius = if c == theme::EMBER {
-            0.35 * u
-        } else {
-            0.22 * u
-        };
-        painter.rect_filled(block, radius, color(c));
-        if c != theme::EMBER {
-            // A thin light edge along the top of each stone, so it reads as stone and not flat block.
-            let edge = Rect::from_min_size(block.min, Vec2::new(block.width(), 0.1 * u));
-            painter.rect_filled(edge, 0.05 * u, alpha(theme::CREAM, 0.22));
-        }
-    }
-}
-
 /// A thin horizontal rule across the available width.
 pub fn rule(ui: &mut egui::Ui, c: Rgb) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
     ui.painter().rect_filled(r, 0.0, color(c));
-}
-
-/// THE HORIZONTAL LOCKUP: the mark beside the wordmark "ORVALE" in cream display type. `rect` is the row it sits
-/// in, and `centred` puts the pair in the middle of it (else it sits on the left). The wordmark is live Marcellus
-/// text, so it matches the outlined brand wordmark closely but is not pixel-identical.
-pub fn lockup_horizontal(painter: &Painter, rect: Rect, mark: f32, word_size: f32, centred: bool) {
-    let galley = painter.layout_no_wrap(
-        "ORVALE".to_owned(),
-        display_font(word_size),
-        color(theme::CREAM),
-    );
-    let gap = mark * 0.22;
-    let width = mark + gap + galley.size().x;
-    let left = if centred {
-        rect.center().x - width / 2.0
-    } else {
-        rect.left()
-    };
-    let mid = rect.center().y;
-    logo_mark(
-        painter,
-        Rect::from_min_size(Pos2::new(left, mid - mark / 2.0), Vec2::splat(mark)),
-    );
-    let pos = Pos2::new(left + mark + gap, mid - galley.size().y / 2.0);
-    painter.galley(pos, galley, color(theme::CREAM));
-}
-
-/// THE LOGO SLOT. Every menu screen draws its logo mark through this one function, so a new logo changes
-/// one place. The logo thread replaces the body; callers keep the square they pass. Today it is the cairn.
-/// The wordmark is drawn by each screen next to it (`wordmark`).
-pub fn logo_mark(painter: &Painter, rect: Rect) {
-    cairn(painter, rect);
 }
 
 /// The corners of a rectangle cut at 45 degrees, filled to the band `band` px down from the top. Used for
