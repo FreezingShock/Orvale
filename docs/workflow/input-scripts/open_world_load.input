@@ -1,0 +1,12 @@
+# Load timing for a world as a player opens it: title Play, the world list, then the play arrow on the first world
+# (the seed's own, listed at launch). Needs TERRANE_PLAY_WORLDS=1, TERRANE_LOAD_LOG=1 and an empty private
+# TERRANE_SAVES_DIR (fresh each run). Window 1280x720. `load open` is that click; the `near_in` and `all_done` lines
+# after it count from it.
+wait_ms 8000
+click left 640 470
+wait_ms 1500
+click left 881 364
+wait_ms 9000
+shot opened
+log done
+quit

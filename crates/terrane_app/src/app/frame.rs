@@ -380,6 +380,7 @@ impl App {
             if let Ok(Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..)) = &received {
                 self.backlog
                     .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                crate::load_log::chunk_taken();
             }
             // Only streaming work counts toward the settle gate. The stats heartbeat, the aim target and the
             // pending count are not chunk work, so a still camera with nothing to load can still settle.
