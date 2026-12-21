@@ -1676,7 +1676,14 @@ pub fn world_library() -> Library {
                 .map(|n| n.get().min(8))
                 .unwrap_or(1)
         });
-    Library::from_boxes(&items, threads)
+    let mut lib = Library::from_boxes(&items, threads);
+    // The flowers are flat crossed cards, not solid voxels.
+    for (id, e) in world_entries().iter().enumerate() {
+        if let Some((full, half)) = crate::flower_models::meshes(e.name) {
+            lib.replace(id as u32, &full, &half);
+        }
+    }
+    lib
 }
 
 #[cfg(test)]

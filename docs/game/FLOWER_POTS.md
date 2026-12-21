@@ -17,7 +17,7 @@ nether pots plus the empty pot, credit BlueHDGaming). Code: `crates/orvale_core/
   sway. `fine.wgsl` `place_prop` divides the sway of a shrunk prop by its scale so the lean is not rounded away.
 - Half-voxel neck of the Blockbench pots does not fit the 16 grid: it is a darker band layer instead.
 
-The wild flowers themselves are drawn in `flower_models.rs` (15 grid, three models a species), so a potted flower
+The wild flowers themselves are drawn in `flower_models.rs` (crossed pixel-art cards, three models a species), so a potted flower
 shows the model its cell picks.
 
 ## Adding a plant

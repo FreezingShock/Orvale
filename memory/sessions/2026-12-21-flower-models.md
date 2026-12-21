@@ -1,19 +1,18 @@
 # Flower model overhaul (21 Dec 2026)
 
 ## Made
-- `orvale_core/src/flower_models.rs`: 16 species redrawn on a 15 grid, three models each. Old generators removed from
-  `sprites.rs`. Flower families are looked up by `grass_models::variant` / `family_of`.
+- `orvale_core/src/flower_models.rs`: 16 species as crossed pixel-art cards, three models each. Old generators removed
+  from `sprites.rs`. `terrane_core` `Library::replace` swaps in meshes that are not solid voxels.
 - Flower lab `TERRANE_FLOWER_LAB`, preset `flower_lab`. `spritesheet <dir> flowers` draws every model.
-- Potted flowers use the new models with no pot code change.
 
 ## Verified
-- `cargo test --release -p orvale_core`, sprite sheet, and software-Vulkan captures: flower lab, pot lab, a meadow.
-- `grasscensus 7` before and after: Meadow 595 -> 712 verts per planted column (+20%), Beach +16%, Cherry +14%,
-  Marsh +3%, Highland +4%, other biomes under 2%. Library 32.5 -> 33.1 MB.
+- `cargo test --release` for terrane_core, orvale_core and terrane_app; game and launcher build.
+- Software-Vulkan captures: flower lab, pot lab, a flower meadow, and one camera at two wind clocks (heads move).
+- Frame-level vertex count by the prop layer's distance rules, three meadow spots, seed 7: flower vertices 573k/414k/632k
+  against main's 565k/432k/656k.
 
 ## Not verified
-- Not seen on a real GPU and no frame time measured. Wind sway not watched in motion (the sway step is 0.1 block,
-  wider than the new 1/15 stem). Item icons not looked at.
+- Not seen on a real GPU and no frame time measured. Item icons not looked at.
 
 ## Next
-- PC check of `flower_lab` and a meadow, frame time against main. If the cost shows, cut the second bloom and leaves.
+- PC before/after. Meadow pose (seed 7): eye 264 53 548 looking at 264 49 532, hour 15.
