@@ -45,6 +45,7 @@ pub mod old_oak;
 mod palette;
 mod plaza_trees;
 mod roof;
+pub mod sites;
 mod rotate;
 pub use rotate::{world_col, world_step};
 pub mod study;
@@ -349,7 +350,21 @@ fn ground_h(x: i32, z: i32) -> i32 {
 
 /// The column at (`x`, `z`), or `None` for open void.
 pub fn column(x: i32, z: i32) -> Option<Column> {
-    column_impl(x, z, true)
+    let mut c = column_impl(x, z, true)?;
+    // A reserved feature site (`sites`) has its crops, verge walls and hedges cleared to turf for its owner to fill;
+    // paths, channels and water stay, so nothing upstream is cut off.
+    if sites::site_at(x, z, 0).is_some() {
+        let farm = matches!(
+            c.zone,
+            Zone::HearthRows | Zone::OrchardTerrace | Zone::RareBeds | Zone::Fallow
+        ) || (c.zone == Zone::Path && !palette::is_path_surface(c.surface));
+        let channel = matches!(c.surface, Cell::Hook(h) if h.want.contains("irrigation"));
+        if farm && !channel && c.water.is_none() {
+            c.surface = Cell::Hook(&GARDEN_TURF);
+            c.above = Cell::Air;
+        }
+    }
+    Some(c)
 }
 
 /// `column` without the door paths (the door paths are found by walking `column_bare`).
