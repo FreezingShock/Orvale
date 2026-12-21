@@ -110,3 +110,5 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   `Collision::water_top_at`), and check a new preset's picture, not its name.
 - **Keep the level of detail out of bytes other data shares.** Water once packed the level with the block light: far
   water read lantern-lit and took the wrong crossfade level. Give each field its own bits and test the decode.
+
+- **house_* capture presets miss the village.** On seed 7 the plaza is at (-95, 16), ground 57, but the presets assume the origin, so they frame empty land (21 Dec, seen in captures). Instead: Aim tools/snap.sh from village::plaza_centre.
