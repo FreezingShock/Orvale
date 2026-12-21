@@ -256,6 +256,7 @@ pub fn voxels_of(sprite: &str) -> Option<Vec<Voxel>> {
         _ if sprite.starts_with("cake_") => return crate::cake::voxels(sprite),
         _ if sprite.starts_with("garden_") => return crate::garden_blocks::voxels(sprite),
         _ if sprite.starts_with("plate_") => return crate::plates::voxels(sprite),
+        _ if sprite.starts_with("pot_") => return crate::flower_pots::voxels(sprite),
         _ if sprite.starts_with("model_ladder") => return crate::ladder::voxels(sprite),
         _ if sprite.starts_with("model_chest") => {
             let (_, i) = CHEST
@@ -386,6 +387,7 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
         .chain(crate::cake::sprites())
         .chain(crate::plates::sprites())
         .chain(crate::garden_blocks::sprites())
+        .chain(crate::flower_pots::sprites())
         .chain(
             crate::cooking::BOARD_SPRITES
                 .iter()
@@ -446,6 +448,7 @@ pub fn sprite_of(block: BlockId) -> Option<&'static str> {
                     .or_else(|| crate::cake::sprite(def.name))
                     .or_else(|| crate::plates::sprite(def.name))
                     .or_else(|| crate::garden_blocks::sprite(def.name))
+                    .or_else(|| crate::flower_pots::sprite(def.name))
                     .or_else(|| crate::cooking::board_sprite(def.name))
                     .or_else(|| crate::villagers::stations::sprite(def.name));
             }
@@ -553,6 +556,9 @@ pub fn register() {
     // The Garden's fixtures: sprinkler, scarecrow, trellis, hedge, bridge, compost heap, seed bin, weeds, thornbush.
     let garden = crate::garden_blocks::groups();
     groups.extend(garden.iter().map(|g| g.as_slice()));
+    // The flower pots: the empty pot and each potted plant, floor models that collide with the pot (`flower_pots::groups`).
+    let pots = crate::flower_pots::groups();
+    groups.extend(pots.iter().map(|g| g.as_slice()));
     model::register(&groups);
     crate::crop_models::register_aim_boxes();
     // Solid cuboids are aimed by their box, not their silhouette: the irrigation trough would otherwise be outlined
@@ -798,6 +804,7 @@ pub fn is_variant(id: BlockId) -> bool {
             || (crate::irrigation::is_channel(id) && d.name != "irrigation_channel")
             || crate::cake::base_name(d.name).is_some_and(|b| b != d.name)
             || crate::plates::base_name(d.name).is_some()
+            || crate::flower_pots::is_potted(id)
             || CHEST.iter().skip(1).any(|(n, _)| *n == d.name)
     })
 }

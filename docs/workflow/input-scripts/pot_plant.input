@@ -1,0 +1,42 @@
+# env: TERRANE_POT_LAB=1
+# Flower pots: a poppy is planted in the empty pot (the pot becomes potted_poppy), the plant is lifted out by a break
+# (the pot stays), and a second poppy goes in.
+# Run: TERRANE_POT_LAB=1 TERRANE_INPUT=docs/workflow/input-scripts/pot_plant.input TERRANE_INPUT_OUT=<folder> \
+#   xvfb-run -a -s "-screen 0 1280x800x24" target/release/terrane_app 7
+# The empty pot is at pot-lab cell (10, 1, 6): world 1930, 181, 1798 (orvale_core::flower_pots::lab_cells).
+# The look-at name stays "Flower Pot" for every state of it (one name per family, `variants.rs`), so the checks read
+# the poppy count and the shots show the plant.
+# Bugs this catches: a plant that places beside the pot instead of in it, a break that removes the pot with the plant,
+# a potted block that drops the wrong item.
+wait_ms 3500
+click left 640 466
+wait_ms 3000
+click left 640 360
+wait 10
+hold
+nobody
+give poppy 2
+wait 5
+stand 1930.5 181 1797.0 1.5708 -0.95
+wait_ms 3500
+expect aimed flower_pot
+shot pot_plant_0_empty
+click right
+wait_ms 3500
+expect count poppy 1
+shot pot_plant_1_potted
+# Hold the left button: the poppy is lifted out and the pot stays (the shot shows the empty pot; the dropped poppy's
+# pickup is not asserted, it is unreliable on the headless software renderer).
+mouse down left
+wait_ms 2500
+mouse up left
+wait_ms 3500
+expect aimed flower_pot
+shot pot_plant_2_lifted
+log after_lift
+# The second poppy goes into the emptied pot again (the first one's pickup is not waited for).
+click right
+wait_ms 3500
+expect count poppy 0
+shot pot_plant_3_replanted
+quit

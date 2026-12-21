@@ -1,6 +1,7 @@
 //! The Garden's barns and silos: the great barn on the central green, the two farm barns and the two grain silos, with
 //! their yards. Pure functions of (dx, dy, dz) relative to the site centre, `dy` counted up from the flattened ground
 //! (the floor is `dy` 0). Every building faces south (+z). Windmills, sheds and the well stay in `buildings.rs`.
+use super::kit;
 use super::roof::with_undersides;
 use super::*;
 
@@ -94,7 +95,10 @@ fn barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         let roof_dy = 5 + (4 - az);
         if dy == roof_dy {
             return if dz == 0 {
-                b("thatch")
+                b("trunk_x") // a ridge beam, with the thatch cap on top
+            } else if az == 4 {
+                // The drip edge is a dark spruce course under the thatch.
+                b(if dz > 0 { "spruce_plank_stair_south" } else { "spruce_plank_stair_north" })
             } else {
                 b(thatch_stair(if dz > 0 { 's' } else { 'n' }))
             };
@@ -148,14 +152,18 @@ fn barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
                 return b("glass");
             }
             if dy == 1 {
-                return b("stone_brick");
+                return b(kit::foot(dx, dy, dz));
             }
             if dy == 2 && !corner {
-                return b("cobble");
+                return b(kit::course(dx, dy, dz));
             }
             // A plank band under the eaves and a trunk tie beam across the gable.
             if dy == roof_dy - 1 && ax != 5 {
                 return b("trunk_x");
+            }
+            // Timber studs in the back and side walls.
+            if dy <= 4 && ((dz == -3 && dx % 3 == 0) || (ax == 5 && dz == 1)) {
+                return b("trunk");
             }
             return b("plank");
         }
@@ -468,7 +476,11 @@ fn great_barn_base(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
                 return b("glass");
             }
             if dy <= 2 && !corner {
-                return b(if dy == 1 { "stone_brick" } else { "cobble" });
+                return b(if dy == 1 {
+                    kit::foot(dx, dy, dz)
+                } else {
+                    kit::course(dx, dy, dz)
+                });
             }
             if corner || (az == 5 && ax % 4 == 0) || (ax == 8 && az == 3) {
                 return b("trunk");
@@ -700,13 +712,17 @@ pub(super) fn silo_cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
                 return b("glass");
             }
             if dy == 1 {
-                return b("stone_brick");
+                return b(kit::foot(dx, dy, dz));
             }
             if dy <= 4 {
-                return b("cobble");
+                return b(kit::course(dx, dy, dz));
             }
             if dy % 5 == 0 {
                 return b("trunk"); // hoops
+            }
+            // Darker staves between the hoops so the tower reads as a barrel of boards.
+            if (dx * 2 + dz * 3).rem_euclid(5) == 0 {
+                return b("spruce_plank");
             }
             return b("plank");
         }

@@ -26,6 +26,8 @@ pub struct State {
     pub name: String,
     pub seed: String,
     pub size: Size,
+    /// The glyph hue chosen on the New World screen (an index into the chat palette, see `worlds::hue_rgb`).
+    pub hue: u8,
     focus_name: bool,
     /// Whether `list` has been read since the list page was opened.
     loaded: bool,
@@ -52,6 +54,7 @@ impl Default for State {
             name: String::new(),
             seed: String::new(),
             size: Size::Medium,
+            hue: 0,
             focus_name: false,
             loaded: false,
             error: None,
@@ -95,6 +98,8 @@ impl State {
         self.name.clear();
         self.seed.clear();
         self.size = Size::Medium;
+        // Auto-pick a colour for the new world; the swatches below change it.
+        self.hue = (terrane_app::seed::random() % worlds::HUE_COUNT as u64) as u8;
         self.focus_name = true;
         self.error = None;
         self.pending = terrane_app::seed::random();
@@ -149,6 +154,10 @@ fn ago(unix: u64) -> String {
             d => format!("played {d} days ago"),
         },
     }
+}
+
+fn color_of(c: theme::Rgb) -> egui::Color32 {
+    egui::Color32::from_rgb(c[0], c[1], c[2])
 }
 
 fn rgb(c: egui::Color32) -> theme::Rgb {
@@ -245,6 +254,7 @@ fn row(
     opened: &mut Option<u64>,
     starred: &mut Option<u64>,
     hovered: &mut Option<u64>,
+    recoloured: &mut Option<(u64, u8)>,
 ) {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
@@ -288,14 +298,21 @@ fn row(
         Vec2::splat(SIDE),
     );
     look::chamfer_fill(p, tile, theme::BUTTON_CHAMFER, alpha(theme::SHADE, 0.85));
-    // The same ember for every world, two points a cell so the 14 cell glyph fills the tile (28 of 40).
+    // The world's own hue (click the tile to cycle it), two points a cell so the 14 cell glyph fills the tile.
+    let hue = worlds::hue_rgb(w.hue);
     terrane_app::menu::sprite::draw_mono_centred(
         p,
         world_glyph(w.id),
-        rgb(mix(theme::EMBER_SOFT, theme::GLOW, hot * 0.5)),
+        rgb(mix(hue, theme::GLOW, hot * 0.35)),
         tile.center(),
         2.0,
     );
+    let tile_resp = ui
+        .interact(tile, id.with("hue"), Sense::click())
+        .on_hover_text("Change this world's colour");
+    if tile_resp.clicked() {
+        *recoloured = Some((w.id, (w.hue + 1) % worlds::HUE_COUNT as u8));
+    }
     // Name and details.
     let text_x = tile.right() + 14.0;
     p.text(
@@ -356,6 +373,7 @@ pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, act
     let mut opened = None;
     let mut starred = None;
     let mut hovered = None;
+    let mut recoloured = None;
     let (mut back, mut new) = (false, false);
     pause::panel(ctx, "worlds_panel", LIST_WIDTH, opacity, active, |ui| {
         reveal::element(ui, cas.at(0), |ui| {
@@ -400,7 +418,14 @@ pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, act
                     ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
                     let list = menu.worlds.list.clone();
                     for w in &list {
-                        row(ui, w, &mut opened, &mut starred, &mut hovered);
+                        row(
+                            ui,
+                            w,
+                            &mut opened,
+                            &mut starred,
+                            &mut hovered,
+                            &mut recoloured,
+                        );
                     }
                 });
         });
@@ -459,6 +484,12 @@ pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, act
         // Reorder after the star has had its moment: favourites float to the top on the next open and after a beat.
         if let Some(w) = menu.worlds.list.iter_mut().find(|w| w.id == id) {
             w.favorite = !w.favorite;
+        }
+    }
+    if let Some((id, hue)) = recoloured {
+        let _ = worlds::set_hue(terrane_app::seed::saves_dir(), id, hue);
+        if let Some(w) = menu.worlds.list.iter_mut().find(|w| w.id == id) {
+            w.hue = hue;
         }
     }
     if let Some(id) = opened {
@@ -703,9 +734,36 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
                 }
             });
         });
-        // Difficulty and one more option come later; this is the room they will take.
+        // Glyph colour: fifteen swatches from the chat palette, the chosen one ringed.
         reveal::element(ui, cas.at(4), |ui| {
             ui.add_space(theme::SPACE_M);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.label(
+                    RichText::new("GLYPH COLOUR")
+                        .size(theme::SIZE_LABEL)
+                        .color(color(theme::EMBER)),
+                );
+                ui.add_space(8.0);
+                for i in 0..worlds::HUE_COUNT {
+                    let (c, name) = (worlds::hue_rgb(i as u8), worlds::hue_name(i as u8));
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+                    let on = menu.worlds.hue as usize == i;
+                    let p = ui.painter();
+                    p.rect_filled(r.shrink(if on { 2.0 } else { 3.0 }), 2.0, color_of(c));
+                    if on {
+                        p.rect_stroke(
+                            r,
+                            2.0,
+                            egui::Stroke::new(2.0, color(theme::CREAM)),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if resp.on_hover_text(name).clicked() {
+                        menu.worlds.hue = i as u8;
+                    }
+                }
+            });
             if let Some(why) = &menu.worlds.error {
                 ui.label(
                     RichText::new(why)
@@ -766,11 +824,12 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
     }
     if create {
         let seed = menu.worlds.effective_seed();
-        match worlds::create(
+        match worlds::create_hued(
             terrane_app::seed::saves_dir(),
             &menu.worlds.name,
             seed,
             menu.worlds.size,
+            Some(menu.worlds.hue),
         ) {
             Ok(w) => {
                 menu.worlds.error = None;

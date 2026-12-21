@@ -604,6 +604,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The pot lab (TERRANE_POT_LAB=1): every flower pot, empty and potted, in rows, close and on a shelf.
+        if base == "pot_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::flower_pots::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The pressure plate lab (TERRANE_PLATE_LAB=1): the woods, stones, metals, and a doorway with plates beside it.
         if base == "plate_lab" {
             let rest = &name[base.len()..];

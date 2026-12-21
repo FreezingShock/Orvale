@@ -129,3 +129,10 @@ Source notes: `/mnt/project-files/build-refs/skyblock/NOTES.md` (seen in 9 saved
 - A shared `roof::gable(...)` helper that emits stairs, ridge, overhang and undersides from a rectangle and a material.
 - An audit test: every roof stair has a solid or `_top` stair under it; every flower has a full block under it.
 - A building "kit" of tested pieces (window, door frame, chimney, dormer, flower box) so new houses reuse them.
+
+## 10. Lessons from the Garden polish pass (21 Dec)
+
+- **A weathered foot and two wall materials beat one flat wall.** `garden_layout/kit.rs` has `foot` (stone brick with mossy and cobble patches) and `course` (cobble with mossy and brick). Use them for every plinth; birch plaster between dark log posts with a spruce band under the top plate gives three wall tones.
+- **Do not stack open trapdoor shutters down a wall.** The audit forces the lowest block of a column to touch the ground, so a shutter beside a window needs a full column of trapdoors, which reads as a stack of perforated boards (and as a second door beside the real one). Flower boxes (full plank + flower) under the window read better. Shutters only where a support block already stands under them.
+- **A chimney breaks a big thatch roof.** A lit furnace on the gable wall with a stone stack through the ridge (as on the cookhouse) turned the Fletcher, Grower and Weaver roofs from a flat slab into a silhouette.
+- Aqueduct piers are banded with a dressed `stone` course every fifth block and mossy near the ground.

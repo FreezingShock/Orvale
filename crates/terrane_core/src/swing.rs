@@ -41,6 +41,9 @@ pub struct Swing {
     /// For each cell row of the shape (0 is `cell`, 1 the cell above), which sides of that cell touch a solid block (bit 0
     /// +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z), so the turning leaf takes the contact shading the standing one has. Empty: none.
     pub sides: Vec<u8>,
+    /// For each cell row, the baked block light level (0 to 15) at that cell, as the standing shape takes it. Empty: not
+    /// known, and the renderer falls back to the nearest lanterns per pixel.
+    pub light: Vec<u8>,
 }
 
 impl Swing {
@@ -53,6 +56,7 @@ impl Swing {
             angle,
             boxes,
             sides: Vec::new(),
+            light: Vec::new(),
         }
     }
 
@@ -137,6 +141,7 @@ mod tests {
             angle: 0.0,
             boxes: vec![],
             sides: vec![],
+            light: vec![],
         };
         let flat = [0.0, 0.0, 0.0, 1.0, t, 1.0];
         let up = [0.0, 0.0, 0.0, 1.0, 1.0, t];

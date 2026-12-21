@@ -100,7 +100,10 @@ fn fs_actor(in: AOut) -> @location(0) vec4<f32> {
         // Above the normal's 1026 codes ride the six sides of the cell that touch a solid block (as terrane_props `tag`).
         let all = u32(round((k - 4.0) * 2097152.0));
         let code = all % 1026u;
-        let sides = all / 1026u;
+        let above = all / 1026u;
+        let sides = above & 63u;
+        // The cell's baked block light rides above the sides: 0 is not baked, else the level plus one (actor.rs `prop_kind`).
+        let baked = above >> 6u;
         var pn = vec3<f32>(0.0, 1.0, 0.0);
         var face = 2u;
         if (code < 1024u) {
@@ -118,7 +121,15 @@ fn fs_actor(in: AOut) -> @location(0) vec4<f32> {
         let up = vec3<f32>(0.0, 1.0, 0.0);
         let amb = mix(ambient_ground(), ambient_sky(), pn.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(pn.x) - 0.15 * abs(pn.z)) * occ;
         let sun = light_color() * max(dot(pn, g.sun.xyz), 0.0) * 0.85 * shadow(in.nrm, up) * mix(vec3<f32>(1.0), occ, 0.5);
-        let lit = in.color.rgb * (amb + sun + lamp_light(in.nrm, up));
+        // The baked level the standing shape takes (the prop layer, fine.wgsl), or the nearest lanterns where none is
+        // baked: lanterns alone left a turning trapdoor dark beside a candle, a glow stone or a wall that hides it.
+        var lamps = vec3<f32>(0.0);
+        if (baked > 0u && look_on(LOOK_BAKED)) {
+            lamps = block_light(f32(baked - 1u) / 15.0, in.nrm);
+        } else {
+            lamps = lamp_light(in.nrm, up);
+        }
+        let lit = in.color.rgb * (amb + sun + lamps);
         return vec4<f32>(actor_fog(lit, in.world), in.color.a);
     }
     if (k > 1.5 && k < 2.5) {

@@ -389,6 +389,7 @@ pub fn swing(
         angle: 0.0,
         boxes: crate::hinge::boxes(&voxels(wood, old)),
         sides: Vec::new(),
+        light: Vec::new(),
     };
     s.angle = s.quarter_turn(old.bounds(), new.bounds())?;
     Some(s)

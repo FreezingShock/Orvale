@@ -106,6 +106,10 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some(n) = crate::cake::slices_of(id) {
         return n == 4;
     }
+    // A pot is the empty one; a potted plant is what planting makes.
+    if crate::flower_pots::is_potted(id) {
+        return false;
+    }
     // Snow comes as one layer; the thicker ones are what stacking and snowfall make.
     if crate::snow_layers::is_layer(id) {
         return id == crate::snow_layers::item();
@@ -182,6 +186,8 @@ pub fn block_category(name: &str) -> Category {
         n if crate::garden_blocks::is_garden(n) && n != crate::garden_blocks::RICH_SOIL => {
             Category::Decor
         }
+        // Pots are decor.
+        "flower_pot" => Category::Decor,
         // The carrot cake is food you put down and eat.
         "carrot_cake" | "cherry_pie" => Category::Food,
         // Candles of every wax are lamps.

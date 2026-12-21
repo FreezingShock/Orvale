@@ -42,7 +42,7 @@ impl CropQuest {
         Some((family, self.tint))
     }
 
-    /// The quest crop at every growth stage in a dimmed tint, then the ripe ones in full: a Grower reaps and resows the
+    /// The quest crop at every growth stage in a slightly dimmed tint, then the ripe ones in full: a Grower reaps and resows the
     /// rows near the homestead, so the crop you need may stand young there and ripe only in far fields (PC, 20 Dec).
     pub fn highlights(&self) -> Vec<(crate::highlight::Family, [u8; 3])> {
         let Some((ripe, tint)) = self.highlight() else {
@@ -51,7 +51,7 @@ impl CropQuest {
         let crate::highlight::Family::Ripe(crop) = ripe else {
             return vec![(ripe, tint)];
         };
-        let dim = tint.map(|c| (u16::from(c) * 11 / 20) as u8);
+        let dim = tint.map(|c| (u16::from(c) * 17 / 20) as u8);
         vec![(crate::highlight::Family::Crop(crop), dim), (ripe, tint)]
     }
 }
@@ -116,7 +116,7 @@ const TO_PORTAL: f32 = std::f32::consts::FRAC_PI_2;
 /// either side of the avenue going in.
 pub const POSTS: [Post; 7] = [
     Post {
-        at: [30, 169],
+        at: crate::garden_layout::world_col(crate::garden_layout::grower_homestead::X, crate::garden_layout::grower_homestead::Z, 6, -3),
         facing: TO_PORTAL,
         job: Job::Grower,
         temper: Temper::Still,
@@ -124,7 +124,7 @@ pub const POSTS: [Post; 7] = [
         name: "Hallie",
     },
     Post {
-        at: [30, 171],
+        at: crate::garden_layout::world_col(crate::garden_layout::grower_homestead::X, crate::garden_layout::grower_homestead::Z, 6, -1),
         facing: TO_PORTAL,
         job: Job::Grower,
         temper: Temper::Potter,
@@ -132,7 +132,7 @@ pub const POSTS: [Post; 7] = [
         name: "Bertram",
     },
     Post {
-        at: [30, 173],
+        at: crate::garden_layout::world_col(crate::garden_layout::grower_homestead::X, crate::garden_layout::grower_homestead::Z, 6, 1),
         facing: TO_PORTAL,
         job: Job::Grower,
         temper: Temper::Potter,
@@ -150,7 +150,7 @@ pub const POSTS: [Post; 7] = [
     },
     Post {
         // The Cook's doorstep; her home (`HOMES`) is the cookhouse behind it.
-        at: [-66, 192],
+        at: crate::garden_layout::world_col(-66, 188, 0, 4),
         facing: TO_PORTAL,
         job: Job::Cook,
         temper: Temper::Potter,
@@ -168,10 +168,12 @@ pub const POSTS: [Post; 7] = [
     },
     // Corin lives in the Fletcher's Lodge (`garden_layout::fletcher`): bench by day, bed by night.
     Post {
-        at: [
+        at: crate::garden_layout::world_col(
             crate::garden_layout::fletcher::FX,
-            crate::garden_layout::fletcher::FZ - 1,
-        ],
+            crate::garden_layout::fletcher::FZ,
+            0,
+            -1,
+        ),
         facing: TO_PORTAL,
         job: Job::Fletcher,
         temper: Temper::Potter,
@@ -195,9 +197,9 @@ pub struct Home {
 const fn grower_home(i: usize) -> Home {
     use crate::garden_layout::grower_homestead as g;
     Home {
-        block: [g::X + g::BINS[i][0], g::Z + g::BINS[i][1]],
-        bed: [g::X + g::BED_HEADS[i][0], g::Z + g::BED_HEADS[i][1]],
-        bed_step: g::BED_STEP,
+        block: crate::garden_layout::world_col(g::X, g::Z, g::BINS[i][0], g::BINS[i][1]),
+        bed: crate::garden_layout::world_col(g::X, g::Z, g::BED_HEADS[i][0], g::BED_HEADS[i][1]),
+        bed_step: crate::garden_layout::world_step(g::X, g::Z, g::BED_STEP[0], g::BED_STEP[1]),
     }
 }
 
@@ -213,12 +215,14 @@ const fn weaver_home() -> Home {
 const fn fletcher_home() -> Home {
     use crate::garden_layout::fletcher as f;
     Home {
-        block: [f::FX + f::BENCH[0], f::FZ + f::BENCH[1]],
-        bed: [f::FX + f::BED_HEAD[0], f::FZ + f::BED_HEAD[1]],
-        bed_step: [
+        block: crate::garden_layout::world_col(f::FX, f::FZ, f::BENCH[0], f::BENCH[1]),
+        bed: crate::garden_layout::world_col(f::FX, f::FZ, f::BED_HEAD[0], f::BED_HEAD[1]),
+        bed_step: crate::garden_layout::world_step(
+            f::FX,
+            f::FZ,
             f::BED_HEAD[0] - f::BED_FOOT[0],
             f::BED_HEAD[1] - f::BED_FOOT[1],
-        ],
+        ),
     }
 }
 
@@ -233,9 +237,9 @@ pub const HOMES: &[(&str, Home)] = &[
     (
         "Isabel",
         Home {
-            block: [-67, 186],
-            bed: [-63, 187],
-            bed_step: [0, -1],
+            block: crate::garden_layout::world_col(-66, 188, -1, -2),
+            bed: crate::garden_layout::world_col(-66, 188, 3, -1),
+            bed_step: crate::garden_layout::world_step(-66, 188, 0, -1),
         },
     ),
     ("Maren", weaver_home()),
@@ -440,6 +444,8 @@ mod tests {
                 "{name}'s block {block:?}"
             );
             let bed_n = |c: Cell| match c {
+                // Shape 0 is the plain `<colour>_bed`.
+                Cell::Block(n) if n.ends_with("_bed") => Some(0),
                 Cell::Block(n) => n.rsplit('_').next().and_then(|d| d.parse::<u8>().ok()),
                 _ => None,
             };

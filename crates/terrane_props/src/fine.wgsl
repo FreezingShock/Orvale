@@ -127,7 +127,7 @@ fn place_prop(pos: vec4<u32>, origin4: vec4<f32>, xf: vec4<f32>) -> Placed {
     let origin = origin4.xyz;
     // origin4.w packs the wind sway (0 to 1) and, plus 2, the seasonal flag.
     let seasonal = step(1.5, origin4.w);
-    let sway = origin4.w - 2.0 * seasonal;
+    var sway = origin4.w - 2.0 * seasonal;
     var local = vec3<f32>(pos.xyz) / QUANT;
     var xf_off = vec3<f32>(0.0);
     if (xf.w != 0.0) {
@@ -138,6 +138,12 @@ fn place_prop(pos: vec4<u32>, origin4: vec4<f32>, xf: vec4<f32>) -> Placed {
         let sn = sin(xf.z);
         local = vec3<f32>(0.5 + (lx * c - lz * sn) * k, local.y * k, 0.5 + (lx * sn + lz * c) * k);
         xf_off = vec3<f32>(xf.x, 0.0, xf.y);
+        // A shrunk plant (a potted one) bends in step with its size: the lean below grows with the square of the
+        // height, so at half size it would round to no movement. Dividing by the scale keeps the tip's sway a fair
+        // share of the plant's height. A prop at full size, or a stiff one, is unchanged.
+        if (k < 1.0) {
+            sway = sway / k;
+        }
     }
     let anchor = origin + xf_off;
     out.anchor = anchor;
@@ -383,9 +389,14 @@ fn vs_hl_target_depth(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32
     return hl_vertex(vi, pos, origin4, xf, HL_TARGET, HL_TARGET_PER_BLOCK, HL_TARGET_BACK, false);
 }
 
+const HL_GLINT_PULL = 0.05;
+
 @vertex
 fn vs_hl_glint(@builtin(vertex_index) vi: u32, @location(0) pos: vec4<u32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> HOut {
-    return hl_vertex(vi, pos, origin4, xf, HL_GLINT, HL_GLINT_PER_BLOCK, 0.0, true);
+    // Pulled toward the eye along the view ray by HL_GLINT_PULL blocks (the screen position is unchanged): the shell is
+    // only a hair outside the model, and a real GPU's depth rounding (unlike the software rasteriser) can drop it
+    // behind the model's own faces, so the fill never showed on the PC (20 Dec).
+    return hl_vertex(vi, pos, origin4, xf, HL_GLINT, HL_GLINT_PER_BLOCK, -HL_GLINT_PULL, true);
 }
 
 @fragment

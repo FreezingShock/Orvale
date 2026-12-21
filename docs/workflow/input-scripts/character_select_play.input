@@ -1,0 +1,20 @@
+# Needs TERRANE_PLAY_WORLDS=1, TERRANE_CHARACTER_NAME=Tester, 1280x720, and a TERRANE_SAVES_DIR that already holds one saved world
+# (copy of a folder where a world was created; the world row's play arrow is at 883,364).
+wait_ms 3000
+click left 640 470
+wait_ms 1500
+click left 883 364
+wait_ms 5000
+click left 734 656
+wait_ms 9000
+shot 1_creation
+click left 734 656
+wait_ms 8000
+shot 2_carousel
+click left 640 656
+wait_ms 700
+shot 3_pushing_in
+wait_ms 3000
+shot 4_game_3s
+wait_ms 8000
+shot 5_game_11s

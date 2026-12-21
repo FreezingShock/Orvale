@@ -4,6 +4,7 @@
 //!
 //! The Fletcher villager lives here (`villagers::garden_fletcher`): he works at [`BENCH`] by day, idles about the yard
 //! and sleeps in the bed at night. Every directional block below is audited by `fletcher_blocks_face_the_right_way`.
+use super::kit;
 use super::*;
 
 fn b(n: &'static str) -> Option<Cell> {
@@ -58,6 +59,15 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return yard(dx, dy, dz);
     }
     let rd = roof_dy(dz);
+    // The hearth on the west wall, its stack through the thatch ridge.
+    if dx == -3 && dz == 0 {
+        match dy {
+            1 => return b("furnace_lit_e"),
+            2..=10 => return b("stone_brick"),
+            11 => return b("stone_brick_slab"),
+            _ => {}
+        }
+    }
     // ---- The dormer over the door: a plank face with a glass pane in the south slope, a thatch cap, and a niche
     // cut through the roof's underside behind it so the window opens into the room.
     if dz == 3 && dx.abs() <= 1 && dy >= 6 {
@@ -77,16 +87,19 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
         return if dz == 0 {
             b("thatch")
         } else if dz > 0 {
-            b("thatch_stair_south")
+            // The drip edge (|dz| 4) is a dark spruce course under the thatch.
+            b(if dz == 4 { "spruce_plank_stair_south" } else { "thatch_stair_south" })
         } else {
-            b("thatch_stair_north")
+            b(if dz == -4 { "spruce_plank_stair_north" } else { "thatch_stair_north" })
         };
     }
     if dy == rd - 1 && dz != 0 {
-        let under = if dz > 0 {
-            "thatch_stair_south_top"
-        } else {
-            "thatch_stair_north_top"
+        // The opposite-facing twin (BUILDING.md section 3).
+        let under = match (dz > 0, dz.abs() == 4) {
+            (true, false) => "thatch_stair_north_top",
+            (true, true) => "spruce_plank_stair_north_top",
+            (false, false) => "thatch_stair_south_top",
+            (false, true) => "spruce_plank_stair_south_top",
         };
         // Over the wall plate at the eaves (dy 4) and in the porch lane the wall or the open air stays as it is.
         let porch_lane = dz == 4 && dx.abs() <= 1;
@@ -132,7 +145,7 @@ pub(super) fn cell(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             return b("spruce_log");
         }
         if dy == 1 {
-            return b("stone_brick"); // the plinth
+            return b(kit::foot(dx, dy, dz)); // the plinth
         }
         let window = (gable && dz == 0 && dy == 3)
             || (back && dx.abs() == 2 && dy == 3)
@@ -245,10 +258,11 @@ mod tests {
                     continue; // the dormer
                 }
                 let rd = roof_dy(dz);
-                let want = if dz > 0 {
-                    "thatch_stair_south"
-                } else {
-                    "thatch_stair_north"
+                let want = match (dz > 0, dz.abs() == 4) {
+                    (true, false) => "thatch_stair_south",
+                    (true, true) => "spruce_plank_stair_south",
+                    (false, false) => "thatch_stair_north",
+                    (false, true) => "spruce_plank_stair_north",
                 };
                 assert_eq!(cell(dx, rd, dz), Some(Cell::Block(want)), "{dx},{dz}");
             }

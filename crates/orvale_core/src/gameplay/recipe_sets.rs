@@ -207,6 +207,16 @@ pub fn build(hand: &[Recipe]) -> Vec<Recipe> {
             ingredients: keep_costs(vec![(plank, 5), ("orvale:stick", 1)]),
         });
     }
+    // Two clay make two flower pots (`flower_pots.rs`; three and four clay alone are other recipes).
+    push(Recipe {
+        key: crate::flower_pots::EMPTY,
+        name: keep(title(crate::flower_pots::EMPTY)),
+        makes: Makes::Items {
+            key: crate::flower_pots::EMPTY,
+            count: 2,
+        },
+        ingredients: keep_costs(vec![("clay", 2)]),
+    });
     // Three planks and a stick, two blocks of stone or two ingots make a pressure plate (`plates.rs`).
     for (i, &(src, plate, _)) in crate::plates::PLATES.iter().enumerate() {
         let ingredient = match i {
@@ -455,6 +465,10 @@ mod tests {
         for (_, plate, _) in crate::plates::PLATES.iter() {
             assert!(made(plate), "no recipe for {plate}");
         }
+        assert!(
+            made(crate::flower_pots::EMPTY),
+            "no recipe for the flower pot"
+        );
         for (_, names) in SIGNS.iter() {
             assert!(made(names[0]), "no recipe for {}", names[0]);
         }

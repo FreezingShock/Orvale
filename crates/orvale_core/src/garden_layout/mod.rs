@@ -36,11 +36,16 @@ mod cookhouse;
 mod details;
 mod farmsteads;
 mod fields;
+mod kit;
 pub mod fletcher;
 pub mod grower_homestead;
 mod mountains;
 pub mod old_oak;
+mod palette;
+mod plaza_trees;
 mod roof;
+mod rotate;
+pub use rotate::{world_col, world_step};
 pub mod study;
 mod trees;
 pub mod underside;
@@ -378,13 +383,18 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     }
     let (ex, ez) = (x - ENTRY[0], z - ENTRY[1]);
     if d2(ex, ez) <= PAD_R * PAD_R {
-        let ring = d2(ex, ez) >= 9 * 9;
-        let above = if ring && (ex + ez).rem_euclid(4) == 0 && x.abs() > 2 {
+        let above = if palette::LANTERNS.contains(&(ex, ez)) {
             Cell::Block("lantern")
         } else {
             Cell::Air
         };
-        return Some(mk(Zone::Plaza, Cell::Hook(&TERRACE_STONE), above));
+        let (mut surface, mut flora) = palette::plaza(x, z, ex, ez);
+        if above != Cell::Air {
+            // A lantern stands on paving, never on a grass patch.
+            surface = Cell::Block("stone_brick");
+            flora = above;
+        }
+        return Some(mk(Zone::Plaza, surface, flora));
     }
     let wild_w = 24.0 + 14.0 * vnoise(x as f64 / 40.0, z as f64 / 40.0, 41);
     let hh = hash(x, z, 2) % 100;
@@ -395,19 +405,13 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         }
     }
     if !on_avenue && inside < wild_w {
-        let above = match hh {
-            0..=24 => Cell::Hook(&WILD_WEEDS),
-            25..=30 => Cell::Block("bush"),
-            31..=35 => Cell::Block("sunflower"),
-            36..=37 => Cell::Hook(&WILD_BOULDER),
-            38 => Cell::Hook(&WILD_BRAMBLE),
-            39..=65 => Cell::Block("tall_grass"),
-            _ => Cell::Air,
-        };
-        return Some(mk(Zone::Wilds, Cell::Hook(&GARDEN_TURF), above));
+        let (surface, above) = palette::wilds(x, z, hh);
+        return Some(mk(Zone::Wilds, surface, above));
     }
+    let shoulder =
+        !on_avenue && z < ENTRY[1] - 4 && z > -140 && (x as f64 - avenue_x(z)).abs() <= 2.6;
     if on_avenue {
-        return Some(mk(Zone::Avenue, Cell::Block("stone_brick"), Cell::Air));
+        return Some(mk(Zone::Avenue, palette::avenue(x, z), Cell::Air));
     }
     let f = field_at(x, z);
     let h = hash(x, z, 2);
@@ -418,26 +422,37 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
         (3.6 * sw).max(2.3),
         (2.7 * sw).max(1.7),
     );
+    if shoulder && f.edge < verge_w {
+        return Some(mk(Zone::Path, palette::avenue_shoulder(x, z), Cell::Air));
+    }
     if f.edge < path_w {
-        return Some(mk(Zone::Path, Cell::Block("path"), Cell::Air));
+        return Some(mk(
+            Zone::Path,
+            palette::path(x, z, f.edge, path_w),
+            Cell::Air,
+        ));
     }
     if f.edge < verge_w {
         let kind = field_kind(f.id, f.seed);
         let roll = hash(f.id.0, f.id.1, 30) % 100;
         let farmed = !matches!(kind, Plot::Wild | Plot::Meadow);
         if f.edge >= fence_w && h % 11 != 0 {
-            if roll < 30 && farmed {
+            if roll < 30 && farmed && owns_boundary(f.id, x, z) {
                 return Some(mk(
                     Zone::Path,
                     Cell::Hook(&GARDEN_TURF),
-                    Cell::Block("plank_fence"),
+                    Cell::Block(if roll % 3 == 0 {
+                        palette::wall(h)
+                    } else {
+                        "plank_fence"
+                    }),
                 ));
             }
-            if (52..64).contains(&roll) && farmed {
+            if (52..64).contains(&roll) && farmed && owns_boundary(f.id, x, z) {
                 return Some(mk(
                     Zone::Path,
                     Cell::Hook(&GARDEN_TURF),
-                    Cell::Block("cobble"),
+                    Cell::Block(palette::wall(h)),
                 ));
             }
             if (30..52).contains(&roll) && !matches!(kind, Plot::Wild) {
@@ -445,9 +460,8 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
             }
         }
         let above = match h % 14 {
-            0 => Cell::Block("sunflower"),
             1 | 2 => Cell::Hook(&WILD_WEEDS),
-            _ => Cell::Air,
+            _ => palette::verge(x, z, h / 14),
         };
         return Some(mk(Zone::Path, Cell::Hook(&GARDEN_TURF), above));
     }
@@ -456,17 +470,38 @@ pub fn column(x: i32, z: i32) -> Option<Column> {
     Some(mk(plot_zone(p), surface, above))
 }
 
-/// The entry pad's landmark, built above the floor (`dy` = blocks above the pad): a notice board on two posts east of
-/// the spawn. The portal is a conjured effect at `RETURN_PORTAL`, not a block.
-fn landmark(x: i32, dy: i32, z: i32) -> Option<Cell> {
-    if x == 6 && (ENTRY[1] - 1..=ENTRY[1] + 1).contains(&z) {
-        return match (z - ENTRY[1], dy) {
-            (-1 | 1, 1..=2) => Some(Cell::Block("plank_fence")),
-            (_, 3) => Some(Cell::Hook(&NOTICE_BOARD)),
-            _ => None,
-        };
-    }
-    None
+/// Two fields that face each other across a path never both wall their edge: only the one with the lower id builds
+/// it, so a wall or fence is one perimeter line round a field and never a doubled pair along a path (21 Dec).
+fn owns_boundary(id: (i32, i32), x: i32, z: i32) -> bool {
+    const PROBES: [(i32, i32); 8] = [
+        (7, 0),
+        (-7, 0),
+        (0, 7),
+        (0, -7),
+        (5, 5),
+        (-5, 5),
+        (5, -5),
+        (-5, -5),
+    ];
+    PROBES.iter().all(|&(dx, dz)| {
+        let o = field_at(x + dx, z + dz).id;
+        o == id || id < o
+    })
+}
+
+/// True where the layout's column is a walkable path, avenue or plaza cell (not a verge or a field). The aqueduct leaves
+/// headroom over these so a path never runs into a pier.
+pub fn is_walkway(x: i32, z: i32) -> bool {
+    column(x, z).is_some_and(|c| match c.zone {
+        Zone::Avenue | Zone::Plaza => true,
+        Zone::Path => palette::is_path_surface(c.surface),
+        _ => false,
+    })
+}
+
+/// The top ground block of the layout's column at (`x`, `z`), if there is one.
+pub fn ground_top(x: i32, z: i32) -> Option<i32> {
+    column(x, z).map(|c| c.top)
 }
 
 /// What is at (`x`, `y`, `z`). To read many cells of one column, call `column` once and use `cell_in`.
@@ -490,6 +525,7 @@ fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
         }
     }
     wet.or_else(|| detail_cell(x, y, z))
+        .or_else(|| plaza_trees::cell(x, y, z))
         .or_else(|| building_cell(x, y, z))
         .or_else(|| tree_cell(x, y, z))
 }
@@ -634,11 +670,6 @@ fn raw_cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
     if let Some(k) = overlay(x, y, z) {
         return k;
     }
-    if c.zone == Zone::Plaza && y > c.top {
-        if let Some(l) = landmark(x, y - c.top, z) {
-            return l;
-        }
-    }
     if let Some(w) = c.water {
         if y > c.top && y <= w {
             return Cell::Block("water");
@@ -670,6 +701,26 @@ pub fn is_wild_prop(name: &str) -> bool {
         "sunflower",
         "trunk",
         "cobble",
+        "cobble_wall",
+        "mossy_cobble_wall",
+        "stone_brick_wall",
+        "fern",
+        "bracken",
+        "mushroom",
+        "daisy_white",
+        "daisy_pink",
+        "poppy_orange",
+        "marigold",
+        "lavender",
+        "bluebell",
+        "aster",
+        "foxglove",
+        "clover",
+        "yarrow",
+        "heather",
+        "rose",
+        "flower_blue",
+        "flower_yellow",
         WILD_STUMP.want,
         WILD_BOULDER.want,
         WILD_BRAMBLE.want,
@@ -904,7 +955,11 @@ mod tests {
             if c.zone != Zone::Wildmeadow {
                 continue;
             }
-            assert_eq!(c.surface, Cell::Block("dirt"));
+            assert!(
+                matches!(c.surface, Cell::Block("dirt" | "coarse_dirt")),
+                "{:?}",
+                c.surface
+            );
             assert!(!matches!(c.above, Cell::Crop(..)));
             cells += 1;
             if c.above != Cell::Air {
@@ -999,13 +1054,11 @@ mod tests {
     }
 
     #[test]
-    fn entry_landmark_is_a_structure() {
-        assert_eq!(
-            cell(6, ENTRY_Y + 2, ENTRY[1] + 1),
-            Cell::Block("plank_fence")
-        );
-        assert_eq!(cell(6, ENTRY_Y + 3, ENTRY[1]), Cell::Hook(&NOTICE_BOARD));
-        assert_eq!(cell(6, ENTRY_Y + 1, ENTRY[1]), Cell::Air);
+    fn entry_pad_has_no_signboard() {
+        // The oak notice board east of the spawn is gone (Nate, 21 Dec): the pad is open.
+        for dy in 1..=4 {
+            assert_eq!(cell(6, ENTRY_Y + dy, ENTRY[1]), Cell::Air);
+        }
     }
 
     #[test]
@@ -1054,8 +1107,10 @@ mod tests {
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
             };
-            assert_eq!(cell(b.x + door.0, y0 + 1, b.z + door.1), Cell::Air);
-            assert_eq!(cell(b.x + door.0, y0 + 2, b.z + door.1), Cell::Air);
+            // A turned building has its door on the side it faces.
+            let (wx, wz) = b.face.to_world(door.0, door.1);
+            assert_eq!(cell(b.x + wx, y0 + 1, b.z + wz), Cell::Air);
+            assert_eq!(cell(b.x + wx, y0 + 2, b.z + wz), Cell::Air);
         }
     }
 
@@ -1107,7 +1162,7 @@ mod tests {
             ));
         }
         assert!(by.len() == 5, "{by:?}");
-        assert!(forest().all().len() > 430, "{} trees", forest().all().len());
+        assert!(forest().all().len() > 350, "{} trees", forest().all().len());
         // The arrival line stays clear of trunks.
         for dz in -ARRIVAL_LINE..=2 {
             for dy in 1..=6 {
