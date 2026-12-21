@@ -4976,7 +4976,9 @@ impl App {
                 g.wash = None;
             }
         }
-        if let Some(i) = entered {
+        // A capture pose can stand inside a gateway (the Garden's spawn is its return portal). Stepping through would
+        // swap worlds, and the shot would wait for ever on the world it left.
+        if let Some(i) = entered.filter(|_| self.capture.is_none()) {
             let hold = &HOLDS[i];
             g.wash = Some((
                 0.0,
