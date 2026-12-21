@@ -415,8 +415,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     // TERRANE_CAPTURE_DIM works in any capture or scripted-input run, direct or not (a script on the PC does not set DIRECT).
     let cap_dim = (std::env::var_os("TERRANE_CAPTURE").is_some()
         || std::env::var_os("TERRANE_INPUT").is_some())
-        .then(capture_dimension)
-        .flatten();
+    .then(capture_dimension)
+    .flatten();
     if std::env::var_os("TERRANE_CAPTURE").is_some() {
         // One line so a capture log says which world it shot in (the PC reads it).
         eprintln!(
