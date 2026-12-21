@@ -165,6 +165,10 @@ fn next(c: &mut Creature, herd: Option<[f32; 2]>) -> Mind {
     let feet = c.body.feet;
     if r < 0.45 {
         let to = match herd {
+            // A penned animal wanders only about its pen's middle.
+            Some(h) if c.home.is_some() => {
+                [h[0] + (c.roll() - 0.5) * 6.0, h[1] + (c.roll() - 0.5) * 6.0]
+            }
             Some(h) if ((h[0] - feet[0]).powi(2) + (h[1] - feet[2]).powi(2)).sqrt() > HERD_PULL => {
                 [h[0] + (c.roll() - 0.5) * 3.0, h[1] + (c.roll() - 0.5) * 3.0]
             }

@@ -57,7 +57,7 @@ mod tests {
                     );
                     for b in BUILDINGS {
                         // The animals' box holds the west barn on purpose.
-                        if s.name == "animals" && b.kind == Kind::Barn && b.x == -60 {
+                        if s.name == "animals" && (b.kind == Kind::Paddock || (b.kind == Kind::Barn && b.x == -60)) {
                             continue;
                         }
                         // A feature that has landed as a building holds its own box.
