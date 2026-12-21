@@ -168,6 +168,13 @@ fn build_forest() -> Forest {
         if (-1..=1).any(|dx| (-1..=1).any(|dz| is_walkway(x + dx, z + dz))) {
             return;
         }
+        // The path below the ice ridge looks straight up at its waterfall: no crown stands in that view.
+        let (fx, fz) = (x + 10, z + 74);
+        let along = (fx * 12 - fz * 42) as f64 / 43.7;
+        let across = (fx * 42 + fz * 12) as f64 / 43.7;
+        if (0.0..46.0).contains(&along) && across.abs() < 9.0 + 0.1 * along {
+            return;
+        }
         if species == Species::OldOak && !old_oak_site_ok(x, z) {
             return;
         }
