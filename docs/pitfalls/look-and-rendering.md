@@ -118,3 +118,5 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
 
 - **CSS border on a cut corner.** A border on an element with clip-path is cut off at the corner, so the stroke breaks on the diagonal. Instead: Paint the stroke as the background and the fill as a layer 1 px smaller: --o and --f in site/css/controls.css.
 - **Count vertices before designing a repeated model.** Solid 3D flower heads looked good but cost twice the old vertices and had to be redrawn (#1801). Instead: Set the old model's mean vertex count as a test first; for plants use crossed cards (flower_models.rs).
+
+- **A flat card vanishes seen edge-on.** Side heads drawn on the two main crossed cards were single cards and thinned to a line (#1824). Instead: Give every bloom off the middle its own crossed card; look from eight yaws (spritesheet <dir> angles).

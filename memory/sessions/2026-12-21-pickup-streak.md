@@ -15,9 +15,12 @@
 - Looked at stills on lavapipe at 0, 1230, 1420, 1700, 2000 and 2250 ms: count, wind-up, burst, flight, slot pop, bag knock.
 - CPU a frame, 64 icons, 4-core cloud box, release: 0.0036 ms against 0.0163 ms for the old flight (run and paint only,
   no tessellation). The old code looked its texture up by a built string for every icon; a burst is now one mesh and one lookup.
+- Follow-up: `pickup_streak.input` throws and picks up 64 real chests; seen on lavapipe: +64, shake, 64-icon burst, flight to key 9 and the
+  bag button, no items lost. The streak now reads the app clock, so `TERRANE_FIXED_CLOCK=1` works for it.
 
 ## Not verified
-- Never seen moving on a real GPU, and not run through a real sweep: the stills use a scripted run. GPU check pending.
+- Never seen moving on a real GPU. GPU check pending.
 
 ## Next
+- Ctrl+Q never throws a stack: `mods_match` in `keys.rs` wants Ctrl to match the bind exactly, and Drop is bound to plain Q. Not fixed here.
 - Nate's feel pass: `HOLD`, `RELEASE`, `FLIGHT`, `SIDE` in `streak.rs`. No sound on the burst or the landings yet.

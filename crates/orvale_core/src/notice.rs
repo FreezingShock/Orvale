@@ -34,10 +34,12 @@ pub enum Kind {
     Saved,
     /// The player was knocked out.
     Defeat,
+    /// A step of the guided first hour (`hub::first_hour`).
+    Guide,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 15] = [
         Kind::Announcement,
         Kind::LevelUp,
         Kind::Milestone,
@@ -52,6 +54,7 @@ impl Kind {
         Kind::Warning,
         Kind::Saved,
         Kind::Defeat,
+        Kind::Guide,
     ];
 
     /// The label above the text, in capitals.
@@ -71,6 +74,7 @@ impl Kind {
             Kind::Warning => "WARNING",
             Kind::Saved => "SAVED",
             Kind::Defeat => "KNOCKED OUT",
+            Kind::Guide => "FIRST STEPS",
         }
     }
 
@@ -79,7 +83,7 @@ impl Kind {
         match self {
             Kind::Announcement => Chat::Yellow,
             Kind::LevelUp | Kind::Saved => Chat::Green,
-            Kind::Milestone => Chat::Gold,
+            Kind::Milestone | Kind::Guide => Chat::Gold,
             Kind::ModeChange | Kind::Equipped => Chat::Aqua,
             Kind::LuckyFind | Kind::Thinway => Chat::LightPurple,
             Kind::Food => Chat::DarkGreen,
@@ -105,6 +109,7 @@ impl Kind {
             Kind::Warning => "E03E",
             Kind::Saved => "2714",
             Kind::Defeat => "E081",
+            Kind::Guide => "E03D",
         }
     }
 }

@@ -99,6 +99,9 @@ pub(crate) enum UseKind {
 
 pub(crate) enum Cmd {
     Camera([i32; 3]),
+    /// Build the first view strictly nearest first (not `spawn_fill`'s coarse-first): for a world staged behind a
+    /// gateway, whose held chunks must be a solid disc round the arrival (`app/travel.rs`). Sent before `Camera`.
+    NearFirst,
     /// The player's Reach in blocks: how far a break, placement or use reaches from the eye. Sent every frame from the
     /// stat total (`orvale_core::stats::Stat::Reach`), so gear and prefixes count at once.
     Reach(f32),
@@ -411,7 +414,9 @@ pub(crate) fn start_world_in(
     Arc<AtomicUsize>,
 ) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
-    orvale_core::ground::mark_prop_blocks();
+    // Once: the tables are global and never cleared, and filling them again cost 17 ms on each world open.
+    static MARKED: std::sync::Once = std::sync::Once::new();
+    MARKED.call_once(orvale_core::ground::mark_prop_blocks);
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
     let backlog = Arc::new(AtomicUsize::new(0));
@@ -897,6 +902,7 @@ fn worker(
     let mut teleported = false;
     let mut motion = Motion::default();
     let mut fill_after_jump = spawn_fill(); // after a teleport (and for the first view, `spawn_fill`): build the horizon coarse first (`lod::teleport_order`)
+    let mut near_first = false; // `Cmd::NearFirst`, until the first view is on screen
     let mut on_screen = false; // the last pass left nothing queued, in flight or stale
     let mut holes: u32 = 0; // see `WorldStats::holes`
                             // False until the first view is fully on screen. Then the build order is coarse-first beyond `NEAR_BLOCKS`, so a
@@ -1165,6 +1171,7 @@ fn worker(
         }
         for c in cmds {
             match c {
+                Cmd::NearFirst => near_first = true,
                 Cmd::Camera(p) => {
                     if (0..3).any(|a| (p[a] - cam[a]).abs() >= TELEPORT_STEP) {
                         teleported = true;
@@ -1832,7 +1839,7 @@ fn worker(
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            queue = if fill_after_jump {
+            queue = if fill_after_jump && !near_first {
                 let levels = view.1;
                 lod::teleport_order((cam[0], cam[1], cam[2]), pending, 64, |p| {
                     ground_is_bare(p, &masks, levels)
@@ -2163,6 +2170,7 @@ fn worker(
         on_screen = queue.is_empty() && inflight.is_none() && stale.is_empty() && !dirty;
         if on_screen {
             fill_after_jump = false;
+            near_first = false;
         }
         if on_screen {
             settled = true;
@@ -2340,6 +2348,17 @@ fn take_cell(
         world.set_block(x, y, z, orvale_core::cherry_bush::stage_id(0));
         remesh(sent, cell);
         return (was, cell);
+    }
+    // An orchard fruit hit in the Garden is picked: its stalk stays to bear again, and a stalk cannot be broken.
+    if !respawn.is_empty() && orvale_core::orchard::is_stem(was) {
+        return None;
+    }
+    if !respawn.is_empty() {
+        if let Some(stem) = orvale_core::orchard::spent_of(was) {
+            world.set_block(x, y, z, stem);
+            remesh(sent, hit.block);
+            return Some((was, hit.block));
+        }
     }
     // A carpet of several layers loses one and drops one; a single layer breaks as usual below.
     if let Some((left, drop)) = orvale_core::carpets::peel(was) {
@@ -3125,7 +3144,7 @@ fn use_on(
                     PICKED.with(|p| p.set(Some((h.id, h.block))));
                     return Some(h.block);
                 }
-                // A fruiting leaf is shaken: the fruit comes down (the world reports it as a break) and a plain leaf stays.
+                // A hanging fruit is shaken loose: it comes down (the world reports it as a break) and its stalk stays.
                 Some(h) if orvale_core::orchard::is_fruiting(h.id) => {
                     world.set_block(
                         h.block[0],
@@ -3199,8 +3218,12 @@ fn landed_after_fall(world: &mut World, c: [i32; 3]) -> Option<u8> {
 
 /// The clock a use or a growth check reads: game ticks (20 a second) since the world started.
 fn now_tick(clock: Instant) -> u64 {
-    clock.elapsed().as_millis() as u64 / 50
+    clock.elapsed().as_millis() as u64 / 50 + SKIPPED_TICKS.load(Ordering::Relaxed)
 }
+
+/// Game ticks a scripted run has jumped ahead (`tick skip`), so growth that takes minutes can be checked in seconds.
+pub(crate) static SKIPPED_TICKS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
 /// Bone meal or fertilizer on the cherry bush the aim meets (`cherry_bush::feed`). A use on a bush that is not yet
 /// ripe takes the meal even when the roll moves it nowhere, as bone meal does; a ripe bush refuses it.
@@ -3385,8 +3408,8 @@ fn grow_bushes(
     changed
 }
 
-/// A shaken orchard leaf bears fruit again (`orchard::regrow`): one look over the loaded full-detail chunks near `cam`,
-/// skipping every chunk with no bare leaf in its palette. Returns whether any leaf changed.
+/// A picked orchard fruit grows back (`orchard::regrow`): one look over the loaded full-detail chunks near `cam`,
+/// skipping every chunk with no stalk in its palette. Returns whether any fruit grew.
 fn regrow_fruit(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
@@ -3395,7 +3418,7 @@ fn regrow_fruit(
     to: u64,
 ) -> bool {
     let cs = terrane_core::CS as i32;
-    let bare = orvale_core::orchard::bare_leaves();
+    let stem = orvale_core::orchard::stems();
     let (ccx, ccz) = (cam[0].div_euclid(cs), cam[2].div_euclid(cs));
     let mut found: Vec<([i32; 3], BlockId)> = Vec::new();
     for p in world.loaded_positions() {
@@ -3407,7 +3430,7 @@ fn regrow_fruit(
         if !chunk
             .palette
             .iter()
-            .any(|&b| bare.iter().any(|&(k, _)| k == b))
+            .any(|&b| stem.iter().any(|&(k, _)| k == b))
         {
             continue;
         }
@@ -3419,7 +3442,7 @@ fn regrow_fruit(
                         ly as usize,
                         lz as usize,
                     ));
-                    if let Some(&(_, fruit)) = bare.iter().find(|&&(k, _)| k == b) {
+                    if let Some(&(_, fruit)) = stem.iter().find(|&&(k, _)| k == b) {
                         found.push(([p.x * cs + lx, p.y * cs + ly, p.z * cs + lz], fruit));
                     }
                 }

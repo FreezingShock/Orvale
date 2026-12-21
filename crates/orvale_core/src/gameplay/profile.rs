@@ -128,6 +128,9 @@ pub struct Profile {
     pub name: String,
     /// The quests pinned to the sidebar, newest last, by key (`hub::quests::track`). Saved as `qtrack` lines.
     pub quest_tracks: Vec<String>,
+    /// The guided first hour's own flags (`hub::first_hour`) and how many of its gifts were handed over.
+    pub guide: u8,
+    pub guide_paid: u8,
     /// The villagers' bonds as the app last read them (the crop errands taken and handed in), for the Quests page.
     /// Not saved: `villagers.txt` keeps them. The app sets it each frame it changes.
     pub villager_bonds: crate::villagers::bond::Bonds,
@@ -347,6 +350,8 @@ impl Profile {
             race: None,
             name: String::new(),
             quest_tracks: Vec::new(),
+            guide: 0,
+            guide_paid: 0,
             villager_bonds: Default::default(),
         }
     }
