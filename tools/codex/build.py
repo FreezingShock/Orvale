@@ -85,8 +85,12 @@ def make_font(gs):
     names=['.notdef']+['g'+g['code'] for g in gs]
     fb=FontBuilder(1400,isTTF=True); fb.setupGlyphOrder(names)
     fb.setupCharacterMap({int(g['code'],16):'g'+g['code'] for g in gs})
-    glyf={}; pen=TTGlyphPen(None); glyf['.notdef']=pen.glyph()
+    glyf={}; pen=TTGlyphPen(None); glyf['.notdef']=pen.glyph(); left={'.notdef':0}
     for g in gs:
+        # the game centres an icon by its ink, a browser centres the cell: move the ink to the middle of the cell
+        xs=[x for r in g['rows'] for x in range(14) if r[x]=='X'] or [0,13]; ys=[y for y,r in enumerate(g['rows']) if 'X' in r] or [0,13]
+        dx=(1400-(min(xs)+max(xs)+1)*100)//2; dy=500-(2500-(min(ys)+max(ys))*100)//2-50
+        left['g'+g['code']]=min(xs)*100+dx
         pen=TTGlyphPen(None)
         for y,r in enumerate(g['rows']):
             x=0
@@ -94,11 +98,11 @@ def make_font(gs):
                 if r[x]=='X':
                     s=x
                     while x<14 and r[x]=='X': x+=1
-                    t=(12-y)*100+100; u=t-100
-                    pen.moveTo((s*100,t)); pen.lineTo((x*100,t)); pen.lineTo((x*100,u)); pen.lineTo((s*100,u)); pen.closePath()
+                    t=(12-y)*100+100+dy; u=t-100
+                    pen.moveTo((s*100+dx,t)); pen.lineTo((x*100+dx,t)); pen.lineTo((x*100+dx,u)); pen.lineTo((s*100+dx,u)); pen.closePath()
                 else: x+=1
         glyf['g'+g['code']]=pen.glyph()
-    fb.setupGlyf(glyf); fb.setupHorizontalMetrics({n:(1400,0) for n in names})
+    fb.setupGlyf(glyf); fb.setupHorizontalMetrics({n:(1400,left[n]) for n in names})
     fb.setupHorizontalHeader(ascent=1200,descent=-200)
     fb.setupNameTable({'familyName':'OrvaleIcons','styleName':'Regular'}); fb.setupOS2(sTypoAscender=1200,sTypoDescender=-200,usWinAscent=1200,usWinDescent=200); fb.setupPost()
     fb.font.flavor='woff2'; bb=io.BytesIO(); fb.font.save(bb)
@@ -107,5 +111,8 @@ font=make_font(d['glyphs'])
 tpl=open(__import__('os').path.join(__import__('os').path.dirname(__file__),'template.html'),encoding='utf8').read()
 atl=data.pop('atlas')
 html=tpl.replace('/*FONT*/',font).replace('/*ATLAS*/',atl).replace('i.ic%AN',f'i.ic%{AN}').replace('i.ic/AN',f'i.ic/{AN}').replace('1700% 1700%',f'{AN*100}% {AN*100}%').replace('*100%/16)',f'*100%/{AN-1})').replace('/*DATA*/',json.dumps(data,separators=(',',':')).replace('</','<\\/')).replace('<!--LORE-->',lore_body)
+# the brand kit and the site's own mountain picture, so the Codex and the website cannot drift apart
+def uri(path,kind): return f'data:{kind};base64,'+base64.b64encode((ROOT/path).read_bytes()).decode()
+for mark,path,kind in (('/*LOCKUP*/','brand/logo/orvale-lockup-horizontal.svg','image/svg+xml'),('/*TITLE*/','brand/logo/orvale-title-small.svg','image/svg+xml'),('/*ICON*/','brand/icon/png/orvale-icon-64.png','image/png'),('/*BANNER*/','site/img/hero-gold.webp','image/webp')): html=html.replace(mark,uri(path,kind))
 open('index.html','w',encoding='utf8').write(html)
 print(len(html))
