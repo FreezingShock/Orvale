@@ -155,6 +155,10 @@ fn build_forest() -> Forest {
         }) {
             return;
         }
+        // A trunk, its roots and a low crown never stand on a path (Nate, 21 Dec: paths must stay walkable).
+        if (-1..=1).any(|dx| (-1..=1).any(|dz| is_walkway(x + dx, z + dz))) {
+            return;
+        }
         if species == Species::OldOak && !old_oak_site_ok(x, z) {
             return;
         }
@@ -656,7 +660,19 @@ thread_local! {
     static NEAR: RefCell<((i32, i32), Vec<Tree>)> = const { RefCell::new(((i32::MAX, 0), Vec::new())) };
 }
 
+/// A tree's blocks, except that a path keeps two blocks of headroom: a low crown or a trunk base over a path is cut
+/// into an arch (21 Dec).
 pub(super) fn tree_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
+    let r = tree_cell_raw(x, y, z)?;
+    if let Some(c) = column(x, z) {
+        if (y == c.top + 1 || y == c.top + 2) && is_walkway(x, z) {
+            return None;
+        }
+    }
+    Some(r)
+}
+
+fn tree_cell_raw(x: i32, y: i32, z: i32) -> Option<Cell> {
     NEAR.with(|n| {
         let mut n = n.borrow_mut();
         if n.0 != (x, z) {
