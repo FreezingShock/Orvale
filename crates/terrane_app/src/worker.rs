@@ -407,7 +407,9 @@ pub(crate) fn start_world_in(
     Arc<AtomicUsize>,
 ) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
-    orvale_core::ground::mark_prop_blocks();
+    // Once: the tables are global and never cleared, and filling them again cost 17 ms on each world open.
+    static MARKED: std::sync::Once = std::sync::Once::new();
+    MARKED.call_once(orvale_core::ground::mark_prop_blocks);
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
     let backlog = Arc::new(AtomicUsize::new(0));

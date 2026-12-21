@@ -429,7 +429,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     }
     let plan = match &cap_dim {
         Some(d) => worker::plan_for(d.seed),
-        None => Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
+        // Through the plan cache: opening the world the title already shows then finds its plan built.
+        None => worker::plan_for(seed),
     };
     let ground = plan.landmarks[0].ground;
     let settings = Settings::load();
