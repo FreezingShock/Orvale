@@ -247,6 +247,8 @@ pub(crate) enum Msg {
     Rings(Vec<terrane_core::lod::Bounds>),
     /// A block was broken: its id and cell. The HUD turns it into a drop.
     Broke(BlockId, [i32; 3]),
+    /// A block that gives nothing was broken where it grows straight back: only its sound and burst.
+    Barren(BlockId, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
     Placed(BlockId, [i32; 3], Option<usize>),
     /// A sign was put down: the block as it stands (its state is the way it faces) and its cell, for its writing box.
@@ -1215,7 +1217,16 @@ fn worker(
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
                         aim_moved = true;
-                        let _ = tx.send(Msg::Broke(block, cell));
+                        // Where the block is still as generated after a break it grew back (the Garden); one that
+                        // is no resource gives nothing.
+                        let barren = !respawn.is_empty()
+                            && !world.is_edited(cell[0], cell[1], cell[2])
+                            && !orvale_core::garden_rules::gives_when_regrown(block);
+                        let _ = tx.send(if barren {
+                            Msg::Barren(block, cell)
+                        } else {
+                            Msg::Broke(block, cell)
+                        });
                         // Sweep: the logs touching a broken log come down with it, up to the player's Sweep.
                         let log = terrane_core::block::is_tree(block)
                             && !terrane_core::block::is_leaf(block);
@@ -2240,8 +2251,11 @@ fn break_block(
         return None;
     }
     if world.get_block(cell[0], cell[1], cell[2]) == AIR {
-        world.remove_plant(cell[0], cell[1], cell[2]);
-        remesh(sent, cell);
+        // Where the world grows its blocks back (the Garden), a generated plant stays too.
+        if respawn.is_empty() || !respawn_enabled() {
+            world.remove_plant(cell[0], cell[1], cell[2]);
+            remesh(sent, cell);
+        }
         return Some((id, cell));
     }
     let Some(hit) = edit_hit(world, eye, dir, reach) else {

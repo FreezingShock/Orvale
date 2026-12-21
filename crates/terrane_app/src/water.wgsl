@@ -634,7 +634,10 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let cellq = floor(tex.xz * 8.0);
         let h = hash3(vec3<f32>(cellq, 3.0));
         let streak = step(0.5 + 0.25 * h, fract(tex.y * 0.8 + t * (0.9 + 0.6 * h) + h * 9.0));
-        cascade = streak * tex_fade * smoothstep(0.08, 0.35, tilt) * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
+        // On a gently sloped top (a ramp just above a fall's lip) the texel-snapped height bands cut each lane into
+        // short angled dashes that read as glitches (Nate, 13 Dec): with falls v2 only steep tops keep the dashes.
+        let top_gate = select(1.0, smoothstep(0.35, 0.6, tilt), wat.t.w > 1.5 && in.face == 2.0);
+        cascade = streak * tex_fade * smoothstep(0.08, 0.35, tilt) * top_gate * 0.7 + smoothstep(0.15, 0.6, tilt) * 0.3;
     }
     // Falls v2 (TERRANE_FALLS_V2, wat.t.w = 2): an upright face is a falling sheet. Deeper and nearly opaque, with
     // thin pale streaks racing down sixteenth-block lanes, each lane its own speed and gap, faster lower down.
@@ -643,6 +646,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let under_top = in.face == 2.0 && eye.y < in.world.y && g.cam.w < 0.5;
     let sheet_on = wat.t.w > 1.5 && ((in.face != 2.0 && in.face != 3.0) || under_top);
     var sheet_s = 0.0;
+    var side_churn = 0.0;
     if (sheet_on) {
         let tex = floor(face_in * 16.0) / 16.0;
         // Lanes sway sideways as the water drops (snapped to the texel grid), so streaks wriggle instead of ruling
@@ -663,6 +667,14 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         // From below the lip any lines on it recede to one vanishing point like rays; the mottled body carries it.
         sheet_s *= select(1.0, 0.0, under_top);
         cascade = 0.0;
+        // A side face with air beside it along the face (red 255, water.rs) is the fall's outer edge: seen side-on it
+        // read as a thin glassy strip (Nate, 13 Dec). It churns white instead: half-block foam cells boiling down it.
+        if (!under_top && in.flow > 254.5) {
+            let cq = floor(vec2<f32>((tex.x + tex.z) * 4.0, (tex.y + t * 2.2) * 3.0));
+            let ch = hash3(vec3<f32>(cq, 61.0));
+            let boil = 0.5 + 0.5 * sin(ch * 6.283 + t * (3.0 + 3.0 * hash3(vec3<f32>(cq, 63.0))));
+            side_churn = mix(0.55, 0.95, step(0.35, boil) * boil) * (1.0 - smoothstep(50.0, 90.0, surf_d));
+        }
     }
     // Flecks of foam riding the current, on the texel grid, so a river reads as moving from any distance.
     // They thin out with the current's strength (fewer of them, never slower), so they fade into still water.
@@ -713,6 +725,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         // sky reflection, which turned the upper sheet into a flat white panel (PC check, 13 Dec).
         c = mix(min(c, body * 1.5), body, 0.75);
         c = mix(c, mix(WATER_PALE, WATER_FOAM, 0.4) * lit, sheet_s * 0.8);
+        c = mix(c, WATER_FOAM * lit * mix(1.0, sh, 0.5), side_churn);
         alpha = max(alpha, 0.9);
     }
     // Warm block light (atmosphere.wgsl `block_light`, the same pools as the solid blocks): it lifts the water's own

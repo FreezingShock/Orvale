@@ -725,26 +725,8 @@ impl App {
         let fps = &self.fps;
         let layout = &self.readout_layout;
         let title = &self.item_title;
-        let gain_now = self.started.elapsed().as_secs_f32();
-        let gain_rows: Vec<(_, _, u32, f32, f32)> = self
-            .hud
-            .gains
-            .show(gain_now)
-            .into_iter()
-            .filter_map(|(g, strength)| {
-                let key = orvale_core::gameplay::sack::static_key(&g.key)?;
-                let stack = orvale_core::gameplay::inventory::Stack::Material { key, count: 1 };
-                let rarity = orvale_core::gameplay::rarity::of(&stack).colour();
-                Some((
-                    stack,
-                    rarity,
-                    g.shown(gain_now),
-                    strength,
-                    (1.0 - (gain_now - g.last) / 0.18).clamp(0.0, 1.0),
-                ))
-            })
-            .collect();
-        let gain_look = crate::hud::gain_feed::Look { size: 18.0 };
+        self.hud.pickup_icons = self.settings.pickup_icons;
+        let streak_now = self.started.elapsed().as_secs_f32();
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
             accent: theme::GLOW,
@@ -1112,30 +1094,10 @@ impl App {
                 crate::menu::liquid::set_slide(ctx, egui::Vec2::ZERO);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
-                    let gain_lines: Vec<crate::hud::gain_feed::Line> = gain_rows
-                        .iter()
-                        .map(|(stack, rarity, count, strength, fresh)| {
-                            crate::hud::gain_feed::Line {
-                                icon: crate::hud::model::texture(ctx, stack),
-                                rarity: *rarity,
-                                count: *count,
-                                strength: *strength,
-                                fresh: *fresh,
-                            }
-                        })
-                        .collect();
-                    crate::hud::gain_feed::show(ctx, &gain_lines, &gain_look);
                 }
-                if crate::hud::fly_in::enabled() {
-                    let screen = ctx.content_rect();
-                    hud.fly.show(
-                        ctx,
-                        gain_now,
-                        screen.center(),
-                        crate::hud::hotbar_rect(screen),
-                        |ctx, stack| crate::hud::model::texture(ctx, stack),
-                    );
-                }
+                let t = std::time::Instant::now();
+                hud.show_streaks(ctx, streak_now);
+                crate::gpu_ab::record_ui("pickup streaks", t.elapsed().as_secs_f32() * 1e3);
                 panels = crate::menu::liquid::end(ctx);
             } else if line_show {
                 // Without the HUD (most capture presets), the sidebar still records its own glass.

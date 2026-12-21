@@ -758,7 +758,8 @@ impl App {
                     };
                     // Collections count what the break gives, the same drops the world spawns.
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
-                    if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
+                    if let Some(key) =
+                        orvale_core::gameplay::loot::material_for_block(block, rolled)
                     {
                         let n = orvale_core::gameplay::loot::main_drop_count(block, rolled, count);
                         let n = orvale_core::garden_rules::after_replant(
@@ -771,7 +772,7 @@ impl App {
                         }
                     }
                     if let Some(key) =
-                        orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
+                        orvale_core::gameplay::loot::bonus_drop(block, rolled, mods.ore_luck)
                     {
                         tiers.push((key, self.profile.collections.record(key, 1)));
                     }
@@ -887,6 +888,20 @@ impl App {
                         if let Some(sound) = cut.or_else(|| orvale_core::sound::broke(block)) {
                             self.audio.play(sound, self.settings.world_gain());
                         }
+                    }
+                }
+                Ok(Msg::Barren(block, cell)) => {
+                    let centre = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.5,
+                        cell[2] as f32 + 0.5,
+                    );
+                    self.character
+                        .break_burst(centre, orvale_core::blocks::color(block));
+                    if let Some(sound) =
+                        orvale_core::sound::broke(block).filter(|_| self.capture.is_none())
+                    {
+                        self.audio.play(sound, self.settings.world_gain());
                     }
                 }
                 Ok(Msg::LeafFell(block, cell)) => {
@@ -1773,6 +1788,7 @@ impl App {
                         orvale_core::gameplay::sack::demo_fill(&mut self.profile);
                     }
                     crate::hud::iconfx_capture(&mut self.hud, &mut self.profile, p.name.as_str());
+                    crate::hud::pickup_capture(&mut self.hud, p.name.as_str());
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,
                         &mut self.profile,
@@ -2293,6 +2309,7 @@ impl App {
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         lap.mark("hud effects");
         self.audio.tick();
+        self.audio.warm_up(crate::startup::reached(&["near_done"]) == 1);
         lap.mark("audio.tick");
         self.sync_stream_centre();
     }
@@ -2852,8 +2869,8 @@ impl App {
         }
         if self.vitals.dead && self.vitals.dead_for == 0.0 {
             self.notify(
-                orvale_core::notice::Kind::Announcement,
-                "You were knocked out.",
+                orvale_core::notice::Kind::Defeat,
+                "You were knocked out",
                 Some("Back at the plaza, with full health. Nothing was lost."),
             );
         }
@@ -3227,9 +3244,8 @@ impl App {
         }
         // The world stands still while the menus are open, on the title, and in a capture (a "pens" view runs on).
         let pens_shot = shot.as_deref().is_some_and(|n| n.starts_with("pens"));
-        let frozen = self.game.menu_open()
-            || (self.capture.is_some() && !pens_shot)
-            || self.title_showing();
+        let frozen =
+            self.game.menu_open() || (self.capture.is_some() && !pens_shot) || self.title_showing();
         let senses = Senses {
             player: self.player.body.feet,
             lure: self.held_material() == Some("orvale:wheat"),
@@ -5330,6 +5346,20 @@ impl App {
             }
         }
         self.villagers.trade(id, i, &mut self.profile.inventory)?;
+        let (key, n) = o.get;
+        if trade::counts_for_collection(key) {
+            let now = crate::app::clock_at(self.started, self.sim_clock);
+            for tier in self.profile.collections.record(key, n) {
+                super::notify::tier_up_effects(
+                    &mut self.profile.collections,
+                    &mut *self.game,
+                    key,
+                    tier,
+                    now,
+                    self.capture.is_none(),
+                );
+            }
+        }
         if let Some(b) = barrel {
             if sells {
                 if let Some(c) = self.hud.containers.get_mut(&b) {

@@ -749,6 +749,8 @@ pub fn hostile_draw_time() -> f32 {
     hostile::DRAW
 }
 
+/// How many spots a pen tries for its animals before it settles for fewer.
+const PEN_SPOTS: u32 = 64;
 /// Herd cells at or above this x are farm pens (a real cell is far below it).
 const PEN_CELL: i32 = 1 << 24;
 
@@ -1303,42 +1305,50 @@ impl Creatures {
             let mut members = Vec::new();
             let mut waiting = false;
             let mut i = 0u32;
-            for &(kind, count) in &pen.animals {
+            'stock: for &(kind, count) in &pen.animals {
                 for _ in 0..count {
-                    // A spiral of spots about the middle, so the animals start apart.
-                    let a = i as f32 * 2.4 + n as f32;
-                    let r = (0.6 + 0.55 * (i as f32).sqrt()).min(pen.radius - 0.6);
-                    i += 1;
-                    let (fx, fz) = (pen.at[0] + a.cos() * r, pen.at[1] + a.sin() * r);
-                    let Some(t) = w.top(fx.floor() as i32, fz.floor() as i32, pen.top + 3) else {
-                        waiting = true;
-                        continue;
-                    };
-                    let id = self.next_id;
-                    self.next_id += 1;
-                    let mut c = Creature::new(
-                        id,
-                        kind,
-                        [fx, t as f32 + 1.0, fz],
-                        spawn::fleece(
-                            &spawn::Slot {
-                                cell,
-                                at: [0, 0],
-                                size: 1,
-                                salt: spawn::mix(self.seed ^ n as u64),
-                            },
-                            i as u8,
-                        ),
-                        self.seed ^ n as u64,
-                    );
-                    c.herd = Some(cell);
-                    c.home = Some(pen.at);
-                    c.body.on_ground = true;
-                    if c.body.overlaps(w) {
-                        continue;
+                    // A spiral of spots about the middle, so the animals start apart. Only the pen's own floor will do:
+                    // a spot on the shade roof, the hay, the trough or in the pool is passed over for the next one.
+                    while i < PEN_SPOTS {
+                        let a = i as f32 * 2.4 + n as f32;
+                        let r = (0.6 + 0.55 * (i as f32).sqrt()).min(pen.radius - 0.6);
+                        i += 1;
+                        let (fx, fz) = (pen.at[0] + a.cos() * r, pen.at[1] + a.sin() * r);
+                        let Some(t) = w.top(fx.floor() as i32, fz.floor() as i32, pen.top + 3)
+                        else {
+                            waiting = true;
+                            break 'stock;
+                        };
+                        if t != pen.top {
+                            continue;
+                        }
+                        let id = self.next_id;
+                        let mut c = Creature::new(
+                            id,
+                            kind,
+                            [fx, t as f32 + 1.0, fz],
+                            spawn::fleece(
+                                &spawn::Slot {
+                                    cell,
+                                    at: [0, 0],
+                                    size: 1,
+                                    salt: spawn::mix(self.seed ^ n as u64),
+                                },
+                                members.len() as u8 + 1,
+                            ),
+                            self.seed ^ n as u64,
+                        );
+                        c.herd = Some(cell);
+                        c.home = Some(pen.at);
+                        c.body.on_ground = true;
+                        if c.body.overlaps(w) {
+                            continue;
+                        }
+                        self.next_id += 1;
+                        members.push(id);
+                        self.list.push(c);
+                        break;
                     }
-                    members.push(id);
-                    self.list.push(c);
                 }
             }
             if waiting {
@@ -1839,6 +1849,21 @@ impl Creatures {
             c.draw = 0.0;
             c.reload = c.reload.max(secs);
         }
+    }
+
+    /// Yanks the creature within `reach` of `at` toward `to`, stunning it for a moment. Answers whether one was caught.
+    pub fn grapple(&mut self, at: [f32; 3], reach: f32, to: [f32; 3]) -> bool {
+        let near = self.around(at, [1.0, 0.0], reach, std::f32::consts::PI);
+        let Some(&id) = near.first() else {
+            return false;
+        };
+        self.stun(id, 1.0);
+        if let Some(c) = self.list.iter_mut().find(|c| c.id == id) {
+            let dir = [to[0] - c.body.feet[0], to[2] - c.body.feet[2]];
+            let far = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
+            c.body.knock(dir, (far * 2.2).min(16.0), 6.0);
+        }
+        true
     }
 
     /// The living creature of `kind` nearest `at`, within `radius`.

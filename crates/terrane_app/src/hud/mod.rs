@@ -6,7 +6,6 @@
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
 pub mod craft;
-pub mod fly_in;
 pub mod fps;
 pub mod frame_graph;
 pub mod gain_feed;
@@ -21,6 +20,7 @@ pub mod pack;
 pub(crate) mod preview;
 pub mod readout;
 pub mod stack;
+pub mod streak;
 pub mod xp;
 
 use crate::actor::Frame;
@@ -318,10 +318,12 @@ pub struct Hud {
     /// Pickup pops the Hud asks for this frame: where, the item's colour and the step in the pickup chain. The app
     /// drains them and throws them (`orvale_core::pickup_fx`).
     pub pickup_bursts: Vec<([f32; 3], [u8; 3], u8)>,
-    /// The "+N Item" counter near the crosshair: what reached the bag, stacked while the run goes on.
-    pub gains: orvale_core::crop_fx::Gains,
-    /// Icons swinging into the sack button and the hotbar as items are picked up (`fly_in`).
-    pub fly: fly_in::Fliers<Stack>,
+    /// The "+N" beside the crosshair while a run of pickups goes on, and the icons it bursts into (`streak`).
+    pub streaks: streak::Streaks<Stack>,
+    /// The most burst icons on screen, from the settings (the app writes it each frame); 0 is no burst.
+    pub pickup_icons: u8,
+    /// A capture's pinned clock for the streaks.
+    pub streak_clock: Option<f32>,
     /// The run of pickups, for the chime that climbs (`pickup_feel`).
     pub chain: orvale_core::pickup_fx::Chain,
     /// The app clock at the last `glints` call.
@@ -1127,7 +1129,7 @@ impl Hud {
                 self.auto_replant && orvale_core::cherry_bush::is_bush(block),
             )
         };
-        if let Some(key) = loot::material_for_block(block, cell).filter(|_| n > 0) {
+        if let Some(key) = loot::material_for_block(block, rolled).filter(|_| n > 0) {
             self.spawn_from(
                 Stack::Material { key, count: n },
                 ground,
@@ -1135,7 +1137,7 @@ impl Hud {
                 now,
             );
         }
-        if let Some(key) = loot::bonus_drop(block, cell, ore_luck) {
+        if let Some(key) = loot::bonus_drop(block, rolled, ore_luck) {
             self.spawn_from(
                 Stack::Material { key, count: 1 },
                 ground,
@@ -1447,6 +1449,25 @@ impl Hud {
 
     /// Moves the drops near the player into the bag. A drop within `ATTRACT_RANGE` flies to the player's centre
     /// along a curve and is taken when it arrives. A full bag turns it away, and it lands again.
+    /// Starts every resting drop within `radius` of `at` flying to the player. Returns how many.
+    pub fn yank_drops(&mut self, at: Vec3, radius: f32, feet: Vec3, now: f32) -> usize {
+        let to = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
+        let mut n = 0;
+        for d in &mut self.drops {
+            let resting = d.flight.is_none() && d.ghost.is_none() && d.toss.is_none();
+            if resting && now >= d.pickup_at && d.ground.distance(at) <= radius {
+                d.flight = Some(Flight {
+                    from: d.ground + Vec3::Y * HOVER,
+                    to,
+                    start: now,
+                    bend: 0.0,
+                });
+                n += 1;
+            }
+        }
+        n
+    }
+
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
         self.merge_drops(now);
@@ -1455,10 +1476,9 @@ impl Hud {
             self.flush_overflow(profile);
         }
         let mut taken: Vec<([u8; 3], Vec<usize>)> = Vec::new();
-        // What reached the bag this frame, for the gain counter: item key and count.
-        let mut gained: Vec<(String, u32)> = Vec::new();
-        // What reached a sack and what reached the Pack, per drop, for the flight into the HUD.
-        let mut flew: Vec<(Stack, u32, u32)> = Vec::new();
+        // What each place took this frame, for the pickup streaks.
+        let mut took: Vec<(Stack, streak::Dest, u32)> = Vec::new();
+        let mut before: Vec<u32> = Vec::new();
         // Drops that start flying in one frame leave a few hundredths apart, so a rich break streams in.
         let mut launched = 0u32;
         let stream = orvale_core::crop_fx::enabled();
@@ -1477,34 +1497,39 @@ impl Hud {
                     return true;
                 }
                 // A material a sack takes goes into its sack first; only what the sack has no room for reaches the Pack.
-                let mut to_sack = 0;
                 if let Stack::Material { key, count } = &mut d.stack {
                     let moved = orvale_core::gameplay::sack::absorb(profile, key, *count);
                     *count -= moved;
-                    to_sack = moved;
                     if moved > 0 {
-                        gained.push((key.to_string(), moved));
+                        took.push((Stack::Material { key, count: 1 }, streak::Dest::Sack, moved));
                     }
                     if *count == 0 {
                         taken.push((model::colour(&d.stack), Vec::new()));
-                        flew.push((d.stack.clone(), moved, 0));
                         return false;
                     }
                 }
-                let before: Vec<Option<Stack>> = profile.inventory.slots().to_vec();
+                before.clear();
+                before.extend(profile.inventory.slots().iter().map(held));
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
-                    if let Stack::Material { key, count } = &d.stack {
-                        gained.push((key.to_string(), *count));
-                    }
-                    let changed = (0..before.len())
-                        .filter(|&i| before[i].as_ref() != profile.inventory.get(i))
-                        .collect();
-                    taken.push((model::colour(&d.stack), changed));
-                    let rest = match &d.stack {
-                        Stack::Material { count, .. } => *count,
-                        _ => 1,
+                    let one = match &d.stack {
+                        Stack::Material { key, .. } => Stack::Material { key, count: 1 },
+                        gear => gear.clone(),
                     };
-                    flew.push((d.stack.clone(), to_sack, rest));
+                    let mut changed = Vec::new();
+                    for (i, slot) in profile.inventory.slots().iter().enumerate() {
+                        let n = held(slot).saturating_sub(before[i]);
+                        if n > 0 {
+                            changed.push(i);
+                            // The bag's first slots are the hotbar's.
+                            let dest = if i < HOTBAR_SIZE {
+                                streak::Dest::Slot(i)
+                            } else {
+                                streak::Dest::Bag
+                            };
+                            took.push((one.clone(), dest, n));
+                        }
+                    }
+                    taken.push((model::colour(&d.stack), changed));
                     return false;
                 }
                 d.flight = None;
@@ -1540,19 +1565,75 @@ impl Hud {
             }
             true
         });
+        // With the burst on, a slot pops when its icons land, not when the item arrives.
+        let burst = self.streak_cap() > 0;
         for (rgb, changed) in taken {
-            self.picked_up(rgb, &changed, centre, now);
+            self.picked_up(rgb, if burst { &[] } else { &changed }, centre, now);
         }
-        if fly_in::enabled() {
-            for (stack, sack, bag) in flew {
-                self.fly.add(stack, sack, bag, now);
+        for (stack, dest, n) in took {
+            let rgb = orvale_core::gameplay::rarity::of(&stack).colour();
+            self.streaks.add(&stack, rgb, dest, n, now);
+        }
+    }
+
+    /// The most burst icons allowed on screen now.
+    fn streak_cap(&self) -> usize {
+        if streak::enabled() {
+            usize::from(self.pickup_icons.min(streak::MAX_ICONS))
+        } else {
+            0
+        }
+    }
+
+    /// Runs and draws the pickup streaks: the count beside the crosshair and the icons flying to the hotbar slot, the
+    /// bag button or the sack button that took the items. A slot pops as icons land in it.
+    pub fn show_streaks(&mut self, ctx: &Context, now: f32) {
+        // The Pack covers the hotbar, and the items are in it to see.
+        if self.pack_open {
+            self.streaks.clear();
+            return;
+        }
+        let now = self.streak_clock.unwrap_or(now);
+        let cap = self.streak_cap();
+        let mut landed = Vec::new();
+        self.streaks.update(now, cap, &mut landed);
+        for (dest, rgb) in landed {
+            let streak::Dest::Slot(k) = dest else {
+                continue;
+            };
+            let slot = Slot::Hotbar(k);
+            // A stream of landings would hold the pop at its first frame, so one pop plays half through first.
+            let fresh = |(s, age): &(Slot, f32)| *s == slot && *age < POP_TIME * 0.5;
+            if !self.pops.iter().any(fresh) {
+                self.pops.retain(|(s, _)| *s != slot);
+                self.pops.push((slot, 0.0));
+            }
+            if !self.bursts.iter().any(|(s, _, _)| *s == slot) {
+                self.bursts.push((slot, 0.0, rgb));
             }
         }
-        if stream {
-            for (key, n) in gained {
-                self.gains.add(&key, n, now);
-            }
-        }
+        let screen = ctx.content_rect();
+        let bar = hotbar_rect(screen).shrink2(vec2(18.0, hotbar::PANEL_PAD_Y));
+        let button = |id: &str| {
+            ctx.data(|d| d.get_temp::<Rect>(Id::new(id)))
+                .unwrap_or_else(|| {
+                    Rect::from_center_size(
+                        screen.right_bottom() - vec2(60.0, 60.0),
+                        vec2(34.0, 34.0),
+                    )
+                })
+        };
+        self.streaks.paint(
+            ctx,
+            now,
+            cap,
+            |dest| match dest {
+                streak::Dest::Slot(k) => hotbar::cell_rect(bar, k, 0.0, 0.0),
+                streak::Dest::Bag => button(streak::BAG_RECT),
+                streak::Dest::Sack => button(streak::SACK_RECT),
+            },
+            |stack| model::texture(ctx, stack).id(),
+        );
     }
 
     /// Adds this frame's drops to the actor frame: each the item's own model spinning, hovering and bobbing, with a
@@ -1660,6 +1741,15 @@ impl Hud {
                 frame, &mesh, base, spin, scale, copies, eye, pool, fade, detail,
             );
         }
+    }
+}
+
+/// How many items a slot holds.
+fn held(slot: &Option<Stack>) -> u32 {
+    match slot {
+        Some(Stack::Material { count, .. }) => *count,
+        Some(Stack::Gear(_)) => 1,
+        None => 0,
     }
 }
 
@@ -3394,6 +3484,45 @@ pub fn iconfx_capture(hud: &mut Hud, profile: &mut Profile, name: &str) {
             })
             .collect();
     }
+}
+
+/// The `hud_pickup_t<ms>` captures: 30 wheat and 9 oak logs picked up over a second and a half, seen `ms` milliseconds after
+/// the last one, so a filmstrip shows the count, the wind-up, the burst and the flight. Two thirds of the wheat went to
+/// key 3 and the rest to a sack; the logs went to the bag. Replayed from the start each frame, so a shot is exact.
+pub fn pickup_capture(hud: &mut Hud, name: &str) {
+    hud.streak_clock = None;
+    let Some(ms) = name.strip_prefix("hud_pickup_t") else {
+        return;
+    };
+    const LAST: f32 = 1.5;
+    let now = LAST + ms.parse::<f32>().unwrap_or(0.0) / 1000.0;
+    hud.streaks = streak::Streaks::default();
+    hud.pickup_icons = streak::MAX_ICONS;
+    let mut landed = Vec::new();
+    let steps = (now * 60.0).ceil() as u32;
+    for f in 0..steps {
+        let t = f as f32 / 60.0;
+        if f % 3 == 0 && f / 3 < 30 {
+            let n = f / 3;
+            let dest = if n % 3 < 2 {
+                streak::Dest::Slot(2)
+            } else {
+                streak::Dest::Sack
+            };
+            let mut add = |key, dest| {
+                let one = Stack::Material { key, count: 1 };
+                let rgb = orvale_core::gameplay::rarity::of(&one).colour();
+                hud.streaks.add(&one, rgb, dest, 1, t);
+            };
+            add("orvale:wheat", dest);
+            if n % 3 == 0 && n < 27 {
+                add("orvale:oak_log", streak::Dest::Bag);
+            }
+        }
+        hud.streaks
+            .update(t, usize::from(streak::MAX_ICONS), &mut landed);
+    }
+    hud.streak_clock = Some(now);
 }
 
 /// Clears the bag and fills bag slots 0 to 6 with one item of each rarity, Common to Divine. Hotbar keys 1 to 7 are

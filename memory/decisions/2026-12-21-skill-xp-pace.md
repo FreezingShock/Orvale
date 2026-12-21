@@ -15,3 +15,6 @@ The level table is Nathan's and did not move (Lv 10 = 9,925 XP). Only XP per act
 
 Also: holding the button on a plant the Garden replants now breaks it once per press (`mining.rs`, `swept`), because a
 held button broke a stage-0 crop again and again.
+
+A crop or cherry bush at stage 0 (just sown or replanted) pays no Farming XP, so re-clicking it earns nothing. Stages
+that have grown keep Nathan's ladder. This replaces the 18 Dec "1 otherwise" for stage 0 (Nathan confirmed zero, 21 Dec).
