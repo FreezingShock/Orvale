@@ -36,8 +36,8 @@ const PLATE_H: f32 = 30.0;
 const PLATE_PAD: f32 = 12.0;
 /// How much of the sunset covers the panorama in stone (0 is none, 1 is all).
 const PANORAMA_STONE: f32 = 0.38;
-/// The width of the stacked buttons.
-const BUTTON_WIDTH: f32 = 300.0;
+/// The width of the stacked buttons. The last row is two halves, which must hold "UPDATES" beside its icon.
+const BUTTON_WIDTH: f32 = 340.0;
 /// The padding between the button panel's frame and its buttons.
 const PANEL_PAD: f32 = 24.0;
 
@@ -139,36 +139,22 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
             ui.ctx().request_repaint();
         }
         ui.add_space(h * 0.14);
-        // Three buttons, each with its lift and shadow, then the gaps and the panel padding.
+        // Three rows, each with its lift and shadow, then the gaps and the panel padding. Updates and Quit share the last
+        // row: four rows ran off the bottom of a 720 line window.
         let slot = theme::LIFT + theme::BUTTON_HEIGHT + theme::SHADOW_STEP;
         let panel = Vec2::new(
             BUTTON_WIDTH + 2.0 * PANEL_PAD,
-            4.0 * slot + 3.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
+            3.0 * slot + 2.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
         );
-        // The four buttons come in one after another, each with its icon, once the subtitle has arrived.
+        // The rows come in one after another, each button with its icon, once the subtitle has arrived.
         let cas = Cascade::new(
             ((intro - BUTTONS_START) / BUTTONS_TIME).clamp(0.0, 1.0),
-            4,
+            3,
             reveal::RISE,
         );
         look::panel_box(ui, panel, PANEL_PAD, |ui| {
             let play = reveal::element(ui, cas.at(0), |ui| {
-                let play = widgets::button_lead(
-                    ui,
-                    "Play",
-                    Tone::Primary,
-                    BUTTON_WIDTH,
-                    true,
-                    None,
-                    widgets::ICON_LEAD,
-                );
-                button_icon(
-                    ui.painter(),
-                    widgets::face_rect(&play),
-                    Icon::Play,
-                    theme::SHADE,
-                );
-                play
+                icons::lead_button(ui, "Play", Tone::Primary, BUTTON_WIDTH, Icon::Play, None)
             });
             if play.clicked() {
                 // Scripted runs keep the old straight-in Play (the GPU check scripts click it to start a world);
@@ -182,89 +168,34 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 }
             }
             ui.add_space(theme::SPACE_S);
-            let force = (menu.hover_button == Some("Options")).then_some(widgets::State::Hover);
+            let forced =
+                |name: &str| (menu.hover_button == Some(name)).then_some(widgets::State::Hover);
+            let (options_look, updates_look) = (forced("Options"), forced("Updates"));
             let options = reveal::element(ui, cas.at(1), |ui| {
-                let options = widgets::button_lead(
+                icons::lead_button(
                     ui,
                     "Options",
                     Tone::Stone,
                     BUTTON_WIDTH,
-                    true,
-                    force,
-                    widgets::ICON_LEAD,
-                );
-                button_icon(
-                    ui.painter(),
-                    widgets::face_rect(&options).translate(Vec2::splat(1.5)),
                     Icon::Sliders,
-                    theme::SHADE,
-                );
-                button_icon(
-                    ui.painter(),
-                    widgets::face_rect(&options),
-                    Icon::Sliders,
-                    theme::EMBER,
-                );
-                options
+                    options_look,
+                )
             });
             if options.clicked() {
                 menu.options(Page::Title);
             }
             ui.add_space(theme::SPACE_S);
-            let force = (menu.hover_button == Some("Updates")).then_some(widgets::State::Hover);
-            let updates = reveal::element(ui, cas.at(2), |ui| {
-                let updates = widgets::button_lead(
+            let (updates, quit) = reveal::element(ui, cas.at(2), |ui| {
+                icons::lead_pair(
                     ui,
-                    "Updates",
-                    Tone::Stone,
-                    BUTTON_WIDTH,
-                    true,
-                    force,
-                    widgets::ICON_LEAD,
-                );
-                button_icon(
-                    ui.painter(),
-                    widgets::face_rect(&updates).translate(Vec2::splat(1.5)),
-                    Icon::Update,
-                    theme::SHADE,
-                );
-                button_icon(
-                    ui.painter(),
-                    widgets::face_rect(&updates),
-                    Icon::Update,
-                    theme::EMBER,
-                );
-                updates
+                    ("Updates", Tone::Stone, Icon::Update, updates_look),
+                    ("Quit", Tone::Stone, Icon::Cross, None),
+                )
             });
-            if updates.clicked() {
+            if updates {
                 menu.open_versions();
             }
-            ui.add_space(theme::SPACE_S);
-            let quit = reveal::element(ui, cas.at(3), |ui| {
-                let quit = widgets::button_lead(
-                    ui,
-                    "Quit",
-                    Tone::Stone,
-                    BUTTON_WIDTH,
-                    true,
-                    None,
-                    widgets::ICON_LEAD,
-                );
-                button_icon(
-                    ui.painter(),
-                    widgets::face_rect(&quit).translate(Vec2::splat(1.5)),
-                    Icon::Cross,
-                    theme::SHADE,
-                );
-                button_icon(
-                    ui.painter(),
-                    widgets::face_rect(&quit),
-                    Icon::Cross,
-                    theme::EMBER,
-                );
-                quit
-            });
-            if quit.clicked() {
+            if quit {
                 acts.push(Act::Quit);
             }
         });
@@ -384,10 +315,4 @@ fn layout(
     ink: theme::Rgb,
 ) -> std::sync::Arc<egui::Galley> {
     ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font.clone(), color(ink)))
-}
-
-/// Draw `icon` at the left of a title button's face, centred on its height, so it reads before the label.
-fn button_icon(painter: &egui::Painter, button: Rect, icon: Icon, ink: theme::Rgb) {
-    let at = Pos2::new(button.left() + icons::ICON_X, button.center().y);
-    icons::draw_icon(painter, at, icon, ink, 1.0);
 }

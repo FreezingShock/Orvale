@@ -123,6 +123,7 @@ before, and each checks what it can:
 | Script | Case | What it checks |
 | --- | --- | --- |
 | `title_hover_updates.input` | Hover on a title button, then move away and back | Two shots a fixed time apart, and a re-entry shot, to compare by eye (the shine must not restart). Checks the menu is open. |
+| `title_menus.input` | Options, three tabs clicked in quick succession, a frame cap, a switch, Back, Updates folded, Esc | The menu stays open. Compare by eye: the tab plate and the choice mark sit on the last pick, and the newest update folds. |
 | `pack_move_item_count.input` | Inventory dupe: move a stack with two clicks | The count stays at 5 after the move. The duplicate bug changes it. Shots before and after. |
 | `chat_close_then_m.input` | Chat closes, then M | After the chat closes, M opens the Pack (on its book) and the expect passes. Shot to see the Pack is not greyed. |
 | `creative_first_open.input` | Creative window on first open (E): the All tab shows its items without a tab click | The window reports 142 items and the shot shows them. Before the fix the grid was blank. Needs `cheats = true`. |

@@ -55,6 +55,8 @@ pub const CHANGE_TIME: f32 = 0.9;
 pub const POPULATION: usize = 9;
 /// The elder's id (the village's own people are 1 to `POPULATION`, Garden posts start at 100).
 pub const ELDER_ID: u32 = 99;
+/// The elder is stood back at their place once this far from it, in blocks.
+const ELDER_STRAY: f32 = 3.0;
 const HALF: f32 = 0.3;
 const HEIGHT: f32 = 1.85;
 
@@ -290,6 +292,8 @@ pub struct Villagers {
     kept: Vec<(usize, bool, u32, usize)>,
     /// The posts stand in the home world, so their ground is the world's own, not the Garden's layout.
     home_posts: bool,
+    /// Where the home village's elder was stood.
+    elder_spot: Option<[f32; 3]>,
 }
 
 /// One villager as drawn this frame.
@@ -456,7 +460,18 @@ impl Villagers {
 
     /// Stands the elder at `at` in the home village, once the village is filled and the ground there is loaded.
     pub fn ensure_elder(&mut self, w: &mut impl World, at: [i32; 2]) {
-        if self.list.is_empty() || !self.posts.is_empty() || self.list.iter().any(|v| v.elder) {
+        if self.list.is_empty() || !self.posts.is_empty() {
+            return;
+        }
+        // Pushed or walked far from where they stood: stand them there again.
+        let spot = self.elder_spot;
+        let strayed = |v: &Villager| {
+            v.elder
+                && !matches!(v.mind, Mind::Talk { .. })
+                && spot.is_some_and(|p| flat(p, v.body.feet) > ELDER_STRAY)
+        };
+        self.list.retain(|v| !strayed(v));
+        if self.list.iter().any(|v| v.elder) {
             return;
         }
         let mut one = Villagers::at_posts(self.seed, &[super::garden::ELDER]);
@@ -467,6 +482,7 @@ impl Villagers {
             v.id = ELDER_ID;
             v.post = None;
             v.elder = true;
+            self.elder_spot = Some(v.body.feet);
             self.list.push(v);
         }
     }
@@ -1599,7 +1615,8 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
         .threats
         .iter()
         .copied()
-        .filter(|t| flat(*t, feet) < fear && (t[1] - feet[1]).abs() < 6.0)
+        // The elder keeps their place by the cairn whatever walks by: the player has to be able to find them.
+        .filter(|t| !v.elder && flat(*t, feet) < fear && (t[1] - feet[1]).abs() < 6.0)
         .min_by(|a, b| flat(*a, feet).total_cmp(&flat(*b, feet)));
     if let Some(t) = threat {
         if asleep {
@@ -1668,7 +1685,9 @@ fn think(v: &mut Villager, w: &mut impl World, s: &Senses, events: &mut Vec<Even
     }
 
     // 3. Night: home to bed, or under a roof; up again at dawn.
-    night(v, w, s);
+    if !v.elder {
+        night(v, w, s);
+    }
 
     match &mut v.mind {
         Mind::Sleep => {}
@@ -2427,6 +2446,13 @@ mod tests {
             elders[0].body.feet[1] < 45.0,
             "on the flat, not the Garden's island"
         );
+        // Shoved across the village: back to the same place on the next look.
+        let spot = elders[0].body.feet;
+        vs.list.iter_mut().find(|v| v.elder).unwrap().body.feet[0] += 10.0;
+        vs.ensure_elder(&mut w, [-12, 2]);
+        let back: Vec<_> = vs.list.iter().filter(|v| v.elder).collect();
+        assert_eq!(back.len(), 1);
+        assert!(flat(back[0].body.feet, spot) < 0.5);
     }
 
     #[test]

@@ -536,6 +536,32 @@ pub struct Renderer {
     falls: BTreeMap<ChunkPos, Vec<FallFoot>>,
 }
 
+/// The water, glass and falls of a world that is loaded but not on screen yet (`app/travel.rs`).
+#[derive(Default)]
+pub(crate) struct Parked {
+    water: BTreeMap<ChunkPos, (wgpu::Buffer, u32, [f32; 6])>,
+    falls: BTreeMap<ChunkPos, Vec<FallFoot>>,
+    glass: crate::glass::Panes,
+}
+
+impl Parked {
+    pub(crate) fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, extra: &Extra) {
+        put(device, &mut self.water, pos, &extra.water);
+        self.glass.upload(device, pos, &extra.glass);
+        if extra.falls.is_empty() {
+            self.falls.remove(&pos);
+        } else {
+            self.falls.insert(pos, extra.falls.clone());
+        }
+    }
+
+    pub(crate) fn remove(&mut self, pos: ChunkPos) {
+        self.water.remove(&pos);
+        self.glass.remove(pos);
+        self.falls.remove(&pos);
+    }
+}
+
 impl Renderer {
     /// `globals` and `shadow` are the same bind group layouts the world pipeline uses, so the
     /// water binds the same buffers. `high` picks the composited look (see `high_for`).
@@ -830,6 +856,13 @@ impl Renderer {
         self.water_chunks.remove(&pos);
         self.glass.remove(pos);
         self.falls.remove(&pos);
+    }
+
+    /// Puts the water and glass of a parked world on screen; what was there goes into `other`.
+    pub(crate) fn swap(&mut self, other: &mut Parked) {
+        std::mem::swap(&mut self.water_chunks, &mut other.water);
+        std::mem::swap(&mut self.falls, &mut other.falls);
+        self.glass.swap(&mut other.glass);
     }
 
     /// Forget every chunk's water and glass (a new seed).

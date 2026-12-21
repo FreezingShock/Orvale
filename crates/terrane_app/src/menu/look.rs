@@ -338,6 +338,27 @@ pub fn rule(ui: &mut egui::Ui, c: Rgb) {
     ui.painter().rect_filled(r, 0.0, color(c));
 }
 
+/// A section heading inside a menu panel: small display capitals in ember with a hairline running to the right edge.
+/// Every menu page groups its controls under this one, so a restyle of it reaches all of them.
+pub fn section(ui: &mut egui::Ui, text: &str) {
+    let size = Vec2::new(ui.available_width(), 18.0);
+    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let p = ui.painter();
+    let word = p.text(
+        r.left_center() + Vec2::new(2.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        text.to_uppercase(),
+        display_font(theme::SIZE_CAPTION),
+        color(theme::EMBER),
+    );
+    p.line_segment(
+        [
+            Pos2::new(word.right() + 12.0, r.center().y),
+            Pos2::new(r.right(), r.center().y),
+        ],
+        Stroke::new(1.0_f32, alpha(theme::STROKE, 0.45)),
+    );
+}
 /// The corners of a rectangle cut at 45 degrees, filled to the band `band` px down from the top. Used for
 /// the lit top of a raised face, so the light follows the chamfer.
 fn chamfer_band(r: Rect, c: f32, band: f32) -> Vec<Pos2> {

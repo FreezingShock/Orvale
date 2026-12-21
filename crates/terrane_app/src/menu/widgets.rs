@@ -614,7 +614,7 @@ pub fn slider(
         Sense::click_and_drag(),
     );
     let (lo, hi) = range;
-    let top = rect.top() + 40.0;
+    let top = rect.top() + 43.0;
     let track = Rect::from_min_max(
         Pos2::new(rect.left() + 10.0, top),
         Pos2::new(rect.right() - 10.0, top + theme::SLIDER_TRACK_H),
@@ -694,13 +694,13 @@ pub fn slider(
             color(theme::EMBER)
         },
     );
-    // Ticks every tenth of the range, above the rail, in RULE.
+    // Ticks every tenth of the range, under the rail: above it they ran through the label and the value.
     for i in 0..=10 {
         let x = track.left() + track.width() * (i as f32 / 10.0);
         painter.line_segment(
             [
-                Pos2::new(x, track.top() - 10.0),
-                Pos2::new(x, track.top() - 4.0),
+                Pos2::new(x, track.bottom() + 5.0),
+                Pos2::new(x, track.bottom() + 9.0),
             ],
             Stroke::new(1.0_f32, color(theme::RULE)),
         );
@@ -785,6 +785,9 @@ pub fn slider(
     out
 }
 
+/// How long the selected plate takes to slide to another tab.
+const TAB_SLIDE_SECS: f32 = 0.14;
+
 /// One tab in a side rail. Returns true when it was clicked.
 pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bool {
     tab_lead(ui, label, selected, force, 0.0).0
@@ -809,6 +812,13 @@ pub fn tab_lead(
         chamfer_fill(painter, rect, 4.0, alpha(theme::HAZE, 0.45));
     }
     if selected {
+        // The plate slides from the tab it was on. One value per rail, keyed by the rail's left edge, so tabs clicked
+        // in quick succession just change where it is heading.
+        let slide = egui::Id::unique(("tab_slide", rect.left() as i32));
+        let top = ui
+            .ctx()
+            .animate_value_with_time(slide, rect.top(), TAB_SLIDE_SECS);
+        let rect = rect.translate(Vec2::new(0.0, top - rect.top()));
         if liquid::on(ui.ctx()) {
             liquid::tab(ui.ctx(), rect.intersect(ui.clip_rect()));
         } else {

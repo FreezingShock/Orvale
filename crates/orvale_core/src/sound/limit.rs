@@ -21,7 +21,7 @@ pub const QUEUE_MAX: usize = 24;
 /// Seconds a waiting request may stay in the queue before it is dropped.
 pub const MAX_WAIT: f32 = 0.15;
 /// How many distinct keys there are (`Sound::key` is below this).
-pub const KEYS: usize = 252;
+pub const KEYS: usize = 270;
 
 /// How long a sound must wait after one of its kind starts before it may start again, in seconds.
 pub fn cooldown(sound: Sound) -> f32 {
@@ -50,6 +50,8 @@ pub fn cooldown(sound: Sound) -> f32 {
         Sound::Spot(_) => 0.3,
         // A herd can call together; this only stops one key stacking within a frame or two.
         Sound::Creature(_) => 0.06,
+        // Wide Sow works three cells at once: one sound.
+        Sound::Act(_) => 0.08,
         // Presses come at most every 0.25 s (buttons::COOLDOWN); this only guards a double request.
         Sound::Press(_) | Sound::Refused | Sound::Ui(_) => 0.1,
     }

@@ -202,7 +202,7 @@ pub fn show(ctx: &Context, v: &View) {
     ));
 }
 
-/// A full-screen wash of `rgb` at `alpha` (a gateway's whiteout, a flash).
+/// A full-screen wash of `rgb` at `alpha` (a flash).
 pub fn wash(ctx: &Context, rgb: Rgb, alpha: f32) {
     if alpha <= 0.003 {
         return;

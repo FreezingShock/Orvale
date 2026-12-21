@@ -90,6 +90,10 @@ pub enum Check {
         creature: String,
         min: u32,
     },
+    /// This many steps of the guided first hour are done, counted in order (`expect guide <n>`).
+    Guide {
+        done: usize,
+    },
     /// The first bag (`charms`) or the Companions pen (`companions`) holds exactly n pieces, whichever page is open.
     Bag {
         companions: bool,
@@ -278,6 +282,16 @@ pub enum Act {
         item: String,
         n: u32,
     },
+    /// Makes one of a recipe from the bag, as the pack's crafting does (`craft <recipe>`).
+    Craft(String),
+    /// Buys from the nearest person who sells something for money (`trade buy`).
+    TradeBuy,
+    /// One blow of the held item on the nearest creature of this name (`strike Zombie`).
+    Strike(String),
+    /// Farming XP as harvesting gives it (`farm_xp <n>`).
+    FarmXp(u64),
+    /// A hit far over the health bar (`die`).
+    Die,
     Chat(bool),
     /// Types this text into the open chat box, as keys would.
     ChatType(String),
@@ -831,6 +845,12 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             dist: num(dist)?,
             role: role.to_string(),
         })),
+        ["craft", recipe] => ops.push(Op::Act(Act::Craft(recipe.to_string()))),
+        ["trade", "buy"] => ops.push(Op::Act(Act::TradeBuy)),
+        ["strike", creature] => ops.push(Op::Act(Act::Strike(creature.to_string()))),
+        ["farm_xp", n] => ops.push(Op::Act(Act::FarmXp(num(n)?))),
+        ["die"] => ops.push(Op::Act(Act::Die)),
+        ["expect", "guide", n] => ops.push(Op::Act(Act::Expect(Check::Guide { done: num(n)? }))),
         ["hold"] => ops.push(Op::Act(Act::Hold)),
         ["nobody"] => ops.push(Op::Act(Act::NoBody)),
         ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
