@@ -80,7 +80,7 @@ pub(super) const BUILDINGS: &[Building] = &[
     site_f(Kind::Cookhouse, -66, 188, 11.5, Facing::North),
     site(Kind::Weaver, weaver::X, weaver::Z, 9.0),
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
-    site_f(Kind::Market, market::X, market::Z, market::R, Facing::West),
+    site_f(Kind::Market, market::X, market::Z, market::R, Facing::East),
     site_f(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R, Facing::West),
 ];
 

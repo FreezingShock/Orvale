@@ -205,7 +205,7 @@ pub const POSTS: [Post; 8] = [
             crate::garden_layout::market::KEEPER.0,
             crate::garden_layout::market::KEEPER.1,
         ),
-        facing: std::f32::consts::PI,
+        facing: 0.0,
         job: Job::Cook,
         temper: Temper::Still,
         role: Role::Stall,

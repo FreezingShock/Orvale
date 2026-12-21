@@ -1,4 +1,4 @@
-//! The plaza market stall (21 Dec 2026): a timber stall with a striped wool awning on the plaza's east rim, its
+//! The plaza market stall (21 Dec 2026): a timber stall with a striped wool awning by the avenue, its
 //! counter facing the portal. The keeper stands behind the counter and buys crops for Hearth Marks and sells seeds and a
 //! little decor (`villagers::trade::STALL`, `garden::Role::Stall`). Everything is a pure function of the offset in the
 //! stall's own frame (`dx` across the front, `dz` toward the customer, `dy` above the floor), built facing south like
@@ -8,8 +8,8 @@ use super::kit;
 use super::Cell;
 
 /// The site's centre in the world.
-pub const X: i32 = 16;
-pub const Z: i32 = 198;
+pub const X: i32 = -14;
+pub const Z: i32 = 170;
 /// The site's radius: the awning (3 either side), the apron in front and the back shelf, plus one.
 pub const R: f64 = 6.0;
 /// Where the keeper stands, behind the counter (own frame).
