@@ -377,7 +377,8 @@ impl App {
                 upload_budget()
             };
             let spent = t_recv.elapsed().as_secs_f32();
-            let hard = self.capture.is_none() && n >= 8 && spent > UPLOAD_HARD_SECS.max(raw_gap * 0.25);
+            let hard =
+                self.capture.is_none() && n >= 8 && spent > UPLOAD_HARD_SECS.max(raw_gap * 0.25);
             if hard || (n >= 48 && spent > budget) {
                 break;
             }
