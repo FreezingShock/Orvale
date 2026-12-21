@@ -235,9 +235,9 @@ pub const FONT_DISPLAY: &[u8] = include_bytes!("../assets/fonts/Marcellus-Regula
 pub const FONT_TEXT: &[u8] = include_bytes!("../assets/fonts/Spectral-Regular.ttf");
 /// Spectral SemiBold, for emphasis.
 pub const FONT_TEXT_BOLD: &[u8] = include_bytes!("../assets/fonts/Spectral-SemiBold.ttf");
-/// Micro 5, for numbers only: hotbar counts, bar values and tooltip amounts. Names stay in Spectral.
-/// SIL Open Font License, see `assets/fonts/OFL-Micro5.txt`.
-pub const FONT_NUMBERS: &[u8] = include_bytes!("../assets/fonts/Micro5-Regular.ttf");
+/// Jersey 10, for numbers only: hotbar counts, bar values and tooltip amounts. Names stay in Spectral.
+/// SIL Open Font License, see `assets/fonts/OFL-Jersey10.txt`.
+pub const FONT_NUMBERS: &[u8] = include_bytes!("../assets/fonts/Jersey10-Regular.ttf");
 
 /// Chakra Petch, the tooltip body font (Nate's pick, 12 Dec). SIL Open Font License, see `assets/fonts/OFL-ChakraPetch.txt`.
 pub const FONT_TIP: &[u8] = include_bytes!("../assets/fonts/ChakraPetch-Regular.ttf");

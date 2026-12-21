@@ -1,6 +1,6 @@
 //! Floating damage numbers: the one painter for a number that pops off a hit.
 //!
-//! - Drawn in the pixel number face (Micro 5, `look::number_font`) at whole font-pixel sizes, so every edge stays crisp.
+//! - Drawn in the pixel number face (Jersey 10, `look::number_font`) at whole font-pixel sizes, so every edge stays crisp.
 //! - A hit is a small cream number; a crit is larger, with a four-point star on each side and a colour sweep that
 //!   slides across the digits; a hurt number (the player's own loss) is coral to red.
 //! - Motion: the number starts one size step large and snaps down (a pixel pop), travels on an arc (up and to one
@@ -95,8 +95,8 @@ fn rgba(c: [u8; 3], a: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
-/// How big the number is at `age`, in steps of one Micro 5 size (each step is one more screen pixel per font pixel):
-/// it starts a step or two large and settles. Returns the step count; the font size is `step * 11`.
+/// How big the number is at `age`, in steps: it starts a step or two large and settles.
+/// Returns the step count; `paint` turns two steps into one font pixel of the number face.
 fn step_at(kind: Kind, time: f32, far: bool) -> f32 {
     let (base, pop): (f32, f32) = match kind {
         Kind::Hit => (3.0, 1.0),
@@ -148,12 +148,18 @@ pub fn paint(painter: &Painter, anchor: Pos2, screen_h: f32, n: &Number) {
         return;
     }
 
-    // Whole font pixels: size = step * 11, then each font pixel is `step * ui scale` screen pixels. The scale is
-    // rounded to a whole number so the glyphs stay crisp; below 1080 p it is 1.
+    // Whole font pixels, so the glyphs stay crisp. The digits are 10 font pixels tall, so two steps make one of them; the
+    // screen scale is rounded to a whole number (below 1080 p it is 1).
     let pixels_per_point = painter.ctx().pixels_per_point();
     let step = step_at(n.kind, time, n.far);
-    let font = crate::menu::look::number_font(step * 11.0 * (screen_h / 540.0).round().max(1.0));
-    let px = font.size / 11.0;
+    let em = crate::menu::look::NUMBER_PIXEL_EM;
+    let pixels = (step * (screen_h / 540.0).round().max(1.0) / 2.0)
+        .round()
+        .max(1.0);
+    // Built here, not through `number_font`, which only has the two interface sizes.
+    let font = egui::FontId::new(pixels * em, crate::menu::look::number_font(em).family);
+    // The outline is half as thick as a digit's stroke at the smallest size.
+    let px = pixels * 2.0;
 
     let layout = |colour_of: &dyn Fn(usize, usize) -> Color32| {
         let mut job = LayoutJob::default();

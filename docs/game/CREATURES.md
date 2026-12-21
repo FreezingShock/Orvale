@@ -144,7 +144,7 @@ hares, deer and foxes by the same distance rule with the passive table (15 Dec).
   `n * (1 + 0.005 * (Lv - 1))`, the whole part guaranteed and the fraction the chance of one more (`drops::fortune`,
   `drops::fortune_count`; wool too). Lv. 100 averages about 1.5 of each drop. Speed, damage and the visual size do not
   change for passives. Lv. 1 draws nothing extra, so old rolls are unchanged. Hostile drops are unchanged.
-- **Nameplate.** "Lv. 12 Zombie": the tag is in the pixel number font (Micro 5), coloured by band: cream 1-24, gold
+- **Nameplate.** "Lv. 12 Zombie": the tag is in the pixel number font (Jersey 10), coloured by band: cream 1-24, gold
   25-49, orange 50-74, red 75-100 (`level::tag`). Passive nameplates show it too. The engine's `crowd::Bar` takes a
   generic `tag` (text and colour).
 - **Testing.** `/summon <creature> [count] [level]` sets a level for every creature. Capture presets `mob_levels`

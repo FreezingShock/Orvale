@@ -96,7 +96,7 @@ Checked by listing the files on `main` at c7b50cf. Each system's doc says how it
 | --- | --- | --- |
 | Connected ground (`TERRANE_BLEND`) | `crates/terrane_core/src/blend.rs` (`top_fringe`, `face_fringe`), `crates/terrane_app/src/block_art.rs` (switch), `mesher.rs`, `pool.rs`, `worker.rs` | `docs/engine/GROUND_BLEND.md` |
 | Icon set (14 by 14 glyphs) | `crates/orvale_core/src/glyphs.rs` (`GLYPHS`, `glyph`), `crates/terrane_app/src/menu/sprite.rs` (`draw_mono`), `stats.rs` (`Stat::icon`) | `docs/game/ICONS_AND_TEXT.md` |
-| Micro 5 numbers | `crates/orvale_shell/src/theme.rs` (`FONT_NUMBERS`), `crates/terrane_app/src/menu/look.rs` (`number_font`), `menu/tooltip.rs` (`AMOUNT_SIZE`) | `docs/game/ICONS_AND_TEXT.md` |
+| Jersey 10 numbers | `crates/orvale_shell/src/theme.rs` (`FONT_NUMBERS`), `crates/terrane_app/src/menu/look.rs` (`number_font`), `menu/tooltip.rs` (`AMOUNT_SIZE`) | `docs/game/ICONS_AND_TEXT.md` |
 | Chat palette and `&` codes | `crates/orvale_shell/src/chat_palette.rs`, `crates/orvale_game/src/hud_tip.rs` (`paint_tagged`) | `docs/game/ICONS_AND_TEXT.md` |
 | Item tooltip (as drawn) | `crates/orvale_game/src/hud_tip.rs` (`item_tip`, `draw_tip`, `header`), `crates/orvale_game/src/hud_tip_frame.rs` (rarity corners and crests, #918), `crates/terrane_app/src/menu/tooltip.rs`, `crates/orvale_core/src/gameplay/tip.rs` (data, optional sections), `gameplay/rarity.rs` | `docs/game/TOOLTIPS_AND_ATTRIBUTES.md` |
 | Attributes and profile tiles | `crates/orvale_core/src/profile_page.rs`, `stats.rs`, `crates/orvale_game/src/menu/book/profile.rs` | `docs/game/TOOLTIPS_AND_ATTRIBUTES.md` |

@@ -849,7 +849,7 @@ struct Look {
     locked: bool,
     /// A locked slot still shows its item, dimmed.
     ghost: bool,
-    /// A number in the bottom-right corner (Micro 5, with a drop shadow).
+    /// A number in the bottom-right corner (Jersey 10, with a drop shadow).
     badge: Option<u32>,
     /// An edge colour shown even on a locked slot (a milestone's status).
     status: Option<Rgb>,
@@ -1062,7 +1062,7 @@ fn slot(
     }
     let fade = if look_.locked { 0.55 } else { 1.0 };
     if let Some(n) = look_.badge {
-        // The corner number reads like a bag stack's count: Micro 5 in cream over a dark drop shadow.
+        // The corner number reads like a bag stack's count: Jersey 10 in cream over a dark drop shadow.
         let font = terrane_app::menu::look::number_font(22.0);
         let text = n.to_string();
         let at = Pos2::new(face.right() - 4.0, face.bottom() - 3.0);
@@ -2554,7 +2554,7 @@ fn page_view(
     }
 }
 
-/// A level badge: a roman numeral in the number face (Micro 5) on a bevelled, outlined pill filled with the rarity's
+/// A level badge: a roman numeral in the number face (Jersey 10) on a bevelled, outlined pill filled with the rarity's
 /// colour, the way an enchant's level sits in its tooltip chip.
 fn tier_pill(p: &Painter, centre: Pos2, text: &str, rgb: Rgb) {
     let font = terrane_app::menu::look::number_font(22.0);
