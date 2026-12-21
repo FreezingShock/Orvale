@@ -622,7 +622,11 @@ impl Frame {
                     continue;
                 }
                 let (n, q) = box_face(b, f, 0.0);
-                let kind = prop_kind(normal.transform_vector3(n).normalize_or_zero(), touching, baked);
+                let kind = prop_kind(
+                    normal.transform_vector3(n).normalize_or_zero(),
+                    touching,
+                    baked,
+                );
                 for i in [0, 1, 2, 0, 2, 3] {
                     let w = m.transform_point3(q[i]);
                     self.world.push(Vert {
