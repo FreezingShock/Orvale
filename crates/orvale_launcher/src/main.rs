@@ -1334,7 +1334,7 @@ impl Launcher {
                     let stage = if self.play_queued && !run.restart {
                         "Starting when ready"
                     } else {
-                        run.label
+                        ""
                     };
                     if ui::progress_button(ui, "play_button", slot, run.progress, stage).clicked()
                         && !run.restart
