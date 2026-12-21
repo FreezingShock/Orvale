@@ -615,7 +615,8 @@ impl Network {
                 .unwrap()
                 + 3
         };
-        let hump = |x: i32, z: i32, i: usize| ceiling(i) + 2 + i32::from(rnd(x / 2, z / 2, 89) < 0.5);
+        let hump =
+            |x: i32, z: i32, i: usize| ceiling(i) + 2 + i32::from(rnd(x / 2, z / 2, 89) < 0.5);
         let rock = |x: i32, y: i32, z: i32| {
             Cell::Block(match rnd(x + 31 * y, z - 17 * y, 88) {
                 v if v < 0.25 => "andesite",
@@ -625,7 +626,9 @@ impl Network {
         };
         // The samples where a tunnel meets the open: rough rock arches rather than cut squares.
         let mouths: Vec<usize> = (i0..n)
-            .filter(|&i| covered[i] && (i == i0 || i + 1 == n || !covered[i - 1] || !covered[i + 1]))
+            .filter(|&i| {
+                covered[i] && (i == i0 || i + 1 == n || !covered[i - 1] || !covered[i + 1])
+            })
             .collect();
         for (&(x, z), &(d, i)) in &best {
             let Some(g) = ground(x, z) else { continue };
@@ -660,7 +663,11 @@ impl Network {
             });
             let tunnel = covered[i];
             let arch = d > 2.0 && ledge_up == 0 && mouths.iter().any(|&m| m.abs_diff(i) <= 4);
-            let ceil = if tunnel { ceiling(i) - i32::from(arch) } else { l + 3 };
+            let ceil = if tunnel {
+                ceiling(i) - i32::from(arch)
+            } else {
+                l + 3
+            };
             if tunnel {
                 let over = hump(x, z, i);
                 if top < over {
@@ -761,7 +768,8 @@ impl Network {
                     if inside.is_some_and(|b| !covered[b.1]) {
                         continue;
                     }
-                    c.stamps.splice(0..0, (from..g.0).map(|y| (y, y, rock(x, y, z))));
+                    c.stamps
+                        .splice(0..0, (from..g.0).map(|y| (y, y, rock(x, y, z))));
                 }
             }
         }
@@ -806,9 +814,14 @@ impl Network {
         let plain = Cell::Block("stone_brick");
         // The branch: a three-wide arm of the river leaves the channel and runs under the mountain to a cave mouth, which
         // opens into a cleft in the cliff near the face.
-        let point = |r: f64, t: f64| (s[i].0 + nrm.0 * r - nrm.1 * t, s[i].1 + nrm.1 * r + nrm.0 * t);
+        let point = |r: f64, t: f64| {
+            (
+                s[i].0 + nrm.0 * r - nrm.1 * t,
+                s[i].1 + nrm.1 * r + nrm.0 * t,
+            )
+        };
         let head = run as f64 - 8.0;
-        let surf = l - 18; // the pool at the foot of the fall
+        let surf = l - 28; // the pool at the foot of the fall
         let mut bore: BTreeSet<(i32, i32)> = BTreeSet::new();
         let (mx, mz) = point(head / 2.0, 0.0);
         let span = head as i32 / 2 + 6;
@@ -875,7 +888,13 @@ impl Network {
                 } else if oval(-3.9, 1.0, 2.3, 3.4) {
                     l - if t < 0.5 { 6 } else { 3 }
                 } else if oval(-1.2, -1.0, 2.1, 4.8) {
-                    l - if t < -2.5 { 9 } else if t > 1.5 { 13 } else { 11 }
+                    l - if t < -2.5 {
+                        13
+                    } else if t > 1.5 {
+                        18
+                    } else {
+                        15
+                    }
                 } else {
                     continue;
                 };
@@ -920,7 +939,9 @@ impl Network {
                 let out = dx as f64 * nrm.0 + dz as f64 * nrm.1;
                 let Some(g) = ground(x, z) else { continue };
                 // The slope under the ledge: about two blocks down for each block out, in uneven steps.
-                let slope = surf - 1 - ((r - RIM) * 1.9 + 2.5 * rnd(x.div_euclid(2), z.div_euclid(2), 97)) as i32;
+                let slope = surf
+                    - 1
+                    - ((r - RIM) * 1.9 + 2.5 * rnd(x.div_euclid(2), z.div_euclid(2), 97)) as i32;
                 // The rock on the open side is laid back from the rim, so the pool shows from the side.
                 let laid_back = surf + 2 + ((r - RIM).max(0.0) * 2.0) as i32;
                 let cut = out > -1.0 && r <= RIM + 10.0 && g.0 > laid_back;
@@ -2140,7 +2161,9 @@ mod tests {
         for k in 0..=1200 {
             let p = ridge_point(a, b, k as f64 / 1200.0);
             let (x, z) = (p.0.floor() as i32, p.1.floor() as i32);
-            let Some(c) = n.cols.get(&(x, z)) else { continue };
+            let Some(c) = n.cols.get(&(x, z)) else {
+                continue;
+            };
             let Some(w) = c.water.filter(|_| c.span) else {
                 continue; // a lake at either end
             };
@@ -2150,7 +2173,11 @@ mod tests {
                 was = Some(covered);
             }
             if c.old > w.surf + 5 {
-                assert!(covered, "{x},{z}: {} blocks of mountain cut open", c.old - w.surf);
+                assert!(
+                    covered,
+                    "{x},{z}: {} blocks of mountain cut open",
+                    c.old - w.surf
+                );
             }
             for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let (x, z) = (x + dx, z + dz);
@@ -2200,14 +2227,17 @@ mod tests {
         let mut foot = 0;
         while let Some((x, z)) = todo.pop() {
             let here = water(x, z).unwrap();
-            foot += usize::from(here <= start - 18);
+            foot += usize::from(here <= start - 28);
             for q in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
                 if q.0 < 40 && water(q.0, q.1).is_some_and(|w| w <= here) && seen.insert(q) {
                     todo.push(q);
                 }
             }
         }
-        assert!(foot > 60, "the river reaches {foot} columns of the pool under the fall");
+        assert!(
+            foot > 60,
+            "the river reaches {foot} columns of the pool under the fall"
+        );
         // Every roofed column, the arm to the cave mouth included, has rock between its water and the sky.
         for (&(x, z), c) in n.cols.iter().filter(|(_, c)| c.roof.is_some()) {
             let r = c.roof.unwrap();

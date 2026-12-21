@@ -9,7 +9,7 @@ Nate: "replace the mountain top and make the tunnel go through the mountain, not
 - `Col::roof`: the last open cell over tunnel water. Above it the mountain is left alone, or a rock hump is heaped where
   the ground is too thin (the low saddle and the small hill by the reservoir, which had a flat brick lid).
 - Both ends of each tunnel are arched bare rock. The valley between the ridge and the small hill stays an open bridge.
-- The waterfall is fed by a three to five wide arm of the river that comes out of a cave mouth. It drops 18 blocks (was 8)
+- The waterfall is fed by a three to five wide arm of the river that comes out of a cave mouth. It drops 28 blocks (was 8)
   over broken ledges, with no boulders in the water.
 
 ## Verified (and how)
