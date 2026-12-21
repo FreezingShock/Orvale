@@ -76,5 +76,5 @@ never a sprite and an icon is never a glyph.
 - Confirm the profile slot size (2 pt in code, 3 pt in the PR text) on the PC. Then fix the stale comment at
   `menu/tooltip.rs` line 19 in a small code PR.
 - Nate has not yet confirmed the glyph names. If he wants other names, change the `NAME` column, not the codes.
-- Check the Micro 5 pixel rule on the Mac's Retina screen.
+- Check the number font pixel rule on the Mac's Retina screen.
 - Any new glyph set (weather, mobs) needs its codes checked against the `E0xx` ranges above before it is added.
