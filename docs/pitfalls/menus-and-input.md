@@ -60,3 +60,7 @@ Read when you touch egui widgets, Hearthbook or HUD layout, or write a `TERRANE_
 - **A covered toast waits.** Toasts raised under a menu, the Pack or an unlock card used to expire unseen; a sample player's Hearth Level card can still hide them in scripts. Instead: The stack's wait() holds them; in scripts, wait about 20 s after start before raising popups.
 
 - **Captures freeze the animation clock.** A preset put a card up and expected it to fold away; with the clock frozen the 0.2 s never passed, so the shot showed the old overlap (#1849). Instead: Pose the end state in the preset (queue it, or back-date its start), and test transitions in a core test.
+
+- **Galleys ignore your fade.** A laid-out galley keeps its own colour, so a heading's words stayed solid while its rules faded (21 Dec). Instead: Draw it through a painter with multiply_opacity(alpha).
+
+- **Title Play in scripts.** `click left` did not register on the title screen in a capture run. Instead: mouse move, wait 3, mouse down left, mouse up left.
