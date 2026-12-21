@@ -251,6 +251,8 @@ fn yard(dx: i32, dy: i32, dz: i32) -> Option<Cell> {
             (3, 6 | 7) => b(stair('w')),
             // The sundial by the east bench.
             (5, 7) => b("sundial"),
+            // Potted plants on the corners of the front bed.
+            (-5 | 5, 5) => b(if dx < 0 { "potted_lavender" } else { "potted_marigold" }),
             // Flower beds along the front of the house, and a patch at each side.
             (-5..=-3 | 3..=5, 5) => {
                 b(["lavender", "marigold", "bluebell"][hash(dx, dz) as usize % 3])
