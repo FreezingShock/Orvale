@@ -26,6 +26,16 @@ pub struct Food {
 /// 20); 30 is left for the cooked dishes still to come.
 pub const FOODS: &[Food] = &[
     Food {
+        key: "orvale:apple",
+        minutes: 5,
+        buffs: &[(Stat::Speed, 5.0), (Stat::Regeneration, 1.0)],
+    },
+    Food {
+        key: "orvale:pear",
+        minutes: 5,
+        buffs: &[(Stat::Speed, 5.0), (Stat::FarmingFortune, 10.0)],
+    },
+    Food {
         key: "orvale:cherry",
         minutes: 5,
         buffs: &[

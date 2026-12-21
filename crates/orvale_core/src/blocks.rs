@@ -2302,7 +2302,7 @@ const fn wall_def(w: usize) -> BlockDef {
 /// the engine, `ground::mark_prop_blocks`), the moss block, and the ground carpets. A carpet is a walk-through plant
 /// drawn as a flat fine-voxel sprite; Cherry Petals and Maple Leaf Litter come in four stages (more of them on the
 /// ground), and placing one on a carpet of its kind adds a stage (`carpets`). Moss carpet has one.
-pub const NATURE_DEFS: [BlockDef; 12] = [
+pub const NATURE_DEFS: [BlockDef; 16] = [
     BlockDef::cube("maple_leaf", [210, 72, 54], 0.6, Material::Leaf),
     BlockDef::cube("cherry_leaf", [252, 166, 184], 0.6, Material::Leaf),
     BlockDef::cube("moss_block", [96, 132, 70], 0.6, Material::Earth),
@@ -2315,6 +2315,13 @@ pub const NATURE_DEFS: [BlockDef; 12] = [
     plant("maple_leaf_litter_2", [208, 74, 52]),
     plant("maple_leaf_litter_3", [208, 74, 52]),
     plant("maple_leaf_litter_4", [208, 74, 52]),
+    // The orchard's fruiting leaves (`orchard.rs`): a leaf block warmed red (apple) or gold-green (pear) where the
+    // fruit hangs. Right click shakes the fruit down and leaves a plain leaf.
+    BlockDef::cube("apple_leaf_fruit", [214, 52, 56], 0.6, Material::Leaf),
+    BlockDef::cube("pear_leaf_fruit", [228, 206, 72], 0.6, Material::Leaf),
+    // A shaken leaf, plain green until its fruit grows back (`orchard::regrow`).
+    BlockDef::cube("apple_leaf_bare", [63, 154, 52], 0.6, Material::Leaf),
+    BlockDef::cube("pear_leaf_bare", [63, 154, 52], 0.6, Material::Leaf),
 ];
 
 /// One state of a bed: a model the body stands on (its box is `beds::HEIGHT` tall), coloured as its wool, quick to break.

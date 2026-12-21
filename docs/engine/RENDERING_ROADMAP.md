@@ -165,7 +165,7 @@ owner does that later, through its own brief). The village placement is done (`v
 
 ## Section S4: leaf cutout (renderer)
 
-**Status (4 Dec): built.** The cutout is in `shader.wgsl` (`fs_leaf`) and `render/setup.rs` (`leaf_pipeline`). Bushy shells and inner holes are also in (leaf modes 2 to 4). The shadow mask hand-off (H-S below) is open.
+**Status (4 Dec): built.** (The `leaves.rs` and `leaves.wgsl` named in this brief were never created.) The cutout is in `shader.wgsl` (`fs_leaf`) and `render/setup.rs` (`leaf_pipeline`). Bushy shells and inner holes are also in (leaf modes 2 to 4). The shadow mask hand-off (H-S below) is open.
 
 **Goal.** Leaves show holes at the fine-voxel scale, with no extra triangles.
 

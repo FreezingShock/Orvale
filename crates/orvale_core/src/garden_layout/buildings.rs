@@ -29,6 +29,10 @@ pub(super) enum Kind {
     GrowerHome,
     /// The festival square: plaza, stage, lantern strings and harvest tables (`festival.rs`).
     Festival,
+    /// The glass greenhouse (`greenhouse.rs`).
+    Greenhouse,
+    /// The fruit orchard (`orchard.rs`).
+    Orchard,
 }
 
 pub(super) struct Building {
@@ -84,6 +88,9 @@ pub(super) const BUILDINGS: &[Building] = &[
     site_f(Kind::Fletcher, super::fletcher::FX, super::fletcher::FZ, 11.0, Facing::North),
     site_f(Kind::Market, market::X, market::Z, market::R, Facing::East),
     site(Kind::Festival, super::festival::X, super::festival::Z, super::festival::R),
+    // The greenhouse and the orchard stand in their boxes of the site plan (`sites.rs`), both facing west.
+    site_f(Kind::Greenhouse, super::greenhouse::X, super::greenhouse::Z, super::greenhouse::R, Facing::West),
+    site_f(Kind::Orchard, super::orchard::X, super::orchard::Z, super::orchard::R, Facing::West),
     site_f(Kind::GrowerHome, grower_homestead::X, grower_homestead::Z, grower_homestead::R, Facing::West),
 ];
 
@@ -109,6 +116,8 @@ pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option
                     | Kind::Study
                     | Kind::Weaver
                     | Kind::Market
+                    | Kind::Greenhouse
+                    | Kind::Orchard
             ) {
                 face.to_local(dx, dz)
             } else {
@@ -116,6 +125,12 @@ pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option
             };
             if b.kind == Kind::Fletcher {
                 return Some(super::fletcher::ground(dx, dz));
+            }
+            if b.kind == Kind::Greenhouse {
+                return Some(super::greenhouse::ground(dx, dz));
+            }
+            if b.kind == Kind::Orchard {
+                return Some(super::orchard::ground(dx, dz));
             }
             if b.kind == Kind::Market {
                 return Some(market::ground(dx, dz));
@@ -153,7 +168,12 @@ pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option
                 Kind::Well => dx.abs() <= 1 && dz.abs() <= 1,
                 Kind::Study => false,
                 Kind::Cookhouse => false,
-                Kind::GrowerHome | Kind::Fletcher | Kind::Market | Kind::Festival => false,
+                Kind::GrowerHome
+                | Kind::Fletcher
+                | Kind::Market
+                | Kind::Festival
+                | Kind::Greenhouse
+                | Kind::Orchard => false,
             };
             if let Some(c) = barns::ground(b.kind, dx, dz) {
                 return Some(c);
@@ -217,7 +237,8 @@ fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
         let top = column(x, z)?.top;
         let dy = y - top;
         // Two courses high with a lantern on a post every fifth cell, so the yard reads from a distance.
-        let post = (x * 3 + z * 5).rem_euclid(5) == 0;
+        // The step differs along x, z and both diagonals, so no run of wall gets a lantern on every block.
+        let post = (x + z * 2).rem_euclid(5) == 0;
         if !(1..=2).contains(&dy) && !(post && dy == 3) || top != ground_natural(b.x, b.z) {
             return None;
         }
@@ -278,5 +299,7 @@ pub(super) fn cell_for(b: &Building, face: Facing, dx: i32, dy: i32, dz: i32) ->
         Kind::Fletcher => super::fletcher::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::Market => market::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
         Kind::Festival => super::festival::cell(dx, dy, dz),
+        Kind::Greenhouse => super::greenhouse::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
+        Kind::Orchard => super::orchard::cell(lx, dy, lz).map(|c| turn_cell(c, face)),
     }
 }

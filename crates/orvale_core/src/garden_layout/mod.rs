@@ -43,10 +43,12 @@ mod farmsteads;
 pub mod festival;
 mod fields;
 pub mod fletcher;
+mod greenhouse;
 pub mod grower_homestead;
 mod kit;
 mod mountains;
 pub mod old_oak;
+mod orchard;
 mod palette;
 mod plaza_trees;
 mod roof;
@@ -1152,6 +1154,8 @@ mod tests {
                 Kind::Weaver => (0, 3),
                 Kind::GrowerHome => (0, 4),
                 Kind::Fletcher => (0, 3),
+                Kind::Greenhouse => (0, 5),
+                Kind::Orchard => (0, 0),
                 Kind::Market => (0, 3),
                 Kind::Festival => (0, 3),
             };

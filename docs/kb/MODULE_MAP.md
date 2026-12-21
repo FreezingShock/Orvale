@@ -5,6 +5,7 @@ exact. Entry points are the `main` functions and `lib.rs` module lists, so the r
 plan is my best match by name, not checked against the plans: find the plan's "Owned files" section before you edit, because a
 plan can name files that have moved since it was written. The `orvale/` paths in older plans mean `crates/orvale_core/`.
 
+Newer files are not all here: `sh tools/module_map.sh <word>` lists every Rust file with its header line, straight from the code.
 Read this file after `docs/INDEX.md` has sent you here. Read the subsystem file in `docs/kb/` for how the code works.
 
 ## Crates and entry points
@@ -85,7 +86,7 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Area | Key files | Owning plan (by name) |
 | --- | --- | --- |
 | Launcher | `crates/orvale_launcher/src/` `main.rs`, `ui.rs`, `process.rs`, `single.rs`, `worlds.rs` | `launcher-devtools.md` |
-| CI and workflows | `.github/workflows/ci.yml` (jobs `core-tests`, `app-windows`, `app-macos`, `changes`), `update-open-prs.yml` | none (`docs/WORKFLOW.md` §9) |
+| CI and workflows | `.github/workflows/ci.yml` (jobs `core-tests`, `app-windows`, `app-macos`, `changes`), `tag-main.yml`, `benches.yml` | none (`docs/WORKFLOW.md` §9) |
 | Scripts | `scripts/run.bat`, `scripts/update_and_run.bat`, `scripts/update_and_run.sh`; `Orvale.vbs`, `Orvale.command` at root | none |
 
 ## Added 10 Dec 2026: where the newest systems live

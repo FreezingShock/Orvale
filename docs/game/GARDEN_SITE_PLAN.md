@@ -26,9 +26,12 @@ channels and water stay: route round them or keep them. Your feature levels and 
 ## Buildings (in `garden_layout/buildings.rs`, `BUILDINGS`)
 - A building's site is a circle of radius `r`, levelled. Its facing is `face` (`rotate.rs`). A door path runs from its
   gate along the facing to the nearest main path (`connectors.rs`).
-- Moved 21 Dec: the Fletcher's Lodge, from (-23, 125) to (-44, 113), clear of the festival square.
+- Moved 21 Dec: the Fletcher's Lodge, from (-23, 125) to (-45, 115), clear of the festival square and on the
+  upper terrace, so no ground rises over its yard.
 
 ## Placement rules
 - Keep sites `r + 4` from water, other sites and boxes, and off rock.
+- Put a site's centre on the higher terrace where a step crosses its circle: the yard then stands proud of the land. A
+  centre on the lower tread cuts a levelled bowl into the slope.
 - Never put a tree, wall, eave or prop on a path cell's first two blocks (`paths_have_headroom_everywhere`).
 - Every tree stands on ground with its roots in it (`tree_roots_reach_the_ground`, `trees_stand_free_of_the_terrain`).
