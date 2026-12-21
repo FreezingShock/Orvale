@@ -414,6 +414,8 @@ pub struct Builtin {
     menu: Menu,
     /// The biome entry card: the rules and the card on screen (see `biome_card.rs`).
     biome: crate::biome_card::BiomeCard,
+    /// How far down the popup stack reaches this frame, so the block panel sits under it.
+    popups_bottom: std::cell::Cell<f32>,
     /// The info sidebar under the minimap (see `info_side.rs`).
     info_side: crate::info_side::InfoSide,
     /// The collection unlock card (see `tier_card.rs`).
@@ -456,6 +458,7 @@ impl Builtin {
         Builtin {
             menu,
             biome: Default::default(),
+            popups_bottom: Default::default(),
             info_side: Default::default(),
             tier: Default::default(),
             block_info: Default::default(),
@@ -553,6 +556,12 @@ impl terrane_app::game::Game for Builtin {
         self.info_side.preset(name);
     }
 
+    fn top_middle(&self, now: f32, popups_bottom: f32, covered: bool) {
+        self.popups_bottom.set(popups_bottom);
+        self.biome
+            .step(now, covered || popups_bottom > 0.0 || self.tier.showing(now));
+    }
+
     fn biome_card_ui(&self, ctx: &Context, now: f32) {
         self.biome.ui(ctx, now);
     }
@@ -578,8 +587,9 @@ impl terrane_app::game::Game for Builtin {
 
     fn block_info_ui(&self, ctx: &Context, now: f32) {
         let biome = self.biome.alpha(now);
-        let covered = self.tier.answerable(now);
-        self.block_info.ui(ctx, now, biome, covered);
+        let covered = self.tier.showing(now);
+        self.block_info
+            .ui(ctx, now, biome, self.popups_bottom.get(), covered);
     }
 
     fn menu_open(&self) -> bool {

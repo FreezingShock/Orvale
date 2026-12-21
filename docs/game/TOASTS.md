@@ -55,6 +55,14 @@ Colours are only the 16 chat colours. The plate is the tooltip plate the menus u
 
 The core tests in `terrane_core::toast` check these.
 
+## Sharing the top middle (21 Dec)
+
+One thing at a time under the season pill. The collection and level-up card comes first (popups wait for it), then
+popups, then the biome card. The biome card waits for both (and for a menu), folds away in 0.2 s if either arrives,
+comes back if it had not been read, and is dropped if the player has moved to another biome (`biome_entry::Turn`).
+The block panel slides under the popups, and is left out when that would push it down to the crosshair.
+Capture `top_middle` puts a Hearth Level card and a biome card up together: only the level card should show.
+
 ## Drawing and cost
 
 Toasts are drawn in the chat's egui pass (`chat_frame`): two `ui.run` calls in one frame send font uploads to the

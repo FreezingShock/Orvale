@@ -3,7 +3,7 @@
 //! (dwell, cooldown, gap and the card's timeline) are in `orvale_core::biome_entry`, the names and colours in
 //! `orvale_core::biome_names`. The plate is the sharp beveled plate (`terrane_app::menu::plate`).
 use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Stroke, StrokeKind, Vec2};
-use orvale_core::biome_entry::{timeline, BiomeEntry, Card};
+use orvale_core::biome_entry::{Card, Turn};
 use orvale_core::{biome_names, theme, theme::Rgb};
 use terrane_app::menu::{look, plate};
 use terrane_core::terrain::Biome;
@@ -25,22 +25,21 @@ const LINE_WIDTH: f32 = 1.5;
 /// Size of the name, in points.
 const NAME_SIZE: f32 = 24.0;
 
-/// The biome card's state: the entry rules and the card on screen.
+/// The biome card's state: its turn at the top middle (the rules live in `orvale_core::biome_entry`).
 #[derive(Default)]
 pub struct BiomeCard {
-    entry: BiomeEntry,
-    card: Option<Card>,
+    turn: std::cell::RefCell<Turn>,
 }
 
 impl BiomeCard {
-    /// One biome sample, at `now` on the app's clock. Starts a card when the player has entered a new biome.
+    /// One biome sample, at `now` on the app's clock.
     pub fn sampled(&mut self, biome: Biome, now: f32) {
-        if let Some(biome) = self.entry.observe(biome, now) {
-            self.card = Some(Card {
-                biome,
-                shown_at: now,
-            });
-        }
+        self.turn.get_mut().sampled(biome, now);
+    }
+
+    /// Once a frame: `busy` while a card, a popup or a menu holds the top middle.
+    pub fn step(&self, now: f32, busy: bool) {
+        self.turn.borrow_mut().step(now, busy);
     }
 
     /// Capture presets. `biome_card` shows a settled card (Autumn Woods), 1.6 s in. `biome_card_enter` shows one
@@ -50,9 +49,11 @@ impl BiomeCard {
         let age = match base {
             "biome_card" | "block_info_biome" => 1.6,
             "biome_card_enter" => 0.42,
+            // A biome walked into while a level card is up: it has to wait.
+            "top_middle" => return self.turn.get_mut().queue(Biome::Autumn),
             _ => return,
         };
-        self.card = Some(Card {
+        self.turn.get_mut().set(Card {
             biome: Biome::Autumn,
             shown_at: now - age,
         });
@@ -60,15 +61,12 @@ impl BiomeCard {
 
     /// How shown the card is at `now`, 0 to 1 (0 when there is none). The block info panel steps below it.
     pub fn alpha(&self, now: f32) -> f32 {
-        self.card
-            .and_then(|c| timeline(now - c.shown_at))
-            .map_or(0.0, |t| t.alpha)
+        self.turn.borrow().live(now).map_or(0.0, |(_, t)| t.alpha)
     }
 
     /// Draws the card at `now` on the app's clock, if it is on screen. Runs in the chat's egui pass.
     pub fn ui(&self, ctx: &Context, now: f32) {
-        let Some(card) = self.card else { return };
-        let Some(t) = timeline(now - card.shown_at) else {
+        let Some((card, t)) = self.turn.borrow().live(now) else {
             return;
         };
         let screen = ctx.content_rect();
