@@ -77,12 +77,5 @@ pub(super) fn at(x: i32, z: i32, top: i32) -> Option<(Cell, Cell)> {
     let higher = |dx: i32, dz: i32| ground_h(x + dx, z + dz) == top + 1;
     let slab = higher(sx, sz) || higher(-sx, -sz);
     let surface = palette::path(x, z, 0.0, 1.7);
-    Some((
-        surface,
-        if slab {
-            Cell::Block("path_slab")
-        } else {
-            Cell::Air
-        },
-    ))
+    Some((surface, if slab { Cell::Block("path_slab") } else { Cell::Air }))
 }
