@@ -33,7 +33,7 @@ icon bytes. A rebuild with no script change leaves `git status` clean. Run it, t
 
 ## Used by code
 
-- `crates/orvale_shell/src/theme.rs` and `crates/terrane_app/src/menu/look.rs`: the old cairn drawn in code, until the title and pause screens move to the new titles.
+- `crates/orvale_shell/assets/brand/` (title pictures) and `src/theme.rs` (`BRAND_*` colours).
 - `crates/orvale_shell/src/icon.rs` and `crates/orvale_shell/assets/icon/`: the in-game window icon.
 - `crates/orvale_game/build.rs` and `crates/orvale_launcher/build.rs`: embed `brand/icon/orvale.ico` in the Windows executables.
 - `tools/make_shortcut.ps1`: the shortcut icon, `brand/icon/orvale.ico`.

@@ -1,22 +1,18 @@
-//! The launch splash: the sunset over the plaza, the stacked lockup (app icon over the wordmark), rising embers, a
+//! The launch splash: the sunset over the plaza, the brand title, rising embers, a
 //! glass plate that scrolls status lines in as the start gets further, and a bevelled loading bar with a moving
 //! glint. It holds while the spawn loads, then the window fades it into the title (see `terrane_app::app::splash`).
+use super::brand;
 use super::look::{
     alpha, body_font, chamfer_fill, chamfer_line, color, display_font, panel_shapes, sunset,
 };
-use egui::{
-    Align2, Area, Color32, ColorImage, Context, Id, Order, Pos2, Rect, Stroke, TextureHandle,
-    TextureOptions, Vec2,
-};
-use orvale_core::{icon, theme};
+use egui::{Align2, Area, Color32, Context, Id, Order, Pos2, Rect, Stroke, Vec2};
+use orvale_core::theme;
 use terrane_app::game::SplashLook;
 
 /// Where the horizon sits, as a fraction of the screen's height.
 const HORIZON: f32 = 0.62;
-/// The cairn mark's size on screen, in points.
-const MARK: f32 = 120.0;
-/// The wordmark's size, in points.
-const WORD: f32 = 62.0;
+/// How tall the title is drawn.
+const TITLE_H: f32 = 220.0;
 /// The loading bar: its width and height, and how much its corners are cut.
 const BAR_W: f32 = 360.0;
 const BAR_H: f32 = 14.0;
@@ -38,19 +34,6 @@ const LINE_H: f32 = 24.0;
 /// Seconds a new line takes to slide up into place.
 const SLIDE: f64 = 0.35;
 const EMBERS: usize = 64;
-
-/// The app icon (the Glow Steel master) as a texture, made once per context and kept in its temporary data.
-fn icon_texture(ctx: &Context) -> TextureHandle {
-    let id = Id::unique("launch_splash_icon");
-    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
-        return t;
-    }
-    let image =
-        ColorImage::from_rgba_unmultiplied([icon::SIZE as usize, icon::SIZE as usize], icon::RGBA);
-    let t = ctx.load_texture("launch_splash_icon", image, TextureOptions::LINEAR);
-    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
-    t
-}
 
 /// Cheap deterministic hash to scatter embers, so each ember keeps its lane from frame to frame.
 fn hash(n: u32) -> f32 {
@@ -200,29 +183,10 @@ pub fn paint(ctx: &Context, look: SplashLook) {
                 screen.center().x,
                 screen.top() + screen.height() * HORIZON - 34.0,
             );
-            // The stacked lockup: cairn over wordmark, a thin rule, then the studio line.
-            let mark = Rect::from_center_size(Pos2::new(c.x, c.y - 120.0), Vec2::splat(MARK));
-            p.image(
-                icon_texture(ctx).id(),
-                mark,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::WHITE,
-            );
-            let word_pos = Pos2::new(c.x, c.y + 40.0);
+            // The brand title, then the studio line.
+            brand::title(&p, Pos2::new(c.x, c.y - 60.0), TITLE_H, false, 1.0);
             p.text(
-                word_pos,
-                Align2::CENTER_CENTER,
-                "ORVALE",
-                display_font(WORD),
-                color(theme::CREAM),
-            );
-            let rule_y = c.y + 84.0;
-            p.line_segment(
-                [Pos2::new(c.x - 90.0, rule_y), Pos2::new(c.x + 90.0, rule_y)],
-                Stroke::new(1.5_f32, color(theme::EMBER)),
-            );
-            p.text(
-                Pos2::new(c.x, rule_y + 18.0),
+                Pos2::new(c.x, c.y + 78.0),
                 Align2::CENTER_CENTER,
                 "A BLOCK GAME",
                 display_font(theme::SIZE_LABEL),

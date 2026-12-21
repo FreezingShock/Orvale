@@ -19,8 +19,8 @@
 
 use super::{Container, Containers, Kind, Pos};
 use crate::gameplay::inventory::Stack;
-use crate::save::store::write_atomic;
-use std::{fs, io, path::Path};
+use crate::save::store::{read_backed, write_atomic};
+use std::{io, path::Path};
 
 /// The file name inside a world's folder.
 pub const FILE: &str = "containers.dat";
@@ -145,13 +145,11 @@ fn num<T: std::str::FromStr>(field: Option<&str>, line: &str) -> Result<T, Strin
         .ok_or_else(|| format!("bad number in `{line}`"))
 }
 
-/// Reads the file in `world_folder`. A missing file is no containers.
-pub fn read(world_folder: &Path) -> Result<Containers, String> {
-    match fs::read_to_string(world_folder.join(FILE)) {
-        Ok(text) => decode(&text),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Containers::new()),
-        Err(e) => Err(format!("could not be read ({e})")),
-    }
+/// Reads the file in `world_folder`, falling back to its backup. A missing file is no containers. The flag is false
+/// when the file must not be written over.
+pub fn load(world_folder: &Path) -> (Containers, bool) {
+    let l = read_backed(&world_folder.join(FILE), "Your chests and furnaces", decode);
+    (l.value.unwrap_or_default(), l.writable)
 }
 
 /// Writes the containers into `world_folder`, atomically.
@@ -273,6 +271,7 @@ impl ContainerSaver {
 #[cfg(test)]
 mod saver_tests {
     use super::*;
+    use std::fs;
 
     fn dir(name: &str) -> std::path::PathBuf {
         let d =
@@ -292,7 +291,7 @@ mod saver_tests {
         assert!(!saver.save(&folder, &c).unwrap(), "unchanged, no write");
         c.insert([1, 2, 3], Container::new(Kind::Chest));
         assert!(saver.save(&folder, &c).unwrap(), "changed, write");
-        assert_eq!(read(&folder).unwrap(), c);
+        assert_eq!(load(&folder).0, c);
         let _ = fs::remove_dir_all(&folder);
     }
 

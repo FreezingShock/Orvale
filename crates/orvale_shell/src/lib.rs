@@ -5,6 +5,7 @@
 //! The launcher depends on this crate only (not `orvale_core`), so a merge that changes game content leaves the
 //! launcher's build untouched and the launcher does not rebuild and restart itself after an update
 //! (`orvale_launcher::process::affects_launcher`). `orvale_core` re-exports every module here under its old path.
+pub mod brand;
 pub mod changelog;
 pub mod chat_palette;
 pub mod crash_report;

@@ -21,6 +21,7 @@ LOGO_PNG = os.path.join(LOGO_DIR, "png")
 ICON_DIR = os.path.join(BRAND, "icon")
 ICON_PNG = os.path.join(ICON_DIR, "png")
 GAME_ICON = os.path.join(REPO, "crates", "orvale_shell", "assets", "icon", "orvale-icon-256.rgba")
+GAME_ART = os.path.join(REPO, "crates", "orvale_shell", "assets", "brand")
 
 SMALL_UP_TO = 48  # icon sizes up to this use the thick, simple drawing
 
@@ -127,7 +128,7 @@ def image(png):
 
 
 def main():
-    for d in (LOGO_PNG, ICON_PNG, os.path.dirname(GAME_ICON)):
+    for d in (LOGO_PNG, ICON_PNG, os.path.dirname(GAME_ICON), GAME_ART):
         os.makedirs(d, exist_ok=True)
 
     wide = drawn("lockup-horizontal", title_wide)
@@ -156,6 +157,12 @@ def main():
     image(sizes[1024]).save(os.path.join(ICON_DIR, "orvale.icns"), format="ICNS",
                             append_images=[image(sizes[p]) for p in (16, 32, 64, 128, 256, 512)])
     write(GAME_ICON, image(sizes[256]).tobytes())
+    # the title as the game and launcher draw it: trimmed to the art, at two sizes so it stays smooth
+    full = image(render(wide, 2000))
+    full = full.crop(full.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox())
+    for name, width in (("title.png", 1200), ("title-small.png", 400)):
+        full.resize((width, round(full.height * width / full.width)), Image.LANCZOS).save(
+            os.path.join(GAME_ART, name), optimize=True)
     print("brand kit written")
 
 
