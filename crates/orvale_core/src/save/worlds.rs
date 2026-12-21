@@ -54,24 +54,29 @@ impl Size {
     }
 }
 
-/// The palette a world's glyph can wear: the seven skill accents (Combat, Mining, Foraging, Farming, Fishing,
-/// Enchanting, Carpentry), the same colours the launcher and Hearthbook use.
-pub const HUES: [([u8; 3], &str); 7] = [
-    ([196, 96, 64], "Combat red"),
-    ([124, 114, 166], "Mining violet"),
-    ([126, 150, 86], "Foraging green"),
-    ([222, 180, 92], "Farming gold"),
-    ([86, 160, 158], "Fishing teal"),
-    ([170, 112, 150], "Enchanting plum"),
-    ([152, 108, 88], "Carpentry brown"),
-];
+/// How many glyph colours there are: the 16 chat colours without Black, which vanishes on the dark glyph tile.
+pub const HUE_COUNT: usize = 15;
+
+/// The colour of hue `i` (an index below `HUE_COUNT`): the 16-colour chat palette, Dark Blue first.
+pub fn hue_rgb(i: u8) -> [u8; 3] {
+    hue_chat(i).rgb()
+}
+
+/// The palette name of hue `i`, e.g. "Dark Aqua".
+pub fn hue_name(i: u8) -> &'static str {
+    hue_chat(i).name()
+}
+
+fn hue_chat(i: u8) -> orvale_shell::chat_palette::Chat {
+    orvale_shell::chat_palette::ALL[1 + (i as usize) % HUE_COUNT]
+}
 
 /// The hue a world gets when none was chosen: a fixed hash of its id, so it never changes.
 pub fn default_hue(id: u64) -> u8 {
     let mut z = id.wrapping_add(0x7F4A_7C15_9E37_79B9);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    ((z ^ (z >> 31)) % HUES.len() as u64) as u8
+    ((z ^ (z >> 31)) % HUE_COUNT as u64) as u8
 }
 
 /// One saved world.
@@ -91,7 +96,7 @@ pub struct World {
     pub playtime: u64,
     /// The folder name inside the saves folder.
     pub folder: String,
-    /// Index into `HUES`: the colour of this world's glyph.
+    /// Index into the chat palette (`hue_rgb`): the colour of this world's glyph.
     pub hue: u8,
 }
 
@@ -151,7 +156,7 @@ fn decode(line: &str) -> Option<World> {
     w.hue = f
         .next()
         .and_then(|h| h.trim().parse::<u8>().ok())
-        .filter(|h| (*h as usize) < HUES.len())
+        .filter(|h| (*h as usize) < HUE_COUNT)
         .unwrap_or_else(|| default_hue(w.id));
     Some(w)
 }
@@ -217,7 +222,7 @@ pub fn create(root: &Path, name: &str, seed: u64, size: Size) -> io::Result<Worl
     create_hued(root, name, seed, size, None)
 }
 
-/// Like `create`, with a chosen glyph hue (an index into `HUES`); `None` auto-picks from the new id.
+/// Like `create`, with a chosen glyph hue (an index into the chat palette (`hue_rgb`)); `None` auto-picks from the new id.
 pub fn create_hued(
     root: &Path,
     name: &str,
@@ -238,7 +243,7 @@ pub fn create_hued(
         playtime: 0,
         folder: format!("world_{id}"),
         hue: hue
-            .filter(|h| (*h as usize) < HUES.len())
+            .filter(|h| (*h as usize) < HUE_COUNT)
             .unwrap_or_else(|| default_hue(id)),
     };
     list.push(w.clone());
@@ -259,9 +264,9 @@ pub fn toggle_favorite(root: &Path, id: u64) -> io::Result<Option<bool>> {
     Ok(Some(now_fav))
 }
 
-/// Sets the glyph hue of world `id` (an index into `HUES`). Returns false if there is no such world or hue.
+/// Sets the glyph hue of world `id` (an index into the chat palette (`hue_rgb`)). Returns false if there is no such world or hue.
 pub fn set_hue(root: &Path, id: u64, hue: u8) -> io::Result<bool> {
-    if hue as usize >= HUES.len() {
+    if hue as usize >= HUE_COUNT {
         return Ok(false);
     }
     let mut list = load(root);
