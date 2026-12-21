@@ -143,7 +143,7 @@ pub fn is_item_state(id: BlockId) -> bool {
 /// `trunk_x`, `birch_z`, `spruce_log_x`: a log lying on its side. The bag holds the upright log.
 pub fn is_axis_name(name: &str) -> bool {
     // Growth stages of the wheat and wet farmland are states of one crop and one soil, not items.
-    if name == "wet_tilled_dirt" || crate::crops::crop_of_block(name).is_some() {
+    if name == "wet_tilled_dirt" || name == "damp_tilled_dirt" || crate::crops::crop_of_block(name).is_some() {
         return true;
     }
     (name.ends_with("_x") || name.ends_with("_z"))

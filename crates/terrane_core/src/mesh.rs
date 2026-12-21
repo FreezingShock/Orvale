@@ -38,6 +38,7 @@ pub struct ShapeFace {
     pub ao: u8,
 }
 
+#[derive(Default)]
 pub struct Mesh {
     /// Faces of shaped blocks (stairs), cut to their boxes. Not greedy-merged; drawn with the solid faces.
     pub shaped: Vec<ShapeFace>,
@@ -66,7 +67,7 @@ pub struct Mesh {
     pub water_corners: Vec<u32>,
     /// Lanterns in this chunk: chunk-local cell coordinates (0 to CS - 1), for the warm light the renderer adds
     /// around them. Only the chunk's own cells count, never the padding.
-    pub lamps: Vec<[u8; 3]>,
+    pub lamps: Vec<[u8; 4]>,
     /// One u32 per water quad, same order as `water`: the depth in blocks at each of the four corners, a byte
     /// per corner (corner c in bits 8c..8c+7, with c = dx + 2 dz). The corners are grid points, so each level
     /// reads the same depth where two levels meet.
@@ -359,6 +360,11 @@ fn class_of(b: BlockId) -> usize {
     }
 }
 
+/// Whether every cell of the chunk itself (the padding aside) is plain air.
+fn interior_is_air(p: &[BlockId]) -> bool {
+    (1..=CS).all(|y| (1..=CS).all(|z| p[pidx(1, y, z)..=pidx(CS, y, z)].iter().all(|&b| b == AIR)))
+}
+
 /// The padded grid as rows along axis `d`. Row `s * P + t`, with `s` the padded coordinate along `d` and `t`
 /// along the second in-plane axis, holds for each class a bit per padded coordinate `a` along the first
 /// in-plane axis, set when that voxel has the class.
@@ -415,6 +421,10 @@ pub fn mesh_padded_blend(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: 
 }
 
 fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Option<&[u8]>) -> Mesh {
+    // Half of a view is open sky: no cell of the chunk's own means nothing to draw.
+    if interior_is_air(p) {
+        return Mesh::default();
+    }
     let mut quads = Vec::new();
     let mut cutout = Vec::new();
     let mut inner = Vec::new();
@@ -441,12 +451,19 @@ fn mesh_padded_core(p: &[BlockId], depth: &[u8], inner_leaves: bool, rank: Optio
         }
         *c = last_c;
     }
+    // Nothing to draw where solid blocks run right through the padding (deep ground). A lantern still has to be
+    // listed, so a solid chunk with one goes on.
+    if !any_lamp && cls.iter().all(|&c| c as usize == C_SOLID) {
+        return Mesh::default();
+    }
     if any_lamp {
         for i in 0..CS {
             for b in 0..CS {
                 for a in 0..CS {
-                    if is_lamp(p[pidx(i + 1, a + 1, b + 1)]) {
-                        lamps.push([i as u8, a as u8, b as u8]);
+                    let block = p[pidx(i + 1, a + 1, b + 1)];
+                    if is_lamp(block) {
+                        let level = crate::block::light_level(block);
+                        lamps.push([i as u8, a as u8, b as u8, level]);
                     }
                 }
             }
@@ -1338,6 +1355,26 @@ mod tests {
 
     /// The class rules assume glass is never a leaf, so a glass voxel is glass and not a leaf.
     #[test]
+    fn open_air_beside_solid_neighbours_has_no_mesh() {
+        let mut p = vec![1 as BlockId; P * P * P];
+        for y in 1..=CS {
+            for z in 1..=CS {
+                for x in 1..=CS {
+                    p[pidx(x, y, z)] = AIR;
+                }
+            }
+        }
+        let m = mesh_padded(&p);
+        assert_eq!(
+            (m.faces, m.quads.len(), m.water.len(), m.shaped.len()),
+            (0, 0, 0, 0)
+        );
+        // One block of its own, in the last corner, and it is meshed again.
+        p[pidx(CS, CS, CS)] = 1;
+        assert!(!mesh_padded(&p).quads.is_empty() || mesh_padded(&p).faces > 0);
+    }
+
+    #[test]
     fn glass_is_not_a_leaf() {
         assert!(!is_leaf(GLASS));
     }
@@ -2024,7 +2061,7 @@ mod ao_tests {
         p[pidx(3, 4, 5)] = LANTERN; // chunk-local (2, 3, 4)
         p[pidx(20, 1, 20)] = LANTERN; // chunk-local (19, 0, 19)
         let m = mesh_padded(&p);
-        assert_eq!(m.lamps, vec![[2, 3, 4], [19, 0, 19]]);
+        assert_eq!(m.lamps, vec![[2, 3, 4, 14], [19, 0, 19, 14]]);
     }
 
     #[test]

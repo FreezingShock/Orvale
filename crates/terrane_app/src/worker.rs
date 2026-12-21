@@ -76,6 +76,8 @@ fn aim_name(id: BlockId) -> &'static str {
 pub(crate) enum UseKind {
     /// Turns dirt or grass into tilled dirt, when the cell above is open.
     Till,
+    /// A till that leaves ground which stays wet by itself (the game's perk).
+    TillDamp,
     /// Takes the first water the aim passes through into the bucket.
     Scoop,
     /// Pours water into the open cell in front of the aimed face.
@@ -156,6 +158,8 @@ pub(crate) enum Cmd {
     },
     /// A Grower re-tills the bare ground under the air cell and sows it with its neighbours' crop.
     Till([i32; 3]),
+    /// Sows crop number `u8` in the open cell over tilled ground, and answers `Msg::Sown` when it took.
+    Sow([i32; 3], u8),
     /// A Grower's bone meal on the crop at the cell.
     Feed([i32; 3]),
     /// Snow weather near the player: lay a burst of snow layers (or, in a warm spell, thaw some) in one loaded chunk
@@ -221,7 +225,7 @@ pub(crate) enum Msg {
     /// A Grower villager (id) cut this ripe crop block at the cell: the app rolls its loot for the villager's hands.
     Reaped(u32, BlockId, [i32; 3]),
     /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
-    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
+    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 4]>),
     Drop(ChunkPos),
     /// The distance in blocks from the camera to the nearest chunk still queued to mesh (infinite when none is). Sent
     /// after each batch is taken, so the main thread can hold farther chunks back until the nearer ones reveal.
@@ -262,6 +266,8 @@ pub(crate) enum Msg {
     BannerPlaced(BlockId, [i32; 3]),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
+    /// A `Cmd::Sow` took: the crop's number, so its seed can be spent.
+    Sown(u8),
     /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
     Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
@@ -1425,6 +1431,19 @@ fn worker(
                         dirty = true;
                         // The cut crop goes back so the app can roll its normal loot for the villager.
                         let _ = tx.send(Msg::Reaped(id, id_cut, at));
+                    }
+                }
+                Cmd::Sow(cell, index) => {
+                    let [x, y, z] = cell;
+                    let crop = orvale_core::crops::Crop::ALL.get(usize::from(index));
+                    let open = world.get_block(x, y, z) == AIR
+                        && orvale_core::farming::is_tilled(world.get_block(x, y - 1, z));
+                    let sprout = crop.and_then(|c| orvale_core::farming::crop_block(*c, 0));
+                    if let (true, Some(sprout)) = (open, sprout) {
+                        world.set_block(x, y, z, sprout);
+                        remesh(&mut sent, cell);
+                        dirty = true;
+                        let _ = tx.send(Msg::Sown(index));
                     }
                 }
                 Cmd::Till(cell) => {
@@ -3080,7 +3099,7 @@ fn use_on(
             remesh(sent, cell);
             Some(cell)
         }
-        UseKind::Till => {
+        UseKind::Till | UseKind::TillDamp => {
             let hit = edit_hit(world, eye, dir, reach)?;
             let name = orvale_core::blocks::def(hit.id)?.name;
             if !orvale_core::farming::tillable(name) {
@@ -3092,7 +3111,12 @@ fn use_on(
             }
             let wet =
                 orvale_core::farming::hydrated_by(hit.block, |p| world.get_block(p[0], p[1], p[2]));
-            world.set_block(x, y, z, orvale_core::farming::tilled_for(wet));
+            let turned = if kind == UseKind::TillDamp {
+                orvale_core::farming::damp_id()
+            } else {
+                orvale_core::farming::tilled_for(wet)
+            };
+            world.set_block(x, y, z, turned);
             remesh(sent, hit.block);
             Some(hit.block)
         }
@@ -3519,6 +3543,7 @@ fn grow_crops(world: &mut World, sent: &mut HashSet<ChunkPos>, from: u64, to: u6
             .id_of(orvale_core::garden_blocks::RICH_SOIL)
             .is_some_and(|r| r == ground);
         let hydrated = ground == wet
+            || ground == orvale_core::farming::damp_id()
             || (rich
                 && orvale_core::farming::hydrated([x, y - 1, z], |c| {
                     orvale_core::farming::water(world.get_block(c[0], c[1], c[2]))
@@ -3743,7 +3768,7 @@ fn schedule_wetness(world: &mut World, jobs: &mut WetJobs, at: [i32; 3], clock: 
             for dx in -r..=r {
                 let t = [at[0] + dx, at[1] + dy, at[2] + dz];
                 let id = world.get_block(t[0], t[1], t[2]);
-                if !orvale_core::farming::is_tilled(id) {
+                if !orvale_core::farming::is_tilled(id) || id == orvale_core::farming::damp_id() {
                     continue;
                 }
                 let wet =
@@ -3787,7 +3812,7 @@ fn rehydrate_cell(world: &mut World, sent: &mut HashSet<ChunkPos>, t: [i32; 3]) 
         remesh(sent, t);
         return true;
     }
-    if !orvale_core::farming::is_tilled(id) {
+    if !orvale_core::farming::is_tilled(id) || id == orvale_core::farming::damp_id() {
         return false;
     }
     let wet = orvale_core::farming::hydrated_by(t, |p| world.get_block(p[0], p[1], p[2]));

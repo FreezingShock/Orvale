@@ -846,6 +846,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "toast_cards"
             | "toast_more"
             | "toast_motion"
+            | "top_middle"
             | "biome_card"
             | "biome_card_enter"
             | "block_info"

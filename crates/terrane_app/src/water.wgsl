@@ -144,23 +144,29 @@ fn shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {
 
 // Three travelling waves, as slopes along x and z. The surface itself stays flat (every level of detail draws it
 // at the same height, so their seams close); the waves live in the normal only.
-fn wave_slope(p: vec2<f32>, t: f32) -> vec2<f32> {
+// `dx` and `dy` are how far `p` moves to the next pixel right and down. A wave that turns more than about a third of
+// its length from one pixel to the next cannot be drawn and would beat against the pixels as rings on open sea, so it
+// fades out there. Near water, where every wave is many pixels long, is unchanged.
+fn wave_fade(k: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+    return 1.0 - smoothstep(1.0, 2.6, abs(dot(dx, k)) + abs(dot(dy, k)));
+}
+fn wave_slope(p: vec2<f32>, t: f32, dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
     let k1 = vec2<f32>(0.55, 0.20);
     let k2 = vec2<f32>(-0.31, 0.62);
     let k3 = vec2<f32>(0.93, -0.71);
     let k4 = vec2<f32>(1.7, 0.9);
     let k5 = vec2<f32>(-1.1, 1.9);
-    return 0.085 * k1 * cos(dot(p, k1) + t * 1.3)
-        + 0.045 * k2 * cos(dot(p, k2) + t * 1.9)
-        + 0.016 * k3 * cos(dot(p, k3) + t * 2.7)
-        + 0.030 * k4 * cos(dot(p, k4) + t * 2.3)
-        + 0.022 * k5 * cos(dot(p, k5) + t * 2.9);
+    return 0.085 * k1 * cos(dot(p, k1) + t * 1.3) * wave_fade(k1, dx, dy)
+        + 0.045 * k2 * cos(dot(p, k2) + t * 1.9) * wave_fade(k2, dx, dy)
+        + 0.016 * k3 * cos(dot(p, k3) + t * 2.7) * wave_fade(k3, dx, dy)
+        + 0.030 * k4 * cos(dot(p, k4) + t * 2.3) * wave_fade(k4, dx, dy)
+        + 0.022 * k5 * cos(dot(p, k5) + t * 2.9) * wave_fade(k5, dx, dy);
 }
 
 // The surface normal on the pixel grid, for refraction and reflection: one tilt per cell.
-fn pixel_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
+fn pixel_normal(p: vec2<f32>, t: f32, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
     let q = (floor(p * NORMAL_GRID) + vec2<f32>(0.5)) / NORMAL_GRID;
-    let s = wave_slope(q, t);
+    let s = wave_slope(q, t, dx, dy);
     return normalize(vec3<f32>(-s.x, 1.0, -s.y));
 }
 
@@ -404,6 +410,9 @@ fn ssr(p: vec3<f32>, r: vec3<f32>, surf_d: f32) -> vec4<f32> {
 
 @fragment
 fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
+    // The pixel footprint on the water, taken before any branch (derivatives need uniform control flow).
+    let wave_dx = dpdx(in.world.xz);
+    let wave_dy = dpdy(in.world.xz);
     if (!ring_keep(u32(in.lod + 0.5), face_point(in.world, u32(in.face + 0.5)), dither_t(in.clip), in.mask)) {
         discard;
     }
@@ -446,13 +455,13 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     }
     let drift = in.world.xz - fdir * t * FLOW_SPEED;
     let calm_t = t * (1.0 - 0.5 * fs);
-    var n = pixel_normal(in.world.xz, calm_t);
+    var n = pixel_normal(in.world.xz, calm_t, wave_dx, wave_dy);
     if (fs > 0.01) {
         let ph0 = fract(t / FLOW_PERIOD);
         let ph1 = fract(t / FLOW_PERIOD + 0.5);
         let run = fdir * (fs * FLOW_SPEED * FLOW_PERIOD);
-        let n0 = pixel_normal(in.world.xz - run * ph0, calm_t);
-        let n1 = pixel_normal(in.world.xz - run * ph1 + vec2<f32>(7.3, 3.1), calm_t);
+        let n0 = pixel_normal(in.world.xz - run * ph0, calm_t, wave_dx, wave_dy);
+        let n1 = pixel_normal(in.world.xz - run * ph1 + vec2<f32>(7.3, 3.1), calm_t, wave_dx, wave_dy);
         let w0 = 1.0 - abs(2.0 * ph0 - 1.0);
         n = normalize(mix(n1, n0, w0));
     }
