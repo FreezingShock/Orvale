@@ -151,6 +151,21 @@ Found in the audit, and their state on 4 Dec:
 Both were fixed in the biomes change, since fixing them changes trees and foliage everywhere. Changing the scheme itself
 (for example a hashed sub-seed per feature name) changes every world; that still needs Nathan's OK and is not done.
 
+## Continents (21 Dec 2026, `TERRANE_CONTINENTS=on`, off by default)
+
+A second layout in `continent.rs`, behind a toggle until it has been walked on a real GPU. Off, the world does not use it.
+
+- One continent per 7000-block cell (85% of cells; the origin always has one), stretched along its own axis, with the
+  coast bent by warped noise. Ocean is about 60 to 75% of the map. There are no boats: other continents are reached by
+  swimming, and the starting continent holds every biome and landmark (checked on seeds 7, 2026 and 1).
+- Relief: coastal plain rising inland, plateaus with cliff edges, long ridged mountain ranges, 30-block cliff steps on
+  much of the raised ground, broad valleys through the high country.
+- Calderas: at most one per 1700-block cell, a rim 75 to 130 blocks over a flat floor, two ragged gaps, snow on the rim.
+- Gorges with sheer walls; where rock is left across one, `continent::underpass` gives the air under it and
+  `gen.rs` hollows it on levels 0 and 1. Coarser levels draw the rock solid.
+- Climate: latitude (north, -z, is cold; one cycle per 14000 blocks), damp coasts, rain shadow east of a range.
+- Not done: rivers often fill gorge floors; no test walks a gorge end to end; LOD seams unchecked with it on.
+
 ## Dead code removed (PR 1)
 
 - `terrain::BIOME_COUNT`: unused. Removed.
