@@ -31,6 +31,8 @@ pub fn mark(event: &'static str) {
     }
     eprintln!("load {event} t={:.1}ms", crate::startup::elapsed_ms());
     eprintln!("load {event} {}", totals());
+    // The launch steps so far (first frame, pipelines, play), so a wait can be told from work.
+    eprint!("load {event} {}", crate::startup::line());
 }
 
 /// Counts the messages one frame took from the world thread. Does nothing when the load log is off.
