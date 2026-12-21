@@ -110,3 +110,5 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   `Collision::water_top_at`), and check a new preset's picture, not its name.
 - **Keep the level of detail out of bytes other data shares.** Water once packed the level with the block light: far
   water read lantern-lit and took the wrong crossfade level. Give each field its own bits and test the decode.
+
+- **Creatures missing in a snap.sh view.** The PC check of the Garden paddock showed no animals: captures clear and freeze creatures unless the view name starts with `pens`. Instead: Name the view `pens_<x>`; check `creatures_frame` before reporting a creature as missing.

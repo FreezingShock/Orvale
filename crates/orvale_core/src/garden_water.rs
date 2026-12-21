@@ -772,7 +772,10 @@ impl Network {
         for dz in -REACH..=REACH {
             for dx in -REACH..=REACH {
                 let (x, z) = (px + dx, pz + dz);
-                let r = ((dx * dx + dz * dz) as f64).sqrt();
+                // The outline swells and dips a little, so no side of the pool is a straight run.
+                let turn = (dz as f64).atan2(dx as f64);
+                let wave = 0.6 * (turn * 3.0 + 1.0).sin() + 0.4 * (turn * 5.0 + 2.0).sin();
+                let r = ((dx * dx + dz * dz) as f64).sqrt() - wave;
                 // How far this column lies out from the cliff, along the way the fall faces.
                 let out = dx as f64 * nrm.0 + dz as f64 * nrm.1;
                 let Some(g) = ground(x, z) else { continue };
@@ -816,13 +819,18 @@ impl Network {
                     c.span = false;
                 } else if r <= RIM {
                     // The rim: a low lip with five clumps of boulders standing two to four blocks over the water.
-                    let clump = ((dz as f64).atan2(dx as f64) * 5.0 + 0.6).sin();
+                    let clump = (turn * 5.0 + 0.6).sin();
                     let top = match clump {
                         v if v > 0.75 => surf + 3 + i32::from(rnd(x, z, 99) < 0.4),
                         v if v > 0.35 => surf + 2,
                         _ => surf + 1,
                     };
                     c.stamps.push((from, top, rock));
+                    if g.0 > surf && rnd(x, z, 96) < 0.45 {
+                        // Spray keeps the cliff behind the pool mossy too.
+                        c.stamps
+                            .push((surf, top.min(g.0), Cell::Block("mossy_cobble")));
+                    }
                     if out > -1.0 && g.0 > top {
                         c.stamps.push((top + 1, g.0 + 1, Cell::Air));
                     }
