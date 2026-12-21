@@ -71,6 +71,8 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
                 );
             });
         });
+        ui.add_space(theme::SPACE_S);
+        look::divider_row(ui);
         ui.add_space(theme::SPACE_M);
         reveal::element(ui, cas.at(1), |ui| {
             look::section(ui, "Made by");
