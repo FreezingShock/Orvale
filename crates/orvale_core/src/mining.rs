@@ -54,6 +54,9 @@ pub struct Mining {
     progress: f32,
     /// Seconds left before a new target may start mining.
     rest: f32,
+    /// The instabreak cell this press broke last. A plant that is back in that cell (the Garden replants at once) is
+    /// not broken again until the aim leaves it or the button is let go, so holding still earns nothing.
+    swept: Option<[i32; 3]>,
     /// How much faster wood breaks (Foraging Speed). 0 or 1 means normal speed.
     pub wood_speed: f32,
     /// Mining Speed as a fraction (0.09 is +9%): added to the speed of every Mining block.
@@ -80,7 +83,12 @@ impl Mining {
     ) -> Step {
         self.rest = (self.rest - dt).max(0.0);
         let instabreak = matches!(aimed, Some((_, id)) if is_instabreak(id));
+        // Only letting go clears it: between the break and the replant the aim falls through to the soil behind.
+        if !holding {
+            self.swept = None;
+        }
         let target = match (holding, aimed) {
+            (true, Some((cell, _))) if instabreak && self.swept == Some(cell) => None,
             // An instabreak block has no mining time, and it ignores the rest: a sweep goes on at once.
             (true, Some((cell, _))) if instabreak && mode.can_break() => Some((cell, 0.0)),
             (true, Some((cell, id))) => {
@@ -119,6 +127,8 @@ impl Mining {
             self.cell = None;
             self.progress = 0.0;
             self.rest = if instabreak { 0.0 } else { rest_seconds(mode) };
+            // Creative keeps its steady repeat: it pays nothing to guard.
+            self.swept = (instabreak && !mode.instant_break()).then_some(cell);
             return Step::Break;
         }
         Step::Crack(crack_stage(self.progress, total))
@@ -297,6 +307,24 @@ mod tests {
         );
         // Adventure never breaks a plant.
         assert_eq!(breaks_over(&mut m, 10, GameMode::Adventure, plant), 0);
+    }
+
+    #[test]
+    fn holding_on_a_replanted_plant_breaks_it_once() {
+        let mut m = Mining::default();
+        let grass = blocks::DEFS
+            .iter()
+            .position(|d| d.name == "tall_grass")
+            .unwrap() as BlockId;
+        let plant = Some(([5, 6, 5], grass));
+        let soil = Some(([5, 5, 5], id(Block::Dirt)));
+        assert_eq!(breaks_over(&mut m, 1, GameMode::Survival, plant), 1);
+        // The soil behind shows for a moment, then the plant is back: the same press leaves it alone.
+        assert_eq!(breaks_over(&mut m, 2, GameMode::Survival, soil), 0);
+        assert_eq!(breaks_over(&mut m, 60, GameMode::Survival, plant), 0);
+        // Let go and press again.
+        m.update(DT, GameMode::Survival, Held::HAND, plant, false);
+        assert_eq!(breaks_over(&mut m, 1, GameMode::Survival, plant), 1);
     }
 
     #[test]

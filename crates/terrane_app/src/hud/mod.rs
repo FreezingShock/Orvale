@@ -2281,6 +2281,27 @@ pub fn show(
             },
             &hotbar_look(),
         );
+        // Breath shows only while it is not full.
+        let breath_max = orvale_core::health::max_breath(&t);
+        let breath = hud.vitals.air(breath_max);
+        if breath < breath_max {
+            health::show_breath(
+                ctx,
+                stack::breath(hotbar_rect(screen)),
+                health::Bar {
+                    // Rounded up, so the label reads 0 only when the air is really gone.
+                    current: breath.ceil(),
+                    max: breath_max,
+                    icon: Stat::Respiration.icon(),
+                    fill: [0x6C, 0x9C, 0xF0],
+                    fill_hi: [0xC4, 0xDA, 0xFF],
+                    fill_lo: [0x3A, 0x5C, 0xAC],
+                    trough: [0x10, 0x1A, 0x38],
+                    flash: 0.0,
+                },
+                &hotbar_look(),
+            );
+        }
         let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
         xp::show(
             ctx,
