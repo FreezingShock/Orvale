@@ -468,7 +468,7 @@ pub fn crop_cut(block: BlockId) -> Option<Sound> {
     let (family, ripe) = if let Some((crop, stage)) = crate::farming::crop_of(block) {
         let family = match crop {
             Crop::Wheat | Crop::Barley | Crop::Rice => 0,
-            Crop::Carrot | Crop::Potato => 1,
+            Crop::Carrot | Crop::Potato | Crop::Onion => 1,
             Crop::Corn => 2,
         };
         (family, stage >= crate::crops::RIPE)

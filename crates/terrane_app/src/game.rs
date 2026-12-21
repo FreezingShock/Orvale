@@ -237,6 +237,9 @@ pub trait Game {
     /// A capture preset that poses the sidebar by hand (it shows made-up session gains). Default: nothing.
     fn info_side_preset(&mut self, _name: &str) {}
 
+    /// Once a frame, before the top-middle cards draw. `popups_bottom` is how far down the screen the popup stack
+    /// reaches, in points (0 when none shows); `covered` is true while a menu or the Pack is up.
+    fn top_middle(&self, _now: f32, _popups_bottom: f32, _covered: bool) {}
     /// Draws the biome card under the season pill, in the chat's egui pass. Default: nothing.
     fn biome_card_ui(&self, _ctx: &Context, _now: f32) {}
 

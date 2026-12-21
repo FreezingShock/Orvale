@@ -102,8 +102,9 @@ fn report(what: &str, bad: Vec<String>, known: &[&str]) {
     );
 }
 
-/// Mistake 1 and 2: a roof stair that has a stair-top under it must have the OPPOSITE-facing twin (a same-facing one
-/// makes a sawtooth ceiling). Where the cell under a roof stair (dy >= 4) holds nothing at all, the ceiling has a hole.
+/// Mistake 1 and 2: every roof stair above the drip edge has the upside-down, OPPOSITE-facing twin under it (a
+/// same-facing one makes a sawtooth ceiling) or stands on something solid. The drip edge (no next stair one block down
+/// the slope) stays bare (Nate, 21 Dec).
 #[test]
 fn roof_undersides_exist_and_face_the_right_way() {
     const KNOWN: &[&str] = &[];
@@ -120,10 +121,14 @@ fn roof_undersides_exist_and_face_the_right_way() {
                 if Some(below) != inverted(n) {
                     bad.push(format!("{} wrong twin {below} under {n}", tag));
                 }
-            } else if below == NO_NAME && !name_at(x, y - 2, z).is_empty() {
-                // Open air above a floor is a room; a hole directly under a roof stair is only a gap when the
-                // stair sits on the outside edge of a roof, so only report stairs that also have a stair above.
-                if is_stair(name_at(x, y + 1, z)) || name_at(x, y + 1, z).contains("slab") {
+            } else if below == NO_NAME {
+                let (sx, sz) = match n.rsplit('_').next() {
+                    Some("south") => (0, 1),
+                    Some("north") => (0, -1),
+                    Some("east") => (1, 0),
+                    _ => (-1, 0),
+                };
+                if is_stair(name_at(x + sx, y - 1, z + sz)) {
                     bad.push(format!("{} no underside under {n}", tag));
                 }
             }

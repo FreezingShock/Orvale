@@ -26,8 +26,8 @@ pub(crate) struct Trip {
 
 /// Most messages a trip holds (`TERRANE_DIM_HOLD_MAX`). The staged world builds nearest first (`near_first`), so this
 /// is the near rings; past it the staged world's own back-pressure takes over and the rest streams after the walk-in.
-/// A held message is about 85 KB (PC bench 18 Dec), so halving 2560 to 1280 should save about 100 MB (estimate, not yet
-/// measured on the PC).
+/// Holding 1280 saves no memory (PC, 21 Dec: peak 2387-2395 MB, against 2362-2372 MB for 2560 coarse first; near chunks
+/// are far heavier than distant ones). Kept for the sharper arrival (Nate, 21 Dec).
 const HOLD_MAX: usize = 1280;
 
 fn hold_max() -> usize {

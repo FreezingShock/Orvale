@@ -162,7 +162,7 @@ impl TierCard {
                 let into = if base == "tier_card_exit" { 0.12 } else { 0.3 };
                 ("cobble", 3, hold + into * rules::EXIT)
             }
-            "tier_card_skill" | "tier_card_hearth" => {
+            "tier_card_skill" | "tier_card_hearth" | "top_middle" => {
                 let u = if base == "tier_card_skill" {
                     Unlock::for_skill(orvale_core::hub::skills::HubSkill::Mining, 10)
                 } else {

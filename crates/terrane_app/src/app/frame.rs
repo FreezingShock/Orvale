@@ -600,6 +600,7 @@ impl App {
                             orvale_core::farming::BUCKET,
                         )),
                         UseKind::Till
+                        | UseKind::TillDamp
                         | UseKind::Plant(_)
                         | UseKind::Fertilize
                         | UseKind::BoneMeal
@@ -666,6 +667,12 @@ impl App {
                                 self.audio.play(sound, gain);
                             }
                         }
+                    }
+                }
+                Ok(Msg::Sown(index)) => {
+                    let crop = orvale_core::crops::Crop::ALL.get(usize::from(index));
+                    if let Some(crop) = crop.filter(|_| self.mode.mode().stocks_blocks()) {
+                        let _ = self.profile.inventory.take_material(crop.seeds(), 1);
                     }
                 }
                 Ok(Msg::Reaped(id, block, cell)) => {
@@ -769,6 +776,21 @@ impl App {
                             None => count,
                         },
                     };
+                    // Replant: a ripe crop is sown again from the bag. The Garden replants by itself.
+                    if let Some((crop, stage)) = orvale_core::farming::crop_of(block) {
+                        let seeded = !self.mode.mode().stocks_blocks()
+                            || self.profile.inventory.count(crop.seeds()) > 0;
+                        if stage >= orvale_core::crops::RIPE
+                            && !self.hud.auto_replant
+                            && seeded
+                            && orvale_core::perks::has(
+                                &self.profile,
+                                orvale_core::perks::Perk::Replant,
+                            )
+                        {
+                            let _ = self.to_world.send(Cmd::Sow(cell, crop.index()));
+                        }
+                    }
                     // Collections count what the break gives, the same drops the world spawns.
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
                     if let Some(key) =
@@ -2784,7 +2806,11 @@ impl App {
         } else if key == orvale_core::farming::WATER_BUCKET {
             UseKind::Pour
         } else if orvale_core::farming::is_till_tool(stack) {
-            UseKind::Till
+            if orvale_core::perks::has(&self.profile, orvale_core::perks::Perk::DampSoil) {
+                UseKind::TillDamp
+            } else {
+                UseKind::Till
+            }
         } else if let Some(crop) = orvale_core::crops::Crop::of_seeds(key) {
             UseKind::Plant(crop.index())
         } else if orvale_core::farming::is_fertilizer(key) {
@@ -4424,7 +4450,7 @@ impl App {
         use crate::worker::UseKind;
         use orvale_core::gameplay::inventory::Stack;
         use orvale_core::perks;
-        if !matches!(kind, UseKind::Till | UseKind::Plant(_))
+        if !matches!(kind, UseKind::Till | UseKind::TillDamp | UseKind::Plant(_))
             || !perks::has(&self.profile, Perk::WideSow)
         {
             return;

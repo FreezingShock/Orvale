@@ -1414,6 +1414,14 @@ pub fn skill_parts(profile: &Profile) -> Vec<Part> {
             });
         }
     }
+    if crate::perks::has(profile, crate::perks::Perk::WideReap) {
+        out.push(Part {
+            stat: Stat::Reap,
+            source: Source::Skill,
+            value: crate::perks::WIDE_REAP,
+            label: "Wide Reap".to_string(),
+        });
+    }
     out
 }
 

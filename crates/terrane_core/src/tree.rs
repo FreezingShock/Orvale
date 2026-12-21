@@ -10,7 +10,7 @@ use crate::{
     terrain::Biome,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Species {
     /// Stacked, ragged tiers on a straight trunk. Conifer forests and snow.
     Spruce,
@@ -277,7 +277,7 @@ pub fn choose(biome: Biome, ground: i32, roll: f32) -> Species {
 }
 
 /// One planted tree: where its trunk meets the ground and what it is.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Tree {
     pub species: Species,
     /// Trunk base, world coordinates.
@@ -971,6 +971,7 @@ fn conifer(
         })
         .collect();
     let c0 = if giant { 0.5 } else { 0.0 };
+    let angles = conifer_angles();
     for y in first..=top {
         let frac = (y - first) as f32 / (top - first).max(1) as f32;
         let t = ((y - first) / period) as usize;
@@ -993,8 +994,13 @@ fn conifer(
                 }
                 let (dx, dz) = (px as f32 - cx, pz as f32 - cz);
                 let d = (dx * dx + dz * dz).sqrt();
-                let ang = dz.atan2(dx);
                 let (_, p1, p2, amp) = wob[t];
+                // The rim never passes `tier * (1 + 1.5 amp)`, so cells well outside it skip the angle and cosines.
+                // Nothing has been rolled yet, so the tree comes out the same.
+                if d > tier * (1.0 + 1.5 * amp.abs()) + 0.41 {
+                    continue;
+                }
+                let ang = angles[usize::from(giant)][(a + 7) as usize][(b + 7) as usize];
                 let rr = tier
                     * (1.0 + amp * (2.0 * ang + p1).cos() + 0.5 * amp * (3.0 * ang + p2).cos());
                 if d > rr + 0.4 {
@@ -1022,6 +1028,22 @@ fn conifer(
     let (sx, sz) = if giant { (0, 0) } else { (ox, oz) };
     leaves.push((sx, top + 1, sz, lead));
     leaves.push((sx, top + 2, sz, lead));
+}
+
+/// The bearing of each cell a conifer layer can hold, from the layer's centre: `[giant][a + 7][b + 7]`, the centre
+/// half a block off the trunk on a giant. The same `atan2` as working it out per cell, made once.
+fn conifer_angles() -> &'static [[[f32; 15]; 15]; 2] {
+    static ANGLES: std::sync::OnceLock<[[[f32; 15]; 15]; 2]> = std::sync::OnceLock::new();
+    ANGLES.get_or_init(|| {
+        std::array::from_fn(|g| {
+            let c0 = if g == 1 { 0.5 } else { 0.0 };
+            std::array::from_fn(|a| {
+                std::array::from_fn(|b| {
+                    (((b as i32 - 7) as f32) - c0).atan2(((a as i32 - 7) as f32) - c0)
+                })
+            })
+        })
+    })
 }
 
 /// A broad flat canopy: a ragged disc of radius `rad` with a smaller dome on top, as an acacia wears.

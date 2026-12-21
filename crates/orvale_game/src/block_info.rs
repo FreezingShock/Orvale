@@ -4,8 +4,8 @@
 //! bevelled plate (`terrane_app::menu::plate`), the icons are the items' own baked icons (`hud::model`), and the
 //! check, cross and lock are Nate's glyphs (`orvale_core::glyphs`, drawn by `menu::sprite`).
 //!
-//! It keeps clear of the other top-middle cards: it slides below the biome card while that is up, and steps aside
-//! (fades) while an unlock card is on screen. The engine sends no aim while a menu, the Pack or the chat is open.
+//! It keeps clear of the other top-middle cards: it slides below the biome card or the popups while they are up, and steps aside
+//! while an unlock card is on screen. The engine sends no aim while a menu, the Pack or the chat is open.
 use egui::{Align2, Context, Id, LayerId, Order, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use orvale_core::block_info::{self, Need, Pose, Track};
 use orvale_core::breaking::Held;
@@ -23,6 +23,8 @@ use terrane_ui::motion::{out_back, out_cubic};
 const TOP: f32 = 60.0;
 /// How far the plate moves down while the biome card (44 high, at the same top) is showing.
 const BELOW_BIOME: f32 = 52.0;
+/// The panel is left out when the popups would push it past this share of the screen, towards the crosshair.
+const LOWEST: f32 = 0.42;
 /// Height of the plate.
 const H: f32 = 46.0;
 /// Padding at each end.
@@ -116,8 +118,8 @@ impl BlockInfo {
     }
 
     /// Draws the panel at `now`. `biome` is how shown the biome card is (0 to 1); `covered` is true while an
-    /// unlock card holds the top middle.
-    pub fn ui(&self, ctx: &Context, now: f32, biome: f32, covered: bool) {
+    /// unlock card holds the top middle; `popups_bottom` is where the popup stack ends (0 when none shows).
+    pub fn ui(&self, ctx: &Context, now: f32, biome: f32, popups_bottom: f32, covered: bool) {
         if covered {
             return;
         }
@@ -149,10 +151,16 @@ impl BlockInfo {
         };
         // Open: a slight widen with a small overshoot, and a drop from above. Close: rise and narrow a touch.
         let w = w * (0.86 + 0.14 * out_back(pose.open)) * (1.0 - 0.04 * close);
-        let y =
-            screen.top() + TOP + orvale_core::thinway::bar_extra() + BELOW_BIOME * out_cubic(biome)
-                - DROP * (1.0 - open)
-                - RISE * close;
+        let home = TOP + orvale_core::thinway::bar_extra() + BELOW_BIOME * out_cubic(biome);
+        let under = if popups_bottom > 0.0 {
+            home.max(popups_bottom + 8.0)
+        } else {
+            home
+        };
+        if under > home && under + H > screen.height() * LOWEST {
+            return;
+        }
+        let y = screen.top() + under - DROP * (1.0 - open) - RISE * close;
         let r = Rect::from_min_size(Pos2::new(screen.center().x - w * 0.5, y), Vec2::new(w, H));
 
         // The plate: dark bevelled face, soft stroke, fine inner rule, and an ember hairline along the bottom.

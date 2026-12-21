@@ -933,9 +933,12 @@ impl App {
                 // The walk-through wash and the snap's flash sit under the toasts, so the Thinway's toast reads.
                 crate::radial_wheel::wash(ctx, [255, 246, 228], 0.3 * gate_flash);
                 crate::radial_wheel::wash(ctx, gate_wash.0, 0.8 * gate_wash.1);
+                let mut popups_bottom = 0.0;
                 if !toasts_hidden && !game.tier_card_showing(now) {
                     crate::toast::show(ctx, toasts, now);
+                    popups_bottom = crate::toast::bottom(ctx.content_rect().height(), toasts, now);
                 }
+                game.top_middle(now, popups_bottom, toasts_hidden);
                 if !gate_slots.is_empty() {
                     crate::radial_wheel::show(
                         ctx,

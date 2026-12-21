@@ -701,5 +701,7 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         ("flower_lab_near", p(4.0, 2.7, 8.6), north, -0.42),
         ("flower_lab_far", p(14.0, 2.7, 8.6), north, -0.42),
         ("flower_lab_back", p(9.0, 2.9, 3.4), north, -0.55),
+        // The crosshair on a bluebell, for the aimed outline.
+        ("flower_lab_aim", p(16.5, 2.6, 8.4), north, -0.52),
     ]
 }
