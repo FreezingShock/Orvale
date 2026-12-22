@@ -56,7 +56,7 @@ Run builds through `tools/quiet.sh <label> <command>`. Fresh Linux box: `sh tool
 | Any Rust | `sh tools/fmt_new.sh`; `cargo clippy -p terrane_core --release --all-targets -- -D warnings`; `cargo test --release -p terrane_core` |
 | Game rules | `cargo test --release -p orvale_core` |
 | Game, launcher, `terrane_app` | `cargo build --release -p orvale_game -p orvale_launcher --locked`; `cargo test --release -p terrane_app` |
-| Anything you can see | A capture preset or `tools/snap.sh`, and look at the PNG |
+| Anything you can see | `tools/check.sh`; a preset or `tools/snap.sh`, look at the PNG |
 | A key or click | A `TERRANE_INPUT` script (`docs/workflow/scripted-input.md`) |
 | Docs or workflow | `sh tools/check_drift.sh --strict` |
 
