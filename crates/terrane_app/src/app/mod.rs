@@ -107,6 +107,8 @@ struct App {
     /// Sounds the world thread's news asked for at a place (a door, a trapdoor), played with the frame's cues.
     spot_sounds: Vec<(orvale_core::sound::Sound, [f32; 3])>,
     doors_open: std::collections::HashSet<[i32; 3]>,
+    /// Block changes the world thread reported for a script's `watch` cells, taken by the script next frame.
+    watched: Vec<([i32; 3], String)>,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -523,6 +525,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         hotbar_seen: None,
         spot_sounds: Vec::new(),
         doors_open: std::collections::HashSet::new(),
+        watched: Vec::new(),
         settings,
         gpu: None,
         to_world,

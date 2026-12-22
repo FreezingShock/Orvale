@@ -1,16 +1,22 @@
 # Walk through a plated doorway in the plate lab: up to the shut oak door, over its oak plate, through the open door,
 # over the stone plate and out the far side, holding forward the whole way. Then check the door shut behind.
+# env: TERRANE_PLATE_LAB=1
 # Run: TERRANE_PLATE_LAB=1 XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # The doorway: cell x 1804, door on the north edge of z 1930, plates at z 1931 and 1929 (`orvale_core::plates::lab_cells`).
 # Bugs this catches: a body stopped dead on the edge of the open leaf (it walked about 2 blocks, not 6), a plate that shuts
 # the door in the walker's face, a door left open behind. Every check prints PASS or FAIL in report.txt.
-wait_ms 12000
-click left 640 466
+wait_settled 90000
+wait_ms 3000
+mouse move 640 462
+wait 3
+mouse down left
+mouse up left
 wait_ms 9000
 click left 640 360
 wait 10
 nobody
 stand 1804.5 181 1933.5 -1.5708 0
+wait_settled 90000
 wait_ms 4000
 expect aimed oak_door
 shot plate_walk_1_shut
@@ -18,7 +24,7 @@ mark
 key down KeyW
 wait_ms 500
 shot plate_walk_2_going
-wait_ms 9000
+wait_ms 16000
 key up KeyW
 wait_ms 500
 expect moved 5
@@ -28,5 +34,6 @@ stand 1804.5 181 1926.5 1.5708 0
 wait_ms 4000
 expect aimed oak_door
 shot plate_walk_3_shut_behind
+expect health 100 100
 log done
 quit

@@ -1,0 +1,37 @@
+# Shots through a plated door's closing swing in the plate lab. Run it in slow motion (TERRANE_SWING_SLOW=8 makes the
+# 0.42 s swing 3.4 s), so a shot's stall does not skip the turn; the plate still lets go after 1 s.
+# Shots: open, then four through the close, then shut. Look for: an even turn, no speckle, no jump in shade at the end.
+# env: TERRANE_PLATE_LAB=1 TERRANE_SWING_SLOW=8
+# Run: TERRANE_PLATE_LAB=1 TERRANE_SWING_SLOW=8 XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_settled 90000
+wait_ms 3000
+mouse move 640 462
+wait 3
+mouse down left
+mouse up left
+wait_ms 9000
+click left 640 360
+wait 10
+nobody
+stand 1804.5 181 1931.5 -1.5708 -0.15
+wait_settled 90000
+wait_ms 6000
+watch 1804 181 1930
+mark
+stand 1804.5 181 1933.5 -1.5708 -0.15
+wait_ms 300
+shot plate_close_0_open
+wait_ms 1200
+shot plate_close_1
+wait_ms 600
+shot plate_close_2
+wait_ms 600
+shot plate_close_3
+wait_ms 600
+shot plate_close_4
+wait_ms 3000
+shot plate_close_5_shut
+expect aimed oak_door
+expect health 100 100
+log done
+quit

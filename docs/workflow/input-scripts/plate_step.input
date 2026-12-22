@@ -1,25 +1,31 @@
 # Pressure plates in the plate lab: step on an oak plate, the shut oak door beside it swings open, step off, a second later it shuts.
+# env: TERRANE_PLATE_LAB=1
 # Run: TERRANE_PLATE_LAB=1 XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # The lab stands at 1792 180 1920 (`orvale_core::plates::LAB_BASE`). The doorway is at x 1804: a shut oak door on the north
 # edge of cell z 1930, an oak plate south of it (z 1931) and a stone plate north of it (z 1929). A shut door is hit by the aim from
-# the middle of its cell (aimed oak_door); once it has swung to the west edge the aim passes it (aimed none).
+# the middle of its cell (aimed oak_door); once it has swung to the west edge the aim passes it (the aim meets the lab's far wall, aimed stone_brick).
 # Bugs this catches: a plate that never presses under the player, a door that stays shut or stays open, a pressed plate that
 # does not rise, a swing without its picture. Every check prints PASS or FAIL in report.txt.
+wait_settled 90000
 wait_ms 3000
-click left 640 466
+mouse move 640 462
+wait 3
+mouse down left
+mouse up left
 wait_ms 9000
 click left 640 360
 wait 10
 nobody
 # 1. Off the plate, looking at the shut door.
 stand 1804.5 181 1934.5 -1.5708 0
+wait_settled 90000
 wait_ms 4000
 expect aimed oak_door
 shot plate_step_1_shut
 # 2. On the plate: the door swings open.
 stand 1804.5 181 1931.5 -1.5708 0
 wait_ms 4500
-expect aimed none
+expect aimed stone_brick
 shot plate_step_2_open
 stand 1804.5 181 1931.5 -1.5708 -0.75
 wait_ms 600
@@ -29,5 +35,6 @@ stand 1804.5 181 1934.5 -1.5708 0
 wait_ms 4000
 expect aimed oak_door
 shot plate_step_3_shut_again
+expect health 100 100
 log done
 quit

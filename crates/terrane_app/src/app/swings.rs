@@ -72,6 +72,16 @@ impl Swings {
         });
     }
 
+    /// The newest turn of a shape in `cell`: when it started, and whether it is still on its way round at `now`. A
+    /// finished one is known only while it lingers.
+    pub(super) fn latest(&self, cell: [i32; 3], now: f32) -> Option<(f32, bool)> {
+        self.active
+            .iter()
+            .rev()
+            .find(|a| a.swing.cell == cell)
+            .map(|a| (a.start, now - a.start < secs()))
+    }
+
     /// Draws every turning shape for this frame and drops the ones that are done.
     pub(super) fn draw(&mut self, frame: &mut Frame, now: f32) {
         self.active.retain(|a| now - a.start < secs() + LINGER);

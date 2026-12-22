@@ -31,6 +31,8 @@
 //!   wait_guide <n> <timeout ms>   wait until exactly this many steps of the guide are done (fails at the timeout)
 //!   expect dimension <id|none>    the dimension the player is in (none = the main world)
 //!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
+//!   watch <x> <y> <z>             report every change of the block there, and the start and rest of a swing there
+//!                                 (a door), each with its time in ms since the last `mark`
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
 //!   expect count <item> <n>       the bag holds exactly n of <item>
 //!   expect pouch <n>              the pouch in the book holds exactly n pieces
@@ -314,6 +316,8 @@ pub enum Act {
     Shot(String),
     Log(String),
     /// Remembers where the feet are now, for a later `expect moved`.
+    /// Report the block and any swing in this cell from now on (`watch`).
+    Watch([i32; 3]),
     Mark,
     Expect(Check),
     Quit,
@@ -399,6 +403,9 @@ enum Wait {
 /// Least time a `wait_settled` waits before it believes the world's report (the report is sent every 250 ms).
 const MIN_SETTLE_MS: u64 = 700;
 
+/// A `watch` cell and the last swing seen in it.
+pub type WatchedCell = ([i32; 3], Option<(u32, bool)>);
+
 /// Replays a parsed script one frame at a time, and keeps the report.
 pub struct Runner {
     ops: Vec<Op>,
@@ -412,6 +419,10 @@ pub struct Runner {
     pub pointer: [f32; 2],
     /// The feet's place at the last `mark`, for `expect moved`.
     pub mark: Option<[f32; 3]>,
+    /// When the last `mark` ran, the zero of the times `watch` reports.
+    pub marked: Instant,
+    /// The cells of `watch`, each with the last swing seen there: its start (as bits) and whether it was turning.
+    pub watched: Vec<WatchedCell>,
     pub out: PathBuf,
     pub report: Vec<String>,
     pub failed: u32,
@@ -428,6 +439,8 @@ impl Runner {
             shot: None,
             pointer: [0.0, 0.0],
             mark: None,
+            marked: Instant::now(),
+            watched: Vec::new(),
             out,
             report: Vec::new(),
             failed: 0,
@@ -531,6 +544,14 @@ impl Runner {
             }
         }
         due
+    }
+
+    /// A `watch` line: `what` happened in `cell`, timed from the last `mark`.
+    pub fn watch_line(&mut self, cell: [i32; 3], what: &str, now: Instant) {
+        let ms = now.saturating_duration_since(self.marked).as_millis();
+        let [x, y, z] = cell;
+        self.report
+            .push(format!("watch {x} {y} {z}: {what} at {ms} ms"));
     }
 
     /// True when every line has run and no wait or shot is pending: the app may close and write the report.
@@ -954,6 +975,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["shot", name] => ops.push(Op::Act(Act::Shot(name.to_string()))),
         ["log"] => ops.push(Op::Act(Act::Log(String::new()))),
         ["mark"] => ops.push(Op::Act(Act::Mark)),
+        ["watch", x, y, z] => ops.push(Op::Act(Act::Watch([num(x)?, num(y)?, num(z)?]))),
         ["expect", "replays", max] => {
             ops.push(Op::Act(Act::Expect(Check::Replays { max: num(max)? })))
         }
