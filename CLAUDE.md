@@ -83,7 +83,7 @@ Write the **Lessons** section of your log as you work, not at the end from memor
 - Hit a trap, or looked something up that should have been written down?
   `sh tools/lesson.sh <area> "<title>" "<what happened>" "<do instead>"`, or fix the doc. List it under Lessons.
 - Nothing learned? Write `- none: <why>`.
-- The script refuses a near-copy, a long line or a full file. Fold, do not pile up: `docs/workflow/retro.md`.
+- Past 8,000 bytes the script wants a merge or `REPLACE`, not another line: `docs/workflow/retro.md`.
 - A wrong or slow step on this page: fix it here, in your PR.
 
 ## Fixed points (Nathan changes these, nobody else)
