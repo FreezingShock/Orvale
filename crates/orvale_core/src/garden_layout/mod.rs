@@ -47,6 +47,7 @@ mod greenhouse;
 pub mod grower_homestead;
 mod kit;
 pub mod livestock;
+mod memo;
 mod mountains;
 pub mod old_oak;
 mod orchard;
@@ -332,6 +333,11 @@ const LAKE_CALM: [(i32, i32, f64); 5] = [
 /// The y of the top ground layer: the height field cut into terraces. Each terrace is flat and the risers between
 /// them are one block, so the steps follow the contours of the land instead of a grid.
 fn ground_natural(x: i32, z: i32) -> i32 {
+    thread_local!(static MEMO: memo::Memo<i32> = const { memo::Memo::new() });
+    MEMO.with(|m| m.get(x, z, || ground_natural_fresh(x, z)))
+}
+
+fn ground_natural_fresh(x: i32, z: i32) -> i32 {
     if dist(x - ENTRY[0], z - ENTRY[1]) <= PAD_R as f64 + 1.5 {
         return ENTRY_Y;
     }
@@ -359,6 +365,11 @@ fn ground_h(x: i32, z: i32) -> i32 {
 
 /// The column at (`x`, `z`), or `None` for open void.
 pub fn column(x: i32, z: i32) -> Option<Column> {
+    thread_local!(static MEMO: memo::Memo<Option<Column>> = const { memo::Memo::new() });
+    MEMO.with(|m| m.get(x, z, || column_fresh(x, z)))
+}
+
+fn column_fresh(x: i32, z: i32) -> Option<Column> {
     let mut c = column_impl(x, z, true)?;
     // A reserved feature site (`sites`) has its crops, verge walls and hedges cleared to turf for its owner to fill;
     // paths, channels and water stay, so nothing upstream is cut off.
@@ -580,11 +591,34 @@ pub fn cell(x: i32, y: i32, z: i32) -> Cell {
     }
 }
 
+/// Which passes of `overlay` can put anything in a column: most columns have none, and each pass costs a lookup a cell.
+#[derive(Clone, Copy)]
+struct Reaches {
+    water: bool,
+    detail: bool,
+    building: bool,
+}
+
+fn reaches(x: i32, z: i32) -> Reaches {
+    thread_local!(static MEMO: memo::Memo<Reaches> = const { memo::Memo::new() });
+    MEMO.with(|m| {
+        m.get(x, z, || Reaches {
+            water: crate::garden_water::network().touches(x, z),
+            detail: details::reaches(x, z),
+            building: buildings::reaches(x, z),
+        })
+    })
+}
+
 /// Buildings, the aqueduct and trees: the things that stand above or cut through the columns.
 fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
+    let near = reaches(x, z);
     // A tree's wood stands where the bank blend only clears air or sets grass, so a root at the water's edge is not cut
     // off its foot.
-    let wet = crate::garden_water::overlay(x, y, z);
+    let wet = near
+        .water
+        .then(|| crate::garden_water::overlay(x, y, z))
+        .flatten();
     if matches!(wet, Some(Cell::Air | Cell::Block("tall_grass"))) {
         if let Some(w @ Cell::Block(b)) = tree_cell(x, y, z) {
             if !b.contains("leaf") {
@@ -592,40 +626,67 @@ fn overlay(x: i32, y: i32, z: i32) -> Option<Cell> {
             }
         }
     }
-    wet.or_else(|| detail_cell(x, y, z))
+    wet.or_else(|| near.detail.then(|| detail_cell(x, y, z)).flatten())
         .or_else(|| plaza_trees::cell(x, y, z))
-        .or_else(|| building_cell(x, y, z))
+        .or_else(|| near.building.then(|| building_cell(x, y, z)).flatten())
         .or_else(|| tree_cell(x, y, z))
 }
 
 /// The cell at (`x`, `y`, `z`) given that column's data `c` (from `column(x, z)`), which is much cheaper than `cell` for
 /// every y of one column.
 pub fn cell_in(c: &Column, x: i32, y: i32, z: i32) -> Cell {
-    let k = raw_cell_in(c, x, y, z);
-    if let Cell::Hook(h) = k {
-        let along_z = h.want == IRRIGATION_CHANNEL_Z.want;
-        // Every Garden channel is generated full: they are their own infinite water source (Nate, 18 Dec).
-        if along_z || h.want == IRRIGATION_CHANNEL.want {
-            if let Some(f) = fall_into(c, x, z) {
-                if y == c.top && f.fed {
-                    return Cell::Hook(fed_hook(f.along_z, f.positive));
+    ColumnCells::new(c, x, z).at(y)
+}
+
+/// One column's cells, asked one y after another: what is the same for the whole column is worked out once.
+pub struct ColumnCells<'a> {
+    c: &'a Column,
+    x: i32,
+    z: i32,
+    fall: Option<Option<FallInto>>,
+}
+
+impl<'a> ColumnCells<'a> {
+    pub fn new(c: &'a Column, x: i32, z: i32) -> Self {
+        let fall = None;
+        Self { c, x, z, fall }
+    }
+
+    /// The little waterfall that lands here, found the first time a cell needs it.
+    fn fall(&mut self) -> Option<FallInto> {
+        *self
+            .fall
+            .get_or_insert_with(|| fall_into(self.c, self.x, self.z))
+    }
+
+    /// The cell at `y`: `cell_in`.
+    pub fn at(&mut self, y: i32) -> Cell {
+        let k = raw_cell_in(self.c, self.x, y, self.z);
+        if let Cell::Hook(h) = k {
+            let along_z = h.want == IRRIGATION_CHANNEL_Z.want;
+            // Every Garden channel is generated full: they are their own infinite water source (Nate, 18 Dec).
+            if along_z || h.want == IRRIGATION_CHANNEL.want {
+                if let Some(f) = self.fall() {
+                    if y == self.c.top && f.fed {
+                        return Cell::Hook(fed_hook(f.along_z, f.positive));
+                    }
+                }
+                return Cell::Hook(if along_z {
+                    &IRRIGATION_CHANNEL_Z_WET
+                } else {
+                    &IRRIGATION_CHANNEL_WET
+                });
+            }
+        }
+        if k == Cell::Air {
+            if let Some(f) = self.fall() {
+                if y >= f.lo && y <= f.hi {
+                    return Cell::Hook(fall_hook(f.along_z, f.positive, y == f.hi));
                 }
             }
-            return Cell::Hook(if along_z {
-                &IRRIGATION_CHANNEL_Z_WET
-            } else {
-                &IRRIGATION_CHANNEL_WET
-            });
         }
+        k
     }
-    if k == Cell::Air {
-        if let Some(f) = fall_into(c, x, z) {
-            if y >= f.lo && y <= f.hi {
-                return Cell::Hook(fall_hook(f.along_z, f.positive, y == f.hi));
-            }
-        }
-    }
-    k
 }
 
 /// A little waterfall that lands in a column: the ribbon cells `lo..=hi`, the way it flows, and whether it lands on a
@@ -828,6 +889,30 @@ mod tests {
             assert_eq!(column(x, z), column(x, z));
         }
         assert_eq!(hash(5, 9, 2), hash(5, 9, 2));
+    }
+
+    /// `overlay` skips a pass where `reaches` says it has nothing: that must be true of every cell of the column.
+    #[test]
+    fn a_skipped_pass_has_nothing_to_place() {
+        let mut skipped = 0;
+        for x in (-BORDER_HALF..=BORDER_HALF).step_by(2) {
+            for z in -BORDER_HALF..=BORDER_HALF {
+                let near = reaches(x, z);
+                for y in (60..190).step_by(3).chain(ENTRY_Y - 2..ENTRY_Y + 6) {
+                    if !near.water {
+                        assert_eq!(crate::garden_water::overlay(x, y, z), None, "{x},{y},{z}");
+                    }
+                    if !near.detail {
+                        assert_eq!(detail_cell(x, y, z), None, "{x},{y},{z}");
+                    }
+                    if !near.building {
+                        assert_eq!(building_cell(x, y, z), None, "{x},{y},{z}");
+                        skipped += 1;
+                    }
+                }
+            }
+        }
+        assert!(skipped > 1_000_000, "{skipped}");
     }
 
     #[test]

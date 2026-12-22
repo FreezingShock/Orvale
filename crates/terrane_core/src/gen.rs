@@ -1646,7 +1646,7 @@ fn authored_chunk(f: &BlockFn, pos: ChunkPos) -> Chunk {
     let cell = pos.cell();
     let (ox, oy, oz) = pos.origin();
     let air = B::Air as BlockId;
-    let mut c = Chunk::uniform(air);
+    let mut cells = vec![air; CS * CS * CS];
     let mut col = [air; CS];
     for z in 0..CS {
         for x in 0..CS {
@@ -1659,11 +1659,9 @@ fn authored_chunk(f: &BlockFn, pos: ChunkPos) -> Chunk {
                 &mut col,
             );
             for (y, &b) in col.iter().enumerate() {
-                if b != air {
-                    c.set(crate::chunk::idx(x, y, z), b);
-                }
+                cells[crate::chunk::idx(x, y, z)] = b;
             }
         }
     }
-    c
+    Chunk::from_dense(&cells)
 }

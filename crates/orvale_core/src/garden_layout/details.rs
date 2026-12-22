@@ -14,6 +14,14 @@ fn lamp_post(x: i32, y: i32, z: i32, ground: i32) -> Cell {
     }
 }
 
+/// Whether `detail_cell` can put anything in this column: the same places it looks at.
+pub(super) fn reaches(x: i32, z: i32) -> bool {
+    z.rem_euclid(14) == 0
+        || scarecrow_spots().contains_key(&(x, z))
+        || trail_ends().contains(&(x, z))
+        || WELL_LAMPS.contains(&(x, z))
+}
+
 /// The lamp posts: one every 14 blocks along the winding avenue, alternating sides, and four round the well.
 pub(super) fn detail_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
     if z.rem_euclid(14) == 0 && z < ENTRY[1] - 26 && z > -130 {

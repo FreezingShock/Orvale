@@ -338,13 +338,20 @@ pub fn dimension_blocks(id: u32) -> Option<terrane_core::gen::BlockFn> {
             }
             return;
         };
+        let mut cells = crate::garden_layout::ColumnCells::new(&c, x, z);
+        // Cells repeat down a column (soil, stone, water), so the last name looked up is usually the next one.
+        let mut last = (crate::garden_layout::Cell::Air, air);
         for (i, b) in out.iter_mut().enumerate() {
             let y = y0 + i as i32 * step;
             // Below `c.bottom` is void, except for fill the water module puts under reshaped ground: `cell_in` knows.
             *b = if y > c.top + LANDMARK_UP {
                 air
             } else {
-                id_of(crate::garden_layout::cell_in(&c, x, y, z))
+                let cell = cells.at(y);
+                if cell != last.0 {
+                    last = (cell, id_of(cell));
+                }
+                last.1
             };
         }
     }))
