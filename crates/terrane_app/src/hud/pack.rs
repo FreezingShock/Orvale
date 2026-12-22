@@ -631,6 +631,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, w: [f32; 3], open: f32, hud: 
     q.multiply_opacity(open);
     let mut tip: Option<(Face, Rect)> = None;
     for (face, r) in list.iter().zip(&rects) {
+        crate::targets::note(ui.ctx(), *r, || format!("face/{face:?}").to_lowercase());
         let resp = ui.interact(
             *r,
             Id::unique(("pack_face", face_index(*face))),
@@ -1221,6 +1222,7 @@ fn bag_grid_with(
                 } else {
                     Sense::click()
                 };
+                crate::targets::note(ui.ctx(), r, || format!("bag/{i}"));
                 let resp = ui.interact(r, Id::unique(("bag", i)), sense);
                 // Shift-click puts gear on; a right click does the same. A click picks the stack up (or puts the
                 // held one down); an empty slot just selects.
@@ -1281,6 +1283,7 @@ fn bag_grid_with(
                 } else {
                     Sense::click()
                 };
+                crate::targets::note(ui.ctx(), r, || format!("hot/{}", col + 1));
                 let resp = ui.interact(r, Id::unique(("hot", col)), sense);
                 // A hotbar cell is a bag slot, so shift-click and right click put its gear on, as in the bag.
                 let bag = profile.hotbar.binding(col);

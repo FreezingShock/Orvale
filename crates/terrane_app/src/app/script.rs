@@ -47,6 +47,18 @@ impl App {
         );
         run.settled_frame(self.world_settled(), why, now);
         run.aim_frame(self.aimed_name(), now);
+        if let Some(name) = run.target() {
+            let found = self.gpu.as_ref().and_then(|g| {
+                let ctx = g.ui.ctx();
+                let at = crate::targets::find(ctx, name)?.to_vec2() * ctx.pixels_per_point();
+                Some([at.x, at.y])
+            });
+            run.target_frame(found, now);
+        }
+        if let Some(check) = run.hoped() {
+            let (pass, text) = self.script_check(check);
+            run.hoped_frame(pass, text, now);
+        }
         for act in run.advance(now) {
             let what = match &act {
                 Act::Key { code, pressed } => format!("key {code:?} {pressed}"),
@@ -95,6 +107,19 @@ impl App {
                 run.pointer = [x, y];
                 if let Some(gpu) = self.gpu.as_mut() {
                     gpu.ui.inject_pointer(run.pointer);
+                }
+            }
+            Act::FromMiddle { x, y } => {
+                if let Some(gpu) = self.gpu.as_ref() {
+                    let size = gpu.window.inner_size();
+                    let (w, h) = (size.width as f32, size.height as f32);
+                    self.script_act(
+                        run,
+                        Act::Move {
+                            x: w * 0.5 + x,
+                            y: h * 0.5 + y,
+                        },
+                    );
                 }
             }
             Act::Button { button, pressed } => {
@@ -229,6 +254,10 @@ impl App {
             Act::FaceCrowd { dist, role } => {
                 let ok = self.face_crowd(dist, &role);
                 run.record(ok, format!("face_crowd {dist} {role}"));
+            }
+            Act::Talk(role) => {
+                let ok = self.script_talk(&role);
+                run.record(ok, format!("talk {role}"));
             }
             Act::Side(item) => {
                 let ok = self.script_side(&item);
@@ -438,6 +467,20 @@ impl App {
                 (
                     got == *want,
                     format!("expect map {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Wheel(want) => {
+                let got = self.gateway.wheel.open;
+                (
+                    got == *want,
+                    format!("expect wheel {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Trade(want) => {
+                let got = self.hud.pack_open && self.hud.trade.is_some();
+                (
+                    got == *want,
+                    format!("expect trade {} (got {})", open_word(*want), open_word(got)),
                 )
             }
             Check::Book(want) => {

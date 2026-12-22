@@ -305,6 +305,7 @@ pub fn button_lead(
     // The slot holds the face, its lift and its shadow, so a hover never pushes the layout.
     let slot_h = theme::LIFT + theme::BUTTON_HEIGHT + theme::SHADOW_STEP;
     let (slot, resp) = ui.allocate_exact_size(Vec2::new(width, slot_h), sense);
+    crate::targets::note(ui.ctx(), slot, || crate::targets::slug(label));
     let state = state_of(&resp, enabled, force);
     let forced = force.is_some();
     let hot = hot_amount(
@@ -525,6 +526,7 @@ pub fn toggle(ui: &mut Ui, label: &str, value: &mut bool, force: Option<State>) 
         Vec2::new(ui.available_width(), theme::TARGET_MIN),
         Sense::click(),
     );
+    crate::targets::note(ui.ctx(), rect, || crate::targets::slug(label));
     let forced = force.is_some();
     let mut changed = false;
     if resp.clicked() && !forced {
@@ -816,6 +818,9 @@ pub fn tab_lead(
         Vec2::new(ui.available_width(), theme::TARGET_MIN),
         Sense::click(),
     );
+    crate::targets::note(ui.ctx(), rect, || {
+        format!("tab/{}", crate::targets::slug(label))
+    });
     let hovered = force == Some(State::Hover) || resp.hovered();
     let painter = ui.painter();
     if hovered && !selected && !liquid::on(ui.ctx()) {

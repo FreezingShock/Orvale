@@ -24,3 +24,4 @@ Read when you touch a panel, the Hearthbook, the HUD, a tooltip or a key bind. R
 - **Two shared lists bite on merge.** Merge fresh `origin/main` before pushing a Hearthbook footer change and keep every `FootSlot`. In `hud.slots`, search `.rev()` for the Pack's own slot; the first `Slot::Hotbar` is the HUD's.
 - **Browser glyphs and cut corners.** For the site: write a real left bearing and centre the ink (`tools/site/build.py`), and paint a cut-corner stroke as a background layer, not a `border` (`site/css/controls.css`).
 - **egui Id::new warns in the launcher.** Use `egui::Id::unique(("name", key))`.
+- **An egui Area takes every pointer from its corner to its content.** The seven HUD buttons each had an Area at the screen's corner, so the last lay over the rest and only it took clicks Instead: Give the Area its content's own corner (fixed_pos(rect.min), constrain(false)), and test a click on each

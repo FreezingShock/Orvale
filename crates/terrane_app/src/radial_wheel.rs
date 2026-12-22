@@ -175,8 +175,9 @@ pub fn show(ctx: &Context, v: &View) {
             );
         }
         None => {
+            // Below the middle, where the pointer's mark rests until the drag begins.
             p.text(
-                c,
+                c + Vec2::new(0.0, 20.0),
                 Align2::CENTER_CENTER,
                 "Drag to a fold",
                 body_font(15.0),

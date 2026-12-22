@@ -27,6 +27,7 @@ use orvale_core::theme::{self, Rgb};
 use terrane_app::game::{BookAct, BookFrame, HudAct};
 use terrane_app::hud::model::paint_icon;
 use terrane_app::hud::Hud;
+use terrane_app::targets;
 use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
@@ -3744,10 +3745,14 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 7], mode_glyph: &str) -> Option<H
                 .unwrap_or(0.0)
         });
         let rect = rect.translate(Vec2::new(0.0, 2.0 * knock));
+        // The area starts at its own button: from the screen's corner, the last button's area lay over all the others and
+        // only that one took the pointer.
         egui::Area::new(id)
-            .fixed_pos(Pos2::ZERO)
+            .fixed_pos(rect.min)
+            .constrain(false)
             .order(Order::Middle)
             .show(ctx, |ui| {
+                targets::note(ui.ctx(), rect, || format!("hud/{act:?}").to_lowercase());
                 let resp = ui.allocate_rect(rect, Sense::click());
                 let hot = ui
                     .ctx()
@@ -3912,6 +3917,43 @@ mod tests {
 
     fn inner_of(frame: BookFrame) -> Rect {
         frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y))
+    }
+
+    #[test]
+    fn every_hud_button_takes_its_own_click() {
+        use HudAct::*;
+        let ctx = new_ctx();
+        let keys = ["N", "M", "E", "Esc", "G", "H", ""];
+        let frame = |at: Pos2, press: Option<bool>| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
+                ..Default::default()
+            };
+            input.events.push(egui::Event::PointerMoved(at));
+            if let Some(pressed) = press {
+                input.events.push(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                });
+            }
+            let mut got = None;
+            let mut out = ctx.run_ui(input, |ui| got = hud_buttons(ui.ctx(), keys, "E05C"));
+            out.textures_delta.clear();
+            got
+        };
+        // The centres of the seven plates: 34 wide, 6.8 apart, ending 24 from the right edge.
+        for (i, act) in [Map, Hub, Pack, Pause, Mode, Conjure, Sacks]
+            .into_iter()
+            .enumerate()
+        {
+            let at = Pos2::new(1239.0 - 40.8 * (6 - i) as f32, 640.0);
+            for press in [None, None, Some(true)] {
+                assert_eq!(frame(at, press), None);
+            }
+            assert_eq!(frame(at, Some(false)), Some(act), "button {i}");
+        }
     }
 
     #[test]

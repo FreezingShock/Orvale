@@ -9,6 +9,7 @@ use orvale_core::glyphs::Glyph;
 use orvale_core::theme::{self, Rgb};
 use terrane_app::game::Act;
 use terrane_app::menu::sprite;
+use terrane_app::targets;
 use terrane_ui::motion;
 use terrane_ui::reveal::{self, Cascade};
 
@@ -132,6 +133,13 @@ fn row(
     };
     let resps: Vec<egui::Response> = (0..picks.len())
         .map(|i| {
+            targets::note(ui.ctx(), cell(i as f32), || {
+                format!(
+                    "{}/{}",
+                    targets::slug(caption),
+                    targets::slug(picks[i].name)
+                )
+            });
             ui.interact(cell(i as f32), id.with(i), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
         })

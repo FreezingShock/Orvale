@@ -1,23 +1,17 @@
-# World map right-click menu: open N, right-click a spot, shot the menu, then pick "Teleport here" (the first item
-# under the pointer, about 45 px below and 5 px right of the click) and shot the result. The shots are the check by eye.
+# World map right-click menu: open N, right-click a spot, shot the menu, then pick "Teleport here"
+# and shot the result. The shots are the check by eye.
 wait_ms 6000
-mouse move 640 466
-wait 3
-mouse down left
-mouse up left
+tap play
 wait_ms 14000
 key tap KeyN
 wait_ms 2500
-mouse move 560 300
+mouse middle -80 -60
 wait 3
 mouse down right
 mouse up right
 wait_ms 1500
 shot map_menu_open
-mouse move 605 347
-wait 3
-mouse down left
-mouse up left
+tap teleport-here
 wait_ms 2500
 shot map_after_teleport
 # The map is centred on the player at half a block a pixel, and the click is 80 left and 60 up of the middle, so from the

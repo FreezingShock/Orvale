@@ -1,0 +1,31 @@
+# Every main move between menus, filmed: twelve frames, 30 ms apart, from the press on. Look at each strip in order
+# (options_00 to options_11): one sheet of glass changes shape, its gold border stays on it, no frame is empty, no page
+# shows twice, and the last frame is at rest. Any window size. On a software GPU the frames are too far apart to judge.
+wait_ms 3000
+# Title: into options, along the tabs, back, into the worlds, back.
+tap options
+film title_to_options 12 30
+tap tab/sound
+film options_tab 12 30
+tap back
+film options_to_title 12 30
+tap updates
+film title_to_updates 12 30
+key tap Escape
+film updates_to_title 12 30
+# In the world: pause, its options, back, resume.
+tap play
+wait_ms 5000
+expect menu closed
+key tap Escape
+film pause_open 12 30
+expect menu open
+tap options
+film pause_to_options 12 30
+tap back
+film options_to_pause 12 30
+tap resume
+film pause_close 12 30
+wait_ms 500
+expect menu closed
+quit

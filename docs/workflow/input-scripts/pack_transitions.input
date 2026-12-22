@@ -1,0 +1,33 @@
+# The moves of the Pack, the Hearthbook, the game mode switcher and the portal wheel, filmed as menu_transitions does it.
+# Look at each strip in order: the plate changes shape in one piece, the bag and hotbar never move, and nothing shows twice.
+wait_ms 3000
+tap play
+wait_ms 7000
+# The Pack, its turn to the Hearthbook and back, and closing.
+key tap KeyE
+film pack_open 12 30
+expect pack open
+tap face/book
+film pack_to_book 12 30
+expect book open
+tap face/gear
+film book_to_pack 12 30
+key tap KeyE
+film pack_close 12 30
+wait_ms 500
+expect pack closed
+# The game mode switcher.
+key tap KeyG
+film switcher_open 12 30
+# It closes by itself after a while, so on a slow renderer it may be gone by now: open it again before Escape.
+key tap KeyG
+wait 3
+key tap Escape
+film switcher_close 12 30
+wait_ms 500
+expect menu closed
+# The portal wheel, from its HUD button.
+tap hud/conjure
+film wheel_open 12 30
+wait_for 5000 wheel open
+quit
