@@ -4651,6 +4651,7 @@ impl App {
         let Some(mut line) = self.character.fishing.line.take() else {
             return;
         };
+        let flew_from = (line.phase == Phase::Flying).then_some(line.pos);
         let events = line.step(dt, &World(&self.collision), anchor);
         let t = self.character.time;
         for e in events {
@@ -4707,19 +4708,25 @@ impl App {
             }
         }
         let _ = t;
-        // Grapple Line: the flying bobber takes hold of a creature or a drop and comes straight back.
-        if line.phase == Phase::Flying
-            && !self.character.fishing.pinned
-            && orvale_core::perks::has(&self.profile, orvale_core::perks::Perk::GrappleLine)
-        {
+        // Grapple Line: the flying bobber takes hold of a creature or a drop and comes straight back. The whole of this
+        // frame's flight is swept, so a slow frame cannot carry it past something, or land it first.
+        if let Some(from) = flew_from.filter(|_| {
+            !self.character.fishing.pinned
+                && orvale_core::perks::has(&self.profile, orvale_core::perks::Perk::GrappleLine)
+        }) {
             use orvale_core::perks::GRAPPLE_REACH;
             let feet = self.player.body.feet;
             let now = crate::app::clock_at(self.started, self.sim_clock);
-            let caught = self.creatures.grapple(line.pos, GRAPPLE_REACH, feet)
-                || self
-                    .hud
-                    .yank_drops(Vec3::from(line.pos), GRAPPLE_REACH, Vec3::from(feet), now)
-                    > 0;
+            let (from, to) = (Vec3::from(from), Vec3::from(line.pos));
+            let steps = (from.distance(to) / (GRAPPLE_REACH * 0.5)).ceil().max(1.0) as u32;
+            let caught = (1..=steps).any(|i| {
+                let at = from.lerp(to, i as f32 / steps as f32);
+                self.creatures.grapple(at.to_array(), GRAPPLE_REACH, feet)
+                    || self
+                        .hud
+                        .yank_drops(at, GRAPPLE_REACH, Vec3::from(feet), now)
+                        > 0
+            });
             if caught {
                 line.reel();
             }
