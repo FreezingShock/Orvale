@@ -190,7 +190,7 @@ fn halfway(c: egui::Color32, to: theme::Rgb) -> egui::Color32 {
 /// The face of a button, tinted from the top left corner. It starts clear there and reaches half the orange
 /// overlay at the bottom right (more on hover). Drawn over the face, under the label. A secondary button uses a
 /// lighter tint: over dark glass the full amount turns the face muddy brown, so it keeps only a faint warm corner.
-fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32, primary: bool) {
+fn face_gradient(painter: &egui::Painter, body: Rect, pts: &[Pos2], hot: f32, primary: bool) {
     let top = if primary {
         0.22 + 0.28 * hot
     } else {
@@ -200,11 +200,10 @@ fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32, pr
         let a = (diagonal(body, p) * top * 255.0).round() as u8;
         egui::Color32::from_rgba_unmultiplied(theme::EMBER[0], theme::EMBER[1], theme::EMBER[2], a)
     };
-    let pts = super::look::chamfer_points(body, chamfer);
     let n = pts.len() as u32;
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(body.center(), col(body.center()));
-    for p in &pts {
+    for p in pts {
         mesh.colored_vertex(*p, col(*p));
     }
     for i in 0..n {
@@ -215,11 +214,19 @@ fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32, pr
 
 /// The outline of a button as a ring that changes colour from the top left: the button's edge colour there, and
 /// halfway into the orange overlay at the bottom right. The ring is 1.5 points wide.
-fn edge_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, edge: egui::Color32, hot: f32) {
+/// `corner` gives the outline of a rectangle for a corner size.
+fn edge_gradient(
+    painter: &egui::Painter,
+    body: Rect,
+    corner: fn(Rect, f32) -> Vec<Pos2>,
+    size: f32,
+    edge: egui::Color32,
+    hot: f32,
+) {
     let w = 1.5;
-    let outer = super::look::chamfer_points(body, chamfer);
-    let inner = super::look::chamfer_points(body.shrink(w), (chamfer - w).max(0.5));
-    let far = halfway(edge, theme::EMBER);
+    let outer = corner(body, size);
+    let inner = corner(body.shrink(w), (size - w).max(0.5));
+    let far = halfway(edge, theme::BRAND_GOLD);
     let col = |p: Pos2| {
         let t = diagonal(body, p);
         let [r0, g0, b0, a0] = edge.to_srgba_unmultiplied();
@@ -351,7 +358,7 @@ pub fn button_lead(
         State::Press => (
             alpha(pressed, 1.0),
             alpha(if primary { word } else { rule_colour(hot) }, 1.0),
-            mix(theme::STROKE, theme::EMBER_SOFT, 1.0),
+            alpha(theme::BRAND_GOLD_LIGHT, 1.0),
         ),
         _ => (
             mix(rest, over, hot),
@@ -361,7 +368,7 @@ pub fn button_lead(
             } else {
                 mix(word, theme::EMBER, hot)
             },
-            mix(theme::STROKE, theme::EMBER_SOFT, hot),
+            mix(theme::BRAND_GOLD, theme::BRAND_GOLD_LIGHT, hot),
         ),
     };
     let body = base.translate(Vec2::new(
@@ -383,8 +390,10 @@ pub fn button_lead(
         liquid::button(ui, body.intersect(ui.clip_rect()), tone, state, hot);
         let painter = ui.painter();
         if state != State::Disabled {
-            face_gradient(painter, body, chamfer, hot, primary);
-            edge_gradient(painter, body, chamfer, edge, hot);
+            let round = super::look::round_points;
+            let r = liquid::BUTTON_RADIUS;
+            face_gradient(painter, body, &round(body, r), hot, primary);
+            edge_gradient(painter, body, round, r, edge, hot);
             if let Some(t) = sheen {
                 paint_sheen(&painter.with_clip_rect(body), body, t);
             }
@@ -417,7 +426,7 @@ pub fn button_lead(
             ink,
         );
         if resp.has_focus() && state != State::Disabled {
-            focus_ring(painter, body, chamfer);
+            focus_ring(painter, body, liquid::BUTTON_RADIUS);
         }
         return resp;
     }
@@ -445,8 +454,9 @@ pub fn button_lead(
     }
     chamfer_fill(painter, body, chamfer, fill);
     if state != State::Disabled {
-        face_gradient(painter, body, chamfer, hot, primary);
-        edge_gradient(painter, body, chamfer, edge, hot);
+        let cut = super::look::chamfer_points;
+        face_gradient(painter, body, &cut(body, chamfer), hot, primary);
+        edge_gradient(painter, body, cut, chamfer, edge, hot);
         if let Some(t) = sheen {
             paint_sheen(&painter.with_clip_rect(body), body, t);
         }

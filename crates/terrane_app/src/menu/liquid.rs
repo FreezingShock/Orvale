@@ -18,16 +18,16 @@ const ON: &str = "liquid_on";
 const SINK: &str = "liquid_sink";
 
 /// Glass panels are drawn with this corner radius, in points.
-pub const PANEL_RADIUS: f32 = 18.0;
+pub const PANEL_RADIUS: f32 = 10.0;
 /// Buttons and fields.
-const BUTTON_RADIUS: f32 = 12.0;
+pub const BUTTON_RADIUS: f32 = 8.0;
 /// How far the rim of a panel bends the view, in points.
 const PANEL_REFRACT: f32 = 26.0;
 const BUTTON_REFRACT: f32 = 9.0;
 
-/// Panels: a dark blue-purple sheet, a little lighter at the top.
-const SHEET_TOP: Tint = ([0x2A, 0x2F, 0x43], 0.80);
-const SHEET_BOTTOM: Tint = ([0x1E, 0x22, 0x33], 0.88);
+/// Panels: the brand's night gradient, blue at the top and near-black purple at the foot.
+const SHEET_TOP: Tint = (theme::BRAND_NIGHT_TOP, 0.80);
+const SHEET_BOTTOM: Tint = (theme::BRAND_NIGHT_BOTTOM, 0.88);
 
 /// The pause, seed and options screens: the world blurred and cooled.
 pub const DIM_TOP: Tint = ([0x1E, 0x22, 0x33], 0.38);
@@ -116,7 +116,7 @@ fn last_sheet(ctx: &Context) -> Option<Rect> {
 
 /// The rect a sheet is drawn at. While a morph runs, one sheet moves from the last settled sheet's rect to this
 /// page's rect, so its blur moves with it and it never doubles. Otherwise it is `rect`, remembered for the next morph.
-fn sheet_rect(ctx: &Context, rect: Rect) -> Rect {
+pub fn sheet_rect(ctx: &Context, rect: Rect) -> Rect {
     match morph(ctx) {
         Some(p) => match last_sheet(ctx) {
             Some(from) => {

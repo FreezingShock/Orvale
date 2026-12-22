@@ -352,7 +352,9 @@ pub fn show(
             ui.set_min_size(rect.size());
             let mut p = ui.painter().clone();
             p.set_opacity(open);
-            if !glass {
+            if glass {
+                p.extend(crate::menu::look::trim_shapes(ctx, rect));
+            } else {
                 panel(&p, top_o, W, rect.height());
             }
             header(ui, &p, top_o, w, open, hud);

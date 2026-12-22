@@ -318,6 +318,28 @@ pub fn chamfer_points(r: Rect, c: f32) -> Vec<Pos2> {
         .collect()
 }
 
+/// The outline of a rectangle with corners of `radius`, clockwise. Every radius gives the same number of points, so two
+/// of these can be joined into a ring.
+pub fn round_points(r: Rect, radius: f32) -> Vec<Pos2> {
+    const STEPS: usize = 6;
+    let i = r.shrink(radius);
+    let quarter = std::f32::consts::FRAC_PI_2;
+    [
+        (i.left_top(), 2.0),
+        (i.right_top(), 3.0),
+        (i.right_bottom(), 0.0),
+        (i.left_bottom(), 1.0),
+    ]
+    .into_iter()
+    .flat_map(|(c, turn)| {
+        (0..=STEPS).map(move |k| {
+            let a = (turn + k as f32 / STEPS as f32) * quarter;
+            c + radius * Vec2::angled(a)
+        })
+    })
+    .collect()
+}
+
 /// A filled rectangle with its corners cut at 45 degrees (the Orvale stone shape).
 pub fn chamfer_fill(painter: &Painter, r: Rect, c: f32, fill: Color32) {
     painter.add(Shape::convex_polygon(
@@ -360,31 +382,31 @@ pub fn section(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// The divider under a page's title: a gold hairline `width` long that fades out at both ends, with a small diamond at
+/// The divider under a page's title: a 2 point gold rule `width` long that fades out at both ends, with the cyan gem at
 /// its middle, `at`.
 pub fn divider(p: &Painter, at: Pos2, width: f32) {
     let half = width * 0.5;
     if half < 1.0 {
         return;
     }
-    let (solid, clear) = (alpha(theme::EMBER, 0.75), alpha(theme::EMBER, 0.0));
+    let (solid, clear) = (alpha(theme::BRAND_GOLD, 1.0), alpha(theme::BRAND_GOLD, 0.0));
     let mut mesh = egui::Mesh::default();
     for (x, c) in [(-half, clear), (0.0, solid), (half, clear)] {
-        mesh.colored_vertex(Pos2::new(at.x + x, at.y - 0.5), c);
-        mesh.colored_vertex(Pos2::new(at.x + x, at.y + 0.5), c);
+        mesh.colored_vertex(Pos2::new(at.x + x, at.y - 1.0), c);
+        mesh.colored_vertex(Pos2::new(at.x + x, at.y + 1.0), c);
     }
     for i in [0, 2] {
         mesh.add_triangle(i, i + 1, i + 2);
         mesh.add_triangle(i + 1, i + 2, i + 3);
     }
     p.add(Shape::mesh(mesh));
-    super::plate::diamond(p, at, 4.5, color(theme::SHADE));
-    super::plate::diamond(p, at, 3.0, color(theme::GLOW));
+    super::plate::diamond(p, at, 6.0, color(theme::BRAND_INK));
+    super::plate::diamond(p, at, 4.0, color(theme::BRAND_GEM));
 }
 
 /// A `divider` across the whole of `ui`, taking its own thin row.
 pub fn divider_row(ui: &mut egui::Ui) {
-    let size = Vec2::new(ui.available_width(), 9.0);
+    let size = Vec2::new(ui.available_width(), 12.0);
     let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     divider(ui.painter(), r.center(), r.width());
 }
@@ -402,8 +424,8 @@ fn chamfer_band(r: Rect, c: f32, band: f32) -> Vec<Pos2> {
 }
 
 /// The shapes of a raised stone panel over a known rectangle: a hard `SHADE` shadow stepped down by
-/// `PANEL_SHADOW`, a `PANEL` face with a lit `PANEL_HI` band along its top, an outer `STROKE` line, and an
-/// inner `RULE` line `PANEL_FRAME_INSET` in. Corners are cut by `PANEL_CHAMFER`. Nothing is blurred.
+/// `PANEL_SHADOW`, a `PANEL` face with a lit `PANEL_HI` band along its top, a 2 px gold line, and a
+/// fainter 1 px gold line `PANEL_FRAME_INSET` in. Corners are cut by `PANEL_CHAMFER`. Nothing is blurred.
 pub fn panel_shapes(r: Rect) -> Vec<Shape> {
     let c = theme::PANEL_CHAMFER;
     let inner = r.shrink(theme::PANEL_FRAME_INSET);
@@ -421,12 +443,31 @@ pub fn panel_shapes(r: Rect) -> Vec<Shape> {
         ),
         Shape::closed_line(
             chamfer_points(r, c),
-            Stroke::new(1.0_f32, color(theme::STROKE)),
+            Stroke::new(2.0_f32, color(theme::BRAND_GOLD)),
         ),
         Shape::closed_line(
             chamfer_points(inner, (c - theme::PANEL_FRAME_INSET).max(1.0)),
-            Stroke::new(1.0_f32, color(theme::RULE)),
+            Stroke::new(1.0_f32, alpha(theme::BRAND_GOLD, 0.7)),
         ),
+    ]
+}
+
+/// The gold trim of a glass panel over `r`: a 2 point border and a fainter hairline `PANEL_FRAME_INSET` inside it. While
+/// one page morphs into the next, the trim travels with the glass.
+pub fn trim_shapes(ctx: &Context, r: Rect) -> Vec<Shape> {
+    let r = liquid::sheet_rect(ctx, r);
+    let line = |r: Rect, radius: f32, width: f32, strength: f32| {
+        Shape::rect_stroke(
+            r,
+            radius,
+            Stroke::new(width, alpha(theme::BRAND_GOLD, strength)),
+            egui::StrokeKind::Inside,
+        )
+    };
+    let inset = theme::PANEL_FRAME_INSET;
+    vec![
+        line(r, liquid::PANEL_RADIUS, 2.0, 1.0),
+        line(r.shrink(inset), liquid::PANEL_RADIUS - inset, 1.0, 0.7),
     ]
 }
 
@@ -486,12 +527,7 @@ pub fn panel_frame(ui: &mut egui::Ui, width: f32, pad: f32, add: impl FnOnce(&mu
     let shape = match glass {
         Some(index) => {
             liquid::sheet_at(&ctx, index, r);
-            Shape::rect_stroke(
-                r,
-                liquid::PANEL_RADIUS,
-                Stroke::new(1.0_f32, alpha(theme::STROKE, 0.55)),
-                egui::StrokeKind::Outside,
-            )
+            Shape::Vec(trim_shapes(&ctx, r))
         }
         None => Shape::Vec(panel_shapes(r)),
     };
@@ -506,6 +542,7 @@ pub fn panel_box(ui: &mut egui::Ui, size: egui::Vec2, pad: f32, add: impl FnOnce
     let ctx = ui.ctx().clone();
     if liquid::on(&ctx) {
         liquid::sheet(&ctx, r);
+        ui.painter().extend(trim_shapes(&ctx, r));
     } else {
         ui.painter().extend(panel_shapes(r));
     }
