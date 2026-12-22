@@ -717,6 +717,13 @@ impl World {
         self.mesh_seams(pos, [false; 6])
     }
 
+    /// Lines for the player about damaged or unreadable save files, since the last call.
+    pub fn take_save_notes(&mut self) -> Vec<String> {
+        self.store
+            .as_mut()
+            .map_or_else(Vec::new, |s| s.take_notes())
+    }
+
     /// Save every changed chunk's edits. Returns bytes written to disk.
     /// A failed cache write does not stop the save: it is counted in the cache's `stats.failed` and the
     /// chunks are tried again on the next flush. Edits stay marked as changed until their region is written.
@@ -846,6 +853,13 @@ impl Shared {
 
     /// The mesh of `pos` with these faces walled, as `World::mesh_seams`.
     pub fn mesh(&self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
+        // An all-air chunk has no mesh, so its neighbours need not be copied round it.
+        if self
+            .loaded(pos)
+            .is_some_and(|c| c.palette == [crate::block::AIR])
+        {
+            return Mesh::default();
+        }
         let p = self.padded(pos, open);
         self.mesh_from(pos, open, &p)
     }

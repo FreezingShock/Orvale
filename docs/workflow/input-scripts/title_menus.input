@@ -1,0 +1,60 @@
+# The title's menus: Options opens, tabs clicked in quick succession settle on the last one, a wrapped frame cap and a
+# switch take a click, Back returns, then Updates folds its newest entry and Esc comes back to the title.
+# Coordinates are window pixels at 1280x720. Look at the shots: the marks and the tab plate must sit on the last pick.
+wait_ms 6000
+mouse move 640 537
+wait 3
+mouse down left
+mouse up left
+wait_ms 1500
+shot options
+expect menu open
+mouse move 355 267
+wait 3
+mouse down left
+mouse up left
+mouse move 355 319
+wait 3
+mouse down left
+mouse up left
+mouse move 355 215
+wait 3
+mouse down left
+mouse up left
+wait_ms 1500
+shot tabs_settled_on_performance
+mouse move 657 365
+wait 3
+mouse down left
+mouse up left
+wait_ms 800
+shot cap_60
+mouse move 971 497
+wait 3
+mouse down left
+mouse up left
+wait_ms 800
+shot saver_on
+mouse move 357 632
+wait 3
+mouse down left
+mouse up left
+wait_ms 1500
+shot back_on_title
+mouse move 553 607
+wait 3
+mouse down left
+mouse up left
+wait_ms 1500
+shot updates
+mouse move 660 222
+wait 3
+mouse down left
+mouse up left
+wait_ms 1000
+shot updates_folded
+key tap Escape
+wait_ms 1500
+shot title_again
+expect menu open
+quit

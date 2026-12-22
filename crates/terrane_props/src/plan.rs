@@ -134,6 +134,11 @@ impl Plan {
     pub fn spans(&self) -> &[Span] {
         &self.spans
     }
+
+    /// Every chunk's full-detail runs, with its key.
+    pub fn near_runs(&self) -> impl Iterator<Item = (&[i32; 3], &[Run])> {
+        self.chunks.iter().map(|(k, c)| (k, c.runs.as_slice()))
+    }
     pub fn set_chunk(&mut self, key: [i32; 3], min: [f32; 3], max: [f32; 3], lay: &Layout) {
         if lay.sorted.is_empty() {
             self.chunks.remove(&key);

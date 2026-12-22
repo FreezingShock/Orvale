@@ -93,6 +93,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect debug fps\|compact\|full` | The debug plate's preset (F3 steps through them). |
 | `expect held <item>` | The bag key of the stack in the selected hotbar slot, or `none`. |
 | `expect aimed <name>` | The block the aim meets, by its block name (`gold_leaf`, `cobble`), or `none`. |
+| `expect aimed_not <name>` | The aim meets a block, and it is not this one (a cut crop's soil can read wet, tilled or plain dirt). |
 | `expect gear <slot> <item>` | The armour slot `helmet`, `chestplate` (or `chest`), `leggings` or `boots` holds the item key, such as `orvale:wood_helmet`. `none` means the slot is empty. |
 | `expect pos <x> <y> <z> [tol]` | The player's feet are within `tol` blocks (default 0.5) of x, y, z on every axis. |
 | `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
@@ -100,12 +101,16 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect moved <blocks>` | The feet moved at least this far across the ground (x and z) since the last `mark`. Use it when a walk may be stopped by a wall, and read the report's `moved` figure. |
 | `wait_settled <ms>` | Waits until the world thread has caught up (it is asked directly, after at least 700 ms) and no chunk is still revealing. The report says how long it took (PASS) or why it did not (FAIL: what is still hidden or queued). Use it after `/tp` or a flight to time streaming. |
 | `wield <item>` | Puts one of the item in the selected hotbar slot, replacing what was there (setup for an ability or a held-item check). Item names are bag keys such as `orvale:rime_sword`. |
+| `expect weather <word>` | The weather being held is this `/weather` word, or `natural` while the climate decides. |
+| `expect time <name>` | The time choice nearest the clock, such as `Night` (the pause menu's names). |
 | `expect breath <min> <max>` | The breath left, in seconds, is between min and max (inclusive). |
 | `wait_vitals <min> <max> <health> <ms>` | Waits until the breath left is in min to max and health is at most `health`, or fails at the timeout. |
 | `expect mana <min> <max>` | The mana left is between min and max (inclusive). |
 | `expect holes <max>` | At most `max` chunks were dropped so far while the ground they covered was still wanted and nothing else drew it (a hole opened by an unload). Should stay 0. A teleport's deliberate clear is not counted. |
 | `tick skip <n>` | Jumps the growth clock (crops, bushes, orchard fruit) ahead n game ticks, 20 a second. |
 | `quit` | Ends the run here. |
+
+A `stand` far from spawn (a lab) needs `wait_settled` before a `shot`: aim checks pass at once because the world thread has the blocks, but the picture is bare sky until the chunks stream in.
 
 Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a
 game that needs a frame between them sees one. `drag` is a press, one move per frame, and a release.
@@ -118,6 +123,9 @@ before, and each checks what it can:
 | Script | Case | What it checks |
 | --- | --- | --- |
 | `title_hover_updates.input` | Hover on a title button, then move away and back | Two shots a fixed time apart, and a re-entry shot, to compare by eye (the shine must not restart). Checks the menu is open. |
+| `furnace_menu.input` | Places a furnace at the spawn, opens it, shift-clicks cobble and coal in | The furnace is aimed and its menu opens. By eye: gray flame and arrow at rest, a lit flame and a filling gold arrow while it smelts. |
+| `trade_menu.input` | Talks to the grower, asks for their wares, picks an offer | The grower is found. By eye: every offer in whole rows, then the detail panel beside the Pack. |
+| `title_menus.input` | Options, three tabs clicked in quick succession, a frame cap, a switch, Back, Updates folded, Esc | The menu stays open. Compare by eye: the tab plate and the choice mark sit on the last pick, and the newest update folds. |
 | `pack_move_item_count.input` | Inventory dupe: move a stack with two clicks | The count stays at 5 after the move. The duplicate bug changes it. Shots before and after. |
 | `chat_close_then_m.input` | Chat closes, then M | After the chat closes, M opens the Pack (on its book) and the expect passes. Shot to see the Pack is not greyed. |
 | `creative_first_open.input` | Creative window on first open (E): the All tab shows its items without a tab click | The window reports 142 items and the shot shows them. Before the fix the grid was blank. Needs `cheats = true`. |
@@ -128,6 +136,7 @@ before, and each checks what it can:
 | `workbench_grid_craft.input` | Workbench grid: fill from a recommendation, craft once, shift-craft the bag, right-click to clear | Eight checks on the bag's counts after each craft. Holding `key down ShiftLeft` makes the next click a shift-click. |
 | `chat_suggest_scroll.input` | Chat suggestions: `/give ` list scrolls with the wheel, the hotbar does not move, a later-argument row shows the whole command | Three checks (box open, hotbar still slot 0, box open again). Shots of the first-argument list, the scrolled list and the third-argument rows. |
 | `creative_tabs_all.input` | Every creative category tab clicked in turn, each checked for the switch | Eight checks on the tab index. Lost clicks in headless runs were the bug. |
+| `open_world_load.input` | Load timing for opening a world from the list: read `load open`, then `near_in` and `all_done`, which count from that click | Needs `TERRANE_PLAY_WORLDS=1`, `TERRANE_LOAD_LOG=1` and an empty `TERRANE_SAVES_DIR`. Opens the seed's own world. |
 | `options_search.input` | Options search: type, results list, Enter jumps to the row, Esc clears before leaving | Shots only (no expects on the list yet); coordinates for 1280x720. |
 | `recipe_viewer.input` | Hearthbook recipe viewer: search box takes typing (E and a digit do nothing), open an item, Made/Used/Raw tabs, star, follow an ingredient, Back up the trail, hand a recipe to the Workbench | Six checks (pack open, selected slot 0, pack open after Back). Shots rv_*. Clicks are `mouse move`, `wait 3`, `mouse down left`, `mouse up left` (see the click lesson below). |
 | `recipe_links.input` | Recipe links: right-click a recipe in the Pack's Recipe Book opens its Hearthbook page; the card's "Fill Pack grid" fills the Pack grid; the output crafts it | Four checks (pack open, bars 5, coal 5, iron ingot 1). Shots rl_*. Coordinates for 1280x720. |
@@ -140,6 +149,7 @@ before, and each checks what it can:
 | `talisman_pouch.input` | Talismans pouch: shift-click a talisman in from the hotbar, drag one in, shift-click one out | Eight checks on the pouch count and the hotbar cells. Shots of the flight, the carry over the pouch and the sorted landing. |
 | `breath_drown.input` | Breath: Creative does not drown; Survival under the sea runs out, takes damage, and refills on land | Breath and health at each step. Needs `cheats = true`. |
 | `garden_drops.input` | Garden drops: blocks that are no resource give nothing and stay, resources drop and grow back, a placed plank breaks as usual | 46 checks on the aimed block and the bag. Needs `cheats = true`. |
+| `channel_outline.input` | The irrigation channel's aimed outline on each shape in the garden lab (`TERRANE_GARDEN_LAB=1`) | 4 checks on the aimed block, 6 shots to look at. |
 | `quick_equip.input` | Right-click equip: talisman into the bag, swap within a family, refusal of a lower rank, a companion to your side | Eight checks on the bag counts and the hand. Shots of each toast. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots

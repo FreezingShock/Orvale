@@ -32,7 +32,8 @@ pub(super) struct Swings {
 }
 
 impl Swings {
-    /// Starts a turn at `now`. A turn of a cell already turning picks up from the angle it has reached and goes back.
+    /// Starts a turn at `now`. A turn of a cell already turning picks up from the angle it has reached and goes back to
+    /// the other rest pose (0, or the first turn's full angle), however many times it has been turned about.
     pub(super) fn start(&mut self, swing: Swing, now: f32) {
         if let Some(i) = self.active.iter().position(|a| {
             a.swing.cell == swing.cell
@@ -41,7 +42,7 @@ impl Swings {
         }) {
             let old = self.active.remove(i);
             let at = old.angle(now);
-            let back = old.from;
+            let back = if old.to == 0.0 { old.swing.angle } else { 0.0 };
             self.active.push(Active {
                 from: at,
                 to: back,
@@ -93,6 +94,23 @@ impl Swings {
                 &|b: &Bx| a.swing.sides.get(row(b)).copied().unwrap_or(0),
                 &|b: &Bx| a.swing.light.get(row(b)).copied(),
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_door_turned_back_and_forth_mid_swing_ends_at_a_rest_pose() {
+        let door = Swing::about_y([0; 3], [0.5, 0.5], 1.5, Vec::new());
+        let mut s = Swings::default();
+        let step = secs() / 3.0;
+        for (i, rest) in [1.5, 0.0, 1.5, 0.0, 1.5].into_iter().enumerate() {
+            s.start(door.clone(), i as f32 * step);
+            assert_eq!(s.active.len(), 1);
+            assert_eq!(s.active[0].to, rest, "turn {i}");
         }
     }
 }

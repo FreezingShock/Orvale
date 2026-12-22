@@ -4,6 +4,7 @@
 //! `buildings.rs`. Everything is a pure function of the offset from the building's centre (`dx`, `dz` in blocks, `dy`
 //! above the levelled floor), all facing south (+z), like the rest of the Garden.
 use super::buildings::Kind;
+use super::roof::with_undersides;
 use super::Cell;
 
 fn b(name: &'static str) -> Option<Cell> {
@@ -86,8 +87,8 @@ pub(super) fn ground(kind: Kind, dx: i32, dz: i32) -> &'static str {
 pub(super) fn cell(kind: Kind, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     match kind {
         Kind::Windmill => windmill(dx, dy, dz),
-        Kind::Shed => shed(dx, dy, dz),
-        _ => well(dx, dy, dz),
+        Kind::Shed => with_undersides(shed, dx, dy, dz),
+        _ => with_undersides(well, dx, dy, dz),
     }
 }
 

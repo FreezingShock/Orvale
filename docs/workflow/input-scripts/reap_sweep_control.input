@@ -1,0 +1,36 @@
+# env: TERRANE_FARM_LAB=1
+# The control for reap_sweep_perf.input: the same camera stops with no sweep, so its frame times are the field alone.
+# Run it the same way, with its own TERRANE_FRAME_LOG and TERRANE_INPUT_OUT.
+wait_ms 8000
+# Press and release on one frame, so a slow software renderer still counts it as a click.
+mouse move 640 470
+wait 3
+mouse down left
+mouse up left
+wait_ms 15000
+click left 640 360
+wait 10
+
+hold
+nobody
+chat open
+chat type /attribute give reap 6000
+chat send
+wait 20
+# The far corners first: ripe before the sweep.
+stand 1553.5 182.6 1014.5 -1.5708 -1.5708
+wait_ms 3000
+expect aimed wheat_crop
+stand 1563.5 182.6 1024.5 -1.5708 -1.5708
+wait_settled 60000
+# Quiet time before the sweep, for the frame log's baseline windows.
+wait_ms 15000
+expect aimed wheat_crop
+wait_ms 15000
+stand 1553.5 182.6 1014.5 -1.5708 -1.5708
+wait_ms 1500
+expect aimed wheat_crop
+stand 1572.5 182.6 1033.5 -1.5708 -1.5708
+wait_ms 1500
+expect aimed wheat_crop
+quit

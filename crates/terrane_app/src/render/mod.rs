@@ -33,6 +33,7 @@ pub(crate) fn switch_mode() -> SwitchMode {
     }
 }
 mod setup;
+pub(crate) use setup::start_instance;
 pub(crate) mod shadow;
 
 use crate::{gpu_cull, gpu_time, pacing, pool, water};
@@ -131,6 +132,8 @@ fn lamp_fade_on() -> bool {
 #[derive(Clone, Copy, Debug)]
 struct LampState {
     pos: [f32; 3],
+    /// The light level the source gives off, 1 to 15.
+    level: f32,
     weight: f32,
 }
 
@@ -143,33 +146,44 @@ pub(crate) struct LampFade {
 }
 
 impl LampFade {
-    /// Advances every lantern's fade by `dt` seconds and packs the shader slots, nearest first. Lanterns still
-    /// fading out take a slot only after the ones that are wanted, so the list never exceeds `LAMP_SLOTS`.
+    /// Advances every source's fade by `dt` seconds and packs the shader slots, strongest at the camera first (its
+    /// level less its distance, so a crowd of candles does not push a lantern out). Sources still fading out take a
+    /// slot only after the ones that are wanted, so the list never exceeds `LAMP_SLOTS`. Each slot is the position and
+    /// w: twice the level plus the fade (0 to 1); an empty slot is 0.
     pub(crate) fn pack(
         &mut self,
-        lamps: impl Iterator<Item = [f32; 3]>,
+        lamps: impl Iterator<Item = [f32; 4]>,
         from: glam::Vec3,
         dt: f32,
     ) -> [[f32; 4]; LAMP_SLOTS] {
-        // Nearest first. Rank only decides who is wanted this frame: a lantern beyond the slots fades out.
-        let mut near: Vec<(f32, [f32; 3])> = lamps
-            .map(|p| ((glam::Vec3::from_array(p) - from).length_squared(), p))
+        // Rank only decides who is wanted this frame: a source beyond the slots fades out. Lower ranks first.
+        let rank = |p: [f32; 3], level: f32| (glam::Vec3::from_array(p) - from).length() - level;
+        let mut near: Vec<(f32, [f32; 3], f32)> = lamps
+            .map(|l| {
+                let p = [l[0], l[1], l[2]];
+                (rank(p, l[3]), p, l[3])
+            })
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let wanted: std::collections::HashSet<[i32; 3]> =
-            near.iter().take(LAMP_SLOTS).map(|(_, p)| key(*p)).collect();
+        let wanted: std::collections::HashSet<[i32; 3]> = near
+            .iter()
+            .take(LAMP_SLOTS)
+            .map(|(_, p, _)| key(*p))
+            .collect();
         // Snapping (fade off) moves a weight in one step to its target: an infinite step reaches 0 or 1 at once.
         let step = if lamp_fade_on() {
             dt / LAMP_FADE_SECS
         } else {
             f32::INFINITY
         };
-        for (_, p) in &near {
+        for (_, p, level) in &near {
             let entry = self.lamps.entry(key(*p)).or_insert(LampState {
                 pos: *p,
+                level: *level,
                 weight: 0.0,
             });
             entry.pos = *p;
+            entry.level = *level;
         }
         self.lamps.retain(|k, st| {
             let target = if wanted.contains(k) { 1.0 } else { 0.0 };
@@ -182,12 +196,12 @@ impl LampFade {
             };
             st.weight > 0.0
         });
-        // The slots: wanted lanterns first (nearest first), then the ones still fading out, brightest first.
+        // The slots: wanted lanterns first (best rank first), then the ones still fading out, brightest first.
         let mut order: Vec<(bool, f32, LampState)> = self
             .lamps
             .iter()
             .map(|(k, st)| {
-                let d = (glam::Vec3::from_array(st.pos) - from).length_squared();
+                let d = rank(st.pos, st.level);
                 (
                     !wanted.contains(k),
                     if wanted.contains(k) { d } else { -st.weight },
@@ -198,7 +212,7 @@ impl LampFade {
         order.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         let mut out = [[0.0; 4]; LAMP_SLOTS];
         for (slot, (_, _, st)) in out.iter_mut().zip(order) {
-            *slot = [st.pos[0], st.pos[1], st.pos[2], st.weight];
+            *slot = [st.pos[0], st.pos[1], st.pos[2], st.level * 2.0 + st.weight];
         }
         out
     }
@@ -389,6 +403,7 @@ pub(crate) struct Gpu {
     pub(crate) outline: wgpu::RenderPipeline,
     pub(crate) outline_halo: wgpu::RenderPipeline,
     pub(crate) outline_buf: wgpu::Buffer,
+    outline_edges: Vec<terrane_core::edge_outline::Edge>,
     pub(crate) outline_count: u32,
     pub(crate) outline_halo_count: u32,
     /// The block the outline is round, from the last `set_outline`. `build_outline` rebuilds the quads each frame.
@@ -416,6 +431,16 @@ impl Gpu {
         self.pool.clear();
         crate::pool::log_mark("seed switch");
         self.water.clear();
+        self.props.clear();
+        self.sea_props.clear();
+        self.shadow_dirty = true;
+    }
+
+    /// Shows a world that was loaded beside this one (`app/travel.rs`), in one step: its chunks are already on the GPU.
+    /// The old world's go into `pool` and `water`.
+    pub(crate) fn swap_world(&mut self, pool: &mut pool::Pool, water: &mut water::Parked) {
+        self.pool.swap(pool);
+        self.water.swap(water);
         self.props.clear();
         self.sea_props.clear();
         self.shadow_dirty = true;
@@ -453,7 +478,11 @@ impl Gpu {
         &mut self,
         block: Option<([i32; 3], BlockId)>,
         other: Option<[i32; 3]>,
+        around: Option<terrane_core::edge_outline::Around>,
     ) {
+        // Worked out once per aim: a shaped block's edges (none for any other block).
+        self.outline_edges =
+            around.map_or_else(Vec::new, |a| terrane_core::edge_outline::edges(&a));
         // A block the prop layer draws (a crop, a plant, a model block) is outlined along its own model: a thin white
         // line from the prop layer, not a box. Everything else keeps the box.
         let model = block.filter(|&(_, id)| {
@@ -466,6 +495,7 @@ impl Gpu {
             model.is_none_or(|(_, id)| {
                 terrane_core::block::aim_box(id).is_some() || !terrane_core::model::is_model(id)
             }),
+            [self.config.width, self.config.height],
         );
         let block = if model.is_some() { None } else { block };
         self.outline_block = block;
@@ -487,6 +517,7 @@ impl Gpu {
         const GROW: f32 = 0.004;
         const LINE_HALF_PX: f32 = 1.0;
         const HALO_HALF_PX: f32 = 2.5;
+        const EDGE_HALO_HALF_PX: f32 = 2.0;
         // World width of one pixel, per unit of distance: the main view's vertical field of view over the height.
         let px_per_dist =
             2.0 * (OUTLINE_FOV_DEG.to_radians() * 0.5).tan() / self.config.height.max(1) as f32;
@@ -499,6 +530,30 @@ impl Gpu {
                 lo[a] = lo[a].min(o[a] as f32 + bounds[a] - GROW);
                 hi[a] = hi[a].max(o[a] as f32 + bounds[a + 3] + GROW);
             }
+        }
+        if !self.outline_edges.is_empty() {
+            let local = [0, 1, 2].map(|a| eye[a] - b[a] as f32);
+            let mut halo = Vec::new();
+            let mut line = Vec::new();
+            for e in self.outline_edges.iter().filter(|e| e.faces_eye(local)) {
+                let out = e.outward();
+                let at = |p: [f32; 3]| [0, 1, 2].map(|k| b[k] as f32 + p[k] + out[k] * GROW);
+                let (p0, p1) = (at(e.a), at(e.b));
+                let mid = [0, 1, 2].map(|k| (p0[k] + p1[k]) * 0.5);
+                let dir = normalize([0, 1, 2].map(|k| p1[k] - p0[k]));
+                let view = [0, 1, 2].map(|k| eye[k] - mid[k]);
+                let px = length(view).max(0.1) * px_per_dist;
+                let side = cross(dir, view);
+                if length(side) < 1e-6 {
+                    continue;
+                }
+                let side = normalize(side);
+                push_quad(&mut line, p0, p1, side, px * LINE_HALF_PX);
+                // The voxel steps are small, so the halo is thinner than a whole block's.
+                push_quad(&mut halo, p0, p1, side, px * EDGE_HALO_HALF_PX);
+            }
+            self.upload_outline(halo, line);
+            return;
         }
         let corner = |i: usize| [0, 1, 2].map(|a| if (i >> a) & 1 == 1 { hi[a] } else { lo[a] });
         let mut halo: Vec<[f32; 3]> = Vec::with_capacity(72);
@@ -527,7 +582,19 @@ impl Gpu {
                 push_quad(&mut halo, p0, p1, side, dist * px_per_dist * HALO_HALF_PX);
             }
         }
+        self.upload_outline(halo, line);
+    }
+
+    /// Writes the halo's quads and then the line's, cut off at what the buffer holds.
+    fn upload_outline(&mut self, mut halo: Vec<[f32; 3]>, mut line: Vec<[f32; 3]>) {
+        halo.truncate(OUTLINE_VERTS / 2);
+        line.truncate(OUTLINE_VERTS / 2);
         let points: Vec<[f32; 3]> = halo.iter().chain(line.iter()).copied().collect();
+        if points.is_empty() {
+            self.outline_count = 0;
+            self.outline_halo_count = 0;
+            return;
+        }
         self.queue
             .write_buffer(&self.outline_buf, 0, bytemuck::cast_slice(&points));
         self.outline_halo_count = halo.len() as u32;
@@ -635,6 +702,9 @@ mod tests {
     }
 }
 
+/// The most vertices the outline holds, halo and line together: 500 edges of each, more than a shaped block has.
+pub(crate) const OUTLINE_VERTS: usize = 6000;
+
 /// The main view's vertical field of view, in degrees (the perspective the world is drawn with).
 const OUTLINE_FOV_DEG: f32 = 70.0;
 
@@ -669,8 +739,14 @@ fn normalize(a: [f32; 3]) -> [f32; 3] {
 mod lamp_fade_tests {
     use super::*;
 
-    fn at(x: f32) -> [f32; 3] {
-        [x, 10.5, 0.5]
+    /// A lantern (level 14) at `x`.
+    fn at(x: f32) -> [f32; 4] {
+        [x, 10.5, 0.5, 14.0]
+    }
+
+    /// The fade (0 to 1) packed in a slot's w.
+    fn fade(slot: [f32; 4]) -> f32 {
+        slot[3] - 2.0 * ((slot[3] - 0.00001) * 0.5).floor().max(0.0)
     }
 
     #[test]
@@ -679,13 +755,13 @@ mod lamp_fade_tests {
         let from = glam::Vec3::ZERO;
         let first = f.pack([at(2.0)].into_iter(), from, 0.1);
         assert!(
-            first[0][3] > 0.0 && first[0][3] < 1.0,
+            fade(first[0]) > 0.0 && fade(first[0]) < 1.0,
             "fading in, not snapped: {}",
-            first[0][3]
+            fade(first[0])
         );
-        let mut w = first[0][3];
+        let mut w = fade(first[0]);
         for _ in 0..20 {
-            w = f.pack([at(2.0)].into_iter(), from, 0.1)[0][3];
+            w = fade(f.pack([at(2.0)].into_iter(), from, 0.1)[0]);
         }
         assert_eq!(w, 1.0, "fully on after the fade time");
     }
@@ -699,9 +775,9 @@ mod lamp_fade_tests {
         }
         let out = f.pack(std::iter::empty(), from, 0.1);
         assert!(
-            out[0][3] > 0.0 && out[0][3] < 1.0,
+            fade(out[0]) > 0.0 && fade(out[0]) < 1.0,
             "fading out: {}",
-            out[0][3]
+            fade(out[0])
         );
         for _ in 0..20 {
             f.pack(std::iter::empty(), from, 0.1);
@@ -714,21 +790,47 @@ mod lamp_fade_tests {
     fn slots_never_overflow_and_the_nearest_are_wanted() {
         let mut f = LampFade::default();
         let from = glam::Vec3::ZERO;
-        let many: Vec<[f32; 3]> = (0..40).map(|i| at(i as f32 * 2.0)).collect();
+        let many: Vec<[f32; 4]> = (0..40).map(|i| at(i as f32 * 2.0)).collect();
         f.pack(many.iter().copied(), from, 10.0);
         let out = f.pack(many.iter().copied(), from, 10.0);
         // Nearest lantern (x = 0.0) is on and first; the list holds at most LAMP_SLOTS filled slots.
         assert_eq!(out[0][0], 0.0);
-        assert!(out.iter().all(|s| s[3] >= 0.0 && s[3] <= 1.0));
+        assert!(out.iter().all(|s| fade(*s) >= 0.0 && fade(*s) <= 1.0));
         let filled = out.iter().filter(|s| s[3] > 0.0).count();
         assert_eq!(filled, LAMP_SLOTS);
+    }
+
+    #[test]
+    fn a_slot_carries_its_sources_level_and_full_fade() {
+        let mut f = LampFade::default();
+        let candle = [2.0, 10.5, 0.5, 6.0];
+        let out = f.pack([candle].into_iter(), glam::Vec3::ZERO, 10.0);
+        let out = if fade(out[0]) < 1.0 {
+            f.pack([candle].into_iter(), glam::Vec3::ZERO, 10.0)
+        } else {
+            out
+        };
+        assert_eq!(out[0][3], 13.0, "twice level 6 plus a full fade");
+        assert_eq!(fade(out[0]), 1.0);
+    }
+
+    #[test]
+    fn a_crowd_of_candles_does_not_push_a_lantern_out() {
+        let mut f = LampFade::default();
+        let from = glam::Vec3::new(0.0, 10.5, 0.5);
+        let mut all: Vec<[f32; 4]> = (1..=20)
+            .map(|i| [i as f32 * 0.25, 10.5, 0.5, 6.0])
+            .collect();
+        all.push(at(9.0));
+        let out = f.pack(all.into_iter(), from, 10.0);
+        assert!(out.iter().any(|s| s[0] == 9.0));
     }
 
     #[test]
     fn packing_forty_lanterns_each_frame_is_cheap() {
         let mut f = LampFade::default();
         let from = glam::Vec3::ZERO;
-        let many: Vec<[f32; 3]> = (0..4000).map(|i| at((i % 200) as f32 * 3.0)).collect();
+        let many: Vec<[f32; 4]> = (0..4000).map(|i| at((i % 200) as f32 * 3.0)).collect();
         let t = std::time::Instant::now();
         for _ in 0..200 {
             f.pack(many.iter().copied(), from, 1.0 / 60.0);

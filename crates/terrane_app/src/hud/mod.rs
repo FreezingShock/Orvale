@@ -96,6 +96,17 @@ pub const MERGE_RANGE: f32 = 1.6;
 const MERGE_RISE: f32 = 1.0;
 /// How often resting drops look for a neighbour to merge with, in seconds.
 const MERGE_EVERY: f32 = 0.1;
+/// With more resting material drops than this on the ground, merging reaches `CROWD_MERGE_RANGE` and tops stacks
+/// up to the limit, so a swept field ends as a few heaps instead of hundreds of drops drawn every frame.
+pub const CROWD_DROPS: usize = 48;
+/// The merge reach in a crowd, in blocks.
+pub const CROWD_MERGE_RANGE: f32 = 3.2;
+
+/// Crowd merging, on unless `TERRANE_DROP_CROWD=0` (for timing it against the plain reach).
+fn crowd_merge() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_DROP_CROWD").map_or(true, |v| v != "0"))
+}
 /// How long a merged drop takes to slide into the one it joined, in seconds.
 pub const MERGE_TIME: f32 = 0.22;
 /// How long the pulse lasts on the drop that took in another, in seconds.
@@ -324,6 +335,8 @@ pub struct Hud {
     pub pickup_icons: u8,
     /// A capture's pinned clock for the streaks.
     pub streak_clock: Option<f32>,
+    /// Whole-frame times while icons fly, for `TERRANE_AB_UI_TIMING=1`.
+    pub streak_timer: streak::BurstTimer,
     /// The run of pickups, for the chime that climbs (`pickup_feel`).
     pub chain: orvale_core::pickup_fx::Chain,
     /// The app clock at the last `glints` call.
@@ -1179,7 +1192,8 @@ impl Hud {
 
     /// Merges resting drops of the same item that lie within `MERGE_RANGE` of each other into one stack, up to the
     /// stack limit. The one that joins slides into the other (`Ghost`) and the other pulses. Gear never merges (each
-    /// piece is its own). Checked every `MERGE_EVERY` seconds, not every frame.
+    /// piece is its own). Checked every `MERGE_EVERY` seconds, not every frame. In a crowd (`CROWD_DROPS`) the reach
+    /// widens and a drop that does not fit hands over what does, so fewer drops are left. No item is lost.
     pub fn merge_drops(&mut self, now: f32) {
         if now < self.merge_at {
             return;
@@ -1201,6 +1215,13 @@ impl Hud {
                 }
             }
         }
+        let crowd = crowd_merge() && groups.values().map(Vec::len).sum::<usize>() > CROWD_DROPS;
+        let range = if crowd {
+            CROWD_MERGE_RANGE
+        } else {
+            MERGE_RANGE
+        };
+        let limit = orvale_core::gameplay::inventory::STACK_LIMIT;
         for list in groups.values() {
             for (a_at, &i) in list.iter().enumerate() {
                 if self.drops[i].ghost.is_some() {
@@ -1218,11 +1239,21 @@ impl Hud {
                     };
                     let (a, b) = (self.drops[i].ground, self.drops[j].ground);
                     let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
-                    if flat > MERGE_RANGE || (a.y - b.y).abs() > MERGE_RISE {
+                    if flat > range || (a.y - b.y).abs() > MERGE_RISE {
                         continue;
                     }
                     let total = count + c2;
-                    if total > orvale_core::gameplay::inventory::STACK_LIMIT {
+                    if total > limit {
+                        if crowd && count < limit {
+                            // Fill this one; the other keeps the rest where it lies.
+                            self.drops[i].stack = Stack::Material { key, count: limit };
+                            self.drops[j].stack = Stack::Material {
+                                key,
+                                count: total - limit,
+                            };
+                            self.drops[i].pop = now;
+                            break;
+                        }
                         continue;
                     }
                     // The older drop (lower index) keeps its place and takes the count.
@@ -1599,6 +1630,9 @@ impl Hud {
         let cap = self.streak_cap();
         let mut landed = Vec::new();
         self.streaks.update(now, cap, &mut landed);
+        if crate::gpu_ab::ui_timing() {
+            self.streak_timer.frame(self.streaks.live());
+        }
         for (dest, rgb) in landed {
             let streak::Dest::Slot(k) = dest else {
                 continue;
@@ -3385,6 +3419,8 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             "orvale:rice_seeds",
             "orvale:corn",
             "orvale:corn_seeds",
+            "orvale:onion",
+            "orvale:onion_seeds",
             "orvale:carrot",
             "orvale:potato",
             "orvale:golden_carrot",
@@ -5315,6 +5351,48 @@ mod storm {
             assert_eq!((s.items, s.kinds), (40, 24));
             assert_eq!(parse("1,2"), None);
             assert_eq!(parse("a,b,c"), None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod crowd_merge_tests {
+    use super::*;
+
+    /// A swept 20x20 field: each cell leaves `wheat` wheat and `seeds` seeds. Returns (drops, items) after merging.
+    fn swept(wheat: u32, seeds: u32) -> (usize, u32) {
+        let mut hud = Hud::default();
+        for x in 0..20 {
+            for z in 0..20 {
+                let at = Vec3::new(x as f32 + 0.5, 0.0, z as f32 + 0.5);
+                for (key, count) in [("wheat", wheat), ("wheat_seeds", seeds)] {
+                    hud.spawn(Stack::Material { key, count }, at, 0.0);
+                }
+            }
+        }
+        for k in 0..600 {
+            hud.merge_drops(5.0 + k as f32 * MERGE_EVERY);
+        }
+        let items = hud
+            .drops
+            .iter()
+            .map(|d| match d.stack {
+                Stack::Material { count, .. } => count,
+                Stack::Gear(_) => 0,
+            })
+            .sum();
+        (hud.drops.len(), items)
+    }
+
+    #[test]
+    fn a_swept_field_ends_as_few_drops_and_keeps_every_item() {
+        for (wheat, seeds) in [(1, 2), (11, 22)] {
+            let (drops, items) = swept(wheat, seeds);
+            println!("swept field {wheat}+{seeds}: {drops} drops, {items} items");
+            assert_eq!(items, 400 * (wheat + seeds), "items lost or made");
+            // The fewest drops that can hold them, with room for the last partial heaps.
+            let least = (400 * wheat).div_ceil(99) + (400 * seeds).div_ceil(99);
+            assert!(drops <= least as usize + CROWD_DROPS, "{drops} drops");
         }
     }
 }

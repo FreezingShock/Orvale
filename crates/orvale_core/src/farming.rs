@@ -117,12 +117,25 @@ pub fn register() {
     let (dry, wet) = ids();
     terrane_core::block::mark_shaved_block(dry, dry, SHAVED_TOP);
     terrane_core::block::mark_shaved_block(wet, wet, SHAVED_TOP);
+    terrane_core::block::mark_shaved_block(damp_id(), damp_id(), SHAVED_TOP);
 }
 
 /// Whether a block id is tilled dirt, dry or wet.
 pub fn is_tilled(id: BlockId) -> bool {
     let (dry, wet) = ids();
-    id == dry || id == wet
+    id == dry || id == wet || id == damp_id()
+}
+
+/// Tilled dirt that stays wet by itself.
+pub const DAMP_TILLED: &str = "damp_tilled_dirt";
+
+pub fn damp_id() -> BlockId {
+    static ID: OnceLock<BlockId> = OnceLock::new();
+    *ID.get_or_init(|| {
+        blocks::REGISTRY
+            .id_of(DAMP_TILLED)
+            .expect("damp block is in the table")
+    })
 }
 
 /// The tilled block for a cell: wet or dry.
@@ -322,6 +335,7 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
         (Crop::Potato, 7),
         (Crop::Rice, 9),
         (Crop::Corn, 11),
+        (Crop::Onion, 13),
     ] {
         for stage in 0..=crate::crops::RIPE {
             let x = -6 + i32::from(stage);
@@ -460,6 +474,12 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         look("farm_lab_corn_stages", [-2.0, 2.4, 14.4], [-2.0, 1.0, 11.0]),
         look("farm_lab_cherry_field", [-8.0, 3.0, 12.0], [0.0, 1.0, 19.0]),
         look("farm_lab_cherry_close", [-3.0, 2.0, 14.5], [0.0, 1.0, 17.0]),
+        look(
+            "farm_lab_onion_stages",
+            [-2.0, 2.0, 16.4],
+            [-2.0, 0.6, 13.0],
+        ),
+        look("farm_lab_onion_ripe", [1.6, 1.2, 15.0], [1.0, 0.6, 13.0]),
         look("farm_lab_corn_ripe", [1.6, 1.8, 13.0], [1.0, 1.2, 11.0]),
         // The bales from the front.
         look("farm_lab_bales", [3.0, 2.6, -7.5], [3.0, 0.5, -3.0]),

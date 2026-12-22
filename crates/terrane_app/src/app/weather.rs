@@ -23,6 +23,9 @@ pub(crate) fn weather_on() -> bool {
 
 /// Real seconds for each eased value to move about two thirds of the way to its target.
 const OVERCAST_SECS: f32 = 25.0;
+/// How much faster the sky turns right after a pick in the pause menu, and for how many real seconds.
+const HURRY: f32 = 16.0;
+const HURRY_SECS: f32 = 6.0;
 const PRECIP_SECS: f32 = 14.0;
 const WIND_SECS: f32 = 8.0;
 /// Real seconds for open ground to soak through in full rain, and to dry under a clear sky.
@@ -188,6 +191,9 @@ pub(crate) struct Weather {
     held_flash: bool,
     gust_clock: f32,
     rng: u64,
+    /// Real seconds left in which the sky eases to a weather picked in the pause menu, many times faster than weather
+    /// turns by itself and with the game paused, so the pick is seen.
+    hurry: f32,
     primed: bool,
     /// Whether the season is cold enough for snow to lie (the model's `cold` past one half), as of the last step.
     cold: bool,
@@ -233,6 +239,7 @@ impl Weather {
             held_flash: false,
             gust_clock: 0.0,
             rng: 0x9e37_79b9_7f4a_7c15,
+            hurry: 0.0,
             primed: false,
             cold: false,
             snow_wait: 0.0,
@@ -264,6 +271,36 @@ impl Weather {
     /// Whether the realm's showers are falling hard enough to water crops.
     pub(crate) fn realm_showers(&self) -> bool {
         self.realm && self.rain > 0.25
+    }
+
+    /// Holds the weather `word` names from now on, or lets the climate decide again (None), and turns the sky to it
+    /// in a few seconds.
+    pub(crate) fn pick(&mut self, word: Option<&str>) {
+        self.forced = word.and_then(Forced::from_word).map(|f| (f, None));
+        self.hurry = HURRY_SECS;
+    }
+
+    /// The held weather as its `/weather` word, or None while the climate decides.
+    pub(crate) fn held_word(&self) -> Option<&'static str> {
+        self.forced.map(|(f, _)| match f {
+            Forced::Kind(k) => k.word(),
+            Forced::Snow => "snow",
+        })
+    }
+
+    /// What the sky is doing now, in one word for a label.
+    pub(crate) fn word(&self) -> &'static str {
+        if self.storm > 0.4 {
+            "Storm"
+        } else if self.snow > 0.1 {
+            "Snow"
+        } else if self.rain > 0.1 {
+            "Rain"
+        } else if self.overcast > 0.45 {
+            "Cloudy"
+        } else {
+            "Clear"
+        }
     }
 
     pub(crate) fn set_biome(&mut self, b: Biome) {
@@ -330,9 +367,24 @@ impl Weather {
         let (rain_t, snow_t) = weather::form(&s, place);
         let snap = self.frozen || !self.primed;
         self.primed = true;
+        // Just picked in the pause menu: the sky itself turns quickly, paused or not. The ground (wet, snow, puddles)
+        // keeps the game's own time.
+        let sky_dt = if self.hurry > 0.0 {
+            self.hurry -= dt;
+            dt * HURRY
+        } else if running {
+            dt
+        } else {
+            0.0
+        };
         let dt = if running { dt } else { 0.0 };
         let ease = |v: &mut f32, to: f32, secs: f32| {
-            *v += (to - *v) * if snap { 1.0 } else { 1.0 - (-dt / secs).exp() };
+            *v += (to - *v)
+                * if snap {
+                    1.0
+                } else {
+                    1.0 - (-sky_dt / secs).exp()
+                };
         };
         ease(&mut self.overcast, s.overcast, OVERCAST_SECS);
         // Rain only falls from a sky that has clouded over, so the clouds always come first.
@@ -850,6 +902,24 @@ mod tests {
         assert!(first_rain_overcast.unwrap() > 0.3, "rain before the clouds");
         assert!(w.rain > 0.5);
         assert!(w.wet > 0.3);
+    }
+
+    #[test]
+    fn a_pick_turns_the_sky_while_the_game_is_paused_and_nothing_else() {
+        let mut w = Weather::new(Climate::default(), local);
+        let cal = cal();
+        let t = WorldTime::at(&cal, 1, 0, 12.0);
+        w.pick(Some("clear"));
+        w.step(0.016, &cal, 1, t, 0.5, true);
+        w.pick(Some("storm"));
+        assert_eq!(w.held_word(), Some("storm"));
+        for _ in 0..(60 * 6) {
+            w.step(1.0 / 60.0, &cal, 1, t, 0.5, false);
+        }
+        assert!(w.rain > 0.5 && w.word() == "Storm", "rain {}", w.rain);
+        assert!(w.wet < 0.05, "the ground waits for the game");
+        w.pick(None);
+        assert_eq!(w.held_word(), None);
     }
 
     #[test]

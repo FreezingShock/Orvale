@@ -5,8 +5,8 @@ covers the same ground, the "Read instead" column says which. Newest first.
 
 | Date | Page | Scope | Read instead |
 | --- | --- | --- | --- |
+| 21 Dec 2026 | `AUDIT_LOAD_2026-12-21.md` | World load work: trees, rivers, empty chunks, -18% instructions | |
 | 12 Dec 2026 | `AUDIT_FEATURES_PERF_2026-12-12.md` | Perf after the 11-12 Dec features (creatures, particles, beds, sound, stations): Ir, sound warm-up, open PC jobs | |
-
 | 17 Dec 2026 | `AUDIT_PERF_2026-12-17.md` | Perf after the 16-17 Dec merges | |
 | 13 Dec 2026 | `RECIPE_GAPS_2026-12-13.md` | Every material and gear piece has a source and a use | |
 | 12 Dec 2026 | `AUDIT_FEATURES_2026-12-12.md` | Cost of wind, touch and juicy feedback | |

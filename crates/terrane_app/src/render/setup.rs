@@ -4,16 +4,40 @@ use super::shadow::SHADOW_SIZE;
 use super::{make_depth, make_pipeline, Globals, Gpu, DEPTH_FORMAT};
 use crate::mesh::Vertex;
 use crate::{gpu_cull, gpu_time, pacing, pool, startup, water};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use terrane_ui::glass::Glass;
 use winit::window::Window;
+
+/// The graphics instance being made since launch (see `start_instance`).
+static INSTANCE: Mutex<Option<std::thread::JoinHandle<wgpu::Instance>>> = Mutex::new(None);
+
+fn make_instance() -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+}
+
+/// Starts loading the graphics drivers (the wgpu instance) on a thread, so it overlaps the settings, the world plan and
+/// the window. `TERRANE_PIPE_OVERLAP=0` leaves it to `Gpu::new`, as before.
+pub(crate) fn start_instance() {
+    if std::env::var("TERRANE_PIPE_OVERLAP").as_deref() != Ok("0") {
+        if let Ok(mut job) = INSTANCE.lock() {
+            *job = Some(std::thread::spawn(make_instance));
+        }
+    }
+}
+
+fn take_instance() -> wgpu::Instance {
+    let job = INSTANCE.lock().ok().and_then(|mut job| job.take());
+    job.and_then(|job| job.join().ok())
+        .unwrap_or_else(make_instance)
+}
 
 impl Gpu {
     pub(crate) async fn new(window: Arc<Window>, capture: bool) -> Gpu {
         // The sprite library is meshed while the adapter, device and shaders are set up (see below).
         let lib_job = std::thread::spawn(orvale_core::sprites::world_library);
         let size = window.inner_size();
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = take_instance();
+        startup::mark("instance");
         let surface = instance
             .create_surface(window.clone())
             .expect("Orvale could not create a window surface for the GPU. Update the graphics driver and try again.");
@@ -324,6 +348,66 @@ impl Gpu {
                 cache: None,
             })
         };
+        let depth = make_depth(&device, &config);
+        // The screen passes and the two UI painters. They need no pipeline above, so they are built on one more thread
+        // beside those compiles. `TERRANE_PIPE_OVERLAP=0` builds them afterwards, as before.
+        let screen_passes = || {
+            let godrays = crate::godrays::Pass::new(
+                &device,
+                config.format,
+                &layout,
+                &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
+                crate::godrays::half_for(
+                    &std::env::var("TERRANE_GODRAYS_HALF").unwrap_or_default(),
+                ),
+                crate::godrays::cover_for(
+                    &std::env::var("TERRANE_GODRAYS_COVER").unwrap_or_else(|_| "1".into()),
+                ),
+                crate::godrays::v2_for(std::env::var("TERRANE_GODRAYS_V2").ok().as_deref()),
+            );
+            // Bloom and the colour grade (post.rs): needs the frame to be copyable, like the glass menus.
+            let mut post = crate::post::Pass::new(&device, config.format, &layout, can_copy);
+            if let Some(p) = post.as_mut() {
+                p.resize(&device, config.width, config.height);
+            }
+            let sky_half = crate::sky_half::enabled_for(
+                &std::env::var("TERRANE_SKY_HALF").unwrap_or_default(),
+            )
+            .then(|| {
+                crate::sky_half::Pass::new(
+                    &device,
+                    config.format,
+                    &layout,
+                    &depth,
+                    config.width,
+                    config.height,
+                )
+            });
+            let cloud_cache = crate::cloud_cache::config_for(
+                &std::env::var("TERRANE_CLOUD_CACHE").unwrap_or_default(),
+            )
+            .map(|(size, per_frame)| {
+                crate::cloud_cache::Cache::new(&device, &layout, &targets, size, per_frame)
+            });
+            let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
+            let ui = terrane_ui::Ui::new(&window, &device, config.format);
+            let under = terrane_ui::Under::new(&device, config.format);
+            let glass = Glass::new(&device, config.format);
+            let ring = super::ring::Reveal::new(&device, config.format, can_copy);
+            startup::mark("screen_passes");
+            (
+                godrays,
+                post,
+                sky_half,
+                cloud_cache,
+                culler,
+                ui,
+                under,
+                glass,
+                ring,
+            )
+        };
+        let overlap = std::env::var("TERRANE_PIPE_OVERLAP").as_deref() != Ok("0");
         let (
             world_pipeline,
             leaf_pipeline,
@@ -336,7 +420,9 @@ impl Gpu {
             actors,
             mut props,
             mut sea_props,
+            screen,
         ) = std::thread::scope(|s| {
+            let screen = overlap.then(|| s.spawn(&screen_passes));
             let world = s.spawn(|| {
                 let p = make_pipeline(
                     &device,
@@ -494,12 +580,13 @@ impl Gpu {
                 actors.join().expect("actor thread"),
                 props.join().expect("prop layer thread"),
                 sea_props.join().expect("sea prop layer thread"),
+                screen.map(|t| t.join().expect("screen pass thread")),
             )
         });
         let outline_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("outline"),
-            // Two quads (six vertices) per edge, twelve edges, for the halo and the line: 144 vertices of 12 bytes.
-            size: 144 * 12,
+            // Six vertices of 12 bytes per edge, for the halo and for the line.
+            size: (super::OUTLINE_VERTS * 12) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -528,49 +615,14 @@ impl Gpu {
             .collect();
         props.set_traits(&traits);
         sea_props.set_traits(&traits);
-        let depth = make_depth(&device, &config);
-        let mut godrays = crate::godrays::Pass::new(
-            &device,
-            config.format,
-            &layout,
-            &std::env::var("TERRANE_GODRAYS").unwrap_or_default(),
-            crate::godrays::half_for(&std::env::var("TERRANE_GODRAYS_HALF").unwrap_or_default()),
-            crate::godrays::cover_for(
-                &std::env::var("TERRANE_GODRAYS_COVER").unwrap_or_else(|_| "1".into()),
-            ),
-            crate::godrays::v2_for(std::env::var("TERRANE_GODRAYS_V2").ok().as_deref()),
-        );
-        godrays.set_depth(&device, &depth, config.width, config.height);
-        // Bloom and the colour grade (post.rs): needs the frame to be copyable, like the glass menus.
-        let mut post = crate::post::Pass::new(&device, config.format, &layout, can_copy);
-        if let Some(p) = post.as_mut() {
-            p.resize(&device, config.width, config.height);
-        }
         water.resize(&device, &depth, config.width, config.height);
-        let sky_half =
-            crate::sky_half::enabled_for(&std::env::var("TERRANE_SKY_HALF").unwrap_or_default())
-                .then(|| {
-                    crate::sky_half::Pass::new(
-                        &device,
-                        config.format,
-                        &layout,
-                        &depth,
-                        config.width,
-                        config.height,
-                    )
-                });
-        let cloud_cache = crate::cloud_cache::config_for(
-            &std::env::var("TERRANE_CLOUD_CACHE").unwrap_or_default(),
-        )
-        .map(|(size, per_frame)| {
-            crate::cloud_cache::Cache::new(&device, &layout, &targets, size, per_frame)
-        });
-        let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
+        let (mut godrays, post, sky_half, cloud_cache, culler, ui, under, glass, ring) =
+            match screen {
+                Some(built) => built,
+                None => screen_passes(),
+            };
+        godrays.set_depth(&device, &depth, config.width, config.height);
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
-        let ui = terrane_ui::Ui::new(&window, &device, config.format);
-        let under = terrane_ui::Under::new(&device, config.format);
-        let glass = Glass::new(&device, config.format);
-        let ring = super::ring::Reveal::new(&device, config.format, can_copy);
         startup::mark("ui");
         Gpu {
             actors,
@@ -619,6 +671,7 @@ impl Gpu {
             outline,
             outline_halo,
             outline_buf,
+            outline_edges: Vec::new(),
             outline_count: 0,
             outline_halo_count: 0,
             outline_block: None,

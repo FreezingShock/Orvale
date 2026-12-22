@@ -172,7 +172,7 @@ pub fn grass_for(biome: Biome) -> Block {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Biome {
     Ocean,
     Beach,

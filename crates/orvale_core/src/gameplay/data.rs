@@ -114,6 +114,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:onion",
+        name: "Onion",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:onion_seeds",
+        name: "Onion Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:carrot",
         name: "Carrot",
         family: Family::Oak,
@@ -5071,6 +5081,103 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         1,
         &[("orvale:rime_diamond_ingot", 2), ("orvale:emerald", 1)],
     ),
+    // Stained glass (13 Dec 2026 panes, dye recipe 21 Dec): eight glass round one dye.
+    makes(
+        "white_glass",
+        "White Glass",
+        8,
+        &[("glass", 8), ("orvale:white_dye", 1)],
+    ),
+    makes(
+        "light_gray_glass",
+        "Light Gray Glass",
+        8,
+        &[("glass", 8), ("orvale:light_gray_dye", 1)],
+    ),
+    makes(
+        "gray_glass",
+        "Gray Glass",
+        8,
+        &[("glass", 8), ("orvale:gray_dye", 1)],
+    ),
+    makes(
+        "black_glass",
+        "Black Glass",
+        8,
+        &[("glass", 8), ("orvale:black_dye", 1)],
+    ),
+    makes(
+        "brown_glass",
+        "Brown Glass",
+        8,
+        &[("glass", 8), ("orvale:brown_dye", 1)],
+    ),
+    makes(
+        "red_glass",
+        "Red Glass",
+        8,
+        &[("glass", 8), ("orvale:red_dye", 1)],
+    ),
+    makes(
+        "orange_glass",
+        "Orange Glass",
+        8,
+        &[("glass", 8), ("orvale:orange_dye", 1)],
+    ),
+    makes(
+        "yellow_glass",
+        "Yellow Glass",
+        8,
+        &[("glass", 8), ("orvale:yellow_dye", 1)],
+    ),
+    makes(
+        "lime_glass",
+        "Lime Glass",
+        8,
+        &[("glass", 8), ("orvale:lime_dye", 1)],
+    ),
+    makes(
+        "green_glass",
+        "Green Glass",
+        8,
+        &[("glass", 8), ("orvale:green_dye", 1)],
+    ),
+    makes(
+        "cyan_glass",
+        "Cyan Glass",
+        8,
+        &[("glass", 8), ("orvale:cyan_dye", 1)],
+    ),
+    makes(
+        "light_blue_glass",
+        "Light Blue Glass",
+        8,
+        &[("glass", 8), ("orvale:light_blue_dye", 1)],
+    ),
+    makes(
+        "blue_glass",
+        "Blue Glass",
+        8,
+        &[("glass", 8), ("orvale:blue_dye", 1)],
+    ),
+    makes(
+        "purple_glass",
+        "Purple Glass",
+        8,
+        &[("glass", 8), ("orvale:purple_dye", 1)],
+    ),
+    makes(
+        "magenta_glass",
+        "Magenta Glass",
+        8,
+        &[("glass", 8), ("orvale:magenta_dye", 1)],
+    ),
+    makes(
+        "pink_glass",
+        "Pink Glass",
+        8,
+        &[("glass", 8), ("orvale:pink_dye", 1)],
+    ),
     // Stone and earth.
     makes("sandstone", "Sandstone", 1, &[("sand", 4)]),
     makes("red_sandstone", "Red Sandstone", 1, &[("red_sand", 4)]),
@@ -5158,6 +5265,12 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
     ),
     makes("orvale:rice_seeds", "Rice Seeds", 2, &[("orvale:rice", 1)]),
     makes("orvale:corn_seeds", "Corn Seeds", 2, &[("orvale:corn", 1)]),
+    makes(
+        "orvale:onion_seeds",
+        "Onion Seeds",
+        2,
+        &[("orvale:onion", 1)],
+    ),
     // Bread (16 Dec 2026): three flour of one kind bake into that loaf at the grid.
     makes(
         "orvale:wheat_bread",

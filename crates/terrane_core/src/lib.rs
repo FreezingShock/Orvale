@@ -21,6 +21,7 @@ pub mod continent;
 pub mod coord;
 pub mod dimension;
 pub mod door;
+pub mod edge_outline;
 pub mod edit;
 pub mod entity;
 pub mod fine;

@@ -340,6 +340,8 @@ const FOOD_FAMILIES: &[&str] = &[
     "rice_seeds",
     "corn",
     "corn_seeds",
+    "onion",
+    "onion_seeds",
     "wheat_flour",
     "barley_flour",
     "wheat_bread",

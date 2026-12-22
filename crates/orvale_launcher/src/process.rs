@@ -535,7 +535,23 @@ pub const STEPS: [&str; 4] = [
     "Restarting the launcher",
 ];
 
-fn stage(tx: &Sender<Event>, label: &'static str, progress: f32) {
+/// The same list for an installed copy, which downloads a finished build (see `installed`).
+pub const INSTALLED_STEPS: [&str; 3] = [
+    "Getting ready",
+    "Downloading the new version",
+    "Restarting Orvale",
+];
+
+/// The steps this launcher goes through. The last one is always the restart.
+pub fn steps() -> &'static [&'static str] {
+    if orvale_shell::install::PACKAGED {
+        &INSTALLED_STEPS
+    } else {
+        &STEPS
+    }
+}
+
+pub fn stage(tx: &Sender<Event>, label: &'static str, progress: f32) {
     let _ = tx.send(Event::Stage { label, progress });
 }
 

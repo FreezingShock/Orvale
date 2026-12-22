@@ -19,8 +19,13 @@ pub enum Perk {
     SunkenTreasure,
     WideSow,
     RichSpread,
+    Replant,
+    WideReap,
+    DampSoil,
 }
 
+/// The Reap that Wide Reap adds: 10 is one more crop.
+pub const WIDE_REAP: f32 = 10.0;
 /// Seconds after the guard goes up in which a blow is parried.
 pub const PARRY_WINDOW: f32 = 0.25;
 /// Seconds the guard must have been down before a raise can parry, so tapping the button is no permanent parry.
@@ -44,7 +49,7 @@ pub const GUARD_SHARE: f32 = 0.5;
 pub const STEADY_SHARE: f32 = 0.25;
 
 impl Perk {
-    pub const ALL: [Perk; 12] = [
+    pub const ALL: [Perk; 15] = [
         Perk::SteadyGuard,
         Perk::CleavingFinisher,
         Perk::Parry,
@@ -57,6 +62,9 @@ impl Perk {
         Perk::SunkenTreasure,
         Perk::WideSow,
         Perk::RichSpread,
+        Perk::Replant,
+        Perk::WideReap,
+        Perk::DampSoil,
     ];
 
     pub const fn skill(self) -> HubSkill {
@@ -71,17 +79,19 @@ impl Perk {
             | Perk::LiveBait
             | Perk::GrappleLine
             | Perk::SunkenTreasure => HubSkill::Fishing,
-            Perk::WideSow | Perk::RichSpread => HubSkill::Farming,
+            Perk::WideSow | Perk::RichSpread | Perk::Replant | Perk::WideReap | Perk::DampSoil => {
+                HubSkill::Farming
+            }
         }
     }
 
     /// The skill level that opens it.
     pub const fn level(self) -> u32 {
         match self {
-            Perk::SteadyGuard | Perk::KeenEye => 3,
-            Perk::CleavingFinisher | Perk::QuickRecast => 6,
+            Perk::SteadyGuard | Perk::KeenEye | Perk::Replant => 3,
+            Perk::CleavingFinisher | Perk::QuickRecast | Perk::WideReap => 6,
             Perk::Parry | Perk::LiveBait | Perk::WideSow => 9,
-            Perk::Shockwave | Perk::GrappleLine => 12,
+            Perk::Shockwave | Perk::GrappleLine | Perk::DampSoil => 12,
             Perk::ReturnToSender | Perk::SunkenTreasure | Perk::RichSpread => 15,
         }
     }
@@ -95,6 +105,11 @@ impl Perk {
             Perk::CleavingFinisher => {
                 "Cleaving Finisher: the third strike hits all in front and stuns them"
             }
+            Perk::Replant => {
+                "Replant: a ripe crop you harvest is sown again from a seed in your bag"
+            }
+            Perk::WideReap => "Wide Reap: +10 Reap, one more ripe crop with each harvest",
+            Perk::DampSoil => "Damp Soil: ground you till stays wet with no water near",
             Perk::Parry => "Parry: guard just before a blow to take nothing and stun the attacker",
             Perk::Shockwave => "Shockwave: your air slam reaches farther, throws and stuns",
             Perk::ReturnToSender => "Return to Sender: a parried arrow flies back at the archer",
@@ -198,6 +213,15 @@ mod tests {
             push: 1.0,
         };
         assert_eq!(guarded(&p, false, false), open);
+    }
+
+    #[test]
+    fn wide_reap_adds_a_crop_of_reap() {
+        let mut p = Profile::new();
+        let reap = |p: &Profile| crate::stats::totals(p).get(crate::stats::Stat::Reap);
+        let before = reap(&p);
+        p.buttons.skill_xp[Skill::Farming.index()] = buttons::xp_for(6);
+        assert_eq!(reap(&p) - before, WIDE_REAP);
     }
 
     #[test]

@@ -45,6 +45,26 @@ pub(crate) struct WorldStats {
     pub(crate) holes: u32,
 }
 
+/// The ids round a block with an edge outline (`edge_outline`), for `Aimed::around`. Zeros for any other block.
+fn aim_around(
+    world: &mut World,
+    cell: [i32; 3],
+    id: BlockId,
+) -> terrane_core::edge_outline::Around {
+    let mut around = [0; 27];
+    if terrane_core::edge_outline::shape(id).is_some() {
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    around[terrane_core::edge_outline::around_index([dx, dy, dz])] =
+                        world.get_block(cell[0] + dx, cell[1] + dy, cell[2] + dz);
+                }
+            }
+        }
+    }
+    around
+}
+
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Aimed {
@@ -52,6 +72,8 @@ pub(crate) struct Aimed {
     pub(crate) id: BlockId,
     /// The other half of the door or bed aimed at, so the outline can wrap the whole of it.
     pub(crate) other: Option<[i32; 3]>,
+    /// The blocks round one with an edge outline (`edge_outline`), so it draws no line across a join. Else zeros.
+    pub(crate) around: terrane_core::edge_outline::Around,
     /// A right-click on it swings it (a door) instead of placing a block against it.
     pub(crate) swings: bool,
     /// A right-click on it rests in it (a bed) instead of placing a block against it.
@@ -76,6 +98,8 @@ fn aim_name(id: BlockId) -> &'static str {
 pub(crate) enum UseKind {
     /// Turns dirt or grass into tilled dirt, when the cell above is open.
     Till,
+    /// A till that leaves ground which stays wet by itself (the game's perk).
+    TillDamp,
     /// Takes the first water the aim passes through into the bucket.
     Scoop,
     /// Pours water into the open cell in front of the aimed face.
@@ -156,6 +180,8 @@ pub(crate) enum Cmd {
     },
     /// A Grower re-tills the bare ground under the air cell and sows it with its neighbours' crop.
     Till([i32; 3]),
+    /// Sows crop number `u8` in the open cell over tilled ground, and answers `Msg::Sown` when it took.
+    Sow([i32; 3], u8),
     /// A Grower's bone meal on the crop at the cell.
     Feed([i32; 3]),
     /// Snow weather near the player: lay a burst of snow layers (or, in a warm spell, thaw some) in one loaded chunk
@@ -214,14 +240,41 @@ pub(crate) enum Cmd {
 
 /// Most mesh, solid and prop messages the world may have sent that the app has not yet taken. While the count is above
 /// this, the world starts no new batch: meshes are built only as fast as they are uploaded, so a slow frame does not
-/// let expanded vertex data pile up in the channel (see `send_batch`). Each mesh is a few hundred kilobytes.
-pub(crate) const MESH_BACKLOG: usize = 256;
+/// let expanded vertex data pile up in the channel (see `send_batch`). 2048 lets the world build on while no frames
+/// are drawn (start-up, a slow title), for about 40 MB of vertices nearest first (a whole view is 155 MB). It was
+/// 256 until 21 Dec 2026, and the PC's load finished 0.47 s later for it.
+pub(crate) const MESH_BACKLOG: usize = 2048;
+
+/// `MESH_BACKLOG`, or `TERRANE_MESH_BACKLOG` for timing loads.
+fn mesh_backlog() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("TERRANE_MESH_BACKLOG")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(MESH_BACKLOG)
+    })
+}
+
+/// How near (in blocks) the next queued chunk must be for `TERRANE_NEAR_THREADS` to apply.
+const NEAR_THREADS_BLOCKS: f32 = 128.0;
+
+/// `TERRANE_NEAR_THREADS`: threads for batches near the player, for timing loads. Unset: the same as the rest.
+fn near_threads() -> Option<usize> {
+    static N: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("TERRANE_NEAR_THREADS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n| n >= 1)
+    })
+}
 
 pub(crate) enum Msg {
     /// A Grower villager (id) cut this ripe crop block at the cell: the app rolls its loot for the villager's hands.
     Reaped(u32, BlockId, [i32; 3]),
     /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
-    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
+    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 4]>),
     Drop(ChunkPos),
     /// The distance in blocks from the camera to the nearest chunk still queued to mesh (infinite when none is). Sent
     /// after each batch is taken, so the main thread can hold farther chunks back until the nearer ones reveal.
@@ -262,12 +315,16 @@ pub(crate) enum Msg {
     BannerPlaced(BlockId, [i32; 3]),
     /// A tool or bucket was used on a cell (see `Cmd::Use`): what it did, the cell that changed, and its bag slot.
     Used(UseKind, [i32; 3], Option<usize>),
+    /// A `Cmd::Sow` took: the crop's number, so its seed can be spent.
+    Sown(u8),
     /// A rest on a bed was asked for (`UseKind::Rest`): what the bed and the cells round it allow.
     Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
     Swung(Vec<terrane_core::swing::Swing>),
     /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
     Flap(bool, [i32; 3]),
+    /// A pressure plate at this cell sank (true) or sprang back.
+    Plate(bool, [i32; 3]),
     /// A slice of a carrot cake was eaten off the cake at this cell (`UseKind::Door` on a cake): the app starts the meal.
     Ate(&'static str),
     /// Flowing water just came down onto something: the cell it landed in and how far it fell, in blocks (a spill off
@@ -279,6 +336,8 @@ pub(crate) enum Msg {
     SaveFailed(String),
     /// A save that had failed has now written. The app says so once.
     SaveRecovered,
+    /// A save file was damaged or left alone. The app tells the player.
+    SaveNote(String),
 }
 
 /// Write the blocks now standing in a structure's box, with the edits made there, to its file under the saves.
@@ -307,6 +366,12 @@ fn save_structure(world: &mut World, name: &str, extras: &str) -> Result<(String
     // Windows spells a full path `\\?\C:\...`; the plain form is what Explorer and the chat should show.
     let shown = shown.strip_prefix(r"\\?\").unwrap_or(&shown).to_string();
     Ok((format!("{} KB", text.len() / 1024), shown))
+}
+
+/// When a swinging cell shows in the mesh again: as its turn ends. The picture stays up a little longer
+/// (`app::swings`), so the mesh is in before it goes; any sooner and the two would show at different angles.
+fn swing_rests_at() -> Instant {
+    Instant::now() + Duration::from_secs_f32(terrane_core::swing::secs())
 }
 
 /// Write the world's changed chunks. A failure goes to the app as `Msg::SaveFailed`, on every attempt. The app
@@ -521,6 +586,8 @@ fn worker(
     map: &mpsc::Sender<crate::map::Feed>,
     backlog: Arc<AtomicUsize>,
 ) {
+    // Which world load this thread's `TERRANE_LOAD_LOG` marks belong to.
+    let load_epoch = crate::load_log::epoch();
     // The block-art gallery (TERRANE_BLOCK_GALLERY, for captures) builds into a world with no saves, so it never
     // lands in a real save.
     let gallery = std::env::var_os("TERRANE_BLOCK_GALLERY").is_some();
@@ -815,7 +882,7 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
-    // Chunks are meshed on this many threads per batch (see `mesher`).
+    // Chunks are meshed on this many threads per batch now; each batch asks again, as play takes fewer (see `mesher`).
     let threads = mesher::threads();
     // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
     eprintln!(
@@ -1230,6 +1297,20 @@ fn worker(
                     let _ = reply.send(save_world(&mut world, &tx, &mut failing));
                 }
                 Cmd::Quit => {
+                    // Let go of every pressed plate, so the world is not saved with one stuck down and its door open.
+                    plates.step(
+                        f32::MAX,
+                        &[],
+                        &mut orvale_core::plates::Live {
+                            world: &mut world,
+                            remesh: &mut |c| remesh(&mut sent, c),
+                        },
+                    );
+                    // Nothing draws these turns: let the mesh show the cells again, here and in the next world.
+                    let mut cells = orvale_core::door_edits::take_held();
+                    cells.extend(held.iter().map(|&(_, c)| c));
+                    orvale_core::door_edits::release(&mut |_| {}, &cells);
+                    orvale_core::door_edits::take_swings(&mut world);
                     let _ = save_world(&mut world, &tx, &mut failing);
                     return;
                 }
@@ -1379,8 +1460,7 @@ fn worker(
                         aim_moved = true;
                         if kind == UseKind::Door {
                             let swings = orvale_core::door_edits::take_swings(&mut world);
-                            let at = Instant::now()
-                                + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
+                            let at = swing_rests_at();
                             for c in orvale_core::door_edits::take_held() {
                                 held.retain(|(_, h)| *h != c);
                                 held.push((at, c));
@@ -1425,6 +1505,19 @@ fn worker(
                         dirty = true;
                         // The cut crop goes back so the app can roll its normal loot for the villager.
                         let _ = tx.send(Msg::Reaped(id, id_cut, at));
+                    }
+                }
+                Cmd::Sow(cell, index) => {
+                    let [x, y, z] = cell;
+                    let crop = orvale_core::crops::Crop::ALL.get(usize::from(index));
+                    let open = world.get_block(x, y, z) == AIR
+                        && orvale_core::farming::is_tilled(world.get_block(x, y - 1, z));
+                    let sprout = crop.and_then(|c| orvale_core::farming::crop_block(*c, 0));
+                    if let (true, Some(sprout)) = (open, sprout) {
+                        world.set_block(x, y, z, sprout);
+                        remesh(&mut sent, cell);
+                        dirty = true;
+                        let _ = tx.send(Msg::Sown(index));
                     }
                 }
                 Cmd::Till(cell) => {
@@ -1496,8 +1589,7 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         let swings = orvale_core::door_edits::take_swings(&mut world);
-                        let at = Instant::now()
-                            + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
+                        let at = swing_rests_at();
                         for c in orvale_core::door_edits::take_held() {
                             held.retain(|(_, h)| *h != c);
                             held.push((at, c));
@@ -1512,21 +1604,33 @@ fn worker(
                     if who.is_empty() && plates.is_empty() {
                         continue;
                     }
+                    let mut touched = Vec::new();
                     let changed = plates.step(
                         plates_start.elapsed().as_secs_f32(),
                         &who,
                         &mut orvale_core::plates::Live {
                             world: &mut world,
-                            remesh: &mut |c| remesh(&mut sent, c),
+                            remesh: &mut |c| {
+                                touched.push(c);
+                                remesh(&mut sent, c)
+                            },
                         },
                     );
                     if changed {
+                        // The plates among the changed cells say whether they sank or rose, for their click.
+                        touched.sort_unstable();
+                        touched.dedup();
+                        for c in touched {
+                            let id = world.get_block(c[0], c[1], c[2]);
+                            if let Some((_, pressed)) = orvale_core::plates::plate_of(id) {
+                                let _ = tx.send(Msg::Plate(pressed, c));
+                            }
+                        }
                         dirty = true;
                         aim_moved = true;
                         // The doors a plate swung turn like a used one: their pictures, and the cells held back.
                         let swings = orvale_core::door_edits::take_swings(&mut world);
-                        let at = Instant::now()
-                            + Duration::from_secs_f32(terrane_core::swing::secs() - 0.06);
+                        let at = swing_rests_at();
                         for c in orvale_core::door_edits::take_held() {
                             held.retain(|(_, h)| *h != c);
                             held.push((at, c));
@@ -1674,6 +1778,7 @@ fn worker(
                     } else {
                         None
                     },
+                    around: aim_around(&mut world, cell, id),
                 })
             });
             if now != target {
@@ -1711,6 +1816,9 @@ fn worker(
             if tx.send(Msg::Stats(stats)).is_err() {
                 return;
             }
+        }
+        for note in world.take_save_notes() {
+            let _ = tx.send(Msg::SaveNote(note));
         }
         if last_save.elapsed() >= Duration::from_secs(30) {
             last_save = Instant::now();
@@ -1885,8 +1993,18 @@ fn worker(
         // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
         // Back-pressure: no new batch while the app is far behind (see `MESH_BACKLOG`). The in-flight batch still goes.
-        let behind = backlog.load(Ordering::Relaxed) > MESH_BACKLOG;
-        while !behind && batch.len() < mesher::batch_size(threads) {
+        let behind = backlog.load(Ordering::Relaxed) > mesh_backlog();
+        let batch_threads = match near_threads() {
+            Some(n)
+                if queue
+                    .last()
+                    .is_some_and(|p| chunk_dist(*p, cam) < NEAR_THREADS_BLOCKS) =>
+            {
+                n
+            }
+            _ => mesher::threads(),
+        };
+        while !behind && batch.len() < mesher::batch_size(batch_threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
@@ -1960,17 +2078,22 @@ fn worker(
             .chain(batch.iter().map(|(p, _)| p))
             .map(|p| chunk_dist(*p, cam))
             .fold(f32::INFINITY, f32::min);
+        // The batch being meshed has not been sent either, so the load marks count it (`Msg::Pending` does not).
+        let unsent = inflight_pos
+            .iter()
+            .map(|p| chunk_dist(*p, cam))
+            .fold(nearest, f32::min);
         // `TERRANE_LOAD_LOG` timestamps (see `load_log`): the nearby chunks are all sent, then every chunk in view is.
         if crate::load_log::enabled() {
-            if nearest >= (terrane_core::CS * 4) as f32 {
-                crate::load_log::mark("near_done");
+            if unsent >= (terrane_core::CS * 4) as f32 {
+                crate::load_log::near_sent(load_epoch, backlog.load(Ordering::Relaxed));
             }
             if queue.is_empty() && batch.is_empty() && inflight.is_none() {
-                crate::load_log::mark("all_done");
+                crate::load_log::mark_from(load_epoch, "all_done");
             }
         }
         // The launch-to-playable marks in the frame log: the nearby chunks are all sent (once per launch).
-        if !near_marked && nearest >= (terrane_core::CS * 4) as f32 {
+        if !near_marked && unsent >= (terrane_core::CS * 4) as f32 {
             near_marked = true;
             crate::startup::mark("near_done");
         }
@@ -1997,7 +2120,7 @@ fn worker(
                 jobs,
                 near,
                 leaf,
-                threads,
+                batch_threads,
                 &orvale_core::ground::PLANTS,
                 orvale_core::blocks::color,
             )
@@ -3080,7 +3203,7 @@ fn use_on(
             remesh(sent, cell);
             Some(cell)
         }
-        UseKind::Till => {
+        UseKind::Till | UseKind::TillDamp => {
             let hit = edit_hit(world, eye, dir, reach)?;
             let name = orvale_core::blocks::def(hit.id)?.name;
             if !orvale_core::farming::tillable(name) {
@@ -3092,7 +3215,12 @@ fn use_on(
             }
             let wet =
                 orvale_core::farming::hydrated_by(hit.block, |p| world.get_block(p[0], p[1], p[2]));
-            world.set_block(x, y, z, orvale_core::farming::tilled_for(wet));
+            let turned = if kind == UseKind::TillDamp {
+                orvale_core::farming::damp_id()
+            } else {
+                orvale_core::farming::tilled_for(wet)
+            };
+            world.set_block(x, y, z, turned);
             remesh(sent, hit.block);
             Some(hit.block)
         }
@@ -3519,6 +3647,7 @@ fn grow_crops(world: &mut World, sent: &mut HashSet<ChunkPos>, from: u64, to: u6
             .id_of(orvale_core::garden_blocks::RICH_SOIL)
             .is_some_and(|r| r == ground);
         let hydrated = ground == wet
+            || ground == orvale_core::farming::damp_id()
             || (rich
                 && orvale_core::farming::hydrated([x, y - 1, z], |c| {
                     orvale_core::farming::water(world.get_block(c[0], c[1], c[2]))
@@ -3743,7 +3872,7 @@ fn schedule_wetness(world: &mut World, jobs: &mut WetJobs, at: [i32; 3], clock: 
             for dx in -r..=r {
                 let t = [at[0] + dx, at[1] + dy, at[2] + dz];
                 let id = world.get_block(t[0], t[1], t[2]);
-                if !orvale_core::farming::is_tilled(id) {
+                if !orvale_core::farming::is_tilled(id) || id == orvale_core::farming::damp_id() {
                     continue;
                 }
                 let wet =
@@ -3787,7 +3916,7 @@ fn rehydrate_cell(world: &mut World, sent: &mut HashSet<ChunkPos>, t: [i32; 3]) 
         remesh(sent, t);
         return true;
     }
-    if !orvale_core::farming::is_tilled(id) {
+    if !orvale_core::farming::is_tilled(id) || id == orvale_core::farming::damp_id() {
         return false;
     }
     let wet = orvale_core::farming::hydrated_by(t, |p| world.get_block(p[0], p[1], p[2]));

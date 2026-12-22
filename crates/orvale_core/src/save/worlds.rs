@@ -4,7 +4,7 @@
 //!
 //! Pure data and file logic, no graphics. `store::world_dir` asks `active_folder` first, so every save file of the
 //! world being played lands in its own folder without each call site learning about ids.
-use super::store::write_atomic;
+use super::store::{note, read_backed, write_atomic, BACKUP_FILE, PLAYER_FILE};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -164,12 +164,31 @@ fn decode(line: &str) -> Option<World> {
 /// Every world: the list file, then any `seed_<n>` folder not yet in it (adopted, not copied). Sorted favourites
 /// first, then most recently played, then newest.
 pub fn load(root: &Path) -> Vec<World> {
-    let mut list: Vec<World> = fs::read_to_string(root.join(LIST_FILE))
-        .map(|t| t.lines().filter_map(decode).collect())
-        .unwrap_or_default();
+    // One bad line fails the whole file, so the backup is used rather than a list with a world missing.
+    let mut list: Vec<World> = read_backed(&root.join(LIST_FILE), "Your worlds", |t| {
+        let lines = t.lines().filter(|l| !l.trim().is_empty());
+        let all: Option<Vec<World>> = lines.map(decode).collect();
+        all.filter(|w| !w.is_empty())
+            .ok_or_else(|| "a line does not read".to_owned())
+    })
+    .value
+    .unwrap_or_default();
     if let Ok(entries) = fs::read_dir(root) {
         for e in entries.flatten() {
             let folder = e.file_name().to_string_lossy().into_owned();
+            if folder.starts_with("world_") && !list.iter().any(|w| w.folder == folder) {
+                if let Some(mut w) = adopt(root, &folder) {
+                    if list.iter().any(|o| o.id == w.id) {
+                        w.id = next_id(root, &list);
+                    }
+                    note(format!(
+                        "The world {} was missing from your world list and is back.",
+                        w.name
+                    ));
+                    list.push(w);
+                }
+                continue;
+            }
             let Some(seed) = folder
                 .strip_prefix("seed_")
                 .and_then(|n| n.parse::<u64>().ok())
@@ -211,10 +230,59 @@ pub fn load(root: &Path) -> Vec<World> {
     list
 }
 
+/// Each world's folder keeps its own line of the list, so a lost list does not lose the world.
+const INFO_FILE: &str = "world.txt";
+
+/// A `world_<id>` folder the list does not name: its own line, or failing that the seed from its player save.
+fn adopt(root: &Path, folder: &str) -> Option<World> {
+    let dir = root.join(folder);
+    let id: u64 = folder.strip_prefix("world_")?.parse().ok()?;
+    let own = fs::read_to_string(dir.join(INFO_FILE))
+        .ok()
+        .and_then(|t| decode(t.lines().next()?))
+        .filter(|w| w.folder == folder);
+    if own.is_some() {
+        return own;
+    }
+    let seed = [PLAYER_FILE, BACKUP_FILE].into_iter().find_map(|f| {
+        let bytes = fs::read(dir.join(f)).ok()?;
+        Some(super::codec::decode(&bytes).ok()?.snapshot.seed)
+    })?;
+    Some(World {
+        id,
+        name: clean_name(&format!("Recovered world {id}")),
+        seed,
+        size: Size::Small,
+        favorite: false,
+        created: now(),
+        played: now(),
+        playtime: 0,
+        folder: folder.to_owned(),
+        hue: default_hue(id),
+    })
+}
+
+/// An id that no listed world and no `world_<id>` folder has, so a new world never lands in an old one's folder.
+fn next_id(root: &Path, list: &[World]) -> u64 {
+    let folders = fs::read_dir(root).into_iter().flatten().flatten();
+    let used = folders.filter_map(|e| {
+        let name = e.file_name();
+        name.to_str()?.strip_prefix("world_")?.parse::<u64>().ok()
+    });
+    list.iter().map(|w| w.id).chain(used).max().unwrap_or(0) + 1
+}
+
 /// Writes the whole list, atomically.
 pub fn save(root: &Path, worlds: &[World]) -> io::Result<()> {
     let text: String = worlds.iter().map(encode).collect();
-    write_atomic(&root.join(LIST_FILE), text.as_bytes())
+    write_atomic(&root.join(LIST_FILE), text.as_bytes())?;
+    for w in worlds {
+        let info = root.join(&w.folder).join(INFO_FILE);
+        if root.join(&w.folder).is_dir() && !info.exists() {
+            write_atomic(&info, encode(w).as_bytes())?;
+        }
+    }
+    Ok(())
 }
 
 /// Adds a world and writes the list. Returns it.
@@ -231,7 +299,7 @@ pub fn create_hued(
     hue: Option<u8>,
 ) -> io::Result<World> {
     let mut list = load(root);
-    let id = list.iter().map(|w| w.id).max().unwrap_or(0) + 1;
+    let id = next_id(root, &list);
     let w = World {
         id,
         name: clean_name(name),
@@ -247,8 +315,8 @@ pub fn create_hued(
             .unwrap_or_else(|| default_hue(id)),
     };
     list.push(w.clone());
-    save(root, &list)?;
     fs::create_dir_all(root.join(&w.folder))?;
+    save(root, &list)?;
     Ok(w)
 }
 

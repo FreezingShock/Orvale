@@ -17,6 +17,7 @@ Every file here is listed below (`tools/check_drift.sh` fails when one is missin
 | File | What it covers |
 | --- | --- |
 | `ORVALE_LOOK.md`, `BRAND_DIRECTIONS.md` | Palette, type, controls, motion, and why. Values are in `crates/orvale_shell/src/theme.rs`; boards in `brand/boards/`. |
+| `../../brand/STYLE.md` | The Oathblade brand: logo, icon, cairn, banner, their colours and rules. |
 | `HEARTHBOOK.md`, `FACES_AND_BLOCK_MENUS.md` | The central game menu; Pack, Creative, chest and furnace faces. |
 | `PLATE_STYLE.md`, `BUTTONS.md`, `TOASTS.md`, `BIOME_CARD.md` | The second menu style and the UI pieces built on it. |
 | `TOOLTIPS_AND_ATTRIBUTES.md` | What an item tooltip shows, attribute lines and profile tiles. |

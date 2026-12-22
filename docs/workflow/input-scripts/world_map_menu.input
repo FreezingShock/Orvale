@@ -1,18 +1,26 @@
 # World map right-click menu: open N, right-click a spot, shot the menu, then pick "Teleport here" (the first item
 # under the pointer, about 45 px below and 5 px right of the click) and shot the result. The shots are the check by eye.
-wait_ms 3000
-click left 640 466
+wait_ms 6000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
 wait_ms 14000
 key tap KeyN
 wait_ms 2500
-click right 560 300
+mouse move 560 300
+wait 3
+mouse down right
+mouse up right
 wait_ms 1500
 shot map_menu_open
-click left 605 347
+mouse move 605 347
+wait 3
+mouse down left
+mouse up left
 wait_ms 2500
 shot map_after_teleport
-# The map is centred on the player, and the spawn moved off the origin (#993), so the click lands at world -59, -26 and the
-# toast reads about "Teleported to -58.5 y -25.5". Ground height there is not fixed (pine forest), so y gets a wide
-# tolerance: x and z within 12 blocks prove the teleport went to the click, far from the spawn at -19, 4.
-expect pos -58.5 58 -25.5 12
+# The map is centred on the player at half a block a pixel, and the click is 80 left and 60 up of the middle, so from the
+# seed 7 spawn (-115, -85) it lands at -155, -115. Ground height there is not fixed, so the tolerance is wide.
+expect pos -155 62 -115 14
 quit

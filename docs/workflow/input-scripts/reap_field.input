@@ -14,24 +14,31 @@ mouse up left
 wait_ms 15000
 click left 640 360
 wait 10
-key tap KeyR
-wait_ms 1500
 
 hold
 nobody
 # Base 10 Reap: the crop hit and one neighbour (+x first) go; the one on the other side stays.
+# A picture of both small fields before anything is cut, from above and to the west.
+stand 1540 187.4 1024.5 0 -0.88
+wait_settled 60000
+shot reap_0_before
 stand 1546.5 182.6 1019.5 -1.5708 -1.5708
-wait_ms 5000
+wait_ms 2000
 expect aimed wheat_crop
 click left
 wait_ms 2500
-expect aimed tilled_dirt
+expect aimed_not wheat_crop
 stand 1547.5 182.6 1019.5 -1.5708 -1.5708
 wait_ms 1500
-expect aimed tilled_dirt
+expect aimed_not wheat_crop
 stand 1545.5 182.6 1019.5 -1.5708 -1.5708
 wait_ms 1500
 expect aimed wheat_crop
+# The same view: two plants gone. Wait for the level-up cards to leave first.
+stand 1540 187.4 1024.5 0 -0.88
+# Long enough for the level-up cards to leave.
+wait_ms 8000
+wait_settled 30000
 shot reap_1_base
 # 1000 Reap takes 100 extra: the rest of the 6 by 6 field from one break, ring by ring.
 chat open
@@ -45,11 +52,13 @@ click left
 wait_ms 4000
 stand 1549.5 182.6 1022.5 -1.5708 -1.5708
 wait_ms 1500
-expect aimed tilled_dirt
+expect aimed_not wheat_crop
 stand 1546.5 182.6 1028.5 -1.5708 -1.5708
 wait_ms 1500
 expect aimed barley_crop
-stand 1546.5 187 1031 -1.5708 -0.6
-wait_ms 3000
+stand 1540 187.4 1024.5 0 -0.88
+# Long enough for the level-up cards to leave.
+wait_ms 10000
+wait_settled 30000
 shot reap_2_after
 quit

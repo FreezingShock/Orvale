@@ -8,7 +8,7 @@ First user: the lantern. Built to be reused (fences, chests, doors, lampposts).
 
 **Placing.** `model::choose(id, normal, look, supported)` picks the state: the clicked face first, then floor, ceiling, and walls nearest the facing direction. Placement needs air; the player's own body never blocks it.
 
-**Targeting.** `ray::cast` hits a model only where its box is (`model::ray_box`), so the aim passes through the empty part of the cell. The outline draws the box.
+**Targeting.** `ray::cast` hits a model only where its box is (`model::ray_box`), so the aim passes through the empty part of the cell. The outline of a `mark_box_outline` model draws the box; every other prop-drawn block (plants, pots, lanterns) gets one line round its silhouette on screen (`PropLayer::draw_target`: the model marks its pixels at the near plane, widened one line width, then eight shifted white copies show only off the mark). It works for solid and flat-card meshes alike; do not grow faces along their normals for it.
 
 **Support.** `orvale_core::models::supports(block, attach)`: a solid cube (not water, leaves, glass or another model). `worker::drop_unsupported` runs after a break and cascades, across chunk borders too, and drops the base item.
 

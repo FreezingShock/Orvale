@@ -38,10 +38,17 @@ pub static BAKING: AtomicBool = AtomicBool::new(false);
 /// the card and the memory (on an 8 GB Mac that can freeze the whole machine). The next launch bakes again.
 static STOP: AtomicBool = AtomicBool::new(false);
 
-/// Stop a bake in progress because the game is starting. Does nothing when no bake is running.
+/// Stop a bake in progress because the game is starting or an update is about to replace it. Does nothing when no bake is
+/// running. Waits for the bake's game to be gone (the bake looks every half second): a launcher that closes on Play
+/// would otherwise end first and leave that second game running behind the player's.
 pub fn stop_for_play() {
-    if BAKING.load(Ordering::Relaxed) {
-        STOP.store(true, Ordering::Relaxed);
+    if !BAKING.load(Ordering::Relaxed) {
+        return;
+    }
+    STOP.store(true, Ordering::Relaxed);
+    let asked = Instant::now();
+    while BAKING.load(Ordering::Relaxed) && asked.elapsed() < Duration::from_secs(3) {
+        thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -56,8 +63,14 @@ pub fn milestone() -> (u32, u32) {
     (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
 }
 
-/// Where sets live: `target/panoramas` under the repo, or next to the launcher when there is no repo.
+/// Where sets live: `target/panoramas` under the repo, or next to the launcher when there is no repo. An installed copy
+/// keeps them in the player's Orvale folder, because its program folder is replaced by updates or read-only.
 pub fn base(root: Option<&Path>, exe_dir: Option<&Path>) -> PathBuf {
+    if orvale_shell::install::PACKAGED {
+        if let Some(dir) = orvale_shell::settings::config_dir() {
+            return dir.join("panoramas");
+        }
+    }
     match root {
         Some(root) => root.join("target").join("panoramas"),
         None => exe_dir.unwrap_or(Path::new(".")).join("panoramas"),

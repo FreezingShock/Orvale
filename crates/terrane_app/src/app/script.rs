@@ -34,6 +34,7 @@ impl App {
                 .map_or(String::new(), |g| g.pool.reveal_state());
             format!("world synced {:?}, {pool}", self.settle_sync)
         };
+        run.gateway_frame(self.far_side_ready(), self.travel_dimension(), now);
         run.near_frame(
             self.gpu
                 .as_ref()
@@ -156,6 +157,28 @@ impl App {
                 )),
                 None => run.record(false, format!("quest track {key}: no such quest")),
             },
+            Act::Craft(key) => {
+                let ok = self.script_craft(&key);
+                run.record(ok, format!("craft {key}"));
+            }
+            Act::TradeBuy => {
+                let ok = self.script_trade_buy();
+                run.record(ok, "trade buy".to_string());
+            }
+            Act::Strike(name) => {
+                // A miss is no failure: a script strikes until the thing is down.
+                let hit = self.script_strike(&name);
+                let left = hit.map_or_else(|| "none".into(), |h| format!("health left {h:.0}"));
+                run.report.push(format!("strike {name} ({left})"));
+            }
+            Act::FarmXp(n) => {
+                self.farming_xp(n);
+                run.report.push(format!("farm_xp {n}"));
+            }
+            Act::Die => {
+                let dead = self.script_die();
+                run.record(dead, "die".to_string());
+            }
             Act::QuestTake(name) => {
                 let ok = self.script_quest_take(&name);
                 run.record(ok, format!("quest take {name}"));
@@ -173,6 +196,11 @@ impl App {
                 crate::worker::SKIPPED_TICKS.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
             }
             Act::Conjure(slot) => self.gateway_conjure(slot),
+            Act::KeepGateway => {
+                if let Some((gate, _)) = self.gateway.live.as_mut() {
+                    gate.keep();
+                }
+            }
             Act::StandReturn => {
                 if let Some((at, yaw)) = self.return_approach() {
                     self.script_act(
@@ -358,6 +386,10 @@ impl App {
                     format!("expect barrel_min {item} {n} (got {got})"),
                 )
             }
+            Check::Guide { done } => {
+                let got = self.guide_done();
+                (got == *done, format!("expect guide {done} (got {got})"))
+            }
             Check::Kills { creature, min } => {
                 let got = self.profile.creature_kills(creature);
                 (
@@ -423,6 +455,14 @@ impl App {
                     got == *want,
                     format!("expect chat {} (got {})", open_word(*want), open_word(got)),
                 )
+            }
+            Check::Weather(want) => {
+                let got = self.weather.held_word().unwrap_or("natural");
+                (got == want, format!("expect weather {want} (got {got})"))
+            }
+            Check::Time(want) => {
+                let got = self.sky.time_word();
+                (got == want, format!("expect time {want} (got {got})"))
             }
             Check::Debug(want) => {
                 let got = self.fps.preset.name().to_lowercase();
@@ -518,6 +558,13 @@ impl App {
             Check::Aimed(name) => {
                 let got = self.aimed_name();
                 (got == name, format!("expect aimed {name} (got {got})"))
+            }
+            Check::AimedNot(name) => {
+                let got = self.aimed_name();
+                (
+                    got != name && got != "none",
+                    format!("expect aimed_not {name} (got {got})"),
+                )
             }
             Check::Selected(n) => {
                 let got = self.profile.hotbar.selected();

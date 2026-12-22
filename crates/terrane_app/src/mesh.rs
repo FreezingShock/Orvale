@@ -89,9 +89,9 @@ pub(crate) fn lamp_far_on() -> bool {
     *ON.get_or_init(|| std::env::var("TERRANE_LAMP_FAR").as_deref() != Ok("0"))
 }
 
-/// World positions of a chunk's lanterns, at the centre of each block. Finest chunks keep them exactly. Coarser
+/// World positions of a chunk's light sources, at the centre of each block, with each one's level in the fourth place. Finest chunks keep them exactly. Coarser
 /// levels (when `lamp_far_on`) keep them at their cell's centre, so lanterns light the far ground too.
-pub(crate) fn lamp_points(pos: ChunkPos, lamps: &[[u8; 3]]) -> Vec<[f32; 3]> {
+pub(crate) fn lamp_points(pos: ChunkPos, lamps: &[[u8; 4]]) -> Vec<[f32; 4]> {
     if pos.lod != 0 && !lamp_far_on() {
         return Vec::new();
     }
@@ -104,6 +104,7 @@ pub(crate) fn lamp_points(pos: ChunkPos, lamps: &[[u8; 3]]) -> Vec<[f32; 3]> {
                 ox as f32 + (l[0] as f32 + 0.5) * cell,
                 oy as f32 + (l[1] as f32 + 0.5) * cell,
                 oz as f32 + (l[2] as f32 + 0.5) * cell,
+                l[3] as f32,
             ]
         })
         .collect()
@@ -339,7 +340,7 @@ pub(crate) fn expand(
     // draws them; a coarse ring samples the stair as one block of its own cells, so it gets no step.
     if pos.lod == 0 {
         for f in &mesh.shaped {
-            push_shape_face(&mut out, origin, cell, f);
+            push_shape_face(&mut out, origin, cell, f, light);
         }
     }
     let solid = out.len() as u32;
@@ -592,7 +593,8 @@ fn push_cards(
 /// The colour bytes of a vertex that carries its own colour (tint mode): the low bit of green is set, so the shader
 /// knows to use the colour as it is. At most 1/255 off the colour.
 /// One rectangle of a shaped block's face (see `terrane_core::mesh::ShapeFace`). It takes the block's id, so the
-/// shader draws its art from the world position, as it does for a full face. Light is not baked into it. Its
+/// shader draws its art from the world position, as it does for a full face. Block light is baked at each corner
+/// (`shape_light`). Its
 /// occlusion level at each corner is the cell face's four corner levels (`ShapeFace::ao`) weighed by where the corner
 /// sits in the cell, so a stair's tread darkens where it meets a wall and an open one stays as bright as before.
 fn push_shape_face(
@@ -600,11 +602,11 @@ fn push_shape_face(
     origin: [f32; 3],
     cell: f32,
     f: &terrane_core::mesh::ShapeFace,
+    light: Option<&[u8]>,
 ) {
     let block = f.block as usize;
     let d = usize::from(f.face / 2);
     let (u, v) = ((d + 1) % 3, (d + 2) % 3);
-    let rgb = by_id(f.block, 0);
     let seasonal = season_mode(block);
     let corner = |a: f32, b: f32| {
         let mut p = [
@@ -615,6 +617,7 @@ fn push_shape_face(
         p[d] += f32::from(f.at) / 16.0;
         p[u] += (f32::from(f.rect[0]) + a * f32::from(f.rect[2] - f.rect[0])) / 16.0;
         p[v] += (f32::from(f.rect[1]) + b * f32::from(f.rect[3] - f.rect[1])) / 16.0;
+        let rgb = by_id(f.block, light.map_or(0, |l| shape_light(l, f, p[u], p[v])));
         Vertex {
             pos: [
                 origin[0] + p[0] * cell,
@@ -644,6 +647,41 @@ fn push_shape_face(
             tri.swap(1, 2);
         }
     }
+}
+
+/// Block light at a point on a shaped face (`pu`, `pv` are its cell-space coordinates on the face's two axes).
+/// The air side of a face on the cell's edge is the neighbour cell; a face inside the cell (a step's tread or
+/// riser) reads the block's own cell, which the flood fill lights since a shaped block does not stop light. The
+/// cell face's four corner levels are smoothed like a full face's and blended by the point's place in the cell,
+/// so a stair meets the blocks beside it without a seam and a solid block (level 0) passes nothing through.
+pub(crate) fn shape_light(light: &[u8], f: &terrane_core::mesh::ShapeFace, pu: f32, pv: f32) -> u8 {
+    let d = usize::from(f.face / 2);
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    let cell = f.cell.map(i32::from);
+    let front = cell[d]
+        + match (f.face % 2, f.at) {
+            (0, 16) => 1,
+            (1, 0) => -1,
+            _ => 0,
+        };
+    let at = |a: i32, b: i32| {
+        let near = |du: i32, dv: i32| {
+            let mut c = [0i32; 3];
+            c[u] = cell[u] + a + du;
+            c[v] = cell[v] + b + dv;
+            c[d] = front;
+            c
+        };
+        f32::from(terrane_core::light::corner_level(
+            light,
+            [near(-1, -1), near(0, -1), near(-1, 0), near(0, 0)],
+        ))
+    };
+    let fu = (pu - cell[u] as f32).clamp(0.0, 1.0);
+    let fv = (pv - cell[v] as f32).clamp(0.0, 1.0);
+    let low = at(0, 0) * (1.0 - fu) + at(1, 0) * fu;
+    let high = at(0, 1) * (1.0 - fu) + at(1, 1) * fu;
+    (low * (1.0 - fv) + high * fv).round() as u8
 }
 
 /// The occlusion level (0 dark to 3 open) at a point on a shaped face: the cell face's four corner levels, blended by
@@ -1034,4 +1072,59 @@ fn follows_seasons(block: usize) -> bool {
         ]
         .iter()
         .any(|&b| b as usize == block)
+}
+
+#[cfg(test)]
+mod shape_light_tests {
+    use super::shape_light;
+    use terrane_core::mesh::{pidx, ShapeFace, P};
+
+    fn face(face: u8, at: u8) -> ShapeFace {
+        ShapeFace {
+            cell: [5, 5, 5],
+            face,
+            at,
+            rect: [0, 0, 16, 16],
+            block: 1,
+            ao: 0xFF,
+        }
+    }
+
+    /// Light of 10 everywhere on one side of the plane x = 5 (chunk cells), 0 on the other.
+    fn half(lit: impl Fn(i32) -> bool) -> Vec<u8> {
+        let mut l = vec![0u8; P * P * P];
+        for y in 0..P {
+            for z in 0..P {
+                for x in 0..P {
+                    if lit(x as i32 - 1) {
+                        l[pidx(x, y, z)] = 10;
+                    }
+                }
+            }
+        }
+        l
+    }
+
+    #[test]
+    fn a_face_on_the_cell_edge_takes_the_neighbour_and_an_inner_one_its_own_cell() {
+        // +x face on the edge: lit by the cell at x = 6 only.
+        let beyond = half(|x| x == 6);
+        assert_eq!(shape_light(&beyond, &face(0, 16), 5.5, 5.5), 10);
+        assert_eq!(shape_light(&beyond, &face(0, 8), 5.5, 5.5), 0);
+        // A step's inner face, either way round, reads the block's own cell.
+        let own = half(|x| x == 5);
+        assert_eq!(shape_light(&own, &face(0, 8), 5.5, 5.5), 10);
+        assert_eq!(shape_light(&own, &face(1, 8), 5.5, 5.5), 10);
+        // -x face on the edge: the cell at x = 4.
+        assert_eq!(shape_light(&half(|x| x == 4), &face(1, 0), 5.5, 5.5), 10);
+    }
+
+    #[test]
+    fn light_behind_a_wall_does_not_reach_a_shaped_face() {
+        // The wall is the unlit cell at x = 6; the light is beyond it.
+        let l = half(|x| x >= 7);
+        for (pu, pv) in [(5.0, 5.0), (5.5, 5.5), (6.0, 6.0)] {
+            assert_eq!(shape_light(&l, &face(0, 16), pu, pv), 0);
+        }
+    }
 }

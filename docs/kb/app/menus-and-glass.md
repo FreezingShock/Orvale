@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Draw every menu (title, pause, options, seed prompt, time and season pickers, the hub, the versions cards, the gallery)
+Draw every menu (title, pause, options, seed prompt, the hub, the versions cards, the gallery)
 over the world, in one of two looks: stone (the default) or liquid glass (blurred panels). The menus are egui code. The
 window owns drawing; the game owns what the menus say and what they ask for.
 
@@ -37,7 +37,7 @@ Game (`crates/orvale_game/src/menu/`):
 - `morph.rs`: `Morph` and `Layer`. For the pause-family pages, each page is a layer whose opacity and scale `motion::spring` drives
   toward shown or hidden. A page that is already fading is retargeted, so presses never restart it. `go`, `leave_all`, `step(dt)`, `layers`,
   `settled`.
-- `pause.rs`: pause (Esc), the seed prompt, the time and season pickers. `title.rs`: the title screen with its live
+- `pause.rs`: pause (Esc) and the seed prompt. `sky_rows.rs`: the pause page's sky picker (time, season, weather; icons in `sky_glyphs.rs`), which acts at once and lifts the blur while in use. `title.rs`: the title screen with its live
   panorama. `options.rs`: tabs (Graphics, Sound, Controls, Interface) and their rows; each row is `Rows::row(ui, label, ..)`, and `SETTINGS` plus the binds feed the search (a test keeps the two in step). `search.rs`: the shared search (bar, ranked list with gold matches, `Provider` hook so another menu such as the recipe viewer can add hits; `Menu::pending_jump` carries a hit the options page does not own). Ctrl+F focuses the bar, Enter jumps, Esc clears first. Capture presets: `options+find_<words>`, `options+jump_<label>`. `versions.rs`: one card per release
   from `orvale_core::changelog`. `gallery.rs`: every control state on one page, for captures. `book.rs`: the
   Hearthbook, drawn inside the Pack (see `app/hearthbook.md`).
@@ -53,7 +53,9 @@ egui paints the content. The window acts on the `Act`s (seed, time, season, save
 
 - Both looks must stay usable. Stone is the default; glass is a switchable prototype (decision 2026-11-30, Temporary).
 - Option rows put the label and choices on one line, active in gold, hover in a lighter gold, the rest gray (Nate's
-  instruction, 3 Dec). Button hover is two orange lines that grow outward (4 Dec). Check these against the presets.
+  instruction, 3 Dec). Choices sit against the right edge and wrap under the label when they do not fit. Button hover is two orange lines that grow outward (4 Dec). Check these against the presets.
+- Shared menu pieces, so a restyle is one edit: `look::section` (section heading), `icons::lead_button` and `lead_pair`
+  (buttons with an icon), `widgets::tab_lead` (the plate slides between tabs), `choice_sel` in `options.rs`.
 - Pause-family pages (pause, seed, time, season) are tweened and spammable on `Morph`: a change never restarts an open page.
   Keep new pages in that family on `Morph`.
 - Every other open, close and slide uses `motion::Tween` on `Menu` (`hub_open`, `hub_slide`, `hearth_ring`) or on the HUD

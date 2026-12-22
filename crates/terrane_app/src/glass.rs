@@ -2,7 +2,7 @@
 //! The mesher's glass quads come in through `vertices`, one list per chunk, in the same `Vertex` layout as the
 //! water surface. Shaders are in water.wgsl (`vs_glass`, `fs_glass`). Depth is tested but not written, and
 //! chunks are drawn back to front. Inside one chunk the panes are not sorted; they are small and rarely overlap.
-use crate::mesh::{corner_light, lit, Vertex};
+use crate::mesh::{corner_light, lit, shape_light, Vertex};
 use std::collections::BTreeMap;
 use terrane_core::{block::BlockId, ChunkPos, CS};
 use wgpu::util::DeviceExt;
@@ -12,6 +12,7 @@ use wgpu::util::DeviceExt;
 pub fn shaped_vertices(
     pos: ChunkPos,
     faces: &[terrane_core::mesh::ShapeFace],
+    light: Option<&[u8]>,
     color_of: fn(BlockId) -> [u8; 3],
 ) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
@@ -31,6 +32,10 @@ pub fn shaped_vertices(
             p[d] += f32::from(f.at) / 16.0;
             p[u] += (f32::from(f.rect[0]) + a * f32::from(f.rect[2] - f.rect[0])) / 16.0;
             p[v] += (f32::from(f.rect[1]) + b * f32::from(f.rect[3] - f.rect[1])) / 16.0;
+            let rgb = match light {
+                Some(l) => lit(rgb, shape_light(l, f, p[u], p[v])),
+                None => rgb,
+            };
             Vertex {
                 pos: [
                     origin[0] + p[0] * cell,
@@ -179,6 +184,47 @@ struct Chunk {
     sorted: Option<(wgpu::Buffer, [f32; 3])>,
 }
 
+/// The glass of a world that is not on screen yet (`water::Parked`).
+#[derive(Default)]
+pub(crate) struct Panes(BTreeMap<ChunkPos, Chunk>);
+
+impl Panes {
+    pub(crate) fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, verts: &[Vertex]) {
+        put(device, &mut self.0, pos, verts);
+    }
+
+    pub(crate) fn remove(&mut self, pos: ChunkPos) {
+        self.0.remove(&pos);
+    }
+}
+
+/// Replaces a chunk's glass in `chunks`. An empty list removes it.
+fn put(
+    device: &wgpu::Device,
+    chunks: &mut BTreeMap<ChunkPos, Chunk>,
+    pos: ChunkPos,
+    verts: &[Vertex],
+) {
+    if verts.is_empty() {
+        chunks.remove(&pos);
+        return;
+    }
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("glass"),
+        contents: bytemuck::cast_slice(verts),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    chunks.insert(
+        pos,
+        Chunk {
+            buffer,
+            verts: verts.len() as u32,
+            centres: quad_centres(verts),
+            sorted: None,
+        },
+    );
+}
+
 impl Pass {
     /// `layout` and `shader` are the water's: group 0 holds the globals and group 1 the sun's shadow, unused here.
     pub fn new(
@@ -227,24 +273,7 @@ impl Pass {
     }
 
     pub fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, verts: &[Vertex]) {
-        if verts.is_empty() {
-            self.chunks.remove(&pos);
-            return;
-        }
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("glass"),
-            contents: bytemuck::cast_slice(verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        self.chunks.insert(
-            pos,
-            Chunk {
-                buffer,
-                verts: verts.len() as u32,
-                centres: quad_centres(verts),
-                sorted: None,
-            },
-        );
+        put(device, &mut self.chunks, pos, verts);
     }
 
     pub fn remove(&mut self, pos: ChunkPos) {
@@ -253,6 +282,11 @@ impl Pass {
 
     pub fn clear(&mut self) {
         self.chunks.clear();
+    }
+
+    /// See `water::Parked`.
+    pub(crate) fn swap(&mut self, other: &mut Panes) {
+        std::mem::swap(&mut self.chunks, &mut other.0);
     }
 
     /// Sorts the glass quads of the chunks near the eye back to front (`TERRANE_GLASS_SORT=0` turns it off), so

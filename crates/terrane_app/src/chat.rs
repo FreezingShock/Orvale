@@ -124,13 +124,23 @@ fn rest_rect(screen: Rect) -> Rect {
     }
 }
 
+/// Lines stop this far from the top of the screen, under the coordinate and frame-rate boxes.
+const TOP_CLEAR: f32 = 64.0;
+
 /// The colour of a line that points to a file: aqua, which no other chat line uses.
 const LINK_COLOUR: Rgb = orvale_core::chat_palette::Chat::Aqua.rgb();
 
 /// Draw the chat for this frame. `now` is the app's clock, the same one the lines were written on.
 /// `instant` skips the open and close motion, so a capture shows the settled state.
 /// Returns the link of a line that was clicked this frame (only while the box is open, when the pointer is free).
-pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<String> {
+/// `keep_left` is how far right the lines may reach while something sits in the middle of the screen (a level card).
+pub fn show(
+    ctx: &Context,
+    chat: &Chat,
+    now: f32,
+    instant: bool,
+    keep_left: Option<f32>,
+) -> Option<String> {
     let mut clicked = None;
     let target = chat.open;
     let secs = if instant {
@@ -172,7 +182,10 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
         if a <= 0.0 {
             continue;
         }
-        let max_w = (width - 24.0).min(560.0);
+        let mut max_w = (width - 24.0).min(560.0);
+        if let Some(edge) = keep_left.filter(|_| !chat.open) {
+            max_w = max_w.min(edge - EDGE - 20.0).max(220.0);
+        }
         // The tag and the message are two galleys, so each keeps its own font size. Both are placed by
         // their first baseline, so the small caps tag and the message sit on one line.
         let tag = painter.layout_no_wrap(
@@ -336,7 +349,7 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) -> Option<Strin
         let foot = line_foot(screen, y);
         let plate_rect =
             Rect::from_min_size(Pos2::new(EDGE, foot - plate_h), Vec2::new(plate_w, plate_h));
-        if plate_rect.top() < screen.top() + EDGE {
+        if plate_rect.top() < screen.top() + TOP_CLEAR {
             break;
         }
         plate::fill_bevel(
@@ -537,7 +550,12 @@ fn draw_suggestions(
         .iter()
         .map(|s| Item {
             label: &s.label,
-            hint: &s.hint,
+            // An item whose id is what the row already says needs no second copy of it.
+            hint: if s.label.ends_with(&s.hint) {
+                ""
+            } else {
+                &s.hint
+            },
             accent: orvale_core::cheats::row_accent(&s.label),
         })
         .collect();
@@ -699,7 +717,7 @@ mod bench {
                 };
                 let t0 = Instant::now();
                 let out = ctx.run_ui(input, |ui| {
-                    show(ui.ctx(), &chat, now, true);
+                    show(ui.ctx(), &chat, now, true, None);
                 });
                 let t1 = Instant::now();
                 let _ = ctx.tessellate(out.shapes, out.pixels_per_point);

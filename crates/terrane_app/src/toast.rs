@@ -57,10 +57,33 @@ pub fn show(ctx: &Context, stack: &Stack, now: f32) {
     }
     let screen = ctx.content_rect();
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("toasts")));
+    let top = top();
+    for (view, y) in placed(screen.height(), stack, now) {
+        draw_one(&painter, screen, view, top, y);
+    }
+}
+
+/// The top of the stack: under the season pill, which grows a row in a Hold.
+fn top() -> f32 {
+    TOP + orvale_core::thinway::bar_extra()
+}
+
+/// How far down a window `height` points tall the stack reaches, 0 when it is empty. It follows each card in and
+/// out, so what sits under the stack moves smoothly.
+pub fn bottom(height: f32, stack: &Stack, now: f32) -> f32 {
+    placed(height, stack, now)
+        .iter()
+        .map(|(v, y)| y + v.toast.card.height * v.enter.min(1.0) * (1.0 - v.exit))
+        .fold(None, |a: Option<f32>, b| Some(a.map_or(b, |a| a.max(b))))
+        .map_or(0.0, |b| top() + b)
+}
+
+/// The toasts that fit a window `height` points tall, each with how far down the stack it is drawn.
+fn placed(height: f32, stack: &Stack, now: f32) -> Vec<(View<'_>, f32)> {
     let views = stack.views(now);
     // On a short window a tall stack would cover the middle of the view: leave out the oldest ones that do not
     // fit and move the rest up. The newest always shows.
-    let room = (screen.height() * 0.66 - TOP).max(0.0);
+    let room = (height * 0.66 - top()).max(0.0);
     let end = views
         .iter()
         .map(|v| v.y + v.toast.card.height)
@@ -72,9 +95,11 @@ pub fn show(ctx: &Context, stack: &Stack, now: f32) {
         .filter(|v| fits(v))
         .map(|v| v.y)
         .fold(f32::MAX, f32::min);
-    for view in views.iter().filter(|v| fits(v)) {
-        draw_one(&painter, screen, *view, view.y - skipped);
-    }
+    views
+        .iter()
+        .filter(|v| fits(v))
+        .map(|v| (*v, v.y - skipped))
+        .collect()
 }
 
 /// Ease out with a small overshoot, for the unfold and the mark's pop.
@@ -93,7 +118,7 @@ fn accent_of(card: &Card) -> Chat {
     notice::nearest(card.accent)
 }
 
-fn draw_one(p: &egui::Painter, screen: Rect, v: View, y: f32) {
+fn draw_one(p: &egui::Painter, screen: Rect, v: View, stack_top: f32, y: f32) {
     let t = v.toast;
     let card = &t.card;
     let accent = card.accent;
@@ -140,7 +165,7 @@ fn draw_one(p: &egui::Painter, screen: Rect, v: View, y: f32) {
     }
     let inner_fade = part(v.enter, 0.3, 0.9) * (1.0 - part(gone, 0.0, 0.45));
 
-    let top = (screen.top() + TOP + y - drop - hop).round();
+    let top = (screen.top() + stack_top + y - drop - hop).round();
     let cx = screen.center().x.round();
     let full = Rect::from_min_size(
         Pos2::new(cx - (width * 0.5).round(), top),

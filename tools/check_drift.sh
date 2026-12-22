@@ -61,7 +61,7 @@ for f in docs/*.md docs/*/*.md docs/kb/*/*.md; do
   case $f in
     docs/INDEX.md | docs/*/README.md | docs/*/INDEX.md) continue ;;
     docs/kb/*/*) idx=docs/kb/INDEX.md ;;
-    docs/pitfalls/*) idx=PITFALLS.md ;;
+    docs/pitfalls/*) idx=CLAUDE.md ;;
     docs/*/*) idx=${f%/*}/README.md; [ -f "$idx" ] || idx=${f%/*}/INDEX.md ;;
     *) idx=docs/INDEX.md ;;
   esac
@@ -73,7 +73,7 @@ git ls-files 2>/dev/null | grep -E '\.(ppm|trn|pyc)$|^saves?/|(^|/)__pycache__/|
   | sed 's/^/junk-file /' >>"$problems"
 
 # 7. Files every thread reads stay small. Over budget means condense, not raise the number.
-for pair in CLAUDE.md:6000 PITFALLS.md:8200 docs/INDEX.md:5000 docs/WORKFLOW.md:5000 docs/pitfalls/*.md:18000; do
+for pair in CLAUDE.md:6000 PITFALLS.md:600 docs/INDEX.md:5000 docs/WORKFLOW.md:5000 docs/pitfalls/*.md:9000; do
   file=${pair%:*}
   budget=${pair##*:}
   for f in $file; do

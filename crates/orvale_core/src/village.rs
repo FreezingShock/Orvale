@@ -13,6 +13,7 @@
 mod detail;
 mod plaza;
 mod pots;
+mod ring;
 use crate::models::lantern_id;
 use crate::village_layout::{self as layout, FarmKind, Rect, FARMS, HAY, ROADS, SLOTS};
 use terrane_core::block::BlockId;
@@ -44,6 +45,9 @@ impl SpawnContent for Spawn {
     fn state_block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
         state_block(dx, dy, dz, seed)
     }
+    fn reach(&self) -> f32 {
+        REACH
+    }
     fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<B> {
         surface(dx, dz, seed)
     }
@@ -63,6 +67,7 @@ impl SpawnContent for Spawn {
         concat!(
             include_str!("village.rs"),
             include_str!("village/detail.rs"),
+            include_str!("village/ring.rs"),
             include_str!("building_kit/gable.rs"),
             include_str!("building_kit/parts.rs"),
             include_str!("village_layout.rs"),
@@ -71,6 +76,10 @@ impl SpawnContent for Spawn {
         )
     }
 }
+
+/// How far from the centre the village places blocks: past the landmark's 40 blocks, for the meadow ring and the
+/// canopies of its trees.
+const REACH: f32 = 58.0;
 
 /// Radius of the stone disc around the cairn. Past it, paths and grass take over.
 const DISC: f32 = 13.0;
@@ -330,14 +339,17 @@ fn tree_spots(seed: u64) -> Vec<(i32, i32)> {
         _ => 0.15,
     };
     let mut out = Vec::new();
-    for i in -6..=6 {
-        for j in -6..=6 {
+    for i in -9..=9 {
+        for j in -9..=9 {
             let x = i * 6 + (rand(seed ^ salt::TREE_SPECIES, i, j + 500) * 5.0) as i32 - 2;
             let z = j * 6 + (rand(seed ^ salt::TREE_SPECIES, i + 500, j) * 5.0) as i32 - 2;
             let r2 = x * x + z * z;
-            if (24 * 24..=37 * 37).contains(&r2)
+            // Past the houses (the meadow ring) they stand thinner, and never by a road out.
+            let outer = r2 > 37 * 37;
+            if (24 * 24..=50 * 50).contains(&r2)
                 && tree_ok(x, z)
-                && rand(seed ^ salt::TREE_SUBSEED, x, z) < density
+                && !(outer && ring::on_a_road(x, z, seed, 6.0))
+                && rand(seed ^ salt::TREE_SUBSEED, x, z) < density * if outer { 0.45 } else { 1.0 }
             {
                 out.push((x, z));
             }
@@ -699,6 +711,9 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = lone_tree(dx, dy, dz, seed) {
         return Some(b);
     }
+    if let Some(b) = ring::block(dx, dy, dz, seed) {
+        return Some(b);
+    }
     if let Some(b) = market(dx - MARKET_SHIFT, dy, dz) {
         return Some(b);
     }
@@ -1009,7 +1024,7 @@ fn tree_ok(x: i32, z: i32) -> bool {
 }
 
 pub fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
-    let reach = 37 + terrane_core::tree::MAX_REACH;
+    let reach = 50 + terrane_core::tree::MAX_REACH;
     let near = dx.abs() <= reach && dz.abs() <= reach;
     if !near || dy < 1 {
         return None;
@@ -1648,6 +1663,9 @@ pub fn state_block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<BlockId> {
             return Some(b);
         }
     }
+    if let Some(b) = ring::state(dx, dy, dz, seed) {
+        return Some(b);
+    }
     if (0..=HEIGHT).contains(&dy) {
         for (i, h) in HOUSES.iter().enumerate() {
             if let Some(b) = house_state(h, i, dx, dy, dz, seed) {
@@ -1788,6 +1806,13 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         if e < 0.0 {
             return Some(path_core(stone, dx, dz, seed));
         }
+    }
+    if ring::path(dx, dz, seed) {
+        return Some(if rand(seed ^ salt::VILLAGE_ROCK, dx, dz) < 0.75 {
+            B::Path
+        } else {
+            B::Gravel
+        });
     }
     let roll = rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz);
     // The apron: past the marble rim a band of worn cobble, thinning outward, so the marble does not stop against turf.
@@ -2230,5 +2255,40 @@ mod interior_tests {
             assert!(beds >= 4, "seed {seed}: {beds} bed cells");
             assert!(doors >= 16, "seed {seed}: {doors} door cells");
         }
+    }
+}
+
+#[cfg(test)]
+mod roof_audit {
+    use super::*;
+    use crate::stairs::{stair_of, Half};
+
+    /// The village half of `audit_buildings::roof_undersides_exist_and_face_the_right_way`: no upright roof stair
+    /// above the drip edge has open air under it.
+    #[test]
+    fn no_village_roof_stair_has_a_bare_underside() {
+        let stair = |x, y, z| state_block(x, y, z, 7).and_then(stair_of).map(|p| p.1);
+        let mut bad = Vec::new();
+        for h in HOUSES.iter() {
+            let r = h.w.max(h.d) / 2 + 3;
+            for x in h.cx - r..=h.cx + r {
+                for z in h.cz - r..=h.cz + r {
+                    for y in h.wall + 1..40 {
+                        let Some(s) = stair(x, y, z).filter(|s| s.half == Half::Bottom) else {
+                            continue;
+                        };
+                        let empty = state_block(x, y - 1, z, 7).is_none()
+                            && block(x, y - 1, z, 7).is_none_or(|b| b == B::Air);
+                        let [sx, sz] = s.facing.step();
+                        let goes_on =
+                            stair(x + sx, y - 1, z + sz).is_some_and(|d| d.half == Half::Bottom);
+                        if empty && goes_on {
+                            bad.push((x, y, z));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "bare roof undersides: {bad:?}");
     }
 }

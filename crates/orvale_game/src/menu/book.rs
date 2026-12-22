@@ -11,7 +11,7 @@
 //! The look mixes the two menu styles: the glass is the Pack's (style 1), and everything on it is the plate style
 //! (style 2): cut corners, lined borders, gold accents, Marcellus names and Spectral text. What the pages say comes
 //! from `orvale_core::hub`, which is data only.
-use super::look::{body_font, display_font};
+use super::look::{self, body_font, display_font};
 use super::plate::{self, col};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use orvale_core::buttons::Skill;
@@ -72,7 +72,7 @@ const LIFT_BIG: f32 = 2.0;
 const RING_R: f32 = 15.5;
 const RING_W: f32 = 3.5;
 /// The Hearth Level ring's fill: how long it takes, and how long after the book opens it starts.
-pub const RING_TIME: f32 = 0.9;
+pub const RING_TIME: f32 = 0.6;
 pub const RING_DELAY: f32 = 0.12;
 /// The tooltip's offset from the cursor, its reveal time and its width.
 const TIP_CURSOR: Vec2 = Vec2::new(18.0, 20.0);
@@ -155,6 +155,9 @@ const BLANK_H: f32 = 4.0;
 const LABEL_H: f32 = 13.0;
 /// The bounds the row gap may take. Below the minimum the rows touch; above the maximum they float apart.
 const GAP_MIN: f32 = 1.0;
+/// The gap the main page keeps under a row of names, and the smallest its slots shrink to for it.
+const MAIN_GAP: f32 = 6.0;
+const MAIN_SLOT_MIN: f32 = 42.0;
 const GAP_MAX: f32 = 40.0;
 
 /// One page of the book.
@@ -1643,20 +1646,11 @@ fn head(
         );
         rx = r.left() - 8.0;
     }
-    // The rule draws in from the left as the header arrives.
-    let rule_y = inner.top() + head_h + 2.0;
-    let rule_end = inner.left() + inner.width() * motion::out_cubic(rp);
-    p.line_segment(
-        [Pos2::new(inner.left(), rule_y), Pos2::new(rule_end, rule_y)],
-        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
-    );
-    p.rect_filled(
-        Rect::from_min_size(
-            Pos2::new(inner.left(), rule_y - 1.0),
-            Vec2::new(theme::ORNAMENT_RULE_W.min(inner.width() * 0.25), 2.0),
-        ),
-        0.0,
-        col(theme::EMBER, 1.0),
+    // The divider grows out from under the title as the header arrives.
+    look::divider(
+        &p,
+        Pos2::new(inner.center().x, inner.top() + head_h + 2.0),
+        inner.width() * motion::out_cubic(rp),
     );
     Head { icon, icon_on: ion }
 }
@@ -1681,8 +1675,13 @@ fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
     // Each icon row carries its name band under it. The rows share one gap that fills the well's height: the room
     // left after the profile slot, the three icon rows with their bands, the blank row and a top and bottom margin,
     // split across the three gaps. The block is then centred in the well.
-    let row_h = S + LABEL_H;
-    let content = S + 3.0 * row_h + BLANK_H;
+    //
+    // In a short well (a 720 line window) the slots give up a few points first, so a row's names never touch the slots
+    // of the row under them.
+    let spare = inner.height() - MAIN_TOP - MAIN_BOTTOM - BLANK_H - 3.0 * (LABEL_H + MAIN_GAP);
+    let side = (spare / 4.0).floor().clamp(MAIN_SLOT_MIN, S);
+    let row_h = side + LABEL_H;
+    let content = side + 3.0 * row_h + BLANK_H;
     // The bottom row's names keep `MAIN_BOTTOM` clear of the well's edge (they sat on it, 10 Dec). When the well is
     // too short for every gap, the gaps close first and the block starts at the top, so nothing hangs off the bottom.
     let room = inner.height() - content - MAIN_TOP - MAIN_BOTTOM;
@@ -1693,15 +1692,15 @@ fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
     // Seven columns across the full width: the first row fills them, the shorter rows take the middle ones, and the
     // Profile slot spans the middle three. The column gap is the same wherever the row sits.
     let cols = MAIN_ROWS[0];
-    let pitch = (inner.width() - S) / (cols as f32 - 1.0);
+    let pitch = (inner.width() - side) / (cols as f32 - 1.0);
     let col_x = |c: usize| inner.left() + c as f32 * pitch;
     let mut y = top;
     let mid = (cols - 3) / 2;
     let profile = Rect::from_min_max(
         Pos2::new(col_x(mid), y),
-        Pos2::new(col_x(mid + 2) + S, y + S),
+        Pos2::new(col_x(mid + 2) + side, y + side),
     );
-    y += S + vg;
+    y += side + vg;
     let mut cells = Vec::with_capacity(MAIN.len());
     for (r, &n) in MAIN_ROWS.iter().enumerate() {
         if r == MAIN_ROWS.len() - 1 {
@@ -1712,7 +1711,7 @@ fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
         for c in 0..n {
             cells.push(Rect::from_min_size(
                 Pos2::new(inner.left() + (first + c as f32) * pitch, y),
-                Vec2::splat(S),
+                Vec2::splat(side),
             ));
         }
         y += row_h + vg;

@@ -55,6 +55,14 @@ Colours are only the 16 chat colours. The plate is the tooltip plate the menus u
 
 The core tests in `terrane_core::toast` check these.
 
+## Sharing the top middle (21 Dec)
+
+One thing at a time under the season pill. The collection and level-up card comes first (popups wait for it), then
+popups, then the biome card. The biome card waits for both (and for a menu), folds away in 0.2 s if either arrives,
+comes back if it had not been read, and is dropped if the player has moved to another biome (`biome_entry::Turn`).
+The block panel slides under the popups, and is left out when that would push it down to the crosshair.
+Capture `top_middle` puts a Hearth Level card and a biome card up together: only the level card should show.
+
 ## Drawing and cost
 
 Toasts are drawn in the chat's egui pass (`chat_frame`): two `ui.run` calls in one frame send font uploads to the
@@ -133,4 +141,11 @@ edge studs (`plate::glow`, `plate::studs`, shared with the toasts); colour falli
 in a band with its glyph in a well, centred by its ink; `REWARDS` and `UNLOCKED` headings; on collection cards the
 count each tier starts at and a thin fill towards the next one; the plate widens as it unfolds; one soft light sweep.
 The spark burst went from 26 to 12.
+
+### Runs of levels, and room for the chat (21 Dec, from the GPU check)
+
+A level that follows the card just shown joins it (`Unlock::absorb`, within `JOIN` seconds) and the chat gets one
+message (collection tiers too): "Level 19 to 25", stats from before the run to after it, a repeated line counted ("x7"). While a card is
+up the chat lines stay left of it, and they never reach the boxes at the top left. Headings fade with their rows.
+Preset: `tier_card_run`.
 

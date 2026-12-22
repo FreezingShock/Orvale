@@ -634,7 +634,7 @@ pub struct Entry {
     pub pad: u32,
     pub ranges: Ranges,
     /// World positions of the chunk's lanterns (finest level only). The frame picks the nearest for the light.
-    pub lamps: Vec<[f32; 3]>,
+    pub lamps: Vec<[f32; 4]>,
     /// Record slots of the opaque and leaf parts, when each part is not empty.
     slots: [Option<u32>; 2],
     /// When this chunk's reveal starts (see `reveal_delay`), the record counts of its opaque and leaf parts,
@@ -811,6 +811,26 @@ impl Pool {
         p.blend = blend;
         p.fringe_layout = Some(layout);
         p
+    }
+
+    /// An empty pool of the same kind, for a world that is loaded before it is shown: its chunks play no reveal.
+    pub(crate) fn parked(&self, origin: [f32; 3]) -> Pool {
+        let layout = self
+            .fringe_layout
+            .clone()
+            .expect("Pool::configured sets the fringe layout");
+        let mut p = Pool::configured(layout, self.blend);
+        p.begin_plain(origin);
+        p
+    }
+
+    /// Puts a parked pool on screen; the one that was there goes into `other`. The epoch moves past both, so the culler
+    /// remakes its bind groups on the new pages.
+    pub(crate) fn swap(&mut self, other: &mut Pool) {
+        let epoch = self.page_epoch.max(other.page_epoch).wrapping_add(1);
+        other.instant = self.instant;
+        std::mem::swap(self, other);
+        self.page_epoch = epoch;
     }
 
     pub fn new() -> Pool {
@@ -1441,7 +1461,7 @@ impl Pool {
         pos: ChunkPos,
         vertices: &[u8],
         ranges: Ranges,
-        lamps: Vec<[f32; 3]>,
+        lamps: Vec<[f32; 4]>,
         fringe: &[u32],
     ) {
         if skip_lod(pos.lod) {

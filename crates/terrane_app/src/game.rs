@@ -28,6 +28,8 @@ pub enum Act {
     SetTime(f64),
     /// Set the season, by index 0 to 3 (Spring to Winter), keeping the day within it (the season picker).
     SetSeason(u32),
+    /// Hold this weather (a `/weather` word: clear, cloudy, rain, snow, storm), or None to let the climate decide again.
+    SetWeather(Option<&'static str>),
     /// Save the world now, and keep playing (Back to Title saves, then the menu goes to the title).
     Save,
     /// Leave the game. The world is saved on the way out.
@@ -130,6 +132,9 @@ pub struct MenuIo<'a, Settings, Profile> {
     pub hud: &'a mut Hud,
 }
 
+/// Half the width of the card `tier_card_ui` draws, so the chat can stay clear of it.
+pub const TIER_CARD_HALF_WIDTH: f32 = 220.0;
+
 /// Everything the window asks of the game. The window calls these at fixed points of its frame (see
 /// docs/engine/APP_STRUCTURE.md); the game keeps its own state behind them.
 pub trait Game {
@@ -190,9 +195,13 @@ pub trait Game {
     fn set_listening(&mut self, row: Option<usize>);
     /// The glass panels of the last open menu frame, in draw order. Empty when the menus are closed or stone.
     fn panels(&self) -> &[Panel];
-    /// The title's clock and the pause chips' clock, for this frame. Called only while the menus are open.
+    /// The glass of a menu that has just closed, fading out over the world. Empty once it is gone.
+    fn leaving_panels(&self) -> Vec<Panel> {
+        Vec::new()
+    }
+    /// The title's clock and the sky picker's choices, for this frame. Called only while the menus are open.
     /// `intro` is a fixed time in captures, or None for real time.
-    fn tick(&mut self, now: Instant, intro: Option<f32>, clock: (&'static str, &'static str));
+    fn tick(&mut self, now: Instant, intro: Option<f32>, sky: SkyNow);
     /// The world clock, for the hub's calendar page. Called every frame.
     fn set_hub_time(&mut self, time: WorldTime);
     /// Draw the open menus into the frame's egui pass, and return what the player asked for.
@@ -237,6 +246,9 @@ pub trait Game {
     /// A capture preset that poses the sidebar by hand (it shows made-up session gains). Default: nothing.
     fn info_side_preset(&mut self, _name: &str) {}
 
+    /// Once a frame, before the top-middle cards draw. `popups_bottom` is how far down the screen the popup stack
+    /// reaches, in points (0 when none shows); `covered` is true while a menu or the Pack is up.
+    fn top_middle(&self, _now: f32, _popups_bottom: f32, _covered: bool) {}
     /// Draws the biome card under the season pill, in the chat's egui pass. Default: nothing.
     fn biome_card_ui(&self, _ctx: &Context, _now: f32) {}
 
@@ -342,6 +354,18 @@ pub struct HudPlace {
     pub name: String,
     pub dx: f32,
     pub dz: f32,
+}
+
+/// The sky as the pause menu's picker shows it: which choices are lit. The app fills it each frame a menu is open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SkyNow {
+    /// The time choice nearest the clock, and the season's name.
+    pub time: &'static str,
+    pub season: &'static str,
+    /// The weather being held, as its `/weather` word, or None while the climate decides.
+    pub held: Option<&'static str>,
+    /// What the sky is doing now, in one word for the label ("Clear", "Rain").
+    pub weather: &'static str,
 }
 
 /// The launch splash for one frame: how far it has faded out (1 is fully shown), how far the start has got

@@ -1,5 +1,8 @@
 # The Orvale look
 
+The logo, icon, cairn and brand screens follow `brand/STYLE.md` (Oathblade, 21 December 2026), which wins over
+this page for those.
+
 Status: Decided, 30 Nov 2026. The look was called "Farcairn" until then (`memory/decisions/2026/2026-11-30-orvale-look.md`).
 The values live in `crates/orvale_shell/src/theme.rs`. This page says why they are what they are. If the two disagree,
 fix the code and this page together.
@@ -85,23 +88,15 @@ Marcellus for titles, buttons and labels. Spectral (Regular, SemiBold) for every
   below changed the track and knob sizes.)
 - **Toggle.** 48 by 26 px. Off: `DUSK` fill, `STROKE` outline, `FAINT` knob on the left. On: `EMBER` fill, `NIGHT`
   knob on the right.
-- **Panels.** `PANEL` fill, 1 px `RULE` border (a panel is a surface; its edge is a divider, not a control).
+- **Menu panels and buttons (22 Dec 2026).** The Oathblade trim of `brand/STYLE.md`: `look::trim_shapes` for a glass
+  panel, `look::divider` for the rule with the gem, and `widgets::button`. HUD plates and tooltips keep their own frames.
+- **HUD panels.** `PANEL` fill, 1 px `RULE` border (a panel is a surface; its edge is a divider, not a control).
 - **Choice rows** (for example Leaf quality) sit on one line (#158).
 
-## The cairn mark
+## The cairn
 
-Two tiers, both in `theme.rs`. Use the detailed one at 48 px and up. Use the small one below 48 px, where the
-detail blurs into noise.
-
-- **Detailed (`CAIRN_DETAILED`, 16 by 16 grid).** Four stones narrowing upward, each with a lit top edge and a
-  dark underside. The top edges are shorter than the stones, so the corners look chipped by hand. A carved square
-  sun with a glowing centre sits to the right. A ground line runs under the stack. Used on the title screen. The
-  geometry is the MARK16 set from PR #106 (`brand/logo/`).
-- **Small (`CAIRN`, 8 by 8 grid).** The same stack in four flat blocks and a sun. Used by the launcher's round
-  button and anywhere the mark is under 48 px.
-
-Colours, bottom to top: `STONE_LIGHT`, `STONE`, `STONE_LIGHT`, `CREAM` for the top stone, then `EMBER` for the sun.
-Put the mark on `NIGHT` or `PANEL`. Do not outline it or add a shadow.
+The block cairn drawn in code was removed with the Oathblade rebrand. The cairn is now a piece of brand art
+(`brand/logo/art.py`), and the logo is the name with the sword: see `brand/STYLE.md`.
 
 ## Rustic pass (30 Nov 2026, Nate's notes)
 

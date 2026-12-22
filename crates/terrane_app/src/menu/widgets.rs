@@ -190,7 +190,7 @@ fn halfway(c: egui::Color32, to: theme::Rgb) -> egui::Color32 {
 /// The face of a button, tinted from the top left corner. It starts clear there and reaches half the orange
 /// overlay at the bottom right (more on hover). Drawn over the face, under the label. A secondary button uses a
 /// lighter tint: over dark glass the full amount turns the face muddy brown, so it keeps only a faint warm corner.
-fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32, primary: bool) {
+fn face_gradient(painter: &egui::Painter, body: Rect, pts: &[Pos2], hot: f32, primary: bool) {
     let top = if primary {
         0.22 + 0.28 * hot
     } else {
@@ -200,11 +200,10 @@ fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32, pr
         let a = (diagonal(body, p) * top * 255.0).round() as u8;
         egui::Color32::from_rgba_unmultiplied(theme::EMBER[0], theme::EMBER[1], theme::EMBER[2], a)
     };
-    let pts = super::look::chamfer_points(body, chamfer);
     let n = pts.len() as u32;
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(body.center(), col(body.center()));
-    for p in &pts {
+    for p in pts {
         mesh.colored_vertex(*p, col(*p));
     }
     for i in 0..n {
@@ -215,11 +214,19 @@ fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32, pr
 
 /// The outline of a button as a ring that changes colour from the top left: the button's edge colour there, and
 /// halfway into the orange overlay at the bottom right. The ring is 1.5 points wide.
-fn edge_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, edge: egui::Color32, hot: f32) {
+/// `corner` gives the outline of a rectangle for a corner size.
+fn edge_gradient(
+    painter: &egui::Painter,
+    body: Rect,
+    corner: fn(Rect, f32) -> Vec<Pos2>,
+    size: f32,
+    edge: egui::Color32,
+    hot: f32,
+) {
     let w = 1.5;
-    let outer = super::look::chamfer_points(body, chamfer);
-    let inner = super::look::chamfer_points(body.shrink(w), (chamfer - w).max(0.5));
-    let far = halfway(edge, theme::EMBER);
+    let outer = corner(body, size);
+    let inner = corner(body.shrink(w), (size - w).max(0.5));
+    let far = halfway(edge, theme::BRAND_GOLD);
     let col = |p: Pos2| {
         let t = diagonal(body, p);
         let [r0, g0, b0, a0] = edge.to_srgba_unmultiplied();
@@ -351,7 +358,7 @@ pub fn button_lead(
         State::Press => (
             alpha(pressed, 1.0),
             alpha(if primary { word } else { rule_colour(hot) }, 1.0),
-            mix(theme::STROKE, theme::EMBER_SOFT, 1.0),
+            alpha(theme::BRAND_GOLD_LIGHT, 1.0),
         ),
         _ => (
             mix(rest, over, hot),
@@ -361,7 +368,7 @@ pub fn button_lead(
             } else {
                 mix(word, theme::EMBER, hot)
             },
-            mix(theme::STROKE, theme::EMBER_SOFT, hot),
+            mix(theme::BRAND_GOLD, theme::BRAND_GOLD_LIGHT, hot),
         ),
     };
     let body = base.translate(Vec2::new(
@@ -383,8 +390,10 @@ pub fn button_lead(
         liquid::button(ui, body.intersect(ui.clip_rect()), tone, state, hot);
         let painter = ui.painter();
         if state != State::Disabled {
-            face_gradient(painter, body, chamfer, hot, primary);
-            edge_gradient(painter, body, chamfer, edge, hot);
+            let round = super::look::round_points;
+            let r = liquid::BUTTON_RADIUS;
+            face_gradient(painter, body, &round(body, r), hot, primary);
+            edge_gradient(painter, body, round, r, edge, hot);
             if let Some(t) = sheen {
                 paint_sheen(&painter.with_clip_rect(body), body, t);
             }
@@ -417,7 +426,7 @@ pub fn button_lead(
             ink,
         );
         if resp.has_focus() && state != State::Disabled {
-            focus_ring(painter, body, chamfer);
+            focus_ring(painter, body, liquid::BUTTON_RADIUS);
         }
         return resp;
     }
@@ -445,8 +454,9 @@ pub fn button_lead(
     }
     chamfer_fill(painter, body, chamfer, fill);
     if state != State::Disabled {
-        face_gradient(painter, body, chamfer, hot, primary);
-        edge_gradient(painter, body, chamfer, edge, hot);
+        let cut = super::look::chamfer_points;
+        face_gradient(painter, body, &cut(body, chamfer), hot, primary);
+        edge_gradient(painter, body, cut, chamfer, edge, hot);
         if let Some(t) = sheen {
             paint_sheen(&painter.with_clip_rect(body), body, t);
         }
@@ -614,7 +624,7 @@ pub fn slider(
         Sense::click_and_drag(),
     );
     let (lo, hi) = range;
-    let top = rect.top() + 40.0;
+    let top = rect.top() + 43.0;
     let track = Rect::from_min_max(
         Pos2::new(rect.left() + 10.0, top),
         Pos2::new(rect.right() - 10.0, top + theme::SLIDER_TRACK_H),
@@ -694,13 +704,13 @@ pub fn slider(
             color(theme::EMBER)
         },
     );
-    // Ticks every tenth of the range, above the rail, in RULE.
+    // Ticks every tenth of the range, under the rail: above it they ran through the label and the value.
     for i in 0..=10 {
         let x = track.left() + track.width() * (i as f32 / 10.0);
         painter.line_segment(
             [
-                Pos2::new(x, track.top() - 10.0),
-                Pos2::new(x, track.top() - 4.0),
+                Pos2::new(x, track.bottom() + 5.0),
+                Pos2::new(x, track.bottom() + 9.0),
             ],
             Stroke::new(1.0_f32, color(theme::RULE)),
         );
@@ -785,6 +795,9 @@ pub fn slider(
     out
 }
 
+/// How long the selected plate takes to slide to another tab.
+const TAB_SLIDE_SECS: f32 = 0.14;
+
 /// One tab in a side rail. Returns true when it was clicked.
 pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bool {
     tab_lead(ui, label, selected, force, 0.0).0
@@ -809,6 +822,13 @@ pub fn tab_lead(
         chamfer_fill(painter, rect, 4.0, alpha(theme::HAZE, 0.45));
     }
     if selected {
+        // The plate slides from the tab it was on. One value per rail, keyed by the rail's left edge, so tabs clicked
+        // in quick succession just change where it is heading.
+        let slide = egui::Id::unique(("tab_slide", rect.left() as i32));
+        let top = ui
+            .ctx()
+            .animate_value_with_time(slide, rect.top(), TAB_SLIDE_SECS);
+        let rect = rect.translate(Vec2::new(0.0, top - rect.top()));
         if liquid::on(ui.ctx()) {
             liquid::tab(ui.ctx(), rect.intersect(ui.clip_rect()));
         } else {

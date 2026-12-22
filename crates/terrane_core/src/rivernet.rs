@@ -595,6 +595,26 @@ fn lake_here(seed: u64, i: i32, j: i32, acc: u16) -> bool {
     acc >= LAKE_ACC && down(seed, i, j) == Down::Pit && node(seed, i, j).2 > SEA as f32 + 1.0
 }
 
+/// A line's pieces as `seg_distance` reads them: each piece's start and its run to the next point.
+#[derive(Clone, Copy, Debug)]
+struct Pieces {
+    ax: [f32; PTS - 1],
+    az: [f32; PTS - 1],
+    dx: [f32; PTS - 1],
+    dz: [f32; PTS - 1],
+}
+
+impl Pieces {
+    fn of(pts: &[(f32, f32); PTS]) -> Self {
+        Self {
+            ax: std::array::from_fn(|k| pts[k].0),
+            az: std::array::from_fn(|k| pts[k].1),
+            dx: std::array::from_fn(|k| pts[k + 1].0 - pts[k].0),
+            dz: std::array::from_fn(|k| pts[k + 1].1 - pts[k].1),
+        }
+    }
+}
+
 /// One stretch of river from a node to the node it drains into, bent into a soft curve.
 #[derive(Clone, Debug)]
 struct Seg {
@@ -603,6 +623,8 @@ struct Seg {
     pts: [(f32, f32); PTS],
     /// One over the squared length of each piece between two points (`seg_distance`).
     inv_l2: [f32; PTS - 1],
+    /// The pieces' starts and runs, one array per coordinate (`pieces`), so `seg_distance` measures four at a time.
+    pieces: Pieces,
     level: (f32, f32),
     half: (f32, f32),
     depth: (f32, f32),
@@ -810,6 +832,7 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
             let (dx, dz) = (pts[k + 1].0 - pts[k].0, pts[k + 1].1 - pts[k].1);
             1.0 / (dx * dx + dz * dz).max(1e-6)
         }),
+        pieces: Pieces::of(&pts),
         pts,
         level: (level(seed, i, j), level(seed, ni, nj)),
         // A river coming down a steep stretch in pools and falls runs narrower (a real river's channel tightens
@@ -922,6 +945,7 @@ fn side_seg(main: &Seg, pts: [(f32, f32); PTS], scale: f32, level: (f32, f32)) -
     let mut s = main.clone();
     let reach = main.core.0 - main.bbox.0;
     s.pts = pts;
+    s.pieces = Pieces::of(&pts);
     s.inv_l2 = std::array::from_fn(|k| {
         let (dx, dz) = (pts[k + 1].0 - pts[k].0, pts[k + 1].1 - pts[k].1);
         1.0 / (dx * dx + dz * dz).max(1e-6)
@@ -1230,22 +1254,29 @@ fn seg_level(s: &Seg, t: f32) -> f32 {
 /// Distance from (x, z) to a segment's middle line, where along it (0..=1) the nearest point lies, and the unit
 /// direction of the line there (segments run downstream, from a node to the node it drains into).
 fn seg_distance(s: &Seg, x: f32, z: f32) -> (f32, f32, (f32, f32)) {
-    let mut best = (f32::MAX, 0.0, 0usize);
+    // Every piece first, in plain array loops the compiler turns into four-wide arithmetic; then the nearest.
+    let p = &s.pieces;
+    let (mut u, mut d2) = ([0.0f32; PTS - 1], [0.0f32; PTS - 1]);
     for k in 0..PTS - 1 {
-        let (ax, az) = s.pts[k];
-        let (bx, bz) = s.pts[k + 1];
-        let (dx, dz) = (bx - ax, bz - az);
-        let u = (((x - ax) * dx + (z - az) * dz) * s.inv_l2[k]).clamp(0.0, 1.0);
-        let (px, pz) = (ax + dx * u, az + dz * u);
-        let d2 = (x - px).powi(2) + (z - pz).powi(2);
-        if d2 < best.0 {
-            best = (d2, (k as f32 + u) / (PTS - 1) as f32, k);
+        let (ax, az, dx, dz) = (p.ax[k], p.az[k], p.dx[k], p.dz[k]);
+        u[k] = (((x - ax) * dx + (z - az) * dz) * s.inv_l2[k]).clamp(0.0, 1.0);
+        let (ex, ez) = (x - (ax + dx * u[k]), z - (az + dz * u[k]));
+        d2[k] = ex * ex + ez * ez;
+    }
+    let mut best = (f32::MAX, 0usize);
+    for (k, &d) in d2.iter().enumerate() {
+        if d < best.0 {
+            best = (d, k);
         }
     }
-    let k = best.2;
-    let (dx, dz) = (s.pts[k + 1].0 - s.pts[k].0, s.pts[k + 1].1 - s.pts[k].1);
+    let k = best.1;
+    let t = if best.0 < f32::MAX {
+        (k as f32 + u[k]) / (PTS - 1) as f32
+    } else {
+        0.0
+    };
     let l = s.inv_l2[k].sqrt();
-    (best.0.sqrt(), best.1, (dx * l, dz * l))
+    (best.0.sqrt(), t, (p.dx[k] * l, p.dz[k] * l))
 }
 
 /// The nearest great river and the nearest stream to warped point (x, z), each `None` when none is near enough

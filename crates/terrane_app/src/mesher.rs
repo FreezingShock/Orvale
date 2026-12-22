@@ -51,7 +51,7 @@ pub(crate) struct Built {
     pub(crate) ranges: Ranges,
     pub(crate) extra: water::Extra,
     /// World positions of the chunk's lanterns (finest level only).
-    pub(crate) lamps: Vec<[f32; 3]>,
+    pub(crate) lamps: Vec<[f32; 4]>,
     /// Finest chunks only: the solid and water bits, for the player's collision.
     pub(crate) bits: Option<Box<player::Bits>>,
     /// Finest chunks only: the ground plants, from the game's `PlantContent` checked against the chunk's blocks.
@@ -92,8 +92,39 @@ pub(crate) fn light_sig(padded: &[BlockId]) -> Box<LightSig> {
     sig
 }
 
-/// Threads for a batch: the logical cores less two, between one and `MAX_THREADS`. The environment variable
-/// `TERRANE_MESH_THREADS` (a number of at least one) replaces that choice, for measuring.
+/// Most threads a batch gets while the player is in the world. More of them get in each other's way and hold up the
+/// main thread, with nothing done sooner: portal trips on a 24-thread PC (21 Dec 2026, two runs a side) had 78 and 95
+/// frames over 50 ms at 12 threads and 17 and 21 at 5, and the world settled no later.
+const PLAY_THREADS: usize = 5;
+
+/// True while the player is in the world, where an even frame matters more than the last bit of load time.
+static PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The app says each frame whether the player is in the world (not on the title or waiting for the ground).
+pub(crate) fn set_playing(on: bool) {
+    PLAYING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Threads in play for `cores` logical cores: half of them, between one and `PLAY_THREADS`, and never more than the
+/// `full` count of a loading screen.
+fn play_threads(cores: usize, full: usize) -> usize {
+    (cores / 2).clamp(1, PLAY_THREADS).min(full)
+}
+
+/// `TERRANE_PLAY_THREADS=<n>` replaces the count used in play; 12 is the old way on a big machine.
+fn play_override() -> Option<usize> {
+    static N: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("TERRANE_PLAY_THREADS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n| n >= 1)
+    })
+}
+
+/// Threads for a batch taken now. On a loading screen: the logical cores less two, between one and `MAX_THREADS`. In
+/// play: `play_threads`. The environment variable `TERRANE_MESH_THREADS` (a number of at least one) replaces both, for
+/// measuring.
 pub(crate) fn threads() -> usize {
     if let Some(n) = std::env::var("TERRANE_MESH_THREADS")
         .ok()
@@ -103,7 +134,12 @@ pub(crate) fn threads() -> usize {
         return n;
     }
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
-    cores.saturating_sub(2).clamp(1, MAX_THREADS)
+    let full = cores.saturating_sub(2).clamp(1, MAX_THREADS);
+    if PLAYING.load(std::sync::atomic::Ordering::Relaxed) {
+        play_override().unwrap_or_else(|| play_threads(cores, full))
+    } else {
+        full
+    }
 }
 
 /// Prepares `jobs` (a chunk and its open faces) on the world thread, then starts meshing them on the pool and returns
@@ -315,6 +351,7 @@ fn build_one(
                 g.extend(crate::glass::shaped_vertices(
                     pos,
                     &mesh.shaped_glass,
+                    light.as_deref(),
                     colors,
                 ));
             }
@@ -533,5 +570,19 @@ fn log_fringe(quads: usize, fringed: usize) {
             "connected ground: {n} chunks meshed, {:.1} fringed quads per chunk ({f} of {q} solid quads)",
             f as f64 / n as f64
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn play_leaves_cores_for_the_frame() {
+        assert_eq!(play_threads(24, 12), 5);
+        assert_eq!(play_threads(8, 6), 4);
+        assert_eq!(play_threads(4, 2), 2);
+        assert_eq!(play_threads(2, 1), 1);
+        assert_eq!(play_threads(1, 1), 1);
     }
 }

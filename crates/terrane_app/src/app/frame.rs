@@ -32,12 +32,36 @@ fn upload_budget() -> f32 {
         if std::env::var_os("TERRANE_CAPTURE_DIRECT").is_some() {
             1.0
         } else {
-            UPLOAD_BUDGET_SECS
+            // `TERRANE_UPLOAD_MS` tries another budget, for timing loads.
+            std::env::var("TERRANE_UPLOAD_MS")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .map_or(UPLOAD_BUDGET_SECS, |ms| ms / 1000.0)
         }
     })
 }
 /// Upload time a frame may spend replaying a dimension's held chunks after the walk-in.
 const DIM_REPLAY_SECS: f32 = 0.012;
+/// Past this many seconds a frame stops taking messages even below its 48: when the streaming threads slow the main one
+/// down, 48 chunks have taken over 100 ms (PC, 21 Dec). A frame that is slow anyway may spend a quarter of its time
+/// here, so a weak machine still loads; a capture takes its 48.
+const UPLOAD_HARD_SECS: f32 = 0.015;
+
+/// `UPLOAD_HARD_SECS`, or `TERRANE_UPLOAD_HARD_MS=<ms>`; 0 turns the stop off (for measuring).
+fn upload_hard() -> f32 {
+    static SECS: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SECS.get_or_init(|| {
+        match std::env::var("TERRANE_UPLOAD_HARD_MS")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+        {
+            Some(ms) if ms <= 0.0 => f32::INFINITY,
+            Some(ms) => ms / 1000.0,
+            None => UPLOAD_HARD_SECS,
+        }
+    })
+}
 
 const TITLE_TURN_RATE: f32 = 0.105;
 /// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
@@ -352,7 +376,8 @@ impl App {
         }
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
-        self.travel.hold();
+        self.travel.stage(gpu);
+        crate::mesher::set_playing(!self.game.title_showing() && !self.spawn_settle);
         let replaying = !self.travel.held.is_empty();
         crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
@@ -367,7 +392,10 @@ impl App {
             } else {
                 upload_budget()
             };
-            if n >= 48 && t_recv.elapsed().as_secs_f32() > budget {
+            let spent = t_recv.elapsed().as_secs_f32();
+            let hard =
+                self.capture.is_none() && n >= 8 && spent > upload_hard().max(raw_gap * 0.25);
+            if hard || (n >= 48 && spent > budget) {
                 break;
             }
             let received = self.travel.next(&self.from_world);
@@ -375,6 +403,7 @@ impl App {
             if let Ok(Msg::Mesh(..) | Msg::Solid(..) | Msg::Props(..)) = &received {
                 self.backlog
                     .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                crate::load_log::chunk_taken();
             }
             // Only streaming work counts toward the settle gate. The stats heartbeat, the aim target and the
             // pending count are not chunk work, so a still camera with nothing to load can still settle.
@@ -459,6 +488,8 @@ impl App {
                     gpu.pool.set_rings(&gpu.queue, &bounds);
                 }
                 Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
+                // Queued with the window's own save notes; `autosave` shows them.
+                Ok(Msg::SaveNote(n)) => orvale_core::save::store::note(n),
                 Ok(Msg::Structure(r)) => {
                     let now = crate::app::clock_at(self.started, self.sim_clock);
                     match r {
@@ -495,6 +526,7 @@ impl App {
                     gpu.set_outline(
                         target.map(|a| (a.block, a.id)),
                         target.and_then(|a| a.other),
+                        target.map(|a| a.around),
                     );
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
@@ -545,6 +577,20 @@ impl App {
                 // A bed's answer needs the whole app: it is taken up with the save news, next frame.
                 Ok(m @ Msg::Rest(_)) => self.save_news.push(m),
                 Ok(m @ Msg::Ate(_)) => self.save_news.push(m),
+                Ok(Msg::Plate(pressed, cell)) => {
+                    let at = [
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.1,
+                        cell[2] as f32 + 0.5,
+                    ];
+                    let act = if pressed {
+                        orvale_core::sound::Act::PlateDown
+                    } else {
+                        orvale_core::sound::Act::PlateUp
+                    };
+                    self.spot_sounds
+                        .push((orvale_core::sound::Sound::Act(act), at));
+                }
                 Ok(Msg::Flap(open, cell)) => {
                     let at = [
                         cell[0] as f32 + 0.5,
@@ -573,10 +619,19 @@ impl App {
                             cell[1] as f32 + 1.0,
                             cell[2] as f32 + 0.5,
                         ];
-                        let sound = if opening {
-                            orvale_core::sound::Event::DoorOpen
-                        } else {
-                            orvale_core::sound::Event::DoorClose
+                        // A fence gate is lighter than a door: its own creak and latch.
+                        let block = terrane_core::player::Blocks::block(
+                            &mut self.collision,
+                            cell[0],
+                            cell[1],
+                            cell[2],
+                        );
+                        use orvale_core::sound::{Act, Event};
+                        let sound = match (orvale_core::fence_gates::is_gate(block), opening) {
+                            (true, true) => Event::Act(Act::GateOpen),
+                            (true, false) => Event::Act(Act::GateClose),
+                            (false, true) => Event::DoorOpen,
+                            (false, false) => Event::DoorClose,
                         };
                         self.spot_sounds
                             .push((orvale_core::sound::sound_for(sound), at));
@@ -600,6 +655,7 @@ impl App {
                             orvale_core::farming::BUCKET,
                         )),
                         UseKind::Till
+                        | UseKind::TillDamp
                         | UseKind::Plant(_)
                         | UseKind::Fertilize
                         | UseKind::BoneMeal
@@ -621,15 +677,37 @@ impl App {
                             let _ = self.profile.inventory.take_one(slot);
                         }
                     }
-                    // A struck flame throws sparks; a pinched one a puff of smoke. The click and the fizz are
-                    // stand-in sounds until fire has its own.
+                    // Soil, water and seeds are heard where they are worked.
+                    let worked = match kind {
+                        UseKind::Till | UseKind::TillDamp => Some(orvale_core::sound::Act::Till),
+                        UseKind::Plant(_) => Some(orvale_core::sound::Act::Sow),
+                        UseKind::Scoop => Some(orvale_core::sound::Act::Scoop),
+                        UseKind::Pour => Some(orvale_core::sound::Act::Pour),
+                        _ => None,
+                    };
+                    if let Some(act) = worked {
+                        let at = [
+                            cell[0] as f32 + 0.5,
+                            cell[1] as f32 + 0.8,
+                            cell[2] as f32 + 0.5,
+                        ];
+                        self.spot_sounds
+                            .push((orvale_core::sound::Sound::Act(act), at));
+                    }
+                    // A struck flame throws sparks; a pinched one a puff of smoke.
                     if matches!(kind, UseKind::Ignite | UseKind::Snuff) {
                         let (sound, at) = if kind == UseKind::Ignite {
                             self.flame_fx.strike(cell);
-                            (orvale_core::sound::Event::SlotClick, cell)
+                            (
+                                orvale_core::sound::Event::Act(orvale_core::sound::Act::Ignite),
+                                cell,
+                            )
                         } else {
                             self.flame_fx.snuff(cell);
-                            (orvale_core::sound::Event::Fizzle, cell)
+                            (
+                                orvale_core::sound::Event::Act(orvale_core::sound::Act::Snuff),
+                                cell,
+                            )
                         };
                         let at = [at[0] as f32 + 0.5, at[1] as f32 + 0.5, at[2] as f32 + 0.5];
                         self.spot_sounds
@@ -666,6 +744,12 @@ impl App {
                                 self.audio.play(sound, gain);
                             }
                         }
+                    }
+                }
+                Ok(Msg::Sown(index)) => {
+                    let crop = orvale_core::crops::Crop::ALL.get(usize::from(index));
+                    if let Some(crop) = crop.filter(|_| self.mode.mode().stocks_blocks()) {
+                        let _ = self.profile.inventory.take_material(crop.seeds(), 1);
                     }
                 }
                 Ok(Msg::Reaped(id, block, cell)) => {
@@ -769,6 +853,21 @@ impl App {
                             None => count,
                         },
                     };
+                    // Replant: a ripe crop is sown again from the bag. The Garden replants by itself.
+                    if let Some((crop, stage)) = orvale_core::farming::crop_of(block) {
+                        let seeded = !self.mode.mode().stocks_blocks()
+                            || self.profile.inventory.count(crop.seeds()) > 0;
+                        if stage >= orvale_core::crops::RIPE
+                            && !self.hud.auto_replant
+                            && seeded
+                            && orvale_core::perks::has(
+                                &self.profile,
+                                orvale_core::perks::Perk::Replant,
+                            )
+                        {
+                            let _ = self.to_world.send(Cmd::Sow(cell, crop.index()));
+                        }
+                    }
                     // Collections count what the break gives, the same drops the world spawns.
                     let mut tiers: Vec<(&str, Vec<u32>)> = Vec::new();
                     if let Some(key) =
@@ -948,6 +1047,7 @@ impl App {
             }
         }
         crate::load_log::add(crate::load_log::Stage::Upload, t_recv.elapsed());
+        crate::load_log::took(msgs);
         // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
         if self.capture.as_ref().is_none_or(|c| c.synced) {
             if let Some((eye, forward)) = self.hud.demo_drops.take() {
@@ -1232,10 +1332,25 @@ impl App {
             .then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
         lap.end(crate::frame_stats::UNIFORMS);
         // The glass panels of this frame's menu, if the menu is open.
+        // A menu that just closed leaves its glass fading over the HUD's, so the blur lifts instead of cutting out.
+        let leaving = if self.game.menu_open() {
+            Vec::new()
+        } else {
+            self.game.leaving_panels()
+        };
+        let mixed: Vec<Panel>;
         let panels: &[Panel] = if self.game.menu_open() {
             self.game.panels()
-        } else {
+        } else if leaving.is_empty() {
             &self.hud_panels
+        } else {
+            mixed = leaving
+                .iter()
+                .chain(self.hud_panels.iter())
+                .copied()
+                .take(terrane_ui::glass::MAX_PANELS)
+                .collect();
+            &mixed
         };
         crate::startup::mark("drawn_before");
         // The seed-switch reveal waits while the spawn's chunk is still loading (see render/ring.rs).
@@ -2333,7 +2448,8 @@ impl App {
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         lap.mark("hud effects");
         self.audio.tick();
-        self.audio.warm_up(crate::startup::reached(&["near_done"]) == 1);
+        self.audio
+            .warm_up(crate::startup::reached(&["near_done"]) == 1);
         lap.mark("audio.tick");
         self.sync_stream_centre();
     }
@@ -2784,7 +2900,11 @@ impl App {
         } else if key == orvale_core::farming::WATER_BUCKET {
             UseKind::Pour
         } else if orvale_core::farming::is_till_tool(stack) {
-            UseKind::Till
+            if orvale_core::perks::has(&self.profile, orvale_core::perks::Perk::DampSoil) {
+                UseKind::TillDamp
+            } else {
+                UseKind::Till
+            }
         } else if let Some(crop) = orvale_core::crops::Crop::of_seeds(key) {
             UseKind::Plant(crop.index())
         } else if orvale_core::farming::is_fertilizer(key) {
@@ -2879,9 +2999,24 @@ impl App {
         // Breath is held still while a menu or the title holds the body.
         if !settling {
             let under = self.player.body.submerged;
+            let most = health::max_breath(&t);
+            let before = self.vitals.air(most);
             if let Some(hit) = self.vitals.breathe(dt, under, self.mode.mode(), &t) {
                 self.hurt(hit, 0.0, max);
             }
+            // Bubbles every other second in the last third of the air, and a gasp on coming up short of breath.
+            let left = self.vitals.air(most);
+            if under && left < most / 3.0 && (left / 2.0).floor() != (before / 2.0).floor() {
+                self.play_event(orvale_core::sound::Event::Act(
+                    orvale_core::sound::Act::LowAir,
+                ));
+            }
+            if !under && self.was_under && left < most * 0.6 && !self.vitals.dead {
+                self.play_event(orvale_core::sound::Event::Act(
+                    orvale_core::sound::Act::Gasp,
+                ));
+            }
+            self.was_under = under;
         }
         // `hud_breath` pins the breath bar part-empty, since a capture never ticks it.
         if self
@@ -2937,7 +3072,7 @@ impl App {
 
 impl App {
     /// A hit: the health loss, the hurt sound, and the screen shake that goes with it.
-    fn hurt(&mut self, amount: f32, defense: f32, max: f32) {
+    pub(super) fn hurt(&mut self, amount: f32, defense: f32, max: f32) {
         if self.vitals.hurt(amount, defense, max) > 0.0 {
             self.play_event(orvale_core::sound::Event::Hurt);
             self.player.act_hurt = true;
@@ -3032,7 +3167,7 @@ impl App {
         // Nothing is aimed in bed: drop the outline and the block card now rather than on the world's next answer.
         self.aimed = None;
         if let Some(gpu) = self.gpu.as_mut() {
-            gpu.set_outline(None, None);
+            gpu.set_outline(None, None, None);
         }
         let from = rest_cam::View {
             eye: self.player.pos,
@@ -4424,7 +4559,7 @@ impl App {
         use crate::worker::UseKind;
         use orvale_core::gameplay::inventory::Stack;
         use orvale_core::perks;
-        if !matches!(kind, UseKind::Till | UseKind::Plant(_))
+        if !matches!(kind, UseKind::Till | UseKind::TillDamp | UseKind::Plant(_))
             || !perks::has(&self.profile, Perk::WideSow)
         {
             return;
@@ -5221,16 +5356,16 @@ impl App {
 
     /// The elder's practice zombie: level 1, a few blocks ahead of the player.
     fn practice_zombie(&mut self) {
-        use orvale_core::creatures::{Fleece, Kind};
         let f = self.player.forward();
         let flat = Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::X);
         let at = self.camera_eye() + flat * 5.0;
         let feet = floor_of(&self.collision, at);
-        if let Some(id) = self
-            .creatures
-            .summon(Kind::Zombie, feet.to_array(), Fleece::Cream)
-        {
-            self.creatures.set_level(id, 1);
+        if self.creatures.summon_practice(feet.to_array()).is_none() {
+            self.notify(
+                orvale_core::notice::Kind::CantDo,
+                "Too many creatures about. Ask again in a moment.",
+                None,
+            );
         }
     }
 
@@ -5553,6 +5688,77 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// For scripts: how many steps of the guide are done.
+    pub(super) fn guide_done(&self) -> usize {
+        orvale_core::hub::first_hour::done_count(&self.profile)
+    }
+
+    /// For scripts: a hit far over the health bar. True when it killed.
+    pub(super) fn script_die(&mut self) -> bool {
+        let max = orvale_core::stats::totals(&self.profile).get(orvale_core::stats::Stat::Health);
+        self.hurt(1.0e9, 0.0, max as f32);
+        self.vitals.dead
+    }
+
+    /// For scripts: one of `key`'s recipe from the bag, counted as the pack's crafting counts it.
+    pub(super) fn script_craft(&mut self, key: &str) -> bool {
+        use orvale_core::gameplay::{hearth::Find, recipe};
+        let Some(r) = recipe::by_key(key) else {
+            return false;
+        };
+        if recipe::craft(&r, &mut self.profile.inventory).is_err() {
+            return false;
+        }
+        recipe::sync_unlocks(&mut self.profile, &[]);
+        self.profile.hearth.record(Find::Craft, r.key);
+        true
+    }
+
+    /// For scripts: one purchase with Hearth Marks from the nearest villager who will sell, through the trade itself.
+    pub(super) fn script_trade_buy(&mut self) -> bool {
+        use orvale_core::villagers::trade;
+        let me = self.player.body.feet;
+        let mut ids: Vec<(f32, u32)> = self
+            .villagers
+            .list
+            .iter()
+            .map(|v| {
+                let (dx, dz) = (v.body.feet[0] - me[0], v.body.feet[2] - me[2]);
+                (dx * dx + dz * dz, v.id)
+            })
+            .collect();
+        ids.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, id) in ids {
+            let Some(job) = self.villagers.job_of(id) else {
+                continue;
+            };
+            let offers = trade::offers_for(job, self.villagers.is_stall(id));
+            for (i, o) in offers.iter().enumerate() {
+                if o.give.0 == "orvale:hearth_mark" && self.trade_once(id, i).is_ok() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// For scripts: one blow on the nearest creature called `name`.
+    pub(super) fn script_strike(&mut self, name: &str) -> Option<f32> {
+        let me = self.player.body.feet;
+        let near = self
+            .creatures
+            .iter()
+            .filter(|c| c.alive() && c.kind.def().name.eq_ignore_ascii_case(name))
+            .min_by(|a, b| {
+                let d = |f: [f32; 3]| (f[0] - me[0]).powi(2) + (f[2] - me[2]).powi(2);
+                d(a.body.feet).total_cmp(&d(b.body.feet))
+            })
+            .map(|c| c.id);
+        let id = near?;
+        self.strike_one(id, me);
+        Some(self.creatures.get(id).map_or(0.0, |c| c.health))
     }
 
     /// For scripts: the villager called `name` takes the player's errand (the quest and its crop highlight turn on).

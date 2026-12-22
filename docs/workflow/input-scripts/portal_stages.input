@@ -1,0 +1,72 @@
+# Every stage of the portal, filmed at a fixed step a frame: the conjure (first person), idle, coming close, the frames
+# round the crossing and the arrival. The Garden's own portal and the way home are in portal_home.input.
+# Run: XDG_CONFIG_HOME=<temp folder with Orvale/settings.txt: cheats = true> TERRANE_GATEWAY_STEP=0.0333 TERRANE_DIM_LOG=1
+#      TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Bugs this catches: a swirl that can be seen through, a stage that stands still, a walk-in that does not swap at once,
+# an arrival with no ground.
+wait_ms 9000
+wait 5
+mouse move 640 475
+wait 2
+mouse down left
+mouse up left
+wait 10
+key tap KeyR
+wait 2
+key tap KeyR
+wait 2
+# Conjured at the spawn point and walked into: fixed coordinates break when the terrain changes.
+wait_near 60000
+conjure 3 keep
+wait 14
+shot a1_trace
+wait 9
+shot a2_join
+wait 4
+shot a3_frame
+wait 5
+shot a4_opening
+wait 3
+shot a5_filling
+wait 25
+shot a6_idle
+wait 8
+shot a7_idle_later
+# A slow renderer moves about half a block a frame, so every frame of the walk is filmed.
+# Walk in only once the Garden is loaded, however fast or slow the machine is.
+wait_far_side 60000
+key down KeyW
+wait 1
+shot b01_walk
+wait 1
+shot b02_walk
+wait 1
+shot b03_walk
+wait 1
+shot b04_walk
+wait 1
+shot b05_walk
+wait 1
+shot b06_walk
+wait 1
+shot b07_walk
+wait 1
+shot b08_walk
+wait 1
+shot b09_walk
+wait 1
+shot b10_walk
+wait 1
+shot b11_walk
+wait 1
+shot b12_walk
+wait 1
+shot b13_walk
+wait 1
+shot b14_walk
+wait_dimension 1 20000
+key up KeyW
+wait_settled 60000
+wait 10
+shot c0_garden
+quit

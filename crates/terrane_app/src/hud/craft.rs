@@ -81,7 +81,9 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
             ui.set_min_size(vec2(W, H));
             let p = ui.painter().clone();
             if liquid::on(ctx) {
-                liquid::sheet(ctx, Rect::from_min_size(o, vec2(W, H)));
+                let r = Rect::from_min_size(o, vec2(W, H));
+                liquid::sheet(ctx, r);
+                p.extend(look::trim_shapes(ctx, r));
             } else {
                 panel(&p, o, W, H);
             }

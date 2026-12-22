@@ -87,7 +87,7 @@ pub const STEPS: [Step; 10] = [
         goal: "Harvest 8 wheat",
         hint: "Break ripe wheat, then right-click the soil with seeds to replant.",
         elder: "The fields by the houses could use you. Take ripe wheat, and put seed back.",
-        gift: Some(("orvale:wheat_seeds", 8)),
+        gift: Some(("orvale:hearth_mark", 3)),
     },
     Step {
         key: "first_trade",
@@ -95,8 +95,8 @@ pub const STEPS: [Step; 10] = [
         blurb: "Villagers buy what their trade uses and pay in Hearth Marks.",
         goal: "Trade with a villager",
         hint: "Talk to a villager with {talk}, then ask to see their wares.",
-        elder: "Now learn what things are worth. Trade with anyone who has a bench. The growers buy wheat.",
-        gift: Some(("orvale:hearth_mark", 3)),
+        elder: "Now learn what things are worth. Take these marks and buy something from anyone with a bench.",
+        gift: Some(("orvale:wheat_seeds", 8)),
     },
     Step {
         key: "first_fight",
@@ -110,10 +110,10 @@ pub const STEPS: [Step; 10] = [
     Step {
         key: "first_fields",
         name: "Green Hands",
-        blurb: "The way to the Garden opens to a practised farmer.",
-        goal: "Reach Farming 5",
-        hint: "Keep harvesting and replanting until Farming 5.",
-        elder: "There's a Garden beyond the Thinway, but it only opens to a farmer. Reach Farming 5.",
+        blurb: "The Garden opens at Farming 5. Harvest ripe crops and plant each one again. While they grow back, sell spare wheat or gather wood and stone.",
+        goal: "XP to Farming 5",
+        hint: "Harvest and replant to Farming 5. While crops regrow, trade or gather.",
+        elder: "The Garden only opens at Farming 5. Harvest, and plant every one again. While they grow, sell your spare wheat or fetch wood and stone.",
         gift: None,
     },
     Step {
@@ -132,14 +132,29 @@ pub fn index_of(key: &str) -> Option<usize> {
     STEPS.iter().position(|s| s.key == key)
 }
 
-fn crafted_sword(p: &Profile) -> bool {
-    crate::gameplay::data::ITEMS
+/// A sword made at some point, or one in the bag (found or bought counts, so nobody is stuck).
+fn has_sword(p: &Profile) -> bool {
+    let held = p.inventory.slots().iter().flatten().any(
+        |s| matches!(s, crate::gameplay::inventory::Stack::Gear(g) if g.item.ends_with("_sword")),
+    );
+    held || crate::gameplay::data::ITEMS
         .iter()
         .any(|d| d.key.ends_with("_sword") && p.hearth.has(Find::Craft, d.key))
 }
 
 /// The parts of step `i`: what each says, how far along it is, and how far it must go.
 pub fn parts(p: &Profile, i: usize) -> Vec<(&'static str, u32, u32)> {
+    let mut parts = counted(p, i);
+    // A step already paid out stays done: villager bonds load after the profile, and a sword can be lost.
+    if i < usize::from(p.guide_paid) {
+        for part in &mut parts {
+            part.1 = part.2;
+        }
+    }
+    parts
+}
+
+fn counted(p: &Profile, i: usize) -> Vec<(&'static str, u32, u32)> {
     let step = &STEPS[i];
     let flag = |on: bool| u32::from(on);
     let count = |key: &str, need: u32| vec![(step.goal, p.collections.count(key).min(need), need)];
@@ -160,14 +175,15 @@ pub fn parts(p: &Profile, i: usize) -> Vec<(&'static str, u32, u32)> {
             1,
         )],
         FIGHT => vec![
-            ("Make a sword", flag(crafted_sword(p)), 1),
+            ("Make a sword", flag(has_sword(p)), 1),
             ("Beat a zombie", flag(p.hearth.has(Find::Slay, "Zombie")), 1),
         ],
-        8 => vec![(
-            step.goal,
-            skills::level(p, HubSkill::Farming).min(GARDEN_LEVEL),
-            GARDEN_LEVEL,
-        )],
+        // Counted in XP, so the bar moves with every harvest and not only five times.
+        8 => {
+            let need = crate::buttons::xp_for(GARDEN_LEVEL) as u32;
+            let xp = p.buttons.skill_xp[crate::buttons::Skill::Farming.index()];
+            vec![(step.goal, xp.min(u64::from(need)) as u32, need)]
+        }
         _ => {
             let taken = crate::hub::quests::errands(p)
                 .iter()
@@ -256,5 +272,111 @@ mod tests {
                 assert!(p.inventory.add_material(key, n).is_ok(), "{key}");
             }
         }
+    }
+
+    /// Does what step `i` asks, the way the game counts it.
+    fn play(p: &mut Profile, i: usize) {
+        use crate::gameplay::hearth::Find;
+        match i {
+            0 => p.guide |= MET_ELDER,
+            1 => drop(p.collections.record("orvale:oak_log", 10)),
+            2 => drop(p.hearth.record(Find::Craft, "crafting_table")),
+            3 => p.guide |= OPENED_QUESTS,
+            4 => drop(p.collections.record("cobble", 20)),
+            5 => drop(p.collections.record("orvale:wheat", 8)),
+            6 => {
+                p.villager_bonds
+                    .map
+                    .entry(Default::default())
+                    .or_default()
+                    .trades = 1
+            }
+            FIGHT => {
+                p.hearth.record(Find::Craft, "orvale:wood_sword");
+                p.hearth.record(Find::Slay, "Zombie");
+            }
+            8 => p.buttons.skill_xp[crate::buttons::Skill::Farming.index()] = u64::MAX / 2,
+            _ => {
+                p.villager_bonds
+                    .map
+                    .entry("Hallie".into())
+                    .or_default()
+                    .done = 1;
+            }
+        }
+    }
+
+    /// Saves and loads the profile as the game does. Villager bonds live in their own file, so they come back empty.
+    fn reload(p: &Profile) -> Profile {
+        use crate::save::codec;
+        let mut snap = codec::tests::sample();
+        snap.profile = p.clone();
+        codec::decode(&codec::encode(&snap, 0))
+            .unwrap()
+            .snapshot
+            .profile
+    }
+
+    #[test]
+    fn all_ten_steps_finish_in_order_and_survive_a_reload() {
+        let mut p = Profile::new();
+        for i in 0..STEPS.len() {
+            assert_eq!(current(&p), Some(i), "before step {}", i + 1);
+            play(&mut p, i);
+            claim_gifts(&mut p);
+            assert_eq!(done_count(&p), i + 1, "after step {}", i + 1);
+            let back = reload(&p);
+            assert_eq!(done_count(&back), i + 1, "reload after step {}", i + 1);
+        }
+        assert!(garden_open(&p));
+        assert_eq!(current(&p), None);
+    }
+
+    #[test]
+    fn a_finished_step_never_comes_undone() {
+        let mut p = Profile::new();
+        for i in 0..=FIGHT {
+            play(&mut p, i);
+        }
+        claim_gifts(&mut p);
+        p.villager_bonds = Default::default();
+        assert_eq!(current(&p), Some(8));
+    }
+
+    #[test]
+    fn the_marks_arrive_before_the_trade_step() {
+        let mut p = Profile::new();
+        for i in 0..6 {
+            play(&mut p, i);
+        }
+        claim_gifts(&mut p);
+        assert_eq!(current(&p), Some(6));
+        assert!(p.inventory.count("orvale:hearth_mark") >= 1);
+    }
+
+    #[test]
+    fn a_found_sword_counts_for_the_fight() {
+        let mut p = Profile::new();
+        p.inventory
+            .add_gear(crate::gameplay::item::Gear {
+                item: "orvale:wood_sword",
+                prefix: None,
+                enchants: Vec::new(),
+            })
+            .unwrap();
+        assert_eq!(parts(&p, FIGHT)[0].1, 1);
+    }
+
+    #[test]
+    fn the_farming_step_counts_xp_and_ends_when_the_garden_opens() {
+        let mut p = Profile::new();
+        let need = crate::buttons::xp_for(GARDEN_LEVEL);
+        let farm = crate::buttons::Skill::Farming.index();
+        p.buttons.skill_xp[farm] = need - 1;
+        assert_eq!(parts(&p, 8)[0].1, need as u32 - 1);
+        assert!(!garden_open(&p));
+        p.buttons.skill_xp[farm] = need;
+        assert_eq!(parts(&p, 8)[0].1, need as u32);
+        assert!(garden_open(&p));
     }
 }

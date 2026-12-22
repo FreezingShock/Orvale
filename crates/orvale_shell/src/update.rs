@@ -21,6 +21,11 @@ pub enum Status {
     Skipped,
     /// The program is not inside a git checkout (for example, a copied exe). Updates are not available.
     NoRepo,
+    /// An installed copy: this newer version is ready to download (see `install`).
+    NewVersion(String),
+    /// An installed copy: this version was downloaded or tried and did not install. Play stays open, and the player is
+    /// sent to the download page, so a failing updater can never lock anyone out.
+    UpdateStuck(String),
 }
 
 impl Status {

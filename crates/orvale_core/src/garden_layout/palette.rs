@@ -48,8 +48,9 @@ pub(super) fn verge_plant(x: i32, z: i32, h: u64, lush: u64) -> Cell {
     }
 }
 
-/// Centres of the plaza planters, relative to the pad centre: two pairs flanking the arrival axis (x 0), clear of it.
-pub(super) const PLANTERS: [(i32, i32); 4] = [(-6, -5), (6, -5), (-7, 4), (7, 4)];
+/// Centres of the plaza planters, relative to the pad centre: two pairs flanking the arrival axis (x 0). The north pair stands
+/// far enough out that its crowns leave the view up the avenue from the spawn open.
+pub(super) const PLANTERS: [(i32, i32); 4] = [(-9, -2), (9, -2), (-9, 4), (9, 4)];
 
 /// The arrival medallion's centre, relative to the pad centre. The spawn and the return portal are at (0, 6); the
 /// medallion and the axial walk to the avenue are centred on that line so the plaza is built around the arrival.

@@ -162,7 +162,7 @@ impl TierCard {
                 let into = if base == "tier_card_exit" { 0.12 } else { 0.3 };
                 ("cobble", 3, hold + into * rules::EXIT)
             }
-            "tier_card_skill" | "tier_card_hearth" => {
+            "tier_card_skill" | "tier_card_hearth" | "top_middle" => {
                 let u = if base == "tier_card_skill" {
                     Unlock::for_skill(orvale_core::hub::skills::HubSkill::Mining, 10)
                 } else {
@@ -170,6 +170,13 @@ impl TierCard {
                 };
                 if let Some(u) = u {
                     self.queue.get_mut().set_preset(u, now, 3.5);
+                }
+                return;
+            }
+            // Seven Hearth Levels at once: one card, one chat message.
+            "tier_card_run" => {
+                for level in 19..=25 {
+                    self.hearth_up(level, now - 2.5);
                 }
                 return;
             }
@@ -529,16 +536,28 @@ fn content(
             terrane_app::hud::model::paint_icon(&p.with_clip_rect(r), icon, &stack);
         }
     }
+    let right = r.right() - PAD;
+    // A long "Level 19 to 25 · Gatherer" goes under the name instead of beside it.
+    let under = count.is_none()
+        && !u.sub.is_empty()
+        && slot.right()
+            + 14.0
+            + plate::measure(p, u.name, look::display_font(26.0))
+            + 12.0
+            + plate::measure(p, &u.sub, look::display_font(18.0))
+            > right;
     let name_r = plate::text(
         p,
-        Pos2::new(slot.right() + 14.0, mid + drop),
+        Pos2::new(
+            slot.right() + 14.0,
+            mid + drop - if under { 10.0 } else { 0.0 },
+        ),
         Align2::LEFT_CENTER,
         u.name,
         look::display_font(26.0),
         title_colour(u),
         a * tt,
     );
-    let right = r.right() - PAD;
     if let Some(n) = count {
         // The count: pixel font, in the rarity colour, with a small word under it. It climbs while the card holds.
         let shown = grouped(n);
@@ -563,10 +582,18 @@ fn content(
         );
         let _ = (nr, name_r);
     } else if !u.sub.is_empty() {
+        let (at, anchor) = if under {
+            (
+                Pos2::new(slot.right() + 14.0, mid + 15.0),
+                Align2::LEFT_CENTER,
+            )
+        } else {
+            (Pos2::new(right, mid), Align2::RIGHT_CENTER)
+        };
         plate::text(
             p,
-            Pos2::new(right, mid),
-            Align2::RIGHT_CENTER,
+            at,
+            anchor,
             &u.sub,
             look::display_font(18.0),
             accent,
@@ -599,7 +626,7 @@ fn content(
             rules::roman(u.tier),
             num,
             accent,
-            a * t.pips,
+            a * tt,
         );
         // "of V": the serif "of", then the top rung's numeral in the pixel font and the rarity colour.
         let r3 = plate::text(
@@ -816,6 +843,17 @@ fn content(
             a * k,
         );
         if b.line {
+            if b.times > 1 {
+                plate::text(
+                    p,
+                    Pos2::new(r.right() - PAD, mid - 1.0),
+                    Align2::RIGHT_CENTER,
+                    &format!("x{}", b.times),
+                    look::number_font(24.0),
+                    b.colour,
+                    a * k,
+                );
+            }
             y += ROW_H;
             continue;
         }
