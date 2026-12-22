@@ -1024,8 +1024,8 @@ impl Network {
                 c.span = true;
             }
         }
-        // The cascade: a stream runs out along the floor of the cleft and drops over two ledges into the pool, a little to
-        // one side and then the other, each ledge wider and each drop longer than the last. `settle` makes the falls between them.
+        // The cascade: a stream runs out along the floor of the cleft and drops over three ledges into the pool as one
+        // sheet, wider at every ledge. `settle` makes the falls between them.
         let mut cascade: BTreeMap<(i32, i32), i32> = BTreeMap::new();
         let end = point(run as f64, 0.0);
         let (ex, ez) = (end.0.round() as i32, end.1.round() as i32);
@@ -1034,24 +1034,24 @@ impl Network {
                 let (vx, vz) = (x as f64 - s[i].0, z as f64 - s[i].1);
                 let r = vx * nrm.0 + vz * nrm.1 - run as f64;
                 let t = vz * nrm.0 - vx * nrm.1;
-                // Broken lips: each lane of a ledge reaches out a little more or less.
-                let lip = r + 1.8 * (rnd(t.round() as i32, 7, 93) - 0.5);
-                let oval = |cr: f64, ct: f64, hr: f64, ht: f64| {
-                    ((lip - cr) / hr).powi(2) + ((t - ct) / ht).powi(2) <= 1.0
+                // One joined sheet: each ledge runs unbroken under the one above and spreads past it, more to one side
+                // than the other. The lips bow gently, because lanes that jut out one by one read as pillars.
+                let bow = r + 0.7 * (t * 0.8 + 0.6).sin();
+                let ledge = |back: f64, front: f64, left: f64, right: f64| {
+                    let (mid, half) = ((left + right) / 2.0, (right - left) / 2.0);
+                    // The ends draw back toward the cliff, so a ledge is a curve and not a box. It starts (`back`) near the lip
+                    // above it: wrapped round behind, it would stand beside a fall two ledges up and leak.
+                    let end = ((t - mid) / half).abs();
+                    end <= 1.0 && r >= back && bow <= front - 1.6 * end.powi(3)
                 };
                 let level = if (-8.6..=-5.2).contains(&r) && t.abs() <= 2.5 {
                     l
-                } else if oval(-3.9, 0.6, 2.4, 3.4) {
-                    l - 8
-                } else if oval(-1.4, -3.2, 2.3, 1.9) {
-                    // Below the first ledge the water parts round ribs of rock, and each strand has its own ledges.
-                    l - 15
-                } else if oval(-1.4, 2.0, 2.3, 1.5) {
-                    l - 19
-                } else if oval(1.0, -5.0, 2.4, 2.3) {
+                } else if ledge(-6.4, -2.8, -2.6, 3.6) {
+                    l - 7
+                } else if ledge(-4.4, -0.6, -5.2, 3.8) {
+                    l - 16
+                } else if ledge(-2.2, 1.8, -5.8, 5.4) {
                     l - 22
-                } else if oval(1.2, 3.4, 1.8, 2.4) {
-                    l - 24
                 } else {
                     continue;
                 };
