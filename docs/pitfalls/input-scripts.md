@@ -44,3 +44,7 @@ Read when you write or fix a `TERRANE_INPUT` script. Rules for every change are 
 - **Opening a villager's trades.** face_crowd 4.5 job picked the elder, who sells nothing, and a flower took the click. Instead: Use face_crowd 2.8 grower, skip the talk with ShiftLeft, then Digit2: see trade_menu.input.
 
 - **Aim lags after placing a block.** expect aimed failed with wait 8 on a slow box, though the block was there. Instead: Use wait 24 between placing a block and expect aimed.
+
+- **Toast shots need about 1 s.** A shot 2 frames after Play caught the toast still fading in, as blank panels (PC, PR 1885 check). Instead: Wait about 1 s (wait_ms 1000) before shooting a toast.
+
+- **PowerShell 5.1 stops on native stderr.** With ErrorActionPreference=Stop, a PC check script died on the game's first stderr line. Instead: Set it to Continue around the game and cargo runs, and check LASTEXITCODE.
