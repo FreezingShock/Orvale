@@ -451,6 +451,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         }
     }
     crate::render::set_assemble(settings.seed_switch == 1);
+    // After the environment is set: the drivers read it as they load.
+    crate::render::start_instance();
     crate::startup::mark("settings");
     let view = crate::capture::view_for((settings.view_distance, settings.detail_levels));
     let on_battery = crate::power::on_battery();
