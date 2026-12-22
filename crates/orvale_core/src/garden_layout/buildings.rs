@@ -211,6 +211,17 @@ pub(super) fn ground_for(b: &Building, face: Facing, dx: i32, dz: i32) -> Option
     None
 }
 
+/// Blocks a building may reach from its middle, along x and z.
+const BOX: i32 = 17;
+
+/// Whether `building_cell` can put anything in this column: it is in a building's box or on a yard wall's ring.
+pub(super) fn reaches(x: i32, z: i32) -> bool {
+    BUILDINGS.iter().any(|b| {
+        let (dx, dz) = (x - b.x, z - b.z);
+        dx.abs() <= BOX && dz.abs() <= BOX || has_yard(b.kind) && dist(dx, dz) <= b.r
+    })
+}
+
 /// The blocks of the buildings above their floor (`dy` >= 1): a tapered windmill with a thatched cap and four sails,
 /// and a barn with a gabled roof, a wide south door and hay inside.
 pub(super) fn building_cell(x: i32, y: i32, z: i32) -> Option<Cell> {
@@ -284,7 +295,7 @@ fn perimeter(x: i32, y: i32, z: i32) -> Option<Cell> {
 fn building_cell_inner(x: i32, y: i32, z: i32) -> Option<Cell> {
     for b in BUILDINGS {
         let (dx, dz) = (x - b.x, z - b.z);
-        if dx.abs() > 17 || dz.abs() > 17 {
+        if dx.abs() > BOX || dz.abs() > BOX {
             continue;
         }
         let dy = y - ground_natural(b.x, b.z);
