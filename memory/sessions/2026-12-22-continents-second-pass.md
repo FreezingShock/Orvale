@@ -18,3 +18,6 @@
 
 ## Next
 - Take Nathan's style pick, delete the other. Cheaper cliff sampling. Overhangs at distance (LOD 2 and up).
+
+## Lessons
+- bench 7 never reaches a cliff
