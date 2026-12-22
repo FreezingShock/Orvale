@@ -33,6 +33,7 @@ pub(crate) fn switch_mode() -> SwitchMode {
     }
 }
 mod setup;
+pub(crate) use setup::start_instance;
 pub(crate) mod shadow;
 
 use crate::{gpu_cull, gpu_time, pacing, pool, water};
