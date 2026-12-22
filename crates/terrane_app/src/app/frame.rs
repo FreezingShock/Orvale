@@ -43,6 +43,10 @@ fn upload_budget() -> f32 {
 }
 /// Upload time a frame may spend replaying a dimension's held chunks after the walk-in.
 const DIM_REPLAY_SECS: f32 = 0.012;
+/// Past this many seconds a frame stops taking messages even below its 48: when the streaming threads slow the main one
+/// down, 48 chunks have taken over 100 ms (PC, 21 Dec). A frame that is slow anyway may spend a quarter of its time
+/// here, so a weak machine still loads; a capture takes its 48.
+const UPLOAD_HARD_SECS: f32 = 0.015;
 
 const TITLE_TURN_RATE: f32 = 0.105;
 /// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
@@ -372,7 +376,10 @@ impl App {
             } else {
                 upload_budget()
             };
-            if n >= 48 && t_recv.elapsed().as_secs_f32() > budget {
+            let spent = t_recv.elapsed().as_secs_f32();
+            let hard =
+                self.capture.is_none() && n >= 8 && spent > UPLOAD_HARD_SECS.max(raw_gap * 0.25);
+            if hard || (n >= 48 && spent > budget) {
                 break;
             }
             let received = self.travel.next(&self.from_world);
