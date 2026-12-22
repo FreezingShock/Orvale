@@ -17,7 +17,7 @@ key tap KeyR
 wait 2
 # Conjured at the spawn point and walked into: fixed coordinates break when the terrain changes.
 wait_near 60000
-conjure 3
+conjure 3 keep
 wait 14
 shot a1_trace
 wait 9
@@ -33,8 +33,8 @@ shot a6_idle
 wait 8
 shot a7_idle_later
 # A slow renderer moves about half a block a frame, so every frame of the walk is filmed.
-# Let the Garden load, as the time a player takes does; a fast PC films the idle in under a second.
-wait_ms 1500
+# Walk in only once the Garden is loaded, however fast or slow the machine is.
+wait_far_side 60000
 key down KeyW
 wait 1
 shot b01_walk
@@ -60,9 +60,13 @@ wait 1
 shot b11_walk
 wait 1
 shot b12_walk
+wait 1
+shot b13_walk
+wait 1
+shot b14_walk
+wait_dimension 1 20000
 key up KeyW
-expect dimension 1
-wait_near 60000
+wait_settled 60000
 wait 10
 shot c0_garden
 quit

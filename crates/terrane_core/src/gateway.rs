@@ -343,6 +343,11 @@ impl Gateway {
         self.aperture() > 0.3 && self.closing.is_none()
     }
 
+    /// It stands until it is closed or walked through, however long that takes.
+    pub fn keep(&mut self) {
+        self.stand = f32::INFINITY;
+    }
+
     /// Start closing now (walked through, cancelled, or a new one asked for).
     pub fn close(&mut self) {
         if self.closing.is_none() {

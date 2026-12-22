@@ -34,6 +34,7 @@ impl App {
                 .map_or(String::new(), |g| g.pool.reveal_state());
             format!("world synced {:?}, {pool}", self.settle_sync)
         };
+        run.gateway_frame(self.far_side_ready(), self.travel_dimension(), now);
         run.near_frame(
             self.gpu
                 .as_ref()
@@ -195,6 +196,11 @@ impl App {
                 crate::worker::SKIPPED_TICKS.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
             }
             Act::Conjure(slot) => self.gateway_conjure(slot),
+            Act::KeepGateway => {
+                if let Some((gate, _)) = self.gateway.live.as_mut() {
+                    gate.keep();
+                }
+            }
             Act::StandReturn => {
                 if let Some((at, yaw)) = self.return_approach() {
                     self.script_act(

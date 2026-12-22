@@ -48,6 +48,21 @@ const DIM_REPLAY_SECS: f32 = 0.012;
 /// here, so a weak machine still loads; a capture takes its 48.
 const UPLOAD_HARD_SECS: f32 = 0.015;
 
+/// `UPLOAD_HARD_SECS`, or `TERRANE_UPLOAD_HARD_MS=<ms>`; 0 turns the stop off (for measuring).
+fn upload_hard() -> f32 {
+    static SECS: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SECS.get_or_init(|| {
+        match std::env::var("TERRANE_UPLOAD_HARD_MS")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+        {
+            Some(ms) if ms <= 0.0 => f32::INFINITY,
+            Some(ms) => ms / 1000.0,
+            None => UPLOAD_HARD_SECS,
+        }
+    })
+}
+
 const TITLE_TURN_RATE: f32 = 0.105;
 /// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
 /// so the eye sits about 5 blocks above the cairn top.
@@ -379,7 +394,7 @@ impl App {
             };
             let spent = t_recv.elapsed().as_secs_f32();
             let hard =
-                self.capture.is_none() && n >= 8 && spent > UPLOAD_HARD_SECS.max(raw_gap * 0.25);
+                self.capture.is_none() && n >= 8 && spent > upload_hard().max(raw_gap * 0.25);
             if hard || (n >= 48 && spent > budget) {
                 break;
             }

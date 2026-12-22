@@ -13,17 +13,13 @@ wait 2
 key tap KeyR
 wait 2
 wait_near 60000
-conjure 3
-wait 55
-# In real time too: a fast PC runs 55 frames before the Garden can load.
-wait_ms 1500
+conjure 3 keep
+wait_far_side 60000
 # Walked into from the spawn point: fixed coordinates break when the terrain changes.
 key down KeyW
-wait_ms 900
-wait 14
+wait_dimension 1 20000
 key up KeyW
-expect dimension 1
-wait_near 60000
+wait_settled 60000
 # The permanent portal (0.5, 198.5), from far to near.
 stand 0.5 138 138.5 1.5708 -0.05
 wait 2
@@ -40,6 +36,8 @@ shot d4_near5
 stand 0.5 132 196.6 1.5708 0
 wait 20
 shot d5_near2
+# The way home is loaded from 20 blocks away; step in once it is there.
+wait_far_side 60000
 stand 0.5 132 197.7 1.5708 0
 wait 1
 shot d6_face
@@ -52,7 +50,7 @@ wait 3
 shot e3_cross
 wait 4
 shot e4_cross
-expect dimension none
+wait_dimension none 20000
 key down KeyR
 key up KeyR
 wait 6
