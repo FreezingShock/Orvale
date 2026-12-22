@@ -18,3 +18,4 @@
 
 ## Lessons
 - Block-by-block 3D shapes float
+- Count what a removal pass removes: the first version deleted mountainsides.

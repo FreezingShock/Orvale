@@ -83,3 +83,34 @@ pub fn loose_blocks() -> usize {
     }
     loose
 }
+
+/// Solid ground between y 96 and 192 round a place where a wide hollow runs under a mountain, at a level of detail.
+/// Removing loose rock once took the whole mountainside there.
+pub fn mountain_rock(lod: u8) -> usize {
+    let gen = Generator::new(std::sync::Arc::new(WorldPlan::new(7)));
+    let cell = 1i32 << lod;
+    let span = CS as i32 * cell;
+    let (xs, ys, zs) = (928..992i32, 96..192i32, 1600..1664i32);
+    let mut solid = 0;
+    for cx in xs.start.div_euclid(span)..=(xs.end - 1).div_euclid(span) {
+        for cy in ys.start.div_euclid(span)..=(ys.end - 1).div_euclid(span) {
+            for cz in zs.start.div_euclid(span)..=(zs.end - 1).div_euclid(span) {
+                let blocks = gen.generate(ChunkPos::new(lod, cx, cy, cz)).to_dense();
+                for n in 0..CS * CS * CS {
+                    let (i, j, k) = (n % CS, n / CS % CS, n / CS / CS);
+                    let x = cx * span + i as i32 * cell;
+                    let y = cy * span + j as i32 * cell;
+                    let z = cz * span + k as i32 * cell;
+                    if xs.contains(&x)
+                        && ys.contains(&y)
+                        && zs.contains(&z)
+                        && ground(blocks[terrane_core::chunk::idx(i, j, k)])
+                    {
+                        solid += (cell * cell * cell) as usize;
+                    }
+                }
+            }
+        }
+    }
+    solid
+}

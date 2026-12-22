@@ -328,10 +328,11 @@ impl Cells {
 }
 
 /// The cells of the middle column set of `around` (3 by 3 sets of `set` by `set` columns, row by row) that are held
-/// up: the unbroken ground of each column from the base layer, and every solid cell at most `set - 1` face-to-face
-/// steps through solid cells from it. The rest is taken out. A path that short never leaves the nine sets, so every
+/// up: the unbroken ground of each column from the base layer, any upright run of `mass` cells or more (a body of
+/// mountain over a wide hollow, which stands on its far walls), and every solid cell at most `set - 1` face-to-face
+/// steps through solid cells from those. The rest is taken out. A path that short never leaves the nine sets, so every
 /// chunk gets the same answer, and each kept cell keeps the cell one step nearer the ground, so nothing hangs in air.
-pub(crate) fn joined(around: &[std::sync::Arc<Cells>], set: usize) -> Cells {
+pub(crate) fn joined(around: &[std::sync::Arc<Cells>], set: usize, mass: usize) -> Cells {
     let side = 3 * set;
     let words = around.iter().map(|c| c.words).max().unwrap_or(1);
     let mut solid = vec![0u64; side * side * words];
@@ -344,14 +345,22 @@ pub(crate) fn joined(around: &[std::sync::Arc<Cells>], set: usize) -> Cells {
             }
         }
     }
-    // Where the steps start: the run of ones at the bottom of each column.
+    // Where the steps start: the run of ones at the bottom of each column, and every long run over it.
     let mut reach = vec![0u64; solid.len()];
     for (r, s) in reach.chunks_mut(words).zip(solid.chunks(words)) {
-        for (r, &s) in r.iter_mut().zip(s) {
-            *r = s & !s.wrapping_add(1);
-            if s != u64::MAX {
-                break;
+        let on = |l: usize| s[l / 64] >> (l % 64) & 1 == 1;
+        let mut l = 0;
+        while l < words * 64 {
+            let from = l;
+            while l < words * 64 && on(l) {
+                l += 1;
             }
+            if l > from && (from == 0 || l - from >= mass) {
+                for b in from..l {
+                    r[b / 64] |= 1 << (b % 64);
+                }
+            }
+            l += 1;
         }
     }
     let mut next = reach.clone();
@@ -432,11 +441,28 @@ mod tests {
         let empty = Arc::new(Cells::new(set * set, 1));
         let middle = Arc::new(middle);
         let around: Vec<_> = (0..9)
-            .map(|n| if n == 4 { middle.clone() } else { empty.clone() })
+            .map(|n| {
+                if n == 4 {
+                    middle.clone()
+                } else {
+                    empty.clone()
+                }
+            })
             .collect();
-        let kept = joined(&around, set);
+        let kept = joined(&around, set, 40);
         assert!(kept.get(7, 2) && !kept.get(7, 10));
         assert!(kept.get(9, 70) && kept.get(10, 70));
         assert!(kept.get(3, 90));
+        // A long upright body stays even over a gap: it is a mountain standing on walls further off.
+        let mut high = Cells::new(set * set, 130);
+        for layer in 20..80 {
+            high.set(5, layer, true);
+        }
+        let high = Arc::new(high);
+        let around: Vec<_> = (0..9)
+            .map(|n| if n == 4 { high.clone() } else { empty.clone() })
+            .collect();
+        assert!(joined(&around, set, 40).get(5, 79));
+        assert!(!joined(&around, set, 70).get(5, 79));
     }
 }

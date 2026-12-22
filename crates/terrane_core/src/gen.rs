@@ -921,7 +921,11 @@ impl Generator {
                 })
             })
             .collect();
-        let cells = Arc::new(crate::cliffs::joined(&around, CS));
+        let cells = Arc::new(crate::cliffs::joined(
+            &around,
+            CS,
+            (24 / pos.cell() as usize).max(2),
+        ));
         let mut map = self.joined.lock_cache();
         if map.len() > COLUMN_CACHE_SETS {
             map.clear();
