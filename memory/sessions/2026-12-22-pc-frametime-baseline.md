@@ -19,4 +19,4 @@
 
 ## Lessons
 
-- Added to `docs/pitfalls/timing.md`: three runs can split into two speeds.
+- Added to `docs/pitfalls/timing.md`: three runs can split into two speeds (folded into the one-run lesson).
