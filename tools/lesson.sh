@@ -7,6 +7,9 @@
 #
 # Areas are the table in CLAUDE.md. Each is one docs/pitfalls/ file. It never writes CLAUDE.md: a rule is moved there by
 # hand, only after it broke two PRs. It appends one line and prints where it went. Review the diff before you commit.
+#
+# Once a file passes 8000 bytes it stops only adding: merge or replace a line.
+#   REPLACE="<start of an old title>" sh tools/lesson.sh ...   removes that one lesson and adds the new one
 
 set -eu
 
@@ -53,10 +56,19 @@ if [ "${#line}" -gt 400 ]; then
   exit 2
 fi
 
+old=""
+if [ -n "${REPLACE:-}" ]; then
+  old=$(P="- **$REPLACE" awk 'index($0, ENVIRON["P"]) == 1 { print FNR }' "$file")
+  if [ -z "$old" ] || [ "$(printf '%s\n' "$old" | wc -l)" -ne 1 ]; then
+    echo "REPLACE must match the start of exactly one lesson title in $file" >&2
+    exit 2
+  fi
+fi
+
 # Near-copy check: compare the words of the title and what happened with every lesson already written. Words are cut to
 # five letters so "swinging" matches "swing". Four or more shared words that make up 40% of the shorter side is a match.
 if [ "${LESSON_NEW:-}" != 1 ]; then
-  near=$(NEW="$title $happened" awk '
+  near=$(NEW="$title $happened" SKIP="$file:$old:" awk '
     function words(text, out,   n, i, w, parts) {
       split("", out)
       n = split(tolower(text), parts, /[^a-z0-9]+/)
@@ -78,7 +90,8 @@ if [ "${LESSON_NEW:-}" != 1 ]; then
       shared = 0
       for (k in new) if (k in old) shared++
       small = size(new) < size(old) ? size(new) : size(old)
-      if (shared >= 4 && shared >= 0.4 * small) print FILENAME ":" FNR ": " $0
+      at = FILENAME ":" FNR ":"
+      if (shared >= 4 && shared >= 0.4 * small && at != ENVIRON["SKIP"]) print at " " $0
     }
   ' docs/pitfalls/*.md)
   if [ -n "$near" ]; then
@@ -90,13 +103,23 @@ if [ "${LESSON_NEW:-}" != 1 ]; then
   fi
 fi
 
-# Same budget as tools/check_drift.sh. A full file means fold or retire first.
-size=$(($(tr -d '\r' <"$file" | wc -c) + $(printf '%s' "$line" | wc -c) + 2))
-if [ "$size" -gt 9000 ]; then
-  echo "not added: $file would be $size bytes (limit 9000). Merge or retire lines first: docs/workflow/retro.md" >&2
+# Past 8000 bytes a file may not just grow: the new line has to replace one, or lines have to be merged first.
+# tools/check_drift.sh fails at 9000.
+tmp=$(mktemp "${TMPDIR:-/tmp}/lesson.XXXXXX")
+trap 'rm -f "$tmp"' EXIT INT TERM
+if [ -n "$old" ]; then sed "${old}d" "$file" >"$tmp"; else cat "$file" >"$tmp"; fi
+printf '%s\n' "$line" >>"$tmp"
+size=$(tr -d '\r' <"$tmp" | wc -c)
+was=$(tr -d '\r' <"$file" | wc -c)
+
+if [ "$size" -gt 8000 ] && { [ -z "$old" ] || { [ "$size" -gt 9000 ] && [ "$size" -ge "$was" ]; }; }; then
+  echo "not added: $file would be $size bytes. Past 8000, do not add a line; make room in this file:" >&2
+  grep -o '^- \*\*[^*]*\*\*' "$file" >&2
+  echo "Either replace one (REPLACE=\"<start of its title>\" in front of this command), or merge lines by hand" >&2
+  echo "and run again. Drop any a test or check now catches. See docs/workflow/retro.md." >&2
   exit 4
 fi
 
-printf '\n%s\n' "$line" >>"$file"
+cat "$tmp" >"$file"
 
-echo "added to $file: $title"
+echo "added to $file: $title ($size bytes)"

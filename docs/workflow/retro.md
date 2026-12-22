@@ -24,7 +24,7 @@ log section). The five questions run again after the merge and the GPU check, fo
 | `lesson.sh` shows a near-copy and it is the same trap | Edit that line. It has bitten twice: turn it into a check, or move it into `CLAUDE.md` and delete the area line |
 | A test or check now catches the trap | Delete the line in the PR that adds the check |
 | The code or tool it names is gone | Delete the line |
-| `lesson.sh` says the file is full (9,000 bytes) | Merge lines that share a fix into one, then add. Still full: split the file and add the row to `CLAUDE.md` |
+| `lesson.sh` says the file is past 8,000 bytes (9,000 is the hard limit) | Merge lines that share a fix, or run with `REPLACE="<old title>"`. Aim for about 6,000 bytes after a fold. Still full: split the file and add the row to `CLAUDE.md` |
 
 Git keeps every deleted line, so retiring one loses nothing.
 
