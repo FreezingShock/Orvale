@@ -293,3 +293,150 @@ pub(crate) fn block(
     let depth = (hollow - 0.32) * 46.0 + (grooves - 0.5) * 3.0;
     (inside <= depth).then_some(B::Air as BlockId)
 }
+
+/// Which cells of a column set are solid from the layer at the sea upward, one bit a layer, `words` words a column.
+pub(crate) struct Cells {
+    words: usize,
+    bits: Vec<u64>,
+}
+
+impl Cells {
+    /// Empty cells for `columns` columns that reach up to `layers` layers over the base.
+    pub fn new(columns: usize, layers: i32) -> Self {
+        let words = (layers.max(1) as usize).div_ceil(64);
+        Self {
+            words,
+            bits: vec![0; columns * words],
+        }
+    }
+
+    pub fn set(&mut self, column: usize, layer: i32, solid: bool) {
+        let (word, bit) = (layer as usize / 64, 1u64 << (layer % 64));
+        if layer < 0 || word >= self.words {
+            return;
+        }
+        let w = &mut self.bits[column * self.words + word];
+        *w = if solid { *w | bit } else { *w & !bit };
+    }
+
+    pub fn get(&self, column: usize, layer: i32) -> bool {
+        let word = layer as usize / 64;
+        layer >= 0
+            && word < self.words
+            && self.bits[column * self.words + word] >> (layer % 64) & 1 == 1
+    }
+}
+
+/// The cells of the middle column set of `around` (3 by 3 sets of `set` by `set` columns, row by row) that are held
+/// up: the unbroken ground of each column from the base layer, and every solid cell at most `set - 1` face-to-face
+/// steps through solid cells from it. The rest is taken out. A path that short never leaves the nine sets, so every
+/// chunk gets the same answer, and each kept cell keeps the cell one step nearer the ground, so nothing hangs in air.
+pub(crate) fn joined(around: &[std::sync::Arc<Cells>], set: usize) -> Cells {
+    let side = 3 * set;
+    let words = around.iter().map(|c| c.words).max().unwrap_or(1);
+    let mut solid = vec![0u64; side * side * words];
+    for (n, cells) in around.iter().enumerate() {
+        for k in 0..set {
+            for i in 0..set {
+                let to = ((n / 3 * set + k) * side + n % 3 * set + i) * words;
+                let from = (k * set + i) * cells.words;
+                solid[to..to + cells.words].copy_from_slice(&cells.bits[from..from + cells.words]);
+            }
+        }
+    }
+    // Where the steps start: the run of ones at the bottom of each column.
+    let mut reach = vec![0u64; solid.len()];
+    for (r, s) in reach.chunks_mut(words).zip(solid.chunks(words)) {
+        for (r, &s) in r.iter_mut().zip(s) {
+            *r = s & !s.wrapping_add(1);
+            if s != u64::MAX {
+                break;
+            }
+        }
+    }
+    let mut next = reach.clone();
+    for _ in 1..set {
+        let mut moved = false;
+        for c in 0..side * side {
+            let (x, z) = (c % side, c / side);
+            for w in 0..words {
+                let at = c * words + w;
+                if reach[at] == solid[at] {
+                    continue;
+                }
+                let mut near = reach[at] << 1 | reach[at] >> 1;
+                if w > 0 {
+                    near |= reach[at - 1] >> 63;
+                }
+                if w + 1 < words {
+                    near |= reach[at + 1] << 63;
+                }
+                if x > 0 {
+                    near |= reach[at - words];
+                }
+                if x + 1 < side {
+                    near |= reach[at + words];
+                }
+                if z > 0 {
+                    near |= reach[at - side * words];
+                }
+                if z + 1 < side {
+                    near |= reach[at + side * words];
+                }
+                next[at] = reach[at] | (near & solid[at]);
+                moved |= next[at] != reach[at];
+            }
+        }
+        if !moved {
+            break;
+        }
+        reach.copy_from_slice(&next);
+    }
+    let mut out = Cells {
+        words,
+        bits: Vec::with_capacity(set * set * words),
+    };
+    for k in 0..set {
+        let at = ((set + k) * side + set) * words;
+        out.bits.extend_from_slice(&reach[at..at + set * words]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn only_rock_with_a_way_to_the_ground_is_kept() {
+        // One column in the middle set holds ground, a gap, and a block that floats; its neighbour holds a ledge
+        // joined to a taller pillar, across a word edge.
+        let set = 4;
+        let mut middle = Cells::new(set * set, 130);
+        for layer in 0..3 {
+            middle.set(7, layer, true);
+        }
+        middle.set(7, 10, true);
+        for layer in 0..=70 {
+            middle.set(9, layer, true);
+        }
+        middle.set(10, 70, true);
+        // A ledge as long as the steps allowed (`set - 1`) is kept whole.
+        for i in 0..4 {
+            middle.set(i, 90, true);
+        }
+        for layer in 0..=90 {
+            middle.set(0, layer, true);
+        }
+        let empty = Arc::new(Cells::new(set * set, 1));
+        let middle = Arc::new(middle);
+        let around: Vec<_> = (0..9)
+            .map(|n| if n == 4 { middle.clone() } else { empty.clone() })
+            .collect();
+        let kept = joined(&around, set);
+        assert!(kept.get(7, 2) && !kept.get(7, 10));
+        assert!(kept.get(9, 70) && kept.get(10, 70));
+        assert!(kept.get(3, 90));
+    }
+}

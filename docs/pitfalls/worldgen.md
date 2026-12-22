@@ -21,3 +21,4 @@ Read when you touch generation, a biome, a landmark or the spawn ground. Rules f
 - **Turn every part of a site.** Floor, blocks and villager posts go through `cell_for`, `ground_for`, `world_col`; run `every_site_turns_all_four_ways`.
 - **Check the water column, not the walkway beside it.** A tunnel river was open to the sky while the walkway had a ceiling. Test the cells the player complained about.
 - **bench 7 never reaches a cliff.** Time generation at a cliff site, with `TERRANE_CLIFFS=off` as the A side.
+- **Block-by-block 3D shapes float.** Each cliff block passed its own rule, leaving thousands of blocks in mid-air; renders hid most of them. Instead: Flood from the ground with a path limit under the chunk margin, and test that nothing is loose.
