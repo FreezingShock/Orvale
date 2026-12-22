@@ -691,39 +691,27 @@ pub fn progress_button(
         Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
         egui::StrokeKind::Inside,
     );
-    // The percentage sits above the current stage, so a long build still says what it is doing.
-    let pct_at = face.center() - Vec2::new(0.0, 7.0);
+    // The percentage alone, since the card above the button names the step; `stage` adds a line only when it has news.
+    // Dark letters on the ember fill and cream on the plate, so they read wherever the edge of the fill falls.
     let pct = format!("{}%", (p * 100.0).round() as u32);
-    painter.text(
-        pct_at + Vec2::new(0.0, 1.5),
-        Align2::CENTER_CENTER,
-        &pct,
-        display(20.0),
-        color(theme::SHADE),
-    );
-    painter.text(
-        pct_at,
-        Align2::CENTER_CENTER,
-        pct,
-        display(20.0),
-        color(theme::CREAM),
-    );
-    if !stage.is_empty() {
-        // A shade copy one point down keeps the stage readable over the ember fill as well as the dark plate.
-        let at = face.center() + Vec2::new(0.0, 14.0);
-        painter.text(
-            at + Vec2::new(0.0, 1.0),
-            Align2::CENTER_CENTER,
+    let edge = face.left() + fill_w;
+    let filled = Rect::from_min_max(face.min, Pos2::new(edge, face.bottom()));
+    let rest = Rect::from_min_max(Pos2::new(edge, face.top()), face.max);
+    let (pct_at, pct_size) = if stage.is_empty() {
+        (face.center(), 28.0)
+    } else {
+        (face.center() - Vec2::new(0.0, 10.0), 22.0)
+    };
+    for (area, tone) in [(filled, theme::SHADE), (rest, theme::CREAM)] {
+        let half = painter.with_clip_rect(area);
+        let middle = Align2::CENTER_CENTER;
+        half.text(pct_at, middle, &pct, display(pct_size), color(tone));
+        half.text(
+            face.center() + Vec2::new(0.0, 14.0),
+            middle,
             stage,
-            display(12.0),
-            color(theme::SHADE),
-        );
-        painter.text(
-            at,
-            Align2::CENTER_CENTER,
-            stage,
-            display(12.0),
-            color(theme::CREAM),
+            display(16.0),
+            color(tone),
         );
     }
     response

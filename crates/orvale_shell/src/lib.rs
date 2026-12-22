@@ -13,6 +13,7 @@ pub mod glyph_set;
 pub mod graphics_preset;
 pub mod history;
 pub mod icon;
+pub mod install;
 pub mod memory;
 pub mod numerals;
 pub mod patch_notes;
