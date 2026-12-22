@@ -59,6 +59,8 @@ Status: **test** = enforced by a test (path in `crates/orvale_core/src/`), **man
 - A river tunnel reads as a culvert when its width, roof and floor are constant. Vary the water's width along the way, let the walls stand back unevenly, vault the roof, and floor it in the mountain's stone; keep paving for bridges (21 Dec).
 - Water steps are two blocks or more: a one-block step is not settled, its water creeps over the pool below. Rocks standing in a fall break it the same way, so put them beside the water (21 Dec).
 - Where a tunnel or bridge meets a lake, start from the lake's graded bank (`Col::land`), not from the mountain that stood there. Clearing the bank and going back to the old height left a pillar on each side of the mouth and a knob on the hill, through two passes of dressing them up (22 Dec).
+- A small hump reads as a separate knob while it falls away on every side and wears a white cap. Run one side nearly level into the higher ground behind it, and keep its surface like its neighbors' (22 Dec).
+- A tall fall of touching columns reads as stacked boxes however their lengths vary. Part it into strands round a rib of rock, each with its own ledges (22 Dec).
 
 ## Ideas to try
 - Max slope beside a trunk as a test; doors face the path; a bench or lantern every N path blocks; a "footprint overlap" scan across all structures.
