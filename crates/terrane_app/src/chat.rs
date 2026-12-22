@@ -550,7 +550,12 @@ fn draw_suggestions(
         .iter()
         .map(|s| Item {
             label: &s.label,
-            hint: &s.hint,
+            // An item whose id is what the row already says needs no second copy of it.
+            hint: if s.label.ends_with(&s.hint) {
+                ""
+            } else {
+                &s.hint
+            },
             accent: orvale_core::cheats::row_accent(&s.label),
         })
         .collect();

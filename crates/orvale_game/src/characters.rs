@@ -90,6 +90,11 @@ fn skill_key(skill: orvale_core::hub::skills::HubSkill) -> String {
     format!("skill_{}", skill.key())
 }
 
+/// A race's colour as small text: lifted well toward cream, since the bare hue on the night sky read at under 3 to 1.
+fn words(accent: [u8; 3]) -> Color32 {
+    look::mix(accent, orvale_core::theme::CREAM, 0.55)
+}
+
 impl Select {
     /// The screen for the characters saved under `root`.
     pub fn open(root: &std::path::Path) -> Select {
@@ -327,7 +332,7 @@ impl Select {
                     Align2::CENTER_CENTER,
                     sub,
                     look::body_font(16.0),
-                    look::color(accent).gamma_multiply(fade),
+                    words(accent).gamma_multiply(fade),
                 );
                 // A thin rule in the accent under the title, drawn out from the middle.
                 let w = 150.0 * fade;
@@ -480,7 +485,7 @@ impl Select {
             Align2::LEFT_CENTER,
             line,
             look::body_font(14.0),
-            look::color(accent),
+            words(accent),
         );
         y += 62.0;
         p.line_segment(
@@ -568,7 +573,7 @@ impl Select {
             Align2::LEFT_CENTER,
             "Starts with",
             look::body_font(14.0),
-            look::color(accent),
+            words(accent),
         );
         let top = y + 22.0;
         for (i, stack) in kit.iter().enumerate() {
@@ -804,7 +809,7 @@ impl Select {
                 look::color([244, 234, 208]).gamma_multiply(a),
             );
             let line = format!("{} \u{b7} Lv {}", race.name, card.level);
-            let sub = p.layout_no_wrap(line, sub_font, look::color(accent).gamma_multiply(a));
+            let sub = p.layout_no_wrap(line, sub_font, words(accent).gamma_multiply(a));
             let glyph_w = 22.0 * k;
             let w = name.size().x.max(sub.size().x + glyph_w) + 26.0 * k;
             let h = name.size().y + sub.size().y + 16.0 * k;

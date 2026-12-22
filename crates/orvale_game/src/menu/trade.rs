@@ -35,6 +35,8 @@ const HEAD_H: f32 = 70.0;
 /// An offer card, and the gap between cards.
 const CARD_W: f32 = 76.0;
 const CARD_H: f32 = 98.0;
+/// The shortest a card gets, so that whole rows fit a short Pack.
+const CARD_MIN_H: f32 = 68.0;
 const CARD_GAP: f32 = 8.0;
 const SLOT: f32 = 50.0;
 /// Columns the catalogue keeps while the detail panel is out.
@@ -337,6 +339,16 @@ fn diamond(p: &Painter, c: egui::Pos2, r: f32, col: Color32) {
     ));
 }
 
+/// The size of an offer card: the row is filled edge to edge, and when the rows do not all fit, cards shorten so that
+/// the last row in view is whole rather than cut.
+fn card_size(width: f32, height: f32, cols: usize, rows: usize) -> egui::Vec2 {
+    let w = ((width + CARD_GAP) / cols.max(1) as f32 - CARD_GAP).max(CARD_W);
+    let shown =
+        (((height + CARD_GAP) / (CARD_MIN_H + CARD_GAP)).floor()).clamp(1.0, rows.max(1) as f32);
+    let h = ((height + CARD_GAP) / shown - CARD_GAP).clamp(CARD_MIN_H, CARD_H);
+    vec2(w, h)
+}
+
 /// The scrolling grid of offer cards. Cards glide to their places when the column count changes.
 #[allow(clippy::too_many_arguments)]
 fn catalogue(
@@ -352,7 +364,8 @@ fn catalogue(
 ) {
     let ctx = ui.ctx().clone();
     let rows = view.offers.len().div_ceil(cols);
-    let content_h = rows as f32 * (CARD_H + CARD_GAP) - CARD_GAP;
+    let size = card_size(r.width() - 10.0, r.height(), cols, rows);
+    let content_h = rows as f32 * (size.y + CARD_GAP) - CARD_GAP;
     let max_scroll = (content_h - r.height()).max(0.0);
     // Wheel over the catalogue scrolls it, eased.
     let hover = ui.interact(r, Id::new("trade_catalogue"), Sense::hover());
@@ -366,12 +379,12 @@ fn catalogue(
     let cp = p.with_clip_rect(clip);
     for (i, s) in view.offers.iter().enumerate() {
         let (row, col) = (i / cols, i % cols);
-        let tx = r.left() + col as f32 * (CARD_W + CARD_GAP);
-        let ty = r.top() + row as f32 * (CARD_H + CARD_GAP);
+        let tx = r.left() + col as f32 * (size.x + CARD_GAP);
+        let ty = r.top() + row as f32 * (size.y + CARD_GAP);
         let id = Id::new(("trade_card", view.id, i));
         let x = ctx.animate_value_with_time(id.with("x"), tx, GLIDE_SECS);
         let y = ctx.animate_value_with_time(id.with("y"), ty, GLIDE_SECS) - scroll;
-        let cr = Rect::from_min_size(pos2(x, y), vec2(CARD_W, CARD_H));
+        let cr = Rect::from_min_size(pos2(x, y), size);
         if !cr.intersects(clip) {
             continue;
         }
@@ -473,9 +486,13 @@ fn card(p: &Painter, r: Rect, s: &Shown, picked: bool, hot: f32, a: f32) {
     }
     let mut sp = p.clone();
     sp.multiply_opacity(a * dim);
+    let side = (r.height() - 36.0).min(SLOT);
     let slot = Rect::from_min_size(
-        pos2(r.center().x - SLOT / 2.0, r.top() + 7.0),
-        vec2(SLOT, SLOT),
+        pos2(
+            r.center().x - side / 2.0,
+            r.top() + (r.height() - side - 24.0) / 3.0,
+        ),
+        vec2(side, side),
     );
     paint_slot(
         &sp,
@@ -486,7 +503,13 @@ fn card(p: &Painter, r: Rect, s: &Shown, picked: bool, hot: f32, a: f32) {
         false,
     );
     // The price: the item paid with, small, and how many.
-    let mini = Rect::from_min_size(pos2(r.left() + 8.0, r.bottom() - 30.0), vec2(24.0, 24.0));
+    let mini = Rect::from_min_size(
+        pos2(
+            r.center().x - 30.0,
+            r.bottom() - 24.0 - (r.height() - side - 24.0) / 3.0,
+        ),
+        vec2(24.0, 24.0),
+    );
     paint_slot(&sp, mini, Some(&stack_of(o.give.0, 1)), false, None, false);
     let ink = if s.affordable { theme::CREAM } else { RED };
     plate::text(
@@ -499,18 +522,15 @@ fn card(p: &Painter, r: Rect, s: &Shown, picked: bool, hot: f32, a: f32) {
         a * dim.max(0.7),
     );
     if s.locked {
-        ribbon(p, r, "FAMILIAR", theme::EMBER, a);
+        ribbon(p, r, slot.bottom(), "FAMILIAR", theme::EMBER, a);
     } else if s.left == 0 {
-        ribbon(p, r, "SOLD OUT", RED, a);
+        ribbon(p, r, slot.bottom(), "SOLD OUT", RED, a);
     }
 }
 
-/// A band across a card's middle with a short word on it.
-fn ribbon(p: &Painter, r: Rect, word: &str, rgb: [u8; 3], a: f32) {
-    let band = Rect::from_center_size(
-        pos2(r.center().x, r.top() + 62.5),
-        vec2(r.width() - 4.0, 12.0),
-    );
+/// A band across a card, over the foot of its slot, with a short word on it.
+fn ribbon(p: &Painter, r: Rect, y: f32, word: &str, rgb: [u8; 3], a: f32) {
+    let band = Rect::from_center_size(pos2(r.center().x, y - 3.0), vec2(r.width() - 4.0, 12.0));
     p.rect_filled(band, 0.0, plate::col(theme::NIGHT, a * 0.85));
     plate::text(
         p,
@@ -966,4 +986,20 @@ fn button(
         a,
     );
     resp.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_pack_shows_whole_rows() {
+        // Two rows in the height a 720p Pack leaves: both whole, edge to edge.
+        let c = card_size(486.0, 152.0, 5, 2);
+        assert!(2.0 * c.y + CARD_GAP <= 152.01, "{c:?}");
+        assert!((5.0 * c.x + 4.0 * CARD_GAP - 486.0).abs() < 0.01, "{c:?}");
+        // Room to spare keeps the full card.
+        assert_eq!(card_size(486.0, 400.0, 5, 2).y, CARD_H);
+        assert_eq!(card_size(486.0, 20.0, 5, 0).y, CARD_MIN_H);
+    }
 }
