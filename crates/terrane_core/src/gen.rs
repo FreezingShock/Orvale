@@ -135,6 +135,9 @@ thread_local! {
         std::cell::RefCell::new(HashMap::new());
 }
 
+/// The cliff samples of each column set.
+type CliffMap = HashMap<(u8, i32, i32), Option<Arc<crate::cliffs::Field>>>;
+
 /// Grown trees kept before the memo starts over. A full view holds about 15,000 trees of some 160 blocks each, and
 /// the chunks that share one are built close together, so this keeps most of the repeats at a few MB.
 const GROWN_MAX: usize = 4096;
@@ -160,6 +163,8 @@ pub struct Generator {
     /// Exact water depth (water level minus whole-block ground, 0..=255) by world corner point. Filled by level 0's
     /// column ring, which samples exactly these points, and by `corner_depths`. Off with `TERRANE_WATER_DEPTH_CACHE=off`.
     corners: Option<Mutex<HashMap<(i32, i32), u8>>>,
+    /// Ground samples for three-dimensional cliffs by column set (`cliffs.rs`); None where the ground is even.
+    cliffs: Mutex<CliffMap>,
     /// Exact ground under tree candidates, split across `TREE_SHARDS` locks by position (see `tree_column`).
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
@@ -190,6 +195,7 @@ impl Generator {
             surfaces: Mutex::new(HashMap::new()),
             ring_from_cache: ring_from_cache_on(),
             corners: corner_cache_on().then(|| Mutex::new(HashMap::new())),
+            cliffs: Mutex::new(HashMap::new()),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
             zones: Vec::new(),
@@ -601,6 +607,12 @@ impl Generator {
         for &(_, y, _) in &hollows {
             lo = lo.min(y);
         }
+        // Cliffs stand out past their own columns, so they move both ends of the tests below.
+        let cliffs = self.cliff_field(pos);
+        let mut hi = hi;
+        if let Some(f) = &cliffs {
+            (lo, hi) = (lo.min(f.min), hi.max(f.max));
+        }
         let near: Vec<&Landmark> = plan
             .landmarks
             .iter()
@@ -715,6 +727,30 @@ impl Generator {
                 };
             }
         }
+        // Continents: bare rock lies in tilted beds, so a tall face reads in layers instead of upright stripes.
+        if crate::continent::on() {
+            let tilt: Vec<i32> = (0..CS * CS)
+                .map(|c| {
+                    let x = (ox + (c % CS) as i32 * cell) as f32;
+                    let z = (oz + (c / CS) as i32 * cell) as f32;
+                    crate::continent::bed_tilt(plan.seed, x, z)
+                })
+                .collect();
+            for (j, layer) in d.chunks_exact_mut(CS * CS).enumerate() {
+                let y = oy + j as i32 * cell;
+                if y < crate::SEA + 6 {
+                    continue;
+                }
+                for (c, out) in layer.iter_mut().enumerate() {
+                    if *out == rock[c] {
+                        *out = crate::continent::bed(y + tilt[c], rock[c]);
+                    }
+                }
+            }
+        }
+        if let Some(field) = &cliffs {
+            self.shape_cliffs(&mut d, pos, &cols, field);
+        }
         for &(c_idx, y0, y1) in &hollows {
             let (i, k) = (c_idx % CS, c_idx / CS);
             for j in 0..CS {
@@ -772,6 +808,80 @@ impl Generator {
         }
         Chunk::from_dense(&d)
     }
+    /// The cliff samples round a column set, on the two finest levels of the continent layout.
+    fn cliff_field(&self, pos: ChunkPos) -> Option<Arc<crate::cliffs::Field>> {
+        if pos.lod > 1 || !crate::continent::on() || crate::cliffs::off() {
+            return None;
+        }
+        let key = (pos.lod, pos.x, pos.z);
+        if let Some(f) = self.cliffs.lock_cache().get(&key) {
+            return f.clone();
+        }
+        let (ox, _, oz) = pos.origin();
+        let field = crate::cliffs::Field::build(ox, oz, CS as i32 * pos.cell(), |x, z| {
+            self.terrain.surface(x as f32, z as f32).h.floor() as i32
+        })
+        .map(Arc::new);
+        let mut map = self.cliffs.lock_cache();
+        if map.len() > COLUMN_CACHE_SETS {
+            map.clear();
+        }
+        map.insert(key, field.clone());
+        field
+    }
+    /// Adds the overhangs, ledges and spikes of a cliff to a chunk and eats the hollows out of its face.
+    fn shape_cliffs(
+        &self,
+        d: &mut [BlockId],
+        pos: ChunkPos,
+        cols: &[Column],
+        field: &crate::cliffs::Field,
+    ) {
+        let cell = pos.cell();
+        let (ox, oy, oz) = pos.origin();
+        let seed = self.terrain.plan.seed;
+        let (water, air) = (B::Water as BlockId, B::Air as BlockId);
+        for (c_idx, c) in cols.iter().enumerate() {
+            let (i, k) = (c_idx % CS, c_idx / CS);
+            let x = ox + i as i32 * cell + cell / 2;
+            let z = oz + k as i32 * cell + cell / 2;
+            // The village keeps its own ground.
+            if (x as i64).pow(2) + (z as i64).pow(2) < 700 * 700 {
+                continue;
+            }
+            let Some(ring) = field.ring(x, z, c.height) else {
+                continue;
+            };
+            // Only the heights the cliff can reach, so most of a tall stack of chunks costs nothing.
+            let first = ((ring.foot() - oy) / cell).clamp(0, CS as i32) as usize;
+            let last = ((ring.top().max(c.height) - oy) / cell + 1).clamp(0, CS as i32) as usize;
+            if first >= last {
+                continue;
+            }
+            // Nothing is eaten at or under water: the column's own, or a river's close by.
+            let mut floor = crate::SEA + 2;
+            if c.water > crate::SEA {
+                floor = floor.max(c.water + 1);
+            }
+            if c.height - ring.foot() >= crate::cliffs::DROP {
+                let near = self.terrain.surface(x as f32, z as f32).water_near;
+                floor = floor.max(near + 1);
+            }
+            for j in first..last {
+                let y = oy + j as i32 * cell + cell / 2;
+                let slot = &mut d[idx(i, j, k)];
+                if *slot == water {
+                    continue;
+                }
+                if let Some(b) = crate::cliffs::block(seed, &ring, (x, y, z), c.height, floor) {
+                    // Rock is only added to open air, and only ground is eaten.
+                    if (b == air) != (*slot == air) {
+                        *slot = b;
+                    }
+                }
+            }
+        }
+    }
     /// (column index, lowest air block, highest) for each column of a chunk that runs under a rock bridge with at
     /// least three blocks of rock left over it and no water in the way.
     fn hollows(&self, pos: ChunkPos, cols: &[Column]) -> Vec<(usize, i32, i32)> {
@@ -786,7 +896,10 @@ impl Generator {
             let (i, k) = ((c_idx % CS) as i32, (c_idx / CS) as i32);
             let (x, z) = (ox + i * cell + cell / 2, oz + k * cell + cell / 2);
             if let Some((lo, hi)) = crate::continent::underpass(seed, x as f32, z as f32) {
-                if c.height > hi + 3 && c.water < lo {
+                if c.height > hi + 3
+                    && c.water < lo
+                    && self.terrain.surface(x as f32, z as f32).water_near < lo
+                {
                     out.push((c_idx, lo, hi));
                 }
             }

@@ -186,6 +186,7 @@ Perf and look A/B toggles:
 | `TERRANE_DRY_MEMO=1` | `terrane_core/src/gen.rs` | off | Caches `cell_is_dry` per cell. Same world. |
 | `TERRANE_PREP_PAR_COLS=1` | `terrane_core/src/world.rs` | off | Makes the cache column records on the pool threads. Same values. |
 | `TERRANE_FAST_HILLS=1` | `terrane_core/src/terrain.rs` | off | Drops the finest hill octave. **Changes the land.** |
+| `TERRANE_CLIFFS` | `terrane_core/src/cliffs.rs` | Only with continents on. `off` leaves cliffs as bare columns (bench A/B); `detailed` is the busier style with thin ledges everywhere; unset is a few deep overhangs. |
 | `TERRANE_CONTINENTS=on` | `terrane_core/src/continent.rs` | off | Continents and oceans, amplified mountains, calderas, gorges with rock arches, latitude climate (`docs/engine/WORLDGEN.md`). **Changes the land.** |
 | `TERRANE_VALLEYS=off` | `terrane_core/src/terrain.rs` | on | Skips carving river and gully valleys down to their graded beds (`landform::carve_valley`). **Changes the land.** |
 | `TERRANE_FINE_WATER=1` | `terrane_core/src/gen.rs` | off | Levels 2 and up take the lowest fine ground near the sea exactly, so no coarse cell hides fine water. Costs load time. |
