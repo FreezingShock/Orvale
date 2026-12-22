@@ -21,3 +21,4 @@ Read when you touch generation, a biome, a landmark or the spawn ground. Rules f
 - **Turn every part of a site.** Floor, blocks and villager posts go through `cell_for`, `ground_for`, `world_col`; run `every_site_turns_all_four_ways`.
 - **Check the water column, not the walkway beside it.** A tunnel river was open to the sky while the walkway had a ceiling. Test the cells the player complained about.
 - **bench 7 never reaches a cliff.** Time generation at a cliff site, with `TERRANE_CLIFFS=off` as the A side.
+- **A fixed map asks the same column many times.** Garden chunks took 19 ms each (normal ground about 1): every cell asked every overlay, and each worked out its column again. In the PC log it looked like a serial step. Instead: Time one chunk first (examples/gardenbench.rs: ms a chunk and a digest). Memo per-column answers (garden_layout/memo.rs); gate overlays by column (reaches).

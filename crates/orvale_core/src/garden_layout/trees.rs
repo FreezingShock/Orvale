@@ -671,6 +671,16 @@ fn pine_block(t: &Tree, dx: i32, dy: i32, dz: i32) -> Option<Cell> {
     None
 }
 
+/// Blocks a tree may reach sideways from its trunk (`only_old_oaks_reach_far`).
+fn reach(species: Species) -> i32 {
+    match species {
+        Species::OldOak => old_oak::REACH,
+        _ => SMALL_REACH,
+    }
+}
+
+const SMALL_REACH: i32 = 8;
+
 thread_local! {
     /// The trees near the column read last: `cell_in` reads a column's cells one after another.
     static NEAR: RefCell<((i32, i32), Vec<Tree>)> = const { RefCell::new(((i32::MAX, 0), Vec::new())) };
@@ -699,7 +709,8 @@ fn tree_cell_raw(x: i32, y: i32, z: i32) -> Option<Cell> {
                 for dj in -2..=2 {
                     if let Some(v) = forest().by_cell.get(&(gi + di, gj + dj)) {
                         n.1.extend(v.iter().filter(|t| {
-                            (x - t.x).abs() <= old_oak::REACH && (z - t.z).abs() <= old_oak::REACH
+                            let r = reach(t.species);
+                            (x - t.x).abs() <= r && (z - t.z).abs() <= r
                         }));
                     }
                 }
@@ -738,3 +749,28 @@ fn tree_cell_raw(x: i32, y: i32, z: i32) -> Option<Cell> {
 
 /// How far below its base a tree's roots may reach down a slope to find the ground.
 const ROOT_DEPTH: i32 = 24;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `tree_cell` skips a tree further off than its `reach`, so nothing may grow past it.
+    #[test]
+    fn only_old_oaks_reach_far() {
+        for t in forest().by_cell.values().flatten() {
+            if t.species == Species::OldOak {
+                continue;
+            }
+            for dy in 1..=t.h + old_oak::ABOVE {
+                for a in -SMALL_REACH - 4..=SMALL_REACH + 4 {
+                    for b in SMALL_REACH + 1..=SMALL_REACH + 4 {
+                        for (dx, dz) in [(a, b), (a, -b), (b, a), (-b, a)] {
+                            let k = tree_block(t, dx, dy, dz);
+                            assert_eq!(k, None, "{:?} at {dx},{dy},{dz}", t.species);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
