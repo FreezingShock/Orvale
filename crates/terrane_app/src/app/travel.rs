@@ -455,7 +455,10 @@ impl App {
                     // The old world's chunk table and buffers are freed off the main thread.
                     let _ = std::thread::Builder::new()
                         .name("pool-free".into())
-                        .spawn(move || drop(p));
+                        .spawn(move || {
+                            crate::retire::free_pages(std::mem::take(&mut p.pool.pages));
+                            drop(p);
+                        });
                 }
                 None => {
                     gpu.reset_world();

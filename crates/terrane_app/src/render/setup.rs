@@ -390,7 +390,7 @@ impl Gpu {
                 crate::cloud_cache::Cache::new(&device, &layout, &targets, size, per_frame)
             });
             let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
-            let ui = terrane_ui::Ui::new(&window, &device, config.format);
+            let painter = terrane_ui::Ui::renderer(&device, config.format);
             let under = terrane_ui::Under::new(&device, config.format);
             let glass = Glass::new(&device, config.format);
             let ring = super::ring::Reveal::new(&device, config.format, can_copy);
@@ -401,7 +401,7 @@ impl Gpu {
                 sky_half,
                 cloud_cache,
                 culler,
-                ui,
+                painter,
                 under,
                 glass,
                 ring,
@@ -616,12 +616,14 @@ impl Gpu {
         props.set_traits(&traits);
         sea_props.set_traits(&traits);
         water.resize(&device, &depth, config.width, config.height);
-        let (mut godrays, post, sky_half, cloud_cache, culler, ui, under, glass, ring) =
+        let (mut godrays, post, sky_half, cloud_cache, culler, painter, under, glass, ring) =
             match screen {
                 Some(built) => built,
                 None => screen_passes(),
             };
         godrays.set_depth(&device, &depth, config.width, config.height);
+        // The input half is joined to its painter here: egui_winit's state is not `Send` on macOS.
+        let ui = terrane_ui::Ui::with_renderer(&window, &device, painter);
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         startup::mark("ui");
         Gpu {

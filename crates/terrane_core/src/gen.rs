@@ -137,6 +137,8 @@ thread_local! {
 
 /// The cliff samples of each column set.
 type CliffMap = HashMap<(u8, i32, i32), Option<Arc<crate::cliffs::Field>>>;
+/// The shaped cells of column sets (`cliffs::Cells`).
+type CellsMap = HashMap<(u8, i32, i32), Arc<crate::cliffs::Cells>>;
 
 /// Grown trees kept before the memo starts over. A full view holds about 15,000 trees of some 160 blocks each, and
 /// the chunks that share one are built close together, so this keeps most of the repeats at a few MB.
@@ -165,6 +167,9 @@ pub struct Generator {
     corners: Option<Mutex<HashMap<(i32, i32), u8>>>,
     /// Ground samples for three-dimensional cliffs by column set (`cliffs.rs`); None where the ground is even.
     cliffs: Mutex<CliffMap>,
+    /// Each set's cells with its cliffs shaped, and the same with loose rock taken out.
+    shaped: Mutex<CellsMap>,
+    joined: Mutex<CellsMap>,
     /// Exact ground under tree candidates, split across `TREE_SHARDS` locks by position (see `tree_column`).
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
     /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
@@ -196,6 +201,8 @@ impl Generator {
             ring_from_cache: ring_from_cache_on(),
             corners: corner_cache_on().then(|| Mutex::new(HashMap::new())),
             cliffs: Mutex::new(HashMap::new()),
+            shaped: Mutex::new(HashMap::new()),
+            joined: Mutex::new(HashMap::new()),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
             limit: None,
             zones: Vec::new(),
@@ -748,8 +755,8 @@ impl Generator {
                 }
             }
         }
-        if let Some(field) = &cliffs {
-            self.shape_cliffs(&mut d, pos, &cols, field);
+        if cliffs.is_some() {
+            self.shape_cliffs(&mut d, pos, &cols);
         }
         for &(c_idx, y0, y1) in &hollows {
             let (i, k) = (c_idx % CS, c_idx / CS);
@@ -829,35 +836,36 @@ impl Generator {
         map.insert(key, field.clone());
         field
     }
-    /// Adds the overhangs, ledges and spikes of a cliff to a chunk and eats the hollows out of its face.
-    fn shape_cliffs(
-        &self,
-        d: &mut [BlockId],
-        pos: ChunkPos,
-        cols: &[Column],
-        field: &crate::cliffs::Field,
-    ) {
+    /// The cells of a column set with its cliffs shaped: overhangs, ledges and spikes added, hollows eaten out of the
+    /// face and the ways under rock bridges opened.
+    fn shaped_cells(&self, pos: ChunkPos) -> Arc<crate::cliffs::Cells> {
+        let key = (pos.lod, pos.x, pos.z);
+        if let Some(c) = self.shaped.lock_cache().get(&key) {
+            return c.clone();
+        }
         let cell = pos.cell();
-        let (ox, oy, oz) = pos.origin();
+        let (ox, _, oz) = pos.origin();
         let seed = self.terrain.plan.seed;
-        let (water, air) = (B::Water as BlockId, B::Air as BlockId);
+        let cols = self.columns(pos.lod, pos.x, pos.z);
+        let field = self.cliff_field(pos);
+        let base = crate::SEA.div_euclid(cell);
+        let highest = cols.iter().map(|c| c.height).max().unwrap_or(0);
+        let highest = highest.max(field.as_ref().map_or(0, |f| f.max));
+        let mut cells = crate::cliffs::Cells::new(CS * CS, highest.div_euclid(cell) - base + 1);
         for (c_idx, c) in cols.iter().enumerate() {
-            let (i, k) = (c_idx % CS, c_idx / CS);
-            let x = ox + i as i32 * cell + cell / 2;
-            let z = oz + k as i32 * cell + cell / 2;
+            let x = ox + (c_idx % CS) as i32 * cell + cell / 2;
+            let z = oz + (c_idx / CS) as i32 * cell + cell / 2;
+            let ground = c.height.div_euclid(cell);
+            for layer in base..=ground {
+                cells.set(c_idx, layer - base, true);
+            }
             // The village keeps its own ground.
             if (x as i64).pow(2) + (z as i64).pow(2) < 700 * 700 {
                 continue;
             }
-            let Some(ring) = field.ring(x, z, c.height) else {
+            let Some(ring) = field.as_ref().and_then(|f| f.ring(x, z, c.height)) else {
                 continue;
             };
-            // Only the heights the cliff can reach, so most of a tall stack of chunks costs nothing.
-            let first = ((ring.foot() - oy) / cell).clamp(0, CS as i32) as usize;
-            let last = ((ring.top().max(c.height) - oy) / cell + 1).clamp(0, CS as i32) as usize;
-            if first >= last {
-                continue;
-            }
             // Nothing is eaten at or under water: the column's own, or a river's close by.
             let mut floor = crate::SEA + 2;
             if c.water > crate::SEA {
@@ -867,17 +875,95 @@ impl Generator {
                 let near = self.terrain.surface(x as f32, z as f32).water_near;
                 floor = floor.max(near + 1);
             }
-            for j in first..last {
-                let y = oy + j as i32 * cell + cell / 2;
-                let slot = &mut d[idx(i, j, k)];
-                if *slot == water {
+            // Only the heights the cliff can reach.
+            let first = ring.foot().div_euclid(cell).max(base);
+            let last = ring.top().max(c.height).div_euclid(cell);
+            for layer in first..=last {
+                let y = layer * cell + cell / 2;
+                if layer > ground && layer * cell <= c.water {
                     continue;
                 }
                 if let Some(b) = crate::cliffs::block(seed, &ring, (x, y, z), c.height, floor) {
                     // Rock is only added to open air, and only ground is eaten.
-                    if (b == air) != (*slot == air) {
-                        *slot = b;
+                    if (b == B::Air as BlockId) == (layer <= ground) {
+                        cells.set(c_idx, layer - base, layer > ground);
                     }
+                }
+            }
+        }
+        for (c_idx, lo, hi) in self.hollows(pos, &cols) {
+            for layer in base..=hi.div_euclid(cell) {
+                if layer * cell >= lo && layer * cell + cell - 1 <= hi {
+                    cells.set(c_idx, layer - base, false);
+                }
+            }
+        }
+        let cells = Arc::new(cells);
+        let mut map = self.shaped.lock_cache();
+        if map.len() > COLUMN_CACHE_SETS {
+            map.clear();
+        }
+        map.insert(key, cells.clone());
+        cells
+    }
+    /// The shaped cells of a column set without the rock that nothing holds up (`cliffs::joined`).
+    fn joined_cells(&self, pos: ChunkPos) -> Arc<crate::cliffs::Cells> {
+        let key = (pos.lod, pos.x, pos.z);
+        if let Some(c) = self.joined.lock_cache().get(&key) {
+            return c.clone();
+        }
+        let around: Vec<_> = (0..9)
+            .map(|n| {
+                self.shaped_cells(ChunkPos {
+                    x: pos.x + n % 3 - 1,
+                    z: pos.z + n / 3 - 1,
+                    ..pos
+                })
+            })
+            .collect();
+        let cells = Arc::new(crate::cliffs::joined(
+            &around,
+            CS,
+            (24 / pos.cell() as usize).max(2),
+        ));
+        let mut map = self.joined.lock_cache();
+        if map.len() > COLUMN_CACHE_SETS {
+            map.clear();
+        }
+        map.insert(key, cells.clone());
+        cells
+    }
+    /// Gives a chunk its cliffs: rock added over the ground where the shaped cells are solid, ground eaten where
+    /// they are not.
+    fn shape_cliffs(&self, d: &mut [BlockId], pos: ChunkPos, cols: &[Column]) {
+        let cell = pos.cell();
+        let (ox, oy, oz) = pos.origin();
+        let seed = self.terrain.plan.seed;
+        let (water, air) = (B::Water as BlockId, B::Air as BlockId);
+        let base = crate::SEA.div_euclid(cell);
+        let cells = self.joined_cells(pos);
+        for (c_idx, c) in cols.iter().enumerate() {
+            let (i, k) = (c_idx % CS, c_idx / CS);
+            let x = ox + i as i32 * cell + cell / 2;
+            let z = oz + k as i32 * cell + cell / 2;
+            let tilt = crate::continent::bed_tilt(seed, x as f32, z as f32);
+            for j in 0..CS {
+                let layer = oy.div_euclid(cell) + j as i32;
+                if layer < base {
+                    continue;
+                }
+                let slot = &mut d[idx(i, j, k)];
+                if *slot == water {
+                    continue;
+                }
+                let solid = cells.get(c_idx, layer - base);
+                if layer * cell <= c.height {
+                    if !solid {
+                        *slot = air;
+                    }
+                } else if solid && *slot == air {
+                    let y = layer * cell + cell / 2;
+                    *slot = crate::continent::bed(y + tilt, B::Stone as BlockId);
                 }
             }
         }
