@@ -94,7 +94,7 @@ fn fs_actor(in: AOut) -> @location(0) vec4<f32> {
     if (dot(fn_, g.cam.xyz - in.world) < 0.0) { fn_ = -fn_; }
     if (k > 3.5) {
         // A block's own picture turning (a door swinging): lit as the prop layer lights that block when it stands
-        // still, so the turn and the rest match. The shadow and lanterns are read at the cell's centre (in.nrm).
+        // still, so the turn and the rest match. The shadow and lanterns are read at one point of the cell (in.nrm is its centre).
         // The face normal rides in the kind (actor.rs `prop_kind`): 1/2048ths over 4, a turn about +y in 1024 steps, or
         // 1024 for up and 1025 for down. The screen-derivative normal went wrong along triangle edges.
         // Above the normal's 1026 codes ride the six sides of the cell that touch a solid block (as terrane_props `tag`).
@@ -120,14 +120,18 @@ fn fs_actor(in: AOut) -> @location(0) vec4<f32> {
         let occ = mix(vec3<f32>(1.0), PROP_AO_SHADE, ao * g.env.z);
         let up = vec3<f32>(0.0, 1.0, 0.0);
         let amb = mix(ambient_ground(), ambient_sky(), pn.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(pn.x) - 0.15 * abs(pn.z)) * occ;
-        let sun = light_color() * max(dot(pn, g.sun.xyz), 0.0) * 0.85 * shadow(in.nrm, up) * mix(vec3<f32>(1.0), occ, 0.5);
+        // The very point the standing shape is shaded from (fine.wgsl: the cell's middle, a fifth of the way up), rebuilt
+        // with floor: the interpolated centre is a hair off per pixel, and the middle of a cell lies on a shadow-grid line,
+        // so a turning leaf speckled and went darker than the standing one.
+        let at = floor(in.nrm) + vec3<f32>(0.5, 0.2, 0.5);
+        let sun = light_color() * max(dot(pn, g.sun.xyz), 0.0) * 0.85 * shadow(at, up) * mix(vec3<f32>(1.0), occ, 0.5);
         // The baked level the standing shape takes (the prop layer, fine.wgsl), or the nearest lanterns where none is
         // baked: lanterns alone left a turning trapdoor dark beside a candle, a glow stone or a wall that hides it.
         var lamps = vec3<f32>(0.0);
         if (baked > 0u && look_on(LOOK_BAKED)) {
-            lamps = block_light(f32(baked - 1u) / 15.0, in.nrm);
+            lamps = block_light(f32(baked - 1u) / 15.0, at);
         } else {
-            lamps = lamp_light(in.nrm, up);
+            lamps = lamp_light(at, up);
         }
         let lit = in.color.rgb * (amb + sun + lamps);
         return vec4<f32>(actor_fog(lit, in.world), in.color.a);
