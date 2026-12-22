@@ -605,6 +605,10 @@ impl App {
                     self.spot_sounds
                         .push((orvale_core::sound::sound_for(sound), at));
                 }
+                Ok(Msg::Watched(cell, id)) => {
+                    let name = orvale_core::blocks::def(id).map_or("air", |d| d.name);
+                    self.watched.push((cell, name.to_string()));
+                }
                 Ok(Msg::Swung(list)) => {
                     // A door has no open flag of its own (a placed door is shut), so each swing of a door cell
                     // flips what we last heard. A double door's two leaves are one sound.

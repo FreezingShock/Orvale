@@ -576,6 +576,13 @@ pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
             }
         }
     }
+    // A wall across the far side, so a walk through the doorway stops on the lab instead of going off its edge (a
+    // long walk on a fast machine fell to the ground below and was knocked out).
+    for x in 11..=13 {
+        for y in 1..=3 {
+            out.push((at(x, y, 5), id_of("stone_brick")));
+        }
+    }
     out.push((at(12, 1, 11), plate_id(0, false)));
     out.push((at(12, 1, 9), plate_id(11, false)));
     out.push((at(18, 1, 11), plate_id(0, true)));

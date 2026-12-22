@@ -21,5 +21,6 @@ Read when you write or fix a `TERRANE_INPUT` script. Rules for every change are 
 - **Before calling a state unreachable or a script broken.** Hover cards can be scripted (`profile_skill_tip.input`), wheel scroll works with the scroll step, and a hang or failure should be rerun on clean main before blaming the branch.
 - **Opening a villager's trades.** Use `face_crowd 2.8 grower`, skip the talk with ShiftLeft, then Digit2 (`trade_menu.input`); the elder sells nothing.
 - **PowerShell 5.1 stops on native stderr.** Set `ErrorActionPreference=Continue` around game and cargo runs and check `LASTEXITCODE`.
+- **A walk can leave a floating lab.** plate_walk held forward 9 s; on the PC that walked off the lab floor, fell 120 blocks and was knocked out. Instead: Put a stop wall in the lab and end with expect health 100 100.
 - **Time game rules in game time.** A 1.5 s wait_ms after a fish bite was still inside a 1.1 s window on llvmpipe. Instead: Use wait_game; wait_ms is wall-clock.
 - **A tp into a hill lands at spawn.** Creature sections ran in the village after /tp 10 66 130, and a click while still falling was an air slam. Instead: stand on ground a section has already used, and wait before clicking.

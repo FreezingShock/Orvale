@@ -47,6 +47,26 @@ impl App {
         );
         run.settled_frame(self.world_settled(), why, now);
         run.aim_frame(self.aimed_name(), now);
+        for (cell, what) in std::mem::take(&mut self.watched) {
+            run.watch_line(cell, &what, now);
+        }
+        let clock = crate::app::clock_at(self.started, self.sim_clock);
+        for i in 0..run.watched.len() {
+            let (cell, seen) = run.watched[i];
+            let (start, turning) = match self.swings.latest(cell, clock) {
+                Some((at, turning)) => (Some(at.to_bits()), turning),
+                None => (seen.map(|s| s.0), false),
+            };
+            let Some(start) = start else { continue };
+            let new = seen.map(|s| s.0) != Some(start);
+            if new {
+                run.watch_line(cell, "swing starts", now);
+            }
+            if !turning && (new || seen.is_some_and(|s| s.1)) {
+                run.watch_line(cell, "swing rests", now);
+            }
+            run.watched[i].1 = Some((start, turning));
+        }
         for act in run.advance(now) {
             let what = match &act {
                 Act::Key { code, pressed } => format!("key {code:?} {pressed}"),
@@ -343,7 +363,14 @@ impl App {
                 };
                 run.report.push(format!("log {text}"));
             }
-            Act::Mark => run.mark = Some(self.player.body.feet),
+            Act::Mark => {
+                run.mark = Some(self.player.body.feet);
+                run.marked = Instant::now();
+            }
+            Act::Watch(cell) => {
+                run.watched.push((cell, None));
+                let _ = self.to_world.send(crate::worker::Cmd::Watch(cell));
+            }
             Act::Expect(Check::Moved { min }) => {
                 let feet = self.player.body.feet;
                 let (pass, text) = match run.mark {

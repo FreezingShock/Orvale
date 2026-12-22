@@ -170,6 +170,8 @@ pub(crate) enum Cmd {
     /// Who stands where, about ten times a second: the cell each body's feet are in and what it is. Pressure plates
     /// press under them and let go when they are gone (`orvale_core::plates::Tracker`).
     Steppers(Vec<([i32; 3], orvale_core::plates::Who)>),
+    /// A script's `watch`: report this cell's block now and at every change (`Msg::Watched`).
+    Watch([i32; 3]),
     /// A figure walking through swings the door in `cell` (with its other half and double-door partner), as a use
     /// would: the swing, its sound and the held mesh are the same.
     SwingDoor([i32; 3]),
@@ -321,6 +323,8 @@ pub(crate) enum Msg {
     Rest(orvale_core::beds::Rest),
     /// Hinged shapes that started turning (a door swung): the picture of the turn, for the renderer to play.
     Swung(Vec<terrane_core::swing::Swing>),
+    /// A watched cell (`Cmd::Watch`) holds this block now.
+    Watched([i32; 3], BlockId),
     /// A trapdoor was swung: whether it is now open, and its cell. The app plays the flap.
     Flap(bool, [i32; 3]),
     /// A pressure plate at this cell sank (true) or sprang back.
@@ -945,6 +949,8 @@ fn worker(
     // The pressure plates that are pressed now, and when the world began counting their hold (seconds).
     let mut plates = orvale_core::plates::Tracker::default();
     let plates_start = Instant::now();
+    // The cells a script watches, each with the block last reported. Empty outside a script.
+    let mut watched: Vec<([i32; 3], Option<BlockId>)> = Vec::new();
     let mut falls: u32 = 0;
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // A second place whose full-detail ground is kept loaded (`Cmd::Preload`).
@@ -1078,6 +1084,13 @@ fn worker(
         }
         if fluid_changed {
             dirty = true;
+        }
+        for (cell, last) in &mut watched {
+            let id = world.get_block(cell[0], cell[1], cell[2]);
+            if *last != Some(id) {
+                *last = Some(id);
+                let _ = tx.send(Msg::Watched(*cell, id));
+            }
         }
         // Swinging cells whose turn is nearly over show in the mesh again.
         if !held.is_empty() {
@@ -1600,6 +1613,7 @@ fn worker(
                         }
                     }
                 }
+                Cmd::Watch(cell) => watched.push((cell, None)),
                 Cmd::Steppers(who) => {
                     // Nothing stands anywhere and nothing is pressed: nothing to read.
                     if who.is_empty() && plates.is_empty() {

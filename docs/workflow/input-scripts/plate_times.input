@@ -1,0 +1,36 @@
+# Times a plated door in the plate lab, with no screenshots: plate down, door starts and finishes opening, plate up, door
+# starts and finishes closing. Read the `watch` lines in report.txt; cell z 1931 is the plate, z 1930 the door.
+# Expected: stepping on, the plate is down and the door starts within about 100 ms and rests about 420 ms after that.
+# Stepping off, the plate is up and the door starts after about 1000 ms (the hold) and rests about 420 ms after that.
+# env: TERRANE_PLATE_LAB=1
+# Run: TERRANE_PLATE_LAB=1 XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_settled 90000
+wait_ms 3000
+mouse move 640 462
+wait 3
+mouse down left
+mouse up left
+wait_ms 9000
+click left 640 360
+wait 10
+nobody
+stand 1804.5 181 1933.5 -1.5708 0
+wait_settled 90000
+wait_ms 4000
+expect aimed oak_door
+mark
+watch 1804 181 1931
+watch 1804 181 1930
+wait_ms 500
+log stepping_on
+mark
+stand 1804.5 181 1931.5 -1.5708 0
+wait_ms 3000
+log stepping_off
+mark
+stand 1804.5 181 1933.5 -1.5708 0
+wait_ms 4000
+expect aimed oak_door
+expect health 100 100
+log done
+quit
