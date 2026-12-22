@@ -49,6 +49,7 @@ call sites, not read in full. Check them before you rely on them.
 | Game | [game/village-seasons-sea.md](game/village-seasons-sea.md) | The spawn landmark, the calendar and seasons, seabed props |
 | Game | [game/character-and-sound.md](game/character-and-sound.md) | The dwarf figure, its animation rig, effects, procedural sound |
 | Tooling | [tooling/launcher.md](tooling/launcher.md) | The launcher: update flow, processes, single instance, worlds list, RAM sizing |
+| Tooling | [tooling/installers.md](tooling/installers.md) | The Windows, Mac and Linux installers: publishing to players, the installed-copy updater, where saves go |
 | Tooling | [tooling/ci-tools-and-env.md](tooling/ci-tools-and-env.md) | CI jobs, the boundary guard, the auto-update workflow, benches and dev binaries, every `TERRANE_*` variable |
 
 ## Crate map in one screen

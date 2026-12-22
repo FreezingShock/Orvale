@@ -66,3 +66,5 @@ Read when you change CI, docs or tools, or a PR will not merge. Rules for every 
 - **Temporary files in a tracked folder.** Removing a scratch example with rm -rf on crates/orvale_core/examples deleted three committed sound examples, and git add -A carried the deletion into a commit. Instead: Delete only the file you made, and read git status before committing.
 - **Split a function in a busy file, then merge main before CI does.** A function cut out of worker.rs took in another PR's new lines on merge and failed to compile (1835). Instead: Right before opening the PR, merge origin/main and rebuild terrane_app.
 - **A test can bake in the wrong answer.** A stair underside test expected the same facing the code produced, so the sawtooth ceiling passed. Instead: Write the expected value from the rule or a real reference, not from the code's output.
+
+- **A conflicted PR starts no checks.** A push to a PR that conflicted with main started no run, and it looked like a slow queue. Instead: If no run appears within a minute, merge origin/main and push.

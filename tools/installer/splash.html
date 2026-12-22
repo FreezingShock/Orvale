@@ -1,0 +1,16 @@
+<!doctype html><!-- The window Windows shows while it installs. Render it to splash.png with tools/installer/splash.sh. Colours: brand/STYLE.md. -->
+<meta charset="utf-8">
+<style>
+@font-face{font-family:S;src:url(../../crates/orvale_shell/assets/fonts/Spectral-Regular.ttf)}
+body{margin:0;width:640px;height:400px;position:relative;overflow:hidden;background:#120f24}
+.sky{position:absolute;inset:0;background:url(../../brand/banner/orvale-banner-mountains.png) 50% 50%/cover}
+.dim{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 46%,rgba(16,12,36,.55),rgba(16,12,36,.12) 75%),linear-gradient(transparent 62%,rgba(18,15,42,.9) 88%)}
+.a{position:absolute;inset:0;border:2px solid #d9a94f}.b{position:absolute;inset:6px;border:1px solid rgba(217,169,79,.7)}
+img{position:absolute;left:70px;top:72px;width:500px}
+.rule{position:absolute;left:170px;right:170px;top:314px;height:2px;background:linear-gradient(90deg,transparent,#d9a94f,transparent)}
+.gem{position:absolute;left:315px;top:310px;width:8px;height:8px;background:#57d6e0;border:1px solid #120f24;transform:rotate(45deg)}
+p{position:absolute;left:0;right:0;top:332px;margin:0;text-align:center;font:400 19px/1.2 S;color:#e4e9fb}
+</style>
+<div class="sky"></div><div class="dim"></div><div class="a"></div><div class="b"></div>
+<img src="../../brand/logo/orvale-lockup-horizontal.svg" alt="Orvale">
+<div class="rule"></div><div class="gem"></div><p>Setting up. It opens by itself when it is ready.</p>

@@ -12,9 +12,9 @@
        {{orvale:oak_bow}}                 item link with the real in-game tooltip
        {{stat:Health}}                    attribute link with its tooltip
    ADD A CODEX VOLUME: copy an entry in CODEX. open:false keeps it on the shelf, sealed.
-   PUBLISH AN INSTALLER: paste its address into RELEASE.win or RELEASE.mac. The download page switches over by itself. */
+   PUBLISH AN INSTALLER: paste its address into RELEASE.win, RELEASE.mac or RELEASE.linux. The download page switches over by itself. */
 
-window.RELEASE={win:null,mac:null,repo:'https://github.com/FreezingShock/Orvale'};
+window.RELEASE={win:null,mac:null,linux:null,repo:'https://github.com/FreezingShock/Orvale'};
 
 window.CATS={
  start:{t:'Getting started',g:'E067',c:'#F7B45A',d:'Your first hour, the controls and the commands.'},
