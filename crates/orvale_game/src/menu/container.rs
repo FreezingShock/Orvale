@@ -4,7 +4,7 @@
 //! The slots, filters and shift-click rules are `orvale_core::containers`; this file only draws them. A click on a slot
 //! takes its stack into the bag. Putting things in is the bag's shift-click (`terrane_app::hud::shift_click`), which
 //! sends a material to the first slot of this block that accepts it, so a furnace sorts ore and fuel by itself.
-//! The furnace shows its fire (fuel left in the burning item) and the smelt's progress as two bars.
+//! The furnace shows its fire (fuel left in the burning item) and the smelt's progress as a flame and an arrow.
 use egui::{pos2, vec2, Align2, Context, Id, Painter, Rect, Sense, Ui};
 use orvale_core::containers::{Container, Filter, Kind};
 use orvale_core::gameplay::inventory::Stack;
@@ -15,14 +15,13 @@ use orvale_core::theme;
 use terrane_app::game::BookFrame;
 use terrane_app::hud::pack::{section_title, SECTION_TITLE_H};
 use terrane_app::hud::{body, paint_slot, show_tip, Hud};
-use terrane_app::menu::plate;
+use terrane_app::menu::{look, plate};
 
 const GAP: f32 = 6.0;
 const PAD: f32 = 12.0;
 const MAX_SLOT: f32 = 54.0;
-/// The furnace's slots sit on a grid of this pitch, wider than the slots so the bars fit between them.
+/// The furnace's slots sit on a grid of this pitch, wider than the slots so the flame and the arrow fit between them.
 const FURNACE_PITCH: (f32, f32) = (110.0, 35.0);
-const BAR_H: f32 = 8.0;
 /// Ticks a second, to turn the furnace's ticks into seconds for the text.
 const TPS: f32 = orvale_core::containers::furnace::TICKS_PER_SECOND;
 
@@ -202,7 +201,7 @@ fn furnace(
                 if def.filter == Filter::TakeOnly {
                     theme::GLOW
                 } else {
-                    theme::STONE
+                    theme::FAINT
                 },
                 a,
             );
@@ -214,28 +213,22 @@ fn furnace(
     let input = cell((0, 0));
     let fuel = cell((0, 2));
     let output = cell((3, 1));
-    // The fire: a vertical bar between input and fuel that drains as the burning item is used.
+    // The fire: a pixel flame between input and fuel that burns down as the burning item is used.
     let fire_frac = if state.burn_total > 0 {
         state.burn_left as f32 / state.burn_total as f32
     } else {
         0.0
     };
-    let bar = Rect::from_center_size(
-        pos2(input.center().x, (input.bottom() + fuel.top()) / 2.0),
-        vec2(slot, BAR_H),
-    );
-    bar_fill(p, bar, fire_frac, theme::EMBER, a);
-    // The arrow: a bar from the input's column to the output, filled by the smelt's progress.
+    let hearth = pos2(input.center().x, (input.bottom() + fuel.top()) / 2.0);
+    flame(p, hearth, fire_frac, a);
+    // The arrow: from the input's column to the output, filling with gold as the smelt goes on.
     let ticks = match c.slots[0].as_ref() {
         Some(Stack::Material { key, .. }) => smelting::smelt_for(key).map(|s| s.ticks),
         _ => None,
     };
     let frac = ticks.map_or(0.0, |t| (state.progress as f32 / t as f32).min(1.0));
-    let arrow = Rect::from_min_max(
-        pos2(input.right() + 14.0, output.center().y - BAR_H / 2.0),
-        pos2(output.left() - 14.0, output.center().y + BAR_H / 2.0),
-    );
-    bar_fill(p, arrow, frac, theme::GLOW, a);
+    let lane = (input.right() + 26.0, output.left() - 26.0);
+    progress_arrow(p, lane, output.center().y, frac, a);
     // Status under the grid: what is happening, in plain words.
     let line = if state.burn_left > 0 {
         format!(
@@ -245,12 +238,12 @@ fn furnace(
     } else if let Some(t) = ticks {
         format!("Out of fuel. Each item takes {:.0} s.", t as f32 / TPS)
     } else {
-        "Put something to smelt in the top slot, and fuel below it.".to_string()
+        "Add something to smelt, then fuel.".to_string()
     };
     plate::text(
         p,
-        pos2(input.right() + 18.0, fuel.center().y),
-        Align2::LEFT_CENTER,
+        pos2((lane.0 + lane.1) / 2.0, fuel.center().y),
+        Align2::CENTER_CENTER,
         &line,
         body(15.0),
         theme::FAINT,
@@ -259,20 +252,102 @@ fn furnace(
     taken
 }
 
-/// A bar well with a fill from the left.
-fn bar_fill(p: &Painter, r: Rect, frac: f32, rgb: theme::Rgb, a: f32) {
-    p.rect_filled(r, 2.0, plate::col(theme::SHADE, a));
-    let fill = Rect::from_min_max(
-        r.min,
-        pos2(r.left() + r.width() * frac.clamp(0.0, 1.0), r.max.y),
-    );
-    if frac > 0.0 {
-        p.rect_filled(fill, 2.0, plate::col(rgb, a));
+/// The furnace's fire, `X` a lit cell.
+const FLAME: [&str; 10] = [
+    "....X....",
+    "...XX....",
+    "...XXX.X.",
+    ".X.XXXXX.",
+    ".XXXXXXX.",
+    "XXXX.XXXX",
+    "XXX..XXXX",
+    "XXX...XXX",
+    ".XX...XX.",
+    "..XX.XX..",
+];
+const FLAME_PX: f32 = 2.0;
+
+/// A pixel flame centred on `at`. The lowest `frac` of it is lit, gold at the foot and paler at the top; the rest is
+/// an unlit outline of itself, so an empty hearth still reads as a hearth.
+fn flame(p: &Painter, at: egui::Pos2, frac: f32, a: f32) {
+    let rows = FLAME.len();
+    let size = vec2(FLAME[0].len() as f32, rows as f32) * FLAME_PX;
+    let origin = (at - size * 0.5).round();
+    let lit_rows = (frac.clamp(0.0, 1.0) * rows as f32).ceil() as usize;
+    for (y, row) in FLAME.iter().enumerate() {
+        let ink = if rows - y <= lit_rows {
+            look::mix(
+                theme::GLOW,
+                theme::EMBER_PRESSED,
+                y as f32 / (rows - 1) as f32,
+            )
+        } else {
+            plate::col(theme::STROKE, 0.45)
+        };
+        for (x, _) in row.bytes().enumerate().filter(|(_, c)| *c == b'X') {
+            let cell = Rect::from_min_size(
+                origin + vec2(x as f32, y as f32) * FLAME_PX,
+                vec2(FLAME_PX, FLAME_PX),
+            );
+            p.rect_filled(cell, 0.0, ink.gamma_multiply(a));
+        }
     }
-    p.rect_stroke(
-        r,
-        2.0,
-        egui::Stroke::new(1.0, plate::col(theme::RULE, a)),
-        egui::StrokeKind::Inside,
-    );
+}
+
+/// One cell of the progress arrow, the height of its head in cells, and its shaft's half height.
+const ARROW_PX: f32 = 3.0;
+const ARROW_ROWS: i32 = 9;
+const SHAFT_HALF: i32 = 1;
+
+/// A pixel arrow along `lane` (its left and right ends) at height `y`: a hard shadow, a dark body, and `frac` of its
+/// length filled with gold, with a lit top edge like the crafting arrow's.
+fn progress_arrow(p: &Painter, lane: (f32, f32), y: f32, frac: f32, a: f32) {
+    let cols = ((lane.1 - lane.0) / ARROW_PX).floor() as i32;
+    let mid = ARROW_ROWS / 2;
+    let head = mid + 1;
+    let top = (y - ARROW_ROWS as f32 * ARROW_PX / 2.0).round();
+    let left = lane.0.round();
+    // Each row of the arrow is one run of cells: where it starts and ends.
+    let run = |r: i32| {
+        let off = (r - mid).abs();
+        let start = if off <= SHAFT_HALF { 0 } else { cols - head };
+        (start, cols - off)
+    };
+    let bar = |r: i32, (from, to): (i32, i32), h: f32, shift: f32, ink: egui::Color32| {
+        if to > from {
+            p.rect_filled(
+                Rect::from_min_max(
+                    pos2(left + from as f32 * ARROW_PX, top + r as f32 * ARROW_PX),
+                    pos2(left + to as f32 * ARROW_PX, top + r as f32 * ARROW_PX + h),
+                )
+                .translate(vec2(shift, shift)),
+                0.0,
+                ink.gamma_multiply(a),
+            );
+        }
+    };
+    let full = (frac.clamp(0.0, 1.0) * cols as f32).round() as i32;
+    for r in 0..ARROW_ROWS {
+        bar(r, run(r), ARROW_PX, ARROW_PX, plate::col(theme::NIGHT, 1.0));
+    }
+    for r in 0..ARROW_ROWS {
+        let (from, to) = run(r);
+        bar(r, (from, to), ARROW_PX, 0.0, plate::col(theme::RULE, 1.0));
+        bar(
+            r,
+            (from, to.min(full)),
+            ARROW_PX,
+            0.0,
+            plate::col(theme::EMBER, 1.0),
+        );
+        if r == mid - SHAFT_HALF {
+            bar(
+                r,
+                (from, to.min(full)),
+                1.0,
+                0.0,
+                plate::col(theme::FIRST_LIGHT, 1.0),
+            );
+        }
+    }
 }

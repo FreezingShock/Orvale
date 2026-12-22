@@ -318,6 +318,28 @@ pub fn chamfer_points(r: Rect, c: f32) -> Vec<Pos2> {
         .collect()
 }
 
+/// The outline of a rectangle with corners of `radius`, clockwise. Every radius gives the same number of points, so two
+/// of these can be joined into a ring.
+pub fn round_points(r: Rect, radius: f32) -> Vec<Pos2> {
+    const STEPS: usize = 6;
+    let i = r.shrink(radius);
+    let quarter = std::f32::consts::FRAC_PI_2;
+    [
+        (i.left_top(), 2.0),
+        (i.right_top(), 3.0),
+        (i.right_bottom(), 0.0),
+        (i.left_bottom(), 1.0),
+    ]
+    .into_iter()
+    .flat_map(|(c, turn)| {
+        (0..=STEPS).map(move |k| {
+            let a = (turn + k as f32 / STEPS as f32) * quarter;
+            c + radius * Vec2::angled(a)
+        })
+    })
+    .collect()
+}
+
 /// A filled rectangle with its corners cut at 45 degrees (the Orvale stone shape).
 pub fn chamfer_fill(painter: &Painter, r: Rect, c: f32, fill: Color32) {
     painter.add(Shape::convex_polygon(
@@ -332,87 +354,62 @@ pub fn chamfer_line(painter: &Painter, r: Rect, c: f32, stroke: egui::Stroke) {
     painter.add(Shape::closed_line(chamfer_points(r, c), stroke));
 }
 
-/// The cairn mark drawn into a square. From 48 px up it is the detailed cairn (`theme::CAIRN_DETAILED`,
-/// on a 16 grid). Below that it is the plain one (`theme::CAIRN`, on an 8 grid) with its sun and a soft halo.
-pub fn cairn(painter: &Painter, rect: Rect) {
-    if rect.width() >= 48.0 {
-        let u = rect.width() / f32::from(theme::CAIRN_DETAILED_GRID);
-        for (x, y, w, h, c) in theme::CAIRN_DETAILED.iter().copied() {
-            let block = Rect::from_min_size(
-                rect.min + Vec2::new(x as f32 * u, y as f32 * u),
-                Vec2::new(w as f32 * u, h as f32 * u),
-            );
-            painter.rect_filled(block, 0.0, color(c));
-        }
-        return;
-    }
-    let u = rect.width() / 8.0;
-    let sun = theme::CAIRN[4];
-    let centre = rect.min
-        + Vec2::new(
-            (sun.0 as f32 + sun.2 as f32 / 2.0) * u,
-            (sun.1 as f32 + sun.3 as f32 / 2.0) * u,
-        );
-    painter.circle_filled(centre, 2.7 * u, alpha(theme::EMBER, 0.10));
-    painter.circle_filled(centre, 1.9 * u, alpha(theme::EMBER, 0.18));
-    for (x, y, w, h, c) in theme::CAIRN {
-        let block = Rect::from_min_size(
-            rect.min + Vec2::new(x as f32 * u, y as f32 * u),
-            Vec2::new(w as f32 * u, h as f32 * u),
-        )
-        .shrink(0.06 * u);
-        let radius = if c == theme::EMBER {
-            0.35 * u
-        } else {
-            0.22 * u
-        };
-        painter.rect_filled(block, radius, color(c));
-        if c != theme::EMBER {
-            // A thin light edge along the top of each stone, so it reads as stone and not flat block.
-            let edge = Rect::from_min_size(block.min, Vec2::new(block.width(), 0.1 * u));
-            painter.rect_filled(edge, 0.05 * u, alpha(theme::CREAM, 0.22));
-        }
-    }
-}
-
 /// A thin horizontal rule across the available width.
 pub fn rule(ui: &mut egui::Ui, c: Rgb) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
     ui.painter().rect_filled(r, 0.0, color(c));
 }
 
-/// THE HORIZONTAL LOCKUP: the mark beside the wordmark "ORVALE" in cream display type. `rect` is the row it sits
-/// in, and `centred` puts the pair in the middle of it (else it sits on the left). The wordmark is live Marcellus
-/// text, so it matches the outlined brand wordmark closely but is not pixel-identical.
-pub fn lockup_horizontal(painter: &Painter, rect: Rect, mark: f32, word_size: f32, centred: bool) {
-    let galley = painter.layout_no_wrap(
-        "ORVALE".to_owned(),
-        display_font(word_size),
-        color(theme::CREAM),
+/// A section heading inside a menu panel: small display capitals in ember with a hairline running to the right edge.
+/// Every menu page groups its controls under this one, so a restyle of it reaches all of them.
+pub fn section(ui: &mut egui::Ui, text: &str) {
+    let size = Vec2::new(ui.available_width(), 18.0);
+    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let p = ui.painter();
+    let word = p.text(
+        r.left_center() + Vec2::new(2.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        text.to_uppercase(),
+        display_font(theme::SIZE_CAPTION),
+        color(theme::EMBER),
     );
-    let gap = mark * 0.22;
-    let width = mark + gap + galley.size().x;
-    let left = if centred {
-        rect.center().x - width / 2.0
-    } else {
-        rect.left()
-    };
-    let mid = rect.center().y;
-    logo_mark(
-        painter,
-        Rect::from_min_size(Pos2::new(left, mid - mark / 2.0), Vec2::splat(mark)),
+    p.line_segment(
+        [
+            Pos2::new(word.right() + 12.0, r.center().y),
+            Pos2::new(r.right(), r.center().y),
+        ],
+        Stroke::new(1.0_f32, alpha(theme::STROKE, 0.45)),
     );
-    let pos = Pos2::new(left + mark + gap, mid - galley.size().y / 2.0);
-    painter.galley(pos, galley, color(theme::CREAM));
 }
 
-/// THE LOGO SLOT. Every menu screen draws its logo mark through this one function, so a new logo changes
-/// one place. The logo thread replaces the body; callers keep the square they pass. Today it is the cairn.
-/// The wordmark is drawn by each screen next to it (`wordmark`).
-pub fn logo_mark(painter: &Painter, rect: Rect) {
-    cairn(painter, rect);
+/// The divider under a page's title: a 2 point gold rule `width` long that fades out at both ends, with the cyan gem at
+/// its middle, `at`.
+pub fn divider(p: &Painter, at: Pos2, width: f32) {
+    let half = width * 0.5;
+    if half < 1.0 {
+        return;
+    }
+    let (solid, clear) = (alpha(theme::BRAND_GOLD, 1.0), alpha(theme::BRAND_GOLD, 0.0));
+    let mut mesh = egui::Mesh::default();
+    for (x, c) in [(-half, clear), (0.0, solid), (half, clear)] {
+        mesh.colored_vertex(Pos2::new(at.x + x, at.y - 1.0), c);
+        mesh.colored_vertex(Pos2::new(at.x + x, at.y + 1.0), c);
+    }
+    for i in [0, 2] {
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i + 1, i + 2, i + 3);
+    }
+    p.add(Shape::mesh(mesh));
+    super::plate::diamond(p, at, 6.0, color(theme::BRAND_INK));
+    super::plate::diamond(p, at, 4.0, color(theme::BRAND_GEM));
 }
 
+/// A `divider` across the whole of `ui`, taking its own thin row.
+pub fn divider_row(ui: &mut egui::Ui) {
+    let size = Vec2::new(ui.available_width(), 12.0);
+    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    divider(ui.painter(), r.center(), r.width());
+}
 /// The corners of a rectangle cut at 45 degrees, filled to the band `band` px down from the top. Used for
 /// the lit top of a raised face, so the light follows the chamfer.
 fn chamfer_band(r: Rect, c: f32, band: f32) -> Vec<Pos2> {
@@ -427,8 +424,8 @@ fn chamfer_band(r: Rect, c: f32, band: f32) -> Vec<Pos2> {
 }
 
 /// The shapes of a raised stone panel over a known rectangle: a hard `SHADE` shadow stepped down by
-/// `PANEL_SHADOW`, a `PANEL` face with a lit `PANEL_HI` band along its top, an outer `STROKE` line, and an
-/// inner `RULE` line `PANEL_FRAME_INSET` in. Corners are cut by `PANEL_CHAMFER`. Nothing is blurred.
+/// `PANEL_SHADOW`, a `PANEL` face with a lit `PANEL_HI` band along its top, a 2 px gold line, and a
+/// fainter 1 px gold line `PANEL_FRAME_INSET` in. Corners are cut by `PANEL_CHAMFER`. Nothing is blurred.
 pub fn panel_shapes(r: Rect) -> Vec<Shape> {
     let c = theme::PANEL_CHAMFER;
     let inner = r.shrink(theme::PANEL_FRAME_INSET);
@@ -446,12 +443,31 @@ pub fn panel_shapes(r: Rect) -> Vec<Shape> {
         ),
         Shape::closed_line(
             chamfer_points(r, c),
-            Stroke::new(1.0_f32, color(theme::STROKE)),
+            Stroke::new(2.0_f32, color(theme::BRAND_GOLD)),
         ),
         Shape::closed_line(
             chamfer_points(inner, (c - theme::PANEL_FRAME_INSET).max(1.0)),
-            Stroke::new(1.0_f32, color(theme::RULE)),
+            Stroke::new(1.0_f32, alpha(theme::BRAND_GOLD, 0.7)),
         ),
+    ]
+}
+
+/// The gold trim of a glass panel over `r`: a 2 point border and a fainter hairline `PANEL_FRAME_INSET` inside it. While
+/// one page morphs into the next, the trim travels with the glass.
+pub fn trim_shapes(ctx: &Context, r: Rect) -> Vec<Shape> {
+    let r = liquid::sheet_rect(ctx, r);
+    let line = |r: Rect, radius: f32, width: f32, strength: f32| {
+        Shape::rect_stroke(
+            r,
+            radius,
+            Stroke::new(width, alpha(theme::BRAND_GOLD, strength)),
+            egui::StrokeKind::Inside,
+        )
+    };
+    let inset = theme::PANEL_FRAME_INSET;
+    vec![
+        line(r, liquid::PANEL_RADIUS, 2.0, 1.0),
+        line(r.shrink(inset), liquid::PANEL_RADIUS - inset, 1.0, 0.7),
     ]
 }
 
@@ -511,12 +527,7 @@ pub fn panel_frame(ui: &mut egui::Ui, width: f32, pad: f32, add: impl FnOnce(&mu
     let shape = match glass {
         Some(index) => {
             liquid::sheet_at(&ctx, index, r);
-            Shape::rect_stroke(
-                r,
-                liquid::PANEL_RADIUS,
-                Stroke::new(1.0_f32, alpha(theme::STROKE, 0.55)),
-                egui::StrokeKind::Outside,
-            )
+            Shape::Vec(trim_shapes(&ctx, r))
         }
         None => Shape::Vec(panel_shapes(r)),
     };
@@ -531,6 +542,7 @@ pub fn panel_box(ui: &mut egui::Ui, size: egui::Vec2, pad: f32, add: impl FnOnce
     let ctx = ui.ctx().clone();
     if liquid::on(&ctx) {
         liquid::sheet(&ctx, r);
+        ui.painter().extend(trim_shapes(&ctx, r));
     } else {
         ui.painter().extend(panel_shapes(r));
     }

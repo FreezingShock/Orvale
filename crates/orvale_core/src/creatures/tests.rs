@@ -693,6 +693,23 @@ fn hostiles_burn_and_die_in_the_morning_and_give_no_drops() {
 }
 
 #[test]
+fn the_practice_zombie_waits_in_daylight_and_there_is_only_one() {
+    let mut c = Creatures::new(7);
+    let mut w = Flat::meadow();
+    c.summon_practice([OUT[0] + 4.0, 61.0, OUT[2]]).unwrap();
+    let id = c.summon_practice([OUT[0] + 5.0, 61.0, OUT[2]]).unwrap();
+    let s = Senses {
+        spawning: false,
+        target: false,
+        ..senses(OUT)
+    };
+    run(&mut c, &mut w, &s, BURN_TIME * 3.0);
+    assert_eq!(c.len(), 1);
+    assert!(!c.get(id).unwrap().burning());
+    assert_eq!(c.get(id).unwrap().level, level::MIN);
+}
+
+#[test]
 fn a_zombie_hunts_the_player_and_hits_for_eight() {
     let mut c = Creatures::new(7);
     let mut w = Flat::meadow();

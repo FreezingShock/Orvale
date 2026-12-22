@@ -301,6 +301,7 @@ pub fn editor_ui(
     if glass {
         liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
         liquid::sheet(ctx, sheet);
+        painter.extend(crate::menu::look::trim_shapes(ctx, sheet));
     } else {
         painter.rect_filled(screen, 0.0, SHADE.gamma_multiply(0.55));
         painter.rect_filled(sheet, liquid::PANEL_RADIUS, GLASS.gamma_multiply(0.95));

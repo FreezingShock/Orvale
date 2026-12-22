@@ -29,6 +29,7 @@ $SUDO apt-get install -y -q \
   libgl1-mesa-dev \
   mesa-vulkan-drivers \
   xvfb \
+  python3-pil \
   xdotool
 
 echo "setup_linux: done. Build with: cargo build --release -p orvale_game -p orvale_launcher --locked"

@@ -24,7 +24,10 @@
 //!   chat send                     sends the open box's line, as Enter
 //!   say <line>                    opens the box, types the line and sends it (`say /tp 0 80 0` runs a command)
 //!   stand_return                  in a dimension: stand in front of its return portal, facing it
-//!   conjure <slot>                conjure the gateway of this wheel slot, as a pick on the wheel does
+//!   conjure <slot> [keep]         conjure the gateway of this wheel slot, as a pick on the wheel does; with `keep` it
+//!                                 never closes by itself, so slow shots cannot outlast it
+//!   wait_far_side <timeout ms>    wait until a gateway is open and the ground on its far side is loaded
+//!   wait_dimension <id|none> <ms>  wait until the player is in this dimension (fails at the timeout)
 //!   expect dimension <id|none>    the dimension the player is in (none = the main world)
 //!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
@@ -90,6 +93,10 @@ pub enum Check {
         creature: String,
         min: u32,
     },
+    /// This many steps of the guided first hour are done, counted in order (`expect guide <n>`).
+    Guide {
+        done: usize,
+    },
     /// The first bag (`charms`) or the Companions pen (`companions`) holds exactly n pieces, whichever page is open.
     Bag {
         companions: bool,
@@ -149,6 +156,10 @@ pub enum Check {
     Card(bool),
     /// The debug plate's preset: `fps`, `compact` or `full` (F3 steps through them).
     Debug(String),
+    /// The weather being held is this `/weather` word, or `natural` while the climate decides.
+    Weather(String),
+    /// The time choice nearest the clock (or the hour it is sweeping to), such as `Night`.
+    Time(String),
     Selected(usize),
     /// The creative window's selected tab: 0 is All, then the categories in order.
     CreativeTab(usize),
@@ -158,6 +169,8 @@ pub enum Check {
     Held(String),
     /// The name of the block the aim meets (`none` when nothing is aimed at).
     Aimed(String),
+    /// The aim meets anything but this block (cut soil reads wet, tilled or plain dirt depending on the moment).
+    AimedNot(String),
     /// The gear slot `slot` (a name such as `helmet`, index 0 to 3 in `Armour` order) holds the item key `item`.
     /// An empty `item` means the slot is empty (written `none` in a script).
     Gear {
@@ -233,6 +246,8 @@ pub enum Act {
     StandReturn,
     /// Conjures the gateway of this wheel slot, as picking it on the wheel does (`conjure <slot>`).
     Conjure(usize),
+    /// Lets the conjured gateway stand for ever (`conjure <slot> keep`).
+    KeepGateway,
     /// Turns on flight for the rest of the run: no gravity and no falling, so a `stand` view holds still.
     Hold,
     /// Keeps the player's own figure out of the frame for the rest of the run (overhead views).
@@ -272,6 +287,16 @@ pub enum Act {
         item: String,
         n: u32,
     },
+    /// Makes one of a recipe from the bag, as the pack's crafting does (`craft <recipe>`).
+    Craft(String),
+    /// Buys from the nearest person who sells something for money (`trade buy`).
+    TradeBuy,
+    /// One blow of the held item on the nearest creature of this name (`strike Zombie`).
+    Strike(String),
+    /// Farming XP as harvesting gives it (`farm_xp <n>`).
+    FarmXp(u64),
+    /// A hit far over the health bar (`die`).
+    Die,
     Chat(bool),
     /// Types this text into the open chat box, as keys would.
     ChatType(String),
@@ -313,6 +338,10 @@ pub enum Op {
     },
     /// Holds the script until the ground within 64 blocks has streamed in (after the world started on it), or the timeout (ms).
     Near(u64),
+    /// Holds the script until a gateway is open with the ground on its far side loaded, or the timeout (ms).
+    FarSide(u64),
+    /// Holds the script until the player is in this dimension (`None` the main world), or the timeout (ms).
+    InDimension(Option<u32>, u64),
     /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
     AimOff(String, u64),
 }
@@ -341,6 +370,12 @@ enum Wait {
     },
     /// Waiting for the nearby ground. `started` is set once the world thread has queued work (its nearest queued chunk
     /// became finite), so a teleport just before the line is not read as already done.
+    /// Until a gateway is open onto loaded ground (`want` none), or the player is in the dimension wanted.
+    Gateway {
+        want: Option<Option<u32>>,
+        since: Instant,
+        deadline: Instant,
+    },
     Near {
         deadline: Instant,
         since: Instant,
@@ -409,7 +444,8 @@ impl Runner {
             | Wait::AimOff { .. }
             | Wait::Settled { .. }
             | Wait::Vitals { .. }
-            | Wait::Near { .. } => return due,
+            | Wait::Near { .. }
+            | Wait::Gateway { .. } => return due,
             Wait::Idle => {}
         }
         while self.wait == Wait::Idle && self.pc < self.ops.len() && !self.quit {
@@ -430,6 +466,20 @@ impl Runner {
                     self.wait = Wait::AimOff {
                         deadline: now + Duration::from_millis(ms),
                     };
+                }
+                Op::FarSide(ms) => {
+                    self.wait = Wait::Gateway {
+                        want: None,
+                        since: now,
+                        deadline: now + Duration::from_millis(ms),
+                    }
+                }
+                Op::InDimension(want, ms) => {
+                    self.wait = Wait::Gateway {
+                        want: Some(want),
+                        since: now,
+                        deadline: now + Duration::from_millis(ms),
+                    }
                 }
                 Op::Near(ms) => {
                     self.wait = Wait::Near {
@@ -549,6 +599,32 @@ impl Runner {
                     started,
                 };
             }
+        }
+    }
+
+    /// Called once per frame with whether a gateway is open onto loaded ground, and the dimension the player is in. Ends a
+    /// `wait_far_side` or a `wait_dimension`; either fails at its timeout.
+    pub fn gateway_frame(&mut self, far_side: bool, dimension: Option<u32>, now: Instant) {
+        if let Wait::Gateway {
+            want,
+            since,
+            deadline,
+        } = self.wait
+        {
+            let done = want.map_or(far_side, |d| d == dimension);
+            if !done && now < deadline {
+                return;
+            }
+            self.wait = Wait::Idle;
+            if !done {
+                self.failed += 1;
+            }
+            let word = if done { "PASS" } else { "FAIL" };
+            let ms = now.duration_since(since).as_millis();
+            self.report.push(match want {
+                None => format!("{word} wait_far_side: after {ms} ms"),
+                Some(d) => format!("{word} wait_dimension {d:?}: in {dimension:?} after {ms} ms"),
+            });
         }
     }
 
@@ -735,6 +811,9 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         }
         ["wait_ms", ms] => ops.push(Op::Millis(num(ms)?)),
         ["wait_landed", ms] => ops.push(Op::Landed(num(ms)?)),
+        ["wait_far_side", ms] => ops.push(Op::FarSide(num(ms)?)),
+        ["wait_dimension", "none", ms] => ops.push(Op::InDimension(None, num(ms)?)),
+        ["wait_dimension", id, ms] => ops.push(Op::InDimension(Some(num(id)?), num(ms)?)),
         ["wait_near", ms] => ops.push(Op::Near(num(ms)?)),
         ["wait_vitals", min, max, health, ms] => ops.push(Op::Vitals {
             min: num(min)?,
@@ -742,6 +821,8 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             health: num(health)?,
             ms: num(ms)?,
         }),
+        ["expect", "weather", w] => ops.push(Op::Act(Act::Expect(Check::Weather(w.to_string())))),
+        ["expect", "time", t] => ops.push(Op::Act(Act::Expect(Check::Time(t.to_string())))),
         ["expect", "breath", min, max] => ops.push(Op::Act(Act::Expect(Check::Breath {
             min: num(min)?,
             max: num(max)?,
@@ -823,6 +904,12 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             dist: num(dist)?,
             role: role.to_string(),
         })),
+        ["craft", recipe] => ops.push(Op::Act(Act::Craft(recipe.to_string()))),
+        ["trade", "buy"] => ops.push(Op::Act(Act::TradeBuy)),
+        ["strike", creature] => ops.push(Op::Act(Act::Strike(creature.to_string()))),
+        ["farm_xp", n] => ops.push(Op::Act(Act::FarmXp(num(n)?))),
+        ["die"] => ops.push(Op::Act(Act::Die)),
+        ["expect", "guide", n] => ops.push(Op::Act(Act::Expect(Check::Guide { done: num(n)? }))),
         ["hold"] => ops.push(Op::Act(Act::Hold)),
         ["nobody"] => ops.push(Op::Act(Act::NoBody)),
         ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
@@ -900,6 +987,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         }))),
         ["stand_return"] => ops.push(Op::Act(Act::StandReturn)),
         ["conjure", slot] => ops.push(Op::Act(Act::Conjure(num(slot)?))),
+        ["conjure", slot, "keep"] => {
+            ops.push(Op::Act(Act::Conjure(num(slot)?)));
+            ops.push(Op::Act(Act::KeepGateway));
+        }
         ["expect", "dimension", "none"] => ops.push(Op::Act(Act::Expect(Check::Dimension(None)))),
         ["expect", "dimension", id] => {
             ops.push(Op::Act(Act::Expect(Check::Dimension(Some(num(id)?)))))
@@ -972,6 +1063,9 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "hand", "empty"] => ops.push(Op::Act(Act::Expect(Check::Hand(false)))),
         ["expect", "held", item] => ops.push(Op::Act(Act::Expect(Check::Held(item.to_string())))),
         ["expect", "aimed", name] => ops.push(Op::Act(Act::Expect(Check::Aimed(name.to_string())))),
+        ["expect", "aimed_not", name] => {
+            ops.push(Op::Act(Act::Expect(Check::AimedNot(name.to_string()))))
+        }
         ["expect", "creative", "tab", n] => {
             ops.push(Op::Act(Act::Expect(Check::CreativeTab(num(n)?))))
         }
@@ -1132,6 +1226,25 @@ pub fn from_file(path: &Path) -> Result<Vec<Op>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gateway_waits_end_on_state_and_fail_at_the_timeout() {
+        let t0 = Instant::now();
+        let gate = |want| Wait::Gateway {
+            want,
+            since: t0,
+            deadline: t0 + Duration::from_millis(100),
+        };
+        let mut run = Runner::new(parse("wait_far_side 100").unwrap(), PathBuf::new());
+        run.wait = gate(None);
+        run.gateway_frame(false, None, t0);
+        assert!(matches!(run.wait, Wait::Gateway { .. }), "still loading");
+        run.gateway_frame(true, None, t0);
+        assert!(matches!(run.wait, Wait::Idle) && run.failed == 0);
+        run.wait = gate(Some(Some(1)));
+        run.gateway_frame(true, None, t0 + Duration::from_millis(101));
+        assert!(matches!(run.wait, Wait::Idle) && run.failed == 1);
+    }
 
     #[test]
     fn the_stream_checks_parse() {

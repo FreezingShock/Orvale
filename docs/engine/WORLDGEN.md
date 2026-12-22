@@ -166,6 +166,13 @@ A second layout in `continent.rs`, behind a toggle until it has been walked on a
 - Climate: latitude (north, -z, is cold; one cycle per 14000 blocks), damp coasts, rain shadow east of a range.
 - Not done: rivers often fill gorge floors; no test walks a gorge end to end; LOD seams unchecked with it on.
 
+**Second pass (22 Dec 2026).** Ranges are a ridge with a few summits, spurs and downhill gullies; rock shows in tilted
+beds; gorges keep stony, treeless floors. Cliffs get real three-dimensional form in `cliffs.rs`: wherever the ground
+drops 14 blocks or more within 18, blocks are added over the drop (brows, broken blocks, stalactites) and eaten out of
+the face under them. It runs on the two finest levels of detail only, so distant cliffs are smoother. It reads ground
+heights on a world-aligned 3-block grid, so chunks agree in any load order, and it stays 700 blocks clear of the origin.
+Near cliffs, chunk generation costs about 2.3 times as much (software box, seed 7, 864 chunks: 1.1 s to 2.5 s).
+
 ## Dead code removed (PR 1)
 
 - `terrain::BIOME_COUNT`: unused. Removed.

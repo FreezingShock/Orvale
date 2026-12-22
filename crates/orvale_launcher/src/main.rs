@@ -1,5 +1,5 @@
 //! Orvale launcher: the first thing the player sees. A borderless themed window: a slideshow of real screenshots
-//! fills it, a column on the left holds the lockup, an icon row, the latest update and the controls, and the round
+//! fills it, a column on the left holds an icon row, the latest update and the controls, and the round
 //! Play (or Update) button sits bottom right. Settings and the update feed open as side sheets. Play starts the game
 //! (`terrane_app`, next to this file) and closes the window. Update pulls origin/main and rebuilds the game; then the
 //! window rebuilds itself and opens again.
@@ -9,6 +9,7 @@
 mod crash;
 mod eta;
 mod graphics;
+mod installed;
 mod panorama;
 mod process;
 mod single;
@@ -20,6 +21,7 @@ use eframe::egui::{
     ViewportCommand,
 };
 use orvale_shell::history::{self, Commit};
+use orvale_shell::install;
 use orvale_shell::memory as sizing;
 use orvale_shell::patch_notes::{self, Notes};
 use orvale_shell::settings::Settings;
@@ -73,8 +75,10 @@ const MODAL_MAX_HEIGHT: f32 = 720.0;
 /// The left column: where it starts and how wide it is. It sits below the top strip.
 const COLUMN_X: f32 = 26.0;
 const COLUMN_W: f32 = 320.0;
-/// The top strip with the lockup and the window buttons.
-const TOP: f32 = 52.0;
+/// The top strip with the brand title and the window buttons.
+const TOP: f32 = 64.0;
+/// How tall the brand title is in the top strip.
+const TITLE_H: f32 = 58.0;
 /// The Play / Update button, bottom right: a stone rectangle this size.
 const PLAY_SIZE: Vec2 = Vec2::new(220.0, 90.0);
 /// Seconds each screenshot stays up, and how long its crossfade takes.
@@ -155,6 +159,13 @@ const HELP: [(&str, &[(&[&str], &str)]); 3] = [
 ];
 
 fn main() -> eframe::Result {
+    // An installed copy: answer the installer's own calls first, then work from the player's folder. Both do nothing in
+    // a build from a checkout.
+    installed::startup();
+    install::enter_user_folder();
+    if let Some(code) = installed::command(game_path("")) {
+        std::process::exit(code);
+    }
     // Group this window with the pinned Orvale shortcut on the taskbar (see orvale_shell::taskbar).
     orvale_shell::taskbar::set_app_id();
     // `orvale_launcher --refresh-panoramas`: bake the carousel's pictures now, with no window, then exit.
@@ -360,6 +371,11 @@ fn decode_shot(bytes: &[u8]) -> Option<egui::ColorImage> {
     Some(egui::ColorImage::from_rgba_unmultiplied(size, &rgba))
 }
 
+/// The brand title built into the launcher. The test below proves it decodes.
+fn brand_title() -> egui::ColorImage {
+    decode_shot(orvale_shell::brand::TITLE_SMALL_PNG).unwrap_or_else(egui::ColorImage::example)
+}
+
 /// This machine's RAM in MiB: the total, and what is free now.
 #[derive(Clone, Copy)]
 struct Ram {
@@ -426,7 +442,7 @@ struct Launcher {
     game_started: bool,
     /// The game's process, when Play started it with the launcher left open. Checked each frame for its exit code.
     game_child: Option<std::process::Child>,
-    /// The app icon, drawn as the brand mark in the top strip.
+    /// The brand title, drawn in the top strip.
     brand: egui::TextureHandle,
     /// The saved worlds, newest first, read from the saves folder and refreshed every `WORLDS_REFRESH`.
     worlds: worlds::Saves,
@@ -485,7 +501,12 @@ impl Launcher {
             // A crash the game recorded on its last run, shown once (see `orvale_shell::start_error`).
             update_error: None,
             crash: crash::Crash::leftover(),
-            feed: history::load_cache(),
+            // An installed copy has no git to ask, so its feed is the history it was built with.
+            feed: if install::PACKAGED {
+                history::parse_log(&history::bundled_text())
+            } else {
+                history::load_cache()
+            },
             notes: patch_notes::load(),
             feed_shown: PAGE,
             sheet: None,
@@ -496,14 +517,12 @@ impl Launcher {
             game_child: None,
             brand: ctx.load_texture(
                 "brand",
-                egui::ColorImage::from_rgba_unmultiplied(
-                    [
-                        orvale_shell::icon::SIZE as usize,
-                        orvale_shell::icon::SIZE as usize,
-                    ],
-                    orvale_shell::icon::RGBA,
-                ),
-                egui::TextureOptions::LINEAR,
+                brand_title(),
+                // Mipmaps keep the fine edges of the lettering smooth at a third of the picture's size.
+                egui::TextureOptions {
+                    mipmap_mode: Some(egui::TextureFilter::Linear),
+                    ..egui::TextureOptions::LINEAR
+                },
             ),
             worlds: worlds::load(),
             // Capture hook: ORVALE_LAUNCHER_TAB=characters opens the saves card on its characters tab.
@@ -531,11 +550,11 @@ impl Launcher {
                 it.next().unwrap_or(60.0),
             );
             launcher.running = Some(Running {
-                label: process::STEPS[(step as usize).min(process::STEPS.len() - 1)],
+                label: process::steps()[(step as usize).min(process::steps().len() - 1)],
                 progress: pct / 100.0,
                 lines: Vec::new(),
                 started: Instant::now() - Duration::from_secs_f32(secs),
-                restart: step as usize >= 3,
+                restart: step as usize >= process::steps().len() - 1,
             });
         }
         // Capture hook: ORVALE_LAUNCHER_OPEN=updates opens the Update log at start.
@@ -547,6 +566,15 @@ impl Launcher {
 
     /// Ask origin about updates (and refresh the feed), if the setting is on and there is a checkout.
     fn start_check(&mut self) {
+        if install::PACKAGED {
+            self.update = if self.settings.check_updates {
+                installed::check(self.tx.clone());
+                Status::Checking
+            } else {
+                Status::Skipped
+            };
+            return;
+        }
         self.update = match (&self.root, self.settings.check_updates) {
             (None, _) => Status::NoRepo,
             (Some(_), false) => Status::Skipped,
@@ -630,18 +658,35 @@ impl Launcher {
     }
 
     fn begin_update(&mut self) {
-        let Some(root) = self.root.clone() else {
+        if install::PACKAGED {
+            // The update replaces the program folder, so nothing in it may be running.
+            if self.game_child.is_some() {
+                self.update_error = Some("Close the game first, then press Update.".into());
+                return;
+            }
+            if self.graphics.busy() {
+                self.update_error =
+                    Some("A graphics test is running. Wait for it, or cancel it.".into());
+                return;
+            }
+            panorama::stop_for_play();
+        }
+        let root = self.root.clone();
+        if root.is_none() && !install::PACKAGED {
             return;
-        };
+        }
         self.update_error = None;
         self.running = Some(Running {
-            label: process::STEPS[0],
+            label: process::steps()[0],
             progress: 0.0,
             lines: Vec::new(),
             started: Instant::now(),
             restart: false,
         });
-        process::update(root, self.tx.clone());
+        match root {
+            Some(root) if !install::PACKAGED => process::update(root, self.tx.clone()),
+            _ => installed::update(self.tx.clone()),
+        }
     }
 
     /// Apply background events. Called once per frame.
@@ -651,7 +696,7 @@ impl Launcher {
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Checked(status) => {
-                    let behind = matches!(status, Status::Behind(_));
+                    let behind = matches!(status, Status::Behind(_) | Status::NewVersion(_));
                     self.update = status;
                     // Auto-update starts once per launch, so a failed update does not retry in a loop.
                     if behind
@@ -693,6 +738,13 @@ impl Launcher {
                 }
                 Event::Updated(launcher_changed) => {
                     self.running = None;
+                    if install::PACKAGED {
+                        // Downloaded, not installed yet: the restart below installs it.
+                        self.restart_needed = true;
+                        self.play_queued = false;
+                        self.confirmed_at = Some(Instant::now());
+                        continue;
+                    }
                     // Refresh the update log and notes from the new checkout at once; no launcher restart needed.
                     self.start_check();
                     self.restart_needed = launcher_changed;
@@ -709,6 +761,11 @@ impl Launcher {
                     self.running = None;
                     self.play_queued = false;
                     self.update_error = Some(message);
+                    if install::PACKAGED {
+                        // Play opens again; the refresh icon asks once more.
+                        self.update = Status::UpdateStuck(String::new());
+                        continue;
+                    }
                     // Still behind, so Play stays locked; ask origin again.
                     self.start_check();
                 }
@@ -719,13 +776,24 @@ impl Launcher {
 
     /// After the confirmation animation: start the restart script. This window keeps the lock and stays open, showing
     /// "Updating", until the new launcher says it is ready (see `check_handover`).
-    fn finish_confirmation(&mut self) {
+    fn finish_confirmation(&mut self, ctx: &egui::Context) {
         let Some(at) = self.confirmed_at else { return };
         if at.elapsed() < Duration::from_millis(1400) {
             return;
         }
         self.confirmed_at = None;
         if !self.restart_needed {
+            return;
+        }
+        if install::PACKAGED {
+            // The updater waits for this window to close, swaps the program folder and opens Orvale again.
+            match installed::install_and_restart() {
+                Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+                Err(e) => {
+                    self.update_error = Some(e);
+                    self.update = Status::UpdateStuck(String::new());
+                }
+            }
             return;
         }
         let Some(root) = self.root.clone() else {
@@ -864,7 +932,7 @@ impl Launcher {
         painter.add(egui::Shape::mesh(mesh));
     }
 
-    /// The top strip: the lockup and the version on the left, the window buttons on the right. Dragging it moves
+    /// The top strip: the brand title and the version on the left, the window buttons on the right. Dragging it moves
     /// the borderless window.
     fn title_strip(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (rect, drag) =
@@ -875,23 +943,22 @@ impl Launcher {
         let painter = ui.painter();
         // A dark band behind the whole strip, so no screenshot text sits behind the version plate.
         painter.rect_filled(rect, 0.0, ui::with_alpha(theme::NIGHT, 0.92));
-        // The app icon, then the wordmark in the display face.
-        let icon = Rect::from_min_size(
-            Pos2::new(COLUMN_X, rect.center().y - 22.0),
-            Vec2::splat(44.0),
+        // The brand title (the name with the sword), over a gold rule along the foot of the strip.
+        let size = self.brand.size_vec2();
+        let title = Rect::from_min_size(
+            Pos2::new(COLUMN_X, rect.center().y - TITLE_H / 2.0),
+            Vec2::new(TITLE_H * size.x / size.y, TITLE_H),
         );
         painter.image(
             self.brand.id(),
-            icon,
+            title,
             Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
             Color32::WHITE,
         );
-        painter.text(
-            Pos2::new(icon.right() + 12.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            "ORVALE",
-            ui::display(28.0),
-            color(theme::CREAM),
+        ui::divider(
+            painter,
+            Pos2::new(rect.center().x, rect.bottom()),
+            rect.width(),
         );
         // The version in Spectral with lining figures (so 0 reads as zero and 1 as one), on the navy plate: light
         // gray digits, a gray separator dot.
@@ -919,7 +986,7 @@ impl Launcher {
             color(theme::SHADE),
             Stroke::NONE,
         ));
-        ui::plate(painter, plate, 5.0, color(VERSION_PLATE), theme::STROKE);
+        ui::plate(painter, plate, 5.0, color(VERSION_PLATE), theme::BRAND_GOLD);
         let mut x = plate.left() + 12.0;
         let y = plate.center().y - height / 2.0;
         for (galley, colour) in pieces {
@@ -974,7 +1041,7 @@ impl Launcher {
         let can_play = self.running.is_none() && !self.update.locks_play();
         let mut continue_seed = None;
         let mut tab = self.show_characters;
-        let ((), _card) = ui::plate_card(ui, margin as f32, theme::STROKE, |ui| {
+        let ((), _card) = ui::plate_card(ui, margin as f32, theme::BRAND_GOLD, |ui| {
             // Nothing in the saves card is selectable text.
             ui.style_mut().interaction.selectable_labels = false;
             ui.horizontal(|ui| {
@@ -1234,7 +1301,13 @@ impl Launcher {
             self.sheet = Some(Sheet::Updates);
         }
         if clicked[3] {
-            ctx.open_url(egui::OpenUrl::new_tab(REPO));
+            // A stuck update sends the player to the download page instead.
+            let url = if matches!(self.update, Status::UpdateStuck(_)) {
+                installed::DOWNLOAD_PAGE
+            } else {
+                REPO
+            };
+            ctx.open_url(egui::OpenUrl::new_tab(url));
         }
         if clicked[4] && !matches!(self.update, Status::Checking) {
             self.start_check();
@@ -1265,14 +1338,17 @@ impl Launcher {
                     let stage = if self.play_queued && !run.restart {
                         "Starting when ready"
                     } else {
-                        run.label
+                        ""
                     };
                     if ui::progress_button(ui, "play_button", slot, run.progress, stage).clicked()
                         && !run.restart
                     {
                         self.play_queued = !self.play_queued;
                     }
-                } else if matches!(self.update, Status::Behind(_) | Status::NeedsBuild) {
+                } else if matches!(
+                    self.update,
+                    Status::Behind(_) | Status::NeedsBuild | Status::NewVersion(_)
+                ) {
                     let clicked = ui::bevel_button(
                         ui,
                         "play_button",
@@ -1327,7 +1403,13 @@ impl Launcher {
         } else if self.game_started {
             lines.push((label("Game is running.", 20.0, theme::CREAM).into(), false));
         } else {
-            let attention = matches!(self.update, Status::Behind(_) | Status::NeedsBuild);
+            let attention = matches!(
+                self.update,
+                Status::Behind(_)
+                    | Status::NeedsBuild
+                    | Status::NewVersion(_)
+                    | Status::UpdateStuck(_)
+            );
             lines.push((status_job(&self.update).into(), attention));
         }
         if let Some(error) = &self.update_error {
@@ -1356,7 +1438,7 @@ impl Launcher {
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
                 // A dark stone card behind the text, so it reads over a bright sky or sand.
-                ui::plate_card_sized(ui, 12.0, theme::STROKE, false, |ui| {
+                ui::plate_card_sized(ui, 12.0, theme::BRAND_GOLD, false, |ui| {
                     for (line, attention) in lines.into_iter().rev() {
                         if attention {
                             // The icon sits on the left of the text, centred on it, and the row is only as wide as its content.
@@ -1406,7 +1488,7 @@ impl Launcher {
             plate,
             ui::CUT,
             ui::with_alpha(theme::PANEL, 0.92),
-            theme::STROKE,
+            theme::BRAND_GOLD,
         );
         let text_pos = plate.left_top() + Vec2::new(18.0, (plate.height() - galley.size().y) / 2.0);
         painter.galley(text_pos, galley, color(theme::CREAM));
@@ -1478,7 +1560,7 @@ impl eframe::App for Launcher {
             self.play(&ctx, None);
         }
         self.graphics.poll();
-        self.finish_confirmation();
+        self.finish_confirmation(&ctx);
         self.check_handover(&ctx);
         let now = ctx.input(|i| i.time);
         self.carousel.advance(now);
@@ -1884,6 +1966,30 @@ fn meta_line(commit: &Commit) -> String {
 /// The text under the button when Play is available, and its tone.
 fn status_line(status: &Status) -> (String, theme::Rgb) {
     match status {
+        Status::Checking if install::PACKAGED => {
+            ("Checking for a new version...".into(), theme::FAINT)
+        }
+        Status::UpToDate if install::PACKAGED => {
+            ("You have the newest version.".into(), theme::FAINT)
+        }
+        Status::Offline(_) if install::PACKAGED => (
+            "Can't check for updates right now. You can still play.".into(),
+            theme::FAINT,
+        ),
+        Status::Skipped if install::PACKAGED => ("Update checks are off.".into(), theme::FAINT),
+        Status::NoRepo if install::PACKAGED => (
+            "This copy was not installed, so it can't update itself.".into(),
+            theme::FAINT,
+        ),
+        Status::NewVersion(v) => (format!("Version {v} is ready."), theme::CREAM),
+        Status::UpdateStuck(v) if v.is_empty() => (
+            "The update didn't finish. You can still play.".into(),
+            theme::CREAM,
+        ),
+        Status::UpdateStuck(v) => (
+            format!("Version {v} didn't install. Get it from the website; your worlds are safe."),
+            theme::CREAM,
+        ),
         Status::Checking => ("Checking origin for updates...".into(), theme::FAINT),
         Status::UpToDate => ("Up to date with origin/main.".into(), theme::FAINT),
         Status::Behind(n) => (
@@ -1945,14 +2051,12 @@ fn update_steps(
 ) {
     const ROW: f32 = 26.0;
     const W: f32 = 330.0;
-    let current = process::STEPS
-        .iter()
-        .position(|s| *s == run.label)
-        .unwrap_or(0);
+    let steps = process::steps();
+    let current = steps.iter().position(|s| *s == run.label).unwrap_or(0);
     let count = if run.restart {
-        process::STEPS.len()
+        steps.len()
     } else {
-        process::STEPS.len() - 1
+        steps.len() - 1
     };
     let h = 22.0 + ROW * count as f32;
     let card = Rect::from_min_size(
@@ -1964,7 +2068,7 @@ fn update_steps(
     let font = egui::FontId::new(16.0, FontFamily::Proportional);
     let small = egui::FontId::new(13.0, FontFamily::Proportional);
     let t = ui.input(|i| i.time) as f32;
-    for (i, step) in process::STEPS.iter().take(count).enumerate() {
+    for (i, step) in steps.iter().take(count).enumerate() {
         let y = card.top() + 11.0 + ROW * (i as f32 + 0.5);
         let mark = Pos2::new(card.left() + 24.0, y);
         let (tone, done) = (
@@ -2087,9 +2191,10 @@ fn eta_text(ui: &egui::Ui, run: &Running, root: &std::path::Path) -> Option<Stri
 }
 
 /// Where the game program is: in the folder the settings name, or beside the launcher when that is empty.
+/// An installed copy always plays its own game: the settings file is shared with a build from a checkout on the same machine.
 fn game_path(folder: &str) -> Option<PathBuf> {
     let file = format!("{GAME}{}", std::env::consts::EXE_SUFFIX);
-    if !folder.trim().is_empty() {
+    if !folder.trim().is_empty() && !install::PACKAGED {
         return Some(PathBuf::from(folder.trim()).join(file));
     }
     let exe = std::env::current_exe().ok()?;
@@ -2301,7 +2406,7 @@ impl Launcher {
             .find(|(_, lines)| !lines.is_empty())
             .map(|(c, lines)| (c.clone(), lines));
         let (margin, gap) = if tight { (12.0, 6.0) } else { (16.0, 10.0) };
-        let (button_rect, card) = ui::plate_card(ui, margin, theme::STROKE, |ui| {
+        let (button_rect, card) = ui::plate_card(ui, margin, theme::BRAND_GOLD, |ui| {
             ui.label(
                 RichText::new("LATEST UPDATE")
                     .size(14.0)
@@ -2510,12 +2615,14 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
                     "Close launcher on play",
                     &mut s.close_on_play,
                 );
-                c |= ui::stone_text(
-                    ui,
-                    "Game folder",
-                    &mut s.game_folder,
-                    "Next to the launcher",
-                );
+                if !install::PACKAGED {
+                    c |= ui::stone_text(
+                        ui,
+                        "Game folder",
+                        &mut s.game_folder,
+                        "Next to the launcher",
+                    );
+                }
                 c
             });
             changed |= tab == 0 && card(ui, "Launch", |ui| {
@@ -2594,9 +2701,19 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
                 c
             });
             changed |= tab == 2 && card(ui, "Updates", |ui| {
-                let mut c = ui::stone_toggle(ui, "Check origin/main on open", &mut s.check_updates);
+                let mut c = ui::stone_toggle(
+                    ui,
+                    if install::PACKAGED {
+                        "Check for updates on open"
+                    } else {
+                        "Check origin/main on open"
+                    },
+                    &mut s.check_updates,
+                );
                 let mut stable = s.update_channel == "stable";
-                if ui::stone_toggle(ui, "Stable channel (main until tags exist)", &mut stable) {
+                if !install::PACKAGED
+                    && ui::stone_toggle(ui, "Stable channel (main until tags exist)", &mut stable)
+                {
                     s.update_channel = if stable { "stable" } else { "main" }.to_owned();
                     c = true;
                 }
@@ -2943,5 +3060,13 @@ fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, a
             ui.add_space(4.0);
         }
         ui.add_space(6.0);
+    }
+}
+
+#[cfg(test)]
+mod brand_tests {
+    #[test]
+    fn the_brand_title_decodes() {
+        assert_eq!(super::brand_title().size, [400, 144]);
     }
 }

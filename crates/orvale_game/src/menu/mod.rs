@@ -3,6 +3,7 @@
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod banner;
 mod book;
+mod brand;
 mod container;
 mod creative;
 mod credits;
@@ -13,6 +14,8 @@ mod options;
 mod pause;
 pub mod recipe_hits;
 pub mod search;
+mod sky_glyphs;
+mod sky_rows;
 mod splash;
 mod station;
 mod title;
@@ -40,9 +43,6 @@ pub enum Page {
     Pause,
     Options,
     Seed,
-    /// The time-of-day picker and the season picker, opened from the pause chips.
-    Time,
-    Season,
     /// The Updates screen: every milestone and its patch tags. Opened from the title's Updates button or the version
     /// plate in the bottom left.
     Updates,
@@ -88,9 +88,13 @@ pub struct Menu {
     /// A capture preset with `hover` in its name holds the Options button in its hover state, so the hover pose
     /// can be seen without a pointer. The app sets it from the preset.
     pub hover_button: Option<&'static str>,
-    /// The live clock for the pause chips: the time choice nearest the sky clock, and the season name. The app sets
-    /// it each frame.
-    pub clock: (&'static str, &'static str),
+    /// The live sky for the pause menu's picker. The app sets it each frame.
+    pub sky: terrane_app::game::SkyNow,
+    /// How far the blur has lifted off the world for the sky picker, 0 to 1, where it is heading, and when a sky was
+    /// last picked (egui time).
+    pub sky_peek: f32,
+    pub sky_peek_to: f32,
+    pub sky_picked: Option<f64>,
     /// The glass panels of the last frame, in draw order. Empty when the menus are closed or stone.
     pub panels: Vec<Panel>,
     /// The Controls row waiting for a new key (its index in `Settings::keys`), or None. The next key pressed
@@ -113,7 +117,7 @@ pub struct Menu {
     pub intro: f32,
     /// When the title came up, for the intro clock.
     intro_since: Option<std::time::Instant>,
-    /// The pause-family pages (Pause, Options, Seed, Time, Season) morph into each other; see `morph`.
+    /// The pause-family pages (Pause, Options, Seed) morph into each other; see `morph`.
     pub morph: morph::Morph,
     /// When the morph last advanced, for its real-time step.
     morph_last: Option<std::time::Instant>,
@@ -185,6 +189,7 @@ impl Menu {
         self.morph = morph::Morph::default();
         self.morph_last = None;
         self.from_book = false;
+        (self.sky_peek, self.sky_peek_to, self.sky_picked) = (0.0, 0.0, None);
     }
 
     /// Esc inside the menus: step back a page, or close them from the pause page.
@@ -209,7 +214,7 @@ impl Menu {
                 }
                 false
             }
-            Page::Seed | Page::Time | Page::Season => {
+            Page::Seed => {
                 self.go(Page::Pause);
                 false
             }
@@ -313,8 +318,6 @@ fn morphs(page: Page) -> bool {
             | Page::Pause
             | Page::Options
             | Page::Seed
-            | Page::Time
-            | Page::Season
             | Page::Updates
             | Page::Credits
             | Page::Worlds
@@ -368,9 +371,8 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "seed" => Some((Page::Seed, Tab::Graphics)),
         "worlds" => Some((Page::Worlds, Tab::Graphics)),
         "new_world" => Some((Page::NewWorld, Tab::Graphics)),
-        "time" => Some((Page::Time, Tab::Graphics)),
+        "credits" => Some((Page::Credits, Tab::Graphics)),
         "versions" | "updates" => Some((Page::Updates, Tab::Graphics)),
-        "season" => Some((Page::Season, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
         "options_performance" | "options_perf" => Some((Page::Options, Tab::Performance)),
         "options_sound" => Some((Page::Options, Tab::Sound)),
@@ -393,8 +395,6 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         | Page::Pause
         | Page::Options
         | Page::Seed
-        | Page::Time
-        | Page::Season
         | Page::Updates
         | Page::Credits
         | Page::Worlds
@@ -432,6 +432,8 @@ pub struct Builtin {
     active_character: Option<u64>,
     /// The last card text written, so an unchanged character is not rewritten.
     last_card: Option<String>,
+    /// The glass of the menu that just closed, and when it closed (see `leaving_panels`).
+    ghost: Option<(Vec<Panel>, std::time::Instant)>,
 }
 
 impl Builtin {
@@ -467,6 +469,21 @@ impl Builtin {
             characters: None,
             active_character: None,
             last_card: None,
+            ghost: None,
+        }
+    }
+}
+
+/// Seconds the glass of a closed menu takes to lift off the world. The game has the mouse and keys back at once.
+const LEAVE_SECS: f32 = 0.16;
+
+impl Builtin {
+    /// Keeps the glass of the open menu to fade out after it closes. Only its scrim and its big sheet: the small pieces
+    /// belong to buttons that are gone. The title and the character screen hand over with their own covers.
+    fn keep_ghost(&mut self) {
+        if self.menu.open && !self.menu.on_title_backdrop() && !self.menu.panels.is_empty() {
+            let panels = self.menu.panels.iter().take(2).copied().collect();
+            self.ghost = Some((panels, std::time::Instant::now()));
         }
     }
 }
@@ -692,11 +709,35 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn escape(&mut self) -> bool {
-        self.menu.escape()
+        self.keep_ghost();
+        let closed = self.menu.escape();
+        if !closed {
+            self.ghost = None;
+        }
+        closed
     }
 
     fn close(&mut self) {
+        self.keep_ghost();
         self.menu.close();
+    }
+
+    fn leaving_panels(&self) -> Vec<Panel> {
+        let Some((panels, since)) = &self.ghost else {
+            return Vec::new();
+        };
+        let t = since.elapsed().as_secs_f32() / LEAVE_SECS;
+        if t >= 1.0 {
+            return Vec::new();
+        }
+        let show = 1.0 - terrane_ui::motion::smooth(t);
+        let mut out = panels.clone();
+        for p in &mut out {
+            p.fade *= show;
+            p.tint_top[3] *= show;
+            p.tint_bottom[3] *= show;
+        }
+        out
     }
 
     fn listening(&self) -> Option<usize> {
@@ -715,10 +756,10 @@ impl terrane_app::game::Game for Builtin {
         &mut self,
         now: std::time::Instant,
         intro: Option<f32>,
-        clock: (&'static str, &'static str),
+        sky: terrane_app::game::SkyNow,
     ) {
         self.menu.tick_intro(now, intro);
-        self.menu.clock = clock;
+        self.menu.sky = sky;
         if let Some(c) = self.characters.as_mut() {
             c.tick(now);
         }

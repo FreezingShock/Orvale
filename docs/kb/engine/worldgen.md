@@ -52,7 +52,7 @@ Output: a `Chunk` (see `world-and-chunks.md`).
 - Every noise field and roll is `seed ^ SALT` or a `SALT`-derived value. Changing one `salt.rs` value changes the world
   for every seed and clears the chunk cache. Do not edit one casually.
 - A new biome needs changes in four places, or main breaks: `terrain.rs` (enum, `grass_for`, top block, tree density,
-  colour ramp), `tree.rs`, `foliage.rs`, and `gencache.rs` (`BIOMES` and `biome_table_lists_every_biome`). See PITFALLS,
+  colour ramp), `tree.rs`, `foliage.rs`, and `gencache.rs` (`BIOMES` and `biome_table_lists_every_biome`). See `docs/pitfalls/worldgen.md`,
   "Biomes".
 - Trees: a candidate must stay within `MAX_REACH` of the chunk, or its canopy is cut at the chunk edge.
 - Coarse levels sample a landmark at each cell's centre. A one-block wall or roof can vanish at levels 1 to 3, so
@@ -67,11 +67,11 @@ Output: a `Chunk` (see `world-and-chunks.md`).
   2,048 sets per the existing doc). A chunk stacked above the same ground reuses them.
 - Tree-column lookups are sharded across `TREE_SHARDS` locks by position.
 - The far levels plant one leaf carpet per forest column instead of every tree. Full trees at far levels cost about 6x
-  the generation time (PITFALLS, "Worldgen").
+  the generation time (`docs/pitfalls/worldgen.md`).
 - The `exits` flag in `build`: `generate` may take cheap early exits; `generate_exact` never does (`Generator::build`).
   The exact cases are inferred, so read `build` before relying on one. A test proves the exits change nothing.
 - The noise hash is bound by 64-bit multiplies, not memory. A per-thread noise-corner cache was measured no faster
-  (PITFALLS, "Worldgen", 4 Dec).
+  (`docs/pitfalls/worldgen.md`, 4 Dec).
 - Measure with `bench`, `parbench` and `worldmap` (`crates/terrane_core/src/bin/`).
 
 ## How to test

@@ -45,6 +45,9 @@ use crate::capture::Capture;
 const CAPTURE_INTRO_TIME: f32 = 9.0;
 /// Frames a second while a menu is open and the player set no frame cap (see `about_to_wait`).
 const MENU_FRAME_CAP: u32 = 60;
+/// How long after the last key, click or pointer move an open menu keeps the monitor's full rate. Every menu motion
+/// starts from input and is over by then, so motion is never held to `MENU_FRAME_CAP` and a menu at rest still is.
+const MENU_AWAKE: std::time::Duration = std::time::Duration::from_millis(900);
 use crate::game::{Act, Game, MenuIo};
 use crate::player::Player;
 use crate::render::Gpu;
@@ -179,6 +182,8 @@ struct App {
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
+    /// The last key, click, wheel or pointer event (see `MENU_AWAKE`).
+    last_input: Instant,
     /// The stream centre last sent to the world thread (see `sync_stream_centre`). `i32::MAX` forces a send.
     sent_centre: [i32; 3],
     /// The preload point last sent to the world (`Cmd::Preload`).
@@ -267,6 +272,8 @@ struct App {
     falls_loud: f32,
     /// Splashes from the world thread waiting to play: where, and how hard (0 to 1).
     splashes: Vec<([f32; 3], f32)>,
+    /// The eye was under water last frame, so coming up short of breath is heard.
+    was_under: bool,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
     mode: orvale_core::mode::ModeLog,
     /// The block the aim meets, as the world thread last reported it.
@@ -444,6 +451,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         }
     }
     crate::render::set_assemble(settings.seed_switch == 1);
+    // After the environment is set: the drivers read it as they load.
+    crate::render::start_instance();
     crate::startup::mark("settings");
     let view = crate::capture::view_for((settings.view_distance, settings.detail_levels));
     let on_battery = crate::power::on_battery();
@@ -565,6 +574,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         resumed: false,
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
+        last_input: Instant::now(),
         sent_centre: [i32::MAX; 3],
         sent_preload: None,
         pool_dump_at: 0.0,
@@ -624,6 +634,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         wind_aim: false,
         falls_loud: 0.0,
         splashes: Vec::new(),
+        was_under: false,
         mode: orvale_core::mode::ModeLog::default(),
         aimed: None,
         mining: orvale_core::mining::Mining::default(),
@@ -826,6 +837,7 @@ impl App {
         let _ = orvale_core::save::worlds::touch(root, id);
         self.switch_gate.cancel();
         self.drop_staged();
+        crate::load_log::restart();
         let t_plan = Instant::now();
         let plan = crate::worker::plan_for(world.seed);
         crate::pool::log_mark(&format!(
@@ -1314,12 +1326,14 @@ impl App {
                     .and_then(|v| v.trim().parse::<f32>().ok())
                     .unwrap_or(CAPTURE_INTRO_TIME)
             });
-            // The pause chips show the live clock: the nearest time choice, and the season.
-            let clock = (
-                orvale_core::seasons::choice(self.sky.time.hour()),
-                orvale_core::seasons::season_name(&self.sky.time),
-            );
-            self.game.tick(std::time::Instant::now(), intro, clock);
+            // The pause menu's sky picker lights the live choices.
+            let sky = crate::game::SkyNow {
+                time: self.sky.time_word(),
+                season: orvale_core::seasons::season_name(&self.sky.time),
+                held: self.weather.held_word(),
+                weather: self.weather.word(),
+            };
+            self.game.tick(std::time::Instant::now(), intro, sky);
         }
         let before = self.settings.clone();
         let seed = self.seed;
@@ -1383,8 +1397,10 @@ impl App {
                         );
                     }
                 }
-                Act::SetTime(hour) => self.sky.time.set_hour(hour),
+                Act::SetTime(hour) => self.sky.glide_to_hour(hour),
+                Act::SetWeather(word) => self.weather.pick(word),
                 Act::SetSeason(season) => {
+                    self.sky.land();
                     let day = self.sky.time.day_of_season(&self.sky.cal);
                     self.sky.time.set_season_day(&self.sky.cal, season, day);
                 }
@@ -1485,6 +1501,15 @@ impl ApplicationHandler for App {
         };
         if let Some(gpu) = self.gpu.as_mut().filter(|_| !hide_from_egui) {
             gpu.ui.on_event(&gpu.window, &event);
+        }
+        if matches!(
+            event,
+            WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::CursorMoved { .. }
+        ) {
+            self.last_input = Instant::now();
         }
         match event {
             WindowEvent::CloseRequested => {
@@ -1606,7 +1631,15 @@ impl ApplicationHandler for App {
             let cap = self
                 .settings
                 .effective_frame_cap(self.saver(), self.hz, !self.focused || minimized)
-                .or_else(|| self.game.menu_open().then_some(MENU_FRAME_CAP));
+                .or_else(|| {
+                    self.game.menu_open().then(|| {
+                        if self.last_input.elapsed() < MENU_AWAKE {
+                            MENU_FRAME_CAP.max(self.hz.round() as u32)
+                        } else {
+                            MENU_FRAME_CAP
+                        }
+                    })
+                });
             if let Some(fps) = cap {
                 // Precise limiter: slots advance by whole intervals (no drift from late wake-ups). The OS timer
                 // wakes late by up to a few ms, so sleep to just before the slot and spin the rest.
@@ -1742,34 +1775,15 @@ impl App {
         self.bed_spawn = orvale_core::save::bed_spawn::read(crate::seed::saves_dir(), seed);
         self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(crate::seed::saves_dir(), seed);
-        self.save.open(!matches!(start, Start::Newer { .. }));
+        self.save
+            .open(!matches!(start, Start::Newer { .. } | Start::Locked { .. }));
         let folder = orvale_core::save::store::world_dir(crate::seed::saves_dir(), seed);
-        match orvale_core::containers::store::read(&folder) {
-            Ok(found) => {
-                self.hud.containers = found;
-                self.container_saver.open(self.save.writable());
-            }
-            // A damaged file is left alone (never overwritten) so it can be looked at.
-            Err(e) => eprintln!("containers not loaded: {e}"),
-        }
-        match orvale_core::banner_designs::read(&folder) {
-            Ok(found) => {
-                self.hud.banner_designs = found;
-                self.banner_saver.open(self.save.writable());
-            }
-            Err(e) => eprintln!("banners not loaded: {e}"),
-        }
+        self.load_block_files(&folder);
         self.add_village_banners(seed);
         self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
-        match orvale_core::signs_text::read(&folder) {
-            Ok(found) => {
-                self.sign_texts = found;
-                self.sign_saver.open(self.save.writable());
-            }
-            Err(e) => eprintln!("signs not loaded: {e}"),
-        }
         self.merge_structures();
         // A world with no player save yet may still have an old buttons file (from before player saves).
+        let note = orvale_core::save::store::note;
         let legacy_new = if matches!(start, Start::New) {
             orvale_core::buttons::save::load_legacy(seed)
         } else {
@@ -1787,15 +1801,17 @@ impl App {
                 (Some(snapshot), notes)
             }
             Start::Newer { version } => {
-                let detail = format!(
-                    "This world's player save is format {version}, which this version of Orvale cannot read. \
-                     Progress made here is not saved until you update Orvale."
-                );
-                self.notify(
-                    Kind::Warning,
-                    "This world was saved by a newer Orvale",
-                    Some(&detail),
-                );
+                note(format!(
+                    "This world's player save is format {version}, from a newer Orvale. Your bag, chests and \
+                     progress are not saved until you update; blocks you change are."
+                ));
+                (None, Vec::new())
+            }
+            Start::Locked { why } => {
+                note(format!(
+                    "Your player save could not be opened ({why}). Nothing was changed, and progress made now is \
+                     not saved. Close other programs using the saves folder, then open the world again."
+                ));
                 (None, Vec::new())
             }
             Start::Damaged { kept, notes } => {
@@ -1807,11 +1823,7 @@ impl App {
                     )),
                     None => detail.push_str(" A new player was started."),
                 }
-                self.notify(
-                    Kind::Warning,
-                    "Your player save could not be read",
-                    Some(&detail),
-                );
+                note(detail);
                 (None, Vec::new())
             }
         };
@@ -1832,9 +1844,8 @@ impl App {
         if imported {
             self.save.retire_legacy_on_write(seed);
         }
-        let now = self.wave_clock();
-        for note in notes {
-            self.chat.log.push(ChatKind::System, &note, now);
+        for line in notes {
+            note(line);
         }
     }
 
@@ -1940,17 +1951,23 @@ impl App {
     fn save_banners(&mut self) {
         let folder = self.world_folder();
         if let Err(e) = self.banner_saver.save(&folder, &self.hud.banner_designs) {
-            eprintln!("banners not saved: {e}");
+            orvale_core::save::store::note(format!(
+                "Some of your world (banners) could not be saved: {e}."
+            ));
         }
         if let Err(e) = self.placed.save(&folder) {
-            eprintln!("placed blocks not saved: {e}");
+            orvale_core::save::store::note(format!(
+                "Some of your world (placed blocks) could not be saved: {e}."
+            ));
         }
     }
 
     fn save_containers(&mut self) {
         let folder = self.world_folder();
         if let Err(e) = self.container_saver.save(&folder, &self.hud.containers) {
-            eprintln!("containers not saved: {e}");
+            orvale_core::save::store::note(format!(
+                "Some of your world (containers) could not be saved: {e}."
+            ));
         }
     }
 
@@ -2086,6 +2103,7 @@ impl App {
 
     /// Saves the player if the autosave interval has passed.
     pub(super) fn autosave(&mut self) {
+        self.tell_save_notes();
         if self.save.autosave_due() {
             self.save_player();
         }
@@ -2121,15 +2139,10 @@ impl App {
     /// only Spawn, at its way home).
     pub(super) fn world_files_load(&mut self) {
         let folder = self.world_folder();
-        self.hud.containers = orvale_core::containers::store::read(&folder).unwrap_or_else(|e| {
-            eprintln!("containers not loaded: {e}");
-            Default::default()
-        });
+        self.load_block_files(&folder);
         self.hud.container_at = None;
-        self.hud.banner_designs = orvale_core::banner_designs::read(&folder).unwrap_or_default();
         self.hud.banner_at = None;
         self.placed = orvale_core::placed::Placed::load(&folder, self.save.writable());
-        self.sign_texts = orvale_core::signs_text::read(&folder).unwrap_or_default();
         self.sign_edit = None;
         self.waypoints = if self.travel_dimension().is_some() {
             Default::default()
@@ -2137,6 +2150,46 @@ impl App {
             orvale_core::save::waypoints::read(crate::seed::saves_dir(), self.seed)
         };
         self.refresh_builtin_waypoints();
+    }
+
+    /// Reads the chests, banners and signs of one world folder. Each saver may write only if its own file was read
+    /// or recovered, so a file that must be left alone is never replaced by an empty one.
+    fn load_block_files(&mut self, folder: &std::path::Path) {
+        let writable = self.save.writable();
+        let (containers, ok) = orvale_core::containers::store::load(folder);
+        self.hud.containers = containers;
+        self.container_saver.open(writable && ok);
+        let (designs, ok) = orvale_core::banner_designs::load(folder);
+        self.hud.banner_designs = designs;
+        self.banner_saver.open(writable && ok);
+        let (signs, ok) = orvale_core::signs_text::load(folder);
+        self.sign_texts = signs;
+        self.sign_saver.open(writable && ok);
+    }
+
+    /// Shows what was recovered or left alone since the last look, in a notice and in the chat.
+    pub(super) fn tell_save_notes(&mut self) {
+        // Held while a menu is up: a world is loaded behind the title screen, where a notice would be gone before
+        // Play.
+        if self.game.menu_open() {
+            return;
+        }
+        let notes = orvale_core::save::store::take_notes();
+        if notes.is_empty() {
+            return;
+        }
+        let now = self.wave_clock();
+        for note in &notes {
+            self.chat.log.push(ChatKind::System, note, now);
+        }
+        let body = match notes.as_slice() {
+            [one] => one.clone(),
+            _ => format!(
+                "{} files needed attention. The chat says which.",
+                notes.len()
+            ),
+        };
+        self.notify(Kind::Warning, "Check your save", Some(&body));
     }
 
     fn refresh_builtin_waypoints(&mut self) {

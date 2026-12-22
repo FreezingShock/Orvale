@@ -1,0 +1,49 @@
+# The furnace menu at rest and while it smelts: place one at the spawn, open it, shift-click ore and coal in.
+# At rest the flame and the arrow are gray; in the second shot the flame is lit and the arrow fills with gold.
+# Needs cheats = true in settings.txt: point ORVALE_CONFIG_DIR at a temp folder that holds one. Seed 7, 1280x720.
+wait_ms 5000
+mouse move 640 466
+wait 3
+mouse down left
+mouse up left
+wait_ms 7000
+key tap KeyR
+wait_ms 800
+key tap KeyR
+wait_ms 800
+give furnace 1
+give orvale:oak_axe 1
+give cobble 9
+give orvale:coal 5
+wait 5
+stand -115 62 -85 0 -0.9
+wait_ms 2500
+key tap Digit1
+wait 5
+click right
+wait_ms 1500
+wait 24
+expect aimed furnace_w
+click right
+wait_ms 2000
+wait 6
+expect pack open
+mouse move 560 583
+wait 3
+shot m_furnace
+key down ShiftLeft
+wait 2
+mouse move 528 584
+wait 3
+mouse down left
+mouse up left
+wait 3
+mouse move 584 584
+wait 3
+mouse down left
+mouse up left
+wait 3
+key up ShiftLeft
+wait_ms 5000
+shot m_burning
+quit

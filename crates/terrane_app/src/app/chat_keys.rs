@@ -711,10 +711,6 @@ impl App {
         } else {
             Vec::new()
         };
-        let gate_wash = gate
-            .wash
-            .map(|(_, rgb)| (rgb, gate.wash_alpha()))
-            .unwrap_or(([0; 3], 0.0));
         let gate_flash = gate.flash();
         let gate_look = crate::radial_wheel::Look {
             plate: theme::NIGHT,
@@ -925,14 +921,17 @@ impl App {
             let map_panels = crate::menu::liquid::end(ctx);
             {
                 let __t = std::time::Instant::now();
-                chat_link = crate::chat::show(ctx, chat, now, instant);
+                // Lines stay left of a level card while one is up.
+                let keep_left = game.tier_card_showing(now).then(|| {
+                    ctx.content_rect().center().x - crate::game::TIER_CARD_HALF_WIDTH - 12.0
+                });
+                chat_link = crate::chat::show(ctx, chat, now, instant, keep_left);
                 crate::gpu_ab::record_ui("p chat", __t.elapsed().as_secs_f32() * 1e3);
             }
             {
                 let __t = std::time::Instant::now();
                 // The walk-through wash and the snap's flash sit under the toasts, so the Thinway's toast reads.
                 crate::radial_wheel::wash(ctx, [255, 246, 228], 0.3 * gate_flash);
-                crate::radial_wheel::wash(ctx, gate_wash.0, 0.8 * gate_wash.1);
                 let mut popups_bottom = 0.0;
                 if !toasts_hidden && !game.tier_card_showing(now) {
                     crate::toast::show(ctx, toasts, now);
@@ -1367,7 +1366,9 @@ impl App {
     pub(super) fn save_signs(&mut self) {
         let folder = self.world_folder();
         if let Err(e) = self.sign_saver.save(&folder, &self.sign_texts) {
-            eprintln!("signs not saved: {e}");
+            orvale_core::save::store::note(format!(
+                "Some of your world (signs) could not be saved: {e}."
+            ));
         }
     }
 

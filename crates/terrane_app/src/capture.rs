@@ -832,6 +832,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "seed"
             | "worlds"
             | "new_world"
+            | "credits"
             | "gallery"
             | "gallery_sliders"
             | "chat_lines"
@@ -864,6 +865,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "tier_card_exit"
             | "tier_card_fold"
             | "tier_card_custom"
+            | "tier_card_run"
             | "tier_card_skill"
             | "tier_card_hearth"
             | "tier_card_iron"
@@ -1594,9 +1596,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
             ),
-            // The pickup streak, `ms` after the last gain (`hud::pickup_capture`): high over the plaza, clear of trees.
+            // The pickup streak, `ms` after the last gain (`hud::pickup_capture`), on the drop lab's plate.
             fx if fx.starts_with("hud_pickup_t") => (
-                Vec3::new(0.0, ground + 34.0, -60.0),
+                Vec3::from_array(orvale_core::drop_lab::eye(terrane_core::player::EYE_HEIGHT)),
                 std::f32::consts::FRAC_PI_2,
                 -0.2,
             ),

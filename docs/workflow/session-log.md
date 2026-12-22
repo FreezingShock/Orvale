@@ -16,6 +16,7 @@ Copy into `memory/sessions/<YYYY-MM-DD>-<slug>.md` (CLAUDE.md). Keep it short; t
 ## Verified (and how)      <- tests run, captures taken (paths in /mnt/project-files/<slug>/), what each showed
 ## Not verified            <- say plainly: not seen, not on a GPU, camera in a tree, and so on
 ## Next
+## Lessons          <- required on code PRs: "- <lesson added or doc fixed>" or "- none: <why>"
 ```
 
 For a building: the Verified section lists the `tools/snap_site.sh` views seen and any "skipped" views. A site with a skipped view is not finished.

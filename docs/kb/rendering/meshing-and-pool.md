@@ -54,7 +54,7 @@ A `Msg::Drop` frees the chunk's ranges and slot.
 
 - Greedy meshing: neighbouring faces of one block merge into one rectangle.
 - Ambient occlusion computed in the mesher (`ao`), so the shader does no per-vertex work for it.
-- Batches on several threads (`mesher::threads`, `TERRANE_MESH_THREADS`). Measure with `parbench`.
+- Batches on several threads (`mesher::threads`: fewer in play than on a loading screen; `TERRANE_PLAY_THREADS`, `TERRANE_MESH_THREADS`). Measure with `parbench`.
 - Pages: one buffer many chunks share, so a frame issues one multi-draw per page and kind, not one per chunk.
 - Vertices are 16 bytes, asserted at compile time in `mesh.rs`.
 - `TERRANE_CAPTURE_HOLD` and `TERRANE_FRAME_LOG` (see `capture-and-profiling.md`) show the cost of meshing per frame.

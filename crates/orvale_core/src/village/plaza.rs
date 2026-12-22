@@ -369,7 +369,7 @@ fn wall_of(seed: u64, dx: i32, dy: i32, dz: i32) -> BlockId {
 
 /// A planted cell (a bed or garden's turf): a flower most of the time, sometimes a fern or clover, sometimes a low shrub,
 /// sometimes bare grass.
-fn planting(seed: u64, dx: i32, dz: i32, shrubs: bool) -> Option<BlockId> {
+pub(super) fn planting(seed: u64, dx: i32, dz: i32, shrubs: bool) -> Option<BlockId> {
     let i = ids();
     let roll = rand(seed ^ salt::VILLAGE_ROCK, dx * 7 + 3, dz * 13 - 1);
     // Flowers come in small drifts, not confetti: the colour is picked per 2 by 2 patch.
@@ -390,6 +390,15 @@ fn planting(seed: u64, dx: i32, dz: i32, shrubs: bool) -> Option<BlockId> {
         return Some(i.greens[k.min(i.greens.len() - 1)]);
     }
     None
+}
+
+/// A stone wall block, plain or mossy, for the village's other walls.
+pub(super) fn wall_block(mossy: bool) -> BlockId {
+    if mossy {
+        ids().mossy_wall
+    } else {
+        ids().wall
+    }
 }
 
 /// Full-detail blocks of the plaza and its gardens, from the ground layer up.

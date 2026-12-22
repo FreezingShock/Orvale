@@ -28,7 +28,7 @@ game closes. It is a windows-subsystem program on Windows, so it never shows a c
   `BenchReport` (saved as `graphics_bench.txt` in the config folder).
 - `crates/orvale_launcher/src/worlds.rs`: `load()` lists `saves/seed_<n>/` with each world's `time.txt`; `ago(played)` for
   "played 3 days ago". Read-only: the game writes these.
-- `crates/orvale_launcher/src/ui.rs`: the drawn parts: the cairn mark, the round action button, the progress ring, the
+- `crates/orvale_launcher/src/ui.rs`: the drawn parts: the brand trim and divider, the round action button, the progress ring, the
   confirmation tick, small icons. Colours from `orvale_core::theme`.
 - Patch notes in player language: `orvale_core::patch_notes` (`lines`, `plain`, `from_body`). The launcher also runs `git log` with `BODY_FORMAT` and caches `## Player notes` bullets from PR bodies in `notes.tsv` (config folder); `data/notes.tsv` is the offline snapshot (`scripts/write_updates.sh`). The Latest card and Update log draw `patch_notes::lines`, not raw titles.
 - Shared logic in `crates/orvale_core/src/`: `update.rs` (`status_from_count`, `repo_root`, `is_compiling_line`,

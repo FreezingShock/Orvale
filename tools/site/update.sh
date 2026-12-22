@@ -16,5 +16,6 @@ while s: v,i=d.raw_decode(s);o+=v;s=s[i:].strip()
 print(json.dumps(o))' > "$TMP/releases.json"
 pages "$REPO/tags" | grep -oE '"name": ?"[^"]+"' | cut -d'"' -f4 > "$TMP/tags.txt"
 cargo run -q --release -p orvale_core --bin codexdump > "$TMP/codex.json"
-python3 tools/site/build.py "$TMP/codex.json" "$TMP/releases.json" "$TMP/tags.txt"
+cargo run -q --release -p orvale_core --bin wikidump > "$TMP/wiki.json"
+python3 tools/site/build.py "$TMP/codex.json" "$TMP/wiki.json" "$TMP/releases.json" "$TMP/tags.txt"
 if [ $# -gt 0 ]; then mkdir -p "$1"; cp -r site/. "$1/"; echo "site: copied to $1"; fi

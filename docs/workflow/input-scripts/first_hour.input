@@ -2,15 +2,7 @@
 # env: TERRANE_GARDEN_LOCK=1
 wait_ms 3000
 click left 640 470
-wait_ms 1500
-click left 883 364
-wait_ms 5000
-click left 734 656
-wait_ms 9000
-click left 734 656
-wait_ms 8000
-click left 640 656
-wait_ms 15000
+wait_ms 20000
 face_crowd 3 Rowan
 wait_ms 8000
 shot fh_elder

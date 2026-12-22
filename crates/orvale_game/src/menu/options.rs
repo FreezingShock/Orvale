@@ -748,6 +748,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, acti
             if liquid::on(ui.ctx()) {
                 // The settings sit on one glass sheet, so the text stays readable over the blur.
                 liquid::sheet(ui.ctx(), page);
+                ui.painter().extend(look::trim_shapes(ui.ctx(), page));
             } else {
                 // A raised stone page: stepped shadow, face and double frame, under the content.
                 ui.painter().extend(look::panel_shapes(page));
@@ -1168,10 +1169,35 @@ fn choice(ui: &mut Ui, label: &str, options: &[&str], selected: usize) -> Option
     choice_sel(ui, label, options, Some(selected))
 }
 
-/// A row of choices. The label sits on the left and the choices on the right, on one baseline, when they fit
-/// together. When they do not (the minimap shapes), the label takes its own line and the choices sit under it, so
-/// the label is never cut. The chosen one is gold, the one under the pointer a lighter gold, and the chosen one a
-/// darker gold while another is under the pointer. The rest are gray. `selected` is None when no choice holds
+/// How long the mark under the chosen one takes to slide to another choice.
+const CHOICE_SLIDE_SECS: f32 = 0.14;
+/// The room each side of a choice's word, the gap between two, and the height of a line of them.
+const CHOICE_PAD: f32 = 10.0;
+const CHOICE_GAP: f32 = 6.0;
+const CHOICE_H: f32 = 34.0;
+
+/// Where each choice goes, by its width, from `left`, on lines no wider than `width`. Returns the x of each and its line.
+fn wrap_choices(widths: &[f32], width: f32) -> Vec<(f32, usize)> {
+    let (mut x, mut line) = (0.0, 0);
+    widths
+        .iter()
+        .map(|w| {
+            if x > 0.0 && x + w > width {
+                x = 0.0;
+                line += 1;
+            }
+            let at = (x, line);
+            x += w + CHOICE_GAP;
+            at
+        })
+        .collect()
+}
+
+/// A row of choices. The label sits on the left and the choices against the right edge, where the switches are, when
+/// they fit together. When they do not (the frame caps, the minimap shapes), the label takes its own line and the
+/// choices wrap under it, at full size: a row that ran wider than the panel pushed every switch below it out of sight.
+/// The chosen one is gold over a mark that slides to it, the one under the pointer a lighter gold, and the chosen one a
+/// darker gold while another is under the pointer. The rest are light gray. `selected` is None when no choice holds
 /// (a Custom preset). Returns the index clicked this frame.
 fn choice_sel(
     ui: &mut Ui,
@@ -1180,124 +1206,107 @@ fn choice_sel(
     selected: Option<usize>,
 ) -> Option<usize> {
     let width = ui.available_width();
-    let gap = 14.0;
-    let pad = 12.0;
-    let height = 36.0;
-    let n = options.len() as f32;
-    let label_font = look::body_font(theme::SIZE_BODY);
-    let label_w = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), label_font.clone(), color(theme::CREAM))
-        .size()
-        .x;
-    let measure = |size: f32| {
-        let font = look::body_font(size);
-        let galleys: Vec<_> = options
-            .iter()
-            .map(|o| {
-                ui.painter()
-                    .layout_no_wrap((*o).to_owned(), font.clone(), color(theme::STONE))
-            })
-            .collect();
-        let w: f32 =
-            galleys.iter().map(|g| g.size().x).sum::<f32>() + n * 2.0 * pad + (n - 1.0) * gap;
-        (galleys, w)
+    let font = look::body_font(theme::SIZE_BODY);
+    let measure = |text: &str| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font.clone(), color(theme::CREAM))
+            .size()
+            .x
     };
-    let (mut galleys, mut choices_w) = measure(theme::SIZE_BODY);
-    let mut size = theme::SIZE_BODY;
-    let stacked = label_w + gap + choices_w + 2.0 > width;
-    if stacked {
-        // Own line for the label: the choices get the whole width, and shrink (to 12 pt) only if they still do not fit.
-        while choices_w > width && size > 12.0 {
-            size -= 0.5;
-            (galleys, choices_w) = measure(size);
-        }
-    }
-    let font = look::body_font(size);
-    let mut cells = Vec::with_capacity(options.len());
-    if stacked {
-        ui.allocate_ui_with_layout(
-            egui::vec2(width, 26.0),
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.add_space(2.0);
-                ui.label(
-                    RichText::new(label)
-                        .font(label_font.clone())
-                        .color(color(theme::CREAM)),
-                );
-            },
-        );
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for g in &galleys {
-                let w = g.size().x + 2.0 * pad;
-                cells.push(
-                    ui.allocate_exact_size(egui::vec2(w, height - 4.0), egui::Sense::click()),
-                );
-            }
-        });
+    let label_w = measure(label);
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|o| measure(o) + 2.0 * CHOICE_PAD)
+        .collect();
+    let total = widths.iter().sum::<f32>() + CHOICE_GAP * (options.len() as f32 - 1.0);
+    let stacked = label_w + 2.0 * CHOICE_PAD + total > width;
+    let places = wrap_choices(&widths, width);
+    let (label_h, lines) = if stacked {
+        (28.0, places.last().map_or(1, |p| p.1 + 1))
     } else {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            let room = (width - choices_w - gap).max(0.0);
-            ui.allocate_ui_with_layout(
-                egui::vec2(room, height),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.add_space(2.0);
-                    ui.label(
-                        RichText::new(label)
-                            .font(label_font.clone())
-                            .color(color(theme::CREAM)),
-                    );
-                },
-            );
-            for g in &galleys {
-                let w = g.size().x + 2.0 * pad;
-                cells.push(ui.allocate_exact_size(egui::vec2(w, height), egui::Sense::click()));
-            }
-        });
-    }
-    let hovered = cells.iter().position(|(_, r)| r.hovered());
-    let mut clicked = None;
-    let lift = |a: theme::Rgb, b: theme::Rgb, t: f32| {
-        let f = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
-        egui::Color32::from_rgb(f(0), f(1), f(2))
+        (0.0, 1)
     };
-    for (i, (rect, resp)) in cells.iter().enumerate() {
+    let (rect, row) = ui.allocate_exact_size(
+        egui::vec2(width, label_h + CHOICE_H * lines as f32 + 6.0),
+        egui::Sense::hover(),
+    );
+    // The first word's own padding hangs into the margin, so a wrapped line starts under the label.
+    let origin = if stacked {
+        rect.left_top() + egui::vec2(2.0 - CHOICE_PAD, label_h + 3.0)
+    } else {
+        egui::pos2(rect.right() - total, rect.top() + 3.0)
+    };
+    let label_y = if stacked {
+        rect.top() + 3.0 + label_h * 0.5
+    } else {
+        rect.center().y
+    };
+    ui.painter().text(
+        egui::pos2(rect.left() + 2.0, label_y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        font.clone(),
+        color(theme::CREAM),
+    );
+    let cells: Vec<(egui::Rect, egui::Response)> = places
+        .iter()
+        .zip(&widths)
+        .enumerate()
+        .map(|(i, ((x, line), w))| {
+            let cell = egui::Rect::from_min_size(
+                origin + egui::vec2(*x, *line as f32 * CHOICE_H),
+                egui::vec2(*w, CHOICE_H),
+            );
+            (
+                cell,
+                ui.interact(cell, row.id.with(i), egui::Sense::click()),
+            )
+        })
+        .collect();
+    let any_hovered = cells.iter().any(|(_, r)| r.hovered());
+    let mut clicked = None;
+    for (i, (cell, resp)) in cells.iter().enumerate() {
         if resp.clicked() {
             clicked = Some(i);
         }
-        let is_selected = selected == Some(i);
-        let is_hovered = hovered == Some(i);
-        let ink = if is_selected && hovered.is_some() && !is_hovered {
-            lift(theme::EMBER, theme::EMBER_PRESSED, 1.0)
-        } else if is_selected {
-            color(theme::EMBER)
-        } else if is_hovered {
-            lift(theme::EMBER, theme::CREAM, 0.45)
+        let hot = ui
+            .ctx()
+            .animate_bool_with_time(resp.id.with("hot"), resp.hovered(), 0.10);
+        let ink = if selected == Some(i) {
+            let dim = ui.ctx().animate_bool_with_time(
+                resp.id.with("dim"),
+                any_hovered && !resp.hovered(),
+                0.10,
+            );
+            look::mix(theme::EMBER, theme::EMBER_PRESSED, dim)
         } else {
-            color(theme::STONE)
+            look::mix(theme::FAINT, theme::GLOW, hot)
         };
-        let painter = ui.painter();
-        painter.text(
-            rect.center(),
+        ui.painter().text(
+            cell.center(),
             egui::Align2::CENTER_CENTER,
             options[i],
             font.clone(),
             ink,
         );
-        if is_selected {
-            let rule = egui::Rect::from_min_max(
-                egui::pos2(rect.left() + pad, rect.bottom() - 3.0),
-                egui::pos2(rect.right() - pad, rect.bottom() - 1.0),
-            );
-            painter.rect_filled(rule, 0.0, color(theme::EMBER));
-        }
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
+    }
+    if let Some((cell, _)) = selected.and_then(|i| cells.get(i)) {
+        // Measured from the row, so scrolling the page does not make the mark lag behind.
+        let ease = |key: &str, to: f32| {
+            ui.ctx()
+                .animate_value_with_time(row.id.with(key), to, CHOICE_SLIDE_SECS)
+        };
+        let left = rect.left() + ease("mark_x", cell.left() + CHOICE_PAD - rect.left());
+        let wide = ease("mark_w", cell.width() - 2.0 * CHOICE_PAD);
+        let y = rect.top() + ease("mark_y", cell.bottom() - 4.0 - rect.top());
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(egui::pos2(left, y), egui::vec2(wide, 2.0)),
+            0.0,
+            color(theme::EMBER),
+        );
     }
     clicked
 }
@@ -1419,6 +1428,15 @@ fn results_pane(ui: &mut Ui, s: &mut Settings, menu: &mut Menu, own: &[Hit], pag
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choices_wrap_inside_the_row() {
+        let widths = [80.0; 10];
+        let at = wrap_choices(&widths, 300.0);
+        assert!(at.iter().all(|(x, _)| x + 80.0 <= 300.0));
+        assert_eq!(at.last().unwrap().1, 3);
+        assert_eq!(wrap_choices(&[400.0], 300.0), vec![(0.0, 0)]);
+    }
 
     #[test]
     fn every_setting_is_listed_once_and_the_search_finds_it() {

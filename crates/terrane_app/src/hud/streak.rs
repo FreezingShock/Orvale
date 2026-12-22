@@ -47,6 +47,60 @@ pub const BAG_RECT: &str = "hud_streak_bag_rect";
 pub const SACK_KNOCK: &str = "hud_streak_sack_knock";
 pub const BAG_KNOCK: &str = "hud_streak_bag_knock";
 
+/// Whole-frame times over a burst, against the same number of frames just before it, printed once the last icon lands.
+#[derive(Default)]
+pub struct BurstTimer {
+    last: Option<std::time::Instant>,
+    /// The latest frames with no icon in the air, newest last.
+    calm: std::collections::VecDeque<f32>,
+    burst: Vec<f32>,
+    icons: usize,
+}
+
+impl BurstTimer {
+    const CALM: usize = 240;
+
+    /// Called once a frame with the icons in the air.
+    pub fn frame(&mut self, live: usize) {
+        let now = std::time::Instant::now();
+        let Some(last) = self.last.replace(now) else {
+            return;
+        };
+        let ms = (now - last).as_secs_f32() * 1e3;
+        // The time since the last frame belongs to that frame, so the first with icons counts as calm.
+        if self.icons > 0 {
+            self.burst.push(ms);
+        } else {
+            self.calm.push_back(ms);
+            if self.calm.len() > Self::CALM {
+                self.calm.pop_front();
+            }
+        }
+        if live == 0 && self.icons > 0 {
+            let stat = |v: &[f32]| {
+                let sum: f32 = v.iter().sum();
+                let worst = v.iter().copied().fold(0.0, f32::max);
+                (sum / v.len().max(1) as f32, worst)
+            };
+            let calm = self.calm.make_contiguous();
+            let (b, c) = (stat(&self.burst), stat(calm));
+            eprintln!(
+                "pickup burst: {} icons, {} frames, mean {:.2} ms, worst {:.2} ms; {} frames before: mean {:.2} ms, worst {:.2} ms",
+                self.icons,
+                self.burst.len(),
+                b.0,
+                b.1,
+                calm.len(),
+                c.0,
+                c.1
+            );
+            self.burst.clear();
+            self.icons = 0;
+        }
+        self.icons = if live == 0 { 0 } else { self.icons.max(live) };
+    }
+}
+
 /// Where items went.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Dest {

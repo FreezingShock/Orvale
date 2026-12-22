@@ -109,45 +109,22 @@ pub const FOCUS_WIDTH: f32 = 2.0;
 /// The tagline under the title.
 pub const TAGLINE: &str = "Every stack of stones means someone came this way.";
 
-/// The cairn mark on an 8 by 8 grid: four stacked blocks and a square sun.
-/// Each entry is (x, y, width, height, colour), with y counted down from the top.
-/// The sun is 3 by 3 units and is the only warm shape in the mark.
-pub const CAIRN: [(u8, u8, u8, u8, Rgb); 5] = [
-    (0, 6, 6, 2, STONE_LIGHT),
-    (1, 4, 4, 2, STONE),
-    (1, 2, 3, 2, STONE_LIGHT),
-    (2, 0, 2, 2, CREAM),
-    (5, 0, 3, 3, EMBER),
-];
+// ---- Brand (Oathblade, `brand/STYLE.md`): for the frame around brand moments and the menus' trim ----
 
-/// The detailed cairn for the title screen and large sizes (48 px and up). Geometry from `brand/logo/build_logo.py` (MARK16). Drawn on a 16 by 16 grid, the same
-/// (x, y, width, height, colour) form as `CAIRN`. Each stone is a body with a lit top edge and a dark underside,
-/// and the top edges are shorter than the stones, so the corners look chipped by hand. The sun is carved: a warm
-/// square with a glowing centre. A ground line sits under it. Use `CAIRN` below 48 px, where this detail blurs.
-pub const CAIRN_DETAILED_GRID: u8 = 16;
-pub const CAIRN_DETAILED: &[(u8, u8, u8, u8, Rgb)] = &[
-    // Bottom stone: body, lit edge, dark underside.
-    (1, 12, 14, 3, STONE),
-    (2, 12, 12, 1, STONE_LIGHT),
-    (1, 14, 14, 1, SLATE),
-    // Second stone.
-    (3, 9, 10, 3, STONE_LIGHT),
-    (4, 9, 8, 1, CREAM),
-    (3, 11, 10, 1, SLATE),
-    // Third stone.
-    (4, 6, 8, 3, STONE),
-    (5, 6, 6, 1, STONE_LIGHT),
-    (4, 8, 8, 1, SLATE),
-    // Top stone: centred on x = 8, six wide to match the step.
-    (5, 3, 6, 3, STONE_LIGHT),
-    (6, 3, 4, 1, CREAM),
-    (5, 5, 6, 1, SLATE),
-    // Carved sun, one unit clear of the stack, with a warm core.
-    (12, 0, 4, 4, EMBER),
-    (13, 1, 2, 2, GLOW),
-    // Ground line.
-    (0, 15, 16, 1, RULE),
-];
+/// Outline around every brand shape.
+pub const BRAND_INK: Rgb = [0x12, 0x0F, 0x24];
+/// Panel and icon gradient, top and bottom.
+pub const BRAND_NIGHT_TOP: Rgb = [0x2B, 0x35, 0x66];
+pub const BRAND_NIGHT_BOTTOM: Rgb = [0x12, 0x0F, 0x2A];
+/// Trim, rules and borders; the lit edge and hover.
+pub const BRAND_GOLD: Rgb = [0xD9, 0xA9, 0x4F];
+pub const BRAND_GOLD_LIGHT: Rgb = [0xFF, 0xE7, 0xA8];
+/// Letter metal and its shaded bevel.
+pub const BRAND_SILVER: Rgb = [0xD4, 0xDC, 0xF4];
+pub const BRAND_SILVER_SHADE: Rgb = [0x4D, 0x56, 0x84];
+/// One small accent per view, and its highlight.
+pub const BRAND_GEM: Rgb = [0x57, 0xD6, 0xE0];
+pub const BRAND_GEM_GLINT: Rgb = [0xE8, 0xFF, 0xFF];
 
 /// Ornaments and panel frames. Panels are a flat `PANEL` fill inside a double frame: an outer 1 px `STROKE` line
 /// and an inner 1 px `RULE` line set `PANEL_FRAME_INSET` in. Corners are cut at 45 degrees by `PANEL_CHAMFER`.
@@ -315,24 +292,6 @@ mod tests {
             NIGHT, PANEL, PANEL_HI, DUSK, HAZE, HAZE_HI, RULE, STROKE, SHADE,
         ] {
             assert!(c[2] > c[0] && c[2] > c[1], "{c:?} is not blue-purple");
-        }
-    }
-
-    #[test]
-    fn marks_stay_on_their_grids() {
-        for (x, y, w, h, _) in CAIRN_DETAILED.iter().copied() {
-            let g = CAIRN_DETAILED_GRID;
-            assert!(w > 0 && h > 0, "empty rect at ({x}, {y})");
-            assert!(
-                x + w <= g && y + h <= g,
-                "rect ({x}, {y}, {w}, {h}) leaves the {g} by {g} grid"
-            );
-        }
-        for (x, y, w, h, _) in CAIRN.iter().copied() {
-            assert!(
-                x + w <= 8 && y + h <= 8,
-                "rect ({x}, {y}, {w}, {h}) leaves the 8 by 8 grid"
-            );
         }
     }
 

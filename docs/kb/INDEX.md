@@ -3,7 +3,7 @@
 These files are for agents (Claude threads). They say what each subsystem does, where it lives in the code, how the
 data moves, what breaks it, how it is made fast, and how to test it. They save you from re-reading 66,000 lines of Rust.
 
-Start from `docs/INDEX.md` (the row for your area names the file below). Read `CLAUDE.md` and `PITFALLS.md` (the index, Code and Repo and parallel threads) first, then the one or two
+Start from `CLAUDE.md`; your row in `docs/AREAS.md` names the file below. Read the one or two
 files below that match your task. Then open the code. The code wins over any file here: if a path or name has moved, fix
 the file in your PR.
 
@@ -49,6 +49,7 @@ call sites, not read in full. Check them before you rely on them.
 | Game | [game/village-seasons-sea.md](game/village-seasons-sea.md) | The spawn landmark, the calendar and seasons, seabed props |
 | Game | [game/character-and-sound.md](game/character-and-sound.md) | The dwarf figure, its animation rig, effects, procedural sound |
 | Tooling | [tooling/launcher.md](tooling/launcher.md) | The launcher: update flow, processes, single instance, worlds list, RAM sizing |
+| Tooling | [tooling/installers.md](tooling/installers.md) | The Windows, Mac and Linux installers: publishing to players, the installed-copy updater, where saves go |
 | Tooling | [tooling/ci-tools-and-env.md](tooling/ci-tools-and-env.md) | CI jobs, the boundary guard, the auto-update workflow, benches and dev binaries, every `TERRANE_*` variable |
 
 ## Crate map in one screen

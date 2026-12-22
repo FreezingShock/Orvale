@@ -8,3 +8,7 @@ description = "Orvale's launcher-facing pieces: version, settings file, update h
 [dependencies]
 # Engine types only (seasons: calendar, biome, weather). The launcher already depends on it.
 terrane_core = { path = "../terrane_core" }
+
+# On in the builds that go into an installer (`tools/installer/build.sh`): saves live in the player's own folder.
+[features]
+packaged = []

@@ -15,6 +15,14 @@ png = "0.18"
 # Reads the machine's total and available RAM for the Memory setting. Version 0.40.4 (published 16 Nov 2026, two
 # weeks before this change), with only the `system` feature so no disk, network or component code is pulled in.
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
+# Installs updates for the packaged builds (Windows, Mac, Linux). Optional, so a build from a checkout never compiles it.
+# Keep the version equal to VPK in tools/installer/build.sh.
+velopack = { version = "=1.2.161", optional = true }
+
+# `installer`: the build that goes into an installer (tools/installer/build.sh). It turns on `orvale_shell/packaged` too,
+# which the game sees when both programs are built in one cargo run.
+[features]
+installer = ["dep:velopack", "orvale_shell/packaged"]
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1.12"

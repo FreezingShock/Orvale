@@ -4,7 +4,7 @@
 use super::icons::{self, Icon};
 use super::look::{self, alpha, color, display, mix};
 use super::pause;
-use super::widgets::{self, Tone};
+use super::widgets::Tone;
 use super::{Menu, Page};
 use egui::{Context, Id, Rect, RichText, Sense, Ui, Vec2};
 use orvale_core::save::worlds::{self, Size, World};
@@ -16,7 +16,9 @@ const LIST_WIDTH: f32 = 600.0;
 const NEW_WIDTH: f32 = 540.0;
 /// The height of one world row, and of the list before it scrolls.
 const ROW_H: f32 = 68.0;
-const LIST_H: f32 = 340.0;
+const LIST_H: f32 = 500.0;
+/// What the list page needs besides the list: its heading, its buttons and the room round the panel.
+const LIST_CHROME: f32 = 340.0;
 const SIDE: f32 = 40.0;
 
 /// What the two pages remember between frames.
@@ -154,6 +156,20 @@ fn ago(unix: u64) -> String {
             d => format!("played {d} days ago"),
         },
     }
+}
+
+/// `text` with its first letter raised.
+fn capital(text: &str) -> String {
+    let mut c = text.chars();
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_default()
+}
+
+/// A world's hue as ink on the dark tile: the palette's darkest blues are lifted until they read.
+fn ink_on_tile(c: theme::Rgb) -> theme::Rgb {
+    let luma = 0.30 * c[0] as f32 + 0.59 * c[1] as f32 + 0.11 * c[2] as f32;
+    rgb(mix(c, theme::CREAM, ((80.0 - luma) / 160.0).max(0.0)))
 }
 
 fn color_of(c: theme::Rgb) -> egui::Color32 {
@@ -299,7 +315,7 @@ fn row(
     );
     look::chamfer_fill(p, tile, theme::BUTTON_CHAMFER, alpha(theme::SHADE, 0.85));
     // The world's own hue (click the tile to cycle it), two points a cell so the 14 cell glyph fills the tile.
-    let hue = worlds::hue_rgb(w.hue);
+    let hue = ink_on_tile(worlds::hue_rgb(w.hue));
     terrane_app::menu::sprite::draw_mono_centred(
         p,
         world_glyph(w.id),
@@ -323,11 +339,11 @@ fn row(
         color(theme::CREAM),
     );
     let sub = format!(
-        "Seed {}  ·  {}  ·  Playtime {}  ·  {}",
-        w.seed,
+        "{}  ·  {}  ·  {} in  ·  Seed {}",
+        capital(&ago(w.played)),
         w.size.label(),
         playtime(w.playtime),
-        ago(w.played)
+        w.seed
     );
     p.text(
         egui::pos2(text_x, face.center().y + 12.0),
@@ -395,14 +411,14 @@ pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, act
             });
         });
         ui.add_space(theme::SPACE_S);
-        look::rule(ui, theme::RULE);
+        look::divider_row(ui);
         ui.add_space(theme::SPACE_S);
         reveal::element(ui, cas.at(1), |ui| {
             if n == 0 {
                 ui.allocate_ui(Vec2::new(ui.available_width(), 120.0), |ui| {
                     ui.centered_and_justified(|ui| {
                         ui.label(
-                            RichText::new("Press New to make your first world.")
+                            RichText::new("Press New World to make your first one.")
                                 .size(theme::SIZE_BODY)
                                 .color(color(theme::FAINT)),
                         );
@@ -410,65 +426,42 @@ pub fn list_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, act
                 });
                 return;
             }
-            egui::ScrollArea::vertical()
-                .max_height(LIST_H)
-                .auto_shrink([false, true])
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
-                    let list = menu.worlds.list.clone();
-                    for w in &list {
-                        row(
-                            ui,
-                            w,
-                            &mut opened,
-                            &mut starred,
-                            &mut hovered,
-                            &mut recoloured,
-                        );
-                    }
-                });
+            let list = menu.worlds.list.clone();
+            let mut rows = |ui: &mut Ui| {
+                ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
+                for w in &list {
+                    row(
+                        ui,
+                        w,
+                        &mut opened,
+                        &mut starred,
+                        &mut hovered,
+                        &mut recoloured,
+                    );
+                }
+            };
+            // A list that fits needs no bar, and then its rows line up with the buttons under them.
+            let room = (ctx.content_rect().height() - LIST_CHROME).clamp(ROW_H, LIST_H);
+            if n as f32 * (ROW_H + theme::SPACE_XS) <= room {
+                rows(ui);
+            } else {
+                terrane_app::menu::scroll::area(
+                    ui,
+                    Id::unique("worlds_list"),
+                    room,
+                    terrane_app::menu::scroll::NOTCH_PX,
+                    &super::scroll_look(),
+                    rows,
+                );
+            }
         });
         ui.add_space(theme::SPACE_M);
         reveal::element(ui, cas.at(2), |ui| {
-            let half = (ui.available_width() - theme::SPACE_S) * 0.5;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = theme::SPACE_S;
-                let b = widgets::button_lead(
-                    ui,
-                    "Back",
-                    Tone::Stone,
-                    half,
-                    true,
-                    None,
-                    widgets::ICON_LEAD,
-                );
-                icons::draw_icon(
-                    ui.painter(),
-                    widgets::face_rect(&b).left_center() + Vec2::new(icons::ICON_X, 0.0),
-                    Icon::Back,
-                    theme::EMBER,
-                    1.0,
-                );
-                back = b.clicked();
-                let w = widgets::button_lead(
-                    ui,
-                    "New",
-                    Tone::Primary,
-                    half,
-                    true,
-                    None,
-                    widgets::ICON_LEAD,
-                );
-                icons::draw_icon(
-                    ui.painter(),
-                    widgets::face_rect(&w).left_center() + Vec2::new(icons::ICON_X, 0.0),
-                    Icon::Plus,
-                    theme::SHADE,
-                    1.0,
-                );
-                new = w.clicked();
-            });
+            (back, new) = icons::lead_pair(
+                ui,
+                ("Back", Tone::Stone, Icon::Back, None),
+                ("New World", Tone::Primary, Icon::Plus, None),
+            );
         });
     });
     // The row under the pointer: its plan is asked for once, so Play on it finds it built (the three most recent
@@ -630,7 +623,7 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
             });
         });
         ui.add_space(theme::SPACE_S);
-        look::rule(ui, theme::RULE);
+        look::divider_row(ui);
         ui.add_space(theme::SPACE_M);
         let full = ui.available_width();
         let name_id = Id::new("new_world_name");
@@ -699,30 +692,8 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
         );
         ui.add_space(theme::SPACE_M);
         reveal::element(ui, cas.at(3), |ui| {
-            ui.horizontal(|ui| {
-                let label = ui.label(
-                    RichText::new("SIZE")
-                        .size(theme::SIZE_LABEL)
-                        .color(color(theme::EMBER)),
-                );
-                // A hairline that starts a little past the E and fades to nothing at the panel's right edge.
-                ui.add_space(12.0);
-                let (lane, _) = ui.allocate_exact_size(
-                    Vec2::new(ui.available_width(), label.rect.height()),
-                    Sense::hover(),
-                );
-                let y = lane.center().y.round();
-                let (left, right) = (alpha(theme::EMBER, 0.85), alpha(theme::EMBER, 0.0));
-                let mut mesh = egui::Mesh::default();
-                mesh.colored_vertex(egui::pos2(lane.left(), y), left);
-                mesh.colored_vertex(egui::pos2(lane.right(), y), right);
-                mesh.colored_vertex(egui::pos2(lane.right(), y + 1.0), right);
-                mesh.colored_vertex(egui::pos2(lane.left(), y + 1.0), left);
-                mesh.add_triangle(0, 1, 2);
-                mesh.add_triangle(0, 2, 3);
-                ui.painter().add(egui::Shape::mesh(mesh));
-            });
-            ui.add_space(theme::SPACE_XS);
+            look::section(ui, "Size");
+            ui.add_space(theme::SPACE_S);
             let gap = theme::SPACE_S;
             let w = (full - 2.0 * gap) / 3.0;
             ui.horizontal(|ui| {
@@ -734,31 +705,34 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
                 }
             });
         });
-        // Glyph colour: fifteen swatches from the chat palette, the chosen one ringed.
+        // Glyph colour: the chat palette across the whole width, the chosen one ringed.
         reveal::element(ui, cas.at(4), |ui| {
             ui.add_space(theme::SPACE_M);
+            look::section(ui, "Glyph colour");
+            ui.add_space(theme::SPACE_S);
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                ui.label(
-                    RichText::new("GLYPH COLOUR")
-                        .size(theme::SIZE_LABEL)
-                        .color(color(theme::EMBER)),
-                );
-                ui.add_space(8.0);
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let cell = Vec2::new(full / worlds::HUE_COUNT as f32, 30.0);
                 for i in 0..worlds::HUE_COUNT {
                     let (c, name) = (worlds::hue_rgb(i as u8), worlds::hue_name(i as u8));
-                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
-                    let on = menu.worlds.hue as usize == i;
+                    let (slot, resp) = ui.allocate_exact_size(cell, Sense::click());
+                    let on = ease(
+                        ui.ctx(),
+                        resp.id.with("on"),
+                        menu.worlds.hue as usize == i,
+                        0.14,
+                    );
+                    let hot = ease(ui.ctx(), resp.id.with("hot"), resp.hovered(), 0.10);
+                    let side = 20.0 + 4.0 * hot.max(on);
+                    let r = Rect::from_center_size(slot.center(), Vec2::splat(side));
                     let p = ui.painter();
-                    p.rect_filled(r.shrink(if on { 2.0 } else { 3.0 }), 2.0, color_of(c));
-                    if on {
-                        p.rect_stroke(
-                            r,
-                            2.0,
-                            egui::Stroke::new(2.0, color(theme::CREAM)),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
+                    p.rect_filled(r, theme::CONTROL_RADIUS, color_of(c));
+                    p.rect_stroke(
+                        r.expand(2.0),
+                        theme::CONTROL_RADIUS,
+                        egui::Stroke::new(2.0, alpha(theme::CREAM, on)),
+                        egui::StrokeKind::Outside,
+                    );
                     if resp.on_hover_text(name).clicked() {
                         menu.worlds.hue = i as u8;
                     }
@@ -774,44 +748,11 @@ pub fn new_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts
         });
         ui.add_space(theme::SPACE_M);
         reveal::element(ui, cas.at(5), |ui| {
-            let half = (ui.available_width() - theme::SPACE_S) * 0.5;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = theme::SPACE_S;
-                let b = widgets::button_lead(
-                    ui,
-                    "Back",
-                    Tone::Stone,
-                    half,
-                    true,
-                    None,
-                    widgets::ICON_LEAD,
-                );
-                icons::draw_icon(
-                    ui.painter(),
-                    widgets::face_rect(&b).left_center() + Vec2::new(icons::ICON_X, 0.0),
-                    Icon::Back,
-                    theme::EMBER,
-                    1.0,
-                );
-                back = b.clicked();
-                let c = widgets::button_lead(
-                    ui,
-                    "Create",
-                    Tone::Primary,
-                    half,
-                    true,
-                    None,
-                    widgets::ICON_LEAD,
-                );
-                icons::draw_icon(
-                    ui.painter(),
-                    widgets::face_rect(&c).left_center() + Vec2::new(icons::ICON_X, 0.0),
-                    Icon::Plus,
-                    theme::SHADE,
-                    1.0,
-                );
-                create = c.clicked();
-            });
+            (back, create) = icons::lead_pair(
+                ui,
+                ("Back", Tone::Stone, Icon::Back, None),
+                ("Create", Tone::Primary, Icon::Plus, None),
+            );
         });
         if let Some(r) = seed_resp {
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {

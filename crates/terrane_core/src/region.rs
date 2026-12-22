@@ -94,6 +94,12 @@ pub struct RegionStore {
     /// The readable chunks are used as usual. Before such a region is first written, its bytes are copied aside
     /// (see `keep_damaged_copy`), so the rewrite cannot destroy the edits that the damage hid.
     damaged: HashMap<RKey, Vec<u8>>,
+    /// Regions written by a newer build. They are neither loaded nor written.
+    newer: HashSet<RKey>,
+    /// Regions whose file as it stood before this session's first write is already kept as `.bak`.
+    backed_up: HashSet<RKey>,
+    /// Lines for the player about files that were damaged or left alone. Taken by `take_notes`.
+    notes: Vec<String>,
 }
 
 fn split(p: ChunkPos) -> (RKey, (u8, u8, u8)) {
@@ -330,6 +336,18 @@ struct Log {
     appendable: bool,
 }
 
+/// Whether the file is in a format later than the one this build writes (`TRN7` and up).
+fn is_newer(bytes: &[u8]) -> bool {
+    matches!(bytes, [b'T', b'R', b'N', v, ..] if v.is_ascii_digit() && *v > MAGIC[3])
+}
+
+/// `d.0.0.0.trn` is backed up as `d.0.0.0.trn.bak`.
+fn backup_path(path: &std::path::Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".bak");
+    name.into()
+}
+
 /// Reads a region file in any known format into the in-memory form. The map holds every chunk that could be read, so
 /// a damaged file still loads from the seed plus its readable edits. The flag is false when the file is damaged: then
 /// the map is partial, and the caller must keep the file's bytes before it rewrites the file.
@@ -411,6 +429,9 @@ impl RegionStore {
             logs: HashMap::new(),
             unreadable: HashSet::new(),
             damaged: HashMap::new(),
+            newer: HashSet::new(),
+            backed_up: HashSet::new(),
+            notes: Vec::new(),
         })
     }
 
@@ -418,21 +439,85 @@ impl RegionStore {
         self.dir.join(format!("d.{}.{}.{}.trn", r.0, r.1, r.2))
     }
 
+    /// Lines for the player since the last call.
+    pub fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
+    }
+
+    fn note(&mut self, text: &str) {
+        if !self.notes.iter().any(|n| n == text) {
+            self.notes.push(text.to_owned());
+        }
+    }
+
+    /// One region's chunks as they are on disk. A damaged or missing file is filled in from its backup, under
+    /// whatever of the file still reads, and is written whole again by the next flush.
+    fn read_region(&mut self, r: RKey) -> io::Result<(RegionChunks, Log)> {
+        let path = self.path(r);
+        let bytes = match fs::read(&path) {
+            Ok(b) => Some(b),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        if bytes.as_deref().is_some_and(is_newer) {
+            eprintln!("save file {path:?} is from a newer version");
+            self.newer.insert(r);
+            self.note("Part of this world was saved by a newer version. It is not shown, and changes there are not kept.");
+            return Ok((HashMap::new(), Log::default()));
+        }
+        let (mut map, intact, log) = match &bytes {
+            Some(b) => read_file(b, &self.ids),
+            None => (HashMap::new(), true, Log::default()),
+        };
+        if intact && bytes.is_some() {
+            return Ok((map, log));
+        }
+        let backup = fs::read(backup_path(&path)).ok();
+        if bytes.is_none() && backup.is_none() {
+            return Ok((map, log));
+        }
+        eprintln!("save file {path:?} is damaged or missing; reading what is left");
+        let restored = backup.is_some();
+        if let Some(b) = backup {
+            for (k, v) in read_file(&b, &self.ids).0 {
+                map.entry(k).or_insert(v);
+            }
+        }
+        self.note(if restored {
+            "A damaged part of this world was recovered from its backup. Your latest changes there may be missing."
+        } else {
+            "A part of this world was damaged and had no backup. What could still be read was kept."
+        });
+        if let Some(b) = bytes {
+            self.damaged.insert(r, b);
+        }
+        // Written again by the next flush, so the player is told once.
+        self.pending.entry(r).or_default();
+        Ok((map, Log::default()))
+    }
+
+    /// Keeps the file as it was before this session's first write to it, as `.bak`. A failure (a full disk, say)
+    /// does not stop the save.
+    fn back_up(&mut self, r: RKey) {
+        if self.backed_up.contains(&r) || self.damaged.contains_key(&r) {
+            return;
+        }
+        let path = self.path(r);
+        let tmp = path.with_extension("bak-tmp");
+        match fs::copy(&path, &tmp).and_then(|_| fs::rename(&tmp, backup_path(&path))) {
+            Ok(()) => {
+                self.backed_up.insert(r);
+            }
+            Err(_) => {
+                let _ = fs::remove_file(&tmp);
+            }
+        }
+    }
+
     fn region(&mut self, r: RKey) -> &mut RegionChunks {
         if !self.regions.contains_key(&r) {
-            let (map, log) = match fs::read(self.path(r)) {
-                Ok(b) => {
-                    let (map, intact, log) = read_file(&b, &self.ids);
-                    if !intact {
-                        eprintln!(
-                            "save file {:?} is damaged; its readable edits load",
-                            self.path(r)
-                        );
-                        self.damaged.insert(r, b);
-                    }
-                    (map, log)
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (HashMap::new(), Log::default()),
+            let (map, log) = match self.read_region(r) {
+                Ok(found) => found,
                 Err(e) => {
                     // The file exists but cannot be read (a scanner holds it, say). Its saved edits are not
                     // known, so it is kept out of every write until `flush` can read it again.
@@ -526,6 +611,13 @@ impl RegionStore {
                 )));
                 continue;
             }
+            if self.newer.contains(&r) {
+                failed = Some(io::Error::other(
+                    "part of this world was saved by a newer version, so changes there are not kept",
+                ));
+                continue;
+            }
+            self.back_up(r);
             if self.damaged.contains_key(&r) {
                 if let Err(e) = self.keep_damaged_copy(r) {
                     failed = Some(e);
@@ -607,8 +699,14 @@ impl RegionStore {
             let mut o = MAGIC.to_vec();
             o.extend(&body);
             let tmp = path.with_extension("tmp");
-            fs::write(&tmp, &o)?;
-            fs::rename(tmp, &path)?;
+            // On disk before the rename, so a power cut cannot leave an empty file under the real name.
+            let done = fs::File::create(&tmp)
+                .and_then(|mut f| f.write_all(&o).and_then(|()| f.sync_all()))
+                .and_then(|()| fs::rename(&tmp, &path));
+            if let Err(e) = done {
+                let _ = fs::remove_file(&tmp);
+                return Err(e);
+            }
             self.logs.insert(
                 r,
                 Log {
@@ -623,16 +721,8 @@ impl RegionStore {
     /// Reads a region that could not be read before, and merges its saved edits under this session's: a chunk
     /// edited or removed this session keeps that result. True when the region can be written now.
     fn reread(&mut self, r: RKey) -> bool {
-        let (saved, log) = match fs::read(self.path(r)) {
-            Ok(bytes) => {
-                let (map, intact, log) = read_file(&bytes, &self.ids);
-                if !intact {
-                    self.damaged.insert(r, bytes);
-                }
-                (map, log)
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (HashMap::new(), Log::default()),
-            Err(_) => return false,
+        let Ok((saved, log)) = self.read_region(r) else {
+            return false;
         };
         let map = self.regions.entry(r).or_default();
         for (k, v) in saved {

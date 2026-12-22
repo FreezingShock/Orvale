@@ -523,12 +523,31 @@ fn plant_biome(c: &Column) -> Biome {
     }
 }
 
+/// How strongly the village meadow covers (`x`, `z`): 1 from 41 blocks of the plaza's centre to 66, fading to 0 at 82;
+/// 0 inside the village and on sand or snow.
+fn village_meadow(plan: &WorldPlan, x: i32, z: i32, biome: Biome) -> f32 {
+    let Some(l) = plan.landmarks.first() else {
+        return 0.0;
+    };
+    let d = (((x - l.x).pow(2) + (z - l.z).pow(2)) as f32).sqrt();
+    if d < 41.0 || matches!(biome, Biome::Desert | Biome::Snow | Biome::Beach) {
+        return 0.0;
+    }
+    1.0 - smoothstep(66.0, 82.0, d)
+}
+
 pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<Placed> {
-    let biome = plant_biome(c);
+    let meadow = village_meadow(plan, x, z, c.biome);
+    // The meadow round the village grows meadow plants, in the colours of the land they stand on.
+    let biome = if meadow > 0.0 {
+        Biome::Meadow
+    } else {
+        plant_biome(c)
+    };
     // Standing water (a river, lake or the sea under the ground) keeps plants off its edge. Dry ground at the sea's
     // level is not water: the default water level is the sea, so it is not counted as wet (10 Dec 2026).
     let wet = c.height <= c.water + 1 && (c.water > SEA || c.height < SEA);
-    if wet || c.top != grass_for(biome) {
+    if wet || c.top != grass_for(plant_biome(c)) {
         return None;
     }
     // The desert's olive patches were bare ground before they became grass (8 Dec 2026): keep them bare, so the
@@ -544,8 +563,9 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
         return None;
     }
     let rules = rules(biome)?;
-    // Trees shade the ground: fewer plants under them.
-    let density = rules.density * (1.0 - 0.6 * c.tree_density.clamp(0.0, 1.0));
+    // Trees shade the ground: fewer plants under them. The village meadow stays thick.
+    let shade = 1.0 - 0.6 * c.tree_density.clamp(0.0, 1.0);
+    let density = rules.density * (shade + (1.0 - shade) * meadow);
     // The cheapest test first: one hash decides most columns before any noise is read.
     let roll = rand(seed ^ S_ROLL, x, z);
     if roll >= density * rules.fill.1 {
@@ -554,7 +574,9 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     if plan
         .landmarks
         .iter()
-        .any(|l| ((x - l.x).pow(2) + (z - l.z).pow(2)) as f32 <= (l.radius * 1.15).powi(2))
+        .enumerate()
+        .filter(|&(i, _)| !(i == 0 && meadow > 0.0))
+        .any(|(_, l)| ((x - l.x).pow(2) + (z - l.z).pow(2)) as f32 <= (l.radius * 1.15).powi(2))
     {
         return None;
     }
@@ -576,11 +598,12 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     let cover = if c.biome == Biome::Meadow && c.height <= SEA + 6 {
         1.0
     } else {
-        smoothstep(
+        let patchy = smoothstep(
             patch_lo,
             patch_lo + 0.16,
             fbm(seed ^ S_COVER, fx * 0.05, fz * 0.05, 3),
-        )
+        );
+        patchy + (1.0 - patchy) * meadow * 0.8
     };
     if roll >= density * rules.fill.1 * cover {
         return None;

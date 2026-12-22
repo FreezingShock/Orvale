@@ -10,6 +10,8 @@ fn main() {
     #[cfg(feature = "heap-profile")]
     // Untrimmed backtraces: dhat's trimming dropped every frame on Windows (18 Dec run: all sites had no frames).
     let _heap_profile = dhat::Profiler::builder().trim_backtraces(None).build();
+    // An installed copy plays from the player's own folder (saves, cache, captures). A checkout build stays where it is.
+    orvale_core::install::enter_user_folder();
     orvale_core::taskbar::set_app_id();
     orvale_core::start_error::install_panic_hook();
     // Hang watchdog: a main thread stuck for 5 s leaves a line in hang_log.txt (Windows kills it silently).

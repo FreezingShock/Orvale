@@ -16,7 +16,7 @@ fi
 date=$(date -u +%Y-%m-%d)
 sha=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 
-start_files="CLAUDE.md docs/INDEX.md PITFALLS.md docs/WORKFLOW.md"
+start_files="CLAUDE.md"
 bytes=$(cat $start_files 2>/dev/null | wc -c | tr -d ' ')
 
 drift=$(wc -l <docs/workflow/drift-baseline.txt 2>/dev/null | tr -d ' ')

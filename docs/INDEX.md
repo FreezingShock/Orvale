@@ -1,16 +1,11 @@
-# Start here
+# Where things are
 
-Every thread reads four things, in this order, and nothing else until it knows its area:
+Start at `CLAUDE.md`: it is the guide every thread reads. This page is read on demand.
 
-1. `CLAUDE.md`: rules, fixed points, how changes land.
-2. This file, then your area's row in `docs/AREAS.md` (grep the row, do not read the table): the files to read, decision
-   keywords and what to run before merge.
-3. `PITFALLS.md`: the always-read core. Its table says which `docs/pitfalls/` file to read too.
-4. `docs/WORKFLOW.md`: the steps; full PR and merge detail in `docs/workflow/pr-steps.md`.
-
-Everything else is read on demand. How the code works: `docs/kb/` (listed in `docs/kb/INDEX.md`, one file per subsystem) and
-the module map `docs/kb/MODULE_MAP.md`. Cheap reading and running (grep first, quiet builds): `docs/workflow/read-cheaply.md`.
-The code wins over any doc: if a path has moved, fix the doc in your PR.
+Area rows (files to read, decision keywords, what to run): `docs/AREAS.md`. How the code works: `docs/kb/` (listed in
+`docs/kb/INDEX.md`) and `docs/kb/MODULE_MAP.md`. PR and merge detail: `docs/workflow/pr-steps.md`; parallel work and
+screenshots: `docs/WORKFLOW.md`. Cheap reading and running: `docs/workflow/read-cheaply.md`. The code wins over any doc:
+if a path has moved, fix the doc in your PR.
 
 ## Where a fact goes (one home each, link instead of copying)
 

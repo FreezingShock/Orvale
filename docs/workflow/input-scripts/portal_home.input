@@ -1,0 +1,58 @@
+# The Garden's permanent portal from far to near, and the walk home through it, filmed at a fixed step a frame.
+# Run as portal_stages.input. Bugs this catches: a portal that is shut, still or see-through as the player comes up to
+# it, a way home that is not loaded in time, a chase camera with the portal's back filling the view.
+wait_ms 9000
+wait 5
+mouse move 640 475
+wait 2
+mouse down left
+mouse up left
+wait 10
+key tap KeyR
+wait 2
+key tap KeyR
+wait 2
+wait_near 60000
+conjure 3 keep
+wait_far_side 60000
+# Walked into from the spawn point: fixed coordinates break when the terrain changes.
+key down KeyW
+wait_dimension 1 20000
+key up KeyW
+wait_settled 60000
+# The permanent portal (0.5, 198.5), from far to near.
+stand 0.5 138 138.5 1.5708 -0.05
+wait 2
+shot d1_far60
+stand 0.5 135 168.5 1.5708 0
+wait 2
+shot d2_far30
+stand 0.5 132 186.5 1.5708 0
+wait 8
+shot d3_near12
+stand 0.5 132 193.5 1.5708 0
+wait 30
+shot d4_near5
+stand 0.5 132 196.6 1.5708 0
+wait 20
+shot d5_near2
+# The way home is loaded from 20 blocks away; step in once it is there.
+wait_far_side 60000
+stand 0.5 132 197.7 1.5708 0
+wait 1
+shot d6_face
+stand 0.5 132 198.05 1.5708 0
+wait 1
+shot e1_cross
+wait 1
+shot e2_cross
+wait 3
+shot e3_cross
+wait 4
+shot e4_cross
+wait_dimension none 20000
+key down KeyR
+key up KeyR
+wait 6
+shot e5_home_behind
+quit
