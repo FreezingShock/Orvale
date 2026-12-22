@@ -55,6 +55,7 @@ mod power;
 pub mod radial_wheel;
 pub mod rain_grid;
 pub mod ram;
+mod retire;
 pub mod render;
 pub mod script_input;
 pub mod seed;

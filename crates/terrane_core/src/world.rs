@@ -216,6 +216,34 @@ pub struct World {
     pub blend_rank: Option<std::sync::Arc<Vec<u8>>>,
 }
 
+/// A closed world's memory (`World::close`). Dropping it frees everything in one go.
+pub struct Closed {
+    chunks: Vec<Arc<Chunk>>,
+    bytes: usize,
+    gen: Arc<Generator>,
+}
+
+impl Closed {
+    /// Bytes of chunks it holds.
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// Frees the chunks about `step` bytes at a time, calling `pause` after each, then the generator's caches.
+    pub fn free(self, step: usize, mut pause: impl FnMut()) {
+        let mut freed = 0;
+        for c in self.chunks {
+            freed += c.bytes() + 64;
+            drop(c);
+            if freed >= step {
+                freed = 0;
+                pause();
+            }
+        }
+        drop(self.gen);
+    }
+}
+
 impl World {
     /// A world with the empty spawn plaza (see `content`). The game uses `with_plan` with its own content.
     pub fn new(seed: u64, budget_bytes: usize, store: Option<RegionStore>) -> Self {
@@ -410,6 +438,17 @@ impl World {
     }
 
     /// Drops the chunks used longest ago until memory is under three quarters of the budget. `keep` is never dropped.
+    /// Shuts the world's files (what is pending for the generation cache is written first) and hands back what it holds
+    /// in memory, for a caller that frees it bit by bit. Save first: `save` needs the world.
+    pub fn close(self) -> Closed {
+        drop((self.store, self.gcache));
+        Closed {
+            chunks: self.slots.into_values().map(|s| s.chunk).collect(),
+            bytes: self.bytes,
+            gen: self.gen,
+        }
+    }
+
     fn evict(&mut self, keep: Option<ChunkPos>) {
         let mut order: Vec<(u64, ChunkPos)> = self
             .slots
