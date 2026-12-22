@@ -16,3 +16,6 @@
 
 ## Next
 - PC recheck.
+
+## Lessons
+- `docs/world/PLACEMENT.md`: where a tunnel or bridge meets a lake, start from the lake's graded bank, not the old mountain.
