@@ -3,10 +3,7 @@
 # Run: ORVALE_CONFIG_DIR=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # Stands on the spawn plaza of seed 7 (-115, 62, -85), where the ground is flat stone.
 wait_ms 6000
-mouse move 640 466
-wait 3
-mouse down left
-mouse up left
+tap play
 wait_ms 7000
 key tap KeyR
 wait_ms 800
@@ -25,13 +22,12 @@ wait 5
 click right
 wait_ms 2000
 stand -115 62 -85 0 -0.9
-wait_ms 2500
-wait 24
-expect aimed furnace_w
+wait_for 20000 aimed furnace_w
+wait 3
 click right
-wait_ms 2500
+wait_for 20000 pack open
 wait 6
-expect pack open
+wait_ms 500
 shot menu_furnace
 log done
 quit

@@ -5,10 +5,7 @@
 # Bugs this catches: a box that opens but does not take the keys (Pack or chat opens while typing), a line that grows past
 # 15 letters, writing lost on Esc, writing that does not reach the board, a box that leaves the mouse free after it closes.
 wait_ms 3000
-mouse move 640 466
-wait 3
-mouse down left
-mouse up left
+tap play
 wait_ms 9000
 # R cycles the view: behind (the start), front, first person. Two taps reach first person, so the camera is the eye.
 key tap KeyR
@@ -24,9 +21,7 @@ key tap Digit1
 wait 24
 # 1. Placing a sign opens the box.
 click right
-wait_ms 1500
-wait 24
-expect sign open
+wait_for 15000 sign open
 shot sign_1_box_empty
 # 2. Typing goes in the box, not the game: M (map), E and T would open things if the keys leaked.
 sign type Welcome to
@@ -45,13 +40,10 @@ expect sign_line 3 0123456789ABCDE
 shot sign_2_typed
 # 3. Enter on the last line keeps the writing and closes the box.
 sign enter
-wait_ms 500
-expect sign closed
+wait_for 5000 sign closed
 # 4. From a step back the words are on the board.
 stand -116.2 62 -84.5 0 -0.33
-wait_ms 4000
-wait 12
-expect aimed oak_sign
+wait_for 15000 aimed oak_sign
 expect sign_line 0 Welcome to
 expect sign_line 1 CAIRN HOLLOW
 shot sign_3_board
@@ -62,15 +54,13 @@ wait 12
 shot sign_4_close
 # 6. A right-click opens it again (back to the pose that aims at the board), on the first empty line; Esc keeps what is there.
 stand -116.2 62 -84.5 0 -0.33
-wait_ms 4000
+wait_for 15000 aimed oak_sign
 wait 12
 click right
-wait_ms 800
-expect sign open
+wait_for 15000 sign open
 sign back
 sign esc
-wait_ms 500
-expect sign closed
-expect sign_line 3 0123456789ABCD
+wait_for 5000 sign closed
+wait_for 15000 sign_line 3 0123456789ABCD
 log sign_done
 quit

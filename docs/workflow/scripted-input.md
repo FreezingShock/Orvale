@@ -59,6 +59,11 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `wait <frames>` | Does nothing for N frames. Frames are the app's draw frames, so the wait is as long as the machine makes it. |
 | `wait_ms <ms>` | Does nothing for this long on the wall clock. Use it at start-up to let the world load. |
 | `key down\|up\|tap <Key>` | A key pressed, released, or pressed and released on the next frame. Key names are winit's `KeyCode` names: `KeyA`, `Digit1`, `Escape`, `Tab`, `ShiftLeft`, `ControlLeft`, `ArrowUp`, `F5`. `ShiftLeft` or `ShiftRight` held also sets Shift for the UI, so a click with it held is a shift-click. |
+| `mouse middle <x> <y>` | The pointer this many pixels from the middle of the window, for a map or anything else drawn around it, at any window size. |
+| `wait_for <ms> <check>` | Waits until a check holds, written as after `expect`: `wait_for 15000 sign open`. Fails after that time (and 60 frames). Use it after anything the world thread answers, instead of a fixed wait and an `expect`. |
+| `tap <control>` / `hover <control>` | Waits until the control with this name is drawn and still, then presses it (or only points at it). Fails after 15 s (and 60 frames) without it. Prefer this over pixels: it works at any window size (`TERRANE_CAPTURE_SIZE=1920x1080`) and after a layout change. Names: a button's label (`play`, `back-to-title`), or a group, a slash and a name. The groups are `tab` (sound), `hud` (conjure), `face` (book), `bag` (0), `hot` (1), `offer` (0) and each option row's own name (`frame-cap`, `weather`). Give a new control a name with `targets::note`. |
+| `talk <role>` | Stands by the nearest villager of this trade or name and speaks to them. |
+| `film <name> <frames> <gap ms>` | Shots `<name>_00`, `_01` and so on, kept in memory and saved at the end, so a move between menus can be seen. The report has each frame's time. |
 | `mouse move <x> <y>` | The pointer at window pixels x, y. The menus and hover see it through egui. |
 | `mouse down\|up left\|right\|middle` | A button pressed or released where the pointer is. |
 | `click left\|right\|middle [x y]` | Moves to x y if given, presses, releases on the next frame. |
@@ -80,7 +85,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, the selected hotbar slot, whether the mouse is captured and the held block. |
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
 | `expect count_min <item> <n>` | The bag holds at least n of the item (for results that depend on game time, like smelting). |
-| `expect pack\|chat\|menu\|map open\|closed` | The state of that panel (`map` is the fullscreen world map). |
+| `expect pack\|chat\|menu\|map\|trade\|wheel open\|closed` | The state of that panel (`map` is the fullscreen world map). |
 | `expect kills <creature> <n>` | At least n kills of that creature (`zombie`, `sheep`) are on record in the Bestiary. |
 | `expect bag charms\|companions <n>` | `charms` is the Talismans bag; `companions` is the pen. Holds exactly n pieces, no book page open. |
 | `expect pouch <n>` | The pouch on the open Hearthbook page (Talismans bag or Companions pen) holds exactly n pieces. |
@@ -124,6 +129,8 @@ before, and each checks what it can:
 | --- | --- | --- |
 | `title_hover_updates.input` | Hover on a title button, then move away and back | Two shots a fixed time apart, and a re-entry shot, to compare by eye (the shine must not restart). Checks the menu is open. |
 | `furnace_menu.input` | Places a furnace at the spawn, opens it, shift-clicks cobble and coal in | The furnace is aimed and its menu opens. By eye: gray flame and arrow at rest, a lit flame and a filling gold arrow while it smelts. |
+| `menu_transitions.input` | Films the moves between the title, options, updates and pause | The menus open and close. By eye, on a real GPU: each strip moves smoothly, with the gold border on its glass. |
+| `pack_transitions.input` | Films the Pack opening, its turn to the Hearthbook and back, the mode switcher and the portal wheel | The Pack, Hearthbook and wheel open. By eye, as above, and the bag and hotbar stay put. |
 | `trade_menu.input` | Talks to the grower, asks for their wares, picks an offer | The grower is found. By eye: every offer in whole rows, then the detail panel beside the Pack. |
 | `title_menus.input` | Options, three tabs clicked in quick succession, a frame cap, a switch, Back, Updates folded, Esc | The menu stays open. Compare by eye: the tab plate and the choice mark sit on the last pick, and the newest update folds. |
 | `pack_move_item_count.input` | Inventory dupe: move a stack with two clicks | The count stays at 5 after the move. The duplicate bug changes it. Shots before and after. |

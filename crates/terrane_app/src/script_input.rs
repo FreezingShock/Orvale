@@ -35,7 +35,9 @@
 //!   expect count <item> <n>       the bag holds exactly n of <item>
 //!   expect pouch <n>              the pouch in the book holds exactly n pieces
 //!   expect side <item|none>       the piece picked in the book's second pen (at the player's side)
-//!   expect pack|chat|menu open|closed
+//!   wait_for <ms> <check, as after expect>
+//!   tap <control> | hover <control> | talk <role> | film <name> <frames> <gap ms>
+//!   expect pack|chat|menu|trade|wheel open|closed
 //!   expect selected <slot>        the hotbar slot picked, 0 to 8
 //!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
 //!   side <item>                   put one <item> in the book's second pen and bring it to the player's side
@@ -140,6 +142,10 @@ pub enum Check {
     /// The hand holds a stack (`true`: a stack held by click or dragged) or is empty (`false`).
     Hand(bool),
     Pack(bool),
+    /// The gateway wheel.
+    Wheel(bool),
+    /// The trade menu, with someone's offers in it.
+    Trade(bool),
     /// The book face of the Pack (the Pack's second face): open or closed.
     Book(bool),
     Chat(bool),
@@ -266,6 +272,13 @@ pub enum Act {
         dist: f32,
         role: String,
     },
+    /// Moves the pointer this far from the middle of the window (`mouse middle <x> <y>`), whatever its size.
+    FromMiddle {
+        x: f32,
+        y: f32,
+    },
+    /// Stands by the nearest crowd figure of this role and speaks to it, as the use key does (`talk <role>`).
+    Talk(String),
     Give {
         item: String,
         n: u32,
@@ -347,11 +360,37 @@ pub enum Op {
     Steps(usize, u64),
     /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
     AimOff(String, u64),
+    /// Moves to the control noted under this name (`targets.rs`) once it is drawn and still, then presses it if `press`.
+    /// Fails at `TARGET_MS`.
+    Target {
+        name: String,
+        press: bool,
+    },
+    /// Waits until this check holds (`wait_for <ms> <check>`). Fails after the time, and `TARGET_FRAMES` frames.
+    WaitFor(Check, u64),
+    /// A shot kept in memory, so saving it does not hold up the frames after it (`film`).
+    Frame(String),
+    /// Saves the frames kept so far.
+    Develop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Wait {
     Idle,
+    /// Waiting for `Runner::hoped` to hold.
+    Check {
+        deadline: Instant,
+        frames: u32,
+    },
+    /// Waiting for the control named in `Runner::target`. `at` is where the last frame saw it, and `still` for how many
+    /// frames it has been there.
+    Target {
+        press: bool,
+        deadline: Instant,
+        at: [f32; 2],
+        still: u32,
+        frames: u32,
+    },
     Vitals {
         min: f32,
         max: f32,
@@ -399,6 +438,12 @@ enum Wait {
 /// Least time a `wait_settled` waits before it believes the world's report (the report is sent every 250 ms).
 const MIN_SETTLE_MS: u64 = 700;
 
+/// How long a `tap` or `hover` waits for its control, and for how many frames the control must stand still.
+const TARGET_MS: u64 = 15_000;
+const TARGET_STILL: u32 = 3;
+/// The frames it gets at the least, since a slow renderer draws few in that time.
+const TARGET_FRAMES: u32 = 60;
+
 /// Replays a parsed script one frame at a time, and keeps the report.
 pub struct Runner {
     ops: Vec<Op>,
@@ -406,6 +451,13 @@ pub struct Runner {
     wait: Wait,
     /// The block the aim must leave, for a `wait_aim_off`.
     aim_wait: String,
+    /// The control a `tap` or `hover` waits for.
+    target: String,
+    /// The state a `wait_for` waits for.
+    hoped: Option<Check>,
+    /// The frames of a `film`, kept until `Op::Develop` saves them, and whether the shot asked for is one of them.
+    film: Vec<Kept>,
+    filming: bool,
     /// The name of the shot the app must take this frame, while one is asked for.
     shot: Option<String>,
     /// The pointer as the script last moved it, in window pixels.
@@ -418,6 +470,14 @@ pub struct Runner {
     pub quit: bool,
 }
 
+/// One frame of a `film`.
+struct Kept {
+    name: String,
+    rgba: Vec<u8>,
+    size: (u32, u32),
+    at: Instant,
+}
+
 impl Runner {
     pub fn new(ops: Vec<Op>, out: PathBuf) -> Runner {
         Runner {
@@ -425,6 +485,10 @@ impl Runner {
             pc: 0,
             wait: Wait::Idle,
             aim_wait: String::new(),
+            target: String::new(),
+            hoped: None,
+            film: Vec::new(),
+            filming: false,
             shot: None,
             pointer: [0.0, 0.0],
             mark: None,
@@ -447,6 +511,8 @@ impl Runner {
             Wait::Until(t) if now < t => return due,
             Wait::Until(_) => self.wait = Wait::Idle,
             Wait::Shot
+            | Wait::Target { .. }
+            | Wait::Check { .. }
             | Wait::Landed { .. }
             | Wait::AimOff { .. }
             | Wait::Settled { .. }
@@ -467,6 +533,29 @@ impl Runner {
                     due.push(Act::Shot(name));
                 }
                 Op::Act(act) => due.push(act),
+                Op::Frame(name) => {
+                    self.shot = Some(name);
+                    self.filming = true;
+                    self.wait = Wait::Shot;
+                }
+                Op::Develop => self.develop(),
+                Op::WaitFor(check, ms) => {
+                    self.hoped = Some(check);
+                    self.wait = Wait::Check {
+                        deadline: now + Duration::from_millis(ms),
+                        frames: 0,
+                    };
+                }
+                Op::Target { name, press } => {
+                    self.target = name;
+                    self.wait = Wait::Target {
+                        press,
+                        deadline: now + Duration::from_millis(TARGET_MS),
+                        at: [f32::NAN; 2],
+                        still: 0,
+                        frames: 0,
+                    };
+                }
                 Op::Frames(n) => self.wait = Wait::Frames(n),
                 Op::Millis(ms) => self.wait = Wait::Until(now + Duration::from_millis(ms)),
                 Op::AimOff(name, ms) => {
@@ -543,9 +632,110 @@ impl Runner {
         self.shot.as_deref()
     }
 
+    /// The state a `wait_for` waits for, if any.
+    pub fn hoped(&self) -> Option<&Check> {
+        self.hoped.as_ref()
+    }
+
+    /// Called once per frame with whether the hoped state holds, and the report's line for it.
+    pub fn hoped_frame(&mut self, pass: bool, text: String, now: Instant) {
+        let Wait::Check { deadline, frames } = &mut self.wait else {
+            return;
+        };
+        *frames += 1;
+        if pass || (now >= *deadline && *frames >= TARGET_FRAMES) {
+            self.wait = Wait::Idle;
+            self.hoped = None;
+            self.record(pass, text.replacen("expect", "wait_for", 1));
+        }
+    }
+
+    /// The control the script waits for, if any.
+    pub fn target(&self) -> Option<&str> {
+        matches!(self.wait, Wait::Target { .. }).then_some(self.target.as_str())
+    }
+
+    /// Called once per frame with where the wanted control is, in window pixels. Once it is drawn and still, the steps
+    /// that move there (and press) take the wait's place in the script.
+    pub fn target_frame(&mut self, found: Option<[f32; 2]>, now: Instant) {
+        let Wait::Target {
+            press,
+            deadline,
+            at,
+            still,
+            frames,
+        } = self.wait
+        else {
+            return;
+        };
+        let here = found.unwrap_or([f32::NAN; 2]);
+        let near = (here[0] - at[0]).abs() < 0.5 && (here[1] - at[1]).abs() < 0.5;
+        let still = if near { still + 1 } else { 0 };
+        if still >= TARGET_STILL {
+            let [x, y] = here;
+            let mut steps = vec![Op::Act(Act::Move { x, y }), Op::Frames(TARGET_STILL)];
+            if press {
+                // Down and up on one frame: a slow renderer drops a press held over a long frame.
+                for pressed in [true, false] {
+                    steps.push(Op::Act(Act::Button {
+                        button: MouseKey::Left,
+                        pressed,
+                    }));
+                }
+            }
+            self.ops.splice(self.pc..self.pc, steps);
+            self.wait = Wait::Idle;
+            let word = if press { "tap" } else { "hover" };
+            self.record(true, format!("{word} {} (at {x:.0} {y:.0})", self.target));
+        } else if now >= deadline && frames >= TARGET_FRAMES {
+            self.wait = Wait::Idle;
+            self.record(false, format!("no control called {} is drawn", self.target));
+        } else {
+            self.wait = Wait::Target {
+                press,
+                deadline,
+                at: here,
+                still,
+                frames: frames + 1,
+            };
+        }
+    }
+
+    /// Save the frames a `film` kept, with the time each was taken.
+    fn develop(&mut self) {
+        let film = std::mem::take(&mut self.film);
+        let Some(first) = film.first().map(|k| k.at) else {
+            return;
+        };
+        for k in film {
+            let path = self.out.join(format!("{}.png", k.name));
+            let ms = k.at.duration_since(first).as_millis();
+            match std::fs::create_dir_all(&self.out)
+                .and_then(|()| crate::capture::write_png(&path, &k.rgba, k.size.0, k.size.1))
+            {
+                Ok(()) => {
+                    self.report
+                        .push(format!("film {} at {ms} ms -> {}", k.name, path.display()))
+                }
+                Err(e) => self.record(false, format!("film {}: {e}", k.name)),
+            }
+        }
+    }
+
     /// Save the frame the app just read back as the requested shot, then carry on with the script.
     pub fn save_shot(&mut self, rgba: &[u8], width: u32, height: u32) -> std::io::Result<PathBuf> {
         let name = self.shot.take().unwrap_or_else(|| "shot".to_string());
+        if std::mem::take(&mut self.filming) {
+            let path = self.out.join(format!("{name}.png"));
+            self.film.push(Kept {
+                name,
+                rgba: rgba.to_vec(),
+                size: (width, height),
+                at: Instant::now(),
+            });
+            self.wait = Wait::Idle;
+            return Ok(path);
+        }
         std::fs::create_dir_all(&self.out)?;
         let path = self.out.join(format!("{name}.png"));
         crate::capture::write_png(&path, rgba, width, height)?;
@@ -891,6 +1081,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             x: num(x)?,
             y: num(y)?,
         })),
+        ["mouse", "middle", x, y] => ops.push(Op::Act(Act::FromMiddle {
+            x: num(x)?,
+            y: num(y)?,
+        })),
         ["mouse", "down", b] => ops.push(Op::Act(Act::Button {
             button: button(b)?,
             pressed: true,
@@ -899,6 +1093,31 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             button: button(b)?,
             pressed: false,
         })),
+        ["wait_for", ms, check @ ..] => {
+            let mut found = Vec::new();
+            let expect = format!("expect {}", check.join(" "));
+            parse_line(&expect, &expect, &mut found)?;
+            match found.pop() {
+                Some(Op::Act(Act::Expect(check))) => ops.push(Op::WaitFor(check, num(ms)?)),
+                _ => return Err(format!("wait_for: `{}` is not a check", check.join(" "))),
+            }
+        }
+        ["tap", name] => ops.push(Op::Target {
+            name: name.to_string(),
+            press: true,
+        }),
+        ["hover", name] => ops.push(Op::Target {
+            name: name.to_string(),
+            press: false,
+        }),
+        ["talk", role] => ops.push(Op::Act(Act::Talk(role.to_string()))),
+        ["film", name, n, gap] => {
+            for i in 0..num::<u32>(n)? {
+                ops.push(Op::Frame(format!("{name}_{i:02}")));
+                ops.push(Op::Millis(num(gap)?));
+            }
+            ops.push(Op::Develop);
+        }
         ["click", b] => click(button(b)?, None, ops),
         ["click", b, x, y] => click(button(b)?, Some((num(x)?, num(y)?)), ops),
         ["drag", x0, y0, x1, y1, n] => {
@@ -988,6 +1207,8 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         }
         ["expect", "pouch", n] => ops.push(Op::Act(Act::Expect(Check::Pouch { n: num(n)? }))),
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
+        ["expect", "wheel", s] => ops.push(Op::Act(Act::Expect(Check::Wheel(open(s)?)))),
+        ["expect", "trade", s] => ops.push(Op::Act(Act::Expect(Check::Trade(open(s)?)))),
         ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
         ["expect", "sign", s] => ops.push(Op::Act(Act::Expect(Check::Sign(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
@@ -1340,6 +1561,48 @@ mod tests {
             parse("expect pos 1 2").is_err(),
             "a position needs three numbers"
         );
+    }
+
+    #[test]
+    fn wait_for_ends_when_its_check_holds() {
+        let now = Instant::now();
+        let mut r = Runner::new(parse("wait_for 100 sign open").unwrap(), PathBuf::new());
+        r.advance(now);
+        assert_eq!(r.hoped(), Some(&Check::Sign(true)));
+        r.hoped_frame(false, String::new(), now + Duration::from_millis(200));
+        assert!(r.hoped().is_some(), "a slow renderer gets its frames");
+        r.hoped_frame(true, String::new(), now);
+        assert!(r.hoped().is_none() && r.advance(now).is_empty() && r.done());
+        assert_eq!(r.failed, 0);
+        assert!(parse("wait_for 100 nonsense").is_err());
+    }
+
+    #[test]
+    fn a_tap_waits_for_its_control_to_stand_still() {
+        let now = Instant::now();
+        let mut r = Runner::new(parse("tap play\nlog done").unwrap(), PathBuf::new());
+        assert!(r.advance(now).is_empty());
+        assert_eq!(r.target(), Some("play"));
+        // Sliding in, then at rest.
+        for x in [10.0, 20.0, 30.0, 30.0, 30.0] {
+            r.target_frame(Some([x, 5.0]), now);
+        }
+        assert_eq!(r.target(), Some("play"));
+        r.target_frame(Some([30.0, 5.0]), now);
+        assert_eq!(r.advance(now), vec![Act::Move { x: 30.0, y: 5.0 }]);
+        assert_eq!(r.failed, 0);
+    }
+
+    #[test]
+    fn a_tap_on_a_missing_control_fails_and_presses_nothing() {
+        let now = Instant::now();
+        let mut r = Runner::new(parse("tap play").unwrap(), PathBuf::new());
+        r.advance(now);
+        for _ in 0..=TARGET_FRAMES {
+            r.target_frame(None, now + Duration::from_millis(TARGET_MS));
+        }
+        assert_eq!(r.failed, 1);
+        assert!(r.advance(now).is_empty() && r.done());
     }
 
     #[test]

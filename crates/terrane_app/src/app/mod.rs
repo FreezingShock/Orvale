@@ -772,7 +772,10 @@ fn script_from_env() -> Option<crate::script_input::Runner> {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("captures/input"));
     match crate::script_input::from_file(std::path::Path::new(&path)) {
-        Ok(ops) => Some(crate::script_input::Runner::new(ops, out)),
+        Ok(ops) => {
+            crate::targets::enable();
+            Some(crate::script_input::Runner::new(ops, out))
+        }
         Err(e) => {
             eprintln!("TERRANE_INPUT: {e}");
             std::process::exit(2);

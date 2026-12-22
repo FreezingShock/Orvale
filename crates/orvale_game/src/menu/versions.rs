@@ -10,6 +10,7 @@ use egui::{Align2, Color32, Context, Painter, Pos2, Rect, RichText, Sense, Shape
 use orvale_core::patch_notes;
 use orvale_core::theme;
 use orvale_core::updates::{self, Group};
+use terrane_app::targets;
 use terrane_ui::reveal::{self, Cascade, RISE};
 
 /// The width of the Updates panel.
@@ -81,7 +82,7 @@ fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
         .scope(|ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 0.0;
-            if header(ui, group, state.openness(ui.ctx())) {
+            if header(ui, group, open, state.openness(ui.ctx())) {
                 // Stored here: the body only stores a state that is part way.
                 state.toggle(ui);
                 state.store(ui.ctx());
@@ -110,9 +111,12 @@ fn milestone(ui: &mut egui::Ui, group: &Group, open: bool) {
 }
 
 /// The milestone's header row. The whole row folds and unfolds it. Returns the click.
-fn header(ui: &mut egui::Ui, group: &Group, openness: f32) -> bool {
+fn header(ui: &mut egui::Ui, group: &Group, newest: bool, openness: f32) -> bool {
     let (row, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), HEADER_H), Sense::click());
+    if newest {
+        targets::note(ui.ctx(), row, || "newest-milestone".to_string());
+    }
     let hot = ui
         .ctx()
         .animate_bool_with_time(resp.id.with("hot"), resp.hovered(), 0.12);

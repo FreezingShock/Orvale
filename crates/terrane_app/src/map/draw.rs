@@ -679,6 +679,7 @@ fn menu_body(ui: &mut egui::Ui, at: [f32; 2]) -> (Option<MenuAction>, Rect) {
             ),
             Vec2::new(rect.width() - 12.0, plate::ROW - 4.0),
         );
+        crate::targets::note(ui.ctx(), row, || crate::targets::slug(label));
         let resp = ui.interact(row, ui.scope_id().with(("map_menu_row", i)), Sense::click());
         let hot = resp.hovered();
         if hot {

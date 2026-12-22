@@ -16,6 +16,7 @@ use std::cell::Cell;
 use terrane_app::hud::streak::ICON_CHOICES;
 use terrane_app::keys::{Action, Map, Section};
 use terrane_app::map::draw::Frame;
+use terrane_app::targets;
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
 /// The row the search just jumped to, and how long ago, in seconds.
@@ -1257,6 +1258,9 @@ fn choice_sel(
                 origin + egui::vec2(*x, *line as f32 * CHOICE_H),
                 egui::vec2(*w, CHOICE_H),
             );
+            targets::note(ui.ctx(), cell, || {
+                format!("{}/{}", targets::slug(label), targets::slug(options[i]))
+            });
             (
                 cell,
                 ui.interact(cell, row.id.with(i), egui::Sense::click()),

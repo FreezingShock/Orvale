@@ -64,6 +64,7 @@ pub mod skin;
 pub mod sky_half;
 pub mod startup;
 pub mod stream_check;
+pub mod targets;
 pub mod test_fault;
 pub mod thread_priority;
 pub mod toast;

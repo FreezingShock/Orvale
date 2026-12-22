@@ -5278,6 +5278,11 @@ impl App {
         let Some((id, _)) = self.villagers.aimed(eye, dir, 4.5) else {
             return false;
         };
+        self.open_talk(id)
+    }
+
+    /// Villager `id` turns to the player and the talk box opens.
+    fn open_talk(&mut self, id: u32) -> bool {
         if !self.villagers.listen(id, self.player.body.feet) {
             return false;
         }
@@ -5776,6 +5781,25 @@ impl App {
         true
     }
 
+    /// For scripts: stand by the nearest villager of trade or name `role` and speak to them, whatever the aim meets.
+    pub(super) fn script_talk(&mut self, role: &str) -> bool {
+        if !self.face_crowd(2.6, role) {
+            return false;
+        }
+        let me = self.player.body.feet;
+        let far = |f: [f32; 3]| (f[0] - me[0]).powi(2) + (f[2] - me[2]).powi(2);
+        let near = self
+            .villagers
+            .list
+            .iter()
+            .filter(|v| {
+                v.key.job.name().eq_ignore_ascii_case(role) || v.name.eq_ignore_ascii_case(role)
+            })
+            .min_by(|a, b| far(a.body.feet).total_cmp(&far(b.body.feet)))
+            .map(|v| v.id);
+        near.is_some_and(|id| self.open_talk(id))
+    }
+
     /// For scripts: stand `dist` blocks from the nearest villager of trade `role` or called `role` by first name ("any" for all), looking at its chest; "job" picks any villager with a trade.
     pub(super) fn face_crowd(&mut self, dist: f32, role: &str) -> bool {
         let me = self.player.body.feet;
@@ -5808,7 +5832,13 @@ impl App {
             spots.push(face - o);
         }
         let free = |c: &Self, x: f32, y: i32, z: f32| {
-            !c.collision.solid_at(x.floor() as i32, y, z.floor() as i32)
+            // The whole width of the body, so nobody is stood half inside a trunk beside the spot.
+            [(-0.3, -0.3), (-0.3, 0.3), (0.3, -0.3), (0.3, 0.3)]
+                .iter()
+                .all(|(dx, dz)| {
+                    let (x, z) = ((x + dx).floor() as i32, (z + dz).floor() as i32);
+                    !c.collision.solid_at(x, y, z)
+                })
         };
         let mut found = None;
         'search: for d in [dist, dist * 0.8, dist * 0.6, dist * 1.3] {

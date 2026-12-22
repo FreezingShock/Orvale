@@ -26,6 +26,7 @@ use terrane_app::game::BookFrame;
 use terrane_app::hud::{body, colour, display, paint_slot, Hud};
 use terrane_app::menu::plate;
 use terrane_app::menu::tooltip::stat_row;
+use terrane_app::targets;
 
 /// The well's inner margin, as the other faces have it.
 const PAD: f32 = 12.0;
@@ -393,6 +394,7 @@ fn catalogue(
             id,
             if live { Sense::click() } else { Sense::hover() },
         );
+        targets::note(&ctx, cr.intersect(clip), || format!("offer/{i}"));
         let picked = hud.trade_pick == Some(i);
         let hot = ctx.animate_bool_with_time(id.with("hot"), resp.hovered() || picked, 0.12);
         // Cards fade up one after another when the menu opens.
