@@ -81,17 +81,14 @@ fn carry(owed: &mut TexturesDelta, mut new: TexturesDelta) {
 impl Ui {
     /// Make the UI for `window`, drawing into a surface of `format`.
     pub fn new(window: &Window, device: &wgpu::Device, format: wgpu::TextureFormat) -> Ui {
-        let ctx = Context::default();
-        let input = egui_winit::State::new(
-            ctx.clone(),
-            ViewportId::ROOT,
-            window,
-            Some(window.scale_factor() as f32),
-            None,
-            Some(device.limits().max_texture_dimension_2d as usize),
-        );
+        Ui::with_renderer(window, device, Ui::renderer(device, format))
+    }
+
+    /// The painter alone. It compiles its pipeline and is `Send`, so it can be built on another thread and handed to
+    /// `with_renderer` on the window's thread. The window input state is not `Send` on macOS.
+    pub fn renderer(device: &wgpu::Device, format: wgpu::TextureFormat) -> egui_wgpu::Renderer {
         // No depth buffer: the UI is drawn after the world, on top of it.
-        let renderer = egui_wgpu::Renderer::new(
+        egui_wgpu::Renderer::new(
             device,
             format,
             egui_wgpu::RendererOptions {
@@ -100,6 +97,23 @@ impl Ui {
                 dithering: false,
                 ..Default::default()
             },
+        )
+    }
+
+    /// `new`, with a painter already built by `renderer`.
+    pub fn with_renderer(
+        window: &Window,
+        device: &wgpu::Device,
+        renderer: egui_wgpu::Renderer,
+    ) -> Ui {
+        let ctx = Context::default();
+        let input = egui_winit::State::new(
+            ctx.clone(),
+            ViewportId::ROOT,
+            window,
+            Some(window.scale_factor() as f32),
+            None,
+            Some(device.limits().max_texture_dimension_2d as usize),
         );
         Ui {
             ctx,
