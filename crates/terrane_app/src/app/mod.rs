@@ -835,6 +835,7 @@ impl App {
         let _ = orvale_core::save::worlds::touch(root, id);
         self.switch_gate.cancel();
         self.drop_staged();
+        crate::load_log::restart();
         let t_plan = Instant::now();
         let plan = crate::worker::plan_for(world.seed);
         crate::pool::log_mark(&format!(

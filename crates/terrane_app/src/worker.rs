@@ -586,6 +586,8 @@ fn worker(
     map: &mpsc::Sender<crate::map::Feed>,
     backlog: Arc<AtomicUsize>,
 ) {
+    // Which world load this thread's `TERRANE_LOAD_LOG` marks belong to.
+    let load_epoch = crate::load_log::epoch();
     // The block-art gallery (TERRANE_BLOCK_GALLERY, for captures) builds into a world with no saves, so it never
     // lands in a real save.
     let gallery = std::env::var_os("TERRANE_BLOCK_GALLERY").is_some();
@@ -2076,17 +2078,22 @@ fn worker(
             .chain(batch.iter().map(|(p, _)| p))
             .map(|p| chunk_dist(*p, cam))
             .fold(f32::INFINITY, f32::min);
+        // The batch being meshed has not been sent either, so the load marks count it (`Msg::Pending` does not).
+        let unsent = inflight_pos
+            .iter()
+            .map(|p| chunk_dist(*p, cam))
+            .fold(nearest, f32::min);
         // `TERRANE_LOAD_LOG` timestamps (see `load_log`): the nearby chunks are all sent, then every chunk in view is.
         if crate::load_log::enabled() {
-            if nearest >= (terrane_core::CS * 4) as f32 {
-                crate::load_log::mark("near_done");
+            if unsent >= (terrane_core::CS * 4) as f32 {
+                crate::load_log::near_sent(load_epoch, backlog.load(Ordering::Relaxed));
             }
             if queue.is_empty() && batch.is_empty() && inflight.is_none() {
-                crate::load_log::mark("all_done");
+                crate::load_log::mark_from(load_epoch, "all_done");
             }
         }
         // The launch-to-playable marks in the frame log: the nearby chunks are all sent (once per launch).
-        if !near_marked && nearest >= (terrane_core::CS * 4) as f32 {
+        if !near_marked && unsent >= (terrane_core::CS * 4) as f32 {
             near_marked = true;
             crate::startup::mark("near_done");
         }
