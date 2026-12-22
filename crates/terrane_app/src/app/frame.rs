@@ -362,6 +362,7 @@ impl App {
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         self.travel.stage(gpu);
+        crate::mesher::set_playing(!self.game.title_showing() && !self.spawn_settle);
         let replaying = !self.travel.held.is_empty();
         crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
