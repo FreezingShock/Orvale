@@ -377,7 +377,10 @@ impl App {
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         self.travel.stage(gpu);
-        crate::mesher::set_playing(!self.game.title_showing() && !self.spawn_settle);
+        crate::mesher::set_playing(
+            !self.game.title_showing() && !self.spawn_settle,
+            crate::mesher::calm(self.travel.arrived.map(|t| t.elapsed())),
+        );
         let replaying = !self.travel.held.is_empty();
         crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
@@ -1485,8 +1488,13 @@ impl App {
                     .collect();
                 let staged = self.zones_only;
                 let tail = self.scene_tail > 0;
+                let arrived = self
+                    .travel
+                    .arrived
+                    .map_or("-".to_string(), |t| t.elapsed().as_millis().to_string());
+                let waiting = self.backlog.load(std::sync::atomic::Ordering::Relaxed);
                 let line = format!(
-                    "slow frame {total:.0} ms: recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} (open {}) aim {:.0} mining {:.0} scene {} [{}]",
+                    "slow frame {total:.0} ms ({arrived} ms after arriving, {waiting} messages waiting): recv {recv_ms:.0} pump {pump_ms:.0} acquire {acquire:.0} present {present:.0} script {script_ms:.0} menu {menu_ms:.0} (open {}) aim {:.0} mining {:.0} scene {} [{}]",
                     self.game.menu_open(),
                     aim_split.0,
                     aim_split.1,
