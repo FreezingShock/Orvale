@@ -9,7 +9,8 @@
 
 ## Verified
 - `cargo test --release` for terrane_core, orvale_core and terrane_app.
-- The four scripts run headless (Linux, software rendering, seed 7). Results are in the PR.
+- The four scripts pass headless (Linux, software rendering, seed 7): Farming 22 of 22, Fishing 11 of 11, sword
+  strikes 12 of 12, guard 8 of 8.
 
 ## Not verified
 - No run on a real GPU. How the perks feel.
