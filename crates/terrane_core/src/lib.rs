@@ -13,6 +13,7 @@ pub mod camfeel;
 pub mod chamfer;
 pub mod chat;
 pub mod chunk;
+pub(crate) mod cliffs;
 pub mod color;
 pub mod command;
 pub mod content;
