@@ -1,0 +1,153 @@
+# env: TERRANE_FARM_LAB=1
+# Farming perks (21 Dec): each perk is tried below its level (/skill set farming 1), where it must do nothing, and
+# again at level 15. All in the farm lab; every check reads the block the aim meets.
+# Run: TERRANE_FARM_LAB=1 XDG_CONFIG_HOME=<folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_ms 8000
+mouse move 640 470
+wait 3
+mouse down left
+mouse up left
+wait_ms 15000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+say /gamemode survival
+say /give iron_hoe 1
+give orvale:wheat_seeds 40
+give orvale:fertilizer 20
+wait 10
+hold
+nobody
+
+# ---- Farming level 1 ----
+say /skill set farming 1
+wait 10
+# Wide Sow (9): sow one cell of the bare tilled path; the cells beside it are sown only with the perk.
+key tap Digit2
+wait 5
+stand 1532.5 182.6 1023.5 -1.5708 -1.55
+wait_ms 2000
+mouse down right
+mouse up right
+wait_ms 2500
+# (a second press, in case the first landed before the seeds were in hand)
+mouse down right
+mouse up right
+wait_ms 2500
+expect aimed_not wet_tilled_dirt   # sown; it may already have grown a stage
+stand 1531.5 182.6 1023.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed wet_tilled_dirt
+stand 1533.5 182.6 1023.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed wet_tilled_dirt
+# Rich Spread (15): fertilize the middle sprout; the sprouts beside it move on only with the perk.
+# Below level 9 nothing sowed the sides, so they are sown by hand first.
+stand 1531.5 182.6 1023.5 -1.5708 -1.55
+wait_ms 2000
+mouse down right
+mouse up right
+wait_ms 2500
+expect aimed wheat_sprout
+stand 1533.5 182.6 1023.5 -1.5708 -1.55
+wait_ms 2000
+mouse down right
+mouse up right
+wait_ms 2500
+expect aimed wheat_sprout
+key tap Digit3
+wait 5
+stand 1532.5 182.6 1023.5 -1.5708 -1.55
+wait_ms 2000
+mouse down right
+mouse up right
+wait_ms 2500
+expect aimed_not wheat_sprout
+stand 1531.5 182.6 1023.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed wheat_sprout
+stand 1533.5 182.6 1023.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed wheat_sprout
+# Replant (3): harvest a ripe wheat.
+key tap Digit4
+wait 5
+stand 1544.5 182.6 1022.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed wheat_crop
+click left
+wait_ms 2500
+expect aimed tilled_dirt
+# Wide Reap (6): base Reap takes one neighbour; the bonus Reap takes a second (the one toward +z).
+stand 1544.5 182.6 1021.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed wheat_crop
+
+# ---- Farming level 15 ----
+say /skill set farming 15
+wait 10
+# Wide Sow (9): sow one cell of the bare tilled path; the cells beside it are sown only with the perk.
+key tap Digit2
+wait 5
+stand 1532.5 182.6 1025.5 -1.5708 -1.55
+wait_ms 2000
+mouse down right
+mouse up right
+wait_ms 2500
+expect aimed_not wet_tilled_dirt   # sown; it may already have grown a stage
+stand 1531.5 182.6 1025.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed_not wet_tilled_dirt   # sown; it may already have grown a stage
+stand 1533.5 182.6 1025.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed_not wet_tilled_dirt   # sown; it may already have grown a stage
+# Rich Spread (15): fertilize the middle sprout; the sprouts beside it move on only with the perk.
+key tap Digit3
+wait 5
+stand 1532.5 182.6 1025.5 -1.5708 -1.55
+wait_ms 2000
+mouse down right
+mouse up right
+wait_ms 2500
+expect aimed_not wheat_sprout
+stand 1531.5 182.6 1025.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed_not wheat_sprout
+stand 1533.5 182.6 1025.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed_not wheat_sprout
+# Replant (3): harvest a ripe wheat.
+key tap Digit4
+wait 5
+stand 1544.5 182.6 1017.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed wheat_crop
+click left
+wait_ms 2500
+expect aimed wheat_sprout
+# Wide Reap (6): the second neighbour is gone too (and Replant sowed it).
+stand 1544.5 182.6 1018.5 -1.5708 -1.55
+wait_ms 2000
+expect aimed wheat_sprout
+
+# Damp Soil (12): till grass far from any water (the turf under the cherry bushes).
+say /skill set farming 1
+key tap Digit1
+wait 5
+stand 1531.5 182.6 1039.5 -1.5708 -1.55
+wait_ms 2000
+mouse down right
+mouse up right
+wait_ms 2500
+expect aimed tilled_dirt
+say /skill set farming 15
+wait 5
+stand 1534.5 182.6 1039.5 -1.5708 -1.55
+wait_ms 2000
+mouse down right
+mouse up right
+wait_ms 2500
+expect aimed damp_tilled_dirt
+shot farming_perks_done
+quit

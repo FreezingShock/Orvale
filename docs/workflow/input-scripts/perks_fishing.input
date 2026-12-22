@@ -1,0 +1,166 @@
+# env: TERRANE_FARM_LAB=1
+# Fishing perks (21 Dec): each is tried below its level (/skill set fishing 1), where it must do nothing, and again at
+# level. The line is cast from the crop row beside the lab's water channel.
+# Run: TERRANE_FARM_LAB=1 XDG_CONFIG_HOME=<folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+wait_ms 8000
+mouse move 640 470
+wait 3
+mouse down left
+mouse up left
+wait_ms 15000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+say /gamemode survival
+give orvale:fishing_rod 1
+wait 10
+hold
+nobody
+stand 1533.5 181 1025.5 -1.5708 -1.15
+wait_ms 2000
+
+say /skill set fishing 1
+wait 10
+# Below Keen Eye (3): a bite lasts 1.1 s, so 1.5 s after it the fish is gone.
+click right
+wait_line floating 20000
+wait_line bite 60000
+wait_game 1500
+expect line floating
+# Below Quick Recast (6): a landed fish leaves no line out.
+wait_line bite 60000
+click right
+wait_line none 20000
+wait_game 500
+expect line none
+
+say /skill set fishing 6
+wait 10
+# Keen Eye (3): the same 1.5 s later the fish is still on.
+click right
+wait_line floating 20000
+wait_line bite 60000
+wait_game 1500
+expect line bite
+# Quick Recast (6): landing it casts again to the same spot.
+click right
+wait_line floating 20000
+key tap Digit9
+wait_line none 5000
+key tap Digit1
+wait 5
+
+give orvale:raw_carp 3
+wait 5
+key tap Digit1
+wait 5
+
+say /skill set fishing 1
+wait 10
+# Below Live Bait (9): a crouched cast takes no fish.
+key down KeyC
+wait 3
+click right
+wait 3
+key up KeyC
+expect count orvale:raw_carp 3
+wait_line floating 20000
+key tap Digit9
+wait_line none 5000
+key tap Digit1
+wait 5
+
+say /skill set fishing 9
+wait 10
+# Live Bait: a crouched cast spends one common fish.
+key down KeyC
+wait 3
+click right
+wait 3
+key up KeyC
+expect count orvale:raw_carp 2
+wait_line floating 20000
+key tap Digit9
+wait_line none 5000
+key tap Digit1
+wait 5
+
+give orvale:raw_perch 4
+wait 5
+
+say /skill set fishing 1
+wait 10
+# Below Grapple Line (12): the cast flies past a dropped fish and it stays there.
+key tap Digit4
+wait 5
+stand 1536.5 181 1039.5 0 -0.2
+wait_ms 1500
+key tap KeyQ
+wait_ms 700
+stand 1537.5 181 1039.5 0 -0.24
+wait_ms 2500
+expect count orvale:raw_perch 3
+shot grapple
+key tap Digit1
+wait_ms 1500
+click right
+wait_ms 5000
+expect count orvale:raw_perch 3
+key tap Digit9
+wait_line none 5000
+
+say /skill set fishing 12
+wait 10
+# Grapple Line: the cast fetches it (one more dropped, one fetched; the first stays behind or comes too).
+key tap Digit4
+wait 5
+stand 1536.5 181 1039.5 0 -0.2
+wait_ms 1500
+key tap KeyQ
+wait_ms 700
+stand 1537.5 181 1039.5 0 -0.24
+wait_ms 2500
+expect count orvale:raw_perch 2
+shot grapple
+key tap Digit1
+wait_ms 1500
+click right
+wait_ms 5000
+expect count_min orvale:raw_perch 3
+key tap Digit9
+wait_line none 5000
+
+# Sunken Treasure (15), eight in a hundred catches. The rolls follow from the seed of the cast (the spot and how many
+# casts came before), so these are fixed: this cast would bring gem dust on its third catch, the next on its first.
+say /skill set fishing 14
+wait 10
+stand 1531.5 181 1025.5 -1.5708 -1.15
+wait_ms 2000
+key tap Digit1
+wait 5
+click right
+wait_line floating 20000
+wait_line bite 60000
+click right
+wait_line floating 20000
+wait_line bite 60000
+click right
+wait_line floating 20000
+wait_line bite 60000
+click right
+wait_line floating 20000
+expect have orvale:gem_dust 0
+key tap Digit9
+wait_line none 5000
+say /skill set fishing 15
+key tap Digit1
+wait 10
+click right
+wait_line floating 20000
+wait_line bite 60000
+click right
+wait_line floating 20000
+wait_ms 3000
+expect have_min orvale:gem_dust 2
+quit

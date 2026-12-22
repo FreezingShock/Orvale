@@ -14,6 +14,11 @@ pub(crate) struct Attack {
     /// Seconds the guard has been up, and seconds it had been down before this raise.
     guard_up: f32,
     guard_down: f32,
+    /// Hostile blows and arrows that reached the player, the ones turned aside whole, and the last one's share of
+    /// damage that got through. Scripted input reads them.
+    pub(crate) blows: u32,
+    pub(crate) parried: u32,
+    pub(crate) last_share: f32,
 }
 
 /// Seconds of a move during which the figure's own carry pose (the item held up and forward) hands over to the
@@ -32,6 +37,9 @@ impl Attack {
             guarding: false,
             guard_up: 0.0,
             guard_down: 1.0,
+            blows: 0,
+            parried: 0,
+            last_share: 0.0,
         }
     }
 
