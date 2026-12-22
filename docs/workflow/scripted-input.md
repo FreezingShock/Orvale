@@ -95,6 +95,10 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect held <item>` | The bag key of the stack in the selected hotbar slot, or `none`. |
 | `expect aimed <name>` | The block the aim meets, by its block name (`gold_leaf`, `cobble`), or `none`. |
 | `expect aimed_not <name>` | The aim meets a block, and it is not this one (a cut crop's soil can read wet, tilled or plain dirt). |
+| `expect line <phase>` | The cast line is `flying`, `floating`, `nibble`, `bite`, `done`, or `none`. |
+| `expect have <item> <n>` | Exactly n of the item across bag and sacks. |
+| `expect blow <share>` | The share of the last hostile blow that got through the guard (1 whole, 0 turned aside). |
+| `expect parried <min> <max>` | Blows turned aside whole so far. `stunned` and `wounded` count creatures the same way. |
 | `expect gear <slot> <item>` | The armour slot `helmet`, `chestplate` (or `chest`), `leggings` or `boots` holds the item key, such as `orvale:wood_helmet`. `none` means the slot is empty. |
 | `expect pos <x> <y> <z> [tol]` | The player's feet are within `tol` blocks (default 0.5) of x, y, z on every axis. |
 | `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
@@ -106,6 +110,9 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect time <name>` | The time choice nearest the clock, such as `Night` (the pause menu's names). |
 | `expect breath <min> <max>` | The breath left, in seconds, is between min and max (inclusive). |
 | `wait_vitals <min> <max> <health> <ms>` | Waits until the breath left is in min to max and health is at most `health`, or fails at the timeout. |
+| `wait_line <phase> <ms>` | Waits until the cast line is in this state, or fails at the timeout. |
+| `wait_blow <ms>` | Waits until another hostile blow or arrow reaches the player. |
+| `wait_game <ms>` | Waits this much of the game's own time, which runs slow on a slow machine. |
 | `expect mana <min> <max>` | The mana left is between min and max (inclusive). |
 | `expect holes <max>` | At most `max` chunks were dropped so far while the ground they covered was still wanted and nothing else drew it (a hole opened by an unload). Should stay 0. A teleport's deliberate clear is not counted. |
 | `tick skip <n>` | Jumps the growth clock (crops, bushes, orchard fruit) ahead n game ticks, 20 a second. |

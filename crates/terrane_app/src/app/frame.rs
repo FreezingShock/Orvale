@@ -4628,9 +4628,17 @@ impl App {
             .character
             .attack
             .fresh_guard(perks::PARRY_WINDOW, perks::PARRY_REST);
+        self.character.attack.blows += 1;
         let (amount, knock) = match perks::guarded(&self.profile, guarding, fresh) {
-            Guarded::Parried => return self.parry(kind, amount, from),
-            Guarded::Taken { damage, push } => (amount * damage, knock * push),
+            Guarded::Parried => {
+                self.character.attack.parried += 1;
+                self.character.attack.last_share = 0.0;
+                return self.parry(kind, amount, from);
+            }
+            Guarded::Taken { damage, push } => {
+                self.character.attack.last_share = damage;
+                (amount * damage, knock * push)
+            }
         };
         self.hurt(health::warded(amount, &t), t.get(Stat::Defense), max);
         // A knock-out by a creature counts in its Bestiary entry.

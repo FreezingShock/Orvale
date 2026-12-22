@@ -1,0 +1,93 @@
+# Combat perks, the sword strikes (Cleaving Finisher, Shockwave; the guard perks are in perks_combat.input): each is tried below its level (/skill set combat 1), where it must do nothing, and again at
+# level. Night on the open ground away from spawn, with zombies and skeletons called by /summon.
+# Run: XDG_CONFIG_HOME=<folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+
+wait_ms 8000
+mouse move 640 470
+wait 3
+mouse down left
+mouse up left
+wait_ms 15000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+say /gamemode survival
+say /time night
+# health to spare: tough zombies, so none dies before it is checked
+say /attribute give health 5000
+give orvale:iron_sword 1
+wait 10
+key tap Digit1
+stand 10.5 66 90.5 0 -0.35
+say /tp 10 66 90
+wait_near 60000
+wait_ms 3000
+wait_ms 2000
+
+# ---- Cleaving Finisher (6): the third strike of the combo takes all in front and stuns them.
+say /tp 10 66 90
+wait_near 60000
+wait_ms 2000
+wait_ms 2000
+stand 10.5 63.5 90.5 0 -0.35
+wait_game 1000
+say /skill set combat 1
+say /summon zombie 3 60
+wait_game 500
+click left
+wait_game 450
+click left
+wait_game 450
+click left
+wait_game 260
+expect wounded 1 12
+expect stunned 0 0
+shot cleave_1
+say /tp 10 66 90
+wait_near 60000
+wait_ms 2000
+wait_ms 2000
+stand 10.5 63.5 90.5 0 -0.35
+wait_game 1000
+say /skill set combat 6
+say /summon zombie 3 60
+wait_game 500
+click left
+wait_game 450
+click left
+wait_game 450
+click left
+wait_game 260
+expect wounded 1 12
+expect stunned 1 12
+shot cleave_6
+
+# ---- Shockwave (12): an air slam among zombies stuns them.
+say /tp 10 66 90
+wait_near 60000
+wait_ms 2000
+say /skill set combat 1
+stand 10.5 63.5 90.5 0 -0.35
+say /summon zombie 3 60
+wait_game 500
+stand 13.5 70 90.5 0 -0.6
+wait 2
+click left
+wait_landed 30000
+expect wounded 1 12
+expect stunned 0 0
+shot slam_1
+wait_ms 2000
+say /skill set combat 12
+stand 10.5 63.5 90.5 0 -0.35
+say /summon zombie 3 60
+wait_game 500
+stand 13.5 70 90.5 0 -0.6
+wait 2
+click left
+wait_landed 30000
+expect wounded 1 12
+expect stunned 1 12
+shot slam_12
+quit

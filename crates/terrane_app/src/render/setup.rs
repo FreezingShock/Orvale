@@ -85,6 +85,13 @@ impl Gpu {
             // Stamps inside the main pass split it into terrain, leaves, props and sky. Not on every adapter.
             features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES;
         }
+        // `TERRANE_PIPE_CACHE=<file>`: keep the driver's compiled pipelines between launches, to time what that saves.
+        // Only Vulkan has it in wgpu 30; elsewhere the feature is not offered and nothing changes.
+        let cache_file = std::env::var_os("TERRANE_PIPE_CACHE")
+            .filter(|_| adapter.features().contains(wgpu::Features::PIPELINE_CACHE));
+        if cache_file.is_some() {
+            features |= wgpu::Features::PIPELINE_CACHE;
+        }
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
@@ -100,6 +107,18 @@ impl Gpu {
             .await
             .expect("The GPU refused Orvale's device request. Update the graphics driver and try again.");
         startup::mark("device");
+        super::set_pipe_cache(cache_file.as_ref().map(|path| {
+            let data = std::fs::read(path).ok();
+            // Safety: the data only ever comes from `get_data` below, and `fallback` starts empty if the driver or
+            // wgpu will not take it.
+            unsafe {
+                device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
+                    label: Some("launch"),
+                    data: data.as_deref(),
+                    fallback: true,
+                })
+            }
+        }));
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .expect("This window's surface does not support a format Orvale can draw to. Update the graphics driver, or try another display.");
@@ -345,7 +364,7 @@ impl Gpu {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
-                cache: None,
+                cache: super::pipe_cache().as_ref(),
             })
         };
         let depth = make_depth(&device, &config);
@@ -390,7 +409,7 @@ impl Gpu {
                 crate::cloud_cache::Cache::new(&device, &layout, &targets, size, per_frame)
             });
             let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
-            let ui = terrane_ui::Ui::new(&window, &device, config.format);
+            let painter = terrane_ui::Ui::renderer(&device, config.format);
             let under = terrane_ui::Under::new(&device, config.format);
             let glass = Glass::new(&device, config.format);
             let ring = super::ring::Reveal::new(&device, config.format, can_copy);
@@ -401,7 +420,7 @@ impl Gpu {
                 sky_half,
                 cloud_cache,
                 culler,
-                ui,
+                painter,
                 under,
                 glass,
                 ring,
@@ -598,6 +617,11 @@ impl Gpu {
             mapped_at_creation: false,
         });
         startup::mark("pipelines");
+        if let Some((path, data)) = cache_file.zip(super::pipe_cache().and_then(|c| c.get_data())) {
+            if let Err(e) = std::fs::write(&path, data) {
+                eprintln!("TERRANE_PIPE_CACHE: not saved: {e}");
+            }
+        }
         let (sway, seasonal) = (
             orvale_core::sprites::world_sway(),
             orvale_core::sprites::world_seasonal(),
@@ -616,12 +640,14 @@ impl Gpu {
         props.set_traits(&traits);
         sea_props.set_traits(&traits);
         water.resize(&device, &depth, config.width, config.height);
-        let (mut godrays, post, sky_half, cloud_cache, culler, ui, under, glass, ring) =
+        let (mut godrays, post, sky_half, cloud_cache, culler, painter, under, glass, ring) =
             match screen {
                 Some(built) => built,
                 None => screen_passes(),
             };
         godrays.set_depth(&device, &depth, config.width, config.height);
+        // The input half is joined to its painter here: egui_winit's state is not `Send` on macOS.
+        let ui = terrane_ui::Ui::with_renderer(&window, &device, painter);
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         startup::mark("ui");
         Gpu {

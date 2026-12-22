@@ -277,6 +277,19 @@ fn make_depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgp
         .create_view(&wgpu::TextureViewDescriptor::default())
 }
 
+/// The device's pipeline cache while `TERRANE_PIPE_CACHE` is on (see `setup.rs`), else none.
+static PIPE_CACHE: std::sync::Mutex<Option<wgpu::PipelineCache>> = std::sync::Mutex::new(None);
+
+pub(crate) fn pipe_cache() -> Option<wgpu::PipelineCache> {
+    PIPE_CACHE.lock().ok().and_then(|c| c.clone())
+}
+
+fn set_pipe_cache(cache: Option<wgpu::PipelineCache>) {
+    if let Ok(mut c) = PIPE_CACHE.lock() {
+        *c = cache;
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn make_pipeline(
     device: &wgpu::Device,
@@ -291,6 +304,7 @@ pub(crate) fn make_pipeline(
     compare: wgpu::CompareFunction,
     cull: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
+    let cache = pipe_cache();
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -319,7 +333,7 @@ pub(crate) fn make_pipeline(
         }),
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-        cache: None,
+        cache: cache.as_ref(),
     })
 }
 

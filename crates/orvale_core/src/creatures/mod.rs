@@ -1865,6 +1865,22 @@ impl Creatures {
         }
     }
 
+    /// Living creatures held still for more than `secs` yet: a perk's stun, not the short stagger of a plain hit.
+    pub fn stunned(&self, secs: f32) -> usize {
+        self.list
+            .iter()
+            .filter(|c| c.alive() && c.stagger > secs)
+            .count()
+    }
+
+    /// Creatures that have lost health, the dying among them.
+    pub fn wounded(&self) -> usize {
+        self.list
+            .iter()
+            .filter(|c| c.health < c.max_health())
+            .count()
+    }
+
     /// Yanks the creature within `reach` of `at` toward `to`, stunning it for a moment. Answers whether one was caught.
     pub fn grapple(&mut self, at: [f32; 3], reach: f32, to: [f32; 3]) -> bool {
         let near = self.around(at, [1.0, 0.0], reach, std::f32::consts::PI);
