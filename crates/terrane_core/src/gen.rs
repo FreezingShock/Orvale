@@ -893,6 +893,12 @@ impl Generator {
                     }
                 }
             }
+            if c.water <= crate::SEA {
+                let long = crate::cliffs::stalactite(seed, x, z) / cell;
+                if long > 0 {
+                    cells.hang(c_idx, long);
+                }
+            }
         }
         for (c_idx, lo, hi) in self.hollows(pos, &cols) {
             for layer in base..=hi.div_euclid(cell) {

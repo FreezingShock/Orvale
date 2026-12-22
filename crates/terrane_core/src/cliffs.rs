@@ -187,8 +187,6 @@ fn detailed() -> bool {
 pub(crate) struct Lay {
     lip: f32,
     sag: i32,
-    /// How far this column's rock hangs under a lip or a hollow's roof: part of a stalactite, or nothing.
-    spike: i32,
     /// Saw-toothed edge and underside: blocks further out, and thicker.
     out: f32,
     thick: i32,
@@ -200,7 +198,6 @@ impl Lay {
             return Self {
                 lip: 0.0,
                 sag: 0,
-                spike: 0,
                 out: 0.0,
                 thick: 0,
             };
@@ -213,27 +210,38 @@ impl Lay {
         Self {
             lip: ((bay - 0.5) * 70.0).clamp(0.0, 18.0),
             sag: sag.max(0.0) as i32,
-            spike: stalactite(seed, x, z),
             out: knot * 6.0 + nick * 1.5,
             thick: (knot * -5.0 + nick * 4.0).round() as i32,
         }
     }
 }
 
-/// Stalactites: at most one to each 5 by 5 patch, in clusters, each a cone that is longest in the middle and thins
-/// to a tip, with lengths mixed from stubs to long ones. The length this column carries, in blocks.
-fn stalactite(seed: u64, x: i32, z: i32) -> i32 {
-    let (cx, cz) = (x.div_euclid(5), z.div_euclid(5));
-    let cluster = value(seed ^ salt::CONT_X, cx as f32 * 0.3, cz as f32 * 0.3);
-    let roll = rand(seed ^ salt::CONT_X, cx, cz);
-    if cluster < 0.45 || roll < 0.25 {
-        return 0;
+/// The patch a stalactite's middle stands in, in blocks. No cone is wider than this to either side of its middle.
+const PATCH: i32 = 6;
+
+/// How far rock hangs at (x, z) under whatever ceiling is over it, in blocks. Each patch may hold one cone, thick at
+/// the root and drawn to a point: stubs of a few blocks or long ones up to twenty, more of them in some stretches.
+pub(crate) fn stalactite(seed: u64, x: i32, z: i32) -> i32 {
+    let mut hang = 0.0f32;
+    let (cx, cz) = (x.div_euclid(PATCH), z.div_euclid(PATCH));
+    for (i, k) in (-1..=1).flat_map(|i| (-1..=1).map(move |k| (cx + i, cz + k))) {
+        let cluster = value(seed ^ salt::CONT_X, i as f32 * 0.23, k as f32 * 0.23);
+        if rand(seed ^ salt::CONT_X, i, k) > (cluster - 0.3) * 2.2 {
+            continue;
+        }
+        let px = i * PATCH + (rand(seed ^ salt::CONT_Z, i, k) * PATCH as f32) as i32;
+        let pz = k * PATCH + (rand(seed ^ salt::CONT_SIZE, i, k) * PATCH as f32) as i32;
+        let pick = rand(seed ^ salt::CONT_EDGE_Z, i, k);
+        let long = if pick < 0.5 {
+            3.0 + pick * 8.0
+        } else {
+            8.0 + 14.0 * ((pick - 0.5) * 2.0).powf(1.4)
+        };
+        let wide = (1.6 + long * 0.2).min(PATCH as f32 - 0.5);
+        let d = (((x - px).pow(2) + (z - pz).pow(2)) as f32).sqrt();
+        hang = hang.max(long * (1.0 - d / wide).max(0.0).powf(1.5));
     }
-    let px = cx * 5 + 1 + (rand(seed ^ salt::CONT_Z, cx, cz) * 2.99) as i32;
-    let pz = cz * 5 + 1 + (rand(seed ^ salt::CONT_SIZE, cx, cz) * 2.99) as i32;
-    let d = (((x - px).pow(2) + (z - pz).pow(2)) as f32).sqrt();
-    let long = 4.0 + 13.0 * ((roll - 0.25) / 0.75).powi(2);
-    (long * (1.0 - d / 2.6).max(0.0).powf(1.5)).round() as i32
+    hang.round() as i32
 }
 
 /// The default style's rule, same contract as `block`.
@@ -256,15 +264,8 @@ fn block_big(
         let out = reach_to(&ring.high, own, y, 1)? + ragged * 3.0 + lay.out;
         let under = ring.top - sag - y;
         let thick = 6 + ((lip - out) * 0.45) as i32 + (ragged * 9.0) as i32 + lay.thick;
-        // Stalactites hang under the outer part of the big lips, where the sky shows behind them.
-        let hang = if lip > 6.0 && out < lip - 1.0 && out > lip * 0.2 {
-            lay.spike
-        } else {
-            0
-        };
         // A narrow slot gets no lip: rock over it would only close it into a crack.
-        let brow =
-            !ring.slot && lip > 3.0 && out <= lip && under >= 0 && under <= thick.max(1) + hang;
+        let brow = !ring.slot && lip > 3.0 && out <= lip && under >= 0 && under <= thick.max(1);
         // Large broken blocks standing out of the face, few and far between, their sides knocked crooked.
         let (wx, wy) = (
             x + y / 3 + (ragged * 7.0) as i32,
@@ -284,7 +285,7 @@ fn block_big(
         return None;
     }
     let roof = 5 + (ragged * 4.0) as i32 + lay.thick;
-    if y <= floor || y <= ring.foot + 1 || y > own - roof.max(3) - lay.spike {
+    if y <= floor || y <= ring.foot + 1 || y > own - roof.max(3) {
         return None;
     }
     let inside = reach_to(&ring.low, own, y - 1, -1)? + ragged * 3.0 + lay.out * 0.5;
@@ -378,6 +379,24 @@ impl Cells {
         }
         let w = &mut self.bits[column * self.words + word];
         *w = if solid { *w | bit } else { *w & !bit };
+    }
+
+    /// Hangs `length` cells of rock under every ceiling of the column that is two cells thick or more and has room
+    /// beneath: at least 4 cells stay open under each.
+    pub fn hang(&mut self, column: usize, length: i32) {
+        let mut open = 0;
+        for layer in 0..(self.words * 64) as i32 {
+            if !self.get(column, layer) {
+                open += 1;
+                continue;
+            }
+            if open >= 7 && self.get(column, layer + 1) {
+                for under in 1..=length.min(open - 4) {
+                    self.set(column, layer - under, true);
+                }
+            }
+            open = 0;
+        }
     }
 
     pub fn get(&self, column: usize, layer: i32) -> bool {
