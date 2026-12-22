@@ -349,6 +349,14 @@ impl App {
         self.travel.inside.as_ref().map(|(d, _, _)| d.id)
     }
 
+    /// Whether a gateway is open with the world behind it staged and its near ground on the GPU, so that a walk-in now
+    /// arrives with nothing left to wait for (scripts: `wait_far_side`).
+    pub(super) fn far_side_ready(&self) -> bool {
+        let staged = self.travel.trip.as_ref().and_then(|t| t.parked.as_ref());
+        staged.is_some_and(|p| p.meshes > 0 && p.pending >= VEIL_NEAR)
+            && self.gateway.standing().any(|g| g.passable())
+    }
+
     /// Throws away a trip that was not taken (the gateway closed, or another was conjured).
     pub(super) fn travel_cancel(&mut self) {
         if let Some(t) = self.travel.trip.take() {
