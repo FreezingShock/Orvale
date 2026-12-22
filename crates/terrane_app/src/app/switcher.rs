@@ -189,7 +189,10 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
     let sheet = Rect::from_center_size(centre, Vec2::new(w * grow, h * grow));
     if glass {
         liquid::sheet(ctx, sheet);
-        p.extend(look::trim_shapes(ctx, sheet));
+        // The trim fades with the panel; the glass does so through its layer.
+        let mut trim = p.clone();
+        trim.multiply_opacity(a);
+        trim.extend(look::trim_shapes(ctx, sheet));
     } else {
         p.rect_filled(
             sheet,
