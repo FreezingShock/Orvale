@@ -259,12 +259,15 @@ pub struct Frame {
     pub skinned: Vec<crate::skin::Draw>,
     /// Instanced boxes (particles) this frame (`TERRANE_GPU_PARTICLES`); empty when the toggle is off.
     pub boxes: Vec<crate::gpu_particles::BoxInst>,
+    /// Item drops instanced on the GPU (`TERRANE_GPU_DROPS`); empty when the toggle is off.
+    pub drops: Vec<crate::drop_gpu::Draw>,
 }
 
 impl Frame {
     pub fn clear(&mut self) {
         self.skinned.clear();
         self.boxes.clear();
+        self.drops.clear();
         self.world.clear();
         self.screen.clear();
         self.hand.clear();
@@ -990,6 +993,54 @@ fn box_face(b: &Bx, f: usize, grow: f32) -> (Vec3, [Vec3; 4]) {
     )
 }
 
+/// The corners of one face of `b` for a GPU drop mesh (`drop_gpu`), in the order `boxes_faces` writes them.
+fn drop_face(out: &mut Vec<crate::drop_gpu::DropVert>, b: &Bx, f: usize, rgba: [u8; 4], kind: f32) {
+    let (n, q) = box_face(b, f, 0.0);
+    let grown = box_face(b, f, 1.0).1;
+    let centre = ((q[0] + q[2]) * 0.5).to_array();
+    for i in [0, 1, 2, 0, 2, 3] {
+        let g = (grown[i] - q[i]).to_array().map(|v| v.round() as i8 * 127);
+        out.push(crate::drop_gpu::DropVert {
+            pos: [q[i].x, q[i].y, q[i].z, kind],
+            nrm: n.to_array(),
+            rgba,
+            grow: [g[0], g[1], g[2], 0],
+            centre,
+        });
+    }
+}
+
+/// The faces `boxes_faces` would draw for these boxes and masks, as GPU drop vertices at `alpha`.
+pub fn drop_verts(boxes: &[Bx], faces: Option<&[u8]>, alpha: u8) -> Vec<crate::drop_gpu::DropVert> {
+    let mut out = Vec::new();
+    for (bi, b) in boxes.iter().enumerate() {
+        let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
+        let kind = if b.glow { GLOW } else { LIT };
+        for f in (0..6).filter(|f| mask & (1 << f) != 0) {
+            drop_face(&mut out, b, f, [b.rgb[0], b.rgb[1], b.rgb[2], alpha], kind);
+        }
+    }
+    out
+}
+
+/// `faces_cached`'s faces as GPU drop vertices.
+pub fn drop_cached_verts(faces: &[CachedFace]) -> Vec<crate::drop_gpu::DropVert> {
+    let mut out = Vec::with_capacity(faces.len() * 6);
+    for f in faces {
+        let centre = ((f.q[0] + f.q[2]) * 0.5).to_array();
+        for i in [0, 1, 2, 0, 2, 3] {
+            out.push(crate::drop_gpu::DropVert {
+                pos: [f.q[i].x, f.q[i].y, f.q[i].z, f.kind],
+                nrm: f.n.to_array(),
+                rgba: [f.rgb[0], f.rgb[1], f.rgb[2], 255],
+                grow: [0; 4],
+                centre,
+            });
+        }
+    }
+    out
+}
+
 /// The GPU side: one growing vertex buffer, two pipelines.
 pub struct Renderer {
     world: wgpu::RenderPipeline,
@@ -1008,6 +1059,7 @@ pub struct Renderer {
     /// First vertex and count of the figures drawn after the glass, after the hand.
     preview: (u32, u32),
     /// GPU-skinned figures (`TERRANE_GPU_SKIN`).
+    drops: crate::drop_gpu::Drops,
     skin: crate::skin::Skinner,
     /// Instanced boxes (`TERRANE_GPU_PARTICLES`): pipeline, buffer, capacity in bytes, solid count, total count.
     boxes: wgpu::RenderPipeline,
@@ -1141,6 +1193,13 @@ impl Renderer {
             blend.clone().expect("actor blend"),
             depth,
         );
+        let drops = crate::drop_gpu::Drops::new(
+            device,
+            &shader,
+            groups,
+            blend.clone().expect("actor blend"),
+            depth,
+        );
         let boxes = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("actor boxes"),
             layout: Some(layout),
@@ -1194,6 +1253,7 @@ impl Renderer {
             hand: (0, 0),
             preview: (0, 0),
             skin,
+            drops,
             boxes,
             box_buffer,
             box_capacity,
@@ -1255,6 +1315,9 @@ impl Renderer {
     /// Copy this frame's triangles to the GPU. The buffer grows when a frame needs more room.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
         self.skin.upload(device, queue, &frame.skinned);
+        self.drops.upload(device, queue, &frame.drops);
+        self.drops
+            .place(&frame.world, |t| !t.iter().all(is_solid_vert));
         self.upload_boxes(device, queue, frame);
         let n = (frame.world.len() + frame.screen.len() + frame.hand.len() + frame.preview.len())
             as u64;
@@ -1351,6 +1414,7 @@ impl Renderer {
             pass.draw(0..self.split, 0..1);
         }
         self.skin.draw(pass);
+        self.drops.draw_solid(pass);
         self.draw_boxes(pass, 0..self.box_split);
     }
 
@@ -1362,11 +1426,14 @@ impl Renderer {
     /// The see-through world shapes (soft shadows, fading particles), drawn after the water.
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
         let (w, _) = self.counts;
-        if w > self.split {
-            pass.set_vertex_buffer(0, self.buffer.slice(..));
-            pass.set_pipeline(&self.world);
-            pass.draw(self.split..w, 0..1);
-        }
+        let split = self.split;
+        // The see-through world triangles, with the see-through parts of the GPU drops at their places among them.
+        self.drops
+            .draw_see_through(pass, w.saturating_sub(split), |pass, run| {
+                pass.set_vertex_buffer(0, self.buffer.slice(..));
+                pass.set_pipeline(&self.world);
+                pass.draw(split + run.start..split + run.end, 0..1);
+            });
         self.draw_boxes(pass, self.box_split..self.box_count);
     }
 

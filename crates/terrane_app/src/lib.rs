@@ -18,6 +18,7 @@ pub mod cloud_cache;
 pub mod crowd;
 pub mod cull;
 pub mod damage_num;
+pub mod drop_gpu;
 pub mod flame_fx;
 pub mod follow;
 pub mod frame_stats;

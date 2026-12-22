@@ -48,6 +48,44 @@ fn vs_skin(@location(0) pos: vec4<f32>, @location(1) nrm: vec3<f32>, @location(2
     return out;
 }
 
+// GPU drops (drop_gpu.rs, TERRANE_GPU_DROPS): one part of one dropped item, picked by instance.
+struct DropPart {
+    model: mat4x4<f32>,
+    color: vec4<f32>,
+    eye_grow: vec4<f32>,
+    // far, kind (0 = the vertex's own), faces kept (0 all, 1 front, 2 back), unused.
+    mode: vec4<f32>,
+};
+@group(2) @binding(2) var<storage, read> drop_parts: array<DropPart>;
+
+@vertex
+fn vs_drop(@location(0) pos: vec4<f32>, @location(1) nrm: vec3<f32>, @location(2) color: vec4<f32>,
+           @location(3) grow: vec4<f32>, @location(4) centre: vec3<f32>,
+           @builtin(instance_index) part: u32) -> AOut {
+    let p = drop_parts[part];
+    let eye = p.eye_grow.xyz;
+    var w = (p.model * vec4<f32>(pos.xyz + grow.xyz * p.eye_grow.w, 1.0)).xyz;
+    // A drop's scale is the same on every axis, so the model matrix turns a normal as it is.
+    let n = normalize((p.model * vec4<f32>(nrm, 0.0)).xyz);
+    let mid = (p.model * vec4<f32>(centre + nrm * p.eye_grow.w, 1.0)).xyz;
+    let facing = dot(n, mid - eye);
+    let dropped = (p.mode.z == 1.0 && facing >= 0.0) || (p.mode.z == 2.0 && facing <= 0.0);
+    if (p.mode.x > 0.0) { w = w + normalize(w - eye) * p.mode.x; }
+    var out: AOut;
+    out.clip = g.view_proj * vec4<f32>(w, 1.0);
+    // Every corner of a face takes the same answer, so a dropped face is three points in one place, off screen.
+    if (dropped) { out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    out.world = w;
+    out.nrm = n;
+    out.color = color;
+    out.kind = pos.w;
+    if (p.mode.y > 0.0) {
+        out.color = p.color;
+        out.kind = p.mode.y;
+    }
+    return out;
+}
+
 // Instanced boxes (gpu_particles.rs, TERRANE_GPU_PARTICLES): the 12 triangles Frame::cube / Frame::streak write,
 // from the vertex index. Face k (0..2) lies along half-axis k, + side then - side; its corners go -u-w, +u-w, +u+w,
 // -u+w with u, w the next two half-axes.
