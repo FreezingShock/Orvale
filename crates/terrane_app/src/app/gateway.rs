@@ -6,7 +6,10 @@ use terrane_core::particles::Pool;
 use terrane_core::radial::Wheel;
 
 /// Seconds the swirl takes to break up off the screen once the far side is there.
-const VEIL_OUT: f32 = 0.3;
+const VEIL_OUT: f32 = 0.22;
+/// How fast the swirl turns over the screen, radians a second. Fast, so a wait for the far side reads as being inside a
+/// moving swirl and never as a still mosaic.
+const VEIL_SPIN: f32 = 7.0;
 
 /// The swirl still over the screen in the first moments past a gateway. The frame before the crossing is all swirl, so
 /// it goes on in the next world and breaks up from the middle; while the far side is not loaded it stays.
@@ -29,9 +32,14 @@ impl Veil {
     /// middle first, so the new world opens outward.
     fn draw(&self, frame: &mut crate::actor::Frame, screen: [f32; 2]) {
         /// Cells from the middle of the screen to its top.
-        const HALF_ROWS: i32 = 5;
-        /// How much of the swirl's radius the half height of the screen shows: about what the eye saw a frame ago.
-        const ZOOM: f32 = 0.35;
+        const HALF_ROWS: i32 = 9;
+        /// How much of the swirl's radius the half height of the screen shows: at the crossing about what the eye saw a
+        /// frame ago, then the whole swirl, its arms in view, as the player is drawn in.
+        const NEAR: f32 = 0.35;
+        const WHOLE: f32 = 0.6;
+        const PULL: f32 = 0.2;
+        let k = (self.age / PULL).min(1.0);
+        let zoom = NEAR + (WHOLE - NEAR) * k * (2.0 - k);
         let gone = self.gone();
         let [w, h] = screen;
         let size = h * 0.5 / HALF_ROWS as f32;
@@ -50,7 +58,7 @@ impl Veil {
                 let (cx, cy) = (w * 0.5 + x * size, h * 0.5 + y * size);
                 // Whole cells overlap by a hair, so no line of the world shows between them.
                 let half = size * 0.5 * left + 0.3;
-                let [r, g, b] = swirl_rgb(sx * ZOOM, -sy * ZOOM, self.phase, self.tint);
+                let [r, g, b] = swirl_rgb(sx * zoom, -sy * zoom, self.phase, self.tint);
                 frame.rect(
                     screen,
                     [cx - half, cy - half],
@@ -64,7 +72,7 @@ impl Veil {
     /// Moves it on; `ready` says the far side may be seen. False once it is gone.
     pub(crate) fn step(&mut self, dt: f32, ready: bool) -> bool {
         self.age += dt;
-        self.phase += dt * 1.8;
+        self.phase += dt * VEIL_SPIN;
         match self.lifting.as_mut() {
             Some(t) => *t += dt,
             None if ready => self.lifting = Some(0.0),

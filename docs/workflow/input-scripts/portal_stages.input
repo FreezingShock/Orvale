@@ -33,6 +33,8 @@ shot a6_idle
 wait 8
 shot a7_idle_later
 # A slow renderer moves about half a block a frame, so every frame of the walk is filmed.
+# Let the Garden load, as the time a player takes does; a fast PC films the idle in under a second.
+wait_ms 1500
 key down KeyW
 wait 1
 shot b01_walk

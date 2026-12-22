@@ -385,6 +385,7 @@ impl App {
         let age = trip.st.since.elapsed().as_secs_f32() * 1e3;
         // The old world's chests, signs and banners go to its own folder before the world changes.
         self.world_files_save();
+        let mut split = vec![t0.elapsed()];
         // Leaving home: remember the spot to come back to. Coming home: forget the dimension.
         match &trip.dim {
             Some(spec) => {
@@ -433,6 +434,7 @@ impl App {
         self.world_thread = Some(trip.st.thread);
         self.sent_centre = [i32::MAX; 3];
         self.sent_preload = None;
+        split.push(t0.elapsed());
         let mut pending = 0.0;
         if let Some(gpu) = self.gpu.as_mut() {
             match parked.take() {
@@ -454,6 +456,7 @@ impl App {
             }
             gpu.pool.set_pending(pending);
         }
+        split.push(t0.elapsed());
         self.travel.arrived = Some(Instant::now());
         // A dimension has its own sky: clear weather there, the world's own again at home.
         self.weather.forced = if self.travel.inside.is_some() {
@@ -465,11 +468,19 @@ impl App {
             None
         };
         self.world_files_load();
+        split.push(t0.elapsed());
+        // Where a slow swap went: saving the old world's files, the player and ground, the GPU pool, loading files.
+        let steps: Vec<String> = std::iter::once(Default::default())
+            .chain(split.iter().copied())
+            .zip(&split)
+            .map(|(a, b): (std::time::Duration, _)| format!("{:.1}", (*b - a).as_secs_f32() * 1e3))
+            .collect();
         self.travel.held = held;
         self.travel.replay_since = (held_n > 0).then(Instant::now);
         dim_log(&format!(
-            "dim: swap {:.1} ms, {} chunks on the GPU, nearest missing {:.0} blocks, ground {}, {} messages ready, {} held ({} MB; chunks by level {}), preloaded {:.0} ms before",
+            "dim: swap {:.1} ms (save, move, gpu, load: {}), {} chunks on the GPU, nearest missing {:.0} blocks, ground {}, {} messages ready, {} held ({} MB; chunks by level {}), preloaded {:.0} ms before",
             t0.elapsed().as_secs_f32() * 1e3,
+            steps.join(" "),
             on_gpu,
             pending,
             if self.spawn_settle { "to come" } else { "ready" },

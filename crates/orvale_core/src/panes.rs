@@ -235,6 +235,17 @@ pub fn item_voxels(id: BlockId) -> Vec<Voxel> {
 mod tests {
     use super::*;
 
+    /// Each pane is cut from its stained cube, so the cube needs a recipe of its own (21 Dec 2026: none had one).
+    #[test]
+    fn every_stained_glass_is_dyed_from_glass() {
+        use crate::gameplay::recipe;
+        for c in &crate::dyes::COLOURS {
+            let key = format!("{}_glass", c.name);
+            let r = recipe::by_key(&key).unwrap_or_else(|| panic!("no recipe makes {key}"));
+            assert_eq!(r.ingredients, [("glass", 8), (c.dye, 1)]);
+        }
+    }
+
     fn pane() -> BlockId {
         pane_id().expect("pane block")
     }
