@@ -42,3 +42,5 @@ Read when you write or fix a `TERRANE_INPUT` script. Rules for every change are 
 - **Scripted scroll must reach egui.** Act::Scroll only called on_scroll, which returns early while a menu is open, so wheel scrolling in menus could not be scripted or seen in captures. Instead: Use the script's scroll step (now injects egui::Event::MouseWheel via Ui::inject_wheel) and capture after it.
 
 - **Opening a villager's trades.** face_crowd 4.5 job picked the elder, who sells nothing, and a flower took the click. Instead: Use face_crowd 2.8 grower, skip the talk with ShiftLeft, then Digit2: see trade_menu.input.
+
+- **Aim lags after placing a block.** expect aimed failed with wait 8 on a slow box, though the block was there. Instead: Use wait 24 between placing a block and expect aimed.

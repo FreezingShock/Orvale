@@ -88,7 +88,9 @@ Marcellus for titles, buttons and labels. Spectral (Regular, SemiBold) for every
   below changed the track and knob sizes.)
 - **Toggle.** 48 by 26 px. Off: `DUSK` fill, `STROKE` outline, `FAINT` knob on the left. On: `EMBER` fill, `NIGHT`
   knob on the right.
-- **Panels.** `PANEL` fill, 1 px `RULE` border (a panel is a surface; its edge is a divider, not a control).
+- **Menu panels and buttons (22 Dec 2026).** The Oathblade trim of `brand/STYLE.md`: `look::trim_shapes` for a glass
+  panel, `look::divider` for the rule with the gem, and `widgets::button`. HUD plates and tooltips keep their own frames.
+- **HUD panels.** `PANEL` fill, 1 px `RULE` border (a panel is a surface; its edge is a divider, not a control).
 - **Choice rows** (for example Leaf quality) sit on one line (#158).
 
 ## The cairn mark
