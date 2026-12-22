@@ -100,9 +100,32 @@ const PLAY_THREADS: usize = 5;
 /// True while the player is in the world, where an even frame matters more than the last bit of load time.
 static PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The app says each frame whether the player is in the world (not on the title or waiting for the ground).
-pub(crate) fn set_playing(on: bool) {
+/// True for a moment after a walk through a portal (`calm`).
+static CALM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Threads a batch gets in that moment, and how long it lasts. The frame is then taking in the thousands of chunks
+/// that waited behind the portal: on the PC (22 Dec 2026, portal_pc_G1 and G2) 35 of 36 frames over 50 ms came after
+/// arriving in the Garden while it was still being built, and none while the same threads built it before the walk-in.
+const CALM_THREADS: usize = 2;
+const CALM_MS: u64 = 1500;
+
+/// Whether an arrival `since` ago is still settling in. `TERRANE_CALM_MS` replaces the length; 0 is off, the old way.
+pub(crate) fn calm(since: Option<std::time::Duration>) -> bool {
+    static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let ms = *MS.get_or_init(|| {
+        std::env::var("TERRANE_CALM_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(CALM_MS)
+    });
+    since.is_some_and(|t| t.as_millis() < ms as u128)
+}
+
+/// The app says each frame whether the player is in the world (not on the title or waiting for the ground), and
+/// whether they have only just walked in through a portal.
+pub(crate) fn set_playing(on: bool, calm: bool) {
     PLAYING.store(on, std::sync::atomic::Ordering::Relaxed);
+    CALM.store(calm, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Threads in play for `cores` logical cores: half of them, between one and `PLAY_THREADS`, and never more than the
@@ -136,7 +159,12 @@ pub(crate) fn threads() -> usize {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     let full = cores.saturating_sub(2).clamp(1, MAX_THREADS);
     if PLAYING.load(std::sync::atomic::Ordering::Relaxed) {
-        play_override().unwrap_or_else(|| play_threads(cores, full))
+        let n = play_override().unwrap_or_else(|| play_threads(cores, full));
+        if CALM.load(std::sync::atomic::Ordering::Relaxed) {
+            n.min(CALM_THREADS)
+        } else {
+            n
+        }
     } else {
         full
     }
@@ -584,5 +612,12 @@ mod tests {
         assert_eq!(play_threads(4, 2), 2);
         assert_eq!(play_threads(2, 1), 1);
         assert_eq!(play_threads(1, 1), 1);
+    }
+
+    #[test]
+    fn an_arrival_is_calm_for_a_moment() {
+        let after = |ms| calm(Some(std::time::Duration::from_millis(ms)));
+        assert!(after(0) && after(CALM_MS - 1));
+        assert!(!after(CALM_MS) && !calm(None));
     }
 }
