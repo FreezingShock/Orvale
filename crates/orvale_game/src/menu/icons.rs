@@ -390,7 +390,7 @@ pub fn icon_button_label(
         painter,
         face,
         theme::BUTTON_CHAMFER,
-        mix(theme::STROKE, theme::EMBER_SOFT, hot),
+        mix(theme::BRAND_GOLD, theme::BRAND_GOLD_LIGHT, hot),
         0.2 + 0.1 * hot,
     );
     let ink = if hot > 0.5 {

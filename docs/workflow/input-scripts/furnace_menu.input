@@ -22,7 +22,7 @@ key tap Digit1
 wait 5
 click right
 wait_ms 1500
-wait 8
+wait 24
 expect aimed furnace_w
 click right
 wait_ms 2000

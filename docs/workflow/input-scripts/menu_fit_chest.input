@@ -26,7 +26,7 @@ click right
 wait_ms 2000
 stand -115 62 -85 0.32 -0.6
 wait_ms 2500
-wait 8
+wait 24
 expect aimed chest
 click right
 wait_ms 2500

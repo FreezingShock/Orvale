@@ -748,6 +748,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, acti
             if liquid::on(ui.ctx()) {
                 // The settings sit on one glass sheet, so the text stays readable over the blur.
                 liquid::sheet(ui.ctx(), page);
+                ui.painter().extend(look::trim_shapes(ui.ctx(), page));
             } else {
                 // A raised stone page: stepped shadow, face and double frame, under the content.
                 ui.painter().extend(look::panel_shapes(page));
