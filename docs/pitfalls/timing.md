@@ -45,3 +45,5 @@ Read when you bench, tune speed, load time or memory. Rules for every change are
 - **Compare one camera with drops lying and picked up.** After a big sweep the before/after frame times mixed two views (wheat, then bare soil). Instead: Give pickup_range and time the same view again; that isolates what the drops cost.
 
 - **More mesh threads can stall frames and finish no sooner.** 12 mesh threads in play gave 78-95 frames over 50 ms a run, 5 gave 17-21, and the world settled no later (PC, 21 Dec). Instead: Try fewer threads before hunting for a slow function when every span of a slow frame is stretched at once.
+
+- **A big actor upload is geometry rebuilt every frame.** 200 lying drops were 300k vertices (10 MB) a frame; the cost showed as char_prof upload. Instead: TERRANE_CHAR_PROFILE=1 upload above 1 ms: put the mesh on the GPU once and send a small record (drop_gpu.rs, skin.rs).

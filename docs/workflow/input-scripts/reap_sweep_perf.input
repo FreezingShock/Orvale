@@ -5,7 +5,7 @@
 # Run: TERRANE_FARM_LAB=1 TERRANE_FRAME_LOG=<file> XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
 # The last two 15 s windows stand at the field's centre: first with the drops lying, then with all of them picked up.
 # Run reap_sweep_control.input too (same stops, no sweep), and this file once with TERRANE_DROP_CROWD=0 (no crowd
-# merging). TERRANE_GPU_TIME=1 and TERRANE_CHAR_PROFILE=1 say where a slow frame goes.
+# merging) and once with TERRANE_GPU_DROPS=0 (drop triangles built on the CPU each frame). TERRANE_GPU_TIME=1 and TERRANE_CHAR_PROFILE=1 say where a slow frame goes.
 # Add `chat type /attribute give farming_fortune 1000` (open, send) before the click to load the pickup streak too.
 wait_ms 8000
 # Press and release on one frame, so a slow software renderer still counts it as a click.

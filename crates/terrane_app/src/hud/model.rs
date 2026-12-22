@@ -369,6 +369,8 @@ pub struct DropMesh {
     pub enchanted: bool,
     /// `boxes` and `open` as faces, built once (`actor::cached_faces`).
     cached: Vec<crate::actor::CachedFace>,
+    /// The same faces on the GPU (`drop_gpu`).
+    gpu: crate::drop_gpu::Mesh,
 }
 
 impl DropMesh {
@@ -441,7 +443,19 @@ impl DropMesh {
             hide_shell_faces(&boxes, &mut open);
         }
         let cached = crate::actor::cached_faces(&boxes, Some(&open));
+        let enchanted = enchant_shine_rgb_real(stack).is_some();
+        let gpu = crate::drop_gpu::Mesh::new([
+            crate::actor::drop_cached_verts(&cached),
+            crate::actor::drop_verts(&clear, None, 0),
+            crate::actor::drop_verts(&shell, Some(&faces), 255),
+            if enchanted {
+                crate::actor::drop_verts(&boxes, Some(&open), 255)
+            } else {
+                Vec::new()
+            },
+        ]);
         DropMesh {
+            gpu,
             cached,
             open,
             boxes,
@@ -454,7 +468,7 @@ impl DropMesh {
             form: look.form,
             glow: look.glow,
             rarity: drop_rarity(stack).colour(),
-            enchanted: enchant_shine_rgb_real(stack).is_some(),
+            enchanted,
         }
     }
 
@@ -576,6 +590,13 @@ pub fn draw_drop(
             frame.boxes_inst(m, &mesh.proxy, 255);
             continue;
         }
+        // The glint fill, on the first copy of enchanted gear while the Options toggle is on.
+        let glint = ci == 0 && mesh.enchanted && shine_parts().1;
+        if crate::drop_gpu::on() {
+            let halo = detail == Detail::Full && ci == 0;
+            drop_parts(frame, mesh, m, size, eye, glint, halo);
+            continue;
+        }
         crate::char_prof::lap("drop:other");
         frame.faces_cached_facing(Layer::World, m, &mesh.cached, 255, eye);
         crate::char_prof::lap("drop:body");
@@ -583,7 +604,6 @@ pub fn draw_drop(
         // glint fill joins it on enchanted gear and follows the Options toggle, as held items and icons do.
         // The heap's second and third copies sit against the first: they keep the outline, and the glint and halo are
         // drawn once, on the first copy, so a stack costs far fewer vertices.
-        let glint = ci == 0 && mesh.enchanted && shine_parts().1;
         draw_shine(
             frame,
             Layer::World,
@@ -623,6 +643,57 @@ pub fn draw_drop(
         if fade > 0.0 {
             frame.pool(ground, 0.42, mesh.rarity, 0.5 / (1.0 + 2.0 * lift) * fade);
         }
+    }
+}
+
+/// One copy of a drop on the GPU: the model, then the clear copy, rim, glint and halo in the order the CPU path writes
+/// them (`draw_shine` and the halo above).
+fn drop_parts(
+    frame: &mut Frame,
+    mesh: &DropMesh,
+    m: Mat4,
+    size: f32,
+    eye: Vec3,
+    glint: bool,
+    halo: bool,
+) {
+    use crate::drop_gpu::{Draw, Keep, PartGpu};
+    let gpu = &mesh.gpu;
+    let at = frame.world.len();
+    let mut add = |range: &std::ops::Range<u32>, part: PartGpu, solid: bool| {
+        frame.drops.push(Draw {
+            mesh: gpu.clone(),
+            range: range.clone(),
+            part,
+            solid,
+            at,
+        });
+    };
+    let rgb = mesh.rarity;
+    add(&gpu.body, PartGpu::new(m, eye, Keep::Front), true);
+    add(&gpu.clear, PartGpu::new(m, eye, Keep::All), false);
+    let rim = PartGpu::new(m, eye, Keep::Back).shell(
+        RIM / size,
+        size * DROP_RIM_FAR,
+        crate::actor::GLOW,
+        rgb,
+        HELD_RIM_ALPHA,
+    );
+    add(&gpu.shell, rim, false);
+    if glint {
+        let part = PartGpu::new(m, eye, Keep::Front).shell(
+            HELD_GLINT_GROW / size,
+            0.0,
+            crate::actor::GLINT,
+            rgb,
+            HELD_GLINT_ALPHA,
+        );
+        add(&gpu.glint, part, false);
+    }
+    if halo {
+        let part =
+            PartGpu::new(m, eye, Keep::Back).shell(HALO / size, 0.0, crate::actor::GLOW, rgb, 40);
+        add(&gpu.shell, part, false);
     }
 }
 
