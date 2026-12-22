@@ -1,5 +1,5 @@
 //! Orvale launcher: the first thing the player sees. A borderless themed window: a slideshow of real screenshots
-//! fills it, a column on the left holds the lockup, an icon row, the latest update and the controls, and the round
+//! fills it, a column on the left holds an icon row, the latest update and the controls, and the round
 //! Play (or Update) button sits bottom right. Settings and the update feed open as side sheets. Play starts the game
 //! (`terrane_app`, next to this file) and closes the window. Update pulls origin/main and rebuilds the game; then the
 //! window rebuilds itself and opens again.
@@ -75,8 +75,10 @@ const MODAL_MAX_HEIGHT: f32 = 720.0;
 /// The left column: where it starts and how wide it is. It sits below the top strip.
 const COLUMN_X: f32 = 26.0;
 const COLUMN_W: f32 = 320.0;
-/// The top strip with the lockup and the window buttons.
-const TOP: f32 = 52.0;
+/// The top strip with the brand title and the window buttons.
+const TOP: f32 = 64.0;
+/// How tall the brand title is in the top strip.
+const TITLE_H: f32 = 58.0;
 /// The Play / Update button, bottom right: a stone rectangle this size.
 const PLAY_SIZE: Vec2 = Vec2::new(220.0, 90.0);
 /// Seconds each screenshot stays up, and how long its crossfade takes.
@@ -369,6 +371,11 @@ fn decode_shot(bytes: &[u8]) -> Option<egui::ColorImage> {
     Some(egui::ColorImage::from_rgba_unmultiplied(size, &rgba))
 }
 
+/// The brand title built into the launcher. The test below proves it decodes.
+fn brand_title() -> egui::ColorImage {
+    decode_shot(orvale_shell::brand::TITLE_SMALL_PNG).unwrap_or_else(egui::ColorImage::example)
+}
+
 /// This machine's RAM in MiB: the total, and what is free now.
 #[derive(Clone, Copy)]
 struct Ram {
@@ -435,7 +442,7 @@ struct Launcher {
     game_started: bool,
     /// The game's process, when Play started it with the launcher left open. Checked each frame for its exit code.
     game_child: Option<std::process::Child>,
-    /// The app icon, drawn as the brand mark in the top strip.
+    /// The brand title, drawn in the top strip.
     brand: egui::TextureHandle,
     /// The saved worlds, newest first, read from the saves folder and refreshed every `WORLDS_REFRESH`.
     worlds: worlds::Saves,
@@ -510,14 +517,12 @@ impl Launcher {
             game_child: None,
             brand: ctx.load_texture(
                 "brand",
-                egui::ColorImage::from_rgba_unmultiplied(
-                    [
-                        orvale_shell::icon::SIZE as usize,
-                        orvale_shell::icon::SIZE as usize,
-                    ],
-                    orvale_shell::icon::RGBA,
-                ),
-                egui::TextureOptions::LINEAR,
+                brand_title(),
+                // Mipmaps keep the fine edges of the lettering smooth at a third of the picture's size.
+                egui::TextureOptions {
+                    mipmap_mode: Some(egui::TextureFilter::Linear),
+                    ..egui::TextureOptions::LINEAR
+                },
             ),
             worlds: worlds::load(),
             // Capture hook: ORVALE_LAUNCHER_TAB=characters opens the saves card on its characters tab.
@@ -927,7 +932,7 @@ impl Launcher {
         painter.add(egui::Shape::mesh(mesh));
     }
 
-    /// The top strip: the lockup and the version on the left, the window buttons on the right. Dragging it moves
+    /// The top strip: the brand title and the version on the left, the window buttons on the right. Dragging it moves
     /// the borderless window.
     fn title_strip(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (rect, drag) =
@@ -938,23 +943,22 @@ impl Launcher {
         let painter = ui.painter();
         // A dark band behind the whole strip, so no screenshot text sits behind the version plate.
         painter.rect_filled(rect, 0.0, ui::with_alpha(theme::NIGHT, 0.92));
-        // The app icon, then the wordmark in the display face.
-        let icon = Rect::from_min_size(
-            Pos2::new(COLUMN_X, rect.center().y - 22.0),
-            Vec2::splat(44.0),
+        // The brand title (the name with the sword), over a gold rule along the foot of the strip.
+        let size = self.brand.size_vec2();
+        let title = Rect::from_min_size(
+            Pos2::new(COLUMN_X, rect.center().y - TITLE_H / 2.0),
+            Vec2::new(TITLE_H * size.x / size.y, TITLE_H),
         );
         painter.image(
             self.brand.id(),
-            icon,
+            title,
             Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
             Color32::WHITE,
         );
-        painter.text(
-            Pos2::new(icon.right() + 12.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            "ORVALE",
-            ui::display(28.0),
-            color(theme::CREAM),
+        ui::divider(
+            painter,
+            Pos2::new(rect.center().x, rect.bottom()),
+            rect.width(),
         );
         // The version in Spectral with lining figures (so 0 reads as zero and 1 as one), on the navy plate: light
         // gray digits, a gray separator dot.
@@ -982,7 +986,7 @@ impl Launcher {
             color(theme::SHADE),
             Stroke::NONE,
         ));
-        ui::plate(painter, plate, 5.0, color(VERSION_PLATE), theme::STROKE);
+        ui::plate(painter, plate, 5.0, color(VERSION_PLATE), theme::BRAND_GOLD);
         let mut x = plate.left() + 12.0;
         let y = plate.center().y - height / 2.0;
         for (galley, colour) in pieces {
@@ -1037,7 +1041,7 @@ impl Launcher {
         let can_play = self.running.is_none() && !self.update.locks_play();
         let mut continue_seed = None;
         let mut tab = self.show_characters;
-        let ((), _card) = ui::plate_card(ui, margin as f32, theme::STROKE, |ui| {
+        let ((), _card) = ui::plate_card(ui, margin as f32, theme::BRAND_GOLD, |ui| {
             // Nothing in the saves card is selectable text.
             ui.style_mut().interaction.selectable_labels = false;
             ui.horizontal(|ui| {
@@ -1434,7 +1438,7 @@ impl Launcher {
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
                 // A dark stone card behind the text, so it reads over a bright sky or sand.
-                ui::plate_card_sized(ui, 12.0, theme::STROKE, false, |ui| {
+                ui::plate_card_sized(ui, 12.0, theme::BRAND_GOLD, false, |ui| {
                     for (line, attention) in lines.into_iter().rev() {
                         if attention {
                             // The icon sits on the left of the text, centred on it, and the row is only as wide as its content.
@@ -1484,7 +1488,7 @@ impl Launcher {
             plate,
             ui::CUT,
             ui::with_alpha(theme::PANEL, 0.92),
-            theme::STROKE,
+            theme::BRAND_GOLD,
         );
         let text_pos = plate.left_top() + Vec2::new(18.0, (plate.height() - galley.size().y) / 2.0);
         painter.galley(text_pos, galley, color(theme::CREAM));
@@ -2402,7 +2406,7 @@ impl Launcher {
             .find(|(_, lines)| !lines.is_empty())
             .map(|(c, lines)| (c.clone(), lines));
         let (margin, gap) = if tight { (12.0, 6.0) } else { (16.0, 10.0) };
-        let (button_rect, card) = ui::plate_card(ui, margin, theme::STROKE, |ui| {
+        let (button_rect, card) = ui::plate_card(ui, margin, theme::BRAND_GOLD, |ui| {
             ui.label(
                 RichText::new("LATEST UPDATE")
                     .size(14.0)
@@ -3056,5 +3060,13 @@ fn milestone_patches(ui: &mut egui::Ui, group: &updates::Group, notes: &Notes, a
             ui.add_space(4.0);
         }
         ui.add_space(6.0);
+    }
+}
+
+#[cfg(test)]
+mod brand_tests {
+    #[test]
+    fn the_brand_title_decodes() {
+        assert_eq!(super::brand_title().size, [400, 144]);
     }
 }

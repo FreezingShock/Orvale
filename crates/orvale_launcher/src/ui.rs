@@ -1,4 +1,4 @@
-//! The launcher's drawn parts: the cairn mark, the round action button, the progress ring, the confirmation
+//! The launcher's drawn parts: the brand trim and divider, the round action button, the progress ring, the confirmation
 //! tick, and the small icons. Everything is drawn with egui's painter from `orvale_shell::theme` colours.
 use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Pos2, Rect, Response, Sense, Stroke, Vec2,
@@ -409,16 +409,52 @@ pub fn plate(painter: &egui::Painter, rect: Rect, cut: f32, fill: Color32, edge:
         fill,
         Stroke::NONE,
     ));
-    painter.add(egui::Shape::closed_line(
-        bevel_points(rect, cut),
-        Stroke::new(1.0, color(edge)),
-    ));
-    painter.rect_stroke(
-        rect.shrink(3.0),
-        0.0,
-        Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
-        egui::StrokeKind::Inside,
-    );
+    let (outline, inner) = frame_strokes(edge);
+    painter.add(egui::Shape::closed_line(bevel_points(rect, cut), outline));
+    painter.rect_stroke(rect.shrink(3.0), 0.0, inner, egui::StrokeKind::Inside);
+}
+
+/// A plate's outline and the fine line inside it. `theme::BRAND_GOLD` gives the menus' gold frame (a 2 point line and a
+/// fainter gold hairline); any other colour gives a single line of it over a quiet rule.
+fn frame_strokes(edge: theme::Rgb) -> (Stroke, Stroke) {
+    if edge == theme::BRAND_GOLD {
+        (
+            Stroke::new(2.0, color(edge)),
+            Stroke::new(1.0, with_alpha(edge, 0.45)),
+        )
+    } else {
+        (
+            Stroke::new(1.0, color(edge)),
+            Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
+        )
+    }
+}
+
+/// The brand divider, as in the game's menus: a gold rule `width` long that fades out at both ends, with the sword's
+/// cyan gem at its middle, `at`.
+pub fn divider(painter: &egui::Painter, at: Pos2, width: f32) {
+    let half = width * 0.5;
+    let solid = color(theme::BRAND_GOLD);
+    let clear = with_alpha(theme::BRAND_GOLD, 0.0);
+    let mut mesh = egui::Mesh::default();
+    for (x, c) in [(-half, clear), (0.0, solid), (half, clear)] {
+        mesh.colored_vertex(Pos2::new(at.x + x, at.y - 1.0), c);
+        mesh.colored_vertex(Pos2::new(at.x + x, at.y + 1.0), c);
+    }
+    for i in [0, 2] {
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i + 1, i + 2, i + 3);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+    for (radius, fill) in [(6.0, theme::BRAND_INK), (4.0, theme::BRAND_GEM)] {
+        let points = [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)]
+            .map(|(x, y)| at + Vec2::new(x, y) * radius);
+        painter.add(egui::Shape::convex_polygon(
+            points.to_vec(),
+            color(fill),
+            Stroke::NONE,
+        ));
+    }
 }
 
 /// A card on a bevelled plate. The plate is painted behind the content, after it is laid out, so the card sizes to
@@ -457,17 +493,11 @@ pub fn plate_card_sized<R>(
         with_alpha(theme::PANEL, 0.97),
         Stroke::NONE,
     ));
-    shapes.push(egui::Shape::closed_line(
-        bevel_points(rect, CUT),
-        Stroke::new(1.0, color(edge)),
-    ));
+    let (outline, inner) = frame_strokes(edge);
+    shapes.push(egui::Shape::closed_line(bevel_points(rect, CUT), outline));
     ui.painter().set(slot, egui::Shape::Vec(shapes));
-    ui.painter().rect_stroke(
-        rect.shrink(3.0),
-        0.0,
-        Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
-        egui::StrokeKind::Inside,
-    );
+    ui.painter()
+        .rect_stroke(rect.shrink(3.0), 0.0, inner, egui::StrokeKind::Inside);
     (framed.inner, rect)
 }
 
@@ -519,7 +549,7 @@ pub fn bevel_button(
         ),
         Style::Secondary => (
             mix(theme::PANEL, theme::HAZE, hover_t),
-            mix_rgb(theme::STROKE, theme::EMBER, hover_t),
+            mix_rgb(theme::STROKE, theme::BRAND_GOLD_LIGHT, hover_t),
             mix_rgb(theme::CREAM, theme::GLOW, hover_t),
         ),
         Style::Update => (
@@ -921,7 +951,7 @@ pub fn stone_text(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str
 }
 
 /// The game's raised stone panel over a known rectangle (the in-game menus' `panel_shapes`): a hard shade
-/// stepped down, the panel face with a lit band along its top, an outer stroke and an inner rule, corners cut.
+/// stepped down, the panel face with a lit band along its top, a gold line and a fainter one inside it, corners cut.
 pub fn game_panel(r: Rect) -> Vec<egui::Shape> {
     let c = theme::PANEL_CHAMFER;
     let inner = r.shrink(theme::PANEL_FRAME_INSET);
@@ -942,10 +972,13 @@ pub fn game_panel(r: Rect) -> Vec<egui::Shape> {
         ),
         egui::Shape::convex_polygon(bevel_points(r, c), color(theme::PANEL), Stroke::NONE),
         egui::Shape::convex_polygon(band_pts, color(theme::PANEL_HI), Stroke::NONE),
-        egui::Shape::closed_line(bevel_points(r, c), Stroke::new(1.0, color(theme::STROKE))),
+        egui::Shape::closed_line(
+            bevel_points(r, c),
+            Stroke::new(2.0, color(theme::BRAND_GOLD)),
+        ),
         egui::Shape::closed_line(
             bevel_points(inner, (c - theme::PANEL_FRAME_INSET).max(1.0)),
-            Stroke::new(1.0, color(theme::RULE)),
+            Stroke::new(1.0, with_alpha(theme::BRAND_GOLD, 0.7)),
         ),
     ]
 }
