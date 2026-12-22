@@ -1,7 +1,7 @@
 # 2026-12-22 letting go of the old world gently
 
 ## Found (PC logs portal_pc_G1, G2: main with #1903)
-- 32 of the 33 slow frames with their spans in the logs (50 to 110 ms, screenshot readbacks left out) come between
+- 35 of the 36 slow frames in the logs (50 to 110 ms, screenshot readbacks left out) come between
   arriving in the Garden and the next `preload home`. One follows an arrival at home.
 - Every span stretches at once (chat, uniforms, ui, pump), so the main thread is held up, not busy.
 - The Garden building faster (#1903) halved the longest settle (11.3 to 4.6 s) and did not move these frames.
