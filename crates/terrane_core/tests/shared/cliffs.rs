@@ -35,7 +35,8 @@ pub fn loose_blocks() -> usize {
                                 let x = a as usize * CS + i;
                                 let y = c as usize * CS + j;
                                 let z = b as usize * CS + k;
-                                solid[at(x, y, z)] = ground(blocks[terrane_core::chunk::idx(i, j, k)]);
+                                solid[at(x, y, z)] =
+                                    ground(blocks[terrane_core::chunk::idx(i, j, k)]);
                             }
                         }
                     }
@@ -75,12 +76,7 @@ pub fn loose_blocks() -> usize {
         for y in 0..tall {
             for z in CS..side - CS {
                 for x in CS..side - CS {
-                    if solid[at(x, y, z)] && !seen[at(x, y, z)] {
-                        loose += 1;
-                        if loose % 20 == 1 {
-                            eprintln!("loose at {} {} {} (site {cx} {cz})", (cx - 3) as isize * 32 + x as isize, y + 32, (cz - 3) as isize * 32 + z as isize);
-                        }
-                    }
+                    loose += usize::from(solid[at(x, y, z)] && !seen[at(x, y, z)]);
                 }
             }
         }
