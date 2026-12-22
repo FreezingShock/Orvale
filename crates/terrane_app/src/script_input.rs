@@ -28,6 +28,7 @@
 //!                                 never closes by itself, so slow shots cannot outlast it
 //!   wait_far_side <timeout ms>    wait until a gateway is open and the ground on its far side is loaded
 //!   wait_dimension <id|none> <ms>  wait until the player is in this dimension (fails at the timeout)
+//!   wait_guide <n> <timeout ms>   wait until exactly this many steps of the guide are done (fails at the timeout)
 //!   expect dimension <id|none>    the dimension the player is in (none = the main world)
 //!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
@@ -342,6 +343,8 @@ pub enum Op {
     FarSide(u64),
     /// Holds the script until the player is in this dimension (`None` the main world), or the timeout (ms).
     InDimension(Option<u32>, u64),
+    /// Holds the script until this many steps of the guide are done, or the timeout (ms).
+    Steps(usize, u64),
     /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
     AimOff(String, u64),
 }
@@ -374,6 +377,10 @@ enum Wait {
     Gateway {
         want: Option<Option<u32>>,
         since: Instant,
+        deadline: Instant,
+    },
+    Steps {
+        want: usize,
         deadline: Instant,
     },
     Near {
@@ -445,7 +452,8 @@ impl Runner {
             | Wait::Settled { .. }
             | Wait::Vitals { .. }
             | Wait::Near { .. }
-            | Wait::Gateway { .. } => return due,
+            | Wait::Gateway { .. }
+            | Wait::Steps { .. } => return due,
             Wait::Idle => {}
         }
         while self.wait == Wait::Idle && self.pc < self.ops.len() && !self.quit {
@@ -478,6 +486,12 @@ impl Runner {
                     self.wait = Wait::Gateway {
                         want: Some(want),
                         since: now,
+                        deadline: now + Duration::from_millis(ms),
+                    }
+                }
+                Op::Steps(want, ms) => {
+                    self.wait = Wait::Steps {
+                        want,
                         deadline: now + Duration::from_millis(ms),
                     }
                 }
@@ -625,6 +639,24 @@ impl Runner {
                 None => format!("{word} wait_far_side: after {ms} ms"),
                 Some(d) => format!("{word} wait_dimension {d:?}: in {dimension:?} after {ms} ms"),
             });
+        }
+    }
+
+    /// Called once per frame with the guide's steps done. Ends a `wait_guide`; it fails at its timeout.
+    pub fn steps_frame(&mut self, done: usize, now: Instant) {
+        if let Wait::Steps { want, deadline } = self.wait {
+            if done != want && now < deadline {
+                return;
+            }
+            self.wait = Wait::Idle;
+            let word = if done == want {
+                "PASS"
+            } else {
+                self.failed += 1;
+                "FAIL"
+            };
+            self.report
+                .push(format!("{word} wait_guide {want} (got {done})"));
         }
     }
 
@@ -815,6 +847,7 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["wait_dimension", "none", ms] => ops.push(Op::InDimension(None, num(ms)?)),
         ["wait_dimension", id, ms] => ops.push(Op::InDimension(Some(num(id)?), num(ms)?)),
         ["wait_near", ms] => ops.push(Op::Near(num(ms)?)),
+        ["wait_guide", n, ms] => ops.push(Op::Steps(num(n)?, num(ms)?)),
         ["wait_vitals", min, max, health, ms] => ops.push(Op::Vitals {
             min: num(min)?,
             max: num(max)?,

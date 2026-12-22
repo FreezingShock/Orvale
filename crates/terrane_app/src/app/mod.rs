@@ -1584,6 +1584,8 @@ impl ApplicationHandler for App {
         }
         if self.script.as_ref().is_some_and(|s| s.done()) {
             self.finish_script();
+            // Ends as closing the window does, so a relaunch finds what the run did (TERRANE_SAVES_DIR).
+            self.shutdown();
             event_loop.exit();
             return;
         }

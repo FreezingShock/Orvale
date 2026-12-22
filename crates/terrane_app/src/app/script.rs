@@ -14,6 +14,7 @@ impl App {
         };
         let now = Instant::now();
         run.landed_frame(self.player.body.on_ground, now);
+        run.steps_frame(self.guide_done(), now);
         run.vitals_frame(self.breath_left(), self.vitals.hp, now);
         // The world thread's stats are sent between its passes, and a pass can block on a mesh batch for seconds, so
         // "on screen" in them can predate a teleport. Ask it directly: it answers once it has caught up.
