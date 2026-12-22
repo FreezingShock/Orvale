@@ -70,5 +70,5 @@ newest run into `baseline\`. Do not accept a run you have not looked at.
 ## Not covered yet
 
 - **Timing.** The check compares pictures only. Frame times need `TERRANE_CAPTURE_HOLD` with `TERRANE_FRAME_LOG_SETTLED=1`,
-  which is a separate run.
+  which `scripts/perf_baseline.ps1` does (its baseline lives in `docs/workflow/baselines/`).
 - **Threads reading results.** The report sits on the PC. A thread sees it when the coordinator or Nathan relays it.

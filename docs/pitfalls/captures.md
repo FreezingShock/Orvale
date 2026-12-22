@@ -6,6 +6,8 @@ Read when you shoot a preset or `tools/snap.sh`, or judge a look from one. Rules
 
 - A visual change adds or reuses a preset (`capture.rs`); look at the PNG yourself.
 - Cloud shots are software Vulkan: say "seen on lavapipe". GPU-only bugs need the PC.
+- While you work, `tools/check.sh` (about 3 min 40 s; `tools/check.sh ui` about 80 s): fails on any picture that moved.
+  `WORLD CHANGED` means generation moved, so look at the world poses before `--accept world`.
 - Quick views: `tools/snap.sh`; buildings: `tools/snap_site.sh <kind>`.
 
 ## Pitfalls
@@ -55,3 +57,7 @@ Read when you shoot a preset or `tools/snap.sh`, or judge a look from one. Rules
 - **Held tool facing needs a side-by-side.** The held hoe faced the wrong way, which was only seen in the first-person and third-person captures, not in the icons. Instead: Render the axe hold in the same run and compare the two side by side before merging. Use a software render only as a first check.
 
 - **Creature presets on seed 7 stand inside a maple.** mob_* presets shot leaves only; the spawn grove grew over the pen Instead: use tools/snap.sh on open steppe, seed 7, 656 62.4 584 90 -7, until the presets move
+
+- **Interface-only shots do not repeat.** TERRANE_CAPTURE_UI does not wait for the world, so the blur behind menus and the minimap differed between two runs of one binary. Instead: To compare pictures, use TERRANE_CAPTURE_VIEW=1 with TERRANE_CAPTURE_HOLD=4, not TERRANE_CAPTURE_UI.
+
+- **Rebuild after you merge main.** A binary built before a fast-forward was used to record pictures, so the next build showed a new pause menu as a change. Instead: Build after the last merge of main, then record or compare.
