@@ -3,16 +3,15 @@
 wait_ms 3000
 click left 640 470
 wait_ms 20000
-wait_near 60000
 wait_settled 90000
 shot fhr_in
-expect guide 0
+wait_guide 0 30000
 face_crowd 3 Rowan
 wait_ms 6000
 click right 640 400
 wait_ms 8000
 shot fhr_a_talk
-expect guide 1
+wait_guide 1 30000
 key tap Escape
 wait 6
 give orvale:oak_log 4
@@ -20,7 +19,7 @@ collect orvale:oak_log 10
 craft plank
 craft crafting_table
 wait 8
-expect guide 3
+wait_guide 3 30000
 key tap KeyM
 wait 8
 quest open first_book
@@ -30,12 +29,12 @@ wait 6
 collect cobble 20
 collect orvale:wheat 8
 wait 8
-expect guide 6
+wait_guide 6 30000
 face_crowd 3 job
 wait_ms 5000
 trade buy
 wait 8
-expect guide 7
+wait_guide 7 30000
 wait_ms 5000
 shot fhr_a
 quit

@@ -3,11 +3,10 @@
 wait_ms 3000
 click left 640 470
 wait_ms 20000
-wait_near 60000
 wait_settled 90000
 shot fhr_in
 wait 12
-expect guide 7
+wait_guide 7 30000
 shot fhr_b_start
 face_crowd 3 Rowan
 wait_ms 6000
@@ -16,5 +15,5 @@ wait_ms 4000
 key tap ShiftLeft
 wait 6
 shot fhr_b_elder
-expect guide 7
+wait_guide 7 30000
 quit
