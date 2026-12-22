@@ -268,7 +268,7 @@ fn gorge(seed: u64, x: f32, z: f32) -> Option<Gorge> {
         return None;
     }
     let line = (fbm(seed ^ salt::CONT_GORGE, x * 0.0026, z * 0.0026, 2) - 0.5).abs();
-    if line >= 0.052 {
+    if line >= 0.058 {
         return None;
     }
     let (wx, wz) = warped(seed, x, z);
@@ -279,8 +279,8 @@ fn gorge(seed: u64, x: f32, z: f32) -> Option<Gorge> {
     let swell = (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 16.0;
     Some(Gorge {
         floor: (sea + 5.0 + 13.0 * smoothstep(80.0, 900.0, inland) + swell).max(sea + 3.0),
-        cut: 1.0 - smoothstep(0.018, 0.024, line),
-        past: (line - 0.024).max(0.0),
+        cut: 1.0 - smoothstep(0.024, 0.030, line),
+        past: (line - 0.030).max(0.0),
         bridge: value(seed ^ salt::CONT_BRIDGE, x * 0.026, z * 0.026) > 0.60,
     })
 }
@@ -302,12 +302,48 @@ pub(crate) fn bed_tilt(seed: u64, x: f32, z: f32) -> i32 {
     (fbm(seed ^ salt::CONT_ARETE, x * 0.012, z * 0.012, 2) * 22.0) as i32
 }
 
-/// The rock of the bed at this (tilted) height: mostly stone, with dark seams and a band of the column's own rock.
-pub(crate) fn bed(y: i32, own: crate::block::BlockId) -> crate::block::BlockId {
-    match y.rem_euclid(17) {
-        3..=4 | 11 => crate::block::Block::DarkStone as crate::block::BlockId,
-        6..=9 => own,
-        _ => crate::block::Block::Stone as crate::block::BlockId,
+/// The rock of the face at (x, z) and tilted height `y`: mostly stone, with beds of dark seams and of the column's
+/// own rock. Beds are uneven in thickness, fade out along the face, step up or down at upright joints a few blocks
+/// apart, and leave large calm patches, so a tall cliff does not read as ruled stripes.
+pub(crate) fn bed(
+    seed: u64,
+    (x, y, z): (i32, i32, i32),
+    own: crate::block::BlockId,
+) -> crate::block::BlockId {
+    let stone = crate::block::Block::Stone as crate::block::BlockId;
+    let joint = rand(
+        seed ^ salt::CONT_GORGE,
+        (x + y.div_euclid(11) * 3).div_euclid(7),
+        (z - y.div_euclid(13) * 3).div_euclid(9),
+    );
+    let y = y + (joint * 4.0) as i32 - 1;
+    // Beds thicken and thin with height: a wandering offset, one roll to every eight blocks.
+    let (step, part) = (y.div_euclid(8), y.rem_euclid(8) as f32 / 8.0);
+    let (low, high) = (
+        rand(seed ^ salt::CONT_ARETE, step, 0),
+        rand(seed ^ salt::CONT_ARETE, step + 1, 0),
+    );
+    let y = y + ((low + (high - low) * part) * 9.0) as i32;
+    let layer = y.rem_euclid(19);
+    if !matches!(layer, 3..=4 | 6..=9 | 13) {
+        return stone;
+    }
+    let (xf, yf, zf) = (x as f32, y as f32, z as f32);
+    if value(
+        seed ^ salt::CONT_PLATEAU,
+        (xf + yf * 0.6) * 0.028,
+        (zf - yf * 0.4) * 0.028,
+    ) > 0.56
+    {
+        return stone;
+    }
+    let band = seed ^ salt::CONT_CLIFF.wrapping_add((y.div_euclid(19) as u64) << 8);
+    let strength = value(band, xf * 0.045, zf * 0.045);
+    match layer {
+        3..=4 if strength > 0.45 => crate::block::Block::DarkStone as crate::block::BlockId,
+        13 if strength > 0.62 => crate::block::Block::DarkStone as crate::block::BlockId,
+        6..=9 if strength < 0.5 => own,
+        _ => stone,
     }
 }
 
@@ -373,7 +409,7 @@ fn tables(seed: u64, x: f32, z: f32, wx: f32, wz: f32, inland: f32) -> (f32, f32
     let table = fbm(seed ^ salt::CONT_PLATEAU, wx * 0.0013, wz * 0.0013, 3)
         + (fbm(seed ^ salt::CONT_CLIFF, x * 0.014, z * 0.014, 3) - 0.5) * 0.05
         // Buttresses and clefts a few blocks wide, so a face is never one flat curtain.
-        + (value(seed ^ salt::CONT_EDGE_X, x * 0.11, z * 0.11) - 0.5) * 0.015;
+        + (value(seed ^ salt::CONT_EDGE_X, x * 0.065, z * 0.065) - 0.5) * 0.011;
     let inner = smoothstep(200.0, 600.0, inland) * smoothstep(420.0, 800.0, (x * x + z * z).sqrt());
     let step = |at: f32| smoothstep(at, at + 0.006, table);
     let lift = step(TIERS[0]) * 17.0 + step(TIERS[1]) * 13.0 + step(TIERS[2]) * 24.0;

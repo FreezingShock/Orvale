@@ -750,7 +750,8 @@ impl Generator {
                 }
                 for (c, out) in layer.iter_mut().enumerate() {
                     if *out == rock[c] {
-                        *out = crate::continent::bed(y + tilt[c], rock[c]);
+                        let (x, z) = (ox + (c % CS) as i32 * cell, oz + (c / CS) as i32 * cell);
+                        *out = crate::continent::bed(plan.seed, (x, y + tilt[c], z), rock[c]);
                     }
                 }
             }
@@ -875,6 +876,7 @@ impl Generator {
                 let near = self.terrain.surface(x as f32, z as f32).water_near;
                 floor = floor.max(near + 1);
             }
+            let lay = crate::cliffs::Lay::new(seed, x, z);
             // Only the heights the cliff can reach.
             let first = ring.foot().div_euclid(cell).max(base);
             let last = ring.top().max(c.height).div_euclid(cell);
@@ -883,7 +885,8 @@ impl Generator {
                 if layer > ground && layer * cell <= c.water {
                     continue;
                 }
-                if let Some(b) = crate::cliffs::block(seed, &ring, (x, y, z), c.height, floor) {
+                if let Some(b) = crate::cliffs::block(seed, &ring, &lay, (x, y, z), c.height, floor)
+                {
                     // Rock is only added to open air, and only ground is eaten.
                     if (b == B::Air as BlockId) == (layer <= ground) {
                         cells.set(c_idx, layer - base, layer > ground);
@@ -924,7 +927,7 @@ impl Generator {
         let cells = Arc::new(crate::cliffs::joined(
             &around,
             CS,
-            (24 / pos.cell() as usize).max(2),
+            (40 / pos.cell() as usize).max(2),
         ));
         let mut map = self.joined.lock_cache();
         if map.len() > COLUMN_CACHE_SETS {
@@ -963,7 +966,7 @@ impl Generator {
                     }
                 } else if solid && *slot == air {
                     let y = layer * cell + cell / 2;
-                    *slot = crate::continent::bed(y + tilt, B::Stone as BlockId);
+                    *slot = crate::continent::bed(seed, (x, y + tilt, z), B::Stone as BlockId);
                 }
             }
         }
