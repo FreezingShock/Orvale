@@ -93,20 +93,10 @@ Marcellus for titles, buttons and labels. Spectral (Regular, SemiBold) for every
 - **HUD panels.** `PANEL` fill, 1 px `RULE` border (a panel is a surface; its edge is a divider, not a control).
 - **Choice rows** (for example Leaf quality) sit on one line (#158).
 
-## The cairn mark
+## The cairn
 
-Two tiers, both in `theme.rs`. Use the detailed one at 48 px and up. Use the small one below 48 px, where the
-detail blurs into noise.
-
-- **Detailed (`CAIRN_DETAILED`, 16 by 16 grid).** Four stones narrowing upward, each with a lit top edge and a
-  dark underside. The top edges are shorter than the stones, so the corners look chipped by hand. A carved square
-  sun with a glowing centre sits to the right. A ground line runs under the stack. Used on the title screen. The
-  geometry is the MARK16 set from PR #106 (`brand/logo/`).
-- **Small (`CAIRN`, 8 by 8 grid).** The same stack in four flat blocks and a sun. Used by the launcher's round
-  button and anywhere the mark is under 48 px.
-
-Colours, bottom to top: `STONE_LIGHT`, `STONE`, `STONE_LIGHT`, `CREAM` for the top stone, then `EMBER` for the sun.
-Put the mark on `NIGHT` or `PANEL`. Do not outline it or add a shadow.
+The block cairn drawn in code was removed with the Oathblade rebrand. The cairn is now a piece of brand art
+(`brand/logo/art.py`), and the logo is the name with the sword: see `brand/STYLE.md`.
 
 ## Rustic pass (30 Nov 2026, Nate's notes)
 
