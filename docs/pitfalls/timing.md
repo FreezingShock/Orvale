@@ -43,3 +43,5 @@ Read when you bench, tune speed, load time or memory. Rules for every change are
 
 - **near_done ignored the batch in flight.** near_done fired with near chunks still meshing, so 8 near threads looked 170 ms faster with nothing meshed. Instead: Count the batch in flight, and read near_in (render side took them).
 - **Compare one camera with drops lying and picked up.** After a big sweep the before/after frame times mixed two views (wheat, then bare soil). Instead: Give pickup_range and time the same view again; that isolates what the drops cost.
+
+- **More mesh threads can stall frames and finish no sooner.** 12 mesh threads in play gave 78-95 frames over 50 ms a run, 5 gave 17-21, and the world settled no later (PC, 21 Dec). Instead: Try fewer threads before hunting for a slow function when every span of a slow frame is stretched at once.

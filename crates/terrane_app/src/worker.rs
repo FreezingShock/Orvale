@@ -882,7 +882,7 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
-    // Chunks are meshed on this many threads per batch (see `mesher`).
+    // Chunks are meshed on this many threads per batch now; each batch asks again, as play takes fewer (see `mesher`).
     let threads = mesher::threads();
     // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
     eprintln!(
@@ -2002,7 +2002,7 @@ fn worker(
             {
                 n
             }
-            _ => threads,
+            _ => mesher::threads(),
         };
         while !behind && batch.len() < mesher::batch_size(batch_threads) {
             let Some(p) = queue.pop() else { break };
