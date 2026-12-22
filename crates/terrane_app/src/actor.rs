@@ -1154,6 +1154,7 @@ impl Renderer {
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
         });
+        let cache = crate::render::pipe_cache();
         let make = |label: &str, depth_write: bool, compare: wgpu::CompareFunction| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -1183,7 +1184,7 @@ impl Renderer {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
-                cache: None,
+                cache: cache.as_ref(),
             })
         };
         let skin = crate::skin::Skinner::new(
