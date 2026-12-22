@@ -165,6 +165,7 @@ Logs and probes (off unless set):
 | `TERRANE_MEM_LOG=<file>` | `mem_log.rs` | Every 2 s: resident memory, world chunks and bytes, mesh queue, pool pages and GPU bytes (fringe buffers included), live bytes split into leaf share and per level of detail (`pool_leaf_mb`, `pool_lod_mb` lod0/1/2/3/4/5+), generator caches. |
 | `TERRANE_MAP_LOG` | `map/mod.rs` | Map feed lag (send to show). |
 | `TERRANE_PREP_LOG=1` | `terrane_core/src/world.rs` | Each `World::prepare` prints its split: cache lookup, generation, write, insert. |
+| `TERRANE_PIPE_CACHE=<file>` | `render/setup.rs` | A test: loads and saves the Vulkan pipeline cache there (world, leaf, sky, weather, water, actor and line pipelines). Off when unset. |
 | `TERRANE_PIPE_OVERLAP=0` | `render/setup.rs` | Turns off the launch overlap: the graphics instance made from the start of the launch, and the screen passes and UI painters built beside the pipelines. |
 | `TERRANE_STEP_LOG=1` | `terrane_core/src/player.rs` | One line per step-up attempt: lift, move, drop, taken or not. |
 | `TERRANE_SPLASH_LOG=1` | `app/splash.rs` | Each splash state change and chunk count change. |

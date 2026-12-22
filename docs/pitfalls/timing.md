@@ -13,7 +13,6 @@ Read when you bench, tune speed, load time or memory. Rules for every change are
 - **A timing without its machine is not a result.** Write the core count, the seed and whether it was measured or read
   next to every number. The 4-core cloud box says nothing about thread counts above 4; use callgrind instruction counts
   there, and the PC for anything timed or visual.
-- **One run of a bench is not a comparison.** Load and memory run once each were within noise but not measured. Run each
   bench at least three times per side and report the spread.
 - **Prove a bench can see the change.** `regionbench` printed the same byte counts before and after the u8 to u16 block id
   change, so it does not measure entry width. Run a size bench on the pre-change and post-change commits and confirm the
@@ -47,3 +46,4 @@ Read when you bench, tune speed, load time or memory. Rules for every change are
 - **More mesh threads can stall frames and finish no sooner.** 12 mesh threads in play gave 78-95 frames over 50 ms a run, 5 gave 17-21, and the world settled no later (PC, 21 Dec). Instead: Try fewer threads before hunting for a slow function when every span of a slow frame is stretched at once.
 
 - **A big actor upload is geometry rebuilt every frame.** 200 lying drops were 300k vertices (10 MB) a frame; the cost showed as char_prof upload. Instead: TERRANE_CHAR_PROFILE=1 upload above 1 ms: put the mesh on the GPU once and send a small record (drop_gpu.rs, skin.rs).
+- **One run of a bench is not a comparison.** Load and memory run once were noise; on the PC one of three gallery and plaza runs was 20% faster than the other two. Instead: Run at least three times a side, report the spread, and set limits from it.

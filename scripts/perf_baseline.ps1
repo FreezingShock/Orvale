@@ -12,6 +12,10 @@
   docs\workflow\baselines\pc-frametimes.csv. To update it after an intended change, copy the new csv over it and
   commit it with that change: the diff is the record of what moved.
 
+  Each row carries its own limits (p50_limit, p99_limit, percent): how far the reps of that run lay apart,
+  (highest - lowest) / median, never under -FloorPct. A later run is SLOWER when its median is above the
+  baseline median by more than that.
+
   Exit code: 0 nothing got slower, 1 a scene got slower than the limit or could not be measured.
 #>
 param(
@@ -19,8 +23,7 @@ param(
     [int]$Reps = 3,
     [int]$Hold = 20,
     [string]$Size = '1920x1080',
-    [double]$P50Limit = 0.05,   # slower than the baseline p50 by more than this fails
-    [double]$P99Limit = 0.15,
+    [int]$FloorPct = 5,         # the smallest limit a scene can get, in percent
     [switch]$NoBuild
 )
 $ErrorActionPreference = 'Stop'
@@ -57,6 +60,10 @@ Set-Content (Join-Path $config 'settings.txt') 'cheats = true' -Encoding ASCII
 $oldConfig = $env:ORVALE_CONFIG_DIR
 
 function Median($values) { $s = @($values | Sort-Object); $s[[int][Math]::Floor($s.Count / 2)] }
+function LimitPct($values) {
+    $s = @($values | Sort-Object)
+    [int][Math]::Max($FloorPct, [Math]::Ceiling(100 * ($s[-1] - $s[0]) / (Median $s)))
+}
 
 $rows = @()
 try {
@@ -86,6 +93,8 @@ try {
             scene = $scene.Name
             p50   = if ($p50.Count) { Median $p50 } else { '' }
             p99   = if ($p99.Count) { Median $p99 } else { '' }
+            p50_limit = if ($p50.Count) { LimitPct $p50 } else { '' }
+            p99_limit = if ($p99.Count) { LimitPct $p99 } else { '' }
             size  = $Size; commit = $commit; digest = $digest; date = (Get-Date -Format 'yyyy-MM-dd')
         }
     }
@@ -102,12 +111,12 @@ $bad = 0
 foreach ($row in $rows) {
     $b = $base[$row.scene]
     $world = ($Scenes | Where-Object { $_.Name -eq $row.scene }).World
-    $was = if ($b) { "$($b.p50) / $($b.p99)" } else { '-' }
+    $was = if ($b) { "$($b.p50) (+$($b.p50_limit)%) / $($b.p99) (+$($b.p99_limit)%)" } else { '-' }
     if ($row.p50 -eq '') { $result = 'FAIL: no settled frames'; $bad++ }
     elseif (-not $b) { $result = 'NEW (no baseline)' }
     elseif ($b.size -ne $Size) { $result = "FAIL: baseline is $($b.size)"; $bad++ }
     elseif ($world -and $b.digest -ne $digest) { $result = 'FAIL: WORLD CHANGED since the baseline, look at the pose and update it'; $bad++ }
-    elseif ($row.p50 -gt [double]$b.p50 * (1 + $P50Limit) -or $row.p99 -gt [double]$b.p99 * (1 + $P99Limit)) { $result = 'SLOWER'; $bad++ }
+    elseif ($row.p50 -gt [double]$b.p50 * (1 + [double]$b.p50_limit / 100) -or $row.p99 -gt [double]$b.p99 * (1 + [double]$b.p99_limit / 100)) { $result = 'SLOWER'; $bad++ }
     else { $result = 'ok' }
     $report += "| $($row.scene) | $($row.p50) | $($row.p99) | $was | $result |"
 }

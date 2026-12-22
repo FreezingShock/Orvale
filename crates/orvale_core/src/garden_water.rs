@@ -570,7 +570,13 @@ impl Network {
             let (cx, cz) = (p.0.floor() as i32, p.1.floor() as i32);
             for z in cz - 7..=cz + 7 {
                 for x in cx - 7..=cx + 7 {
-                    let d = dist((x as f64, z as f64), p) - half(i);
+                    // Past the middle of the way the banks are ragged: bays bitten out of them, never narrowed.
+                    let bay = if i * 2 > n {
+                        1.3 * rnd(x.div_euclid(2), z.div_euclid(2), 72)
+                    } else {
+                        0.0
+                    };
+                    let d = dist((x as f64, z as f64), p) - half(i) - bay;
                     if d <= 4.4 {
                         let e = best.entry((x, z)).or_insert((f64::MAX, 0));
                         if d < e.0 {
@@ -637,18 +643,39 @@ impl Network {
                 _ => "stone",
             })
         };
-        // The floor of the tunnel: the mountain's own stone, with worn paving left here and there.
+        // The floor of the tunnel: the mountain's own stone and the gravel the river leaves.
         let floor = |x: i32, z: i32| {
             Cell::Block(
                 match rnd(x, z, 85) + 0.35 * rnd(x.div_euclid(3), z.div_euclid(3), 84) {
-                    v if v < 0.45 => "stone",
-                    v if v < 0.70 => "andesite",
-                    v if v < 0.88 => "cobble",
-                    v if v < 1.02 => "mossy_cobble",
-                    v if v < 1.12 => "gravel",
-                    _ => "mossy_stone_brick",
+                    v if v < 0.40 => "stone",
+                    v if v < 0.62 => "gravel",
+                    v if v < 0.88 => "andesite",
+                    v if v < 1.00 => "mossy_cobble",
+                    _ => "gravel",
                 },
             )
+        };
+        // What lies on the rock heaped over and beside the river: snow on the shoulders, scree lower down.
+        let skin = |x: i32, z: i32, over: i32| {
+            let r = 0.6 * rnd(x.div_euclid(4), z.div_euclid(4), 75) + 0.4 * rnd(x, z, 75);
+            Cell::Block(match r {
+                r if over >= 6 && r < 0.05 * f64::from(over) => "snow",
+                r if r < 0.40 => "stone",
+                r if r < 0.55 => "gravel",
+                r if r < 0.75 => "andesite",
+                _ => "cobble",
+            })
+        };
+        // The slope that climbs away from the open river near a mouth, `d` blocks from the water.
+        let scree = |x: i32, z: i32, l: i32, d: f64| {
+            l + 1
+                + ((d - 2.6).max(0.0) * 1.3 + 2.6 * rnd(x.div_euclid(2), z.div_euclid(2), 71))
+                    as i32
+        };
+        // At a lake's edge heaped rock starts low and climbs away from the water, so no column of it stands in the shallows.
+        let ashore = |x: i32, z: i32, l: i32| {
+            let e = from.probe(x, z).0.min(to.probe(x, z).0).max(0.0);
+            l + 1 + (e * 1.7 + 1.5 * rnd(x, z, 73)) as i32
         };
         // The samples where a tunnel meets the open: rough rock arches rather than cut squares.
         let mouths: Vec<usize> = (i0..n)
@@ -658,7 +685,6 @@ impl Network {
             .collect();
         for (&(x, z), &(d, i)) in &best {
             let Some(g) = ground(x, z) else { continue };
-            let top = g.0;
             let l = level_at(i);
             let lo = [i.saturating_sub(1), i, i + 1]
                 .iter()
@@ -673,10 +699,15 @@ impl Network {
             if c.water.is_some() {
                 continue;
             }
+            // Round a lake the ground is its graded bank, not the mountain that stood there: the tunnel comes out of
+            // that slope, where the old height would leave a pillar on each side of the mouth.
+            let top = c.land.map_or(g.0, |b| b.top.min(g.0));
             c.land = None;
             let tunnel = covered[i];
-            // On the ground the walls stand back unevenly; over the valley the bridge keeps a straight edge.
-            let bridge = !tunnel && top < l - 1;
+            let near = mouths.iter().map(|&m| m.abs_diff(i)).min().unwrap_or(99);
+            // On the ground the walls stand back unevenly; over the valley the bridge keeps a straight edge. It ends
+            // short of the mouths, where a bank of loose rock carries the river to the tunnel.
+            let bridge = !tunnel && top < l - 1 && near > 14;
             let edge = if bridge {
                 2.2
             } else {
@@ -694,7 +725,6 @@ impl Network {
                 "stone_brick"
             });
             // The roof is a rough vault: highest over the water, lower at the walls, and higher again at the mouths.
-            let near = mouths.iter().map(|&m| m.abs_diff(i)).min().unwrap_or(99);
             let ceil = if tunnel {
                 let vault = match d {
                     d if d <= 0.4 => i32::from(near <= 9) + i32::from(near <= 5),
@@ -706,16 +736,23 @@ impl Network {
                 let lift = i32::from(vault == 0 && d < 1.0 && rnd(x / 2, z / 2, 81) < 0.4);
                 high - sag + if high == l + 3 { vault + lift } else { 0 }
             } else {
-                (l + 3).max(top + 1)
+                (l + 3).max(g.0 + 1)
             };
             if tunnel {
-                let over = hump(x, z, i).max(ceil + 2);
+                let mut over = hump(x, z, i).max(ceil + 2) - ((d - 3.0).max(0.0) * 1.5) as i32;
+                if !walk {
+                    over = over.min(ashore(x, z, l));
+                }
+                if top >= over && top < g.0 {
+                    c.stamps.push((top, top, skin(x, z, top - l)));
+                    c.stamps.push((top + 1, g.0 + 1, Cell::Air));
+                }
                 if top < over {
                     // Too little rock here: heap more on, capped with the ground's own surface.
                     let from = if walk { ceil + 1 } else { top.min(lo) };
                     c.stamps.extend((from..over).map(|y| (y, y, rock(x, y, z))));
-                    c.stamps.push((over, over, g.1));
-                    c.stamps.push((over + 1, over + 1, Cell::Air));
+                    c.stamps.push((over, over, skin(x, z, over - l)));
+                    c.stamps.push((over + 1, over.max(g.0) + 1, Cell::Air));
                 }
             }
             if d <= 0.0 {
@@ -729,6 +766,10 @@ impl Network {
                 c.span = true;
                 c.roof = tunnel.then_some(ceil);
                 c.stamps.push((l - 1, l, Cell::Block("water")));
+                if !bridge && top < lo {
+                    c.stamps
+                        .extend((top - 1..lo).map(|y| (y, y, rock(x, y, z))));
+                }
             } else if walk {
                 let ground = if bridge { brick } else { floor(x, z) };
                 let step = l + rise / 2;
@@ -743,7 +784,7 @@ impl Network {
                     };
                     c.stamps.push((step + 1, step + 1, Cell::Block(slab)));
                 }
-                if d > 1.6 && i % 12 == 0 && rise == 0 {
+                if d > 1.6 && i % 12 == 0 && rise == 0 && (bridge || (tunnel && near > 10)) {
                     // Chain and lantern hang from the roof in the tunnel, a post and lantern in the open.
                     if tunnel {
                         c.stamps.push((ceil, ceil, Cell::Block("lantern_hanging")));
@@ -753,14 +794,19 @@ impl Network {
                         c.stamps.push((l + 3, l + 3, Cell::Block("lantern")));
                     }
                 }
-                if top < l - 3 && i % 8 == 0 && d > 0.4 {
+                if bridge && top < l - 3 && i % 8 == 0 && d > 0.4 {
                     // Bridge pier down to the valley floor.
                     c.stamps.push((top - 1, l - 5, plain));
                 }
+                if !bridge && top < lo {
+                    c.stamps
+                        .extend((top - 1..lo).map(|y| (y, y, rock(x, y, z))));
+                }
             } else if tunnel {
                 // Bare rock walls, in the mountain's own stone.
-                c.stamps
-                    .extend((lo..=ceil + 1).map(|y| (y, y, rock(x, y, z))));
+                let up = (ceil + 1).min(top.max(ceil + 1 - ((d - 3.0).max(0.0) * 1.5) as i32));
+                let up = up.min(top.max(ashore(x, z, l)));
+                c.stamps.extend((lo..=up).map(|y| (y, y, rock(x, y, z))));
             } else if bridge && d <= 3.2 {
                 // Bridge parapet.
                 c.stamps.push((lo, l + 1, brick));
@@ -768,44 +814,91 @@ impl Network {
                     c.stamps
                         .push((l + 2, l + 2, Cell::Block("stone_brick_wall")));
                 }
+            } else if !bridge && !tunnel && top > scree(x, z, l, d) {
+                // Outside the mouths the cut's walls are broken down to a slope.
+                let h = scree(x, z, l, d);
+                c.stamps.extend((lo..h).map(|y| (y, y, rock(x, y, z))));
+                c.stamps.push((h, h, skin(x, z, h - l)));
+                c.stamps.push((h + 1, g.0 + 2, Cell::Air));
             } else if !bridge && top <= l {
                 // A low broken bank where the ground falls away.
                 let bank = l + i32::from(rnd(x, z, 80) < 0.5);
-                c.stamps.extend((lo..=bank).map(|y| (y, y, rock(x, y, z))));
+                c.stamps
+                    .extend((lo.min(top)..=bank).map(|y| (y, y, rock(x, y, z))));
+                c.stamps.push((bank, bank, skin(x, z, 0)));
             }
         }
-        // The flanks of the humps: rock falls away from the tunnel's walls to the ground, two blocks down for each out.
+        // The flanks: one even slope of loose rock from the tunnel's walls, and from the banks outside its mouths, down to
+        // the ground, a little under a block for each block out. A lake's bank is raised to meet it.
         let mut flanks: BTreeMap<(i32, i32), i32> = BTreeMap::new();
+        let mut cuts: BTreeMap<(i32, i32), i32> = BTreeMap::new();
         for (i, &p) in s[..n].iter().enumerate().skip(i0) {
-            if !covered[i] {
-                continue;
-            }
+            let near = mouths.iter().map(|&m| m.abs_diff(i)).min().unwrap_or(99);
+            let crest = match covered[i] {
+                true => ceiling(i) + 2,
+                false if near <= 14 => level_at(i),
+                false => continue,
+            };
             let (cx, cz) = (p.0.floor() as i32, p.1.floor() as i32);
-            for z in cz - 18..=cz + 18 {
-                for x in cx - 18..=cx + 18 {
+            for z in cz - 22..=cz + 22 {
+                for x in cx - 22..=cx + 22 {
                     let d = dist((x as f64, z as f64), p);
-                    if d <= 18.0 && !best.contains_key(&(x, z)) {
-                        let h = hump(x, z, i)
-                            - ((d - 5.4).max(0.0) * 0.8
-                                + 2.0 * rnd(x.div_euclid(3), z.div_euclid(3), 87)
-                                + rnd(x, z, 87)) as i32;
+                    if d <= 22.0 && !best.contains_key(&(x, z)) {
+                        if !covered[i] && d <= 12.0 {
+                            let c = scree(x, z, level_at(i), d - half(i));
+                            let e = cuts.entry((x, z)).or_insert(c);
+                            *e = (*e).min(c);
+                        }
+                        // The small hill by the reservoir is a spur of the mountain to its north: on that side its back
+                        // runs nearly level until it meets the slope.
+                        let spur = covered[i] && i * 2 > n && (z as f64) < p.1;
+                        let fall = if spur { 0.3 } else { 0.85 };
+                        let h = crest
+                            - ((d - 5.4).max(0.0) * fall
+                                + 1.3 * rnd(x.div_euclid(3), z.div_euclid(3), 87))
+                                as i32;
                         let e = flanks.entry((x, z)).or_insert(h);
                         *e = (*e).max(h);
                     }
                 }
             }
         }
-        for ((x, z), h) in flanks {
-            let Some(g) = ground(x, z).filter(|g| g.0 < h) else {
+        for (&(x, z), &cut) in &cuts {
+            let cut = cut.max(flanks.get(&(x, z)).copied().unwrap_or(cut));
+            let Some(g) = ground(x, z).filter(|g| g.0 > cut) else {
                 continue;
             };
             let Some(c) = self.col_mut(x, z, ground) else {
                 continue;
             };
             if c.water.is_none() && c.land.is_none() && c.stamps.is_empty() {
-                c.stamps.extend((g.0 - 3..h).map(|y| (y, y, rock(x, y, z))));
-                c.stamps.push((h, h, g.1));
-                c.stamps.push((h + 1, h + 1, Cell::Air));
+                c.stamps.push((cut - 2, cut - 1, rock(x, cut, z)));
+                c.stamps.push((cut, cut, skin(x, z, cut - level)));
+                c.stamps.push((cut + 1, g.0 + 2, Cell::Air));
+            }
+        }
+        // Straight on from the first mouth lies the spring pool; its far bank keeps its own shape.
+        let (ox, oz) = (s[i0].0 - a.0, s[i0].1 - a.1);
+        let far = |x: i32, z: i32| {
+            (x as f64 - a.0) * ox + (z as f64 - a.1) * oz < 0.6 * (ox * ox + oz * oz)
+        };
+        for ((x, z), h) in flanks {
+            if far(x, z) {
+                continue;
+            }
+            let h = h.min(ashore(x, z, h.max(level - 4).min(level)));
+            let Some(g) = ground(x, z) else {
+                continue;
+            };
+            let Some(c) = self.col_mut(x, z, ground) else {
+                continue;
+            };
+            let top = c.land.map_or(g.0, |b| b.top);
+            if c.water.is_none() && c.stamps.is_empty() && top < h {
+                c.land = None;
+                c.stamps.extend((top - 3..h).map(|y| (y, y, rock(x, y, z))));
+                c.stamps.push((h, h, skin(x, z, h - level)));
+                c.stamps.push((h + 1, h.max(g.0) + 1, Cell::Air));
             }
         }
         // The faces the mouths open in are bare rock, not the soil that a sheer cut would show.
@@ -832,38 +925,6 @@ impl Network {
                     }
                     c.stamps
                         .splice(0..0, (from..g.0).map(|y| (y, y, rock(x, y, z))));
-                }
-            }
-        }
-        // Where the tunnel meets a lake, the lake's sheer cut is laid back into a broken slope over the arch: steep under
-        // the high ridge at the spring pool, gentle on the small hill by the reservoir.
-        for (lake, m, reach, rise, rough) in
-            [(from, i0, 15.0, 1.6, 5.0), (to, n - 1, 22.0, 0.35, 2.0)]
-        {
-            let (p, l) = (s[m], level_at(m));
-            let span = reach as i32;
-            for z in p.1 as i32 - span..=p.1 as i32 + span {
-                for x in p.0 as i32 - span..=p.0 as i32 + span {
-                    let shore = lake.probe(x, z).0;
-                    let Some(g) = ground(x, z).filter(|_| shore > 0.0) else {
-                        continue;
-                    };
-                    let away = dist((x as f64, z as f64), p);
-                    let lump = rough * rnd(x.div_euclid(2), z.div_euclid(2), 79);
-                    // Past two thirds of the reach the cut fades out into the untouched slope.
-                    let fade = (away - reach * 0.6).max(0.0) * 2.5;
-                    let top = l + 6 + (shore * rise + lump + fade) as i32;
-                    if away > reach || g.0 <= top {
-                        continue;
-                    }
-                    let Some(c) = self.col_mut(x, z, ground) else {
-                        continue;
-                    };
-                    if c.land.is_some() || (c.water.is_some() && c.roof.is_none()) {
-                        continue;
-                    }
-                    c.stamps.push((top, top, g.1));
-                    c.stamps.push((top + 1, g.0 + 2, Cell::Air));
                 }
             }
         }
@@ -973,27 +1034,24 @@ impl Network {
                 let (vx, vz) = (x as f64 - s[i].0, z as f64 - s[i].1);
                 let r = vx * nrm.0 + vz * nrm.1 - run as f64;
                 let t = vz * nrm.0 - vx * nrm.1;
-                // Broken lips: each lane of a ledge reaches out a little more or less, and either ledge has a high side
-                // and a low side, so the falls are of many lengths instead of three even tiers.
+                // Broken lips: each lane of a ledge reaches out a little more or less.
                 let lip = r + 1.8 * (rnd(t.round() as i32, 7, 93) - 0.5);
                 let oval = |cr: f64, ct: f64, hr: f64, ht: f64| {
                     ((lip - cr) / hr).powi(2) + ((t - ct) / ht).powi(2) <= 1.0
                 };
                 let level = if (-8.6..=-5.2).contains(&r) && t.abs() <= 2.5 {
                     l
-                } else if oval(-3.9, 0.8, 2.3, 3.2) {
-                    l - if t < 0.5 { 6 } else { 3 }
-                } else if oval(-1.4, -1.3, 2.2, 4.3) {
-                    l - match t {
-                        t if t < -3.4 => 14,
-                        t if t < -0.6 => 10,
-                        t if t < 1.6 => 16,
-                        _ => 12,
-                    }
-                } else if oval(0.6, 2.8, 1.9, 2.5) {
-                    l - 20
-                } else if oval(0.8, -4.0, 1.8, 2.0) {
-                    l - 23
+                } else if oval(-3.9, 0.6, 2.4, 3.4) {
+                    l - 8
+                } else if oval(-1.4, -3.2, 2.3, 1.9) {
+                    // Below the first ledge the water parts round ribs of rock, and each strand has its own ledges.
+                    l - 15
+                } else if oval(-1.4, 2.0, 2.3, 1.5) {
+                    l - 19
+                } else if oval(1.0, -5.0, 2.4, 2.3) {
+                    l - 22
+                } else if oval(1.2, 3.4, 1.8, 2.4) {
+                    l - 24
                 } else {
                     continue;
                 };

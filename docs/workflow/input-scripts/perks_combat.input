@@ -1,0 +1,493 @@
+# Combat perks (21 Dec): each is tried below its level (/skill set combat 1), where it must do nothing, and again at
+# level. Night on the open ground away from spawn, with zombies and skeletons called by /summon.
+# Run: XDG_CONFIG_HOME=<folder with orvale/settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+
+wait_ms 8000
+mouse move 640 470
+wait 3
+mouse down left
+mouse up left
+wait_ms 15000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+say /gamemode survival
+say /time night
+# health to spare: many blows are taken on purpose
+say /attribute give health 5000
+give orvale:iron_sword 1
+wait 10
+key tap Digit1
+say /tp 10 66 90
+wait_near 60000
+wait_ms 3000
+wait_ms 2000
+
+# ---- Steady Guard (3): a raised guard lets half a blow through without it, a quarter with it.
+say /skill set combat 1
+say /summon zombie 1 1
+wait_game 500
+mouse down right
+wait_blow 60000
+expect blow 0.5
+say /skill set combat 3
+wait_blow 60000
+expect blow 0.25
+mouse up right
+
+# ---- Parry (9): tap the guard up and down under the zombie's blows; one that lands just as the guard rises is turned
+# aside whole. Below the level none ever is. (The check at the level is under the skeleton's arrows below, which come
+# often enough for the taps to catch one.)
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+expect parried 0 0
+
+# ---- Return to Sender (15): the same taps under a skeleton's arrows. Below the level a parried arrow is only stopped.
+say /skill set combat 9
+say /summon skeleton 1 1
+wait_game 500
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+expect wounded 0 0
+expect parried 1 99
+say /skill set combat 15
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+mouse down right
+wait_game 240
+mouse up right
+wait_game 520
+expect wounded 1 9
+shot combat_guard_done
+quit

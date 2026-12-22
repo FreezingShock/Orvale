@@ -173,6 +173,17 @@ the face under them. It runs on the two finest levels of detail only, so distant
 heights on a world-aligned 3-block grid, so chunks agree in any load order, and it stays 700 blocks clear of the origin.
 Near cliffs, chunk generation costs about 2.3 times as much (software box, seed 7, 864 chunks: 1.1 s to 2.5 s).
 
+**No floating rock.** After the blocks are shaped, `cliffs::joined` keeps each column's unbroken ground, any upright
+run of 40 blocks or more (a mountain over a wide hollow stands on walls further than the limit), and every
+solid cell at most 31 face-to-face steps from it, and removes the rest. The limit is what makes it safe for chunks: a
+path that short stays inside the nine column sets round the one being built. Cost at three cliff sites (seed 7, 864
+chunks, software box): 2.2 to 2.7 s before, 3.0 to 3.9 s after, against 1.1 to 1.4 s with cliffs off.
+
+**Third pass.** The beds (`continent::bed`) vary in thickness, fade out, step at upright joints and leave calm
+patches, so faces no longer read as ruled stripes. Lips and hollow roofs have saw-toothed edges, faces are bitten a few
+blocks deep between the hollows, stalactites are cones in clusters, narrow slots get no lip, gorges are wider, and
+`cliffs::trim` takes out one-block webs and fins of overhanging rock.
+
 ## Dead code removed (PR 1)
 
 - `terrain::BIOME_COUNT`: unused. Removed.

@@ -37,6 +37,8 @@ pub(crate) struct Ring {
     /// Which way the ground falls, so rock beds and spikes can follow it.
     top: i32,
     foot: i32,
+    /// High ground stands close on two facing sides.
+    slot: bool,
 }
 
 impl Ring {
@@ -101,6 +103,7 @@ impl Field {
     pub fn ring(&self, x: i32, z: i32, own: i32) -> Option<Ring> {
         let mut high = [own; RINGS];
         let mut low = [own; RINGS];
+        let mut slot = false;
         for r in 0..RINGS {
             let d = (r as i32 + 1) * STEP;
             let e = (d * 7 + 5) / 10;
@@ -114,6 +117,9 @@ impl Field {
                 (e, -e),
                 (-e, -e),
             ] {
+                if r < 2 && !slot {
+                    slot = self.at(x + dx, z + dz).min(self.at(x - dx, z - dz)) >= own + DROP;
+                }
                 let h = self.at(x + dx, z + dz);
                 high[r] = high[r].max(h);
                 low[r] = low[r].min(h);
@@ -129,6 +135,7 @@ impl Field {
             low,
             top,
             foot,
+            slot,
         })
     }
 }
@@ -176,62 +183,115 @@ fn detailed() -> bool {
     *ON.get_or_init(|| std::env::var_os("TERRANE_CLIFFS").is_some_and(|v| v == "detailed"))
 }
 
+/// What the default style needs of a column that does not change with height, worked out once.
+pub(crate) struct Lay {
+    lip: f32,
+    sag: i32,
+    /// How far this column's rock hangs under a lip or a hollow's roof: part of a stalactite, or nothing.
+    spike: i32,
+    /// Saw-toothed edge and underside: blocks further out, and thicker.
+    out: f32,
+    thick: i32,
+}
+
+impl Lay {
+    pub fn new(seed: u64, x: i32, z: i32) -> Self {
+        if detailed() {
+            return Self {
+                lip: 0.0,
+                sag: 0,
+                spike: 0,
+                out: 0.0,
+                thick: 0,
+            };
+        }
+        let (xf, zf) = (x as f32, z as f32);
+        let bay = value(seed ^ salt::CONT_VALLEY, xf * 0.024, zf * 0.024);
+        let sag = value(seed ^ salt::CONT_Z, xf * 0.019, zf * 0.019) * 26.0 - 6.0;
+        let knot = value(seed ^ salt::CONT_EDGE_X, xf * 0.21, zf * 0.21) - 0.5;
+        let nick = rand(seed ^ salt::CONT_EDGE_Z, x, z) - 0.5;
+        Self {
+            lip: ((bay - 0.5) * 70.0).clamp(0.0, 18.0),
+            sag: sag.max(0.0) as i32,
+            spike: stalactite(seed, x, z),
+            out: knot * 6.0 + nick * 1.5,
+            thick: (knot * -5.0 + nick * 4.0).round() as i32,
+        }
+    }
+}
+
+/// Stalactites: at most one to each 5 by 5 patch, in clusters, each a cone that is longest in the middle and thins
+/// to a tip, with lengths mixed from stubs to long ones. The length this column carries, in blocks.
+fn stalactite(seed: u64, x: i32, z: i32) -> i32 {
+    let (cx, cz) = (x.div_euclid(5), z.div_euclid(5));
+    let cluster = value(seed ^ salt::CONT_X, cx as f32 * 0.3, cz as f32 * 0.3);
+    let roll = rand(seed ^ salt::CONT_X, cx, cz);
+    if cluster < 0.45 || roll < 0.25 {
+        return 0;
+    }
+    let px = cx * 5 + 1 + (rand(seed ^ salt::CONT_Z, cx, cz) * 2.99) as i32;
+    let pz = cz * 5 + 1 + (rand(seed ^ salt::CONT_SIZE, cx, cz) * 2.99) as i32;
+    let d = (((x - px).pow(2) + (z - pz).pow(2)) as f32).sqrt();
+    let long = 4.0 + 13.0 * ((roll - 0.25) / 0.75).powi(2);
+    (long * (1.0 - d / 2.6).max(0.0).powf(1.5)).round() as i32
+}
+
 /// The default style's rule, same contract as `block`.
 fn block_big(
     seed: u64,
     ring: &Ring,
+    lay: &Lay,
     (x, y, z): (i32, i32, i32),
     own: i32,
     floor: i32,
 ) -> Option<BlockId> {
     let (xf, yf, zf) = (x as f32, y as f32, z as f32);
     let ragged = value3(seed ^ salt::CONT_EDGE_X, xf * 0.11, yf * 0.14, zf * 0.11) - 0.5;
-    // Where the great lips are, how deep, and how far under the cliff top each one sits.
-    let bay = value(seed ^ salt::CONT_VALLEY, xf * 0.024, zf * 0.024);
-    let lip = ((bay - 0.5) * 70.0).clamp(0.0, 18.0);
-    let sag = (value(seed ^ salt::CONT_Z, xf * 0.019, zf * 0.019) * 26.0 - 6.0).max(0.0) as i32;
-    // Stalactites hang in clusters, only under the big lips.
-    let cluster = value(seed ^ salt::CONT_X, xf * 0.075, zf * 0.075);
-    let tooth = rand(seed ^ salt::CONT_X, x, z);
-    let spike = if cluster > 0.6 && tooth > 0.45 {
-        2 + ((cluster - 0.6) * 34.0 + (tooth - 0.45) * 14.0) as i32
-    } else {
-        0
-    };
+    let Lay { lip, sag, .. } = *lay;
     if y > own {
+        // A narrow slot stays open: rock over it would only close it into a crack.
         if ring.top - own < DROP || y > ring.top || y < own + 3 {
             return None;
         }
-        let out = reach_to(&ring.high, own, y, 1)? + ragged * 2.0;
+        let out = reach_to(&ring.high, own, y, 1)? + ragged * 3.0 + lay.out;
         let under = ring.top - sag - y;
-        let thick = 6 + ((lip - out) * 0.45) as i32 + (ragged * 6.0) as i32;
-        let hang = if lip > 8.0 && out < lip - 2.0 {
-            spike
+        let thick = 6 + ((lip - out) * 0.45) as i32 + (ragged * 9.0) as i32 + lay.thick;
+        // Stalactites hang under the outer part of the big lips, where the sky shows behind them.
+        let hang = if lip > 6.0 && out < lip - 1.0 && out > lip * 0.2 {
+            lay.spike
         } else {
             0
         };
-        let brow = lip > 3.0 && out <= lip && under >= 0 && under <= thick + hang;
-        // Large broken blocks standing out of the face, few and far between.
+        // A narrow slot gets no lip: rock over it would only close it into a crack.
+        let brow =
+            !ring.slot && lip > 3.0 && out <= lip && under >= 0 && under <= thick.max(1) + hang;
+        // Large broken blocks standing out of the face, few and far between, their sides knocked crooked.
+        let (wx, wy) = (
+            x + y / 3 + (ragged * 7.0) as i32,
+            y + lay.thick + (ragged * 4.0) as i32,
+        );
         let (bx, by, bz) = (
-            (x + y / 3).div_euclid(7),
-            y.div_euclid(6),
-            (z - y / 4).div_euclid(7),
+            wx.div_euclid(7),
+            wy.div_euclid(6),
+            (z - y / 4 + lay.thick).div_euclid(7),
         );
         let lot = rand(seed ^ salt::CONT_BRIDGE ^ by as u64, bx, bz);
-        let boulder = lot > 0.86 && out <= 3.0 + (lot - 0.86) * 45.0 + ragged * 3.0;
+        let boulder = lot > 0.8 && out <= 2.0 + (lot - 0.8) * 32.0 + ragged * 4.0 + lay.out * 0.5;
         let tilt = bed_tilt(seed, xf, zf);
-        return (brow || boulder).then(|| bed(y + tilt, B::Stone as BlockId));
+        return (brow || boulder).then(|| bed(seed, (x, y + tilt, z), B::Stone as BlockId));
     }
     if ring.top - own >= DROP && own - ring.foot < DROP {
         return None;
     }
-    let roof = 5 + (ragged * 4.0) as i32;
-    if y <= floor || y <= ring.foot + 1 || y > own - roof - spike {
+    let roof = 5 + (ragged * 4.0) as i32 + lay.thick;
+    if y <= floor || y <= ring.foot + 1 || y > own - roof.max(3) - lay.spike {
         return None;
     }
-    let inside = reach_to(&ring.low, own, y - 1, -1)? + ragged * 2.0;
+    let inside = reach_to(&ring.low, own, y - 1, -1)? + ragged * 3.0 + lay.out * 0.5;
     let hollow = value3(seed ^ salt::CONT_ARETE, xf * 0.033, yf * 0.055, zf * 0.033);
-    (inside <= (hollow - 0.5) * 80.0).then_some(B::Air as BlockId)
+    // Broken relief all over a face, so no wall stays a flat sheet: bites a few blocks deep between the hollows.
+    let bite = value3(seed ^ salt::CONT_BRIDGE, xf * 0.13, yf * 0.17, zf * 0.13);
+    (inside <= ((hollow - 0.5) * 80.0).max((bite - 0.42) * 16.0)).then_some(B::Air as BlockId)
 }
 
 /// What the cliff does to the block at (x, y, z) of a column whose land reaches `own`: Some(rock) adds a block
@@ -240,6 +300,7 @@ fn block_big(
 pub(crate) fn block(
     seed: u64,
     ring: &Ring,
+    lay: &Lay,
     (x, y, z): (i32, i32, i32),
     own: i32,
     floor: i32,
@@ -251,7 +312,7 @@ pub(crate) fn block(
         return None;
     }
     if !detailed() {
-        return block_big(seed, ring, (x, y, z), own, floor);
+        return block_big(seed, ring, lay, (x, y, z), own, floor);
     }
     let (xf, yf, zf) = (x as f32, y as f32, z as f32);
     // Spikes: some columns carry a long tooth of rock down from whatever hangs over them, thin ones between.
@@ -277,7 +338,7 @@ pub(crate) fn block(
         // Ledges at some of the rock beds, each its own length.
         let shelf = value3(seed ^ salt::CONT_BRIDGE, xf * 0.055, yf * 0.045, zf * 0.055);
         let ledge = (y + tilt).rem_euclid(12) <= 1 && out <= (shelf - 0.4) * 32.0;
-        return (brow || ledge).then(|| bed(y + tilt, B::Stone as BlockId));
+        return (brow || ledge).then(|| bed(seed, (x, y + tilt, z), B::Stone as BlockId));
     }
     // In the ground: eat the face back under a roof, so what stays above hangs over.
     if ring.top - own >= DROP && own - ring.foot < DROP {
@@ -292,4 +353,244 @@ pub(crate) fn block(
     let grooves = value3(seed ^ salt::CONT_Z, xf * 0.16, yf * 0.03, zf * 0.16);
     let depth = (hollow - 0.32) * 46.0 + (grooves - 0.5) * 3.0;
     (inside <= depth).then_some(B::Air as BlockId)
+}
+
+/// Which cells of a column set are solid from the layer at the sea upward, one bit a layer, `words` words a column.
+pub(crate) struct Cells {
+    words: usize,
+    bits: Vec<u64>,
+}
+
+impl Cells {
+    /// Empty cells for `columns` columns that reach up to `layers` layers over the base.
+    pub fn new(columns: usize, layers: i32) -> Self {
+        let words = (layers.max(1) as usize).div_ceil(64);
+        Self {
+            words,
+            bits: vec![0; columns * words],
+        }
+    }
+
+    pub fn set(&mut self, column: usize, layer: i32, solid: bool) {
+        let (word, bit) = (layer as usize / 64, 1u64 << (layer % 64));
+        if layer < 0 || word >= self.words {
+            return;
+        }
+        let w = &mut self.bits[column * self.words + word];
+        *w = if solid { *w | bit } else { *w & !bit };
+    }
+
+    pub fn get(&self, column: usize, layer: i32) -> bool {
+        let word = layer as usize / 64;
+        layer >= 0
+            && word < self.words
+            && self.bits[column * self.words + word] >> (layer % 64) & 1 == 1
+    }
+}
+
+/// Marks in `reach` the runs of one column the steps start from: the run at the bottom, and any run of `mass` or
+/// more.
+fn held(reach: &mut [u64], column: &[u64], mass: usize) {
+    let end = column.len() * 64;
+    let mut at = 0;
+    while at < end {
+        let ahead = column[at / 64] >> (at % 64);
+        if ahead == 0 {
+            at = (at / 64 + 1) * 64;
+            continue;
+        }
+        at += ahead.trailing_zeros() as usize;
+        let from = at;
+        while at < end {
+            let ones = (!(column[at / 64] >> (at % 64))).trailing_zeros() as usize;
+            at += ones;
+            if ones == 0 || at % 64 != 0 {
+                break;
+            }
+        }
+        if from == 0 || at - from >= mass {
+            for l in from..at {
+                reach[l / 64] |= 1 << (l % 64);
+            }
+        }
+    }
+}
+
+/// Takes out the thin parts of overhanging rock: a cell over a gap that is in no solid 2 by 2 square on its level
+/// and in no upright run of three or more (a stalactite's tip) goes, so no one-block webs, fins or combs are left.
+/// Ground that stands unbroken from the base is not touched.
+fn trim(solid: &mut [u64], side: usize, words: usize) {
+    let at = |x: usize, z: usize, w: usize| (z * side + x) * words + w;
+    let was = solid.to_vec();
+    for z in 1..side - 1 {
+        for x in 1..side - 1 {
+            let mut ground = true;
+            for w in 0..words {
+                let s = was[at(x, z, w)];
+                let run = if ground { s & !s.wrapping_add(1) } else { 0 };
+                ground &= s == u64::MAX;
+                let over = s & !run;
+                if over == 0 {
+                    continue;
+                }
+                let n = |dx: usize, dz: usize| was[at(x + dx - 1, z + dz - 1, w)];
+                let square = (n(0, 0) & n(1, 0) & n(0, 1))
+                    | (n(1, 0) & n(2, 0) & n(2, 1))
+                    | (n(0, 1) & n(0, 2) & n(1, 2))
+                    | (n(2, 1) & n(1, 2) & n(2, 2));
+                // Three in a row upright, carried over the word edges.
+                let below = if w > 0 { was[at(x, z, w - 1)] } else { 0 };
+                let above = if w + 1 < words {
+                    was[at(x, z, w + 1)]
+                } else {
+                    0
+                };
+                let (d1, d2) = (s << 1 | below >> 63, s << 2 | below >> 62);
+                let (u1, u2) = (s >> 1 | above << 63, s >> 2 | above << 62);
+                let upright = (d1 & d2) | (d1 & u1) | (u1 & u2);
+                solid[at(x, z, w)] = s & !(over & !square & !upright);
+            }
+        }
+    }
+}
+
+/// The cells of the middle column set of `around` (3 by 3 sets of `set` by `set` columns, row by row) that are held
+/// up: the unbroken ground of each column from the base layer, any upright run of `mass` cells or more (a body of
+/// mountain over a wide hollow, which stands on its far walls), and every solid cell at most `set - 1` face-to-face
+/// steps through solid cells from those. The rest is taken out. A path that short never leaves the nine sets, so every
+/// chunk gets the same answer, and each kept cell keeps the cell one step nearer the ground, so nothing hangs in air.
+pub(crate) fn joined(around: &[std::sync::Arc<Cells>], set: usize, mass: usize) -> Cells {
+    let side = 3 * set;
+    let words = around.iter().map(|c| c.words).max().unwrap_or(1);
+    let mut solid = vec![0u64; side * side * words];
+    for (n, cells) in around.iter().enumerate() {
+        for k in 0..set {
+            for i in 0..set {
+                let to = ((n / 3 * set + k) * side + n % 3 * set + i) * words;
+                let from = (k * set + i) * cells.words;
+                solid[to..to + cells.words].copy_from_slice(&cells.bits[from..from + cells.words]);
+            }
+        }
+    }
+    trim(&mut solid, side, words);
+    // Where the steps start: the run of ones at the bottom of each column, and every long run over it.
+    let mut reach = vec![0u64; solid.len()];
+    // Columns with rock not reached yet: all a step has to look at.
+    let mut todo = Vec::new();
+    for (c, (r, s)) in reach.chunks_mut(words).zip(solid.chunks(words)).enumerate() {
+        held(r, s, mass);
+        if r != s {
+            todo.push(c);
+        }
+    }
+    let mut next = Vec::new();
+    for _ in 1..set {
+        next.clear();
+        for &c in &todo {
+            let (x, z) = (c % side, c / side);
+            for w in 0..words {
+                let at = c * words + w;
+                if reach[at] == solid[at] {
+                    continue;
+                }
+                let mut near = reach[at] << 1 | reach[at] >> 1;
+                if w > 0 {
+                    near |= reach[at - 1] >> 63;
+                }
+                if w + 1 < words {
+                    near |= reach[at + 1] << 63;
+                }
+                if x > 0 {
+                    near |= reach[at - words];
+                }
+                if x + 1 < side {
+                    near |= reach[at + words];
+                }
+                if z > 0 {
+                    near |= reach[at - side * words];
+                }
+                if z + 1 < side {
+                    near |= reach[at + side * words];
+                }
+                let grown = reach[at] | (near & solid[at]);
+                if grown != reach[at] {
+                    next.push((at, grown));
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        // Applied together, so one pass is one step whatever the order.
+        for &(at, grown) in &next {
+            reach[at] = grown;
+        }
+        todo.retain(|&c| reach[c * words..(c + 1) * words] != solid[c * words..(c + 1) * words]);
+    }
+    let mut out = Cells {
+        words,
+        bits: Vec::with_capacity(set * set * words),
+    };
+    for k in 0..set {
+        let at = ((set + k) * side + set) * words;
+        out.bits.extend_from_slice(&reach[at..at + set * words]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn only_rock_with_a_way_to_the_ground_is_kept() {
+        // One column in the middle set holds ground, a gap, and a block that floats; its neighbour holds a ledge
+        // joined to a taller pillar, across a word edge.
+        let set = 4;
+        let mut middle = Cells::new(set * set, 130);
+        for layer in 0..3 {
+            middle.set(7, layer, true);
+        }
+        middle.set(7, 10, true);
+        for layer in 0..=70 {
+            middle.set(9, layer, true);
+        }
+        for c in [10, 11, 14, 15] {
+            middle.set(c, 70, true);
+        }
+        // A ledge as long as the steps allowed (`set - 1`) is kept whole.
+        for i in 0..8 {
+            middle.set(i, 90, true);
+        }
+        for layer in 0..=90 {
+            middle.set(0, layer, true);
+        }
+        let empty = Arc::new(Cells::new(set * set, 1));
+        let middle = Arc::new(middle);
+        let around: Vec<_> = (0..9)
+            .map(|n| {
+                if n == 4 {
+                    middle.clone()
+                } else {
+                    empty.clone()
+                }
+            })
+            .collect();
+        let kept = joined(&around, set, 40);
+        assert!(kept.get(7, 2) && !kept.get(7, 10));
+        assert!(kept.get(9, 70) && kept.get(10, 70));
+        assert!(kept.get(3, 90));
+        // A long upright body stays even over a gap: it is a mountain standing on walls further off.
+        let mut high = Cells::new(set * set, 130);
+        for layer in 20..80 {
+            high.set(5, layer, true);
+        }
+        let high = Arc::new(high);
+        let around: Vec<_> = (0..9)
+            .map(|n| if n == 4 { high.clone() } else { empty.clone() })
+            .collect();
+        assert!(joined(&around, set, 40).get(5, 79));
+        assert!(!joined(&around, set, 70).get(5, 79));
+    }
 }

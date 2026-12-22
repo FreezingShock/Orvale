@@ -2,7 +2,7 @@
 //! (keys, clicks, scroll, look, the chat box), the pointer goes to egui, and the checks read the state the app
 //! already keeps. The parsing, the timing and the report are in `script_input.rs`; this file only connects them.
 use super::App;
-use crate::script_input::{Act, Check, MouseKey, Runner};
+use crate::script_input::{Act, Check, MouseKey, Runner, Tally};
 use std::time::Instant;
 use winit::event::MouseScrollDelta;
 
@@ -15,6 +15,9 @@ impl App {
         let now = Instant::now();
         run.landed_frame(self.player.body.on_ground, now);
         run.steps_frame(self.guide_done(), now);
+        run.blow_frame(self.character.attack.blows, now);
+        run.game_frame(self.character.time);
+        run.line_frame(&self.line_state(), now);
         run.vitals_frame(self.breath_left(), self.vitals.hp, now);
         // The world thread's stats are sent between its passes, and a pass can block on a mesh batch for seconds, so
         // "on screen" in them can predate a teleport. Ask it directly: it answers once it has caught up.
@@ -69,6 +72,15 @@ impl App {
             }
         }
         self.script = Some(run);
+    }
+
+    /// The cast line's state as a script names it, or `none` with no line out.
+    fn line_state(&self) -> String {
+        let line = self.character.fishing.line.as_ref();
+        line.map_or("none".into(), |l| {
+            let word = format!("{:?}", l.phase).to_lowercase();
+            word.split([' ', '{']).next().unwrap_or("").to_string()
+        })
     }
 
     /// The world is fully streamed in: the world thread has nothing queued, and no chunk is still revealing.
@@ -402,6 +414,13 @@ impl App {
                     format!("expect count_min {item} {n} (got {got})"),
                 )
             }
+            Check::Have { item, n } => {
+                let got = self.profile.inventory.count(item) + self.profile.sacks.count(item);
+                (
+                    got == *n,
+                    format!("expect have {item} {n} (got {got}, bag and sacks)"),
+                )
+            }
             Check::HaveMin { item, n } => {
                 let got = self.profile.inventory.count(item) + self.profile.sacks.count(item);
                 (
@@ -602,6 +621,30 @@ impl App {
             Check::Aimed(name) => {
                 let got = self.aimed_name();
                 (got == name, format!("expect aimed {name} (got {got})"))
+            }
+            Check::Blow(share) => {
+                let a = &self.character.attack;
+                let (got, n) = (a.last_share, a.blows);
+                (
+                    n > 0 && (got - share).abs() < 0.01,
+                    format!("expect blow {share} (got {got} of {n} blows)"),
+                )
+            }
+            Check::Tally(what, min, max) => {
+                let got = match what {
+                    Tally::Parried => self.character.attack.parried,
+                    // Longer than any plain hit's stagger.
+                    Tally::Stunned => self.creatures.stunned(0.45) as u32,
+                    Tally::Wounded => self.creatures.wounded() as u32,
+                };
+                (
+                    (*min..=*max).contains(&got),
+                    format!("expect {what:?} {min} {max} (got {got})").to_lowercase(),
+                )
+            }
+            Check::Line(phase) => {
+                let got = self.line_state();
+                (got == *phase, format!("expect line {phase} (got {got})"))
             }
             Check::AimedNot(name) => {
                 let got = self.aimed_name();

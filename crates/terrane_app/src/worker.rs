@@ -1312,6 +1312,7 @@ fn worker(
                     orvale_core::door_edits::release(&mut |_| {}, &cells);
                     orvale_core::door_edits::take_swings(&mut world);
                     let _ = save_world(&mut world, &tx, &mut failing);
+                    crate::retire::let_go(world);
                     return;
                 }
                 Cmd::Reach(r) => {

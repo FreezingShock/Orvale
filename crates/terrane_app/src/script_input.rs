@@ -9,6 +9,9 @@
 //!   wait_landed <timeout ms>      wait for the body to fall and land (fails at the timeout)
 //!   wait_settled <timeout ms>     wait until the world is fully streamed in and every reveal has finished (reports the
 //!                                 time it took; fails at the timeout). Counts from the line, never from earlier.
+//!   wait_game <ms>                wait this much of the game's own time (timed rules, however slow the machine)
+//!   wait_blow <timeout ms>        wait until another hostile blow or arrow reaches the player
+//!   wait_line <phase> <ms>        wait until the cast line is flying, floating, nibble, bite, done or none
 //!   wait_near <timeout ms>        after a teleport: wait until the ground within 64 blocks is all sent (reports the time)
 //!   expect replays <max>          at most <max> chunk reveals played over ground already drawn
 //!   expect holes <max>            at most <max> chunks were dropped so far while wanted ground was left undrawn
@@ -66,6 +69,14 @@ pub enum MouseKey {
     Left,
     Right,
     Middle,
+}
+
+/// A count `expect parried`, `expect stunned` and `expect wounded` read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tally {
+    Parried,
+    Stunned,
+    Wounded,
 }
 
 /// A state the app reports and a script checks with `expect`.
@@ -176,6 +187,17 @@ pub enum Check {
     Held(String),
     /// The name of the block the aim meets (`none` when nothing is aimed at).
     Aimed(String),
+    /// The share of the last hostile blow or arrow that got through the guard: 1 whole, 0 turned aside.
+    Blow(f32),
+    /// Blows turned aside whole, creatures held still by a stun, or creatures that have lost health: from, to.
+    Tally(Tally, u32, u32),
+    /// Exactly this many across bag and sacks (`expect have`).
+    Have {
+        item: String,
+        n: u32,
+    },
+    /// The cast line's state (`expect line floating`): flying, floating, nibble, bite, done, or none with no line out.
+    Line(String),
     /// The aim meets anything but this block (cut soil reads wet, tilled or plain dirt depending on the moment).
     AimedNot(String),
     /// The gear slot `slot` (a name such as `helmet`, index 0 to 3 in `Armour` order) holds the item key `item`.
@@ -358,6 +380,12 @@ pub enum Op {
     InDimension(Option<u32>, u64),
     /// Holds the script until this many steps of the guide are done, or the timeout (ms).
     Steps(usize, u64),
+    /// Wait until this many ms of the game's own time have passed (a slow machine takes longer in real time).
+    Game(u64),
+    /// Wait until another hostile blow or arrow reaches the player, for at most this many ms.
+    Blow(u64),
+    /// Wait until the cast line is in this state (see `Check::Line`), for at most this many ms.
+    Line(String, u64),
     /// Holds the script until the aim no longer meets this block, or until the timeout (ms).
     AimOff(String, u64),
     /// Moves to the control noted under this name (`targets.rs`) once it is drawn and still, then presses it if `press`.
@@ -422,6 +450,20 @@ enum Wait {
         want: usize,
         deadline: Instant,
     },
+    /// Waiting for the blow count to pass what it was at the first `blow_frame` after the step.
+    Blow {
+        deadline: Instant,
+        from: Option<u32>,
+    },
+    /// Waiting for `ms` of game time, counted from the first `game_frame` after the step.
+    Game {
+        ms: u64,
+        start: Option<f32>,
+    },
+    /// Waiting for the cast line to reach `Script::line_wait`.
+    Line {
+        deadline: Instant,
+    },
     Near {
         deadline: Instant,
         since: Instant,
@@ -458,6 +500,8 @@ pub struct Runner {
     /// The frames of a `film`, kept until `Op::Develop` saves them, and whether the shot asked for is one of them.
     film: Vec<Kept>,
     filming: bool,
+    /// The line state a `wait_line` is waiting for.
+    line_wait: String,
     /// The name of the shot the app must take this frame, while one is asked for.
     shot: Option<String>,
     /// The pointer as the script last moved it, in window pixels.
@@ -489,6 +533,7 @@ impl Runner {
             hoped: None,
             film: Vec::new(),
             filming: false,
+            line_wait: String::new(),
             shot: None,
             pointer: [0.0, 0.0],
             mark: None,
@@ -519,7 +564,10 @@ impl Runner {
             | Wait::Vitals { .. }
             | Wait::Near { .. }
             | Wait::Gateway { .. }
-            | Wait::Steps { .. } => return due,
+            | Wait::Steps { .. }
+            | Wait::Line { .. }
+            | Wait::Game { .. }
+            | Wait::Blow { .. } => return due,
             Wait::Idle => {}
         }
         while self.wait == Wait::Idle && self.pc < self.ops.len() && !self.quit {
@@ -583,6 +631,19 @@ impl Runner {
                         want,
                         deadline: now + Duration::from_millis(ms),
                     }
+                }
+                Op::Blow(ms) => {
+                    self.wait = Wait::Blow {
+                        deadline: now + Duration::from_millis(ms),
+                        from: None,
+                    }
+                }
+                Op::Game(ms) => self.wait = Wait::Game { ms, start: None },
+                Op::Line(phase, ms) => {
+                    self.line_wait = phase;
+                    self.wait = Wait::Line {
+                        deadline: now + Duration::from_millis(ms),
+                    };
                 }
                 Op::Near(ms) => {
                     self.wait = Wait::Near {
@@ -773,6 +834,56 @@ impl Runner {
     /// caught up (a `Cmd::Sync`), because its own last report may predate the step that moved the player.
     pub fn settle_ask(&self, now: Instant) -> bool {
         matches!(self.wait, Wait::Settled { since, .. } if now.duration_since(since).as_millis() as u64 >= MIN_SETTLE_MS)
+    }
+
+    /// Called once per frame with how many blows have reached the player. Ends a `wait_blow`.
+    pub fn blow_frame(&mut self, blows: u32, now: Instant) {
+        if let Wait::Blow { deadline, from } = self.wait {
+            let start = from.unwrap_or(blows);
+            if blows > start {
+                self.wait = Wait::Idle;
+            } else if now >= deadline {
+                self.wait = Wait::Idle;
+                self.failed += 1;
+                self.report.push("FAIL wait_blow: no blow".to_string());
+            } else {
+                self.wait = Wait::Blow {
+                    deadline,
+                    from: Some(start),
+                };
+            }
+        }
+    }
+
+    /// Called once per frame with the game clock in seconds. Ends a `wait_game`.
+    pub fn game_frame(&mut self, clock: f32) {
+        if let Wait::Game { ms, start } = self.wait {
+            let from = start.unwrap_or(clock);
+            self.wait = if (clock - from) * 1000.0 >= ms as f32 {
+                Wait::Idle
+            } else {
+                Wait::Game {
+                    ms,
+                    start: Some(from),
+                }
+            };
+        }
+    }
+
+    /// Called once per frame with the cast line's state. A `wait_line` ends when it matches; it fails at its timeout.
+    pub fn line_frame(&mut self, phase: &str, now: Instant) {
+        if let Wait::Line { deadline } = self.wait {
+            if phase == self.line_wait {
+                self.wait = Wait::Idle;
+            } else if now >= deadline {
+                self.wait = Wait::Idle;
+                self.failed += 1;
+                self.report.push(format!(
+                    "FAIL wait_line {}: still {phase} at the timeout",
+                    self.line_wait
+                ));
+            }
+        }
     }
 
     /// Called once per frame with the distance in blocks to the nearest chunk the world thread still has queued.
@@ -1187,6 +1298,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             item: item.to_string(),
             n: num(n)?,
         }))),
+        ["expect", "have", item, n] => ops.push(Op::Act(Act::Expect(Check::Have {
+            item: item.to_string(),
+            n: num(n)?,
+        }))),
         ["expect", "have_min", item, n] => ops.push(Op::Act(Act::Expect(Check::HaveMin {
             item: item.to_string(),
             n: num(n)?,
@@ -1316,6 +1431,26 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "hand", "held"] => ops.push(Op::Act(Act::Expect(Check::Hand(true)))),
         ["expect", "hand", "empty"] => ops.push(Op::Act(Act::Expect(Check::Hand(false)))),
         ["expect", "held", item] => ops.push(Op::Act(Act::Expect(Check::Held(item.to_string())))),
+        ["expect", "aimed_not", name] => {
+            ops.push(Op::Act(Act::Expect(Check::AimedNot(name.to_string()))))
+        }
+        ["expect", "line", phase] => ops.push(Op::Act(Act::Expect(Check::Line(phase.to_string())))),
+        ["wait_game", ms] => ops.push(Op::Game(num(ms)?)),
+        ["wait_line", phase, ms] => ops.push(Op::Line(phase.to_string(), num(ms)?)),
+        ["expect", "blow", share] => ops.push(Op::Act(Act::Expect(Check::Blow(num(share)?)))),
+        ["expect", what @ ("parried" | "stunned" | "wounded"), min, max] => {
+            let what = match *what {
+                "parried" => Tally::Parried,
+                "stunned" => Tally::Stunned,
+                _ => Tally::Wounded,
+            };
+            ops.push(Op::Act(Act::Expect(Check::Tally(
+                what,
+                num(min)?,
+                num(max)?,
+            ))))
+        }
+        ["wait_blow", ms] => ops.push(Op::Blow(num(ms)?)),
         ["expect", "aimed", name] => ops.push(Op::Act(Act::Expect(Check::Aimed(name.to_string())))),
         ["expect", "aimed_not", name] => {
             ops.push(Op::Act(Act::Expect(Check::AimedNot(name.to_string()))))
