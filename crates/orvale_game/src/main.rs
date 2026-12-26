@@ -10,6 +10,10 @@ fn main() {
     #[cfg(feature = "heap-profile")]
     // Untrimmed backtraces: dhat's trimming dropped every frame on Windows (18 Dec run: all sites had no frames).
     let _heap_profile = dhat::Profiler::builder().trim_backtraces(None).build();
+    // `--export-sky <folder>` writes the sky as pictures and quits: no window, no world, no saves.
+    if let Some(code) = orvale_game::sky_export::from_args() {
+        std::process::exit(code);
+    }
     // An installed copy plays from the player's own folder (saves, cache, captures). A checkout build stays where it is.
     orvale_core::install::enter_user_folder();
     orvale_core::taskbar::set_app_id();

@@ -352,7 +352,10 @@ fn sky_color_world(d: vec3<f32>) -> vec3<f32> {
     let anti = max(-c, 0.0);
     base = mix(base, vec3<f32>(0.86, 0.58, 0.70), dusk * anti * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.15, 0.4, t)) * 0.45);
     // Mie halo around the sun.
-    base += gold * (pow(side, 8.0) * 0.35 + pow(side, 60.0) * 0.8) * (0.5 + 0.9 * dusk) * smoothstep(-0.12, 0.05, el);
+    // Bit 64: the offline sky export (sky_export.rs) keeps the tight glow for the sun's own picture. Never set in play.
+    var halo = pow(side, 60.0);
+    if (sky_diag(64u)) { halo = 0.0; }
+    base += gold * (pow(side, 8.0) * 0.35 + halo * 0.8) * (0.5 + 0.9 * dusk) * smoothstep(-0.12, 0.05, el);
     // Night: a blue-purple floor, a little brighter near the horizon (airglow).
     var night = mix(vec3<f32>(0.13, 0.15, 0.30), NIGHT_FLOOR * 0.85, pow(t, 0.6));
     night += vec3<f32>(0.06, 0.04, 0.10) * (1.0 - t);
@@ -901,7 +904,8 @@ fn sky_base(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
         sun_c = vec3<f32>(1.0, 0.90, 0.62);
         sun_k = 2.2;
     }
-    col = mix(col, sun_c * sun_k, sd * smoothstep(-0.03, 0.0, d.y));
+    // Bit 32: the offline sky export (sky_export.rs) saves the disc as its own picture. Never set in play.
+    if (!sky_diag(32u)) { col = mix(col, sun_c * sun_k, sd * smoothstep(-0.03, 0.0, d.y)); }
     return col;
 }
 // Every cloud layer along d as one affine step on the colour behind it: out = behind * a + rgb. The layers only mix
