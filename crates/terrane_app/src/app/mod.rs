@@ -33,6 +33,7 @@ mod notify;
 mod rest_cam;
 mod script;
 mod sky;
+pub mod sky_export;
 mod splash;
 mod swings;
 mod switcher;
